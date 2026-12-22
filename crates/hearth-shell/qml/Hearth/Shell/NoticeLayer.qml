@@ -152,7 +152,7 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: "warning"
+                        name: "warning-circle"
                         color: Tokens.danger
                     }
 

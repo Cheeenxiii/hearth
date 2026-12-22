@@ -50,17 +50,10 @@ for system in gba nes snes md; do
 done
 install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro-database/LICENSE"
 
-# The interface typeface (docs/design/assets.md), a variable font, at a pinned
-# commit of the Google Fonts repository, checked against its SHA-256 sum.
-typeface=https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope
-fonts="$BUILDDIR/fonts"
-mkdir -p "$fonts"
-curl --fail --silent --show-error --location --proto '=https' --retry 3 \
-    --output "$fonts/Manrope.ttf" "$typeface/Manrope%5Bwght%5D.ttf" \
-    --output "$fonts/OFL.txt" "$typeface/OFL.txt"
-(cd "$fonts" && sha256sum --check --strict --quiet) <<'SUMS'
-3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6  Manrope.ttf
-58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b  OFL.txt
-SUMS
-install -D --mode=0644 "$fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
-install -D --mode=0644 "$fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
+# The interface typeface (docs/design/assets.md).
+"$SRCDIR/image/fetch-typeface.sh" "$BUILDDIR/fonts"
+install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
+install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
+
+# The licence of the icons compiled into the shell.
+install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"

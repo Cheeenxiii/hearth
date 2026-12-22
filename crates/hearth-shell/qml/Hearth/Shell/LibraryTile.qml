@@ -20,7 +20,7 @@ Rectangle {
         anchors.margins: root.metrics.space4
         size: root.metrics.iconSize
         name: "squares-four"
-        color: Tokens.textSecondary
+        color: Tokens.textPrimary
     }
 
     UiText {

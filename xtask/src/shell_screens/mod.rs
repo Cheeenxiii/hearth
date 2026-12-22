@@ -155,8 +155,8 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home and the recent row scrolled to its end, then, past
-    /// the row's slots, the library and the HOME menu over it, and from
+    /// Captures home, the recent row scrolled to its end and the HOME menu
+    /// over it, then, past the row's slots, the library and the HOME menu over it, and from
     /// `PLAYED_LIBRARY` a game played and closed; returns what the checks
     /// found.
     fn capture_all(
@@ -284,6 +284,22 @@ impl Session<'_> {
         let titled = library_tile || in_row == tiles;
         failures.extend(layout.check_title(&scrolled, tiles - 1, tiles, titled));
 
+        press(plumber, "ui_guide")?;
+        let under_menu = capture(
+            "home-menu",
+            STILL,
+            &|frame| layout.shows_menu(frame) && !layout.shows_home(frame),
+            "the HOME menu over home",
+        )?;
+        failures.extend(layout.check_unfocused(&under_menu, tiles - 1, tiles));
+        press(plumber, "ui_guide")?;
+        capture(
+            "home-again",
+            STILL,
+            &|frame| layout.check_row(frame, tiles - 1, tiles).is_empty(),
+            "home after the HOME menu",
+        )?;
+
         if library_tile {
             press(plumber, "ui_accept")?;
             capture(
@@ -339,12 +355,13 @@ impl Session<'_> {
             )?;
             failures.extend(layout.check_menu_entries(&last, MENU_ENTRIES - 1));
             press(plumber, "ui_accept")?;
-            capture(
+            let close = capture(
                 "game-close",
                 STILL,
                 &|frame| layout.shows_menu(frame),
                 "the close dialog",
             )?;
+            failures.extend(layout.check_menu_unfocused(&close));
             press(plumber, "ui_right")?;
             press(plumber, "ui_accept")?;
             capture(

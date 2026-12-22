@@ -13,6 +13,8 @@ Item {
 
     required property ShellController shell
     required property Metrics metrics
+    // Whether the focused tile is drawn focused.
+    required property bool showsFocus
     // Whether the view has the focus, and its edges answer.
     property bool active: false
 
@@ -68,7 +70,7 @@ Item {
                 id: slot
 
                 required property int index
-                readonly property bool focused: index === root.focusIndex
+                readonly property bool focused: root.showsFocus && index === root.focusIndex
                 readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
                 readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
 

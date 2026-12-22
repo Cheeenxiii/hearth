@@ -23,8 +23,8 @@ const ICONS: [(&str, &str); 7] = [
         include_str!("../assets/phosphor/squares-four-fill.svg"),
     ),
     (
-        "warning",
-        include_str!("../assets/phosphor/warning-fill.svg"),
+        "warning-circle",
+        include_str!("../assets/phosphor/warning-circle-fill.svg"),
     ),
     ("x", include_str!("../assets/phosphor/x-bold.svg")),
 ];

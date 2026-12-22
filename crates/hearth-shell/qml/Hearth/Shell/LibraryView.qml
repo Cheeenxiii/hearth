@@ -10,6 +10,8 @@ Item {
 
     required property ShellController shell
     required property Metrics metrics
+    // Whether the focused tile is drawn focused.
+    required property bool showsFocus
     // Whether the grid has the focus, and its edges answer.
     property bool active: false
 
@@ -86,7 +88,7 @@ Item {
             required property string name
             required property int hue
             required property url cover
-            readonly property bool focused: index === root.shell.libraryFocus
+            readonly property bool focused: root.showsFocus && index === root.shell.libraryFocus
 
             width: root.cellWidth
             height: root.cellHeight

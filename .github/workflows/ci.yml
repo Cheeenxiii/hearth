@@ -112,14 +112,9 @@ jobs:
           cache: true
       - name: Point the build at Qt
         run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
-      # The interface typeface, the same file as in the image
-      # (docs/design/assets.md, image/mkosi.build.chroot).
-      - name: Install Manrope
+      - name: Install the interface typeface
         run: |
-          mkdir -p ~/.local/share/fonts
-          curl --fail --location --output ~/.local/share/fonts/Manrope.ttf \
-            "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope/Manrope%5Bwght%5D.ttf"
-          echo "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6  $HOME/.local/share/fonts/Manrope.ttf" | sha256sum --check
+          image/fetch-typeface.sh ~/.local/share/fonts
           fc-cache --force
       # The shell starts a game on the systemd user manager, as in the image.
       - name: Start a user service manager

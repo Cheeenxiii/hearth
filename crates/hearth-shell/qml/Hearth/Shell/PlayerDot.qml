@@ -1,7 +1,7 @@
 import QtQuick
 import Hearth.Design
 
-// A player's number in a dot, as the status bar shows it.
+// A player's number in a dot.
 Rectangle {
     id: root
 

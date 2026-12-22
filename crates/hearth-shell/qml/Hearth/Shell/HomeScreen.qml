@@ -10,6 +10,9 @@ Rectangle {
 
     required property ShellController shell
     readonly property bool takesFocus: shell.screen === Shell.Home && shell.homeDialog === Shell.NoDialog
+    // Whether no layer is over home, so that it shows its focus. A launch is
+    // not a layer: the chosen tile stays focused.
+    readonly property bool showsFocus: shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog
 
     // The primary hint on a game.
     function playHint(game) {
@@ -35,6 +38,7 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         active: root.takesFocus && !root.shell.libraryOpen
+        showsFocus: root.showsFocus
         opacity: root.shell.libraryOpen ? 0 : 1
         visible: opacity > 0
 
@@ -51,6 +55,7 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         active: root.takesFocus && root.shell.libraryOpen
+        showsFocus: root.showsFocus
         opacity: root.shell.libraryOpen ? 1 : 0
         visible: opacity > 0
 
