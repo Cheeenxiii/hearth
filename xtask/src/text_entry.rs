@@ -36,7 +36,7 @@ use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
 use crate::shell_screens::layout::{FOCUS_FILL, Frame, Home, MARGIN_X};
 use crate::shell_screens::{
-    CONTROLLER, Guard, LOCALE, OUTPUT, PRESS, SHELL_MODE, SIZES, SOCKET_NAME, STILL, await_capture,
+    CONTROLLER, Guard, OUTPUT, PRESS, SHELL_MODE, SIZES, SOCKET_NAME, STILL, await_capture,
     build_dir, command, create, parse_size, press, qml_warnings, read_log, start_compositor,
     wait_until,
 };
@@ -253,8 +253,6 @@ impl Console {
                 .env("WAYLAND_DEBUG", "client")
                 .env("QT_QPA_PLATFORM", "wayland")
                 .env("QT_FORCE_STDERR_LOGGING", "1")
-                .env("LC_ALL", LOCALE)
-                .env("LANG", LOCALE)
                 .env_remove("JOURNAL_STREAM")
                 .stdin(Stdio::null())
                 .stdout(create(&answers)?)

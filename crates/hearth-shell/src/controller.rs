@@ -28,6 +28,7 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
+use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
@@ -133,8 +134,9 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 46] = [
+        let changes: [(bool, Notify); 47] = [
             (before.screen != after.screen, Self::screen_changed),
+            (before.language != after.language, Self::language_changed),
             (
                 before.library_open != after.library_open,
                 Self::library_open_changed,
@@ -577,6 +579,14 @@ impl ShellController {
         self.view.screen
     }
 
+    pub(crate) fn locale(&self) -> QString {
+        QString::from(self.view.language.locale())
+    }
+
+    pub(crate) fn translation(&self) -> &[u8] {
+        self.view.language.translation()
+    }
+
     pub(crate) fn library_open(&self) -> bool {
         self.view.library_open
     }
@@ -854,6 +864,7 @@ impl ShellController {
 #[derive(Clone, PartialEq)]
 struct View {
     screen: ffi::Screen,
+    language: Language,
     library_open: bool,
     recent_games: Vec<i32>,
     recent_focus: i32,
@@ -968,6 +979,7 @@ impl View {
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
+            language: shell.language(),
             library_open: home.view == HomeView::Library,
             menu_over_game: matches!(
                 screen,
