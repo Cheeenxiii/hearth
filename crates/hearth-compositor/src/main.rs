@@ -97,20 +97,21 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         service,
     )?;
 
-    let mut control_socket = None;
     let backend = if cli.headless {
         let mut headless = Headless::new()?;
         for spec in cli.outputs {
             headless.connect(&mut hearth, spec, None)?;
-        }
-        if let Some(path) = cli.control {
-            control_socket = Some(control::listen(&loop_handle, path)?);
         }
         Backend::Headless(headless)
     } else {
         Backend::Drm(Drm::new(&mut hearth)?)
     };
     hearth.listen(display)?;
+    // Last: a test that finds it finds the Wayland socket too.
+    let control_socket = cli
+        .control
+        .map(|path| control::listen(&loop_handle, path))
+        .transpose()?;
 
     let mut state = State { hearth, backend };
     event_loop.run(None, &mut state, State::after_dispatch)?;
