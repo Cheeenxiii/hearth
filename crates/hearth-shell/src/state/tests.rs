@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use hearth_games::{Exit, InvalidGameId, SaveError, Termination};
 
-use super::text_entry::{Charset, Edit, Kind, Limit, Phase};
+use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
 use crate::library::Library;
 use crate::library::tests::{game, library, played};
@@ -3842,6 +3842,48 @@ fn text_is_typed_by_controller_finger_and_keyboard_then_given_back() -> TestResu
     assert_eq!(console.shell.home().recent_focus, 0, "home did not move");
     console.press(Action::Right);
     assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn the_keyboard_keeps_the_arrangement_the_player_chose() -> TestResult {
+    let mut console = Console::new(20)?;
+    let arrangement = |console: &Console| {
+        let (_, entry) = console.shell.text_entry()?;
+        Some(entry.arrangement())
+    };
+    console.ask_name();
+    assert_eq!(arrangement(&console), Some(Arrangement::Qwerty));
+    console.press(Action::Back);
+    let mut languages = Language::all();
+    let french = languages.find(|language| language.locale() == "fr_FR");
+    console.input(Input::Language(french.unwrap_or_default()));
+    console.ask_name();
+    assert_eq!(arrangement(&console), Some(Arrangement::Azerty));
+
+    let tap = |console: &mut Console| {
+        let touch = |phase| text_entry::Input::Touch {
+            finger: 0,
+            phase,
+            x: 0.25,
+            y: 0.9,
+        };
+        let effects = console.typing(touch(Phase::Down));
+        console.typing(touch(Phase::Up));
+        effects
+    };
+    assert_eq!(tap(&mut console), [Effect::StoreSettings]);
+    console.press(Action::Back);
+    console.ask_name();
+    assert_eq!(arrangement(&console), Some(Arrangement::Qwertz));
+    let kept = |console: &Console| console.shell.settings().preferences.keyboard;
+    assert_eq!(kept(&console), Some(Arrangement::Qwertz));
+
+    // Back on the language's, it follows the language again.
+    tap(&mut console);
+    tap(&mut console);
+    assert_eq!(arrangement(&console), Some(Arrangement::Azerty));
+    assert_eq!(kept(&console), None);
     Ok(())
 }
 

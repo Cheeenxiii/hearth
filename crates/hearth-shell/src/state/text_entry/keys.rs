@@ -1,6 +1,8 @@
 //! The keys: which ones each page holds, where they stand on the grid, and
 //! the accented forms of the letters.
 
+use serde::{Deserialize, Serialize};
+
 /// The grid of the keyboard, which the keys cover without a hole.
 pub const COLUMNS: u8 = 12;
 pub const ROWS: u8 = 5;
@@ -12,7 +14,8 @@ const SYMBOLS: [&str; 3] = ["!\"#$%&()=?+*", ":;<>[]{}\\|~^", "-_'@/,.`€£¥°
 pub(super) const START: (u8, u8) = (2, 4);
 
 /// Where the letters stand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Arrangement {
     Qwerty,
     Azerty,
@@ -32,7 +35,25 @@ impl Arrangement {
         }
     }
 
-    /// The rows of letters, which hold the same characters in every one.
+    pub(super) fn next(self) -> Self {
+        match self {
+            Self::Qwerty => Self::Azerty,
+            Self::Azerty => Self::Qwertz,
+            Self::Qwertz => Self::Qwerty,
+        }
+    }
+
+    /// What players call it, in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Qwerty => "QWERTY",
+            Self::Azerty => "AZERTY",
+            Self::Qwertz => "QWERTZ",
+        }
+    }
+
+    /// The rows of letters. They hold the same characters in every
+    /// arrangement, printable ASCII that any text may hold.
     fn rows(self) -> [&'static str; 3] {
         match self {
             Self::Qwerty => ["qwertyuiop-_", "asdfghjkl'@/", "zxcvbnm,.!"],
@@ -50,6 +71,8 @@ pub enum Key {
     Shift,
     /// Goes to the other page.
     Page,
+    /// Goes to the next arrangement of the letters.
+    Arrangement,
     Space,
     Left,
     Right,
@@ -130,11 +153,11 @@ pub(super) fn layout(arrangement: Arrangement, page: Page, eye: bool) -> Vec<Pla
         }
         Page::Symbols => SYMBOLS.map(chars),
     };
-    let mut bottom = vec![(Key::Page, 2)];
+    let mut bottom = vec![(Key::Page, 2), (Key::Arrangement, 2)];
     if eye {
-        bottom.extend([(Key::Space, 5), (Key::Reveal, 1)]);
+        bottom.extend([(Key::Space, 3), (Key::Reveal, 1)]);
     } else {
-        bottom.push((Key::Space, 6));
+        bottom.push((Key::Space, 4));
     }
     bottom.extend([(Key::Left, 1), (Key::Right, 1), (Key::Done, 2)]);
 

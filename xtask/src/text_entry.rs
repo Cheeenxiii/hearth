@@ -192,15 +192,34 @@ fn type_a_name(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
     console.expect("entered Hearth né")
 }
 
-/// Types the letters that AZERTY moves.
+/// Types by the letters that AZERTY moves, an accent by controller, then
+/// goes on to the next arrangement.
 fn type_in_french(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
     console.capture("open", (2, 4))?;
     plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+    // A, z, q, w and m.
     for (row, column) in [(1, 0), (1, 1), (2, 0), (3, 2), (2, 9)] {
         console.tap(row, column)?;
     }
+    // From g to e: the first direction only brings the focus back.
+    for button in ["ui_up", "ui_up", "ui_left", "ui_left"] {
+        click(plumber, button)?;
+    }
+    console.capture("hint", (1, 2))?;
+    plumber.emit_intercepted(CONTROLLER, "ui_accept", 1.0)?;
+    thread::sleep(HOLD);
+    plumber.emit_intercepted(CONTROLLER, "ui_accept", 0.0)?;
+    click(plumber, "ui_right")?;
+    console.capture("forms", (0, 3))?;
+    click(plumber, "ui_accept")?;
+    // To QWERTZ, where z is on the right of t.
+    console.touch("down", (4, 2))?;
+    console.capture_when("arrangement", |_| true)?;
+    console.touch("up", (4, 2))?;
+    thread::sleep(REST);
+    console.tap(1, 5)?;
     click(plumber, "ui_option")?;
-    console.expect("entered Azqwm")
+    console.expect("entered Azqwméz")
 }
 
 /// Shows a password whole with the eye, hides it, and cancels.
@@ -287,14 +306,17 @@ impl Console {
     /// Captures the screen once it is still and a cell of the keyboard is
     /// lit.
     fn capture(&self, screen: &str, (row, column): (u8, u8)) -> Result<()> {
-        let path = self.out.join(format!("{}-{screen}.png", self.name));
-        let lit = |frame: &Frame| {
+        self.capture_when(screen, |frame: &Frame| {
             let (x, y) = self.point(Home::new(frame).px(1.0), (row, column));
             // Beside the character.
             let beside = Home::new(frame).px(40.0);
             frame.colour(x - beside, y) == Some(FOCUS_FILL)
-        };
-        await_capture(&self.control, OUTPUT, &path, STILL, &lit)
+        })
+    }
+
+    fn capture_when(&self, screen: &str, ready: impl Fn(&Frame) -> bool) -> Result<()> {
+        let path = self.out.join(format!("{}-{screen}.png", self.name));
+        await_capture(&self.control, OUTPUT, &path, STILL, &ready)
             .with_context(|| format!("waiting for {screen}"))?;
         Ok(())
     }

@@ -10,6 +10,8 @@ QtObject {
     readonly property string cancel: qsTr("Cancel")
     readonly property string close: qsTr("Close")
     readonly property string enterName: qsTr("Enter a name")
+    //: Beside the button that types: held on a letter, it shows its accented forms.
+    readonly property string holdForAccents: qsTr("Hold for accents")
 
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
@@ -140,6 +142,12 @@ QtObject {
         default:
             return keyWord(kind, symbols);
         }
+    }
+
+    // The spoken name of the key that changes the arrangement of the letters.
+    function arrangement(name) {
+        //: %1 is where the letters of the on-screen keyboard stand: "AZERTY".
+        return qsTr("Keyboard layout: %1").arg(name);
     }
 
     // Why a text that is too short cannot be given back.

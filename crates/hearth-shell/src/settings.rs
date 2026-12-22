@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tracing::warn;
 
+use crate::state::text_entry::Arrangement;
 use crate::state::{Key, Memory, Mode};
 
 /// Everything the console keeps for the player beside games and saves.
@@ -35,6 +36,9 @@ pub struct Preferences {
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
+    /// Where the letters of the on-screen keyboard stand, when it is not as
+    /// the language has them.
+    pub keyboard: Option<Arrangement>,
 }
 
 impl Default for Preferences {
@@ -46,6 +50,7 @@ impl Default for Preferences {
             picture: PictureSettings::default(),
             vibration: true,
             reduced_motion: false,
+            keyboard: None,
         }
     }
 }
@@ -62,6 +67,8 @@ struct Stored {
     fill_the_screen: bool,
     vibration: bool,
     reduced_motion: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keyboard: Option<Arrangement>,
     displays: Vec<StoredDisplay>,
 }
 
@@ -131,6 +138,7 @@ impl Settings {
             },
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+            keyboard: reader.take("keyboard", default.keyboard),
         };
         let displays = reader
             .take::<Vec<toml::Value>>("displays", Vec::new())
@@ -154,6 +162,7 @@ impl Settings {
             picture,
             vibration,
             reduced_motion,
+            keyboard,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
@@ -164,6 +173,7 @@ impl Settings {
             fill_the_screen: picture.fill_screen,
             vibration,
             reduced_motion,
+            keyboard,
             displays: self
                 .displays
                 .iter()
@@ -292,6 +302,7 @@ mod tests {
             },
             vibration: false,
             reduced_motion: true,
+            keyboard: Some(Arrangement::Qwertz),
         };
         settings.displays = vec![
             (
@@ -330,6 +341,7 @@ around-the-picture = "blurred"
 fill-the-screen = true
 vibration = false
 reduced-motion = true
+keyboard = "azerty"
 
 [[displays]]
 mode = "external"
@@ -358,6 +370,7 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                 },
                 vibration: false,
                 reduced_motion: true,
+                keyboard: Some(Arrangement::Azerty),
             }
         );
         assert_eq!(

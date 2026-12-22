@@ -410,6 +410,15 @@ impl TextEntry {
         keys::at(&self.keys, self.focus)
     }
 
+    /// Whether holding the focused key opens the accented forms of its letter.
+    pub fn focus_has_forms(&self) -> bool {
+        self.focus()
+            .is_some_and(|index| match self.keys[index].key {
+                Key::Char(c) => keys::forms(c).chars().any(|form| self.allows(form)),
+                _ => false,
+            })
+    }
+
     /// The keys that a finger or a button holds, as indices in
     /// [`TextEntry::keys`].
     pub fn pressed(&self) -> Vec<usize> {
@@ -665,7 +674,12 @@ impl TextEntry {
             }
             Key::Page => {
                 self.page = self.page.other();
-                self.keys = keys::layout(self.arrangement, self.page, self.kind == Kind::Password);
+                self.keys = keys::layout(self.arrangement, self.page, self.is_password());
+                Reply::Nothing
+            }
+            Key::Arrangement => {
+                self.arrangement = self.arrangement.next();
+                self.keys = keys::layout(self.arrangement, self.page, self.is_password());
                 Reply::Nothing
             }
             Key::Reveal => {

@@ -24,10 +24,14 @@ pub struct TextEntryViewRust {
     password: bool,
     /// The keys of each of [`Face::ALL`], and what they were made for.
     faces: Rc<[Vec<KeyView>]>,
-    faces_for: Option<(Arrangement, bool, Charset)>,
+    faces_for: Option<(bool, Charset)>,
+    /// What the keys of `faces` read, and what the labels were made for.
+    labels: Rc<[Vec<String>]>,
+    labels_for: Option<(bool, Arrangement)>,
     face: ffi::Face,
     shift: ffi::Shift,
     focus: i32,
+    focus_has_forms: bool,
     pressed: Vec<i32>,
     text: String,
     caret: i32,
@@ -42,8 +46,6 @@ pub struct TextEntryViewRust {
 #[derive(Clone, PartialEq)]
 struct KeyView {
     placed: Placed,
-    /// What a character key reads.
-    label: Option<char>,
     allowed: bool,
 }
 
@@ -64,9 +66,12 @@ impl Default for TextEntryViewRust {
             password: false,
             faces: Rc::new([]),
             faces_for: None,
+            labels: Rc::new([]),
+            labels_for: None,
             face: ffi::Face::LettersFace,
             shift: ffi::Shift::ShiftOff,
             focus: -1,
+            focus_has_forms: false,
             pressed: Vec::new(),
             text: String::new(),
             caret: 0,
@@ -85,11 +90,17 @@ impl TextEntryViewRust {
     fn of(subject: TextSubject, entry: &TextEntry, before: &Self) -> Self {
         let text = entry.text();
         let variants = entry.variants();
-        let faces_for = Some((entry.arrangement(), entry.is_password(), entry.charset()));
+        let faces_for = Some((entry.is_password(), entry.charset()));
         let faces = if before.faces_for == faces_for {
             Rc::clone(&before.faces)
         } else {
             Rc::new(Face::ALL.map(|face| key_views(entry, face)))
+        };
+        let labels_for = Some((entry.is_password(), entry.arrangement()));
+        let labels = if before.labels_for == labels_for {
+            Rc::clone(&before.labels)
+        } else {
+            Rc::new(Face::ALL.map(|face| key_labels(entry, face)))
         };
         Self {
             open: true,
@@ -101,6 +112,8 @@ impl TextEntryViewRust {
             password: entry.is_password(),
             faces,
             faces_for,
+            labels,
+            labels_for,
             face: match entry.face() {
                 Face::Letters => ffi::Face::LettersFace,
                 Face::Capitals => ffi::Face::CapitalsFace,
@@ -112,6 +125,7 @@ impl TextEntryViewRust {
                 Shift::Lock => ffi::Shift::ShiftLock,
             },
             focus: entry.focus().map_or(-1, index),
+            focus_has_forms: entry.focus_has_forms(),
             pressed: entry.pressed().into_iter().map(index).collect(),
             caret: utf16_position(&text, entry.caret()),
             text,
@@ -162,7 +176,7 @@ impl TextEntryView {
         let before = std::mem::replace(&mut *self.as_mut().rust_mut(), after);
         let after = self.rust();
         type Notify = fn(Pin<&mut TextEntryView>);
-        let changes: [(bool, Notify); 15] = [
+        let changes: [(bool, Notify); 17] = [
             (
                 before.subject != after.subject
                     || before.minimum != after.minimum
@@ -170,9 +184,14 @@ impl TextEntryView {
                 Self::subject_changed,
             ),
             (before.faces_for != after.faces_for, Self::faces_changed),
+            (before.labels_for != after.labels_for, Self::labels_changed),
             (before.face != after.face, Self::face_changed),
             (before.shift != after.shift, Self::shift_changed),
             (before.focus != after.focus, Self::focus_changed),
+            (
+                before.focus_has_forms != after.focus_has_forms,
+                Self::focus_has_forms_changed,
+            ),
             (before.pressed != after.pressed, Self::pressed_changed),
             (before.text != after.text, Self::text_changed),
             (before.caret != after.caret, Self::caret_changed),
@@ -207,12 +226,25 @@ impl TextEntryView {
         faces
     }
 
+    pub(crate) fn labels(&self) -> QList<QVariant> {
+        let mut faces = QList::default();
+        for labels in self.labels.iter() {
+            let labels: QStringList = labels.iter().map(QString::from).collect();
+            faces.append(QVariant::from(&labels));
+        }
+        faces
+    }
+
     pub(crate) fn face(&self) -> ffi::Face {
         self.face
     }
 
     pub(crate) fn shift(&self) -> ffi::Shift {
         self.shift
+    }
+
+    pub(crate) fn focus_has_forms(&self) -> bool {
+        self.focus_has_forms
     }
 
     pub(crate) fn focus(&self) -> i32 {
@@ -284,17 +316,26 @@ fn key_views(entry: &TextEntry, face: Face) -> Vec<KeyView> {
     entry
         .keys_of(face)
         .into_iter()
+        .map(|placed| KeyView {
+            placed,
+            allowed: match placed.key {
+                Key::Char(c) => entry.allows(c),
+                _ => true,
+            },
+        })
+        .collect()
+}
+
+/// What the keys of a face read, for those of a character and of the
+/// arrangement.
+fn key_labels(entry: &TextEntry, face: Face) -> Vec<String> {
+    entry
+        .keys_of(face)
+        .into_iter()
         .map(|placed| match placed.key {
-            Key::Char(c) => KeyView {
-                placed,
-                label: Some(face.label(c)),
-                allowed: entry.allows(c),
-            },
-            _ => KeyView {
-                placed,
-                label: None,
-                allowed: true,
-            },
+            Key::Char(c) => face.label(c).to_string(),
+            Key::Arrangement => entry.arrangement().name().to_owned(),
+            _ => String::new(),
         })
         .collect()
 }
@@ -302,11 +343,9 @@ fn key_views(entry: &TextEntry, face: Face) -> Vec<KeyView> {
 fn keys(face: &[KeyView]) -> QList<QVariant> {
     let mut keys = QList::default();
     for key in face {
-        let label = key.label.map(String::from).unwrap_or_default();
         let mut map = QMap::<QMapPair_QString_QVariant>::default();
         let mut insert = |name: &str, value: QVariant| map.insert(QString::from(name), value);
         insert("kind", QVariant::from(&key_kind(key.placed.key).repr));
-        insert("label", QVariant::from(&QString::from(label.as_str())));
         insert("row", QVariant::from(&i32::from(key.placed.row)));
         insert("column", QVariant::from(&i32::from(key.placed.column)));
         insert("columns", QVariant::from(&i32::from(key.placed.columns)));
@@ -322,6 +361,7 @@ fn key_kind(key: Key) -> ffi::KeyKind {
         Key::Backspace => ffi::KeyKind::BackspaceKey,
         Key::Shift => ffi::KeyKind::ShiftKey,
         Key::Page => ffi::KeyKind::PageKey,
+        Key::Arrangement => ffi::KeyKind::ArrangementKey,
         Key::Space => ffi::KeyKind::SpaceKey,
         Key::Left => ffi::KeyKind::LeftKey,
         Key::Right => ffi::KeyKind::RightKey,

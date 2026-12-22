@@ -645,6 +645,16 @@
             <numerusform>Au moins %Ln caractères</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Hold for accents</source>
+        <extracomment>Beside the button that types: held on a letter, it shows its accented forms.</extracomment>
+        <translation>Maintenir pour les accents</translation>
+    </message>
+    <message>
+        <source>Keyboard layout: %1</source>
+        <extracomment>%1 is where the letters of the on-screen keyboard stand: &quot;AZERTY&quot;.</extracomment>
+        <translation>Disposition du clavier : %1</translation>
+    </message>
 </context>
 <context>
     <name>hearth::WallClock</name>

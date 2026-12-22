@@ -159,7 +159,17 @@ fn the_keys_cover_the_grid_without_hole_or_overlap() {
 
 #[test]
 fn the_pages_together_hold_every_printable_ascii_character() {
+    let letters = |arrangement| -> BTreeSet<_> {
+        let keys = layout(arrangement, Page::Letters, false).into_iter();
+        keys.filter_map(|placed| match placed.key {
+            Key::Char(c) if c.is_ascii() => Some(c),
+            _ => None,
+        })
+        .collect()
+    };
     for arrangement in Arrangement::ALL {
+        assert_eq!(letters(arrangement).len(), 44, "{arrangement:?}");
+        assert_eq!(letters(arrangement), letters(Arrangement::Qwerty));
         let mut typed: BTreeSet<char> = [' '].into();
         for page in [Page::Letters, Page::Symbols] {
             for placed in layout(arrangement, page, false) {
@@ -181,6 +191,39 @@ fn the_focus_starts_on_g_in_every_arrangement() {
         let focused = entry.focus().map(|index| entry.keys()[index].key);
         assert_eq!(focused, Some(Key::Char('g')), "{arrangement:?}");
     }
+}
+
+#[test]
+fn a_key_changes_the_arrangement_and_keeps_the_text() {
+    let mut entry = text_of("a");
+    for arrangement in [
+        Arrangement::Azerty,
+        Arrangement::Qwertz,
+        Arrangement::Qwerty,
+    ] {
+        entry.focus_on(Key::Arrangement);
+        entry.handle(0, Input::Pressed(Action::Accept));
+        entry.handle(0, Input::Released(Action::Accept));
+        assert_eq!(entry.arrangement(), arrangement);
+        assert_eq!(entry.keys(), layout(arrangement, Page::Letters, false));
+        assert_eq!(entry.focused(), Some(Key::Arrangement));
+    }
+    assert_eq!(entry.text(), "a");
+}
+
+#[test]
+fn a_letter_tells_that_it_has_forms() {
+    let mut entry = text();
+    for (key, forms) in [('g', false), ('e', true), ('-', false)] {
+        entry.focus_on(Key::Char(key));
+        assert_eq!(entry.focus_has_forms(), forms, "{key}");
+    }
+    let mut ascii = entry_of(Request {
+        charset: Charset::PrintableAscii,
+        ..TEXT
+    });
+    ascii.focus_on(Key::Char('e'));
+    assert!(!ascii.focus_has_forms());
 }
 
 #[test]
@@ -208,8 +251,13 @@ fn a_password_takes_the_last_column_of_space_for_the_eye() {
             .collect::<Vec<_>>()
     };
     let end = [(Key::Left, 1), (Key::Right, 1), (Key::Done, 2)];
-    let plain = [(Key::Page, 2), (Key::Space, 6)];
-    let eye = [(Key::Page, 2), (Key::Space, 5), (Key::Reveal, 1)];
+    let plain = [(Key::Page, 2), (Key::Arrangement, 2), (Key::Space, 4)];
+    let eye = [
+        (Key::Page, 2),
+        (Key::Arrangement, 2),
+        (Key::Space, 3),
+        (Key::Reveal, 1),
+    ];
     assert_eq!(bottom(false), [&plain[..], &end].concat());
     assert_eq!(bottom(true), [&eye[..], &end].concat());
 }
@@ -955,7 +1003,7 @@ fn up_and_down_keep_their_column_across_wide_keys() {
     entry.click(0, Action::Left);
     assert_eq!(entry.focused(), Some(Key::Space));
     entry.click(0, Action::Up);
-    assert_eq!(entry.focused(), Some(Key::Char('c')));
+    assert_eq!(entry.focused(), Some(Key::Char('v')));
     entry.focus_on(Key::Space);
     entry.click(0, Action::Right);
     assert_eq!(entry.focused(), Some(Key::Left));

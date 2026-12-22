@@ -102,12 +102,19 @@ Rectangle {
         anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
         buttonLabels: root.shell.buttonLabels
-        hints: [
-            {
+        hints: {
+            const variantsOpen = root.entry.variants.length > 0;
+            const back = {
                 button: HintBar.Back,
-                label: root.entry.variants.length > 0 ? Strings.close : Strings.cancel
-            }
-        ]
+                label: variantsOpen ? Strings.close : Strings.cancel
+            };
+            const accents = {
+                button: HintBar.Accept,
+                label: Strings.holdForAccents
+            };
+            // Cancel keeps its place as the other one comes and goes.
+            return root.entry.focusHasForms && !variantsOpen ? [accents, back] : [back];
+        }
     }
 
     Connections {

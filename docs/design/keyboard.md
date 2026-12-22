@@ -37,7 +37,7 @@ Twelve columns and five rows. A wide key covers several columns.
 | 2 | q w e r t y u i o p - _ |
 | 3 | a s d f g h j k l ' @ / |
 | 4 | Shift (2), z x c v b n m , . ! |
-| 5 | Symbols (2), Space (6), Left, Right, Done (2) |
+| 5 | Symbols (2), Arrangement (2), Space (4), Left, Right, Done (2) |
 
 A password takes the last column of Space for the eye.
 
@@ -68,7 +68,7 @@ Together the pages hold every printable ASCII character.
 
 - Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats. Of several keys held, only the last pressed repeats or opens its forms.
 - A character that the request does not allow is greyed. Control characters, line breaks and the characters that change the direction of the text are never allowed.
-- **Arrangement of the letters.** The one that players of the interface's language know, chosen when text entry opens; the digits, the symbols page and every other key stay where they are. The table above is QWERTY. A setting that chooses another than the language's comes with Settings > Language and region.
+- **Arrangement of the letters.** At first the one that players of the interface's language know. The Arrangement key reads its name and goes to the next one; the letters change at once and the text stays. The console keeps the choice, for every text and every player, until the player returns to the language's own, which then follows the language again. All hold the same characters; the digits, the symbols and every other key stay where they are. The table above is QWERTY.
 
 | Arrangement | Languages | Row 2 | Row 3 | Row 4, after Shift |
 |---|---|---|---|---|
@@ -92,7 +92,7 @@ Together the pages hold every printable ASCII character.
 
 In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Close". The other buttons are boundaries. Releasing the A that opened the row does nothing.
 
-The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
+The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone, and "Hold for accents" with A before it while the focused letter has variants. Every key and every variant can be reached with the directions and A. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
 
 ## Touch
 
@@ -130,7 +130,7 @@ The same holds for a controller's press. `cargo xtask text-entry` types by touch
 | 1920x1080 | 27.9 ms | 48.7 ms | 25.9 ms | 46.7 ms |
 | 2560x1080 | 30.0 ms | 53.7 ms | 39.9 ms | 62.7 ms |
 
-Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. The recent row, the library and Settings are not drawn while text entry covers them.
+Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. A change of arrangement replaces only the characters that move. The recent row, the library and Settings are not drawn while text entry covers them.
 
 What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
 

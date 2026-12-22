@@ -817,15 +817,23 @@ impl Shell {
 
     /// Opens text entry over home or Settings, which asks for one text at a
     /// time; `answer` gets the text, or none when the player cancels or
-    /// leaves that screen. The letters stand as the language has them.
+    /// leaves that screen. The letters stand as the player last chose.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
         self.asked_text = Some(AskedText {
             subject,
             over: self.asker(),
-            entry: TextEntry::new(request, Arrangement::of_locale(self.language.locale())),
+            entry: TextEntry::new(request, self.arrangement()),
             answer,
         });
+    }
+
+    /// The arrangement of the letters: the language's, until the player
+    /// chooses another.
+    fn arrangement(&self) -> Arrangement {
+        self.preferences
+            .keyboard
+            .unwrap_or_else(|| Arrangement::of_locale(self.language.locale()))
     }
 
     /// What text entry asks for, and its state, while it is open.
@@ -850,7 +858,15 @@ impl Shell {
         let Some(asked) = &mut self.asked_text else {
             return Vec::new();
         };
-        match asked.entry.handle(self.now_ms, input) {
+        let before = asked.entry.arrangement();
+        let reply = asked.entry.handle(self.now_ms, input);
+        let arrangement = asked.entry.arrangement();
+        if arrangement != before {
+            let of_language = Arrangement::of_locale(self.language.locale());
+            self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
+            return vec![Effect::StoreSettings];
+        }
+        match reply {
             Reply::Nothing => Vec::new(),
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
             Reply::Done(text) => self.answer_text(Some(text)),

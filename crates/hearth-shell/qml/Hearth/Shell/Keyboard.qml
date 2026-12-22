@@ -82,6 +82,7 @@ Item {
                     delegate: KeyboardKey {
                         required property int index
                         required property var modelData
+                        readonly property string label: root.entry.labels[face.index]?.[index] ?? ""
 
                         x: root.columnX(modelData.column) + root.inset
                         y: root.rowY(modelData.row) + root.inset
@@ -90,16 +91,16 @@ Item {
                         metrics: root.metrics
                         buttonLabels: root.buttonLabels
                         kind: modelData.kind
-                        character: modelData.label
+                        character: label
                         icon: root.icon(kind)
-                        word: Strings.keyWord(kind, face.index === TextEntryView.SymbolsFace)
+                        word: kind === TextEntryView.ArrangementKey ? label : Strings.keyWord(kind, face.index === TextEntryView.SymbolsFace)
                         ready: kind === TextEntryView.DoneKey ? root.entry.ready : modelData.allowed
                         showsGlyph: !root.entry.touch
                         // A locked Shift stays down.
                         lit: face.shown && (index === root.focusedKey || root.entry.pressed.includes(index) || kind === TextEntryView.ShiftKey && root.entry.shift === TextEntryView.ShiftLock)
 
                         Accessible.role: Accessible.Button
-                        Accessible.name: kind === TextEntryView.CharacterKey ? character : Strings.keyName(kind, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
+                        Accessible.name: kind === TextEntryView.CharacterKey ? character : kind === TextEntryView.ArrangementKey ? Strings.arrangement(label) : Strings.keyName(kind, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
                         Accessible.ignored: !face.shown
                     }
                 }
