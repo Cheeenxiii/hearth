@@ -237,19 +237,18 @@ pub fn arrange(
         .collect()
 }
 
-/// The toplevel that takes the touches at `position` of `output`. While an
+/// The toplevel that takes the touches at a position of `output`. While an
 /// overlay is mapped it is the topmost one, on the primary output, and
 /// nothing on the others, which are under it too. Otherwise it is the
-/// topmost toplevel of `foreground` that covers the position: `covered`
-/// tells what a toplevel covers of its place. Notices take none.
+/// topmost toplevel of `foreground` that covers the position, as `covers`
+/// tells from its place. Notices take none.
 pub fn touch_target(
     output: usize,
-    position: Point<f64, Logical>,
     outputs: &[Size<i32, Logical>],
     entries: &[Entry],
     foreground: &Foreground,
     shell_bound: bool,
-    covered: impl Fn(usize, Rectangle<i32, Logical>) -> Rectangle<i32, Logical>,
+    covers: impl Fn(usize, Rectangle<i32, Logical>) -> bool,
 ) -> Option<usize> {
     let overlay = entries
         .iter()
@@ -261,10 +260,7 @@ pub fn touch_target(
         .into_iter()
         .rev()
         .find_map(|layer| match layer {
-            Layer::Window { window, rect, .. } => covered(window, rect)
-                .to_f64()
-                .contains(position)
-                .then_some(window),
+            Layer::Window { window, rect, .. } => covers(window, rect).then_some(window),
             Layer::Retained { .. } | Layer::Dim { .. } => None,
         })
 }
@@ -574,15 +570,9 @@ mod tests {
         let left = Point::from((100.0, 100.0));
         let right = Point::from((1000.0, 100.0));
         let target = |output, position, outputs: &[_], entries: &[_], foreground, bound| {
-            touch_target(
-                output,
-                position,
-                outputs,
-                entries,
-                foreground,
-                bound,
-                |_, place| place,
-            )
+            touch_target(output, outputs, entries, foreground, bound, |_, place| {
+                place.to_f64().contains(position)
+            })
         };
         assert_eq!(target(0, left, &two, &entries, &home, true), Some(0));
         assert_eq!(target(1, left, &two, &entries, &home, true), Some(1));
@@ -597,21 +587,14 @@ mod tests {
 
         let dialog = [entry(game(0)), entry(game(0))];
         let beside = |position| {
-            touch_target(
-                0,
-                position,
-                &one,
-                &dialog,
-                &playing,
-                true,
-                |index, place| {
-                    if index == 1 {
-                        rect(900, 0, 200, 200)
-                    } else {
-                        place
-                    }
-                },
-            )
+            touch_target(0, &one, &dialog, &playing, true, |index, place| {
+                let covered = if index == 1 {
+                    rect(900, 0, 200, 200)
+                } else {
+                    place
+                };
+                covered.to_f64().contains(position)
+            })
         };
         assert_eq!((beside(left), beside(right)), (Some(0), Some(1)));
 

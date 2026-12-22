@@ -12,7 +12,7 @@ It ran without a network, on the headless compositor with a software Vulkan driv
 | Wine 11.23 and its Wayland driver, the compositor before this record | No window: the driver requires `wp_viewporter` |
 | The same with `wp_viewporter` | Fullscreen games are right; a dialog is stretched over the whole screen |
 | The same with the decision below | Windowed games, splash screens, dialogs and popups are right, with two patches to Wine |
-| Proton-CachyOS as released, the compositor with the decision below | Windowed games, splash screens and dialogs are right; a popup does not appear |
+| Proton-CachyOS as released, the compositor with the decision below | Windowed games, splash screens, dialogs and popups are right |
 | Xwayland, one X screen for the whole game | A small window is not enlarged, a 4:3 display mode is stretched to 16:9, typed text is wrong |
 | gamescope | Stops at start on a software Vulkan driver, so not evaluated |
 
@@ -33,6 +33,7 @@ The `native` variant of Proton-CachyOS (11.0-20261204) ran the test program and 
   - A window that asks for fullscreen has the size of its place, as before.
   - One that does not keeps its own size. The compositor enlarges or reduces it to its place, its shape kept, with the filter it already uses for a frame of another size.
   - A window with a parent (`xdg_toplevel.set_parent`) is a dialog: centred over its main window, at that window's scale or smaller if it would not fit, and above it. A window without one is a main window, whatever the order in which windows appear.
+  - A popup (`xdg_popup`), which Proton uses for menus, lists and tooltips, is above its window, at its scale and where the game puts it. It takes the touches on it, and never the keyboard.
   - Whatever a game leaves uncovered or transparent is black.
 - **Every window is told that the compositor decorates it** (`xdg-decoration`, always server-side), and Hearth draws no decoration. Proton takes up version 2 of the protocol only and draws a title bar without it. Smithay 0.7.1 offers version 1, so the compositor creates the global itself, until a release of Smithay offers version 2.
 - **`hearth-emu` is unchanged.** It is fullscreen, and draws its bars itself. "Picture", "Around the picture" and "Fill the screen" do not apply to PC games.
@@ -71,7 +72,6 @@ Vulkan drivers and the libraries of Proton that the image lacks come on top; tho
 ## Consequences
 - Hearth follows the versions of Proton-CachyOS and does not patch it. A new version comes with a system update, and is tested before it ships.
 - Proton-CachyOS calls its Wayland driver experimental, and Hearth depends on it.
-- The compositor dismisses popups, which Proton uses for menus, lists and tooltips. It must show those of games before the engine ships.
 - A window that is not fullscreen is composed instead of being handed to a display plane, unless the plane can scale it. A fullscreen game can still use one.
 - The cross-fade between home and a game draws home on top both ways, over the opaque game. A game is now several layers (its black, its windows), and each fading over the other would darken its picture for the 250 ms.
 - A game that needs a mouse is not playable: the seat has no pointer.

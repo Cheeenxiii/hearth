@@ -10,10 +10,12 @@ use std::time::Instant;
 
 use anyhow::Context;
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::render_elements;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
-use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+};
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::{AsRenderElements, render_elements};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
@@ -119,18 +121,23 @@ where
                 let geometry = toplevel.window.geometry();
                 let fit = hearth.fit(*window, *rect);
                 let origin = fit.origin.to_physical(1);
-                elements.extend(
-                    AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
-                        &toplevel.window,
-                        renderer,
-                        origin - geometry.loc.to_physical(1),
-                        1.0.into(),
-                        *alpha,
-                    )
-                    .into_iter()
-                    .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
-                    .map(OutputRenderElements::Window),
-                );
+                for (tree, at) in toplevel.trees() {
+                    elements.extend(
+                        render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+                            renderer,
+                            &tree,
+                            origin + (at - geometry.loc).to_physical(1),
+                            1.0,
+                            *alpha,
+                            Kind::Unspecified,
+                        )
+                        .into_iter()
+                        .map(|element| {
+                            RescaleRenderElement::from_element(element, origin, fit.scale)
+                        })
+                        .map(OutputRenderElements::Window),
+                    );
+                }
                 if matches!(toplevel.kind, ClientKind::Game(_))
                     && hearth.dialog_of(*window).is_none()
                     && !(geometry.size == rect.size && toplevel.is_opaque())
