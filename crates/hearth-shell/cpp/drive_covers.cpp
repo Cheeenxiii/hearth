@@ -1,4 +1,4 @@
-#include "hearth-shell/cpp/drive_covers.h"
+#include "hearth-shell/drive_covers.h"
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>

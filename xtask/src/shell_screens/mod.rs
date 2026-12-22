@@ -211,8 +211,9 @@ impl Session<'_> {
     /// system row and Settings, its picture dimmed and off when `left_alone`,
     /// the recent row scrolled to its end, then, past the row's slots, the
     /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
-    /// played, moved to the display and back, and closed, or into
-    /// `IMPORT_LIBRARY` an import from a USB drive; returns what the checks
+    /// played, moved to the display and back, and closed, with its options
+    /// before it is played and while it is paused, or into `IMPORT_LIBRARY` an
+    /// import from a USB drive; returns what the checks
     /// found.
     fn capture_all(
         &self,
@@ -607,11 +608,20 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            press(plumber, "ui_option")?;
+            let options = capture(
+                "options",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of a game",
+            )?;
+            failures.extend(layout.check_option_entries(&options, false, 0));
+            press(plumber, "ui_option")?;
             capture(
                 "home-english",
                 STILL,
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
-                "home back on its first game",
+                "home back on its first game, after its options",
             )?;
             self.localed.set_locale(FRENCH)?;
             wait_until(
@@ -671,6 +681,34 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home with the game paused",
             )?;
+            press(plumber, "ui_option")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "details",
+                STILL,
+                &|frame| layout.shows_details(frame),
+                "the details of the paused game",
+            )?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_down")?;
+            let options = capture(
+                "options-paused",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of the paused game",
+            )?;
+            failures.extend(layout.check_option_entries(&options, true, 2));
+            press(plumber, "ui_accept")?;
+            capture(
+                "options-close",
+                STILL,
+                &|frame| layout.shows_options_dialog(frame),
+                "the close dialog over the options",
+            )?;
+            for _ in ["the dialog", "the options"] {
+                press(plumber, "ui_back")?;
+            }
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
             press(plumber, "ui_accept")?;

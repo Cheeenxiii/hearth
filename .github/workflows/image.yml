@@ -154,7 +154,7 @@ jobs:
             out/mkosi/packages
             out/mkosi/databases
             out/mkosi/build
-          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/**', 'xtask/src/cores/**') }}
+          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs') }}
           restore-keys: mkosi-${{ env.snapshot }}-
 
       # Cargo rebuilds what is newer than its output. A cache that main saved
@@ -238,7 +238,7 @@ jobs:
         run: target/debug/xtask vm --twin tv-1080p --scenario services --label services
 
       - name: Games are imported from a USB drive with a gamepad, then played
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --payload out/payload --timeout 600
 
       - name: The shell is killed during play and the game carries on

@@ -17,6 +17,7 @@ DialogTemplate {
         return shell.homeDialogFocus === 0 ? [cancel] : [cancel,
             {
                 button: HintBar.Accept,
+                //: Stops the import.
                 label: qsTr("Stop")
             }
         ];
@@ -57,6 +58,7 @@ DialogTemplate {
             width: buttons.buttonWidth
             metrics: root.metrics
             focused: root.shell.homeDialogFocus === 1
+            //: Stops the import.
             text: qsTr("Stop")
         }
     }

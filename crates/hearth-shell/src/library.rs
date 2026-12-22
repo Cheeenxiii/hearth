@@ -6,8 +6,9 @@
 //! in title order, by their row.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
-use hearth_games::{Engines, GameId};
+use hearth_games::{ConsoleButtons, Engines, GameId, SystemId};
 use hearth_library::Game;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -15,6 +16,8 @@ pub struct Library {
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
+    /// The buttons of each system whose engine places them.
+    buttons: HashMap<SystemId, ConsoleButtons>,
 }
 
 fn title_order(game: &Game) -> (String, GameId) {
@@ -25,13 +28,27 @@ impl Library {
     pub fn new(mut games: Vec<Game>) -> Self {
         games.sort_by_cached_key(title_order);
         let rows = (0..games.len()).collect();
-        Self { games, rows }
+        Self {
+            games,
+            rows,
+            buttons: HashMap::new(),
+        }
     }
 
     /// The games of `games` that an engine of `engines` runs.
     pub fn playable(mut games: Vec<Game>, engines: &Engines) -> Self {
         games.retain(|game| engines.for_system(game.system).is_some());
-        Self::new(games)
+        let buttons = SystemId::ALL
+            .into_iter()
+            .filter_map(|system| {
+                let buttons = engines.for_system(system)?.buttons(system)?;
+                Some((system, buttons.clone()))
+            })
+            .collect();
+        Self {
+            buttons,
+            ..Self::new(games)
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -44,6 +61,12 @@ impl Library {
 
     pub fn get(&self, index: usize) -> Option<&Game> {
         self.games.get(index)
+    }
+
+    /// The buttons of the console of the game at `index`, if its engine
+    /// places them.
+    pub fn buttons(&self, index: usize) -> Option<&ConsoleButtons> {
+        self.buttons.get(&self.get(index)?.system)
     }
 
     pub fn position(&self, id: &GameId) -> Option<usize> {
@@ -184,6 +207,28 @@ pub(crate) mod tests {
         let library = Library::playable(vec![game(0)?, nes], &Engines::load(engines.path())?);
         assert_eq!(library.len(), 1);
         assert_eq!(library.position(&game(0)?.id), Some(0));
+        Ok(())
+    }
+
+    /// `len` GBA games of an engine that reads A at the right and B at the
+    /// bottom.
+    pub(crate) fn library_with_buttons(len: usize) -> Result<Library, Box<dyn std::error::Error>> {
+        let engines = tempfile::tempdir()?;
+        std::fs::write(
+            engines.path().join("hearth-emu.toml"),
+            "systems = [\"gba\"]\nexec = [\"/usr/bin/hearth-emu\", \"{content}\"]\n\
+             [buttons.gba.original]\na = \"east\"\nb = \"south\"\n",
+        )?;
+        let games = (0..len).map(game).collect::<Result<_, _>>()?;
+        Ok(Library::playable(games, &Engines::load(engines.path())?))
+    }
+
+    #[test]
+    fn a_game_has_the_buttons_its_engine_places() -> Result<(), Box<dyn std::error::Error>> {
+        let placed = library_with_buttons(1)?;
+        assert!(placed.buttons(0).is_some());
+        assert_eq!(placed.buttons(1), None);
+        assert_eq!(library(1)?.buttons(0), None);
         Ok(())
     }
 
