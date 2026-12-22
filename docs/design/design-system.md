@@ -133,7 +133,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `noticeHeight`, `noticeMaxWidth`, `levelIndicatorWidth` | 80, 960, 480 | Notice layer (placed at `marginTop`, right edge at W − `marginX`, where the level indicator also sits, or at W − `overlayPanelWidth` − `space4` while the HOME menu is open) and level indicator |
 | `stepDot`, `stepDotActive` | 12, 36 | StepDots |
 | `scrollIndicatorWidth`, `scrollIndicatorRadius` | 4, 2 | ScrollIndicator bar width and corner radius |
-| `playerDot` | 40 | Numbered player dot, beside the controllers icon and in a controller notice |
+| `playerDot` | 40 | Numbered player dot, beside the controllers icon, at the start of a controller's row and in a controller notice |
 | `readingWidth`, `bootMessageWidth` | 1040, 960 | Width of a paragraph (descriptions, body text, text pages); failure screen text block |
 | `dialogArt`, `panelArt`, `rowArt`, `jumpLetter` | 120, 96, 56, 160 | Art of dialogs; art of a panel header (HOME menu, game options); a game's cover at the start of a row; jump letter |
 | `boundaryNudge`, `panelSlide` | 8, 24 | Edge feedback; distance a panel travels as it fades in |
@@ -226,7 +226,7 @@ For each element, ask whether a picture would help the player find it among seve
 **Everything else is text alone**, in particular:
 
 - the rows of a page inside a settings section, whose section already has the icon; the player reads their values;
-- choices in a list of values, headings, buttons that carry a verb, and body text, except a warning line, which has the `warning` icon;
+- choices in a list of values, headings, buttons that carry a verb, and body text. A warning line under a list or a control has the `warning` icon; the body of a dialog has none;
 - anything without an obvious icon: if none comes to mind within five seconds, use none.
 
 **In every case:**
