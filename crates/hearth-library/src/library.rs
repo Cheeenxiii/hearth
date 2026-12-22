@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! <root>/library.sqlite          the library database
+//! <root>/library.sqlite.damaged-<n>  a database found damaged, set aside
 //! <root>/games/<game id>/game.<extension>
 //! <root>/games/<game id>/cover.<png|jpg>
 //! <root>/incoming/               imports in progress, emptied when the library opens

@@ -1,5 +1,6 @@
 //! The library against real files: a drive is a directory, the console's storage another.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -848,6 +849,82 @@ fn a_lost_database_never_deletes_games() -> TestResult {
     let report = console.import_all()?;
     assert_eq!(report.imported, [id_of(b"a")]);
     assert_eq!(fs::read(content)?, b"a");
+    Ok(())
+}
+
+/// The files set aside in the library directory, by name, with their content.
+fn set_aside(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn std::error::Error>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.contains("damaged") {
+            files.insert(name, fs::read(entry.path())?);
+        }
+    }
+    Ok(files)
+}
+
+/// Overwrites the page of the database that `object`, a table or an index, starts at.
+fn damage(root: &Path, object: &str) -> TestResult {
+    let (page, size): (u16, u16) = database(root)?.query_row(
+        "SELECT rootpage, page_size FROM sqlite_schema, pragma_page_size WHERE name = ?1",
+        [object],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let path = root.join("library.sqlite");
+    let mut bytes = fs::read(&path)?;
+    let (page, size) = (usize::from(page), usize::from(size));
+    bytes[(page - 1) * size..page * size].fill(0xa5);
+    Ok(fs::write(path, bytes)?)
+}
+
+#[test]
+fn a_damaged_database_is_set_aside_and_replaced() -> TestResult {
+    let mut console = Console::new()?;
+    console.put("a.gba", b"a")?;
+    let damages: [&dyn Fn(&Path) -> TestResult; 5] = [
+        &|root| Ok(fs::write(root.join("library.sqlite"), [0xa5; 8192])?),
+        &|root| damage(root, "games"),
+        &|root| damage(root, "sqlite_autoindex_games_1"),
+        &|root| damage(root, "sources"),
+        &|root| damage(root, "sqlite_autoindex_sources_1"),
+    ];
+    let mut expected = BTreeMap::new();
+    for (index, damage) in damages.iter().enumerate() {
+        assert_eq!(console.import_all()?.imported, [id_of(b"a")]);
+        console = console.reopen_after(|root| {
+            damage(root)?;
+            let bytes = fs::read(root.join("library.sqlite"))?;
+            expected.insert(format!("library.sqlite.damaged-{}", index + 1), bytes);
+            Ok(())
+        })?;
+        assert!(console.titles()?.is_empty());
+        assert!(set_aside(&console.library_root)? == expected);
+        let game = console
+            .library_root
+            .join("games")
+            .join(id_of(b"a").to_string());
+        assert_eq!(fs::read(game.join("game.gba"))?, b"a");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_database_that_cannot_be_opened_is_not_taken_for_a_damaged_one() -> TestResult {
+    let console = Console::new()?;
+    console.put("a.gba", b"a")?;
+    console.import_all()?;
+    let console = console.reopen_after(|root| {
+        let (database, away) = (root.join("library.sqlite"), root.join("away"));
+        fs::rename(&database, &away)?;
+        fs::create_dir(&database)?;
+        assert!(Library::open(root, root).is_err());
+        assert!(set_aside(root)?.is_empty());
+        fs::remove_dir(&database)?;
+        Ok(fs::rename(&away, &database)?)
+    })?;
+    assert_eq!(console.titles()?, ["a"]);
     Ok(())
 }
 
