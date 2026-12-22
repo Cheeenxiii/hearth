@@ -379,6 +379,13 @@ Type=exec
 ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 115200
 ";
 
+/// Drop-in of the network services in the wireless scenario: they start only once the
+/// compositor listens, so a session that waited for one of them would never start.
+const LATE_NETWORK_DROPIN: &str = "\
+[Service]
+ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
+";
+
 /// User unit of the wireless scenario: pairs the gamepad and joins the networks as the
 /// shell does.
 fn wireless_unit() -> String {
@@ -696,6 +703,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             Credential::new(
                 format!("systemd.extra-unit.{ADAPTER_SERVICE}"),
                 ADAPTER_SERVICE_UNIT,
+            ),
+            Credential::new(
+                "systemd.unit-dropin.NetworkManager.service",
+                LATE_NETWORK_DROPIN,
+            ),
+            Credential::new(
+                "systemd.unit-dropin.systemd-resolved.service",
+                LATE_NETWORK_DROPIN,
             ),
             Credential::new(
                 "tmpfiles.extra",

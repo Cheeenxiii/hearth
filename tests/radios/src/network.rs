@@ -53,13 +53,18 @@ async fn join(service: Service<Command, Event>) -> Result<()> {
     })
     .await?;
 
-    service.send(join_with(&wpa2, "not the password")?).await?;
-    wait_wifi(&service, "wrong-password-refused", |wifi| {
-        wifi.failure.as_ref().is_some_and(|failure| {
-            failure.network == wpa2 && failure.reason == Failure::WrongPassphrase
+    for (id, what) in [
+        (&wpa2, "wrong-wpa2-password-refused"),
+        (&wpa3, "wrong-wpa3-password-refused"),
+    ] {
+        service.send(join_with(id, "not the password")?).await?;
+        wait_wifi(&service, what, |wifi| {
+            wifi.failure.as_ref().is_some_and(|failure| {
+                failure.network == *id && failure.reason == Failure::WrongPassphrase
+            })
         })
-    })
-    .await?;
+        .await?;
+    }
     service.send(join_with(&wpa2, PASSWORD)?).await?;
     wait_wifi(&service, "wpa2-joined", |wifi| connected(wifi, &wpa2)).await?;
 

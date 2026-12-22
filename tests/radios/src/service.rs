@@ -9,8 +9,7 @@ use async_channel::{Receiver, Sender};
 use async_io::Timer;
 use futures_util::future::{self, Either};
 
-/// The longest wait for a report: a machine without hardware virtualization is slow, and
-/// NetworkManager tries a refused password several times.
+/// The longest wait for a report: a machine without hardware virtualization is slow.
 const TIMEOUT: Duration = Duration::from_secs(90);
 
 pub struct Service<C, E> {
