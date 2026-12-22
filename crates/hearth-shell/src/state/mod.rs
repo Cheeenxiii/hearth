@@ -965,6 +965,10 @@ impl Shell {
 
     fn dispatch(&mut self, input: Input) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep && input.is_game_report() {
+            // A game found on waking is adopted as the compositor has it.
+            if let Input::GameMapped(instance) = &input {
+                self.mapped.insert(instance.clone());
+            }
             self.asleep_reports.push(input);
             return Vec::new();
         }

@@ -3298,3 +3298,16 @@ fn a_recovered_game_whose_picture_went_while_asleep_is_stopped_in_time() -> Test
     );
     Ok(())
 }
+
+#[test]
+fn a_recovered_game_that_maps_while_asleep_stays_paused_on_waking() -> TestResult {
+    let mut shell = Shell::new(library(10)?, Memory::new());
+    shell.handle(0, Input::Foreground(None));
+    shell.handle(0, Input::GoingToSleep);
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    assert!(!shell.handle(0, Input::Woke).contains(&Effect::ResumeGame));
+    assert_eq!(shell.screen(), &home());
+    assert_eq!(shell.suspended_game(), Some(1));
+    Ok(())
+}
