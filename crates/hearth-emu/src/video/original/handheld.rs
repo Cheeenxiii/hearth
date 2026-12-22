@@ -1,4 +1,4 @@
-//! The unlit LCD of a handheld: its colours, the slow response of its pixels
+//! The LCD of a handheld: its colours, the slow response of its pixels
 //! and, when the picture is large enough, the gaps between them.
 #![allow(unsafe_code)]
 
@@ -47,6 +47,10 @@ impl Lcd {
             ),
             Handheld::GameBoyAdvance => (
                 include_str!("../../../shaders/handheld/gba-color.frag"),
+                include_str!("../../../shaders/handheld/lcd3x.frag"),
+            ),
+            Handheld::NintendoDs => (
+                include_str!("../../../shaders/handheld/nds-color.frag"),
                 include_str!("../../../shaders/handheld/lcd3x.frag"),
             ),
         };

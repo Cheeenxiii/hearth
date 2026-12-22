@@ -34,6 +34,8 @@ pub const UNMEASURED_LEVEL: Level = Level::Fast;
 pub enum Handheld {
     GameBoyColor,
     GameBoyAdvance,
+    /// The first model's, for both screens.
+    NintendoDs,
 }
 
 /// The screen a system was made for.
@@ -46,7 +48,7 @@ pub enum Kind {
         /// them.
         phase_per_scanline: f32,
     },
-    /// A handheld's unlit LCD.
+    /// A handheld's LCD.
     HandheldLcd(Handheld),
 }
 
@@ -69,6 +71,7 @@ impl Kind {
             // A Game Boy Color plays the games of both.
             "gb" | "gbc" => Some(Kind::HandheldLcd(Handheld::GameBoyColor)),
             "gba" => Some(Kind::HandheldLcd(Handheld::GameBoyAdvance)),
+            "nds" => Some(Kind::HandheldLcd(Handheld::NintendoDs)),
             _ => None,
         }
     }
@@ -290,7 +293,6 @@ mod tests {
     const TELEVISION: Kind = Kind::Television {
         phase_per_scanline: 0.0,
     };
-
     const LCD: Kind = Kind::HandheldLcd(Handheld::GameBoyAdvance);
 
     fn inputs(kind: Kind, frame: (u32, u32), picture: (u32, u32)) -> Inputs {
@@ -339,6 +341,7 @@ mod tests {
             ("gb", Handheld::GameBoyColor),
             ("gbc", Handheld::GameBoyColor),
             ("gba", Handheld::GameBoyAdvance),
+            ("nds", Handheld::NintendoDs),
         ] {
             assert_eq!(Kind::of_system(system), Some(Kind::HandheldLcd(handheld)));
         }
