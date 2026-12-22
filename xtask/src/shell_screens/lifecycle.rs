@@ -51,6 +51,7 @@ pub fn capture(
             out: &out,
             name: &size,
             bus,
+            left_alone: false,
         };
         let found = live(&session, engine, &data, &catalog)
             .with_context(|| format!("lifecycle at {size}"))?;
