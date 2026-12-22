@@ -172,8 +172,11 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
             sound::CHANNELS
         ),
     );
-    push("-device", "ich9-intel-hda".to_owned());
-    push("-device", "hda-output,audiodev=audio0".to_owned());
+    // A USB sound card plays evenly. QEMU's PCI ones play in steps of about 10 ms, for which
+    // PipeWire has settings that it uses in virtual machines only: a twin does not look like
+    // one, so a third of the sound was silent.
+    push("-device", "qemu-xhci,id=usb".to_owned());
+    push("-device", "usb-audio,bus=usb.0,audiodev=audio0".to_owned());
     push(
         "-device",
         format!("vhost-vsock-pci,guest-cid={}", config.guest_cid),
@@ -211,7 +214,6 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         );
     }
     if let Some(drive) = config.usb_drive {
-        push("-device", "qemu-xhci,id=usb".to_owned());
         push(
             "-drive",
             format!(
@@ -361,8 +363,8 @@ mod tests {
             option_values(&args, "-device"),
             [
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":2,"outputs":[{"name":"hearth-1","xres":800,"yres":1280},{"name":"hearth-2","xres":1920,"yres":1080}]}"#,
-                "ich9-intel-hda",
-                "hda-output,audiodev=audio0",
+                "qemu-xhci,id=usb",
+                "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=1234",
             ]
         );
@@ -431,8 +433,8 @@ mod tests {
             option_values(&args, "-device"),
             [
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
-                "ich9-intel-hda",
-                "hda-output,audiodev=audio0",
+                "qemu-xhci,id=usb",
+                "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=3",
             ]
         );
