@@ -308,6 +308,7 @@ The shell drives game units through the `hearth-games` library.
      unchanged;
    - `Type=notify`, `NotifyAccess=main`, `KillMode=mixed`,
      `TimeoutStartSec=60`, `TimeoutStopSec=5`, `Slice=hearth-games.slice`;
+   - `WatchdogSignal=SIGKILL`, for an engine that asks to be watched, below;
    - `After=hearth-compositor.service`: when the session ends, the game stops
      first and writes its save with its display still there;
    - `AddRef=yes`: the unit stays loaded, with its exit status, until the
@@ -334,6 +335,16 @@ Nintendo DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where
 closing the game leads. A core that fails must crash instead, so that the
 player is told. It sends `STOPPING=1` before every exit that writes a
 save.
+
+An engine that can tell that it still runs asks systemd to watch it: with
+`READY=1` it sends `WATCHDOG_USEC=<microseconds>`, then `WATCHDOG=1` from its
+main loop at least twice in that time. When the signs of life stop, systemd
+kills the unit, which is a crash. It does not count the time the unit is
+frozen (systemd 258 or later, by its source; the image has 262), and starts
+again from zero when the unit is thawed. An engine that asks for nothing is
+never ended this way. `hearth-emu` asks for 10 s, since a crashed game can keep
+its core in a frame for ever; the compositor's own watchdog is shorter, so a
+compositor that hangs is ended before the game that waits for it.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
