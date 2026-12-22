@@ -10,7 +10,7 @@ use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::str::FromStr;
 
 use super::core::{c_str, set_rumble_state};
-use super::{Frontend, Geometry, PixelFormat, Timing, ffi};
+use super::{Frontend, Geometry, PixelFormat, TARGET_SAMPLE_RATE, Timing, ffi};
 
 /// A value for one of the core's options, in place of the core's default:
 /// `--option <key>=<value>`.
@@ -158,6 +158,11 @@ impl Environment {
             ffi::ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION => {
                 // SAFETY: the command takes `unsigned *`.
                 unsafe { write(data.cast::<c_uint>(), 1) };
+                true
+            }
+            ffi::ENVIRONMENT_GET_TARGET_SAMPLE_RATE => {
+                // SAFETY: the command takes `unsigned *`.
+                unsafe { write(data.cast::<c_uint>(), TARGET_SAMPLE_RATE) };
                 true
             }
             ffi::ENVIRONMENT_SET_GEOMETRY => {

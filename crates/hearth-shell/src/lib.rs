@@ -10,6 +10,7 @@ pub mod drives;
 pub mod importer;
 pub mod input;
 mod io_priority;
+pub mod language;
 pub mod library;
 pub mod logind;
 pub mod paths;

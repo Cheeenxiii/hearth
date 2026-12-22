@@ -99,6 +99,11 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 /// `SYSLOG_IDENTIFIER`s of the shell and of the game host, and what they log as a game
 /// starts, comes back to the front, and as the game host writes its save on its way out.
 const SHELL_IDENTIFIER: &str = "hearth-shell";
+/// The shell's `MESSAGE` when it reads the system locale, with the interface's language
+/// in `LANGUAGE`.
+const SYSTEM_LOCALE: &str = "system locale";
+/// The language the services scenario chooses.
+const CHOSEN_LANGUAGE: &str = "fr_FR";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
@@ -189,7 +194,8 @@ pub enum Scenario {
     /// events reach a reader is left to the scenarios that run a game or the shell.
     Controller,
     /// The compositor boots as in `boot`, and the player's session sets the time zone and
-    /// mounts a USB drive without a prompt, read-only, after a writable mount is refused.
+    /// the language, which the shell follows, and mounts a USB drive without a prompt,
+    /// read-only, after a writable mount is refused.
     Services,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
@@ -338,6 +344,10 @@ pub struct Observations {
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The language the shell last took from the system locale.
+    pub language: Option<String>,
+    /// The shell changed to the language the services scenario chose.
+    pub language_followed: bool,
     /// The same for the install scenario's unit of each system.
     pub install: Option<bool>,
     pub installed: Option<bool>,
@@ -648,6 +658,10 @@ impl Observations {
             }
         } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
+        } else if let Some(language) = shell_language(entry) {
+            let before = self.language.replace(language.to_owned());
+            self.language_followed |=
+                language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
         } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
@@ -755,7 +769,8 @@ pub enum Verdict {
 ///   the compositor saw a controller connected and one with the gamepad's button labels,
 ///   which the image's udev hwdb gives it; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
-/// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
+/// - Services passes once Boot passes, its unit finished and the shell took the language it
+///   chose; it fails if the unit failed.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
@@ -834,8 +849,10 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         }
         Scenario::Services => match observations.services {
             Some(false) => Verdict::Failed(format!("{SERVICES_UNIT} failed")),
-            Some(true) => evaluate(Scenario::Boot, machine, observations),
-            None => match evaluate(Scenario::Boot, machine, observations) {
+            Some(true) if observations.language_followed => {
+                evaluate(Scenario::Boot, machine, observations)
+            }
+            _ => match evaluate(Scenario::Boot, machine, observations) {
                 failed @ Verdict::Failed(_) => failed,
                 _ => Verdict::Pending,
             },
@@ -1366,6 +1383,17 @@ fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
         UNIT_FAILED_MESSAGE_ID => Some(false),
         _ => None,
     }
+}
+
+/// The language an entry reports that the shell took from the system locale.
+fn shell_language(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
+        || entry.text("MESSAGE")? != SYSTEM_LOCALE
+    {
+        return None;
+    }
+    entry.text("LANGUAGE")
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -2085,6 +2113,61 @@ mod tests {
     }
 
     #[test]
+    fn services_passes_once_boot_passes_its_unit_finished_and_the_language_changed() {
+        let services = |entries: &[Entry]| {
+            evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
+        };
+        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
+        let speaks = |language| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("MESSAGE", SYSTEM_LOCALE),
+                ("LANGUAGE", language),
+            ])
+        };
+        assert_eq!(services(&[finished()]), Verdict::Pending);
+        assert_eq!(
+            services(&[frame_1(P1), frame_2(P1), started()]),
+            Verdict::Pending
+        );
+        for language in ["en_GB", CHOSEN_LANGUAGE] {
+            assert_eq!(
+                services(&[
+                    frame_1(P1),
+                    frame_2(P1),
+                    started(),
+                    shell_started(),
+                    speaks(language),
+                    finished()
+                ]),
+                Verdict::Pending
+            );
+        }
+        assert_eq!(
+            services(&[
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started(),
+                speaks("en_GB"),
+                finished(),
+                speaks(CHOSEN_LANGUAGE)
+            ]),
+            Verdict::Passed
+        );
+        for failure in [
+            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
+            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
+        ] {
+            assert!(matches!(
+                services(&[frame_1(P1), frame_2(P1), started(), failure]),
+                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
+            ));
+        }
+    }
+
+    #[test]
     fn factory_reset_is_decided_by_the_version_and_the_data_of_the_second_boot() {
         let version = |boot_id: &str, version: &str| {
             entry(&[
@@ -2161,38 +2244,6 @@ mod tests {
             vec![medium(), disk(), vec![boot_entry("c")]],
         ] {
             assert!(matches!(install(boots), Verdict::Failed(_)));
-        }
-    }
-
-    #[test]
-    fn services_passes_once_boot_passes_and_its_unit_finished() {
-        let services = |entries: &[Entry]| {
-            evaluate(Scenario::Services, machine(&outputs()), &observe(entries))
-        };
-        let finished = || services_unit(UNIT_STARTED_MESSAGE_ID, "done");
-        assert_eq!(services(&[finished()]), Verdict::Pending);
-        assert_eq!(
-            services(&[frame_1(P1), frame_2(P1), started()]),
-            Verdict::Pending
-        );
-        assert_eq!(
-            services(&[
-                frame_1(P1),
-                frame_2(P1),
-                started(),
-                shell_started(),
-                finished()
-            ]),
-            Verdict::Passed
-        );
-        for failure in [
-            services_unit(UNIT_STARTED_MESSAGE_ID, "failed"),
-            services_unit(UNIT_FAILED_MESSAGE_ID, ""),
-        ] {
-            assert!(matches!(
-                services(&[frame_1(P1), frame_2(P1), started(), failure]),
-                Verdict::Failed(reason) if reason.contains(SERVICES_UNIT)
-            ));
         }
     }
 

@@ -453,7 +453,7 @@ pub async fn follow(report: impl Fn(Input)) {
     let mut reported = Vec::new();
     let mut lost = false;
     loop {
-        let result = match bus::system(MOUNT_TIMEOUT).await {
+        let result = match bus::system_waiting(MOUNT_TIMEOUT).await {
             Ok(bus) => watch(&bus, &mut devices, &mut reported, &report, || lost = false).await,
             Err(error) => Err(error),
         };

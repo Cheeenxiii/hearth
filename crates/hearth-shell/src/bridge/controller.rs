@@ -525,6 +525,9 @@ pub mod ffi {
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
+        /// `locale` and `translation` changed.
+        #[qsignal]
+        fn language_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -698,6 +701,11 @@ pub mod ffi {
         /// not imported.
         #[qinvokable]
         fn set_import_lines(self: Pin<&mut ShellController>, lines: i32);
+
+        /// The locale of the interface's language, such as "en_GB".
+        fn locale(self: &ShellController) -> QString;
+        /// The translation into it, which lives as long as the process.
+        fn translation(self: &ShellController) -> &[u8];
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
