@@ -12,6 +12,7 @@ use crate::importer::{Found, Report};
 use crate::library::Library;
 use crate::library::tests::{game, library, library_with_buttons, played};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
+use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
 const OTHER_UNIT: &str = "hearth-game-2.service";
@@ -149,7 +150,11 @@ impl Console {
             .iter()
             .filter_map(|notice| match notice.subject {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
-                Subject::Console | Subject::Displays | Subject::Import | Subject::Drive(_) => None,
+                Subject::Console
+                | Subject::Displays
+                | Subject::Import
+                | Subject::Drive(_)
+                | Subject::Update => None,
             })
             .collect()
     }
@@ -3952,11 +3957,17 @@ fn a_drive_leads_from_its_scan_to_the_choice_of_its_new_games() -> ImportResult 
     assert_eq!(console.step(), Some(ImportStep::NoDrive));
     assert_eq!(
         console.drives(&[1]),
-        [Effect::ScanDrive {
-            drive: DriveId(1),
-            scan: ScanId(1),
-            mounts: usb(1).mounts,
-        }]
+        [
+            Effect::LookForUpdate {
+                drive: DriveId(1),
+                mounts: usb(1).mounts,
+            },
+            Effect::ScanDrive {
+                drive: DriveId(1),
+                scan: ScanId(1),
+                mounts: usb(1).mounts,
+            }
+        ]
     );
     console.import(Report::Checked {
         drive: DriveId(1),
@@ -4167,6 +4178,7 @@ fn a_drive_removed_during_the_copy_leads_back_to_the_choice_once_it_returns() ->
     console.import(Report::Finished(report_of(removed, 1)?));
     assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
     console.drives(&[2]);
+    console.update(updates::Report::NotFound(DriveId(2)));
     console.scanned(2, Some(&found(&[])?));
     assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
     assert_eq!(console.kinds(), [NoticeKind::NoGamesFound], "another drive");
@@ -4604,5 +4616,316 @@ fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> Result<(), Box<dyn s
         [unknown, playstation, nintendo],
         [in_place[0], in_place[2], in_place[3]]
     );
+    Ok(())
+}
+
+const NEXT: &str = "0.2.0";
+
+fn update_on(drive: u32) -> Update {
+    Update {
+        drive: DriveId(drive),
+        version: NEXT.into(),
+        source: format!("/run/media/{drive}/hearth").into(),
+    }
+}
+
+impl Console {
+    fn update(&mut self, report: updates::Report) -> Vec<Effect> {
+        self.input(Input::Update(report))
+    }
+
+    /// Connects `drive`, which holds an update.
+    fn offer_update(&mut self, drive: u32) {
+        self.drives(&[drive]);
+        self.update(updates::Report::Found(update_on(drive)));
+        self.settle();
+    }
+
+    /// Opens the System update page from Settings.
+    fn open_update_page(&mut self) {
+        self.open_settings();
+        self.press(Action::Down);
+        self.press(Action::Down);
+        self.press(Action::Accept);
+        self.focus_setting(SettingsRow::SystemUpdate);
+        self.press(Action::Accept);
+        assert_eq!(self.place(), (Section::System, Place::Update));
+    }
+
+    /// Connects drive 1, which holds an update, and applies it.
+    fn apply_update(&mut self) {
+        self.open_update_page();
+        self.offer_update(1);
+        self.press(Action::Accept);
+        assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        assert_eq!(
+            self.press(Action::Accept),
+            [Effect::ApplyUpdate(update_on(1))]
+        );
+        assert_eq!(self.update_step(), Some(UpdateStep::Applying));
+    }
+
+    fn update_ready(&mut self) {
+        self.update(updates::Report::Ready {
+            version: NEXT.into(),
+        });
+        self.settle();
+    }
+
+    fn update_step(&self) -> Option<UpdateStep> {
+        match self.place().1 {
+            Place::UpdateStage { step, .. } => Some(step),
+            _ => None,
+        }
+    }
+
+    fn update_stop(&self) -> Option<Stop> {
+        match self.shell.system_update().progress() {
+            Progress::Stopped { stop, .. } => Some(*stop),
+            _ => None,
+        }
+    }
+
+    fn update_row(&self) -> Option<UpdateRow> {
+        self.shell.system_update().row()
+    }
+}
+
+#[test]
+fn an_update_is_applied_then_restarts_the_console() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.apply_update();
+    console.update(updates::Report::Applying {
+        version: NEXT.into(),
+        progress: 40,
+    });
+    assert_eq!(
+        *console.shell.system_update().progress(),
+        Progress::Applying {
+            version: NEXT.into(),
+            percent: 40,
+            drive: Some(DriveId(1)),
+        }
+    );
+    console.update_ready();
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    assert_eq!(console.kinds(), [], "the stage tells it");
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Request(PowerRequest::Restart)]
+    );
+    assert_eq!(console.press(Action::Guide), [], "the stage waits");
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    Ok(())
+}
+
+#[test]
+fn an_update_goes_on_while_its_stage_is_closed() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.apply_update();
+    console.press(Action::Back);
+    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    console.press(Action::Back);
+    assert_eq!(console.input(Input::PowerKey { pressed: true }), []);
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForUpdate]);
+
+    console.update_ready();
+    assert_eq!(console.place().1, Place::Update);
+    assert!(console.kinds().contains(&NoticeKind::UpdateReady));
+    assert_eq!(console.update_row(), Some(UpdateRow::Restart));
+    assert!(!console.shell.writing());
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    Ok(())
+}
+
+#[test]
+fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_page() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.offer_update(1);
+    let found = NoticeKind::UpdateFound(NEXT.into());
+    assert_eq!(console.kinds(), std::slice::from_ref(&found));
+    console.drives(&[]);
+    assert!(!console.kinds().contains(&found), "it left with the drive");
+    assert_eq!(console.update_row(), None);
+
+    console.open_update_page();
+    console.offer_update(2);
+    assert!(!console.kinds().contains(&found));
+    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    Ok(())
+}
+
+#[test]
+fn a_drive_there_at_the_start_is_not_announced() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.input(Input::Drives(vec![Drive {
+        plugged_in: false,
+        ..usb(1)
+    }]));
+    console.update(updates::Report::Found(update_on(1)));
+    assert_eq!(console.kinds(), []);
+    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    Ok(())
+}
+
+#[test]
+fn an_update_that_is_not_for_the_console_is_told_and_not_offered() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    console.update(updates::Report::Untrusted(DriveId(1)));
+    assert_eq!(console.kinds(), [NoticeKind::UpdateDamaged]);
+    assert_eq!(console.update_row(), None);
+    Ok(())
+}
+
+#[test]
+fn the_stage_of_an_update_found_closes_with_its_drive() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.offer_update(1);
+    console.press(Action::Accept);
+    console.drives(&[]);
+    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    Ok(())
+}
+
+#[test]
+fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.apply_update();
+    console.drives(&[]);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Applying),
+        "until the service ends"
+    );
+    console.update(updates::Report::Stopped(Failure::NotWritten));
+    console.settle();
+    assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
+    assert_eq!(console.update_stop(), Some(Stop::DriveRemoved));
+    console.press(Action::Accept);
+    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.update_row(), None);
+
+    console.offer_update(2);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    console.update(updates::Report::Stopped(Failure::Damaged));
+    assert!(console.kinds().contains(&NoticeKind::UpdateStopped));
+    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    Ok(())
+}
+
+#[test]
+fn an_update_cut_short_names_the_removal_of_its_drive_reported_after() -> TestResult {
+    let stopped = Some(Stop::Failed(Failure::Damaged));
+    for (wait_ms, expected) in [(500, Some(Stop::DriveRemoved)), (60_000, stopped)] {
+        let mut console = Console::new(3)?;
+        console.apply_update();
+        console.update(updates::Report::Stopped(Failure::Damaged));
+        assert_eq!(console.update_stop(), stopped);
+        console.wait(wait_ms);
+        console.drives(&[]);
+        assert_eq!(console.update_stop(), expected, "{wait_ms} ms after");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.offer_update(1);
+    console.press(Action::Accept);
+    console.drives(&[1, 2]);
+    console.update(updates::Report::Found(Update {
+        version: "0.3.0".into(),
+        ..update_on(2)
+    }));
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::ApplyUpdate(update_on(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_stage_closes_while_its_drive_is_looked_at_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.offer_update(1);
+    console.press(Action::Accept);
+    let mut drive = usb(1);
+    drive.mounts.push("/run/media/1/late".into());
+    console.input(Input::Drives(vec![drive]));
+    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.kinds(), [], "the drive is still there");
+    assert_eq!(console.update_row(), None);
+    Ok(())
+}
+
+#[test]
+fn the_console_stays_awake_to_show_the_end_of_an_update() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    console.apply_update();
+    assert!(!console.wait(3_600_000).contains(&sleep));
+    console.update_ready();
+    assert!(!console.wait(60_000).contains(&sleep));
+    assert!(console.wait(3_600_000).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn nothing_restarts_or_erases_the_console_during_a_write() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.update(updates::Report::Applying {
+        version: NEXT.into(),
+        progress: 0,
+    });
+    console.open_factory_reset();
+    assert_eq!(console.erase_everything(), [Effect::MapNotices]);
+    assert_eq!(console.kinds(), [NoticeKind::WaitForUpdate]);
+    assert!(console.reset_dialog().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_drive_without_games_is_told_once_it_holds_no_update_either() -> ImportResult {
+    let no_games = found(&[])?;
+    let version = NoticeKind::UpdateFound(NEXT.into());
+    for (held, told) in [
+        (updates::Report::Found(update_on(1)), version),
+        (
+            updates::Report::Untrusted(DriveId(1)),
+            NoticeKind::UpdateDamaged,
+        ),
+        (
+            updates::Report::NotFound(DriveId(1)),
+            NoticeKind::NoGamesFound,
+        ),
+    ] {
+        let mut console = Console::new(3)?;
+        console.drives(&[1]);
+        console.scanned(1, Some(&no_games));
+        assert_eq!(console.kinds(), []);
+        console.update(held.clone());
+        assert_eq!(console.kinds(), std::slice::from_ref(&told));
+
+        let mut console = Console::new(3)?;
+        console.drives(&[1]);
+        console.update(held);
+        console.scanned(1, Some(&no_games));
+        assert_eq!(console.kinds(), [told], "in the other order too");
+    }
     Ok(())
 }

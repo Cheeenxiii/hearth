@@ -3,8 +3,8 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, io, thread};
 
 use anyhow::{Context, Result, bail};
 
@@ -18,6 +18,8 @@ const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
 const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
+const UPDATE_FOUND: Event = shell("an update is on the USB drive");
+const UPDATE_READY: Event = shell("the update is ready");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
@@ -77,6 +79,8 @@ const fn compositor(
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits for a step the shell or the game host takes on a press.
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
+/// Waits until an update is written to the disk.
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
@@ -104,6 +108,11 @@ impl Driver {
     /// As `start`, with a USB drive in the console, which the shell has read for games.
     pub fn start_with_drive(handheld: bool) -> Result<Self> {
         Self::start_after(&[HOME_SHOWN, DRIVE_READ], handheld)
+    }
+
+    /// As `start`, with a USB drive in the console, on which the shell has found an update.
+    pub fn start_with_update(handheld: bool) -> Result<Self> {
+        Self::start_after(&[HOME_SHOWN, UPDATE_FOUND], handheld)
     }
 
     fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
@@ -196,14 +205,39 @@ impl Driver {
         self.wait(&[UPDATE_BEING_WRITTEN])
     }
 
-    /// From home: Settings, the last section, its last row, Factory reset, the button that
-    /// erases, then the same one in the dialog, which takes the focus.
-    pub fn open_reset_dialog(&mut self) -> Result<()> {
+    /// From home, applies the update on the USB drive from Settings.
+    pub fn apply_update(&mut self) -> Result<()> {
+        self.open_system_settings()?;
+        // Over Factory reset and About: System update, its row, then Update on the stage.
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A, Press::A])?;
+        println!("waiting for: {}", UPDATE_READY.message);
+        self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
+    }
+
+    /// A on Restart, which has the focus once the update is ready, after a picture of it if
+    /// `pictured`.
+    pub fn restart_updated(&mut self, pictured: bool) -> Result<()> {
+        if pictured {
+            self.capture("update-ready")?;
+        } else {
+            thread::sleep(REST_TIME);
+        }
+        self.controller.press(Press::A)
+    }
+
+    /// From home: Settings, its last section, the last row of it.
+    fn open_system_settings(&mut self) -> Result<()> {
         // Settings is under the recent row, right of Import.
         self.press_all(&[Press::Down, Press::Right, Press::A])?;
         self.press_all(&[Press::Down; LIST_END])?;
         self.controller.press(Press::Right)?;
-        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::Down; LIST_END])
+    }
+
+    /// From home: the last row of Settings, Factory reset, the button that erases, then the
+    /// same one in the dialog, which takes the focus.
+    pub fn open_reset_dialog(&mut self) -> Result<()> {
+        self.open_system_settings()?;
         self.press_all(&[Press::A, Press::Down, Press::A, Press::Right])
     }
 
@@ -221,8 +255,15 @@ impl Driver {
     /// Has the harness take a picture of the screen, once at rest, under `name`.
     fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
-        println!("capture {name}");
         let captured = Path::new(RESULTS_DIR).join(format!("captured-{name}"));
+        // The picture that an earlier boot asked for.
+        match fs::remove_file(&captured) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                return Err(err).with_context(|| format!("removing {}", captured.display()));
+            }
+            _ => {}
+        }
+        println!("capture {name}");
         let deadline = Instant::now() + STEP_TIMEOUT;
         while !captured.exists() {
             if Instant::now() >= deadline {

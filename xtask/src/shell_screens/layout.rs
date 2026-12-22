@@ -718,6 +718,23 @@ impl Home {
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
     }
 
+    /// Whether the System update page shows the row of an update, focused:
+    /// the first one, on a system without a version of its own.
+    pub fn shows_update(&self, frame: &Frame) -> bool {
+        let (_, left) = self.settings_lefts();
+        let row = self.px(CONTENT_TOP + HEADING_LINE + SPACE4);
+        self.framed(frame, left, row) == Some(true)
+    }
+
+    /// Whether a stage shows: text on its left, and neither the sections of
+    /// Settings nor a scrim.
+    pub fn shows_stage(&self, frame: &Frame) -> bool {
+        let controls = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET);
+        let (top, bottom) = (self.px(CONTENT_TOP), self.px(CONTENT_BOTTOM));
+        !self.shows_settings(frame)
+            && frame.lines_in(self.px(MARGIN_X), top, controls - INSET, bottom, BG_BASE) >= 2
+    }
+
     /// A stage of two buttons: the title in the left column, the buttons
     /// stacked in the right one, both centred between the status bar and the
     /// hints, the button `focused` inverted.

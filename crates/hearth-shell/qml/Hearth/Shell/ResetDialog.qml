@@ -62,5 +62,6 @@ DialogTemplate {
         labels: [qsTr("Cancel"), qsTr("Erase")]
         focusIndex: root.focusIndex
         held: root.shell.requestPending
+        lastHeld: root.shell.writing
     }
 }

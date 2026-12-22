@@ -37,6 +37,7 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 use hearth_test_localed::FakeLocaled;
+use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Updates, Writing};
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
@@ -69,6 +70,8 @@ const IDLE_DIM_LEVEL: f64 = 0.3;
 const PLAYED_LIBRARY: usize = 3;
 /// The library games are imported into, some of which it holds.
 const IMPORT_LIBRARY: usize = fixture::TITLES.len();
+/// The version of the update on a USB drive.
+const NEXT_VERSION: &str = "0.2.0";
 /// What a line of the shell's log holds when the QML engine warns.
 const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Binding loop"];
 
@@ -141,6 +144,21 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
+    let sysupdate = FakeSysupdate::start(
+        bus.address(),
+        Updates {
+            newer: Some(NEXT_VERSION),
+            writing: Writing::Waits(42),
+            ..Updates::default()
+        },
+    )?;
+    let system = System {
+        bus,
+        plumber,
+        udisks,
+        sysupdate,
+        localed,
+    };
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
@@ -164,19 +182,11 @@ pub fn run(args: &Args) -> Result<()> {
                 runtime: &runtime,
                 out: &out.join(&library),
                 name: &size,
-                bus: &bus,
-                localed: &localed,
+                system: &system,
                 left_alone: (games, (width, height)) == LEFT_ALONE,
             };
             let mut found = session
-                .capture_all(
-                    &plumber,
-                    &udisks,
-                    &data,
-                    &catalog,
-                    engine.manifests(),
-                    games,
-                )
+                .capture_all(&data, &catalog, engine.manifests(), games)
                 .with_context(|| format!("{library} at {size}"))?;
             failures.extend(
                 found
@@ -199,10 +209,18 @@ struct Session<'a> {
     runtime: &'a Path,
     out: &'a Path,
     name: &'a str,
-    bus: &'a SystemBus,
-    localed: &'a FakeLocaled,
+    system: &'a System,
     /// Whether to leave the shell alone until its display turns off.
     left_alone: bool,
+}
+
+/// The fake services of the system, and their bus.
+struct System {
+    bus: SystemBus,
+    plumber: FakeInputPlumber,
+    udisks: FakeUdisks,
+    sysupdate: FakeSysupdate,
+    localed: FakeLocaled,
 }
 
 impl Session<'_> {
@@ -213,18 +231,23 @@ impl Session<'_> {
     /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
     /// played, moved to the display and back, and closed, with its options
     /// before it is played and while it is paused, or into `IMPORT_LIBRARY` an
-    /// import from a USB drive; returns what the checks
+    /// import from a USB drive, then an update of the system; returns what the checks
     /// found.
     fn capture_all(
         &self,
-        plumber: &FakeInputPlumber,
-        udisks: &FakeUdisks,
         data: &Path,
         catalog: &Path,
         engines: &Path,
         games: usize,
     ) -> Result<Vec<String>> {
-        self.localed.set_locale(ENGLISH)?;
+        let System {
+            bus,
+            plumber,
+            udisks,
+            sysupdate,
+            localed,
+        } = self.system;
+        localed.set_locale(ENGLISH)?;
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
@@ -242,7 +265,7 @@ impl Session<'_> {
                 .arg("--control")
                 .arg(&control)
                 .env("XDG_RUNTIME_DIR", &user_runtime)
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .env("DBUS_SYSTEM_BUS_ADDRESS", bus.address())
                 .env("RUST_LOG", "info")
                 .env_remove("WAYLAND_DISPLAY")
                 .env_remove("NOTIFY_SOCKET")
@@ -275,10 +298,12 @@ impl Session<'_> {
                 .arg(catalog)
                 .arg("--engines")
                 .arg(engines)
+                .arg("--updates")
+                .arg(self.runtime.join("updates"))
                 .env("XDG_RUNTIME_DIR", &user_runtime)
                 .env("WAYLAND_DISPLAY", SOCKET_NAME)
                 .env("QT_QPA_PLATFORM", "wayland")
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+                .env("DBUS_SYSTEM_BUS_ADDRESS", bus.address())
                 .env("NOTIFY_SOCKET", &notify_path)
                 // Qt may log to the journal when its output is not a terminal.
                 .env("QT_FORCE_STDERR_LOGGING", "1")
@@ -529,7 +554,9 @@ impl Session<'_> {
             "the System section",
         )?;
         press(plumber, "ui_right")?;
-        press(plumber, "ui_down")?;
+        for _ in ["System update", "About"] {
+            press(plumber, "ui_down")?;
+        }
         press(plumber, "ui_accept")?;
         let about = capture(
             "settings-about",
@@ -641,7 +668,7 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home back on its first game, after its options",
             )?;
-            self.localed.set_locale(FRENCH)?;
+            localed.set_locale(FRENCH)?;
             wait_until(
                 || {
                     Ok(read_log(&shell_log)?.lines().any(|line| {
@@ -847,6 +874,42 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home after the import",
             )?;
+
+            for button in ["ui_down", "ui_right", "ui_accept"] {
+                press(plumber, button)?;
+            }
+            for _ in 1..SETTINGS_SECTIONS {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            let page = |frame: &Frame| layout.shows_about(frame);
+            capture("update", STILL, &page, "System update without a drive")?;
+            udisks.plug(&FakeDrive {
+                name: "sdb",
+                bus: "usb",
+                label: "HEARTH",
+                size: 32_000_000_000,
+                mounts_at: Some(&fixture::update_drive(data)?),
+            })?;
+            let offers = |frame: &Frame| layout.shows_update(frame);
+            capture("update-page", STILL, &offers, "the version of the drive")?;
+            press(plumber, "ui_accept")?;
+            let choice = |frame: &Frame| layout.check_stage(frame, 0).is_empty();
+            let step = |frame: &Frame| layout.shows_stage(frame);
+            capture("update-found", STILL, &choice, "the update of the drive")?;
+            press(plumber, "ui_accept")?;
+            capture("update-applying", STILL, &step, "the update being applied")?;
+            sysupdate.end(DAMAGED)?;
+            capture("update-stopped", STILL, &step, "the update that stopped")?;
+            for _ in ["Close", "Install version", "Update"] {
+                press(plumber, "ui_accept")?;
+            }
+            capture("update-again", STILL, &step, "the update applied again")?;
+            sysupdate.end(0)?;
+            capture("update-ready", STILL, &choice, "the restart")?;
+            udisks.unplug("sdb")?;
         }
 
         if let Some(status) = shell.0.try_wait()? {

@@ -552,12 +552,6 @@ impl Shell {
         self.import.copying()?.remaining_seconds(self.now_ms)
     }
 
-    /// Whether an import writes to the console's storage: until it ends, the
-    /// console offers neither sleep nor power off.
-    pub(super) fn writing(&self) -> bool {
-        self.import.copying.is_some()
-    }
-
     pub(super) fn open_import(&mut self) -> Vec<Effect> {
         self.import.step = Some(self.import.opening());
         self.screen = Screen::Import { dialog: None };
@@ -780,20 +774,36 @@ impl Shell {
         if waits {
             self.import.step = Some(self.import.reading(id));
         }
+        self.announce_scan(id);
+    }
+
+    /// Tells what the scan of a drive that was plugged in found, unless the
+    /// screen does. A drive without games may be one that holds an update.
+    pub(super) fn announce_scan(&mut self, id: DriveId) {
         let shown = self.import.shows(id);
+        let holds_update = self.update.holds_one(id);
         let Some(source) = self.import.source_mut(id) else {
             return;
         };
-        if !std::mem::take(&mut source.announce) || shown {
-            return;
-        }
         let kind = match &source.scan {
             Scan::Running { .. } => return,
-            Scan::Unreadable => NoticeKind::DriveUnreadable,
-            Scan::Ended(found) if found.contents.games.is_empty() => NoticeKind::NoGamesFound,
-            Scan::Ended(found) => NoticeKind::GamesToImport(found.contents.new_games().count()),
+            Scan::Unreadable => Some(NoticeKind::DriveUnreadable),
+            Scan::Ended(found) if found.contents.games.is_empty() => match holds_update {
+                None if !shown => return,
+                Some(false) => Some(NoticeKind::NoGamesFound),
+                _ => None,
+            },
+            Scan::Ended(found) => {
+                let new = found.contents.new_games().count();
+                Some(NoticeKind::GamesToImport(new))
+            }
         };
-        self.notices.push(kind, Subject::Drive(id), self.now_ms);
+        if std::mem::take(&mut source.announce)
+            && !shown
+            && let Some(kind) = kind
+        {
+            self.notices.push(kind, Subject::Drive(id), self.now_ms);
+        }
     }
 
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
@@ -836,7 +846,6 @@ impl Shell {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
-        self.idle.write_ended(self.now_ms);
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));

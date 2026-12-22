@@ -14,7 +14,7 @@ StageTemplate {
             label: qsTr("Back")
         };
         // A on Back reads the same as B.
-        return shell.resetFocus !== 1 ? [back] : [back,
+        return shell.stageFocus !== 1 ? [back] : [back,
             {
                 button: HintBar.Accept,
                 label: erase
@@ -26,6 +26,9 @@ StageTemplate {
 
     title: qsTr("Factory reset")
     body: {
+        if (shell.updateEnd === Shell.ReadyToRestart)
+            //: %1 is the version of the system that the update brings.
+            return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.").arg(shell.updateVersion);
         const version = shell.consoleVersion;
         if (version === "")
             return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new.");
@@ -40,14 +43,14 @@ StageTemplate {
         PillButton {
             width: root.metrics.buttonStackWidth
             metrics: root.metrics
-            focused: root.showsFocus && root.shell.resetFocus === 0
+            focused: root.showsFocus && root.shell.stageFocus === 0
             text: qsTr("Back")
         }
 
         PillButton {
             width: root.metrics.buttonStackWidth
             metrics: root.metrics
-            focused: root.showsFocus && root.shell.resetFocus === 1
+            focused: root.showsFocus && root.shell.stageFocus === 1
             text: root.erase
         }
     }

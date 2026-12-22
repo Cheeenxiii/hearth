@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use hearth_games::{ButtonLayout, Picture, Surround};
 
+use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, step_in};
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
 
@@ -57,6 +58,7 @@ pub enum SettingsRow {
     ButtonsInGames,
     Vibration,
     ReducedMotion,
+    SystemUpdate,
     About,
     FactoryReset,
 }
@@ -73,7 +75,7 @@ pub enum RowKind {
 }
 
 impl SettingsRow {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -84,6 +86,7 @@ impl SettingsRow {
         Self::ButtonsInGames,
         Self::Vibration,
         Self::ReducedMotion,
+        Self::SystemUpdate,
         Self::About,
         Self::FactoryReset,
     ];
@@ -98,7 +101,9 @@ impl SettingsRow {
             | Self::FillScreen
             | Self::Screen => Section::Display,
             Self::ButtonsInGames | Self::Vibration => Section::Controllers,
-            Self::ReducedMotion | Self::About | Self::FactoryReset => Section::System,
+            Self::ReducedMotion | Self::SystemUpdate | Self::About | Self::FactoryReset => {
+                Section::System
+            }
         }
     }
 
@@ -112,6 +117,7 @@ impl SettingsRow {
             | Self::Screen
             | Self::ButtonsInGames => RowKind::Value,
             Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
+            Self::SystemUpdate => RowKind::Page(Place::Update),
             Self::About => RowKind::Page(Place::About),
             Self::FactoryReset => RowKind::Page(Place::FactoryReset(ResetButton::Back)),
         }
@@ -148,7 +154,10 @@ impl Preferences {
             ),
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
-            SettingsRow::Screen | SettingsRow::About | SettingsRow::FactoryReset => {}
+            SettingsRow::Screen
+            | SettingsRow::SystemUpdate
+            | SettingsRow::About
+            | SettingsRow::FactoryReset => {}
         }
     }
 }
@@ -166,6 +175,14 @@ pub enum Place {
     #[default]
     Sections,
     Rows,
+    /// On the System update page, in place of the content column: on its row
+    /// while it has one.
+    Update,
+    /// On the stage of the update, in place of the whole screen.
+    UpdateStage {
+        step: UpdateStep,
+        focus: UpdateButton,
+    },
     /// On the page, in place of the content column, which takes no focus.
     About,
     /// On the stage, in place of the whole screen, which explains the reset.

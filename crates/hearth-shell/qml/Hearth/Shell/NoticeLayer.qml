@@ -142,6 +142,8 @@ Item {
 
             readonly property string iconName: {
                 switch (kind) {
+                case Shell.Updated:
+                    return "check";
                 case Shell.NowOnThisScreen:
                 case Shell.NowOnExternalScreen:
                 case Shell.NowOnDisplay:
@@ -157,6 +159,9 @@ Item {
                 case Shell.NotEnoughSpace:
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
+                case Shell.WaitForUpdate:
+                case Shell.UpdateFound:
+                case Shell.UpdateReady:
                     return "download-simple";
                 default:
                     return noticeClass === Shell.WarningNotice ? "warning" : "warning-circle";
@@ -189,7 +194,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
                         name: slot.iconName
-                        color: slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
+                        color: slot.kind === Shell.Updated ? Tokens.success : slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
                     }
 
                     UiText {

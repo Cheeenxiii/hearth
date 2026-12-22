@@ -32,12 +32,12 @@ Targets, all unverified: under 15 s from the power button to the first screen on
 
 **Two screens.** Both outputs show the standby fill, then the boot scene. When the first screen is ready, the primary output shows the shell's screen and the secondary its companion ([multi-screen.md](multi-screen.md)).
 
-**Boot after an update** (M2). The shell records the version it installed ([Update](#update)). With the first screen:
+**Boot after an update** (M2). The shell records the version it applies ([Update](#update)). With the first screen:
 
 | Booted version | Notice | Sound |
 |---|---|---|
 | The recorded version | "Updated to version <new>" (`check` icon, tone `success`, 3 s) | `notice`, after `boot` |
-| Older than the recorded version | "The update to version <new> didn't start, so this console is back on version <current>" (`warning` icon, tone `warning`, 6 s) | `notice`, after `boot` |
+| Another one, when the recorded update was ready | "The update to version <new> didn't start, so this console is back on the version before it" (`warning` icon, tone `warning`, 6 s) | `notice`, after `boot` |
 
 The record is then cleared. The notice appears on whatever screen is first (home or first boot), on the primary output.
 
@@ -198,18 +198,18 @@ System update from a USB drive (M2), the reference path, which never needs a net
 
 | From | Event | To | Effects |
 |---|---|---|---|
-| Found | Update | Applying | start the sysupdate job for the drive's version; take the sleep block inhibitor |
+| Found | Update | Applying | record version <new> in `/var/lib/hearth/update.toml`; start the sysupdate job for the drive's version; take the sleep block inhibitor |
 | Found | Later, B | the screen that opened the update | |
 | Found | drive removed | the screen that opened the update | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)), omitted when the copy's notice wins ([Drive removal](navigation.md#system-events)) |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update shows the bar |
-| Applying | job done | Ready, replacing Applying, while Applying is on the stack; otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | record version <new> under `/var/lib/hearth/`; release the inhibitor |
+| Applying | job done | Ready, replacing Applying, while Applying is on the stack; otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | the record of version <new> says that it is ready; release the inhibitor |
 | Applying | drive removed, verification or write error | Stopped, replacing Applying, while Applying is on the stack. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and, on Settings > System > System update, the status line "Update stopped" with its reason; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
-| Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; [greyed](navigation.md#within-a-screen) while an import copies ([Power off and restart](#power-off-and-restart)) |
+| Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; [greyed](navigation.md#within-a-screen) during a write ([Power off and restart](#power-off-and-restart)) |
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
 | Stopped | Close, B | the screen that opened the update | |
 
-A power cut during Applying leaves the running version untouched; the record is written only when the job completes, so the next boot shows no notice and the drive offers the update again. A power cut in the half minute or so after Ready can lose the update as well: the running version starts again and the drive offers the update again.
+A power cut during Applying leaves the running version untouched; its record does not say that the update is ready, so the next boot shows no notice and the drive offers the update again. A power cut in the half minute or so after Ready can lose the update as well: the running version starts again and the drive offers the update again.
 
 **Rollback.** Automatic, at boot ([Boot](#boot)): no screen, the notice only. The shell's settings and library formats under `/var/lib/hearth/` stay readable by the previous version, because a rollback boots it on data the newer version wrote. A version that failed to start is offered again if the drive is inserted again; there is no manual rollback in v1.
 

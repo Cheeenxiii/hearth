@@ -104,6 +104,11 @@
         <extracomment>%1 is the version of the system.</extracomment>
         <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. Le système reste en version %1.</translation>
     </message>
+    <message>
+        <source>Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. La mise à jour vers la version %1 est conservée.</translation>
+    </message>
 </context>
 <context>
     <name>GameDetails</name>
@@ -774,6 +779,14 @@
         <source>Reset</source>
         <translation>Réinitialiser</translation>
     </message>
+    <message>
+        <source>System update</source>
+        <translation>Mise à jour du système</translation>
+    </message>
+    <message>
+        <source>Update from a USB drive.</source>
+        <translation>Mettez la console à jour depuis une clé USB.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -1149,6 +1162,154 @@
     <message>
         <source>The console couldn&apos;t be reset</source>
         <translation>La console n’a pas pu être réinitialisée</translation>
+    </message>
+    <message>
+        <source>The USB drive was removed. This console is unchanged.</source>
+        <translation>La clé USB a été retirée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>The update on this USB drive is damaged. This console is unchanged.</source>
+        <translation>La mise à jour sur cette clé USB est endommagée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>The update couldn&apos;t be written. This console is unchanged.</source>
+        <translation>La mise à jour n’a pas pu être installée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>Wait until the update finishes</source>
+        <translation>Attendez la fin de la mise à jour</translation>
+    </message>
+    <message>
+        <source>Version %1 is on the USB drive, ready to install from Settings &gt; System</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La version %1 est sur la clé USB, prête à installer depuis Paramètres &gt; Système</translation>
+    </message>
+    <message>
+        <source>The update on this USB drive is damaged</source>
+        <translation>La mise à jour sur cette clé USB est endommagée</translation>
+    </message>
+    <message>
+        <source>The system update is ready: restart to finish</source>
+        <translation>La mise à jour du système est prête&#xa0;: redémarrez pour terminer</translation>
+    </message>
+    <message>
+        <source>The system update stopped, and this console is unchanged</source>
+        <translation>La mise à jour du système s’est arrêtée, la console n’a pas été modifiée</translation>
+    </message>
+    <message>
+        <source>Updated to version %1</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Console mise à jour vers la version %1</translation>
+    </message>
+    <message>
+        <source>The update to version %1 didn&apos;t start, so this console is back on the version before it</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La mise à jour vers la version %1 n’a pas démarré, la console est revenue à la version précédente</translation>
+    </message>
+</context>
+<context>
+    <name>UpdatePage</name>
+    <message>
+        <source>System update</source>
+        <translation>Mise à jour du système</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Version</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Redémarrer</translation>
+    </message>
+    <message>
+        <source>Install version %1</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Installer la version %1</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected until the update is ready.</source>
+        <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
+    </message>
+    <message>
+        <source>Ready, restart to finish</source>
+        <translation>Prête, redémarrez pour terminer</translation>
+    </message>
+    <message>
+        <source>Update stopped</source>
+        <translation>Mise à jour interrompue</translation>
+    </message>
+    <message>
+        <source>Plug in a USB drive that holds an update.</source>
+        <translation>Branchez une clé USB qui contient une mise à jour.</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateStage</name>
+    <message>
+        <source>Update</source>
+        <extracomment>The button that installs the update.</extracomment>
+        <translation>Mettre à jour</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Plus tard</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Redémarrer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Updating</source>
+        <translation>Mise à jour en cours</translation>
+    </message>
+    <message>
+        <source>Update ready</source>
+        <translation>Mise à jour prête</translation>
+    </message>
+    <message>
+        <source>Update stopped</source>
+        <translation>Mise à jour interrompue</translation>
+    </message>
+    <message>
+        <source>System update</source>
+        <translation>Mise à jour du système</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected until the update is ready.</source>
+        <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
+    </message>
+    <message>
+        <source>Restart to finish. The console restarts with version %1.</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Redémarrez pour terminer. La console redémarrera avec la version %1.</translation>
+    </message>
+    <message>
+        <source>Version %1 is on the USB drive. Games, saves and settings are kept.</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La version %1 est sur la clé USB. Les jeux, les sauvegardes et les réglages sont conservés.</translation>
+    </message>
+    <message>
+        <source>Version %1 is on the USB drive. This console has version %2. Games, saves and settings are kept.</source>
+        <extracomment>%1 is the version of the system that the update brings, %2 that of the console.</extracomment>
+        <translation>La version %1 est sur la clé USB. Cette console a la version %2. Les jeux, les sauvegardes et les réglages sont conservés.</translation>
+    </message>
+    <message>
+        <source>Restarting closes %1. Progress since the game&apos;s last save will be lost.</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Redémarrer la console ferme %1. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
+        <translation>%L1&#xa0;%</translation>
     </message>
 </context>
 <context>

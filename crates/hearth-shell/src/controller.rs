@@ -36,14 +36,17 @@ use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
+use crate::service;
 use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView, Identity, ImportStep,
     Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome,
-    Place, PowerRequest, ResetButton, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
+    Place, PowerRequest, Progress, ResetButton, Screen, Section, SettingsRow, Shell, Stop, Subject,
+    SystemButton, UpdateRow, UpdateStep,
 };
 use crate::supervisor::Command;
+use crate::updates::{self, Failure};
 
 pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
@@ -59,6 +62,7 @@ pub struct Services {
     pub volume: VolumeSender,
     pub brightness: Sender<BrightnessCommand>,
     pub importer: Sender<importer::Command>,
+    pub updates: Sender<updates::Command>,
 }
 
 pub struct ShellControllerRust {
@@ -135,6 +139,12 @@ impl ShellController {
         self.schedule_tick();
     }
 
+    /// The first frame of home is on screen: the shell has started.
+    pub(crate) fn started(&self) {
+        service::notify_ready();
+        self.ask_updates(updates::Command::Started);
+    }
+
     /// Feeds an input that happens now.
     pub fn handle_now(self: Pin<&mut Self>, input: Input) {
         self.handle(input::now_ms(), input);
@@ -153,7 +163,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 57] = [
+        let changes: [(bool, Notify); 59] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -306,9 +316,11 @@ impl ShellController {
                 Self::settings_place_changed,
             ),
             (
-                before.reset_focus != after.reset_focus,
-                Self::reset_focus_changed,
+                before.stage_focus != after.stage_focus,
+                Self::stage_focus_changed,
             ),
+            (before.writing != after.writing, Self::writing_changed),
+            (before.update != after.update, Self::update_changed),
             (
                 before.settings_section != after.settings_section,
                 Self::settings_section_changed,
@@ -431,6 +443,12 @@ impl ShellController {
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
+            Effect::LookForUpdate { drive, mounts } => {
+                return self.ask_updates(updates::Command::Look { drive, mounts });
+            }
+            Effect::ApplyUpdate(update) => {
+                return self.ask_updates(updates::Command::Apply(update));
+            }
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
@@ -453,6 +471,12 @@ impl ShellController {
     fn ask_importer(&self, command: importer::Command) {
         if self.services.importer.try_send(command).is_err() {
             error!("nothing reads the USB drives any more");
+        }
+    }
+
+    fn ask_updates(&self, command: updates::Command) {
+        if let Err(error) = self.services.updates.try_send(command) {
+            error!(command = ?error.into_inner(), "nothing updates the system any more");
         }
     }
 
@@ -1045,8 +1069,32 @@ impl ShellController {
         self.view.settings_place
     }
 
-    pub(crate) fn reset_focus(&self) -> i32 {
-        self.view.reset_focus
+    pub(crate) fn writing(&self) -> bool {
+        self.view.writing
+    }
+
+    pub(crate) fn update_row(&self) -> ffi::UpdateRow {
+        self.view.update.row
+    }
+
+    pub(crate) fn update_step(&self) -> ffi::UpdateStep {
+        self.view.update.step
+    }
+
+    pub(crate) fn update_version(&self) -> QString {
+        QString::from(self.view.update.version.as_str())
+    }
+
+    pub(crate) fn update_percent(&self) -> i32 {
+        self.view.update.percent
+    }
+
+    pub(crate) fn update_end(&self) -> ffi::UpdateEnd {
+        self.view.update.end
+    }
+
+    pub(crate) fn stage_focus(&self) -> i32 {
+        self.view.stage_focus
     }
 
     pub(crate) fn settings_section(&self) -> ffi::SettingsSection {
@@ -1205,8 +1253,10 @@ struct View {
     system_focus: ffi::SystemButton,
     settings_open: bool,
     import: ImportView,
+    writing: bool,
+    update: UpdateView,
     settings_place: ffi::SettingsPlace,
-    reset_focus: i32,
+    stage_focus: i32,
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
@@ -1335,6 +1385,57 @@ impl TitleView {
     }
 }
 
+/// The update of the system.
+#[derive(Clone, PartialEq)]
+struct UpdateView {
+    row: ffi::UpdateRow,
+    step: ffi::UpdateStep,
+    version: String,
+    /// -1 unless it is being applied.
+    percent: i32,
+    end: ffi::UpdateEnd,
+}
+
+impl UpdateView {
+    fn of(shell: &Shell) -> Self {
+        let update = shell.system_update();
+        Self {
+            row: match update.row() {
+                None => ffi::UpdateRow::NoUpdateRow,
+                Some(UpdateRow::Install) => ffi::UpdateRow::InstallRow,
+                Some(UpdateRow::Restart) => ffi::UpdateRow::RestartRow,
+            },
+            step: match shell.settings_screen().place() {
+                Place::UpdateStage { step, .. } => update_step(step),
+                _ => ffi::UpdateStep::NoUpdateStep,
+            },
+            version: shell.update_version().unwrap_or_default().to_owned(),
+            percent: match update.progress() {
+                Progress::Applying { percent, .. } => i32::from(*percent),
+                _ => -1,
+            },
+            end: match update.progress() {
+                Progress::None | Progress::Applying { .. } => ffi::UpdateEnd::NoEnd,
+                Progress::Ready { .. } => ffi::UpdateEnd::ReadyToRestart,
+                Progress::Stopped { stop, .. } => match stop {
+                    Stop::DriveRemoved => ffi::UpdateEnd::UpdateDriveRemoved,
+                    Stop::Failed(Failure::Damaged) => ffi::UpdateEnd::UpdateFilesDamaged,
+                    Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
+                },
+            },
+        }
+    }
+}
+
+fn update_step(step: UpdateStep) -> ffi::UpdateStep {
+    match step {
+        UpdateStep::Found(_) => ffi::UpdateStep::UpdateStageFound,
+        UpdateStep::Applying => ffi::UpdateStep::UpdateStageApplying,
+        UpdateStep::Ready => ffi::UpdateStep::UpdateStageReady,
+        UpdateStep::Stopped => ffi::UpdateStep::UpdateStageStopped,
+    }
+}
+
 /// A notice as the view shows it; `subject` identifies it.
 #[derive(Clone, PartialEq)]
 struct NoticeView {
@@ -1351,6 +1452,12 @@ impl NoticeView {
     fn of(notice: &Notice, library: &Library) -> Self {
         let name = match (&notice.kind, notice.subject) {
             (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (
+                NoticeKind::UpdateFound(version)
+                | NoticeKind::Updated(version)
+                | NoticeKind::RolledBack(version),
+                _,
+            ) => version.clone(),
             (_, Subject::Game(game)) => library
                 .get(game)
                 .map(|game| game.title.clone())
@@ -1378,8 +1485,9 @@ impl NoticeView {
                 Subject::Console => -1,
                 Subject::Displays => -2,
                 Subject::Import => -3,
+                Subject::Update => -4,
                 Subject::Drive(DriveId(drive)) => {
-                    i32::try_from(drive).map_or(i32::MIN, |drive| -3 - drive)
+                    i32::try_from(drive).map_or(i32::MIN, |drive| -4 - drive)
                 }
             },
             name,
@@ -1501,8 +1609,10 @@ impl View {
             system_focus: system_button(home.system_focus),
             settings_open: shell.settings_open(),
             import: ImportView::of(shell),
+            writing: shell.writing(),
+            update: UpdateView::of(shell),
             settings_place: settings_place(settings.place()),
-            reset_focus: reset_focus(settings.place()),
+            stage_focus: stage_focus(settings.place()),
             settings_section: settings_section(settings.section()),
             settings_focus: optional_index(
                 shell
@@ -1667,16 +1777,21 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
+        Place::Update => ffi::SettingsPlace::AtUpdate,
+        Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
         Place::About => ffi::SettingsPlace::AtAbout,
         Place::FactoryReset(_) => ffi::SettingsPlace::AtFactoryReset,
     }
 }
 
-fn reset_focus(place: Place) -> i32 {
+fn stage_focus(place: Place) -> i32 {
     match place {
         Place::FactoryReset(ResetButton::Back) => 0,
         Place::FactoryReset(ResetButton::Erase) => 1,
-        Place::Sections | Place::Rows | Place::About => -1,
+        Place::UpdateStage { step, focus } => {
+            optional_index(step.buttons().iter().position(|&button| button == focus))
+        }
+        _ => -1,
     }
 }
 
@@ -1700,6 +1815,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
+        SettingsRow::SystemUpdate => ffi::SettingsRow::SystemUpdateRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
         SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
@@ -1823,6 +1939,13 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
+        NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,
+        NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
+        NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
+        NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,
+        NoticeKind::UpdateStopped => ffi::NoticeKind::UpdateStopped,
+        NoticeKind::Updated(_) => ffi::NoticeKind::Updated,
+        NoticeKind::RolledBack(_) => ffi::NoticeKind::RolledBack,
     }
 }
 

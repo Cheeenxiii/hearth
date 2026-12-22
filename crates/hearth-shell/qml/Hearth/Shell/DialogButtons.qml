@@ -14,6 +14,8 @@ Row {
     required property int focusIndex
     // Whether a pending request holds them.
     property bool held: false
+    // Whether the last one, which acts, has nothing to do for now.
+    property bool lastHeld: false
 
     spacing: metrics.space3
 
@@ -27,7 +29,7 @@ Row {
             width: (root.width - (root.labels.length - 1) * root.spacing) / root.labels.length
             metrics: root.metrics
             focused: index === root.focusIndex
-            held: root.held
+            held: root.held || root.lastHeld && index === root.labels.length - 1
             text: modelData
         }
     }

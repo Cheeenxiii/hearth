@@ -87,6 +87,19 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    /// Nor while an update is applied.
+    WaitForUpdate,
+    /// A USB drive connected holds this newer version of the system.
+    UpdateFound(String),
+    /// A USB drive connected holds an update that its signature does not
+    /// match.
+    UpdateDamaged,
+    UpdateReady,
+    UpdateStopped,
+    /// This version runs since the restart.
+    Updated(String),
+    /// This version did not start, and the one before it runs again.
+    RolledBack(String),
 }
 
 impl NoticeKind {
@@ -100,8 +113,12 @@ impl NoticeKind {
             | Self::ImportFinished { .. }
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => Class::Info,
-            Self::DriveUnreadable => Class::Warning,
+            | Self::WaitForImport
+            | Self::WaitForUpdate
+            | Self::UpdateFound(_)
+            | Self::UpdateReady
+            | Self::Updated(_) => Class::Info,
+            Self::DriveUnreadable | Self::UpdateDamaged | Self::RolledBack(_) => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -118,7 +135,8 @@ impl NoticeKind {
             | Self::RestartFailed
             | Self::PowerOffFailed
             | Self::ResetFailed
-            | Self::SwitchFailed => Class::Failure,
+            | Self::SwitchFailed
+            | Self::UpdateStopped => Class::Failure,
         }
     }
 
@@ -130,7 +148,9 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => INFO_MS,
+            | Self::WaitForImport
+            | Self::WaitForUpdate
+            | Self::Updated(_) => INFO_MS,
             _ => FAILURE_MS,
         }
     }
@@ -167,6 +187,8 @@ pub enum Subject {
     Displays,
     /// The import of games.
     Import,
+    /// The update of the system.
+    Update,
     /// A USB drive.
     Drive(DriveId),
 }
