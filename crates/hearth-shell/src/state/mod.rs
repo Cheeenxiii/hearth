@@ -1538,7 +1538,6 @@ impl Shell {
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
-        let indicator_shown = self.indicator.is_some();
         let first_boot_was_covered = !self.first_boot_in_front();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
@@ -1606,14 +1605,9 @@ impl Shell {
         self.indicator = self
             .indicator
             .filter(|indicator| indicator_shows && self.has_level(indicator.level));
-        // Notices that arrive while asleep or under the level indicator wait
-        // for the wake or for its end, and show for their full time from then.
-        if indicator_shown && self.indicator.is_none() {
-            self.notices.restart_waiting(self.now_ms);
-        }
-        if overlays_show && self.indicator.is_none() {
-            self.notices.show_waiting(self.now_ms);
-        }
+        let hidden = !overlays_show || self.indicator.is_some();
+        self.notices.set_hidden(hidden, self.now_ms);
+        self.notices.show_waiting(self.now_ms);
         let notices_wanted = !self.notices.as_slice().is_empty() || self.indicator.is_some();
         if notices_wanted != self.notices_mapped {
             self.notices_mapped = notices_wanted;
@@ -1875,11 +1869,7 @@ impl Shell {
     }
 
     fn notify(&mut self, kind: NoticeKind, subject: Subject) {
-        if self.indicator.is_some() {
-            self.notices.push_hidden(kind, subject, self.now_ms);
-        } else {
-            self.notices.push(kind, subject, self.now_ms);
-        }
+        self.notices.push(kind, subject, self.now_ms);
     }
 
     /// Runs what the display policy decided: its notices here, the rest by
@@ -2095,8 +2085,7 @@ impl Shell {
         {
             Vec::new()
         } else if self.writing() {
-            self.notices
-                .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
+            self.notify(NoticeKind::WaitForImport, Subject::Import);
             Vec::new()
         } else if self.sleep_offered() {
             vec![Effect::Request(PowerRequest::Sleep)]
@@ -2373,7 +2362,6 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
-        self.notices.restart_waiting(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
@@ -2819,8 +2807,7 @@ impl Shell {
             }
         }
         if !taken {
-            self.notices
-                .push(NoticeKind::ClockFailed, Subject::Console, self.now_ms);
+            self.notify(NoticeKind::ClockFailed, Subject::Console);
         }
     }
 
@@ -2829,8 +2816,7 @@ impl Shell {
         if taken {
             self.language = language;
         } else {
-            self.notices
-                .push(NoticeKind::LanguageFailed, Subject::Console, self.now_ms);
+            self.notify(NoticeKind::LanguageFailed, Subject::Console);
         }
     }
 

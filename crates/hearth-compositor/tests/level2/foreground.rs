@@ -358,6 +358,8 @@ fn a_volume_key_goes_to_the_shell_while_a_game_has_the_focus() -> anyhow::Result
     let mut game = connect_game(&mut shell, "game-a")?;
     game.client.show(WindowSpec::opaque(GAME_A))?;
     foreground_game(&mut shell, "game-a")?;
+    game.client.bind_keyboard()?;
+    let focused = game.client.state.keyboard_events.clone();
 
     for (action, pressed) in [("down", true), ("up", false)] {
         compositor.control_ok(&format!("key {KEY_VOLUMEDOWN} {action}"))?;
@@ -369,5 +371,11 @@ fn a_volume_key_goes_to_the_shell_while_a_game_has_the_focus() -> anyhow::Result
                 }
         })?;
     }
+    game.client.roundtrip()?;
+    ensure!(
+        game.client.state.keyboard_events == focused,
+        "the game was told {:?}",
+        game.client.state.keyboard_events
+    );
     Ok(())
 }

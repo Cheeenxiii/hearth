@@ -20,11 +20,9 @@ use hearth_test_inputplumber::{DEFAULT_PROFILE, FakeInputPlumber, ProfileLoad, S
 const SHELL_MODE: u32 = 3;
 /// `InterceptMode` while a game has focus: events pass through to it.
 const GAME_MODE: u32 = 1;
-/// `InterceptMode` InputPlumber switches a device in `GAME_MODE` to when
-/// Guide is pressed.
-const CAPTURED_MODE: u32 = 2;
-/// How long the compositor waits after such an event before writing the
-/// mode its focus requires (ADR 0011).
+/// How long the compositor waits before writing the mode its focus requires
+/// after a Guide press, on which InputPlumber switches a device in
+/// `GAME_MODE` to `SHELL_MODE` (ADR 0011).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// The buttons of `set_game_buttons` with south and east exchanged.
@@ -264,7 +262,7 @@ fn guide_in_pass_mode_gets_the_game_mode_written_back() -> anyhow::Result<()> {
 
     let pressed_at = Instant::now();
     let mode = rig.send(&[("ui_guide", 1.0), ("ui_guide", 0.0)])?;
-    ensure!(mode == CAPTURED_MODE, "guide in pass mode left mode {mode}");
+    ensure!(mode == SHELL_MODE, "guide in pass mode left mode {mode}");
     shell.wait_shell_event("guide during the game", |event| {
         *event == pressed(Action::Guide)
     })?;

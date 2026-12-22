@@ -70,7 +70,7 @@ Delivery of HOME with the real times of its press and of its release, which tell
 
 ### Volume keys of a managed device
 
-The volume keys of a device InputPlumber manages act at home and while a game has the controller ([feedback.md](feedback.md#level-indicator)). State: covered, from InputPlumber's source at the version the image builds. Its device configurations take these keys as keyboard events, which it writes to its virtual keyboard in the intercept modes 0, 1 and 3 that the compositor sets; the compositor reads that keyboard through libinput like any other. Only in mode 2, from a HOME press in a game until the compositor sets mode 3, do they arrive as `ui_volume_up` and `ui_volume_down`. Unverified on a real device.
+The volume keys of a device InputPlumber manages act at home and while a game has the controller ([feedback.md](feedback.md#level-indicator)). State: covered, from InputPlumber's source at the version the image builds. Its device configurations take these keys as keyboard events, which it writes to its virtual keyboard in the intercept modes 1 and 3; the compositor reads that keyboard through libinput like any other. A HOME press in a game switched the device to mode 2, where these events go to D-Bus instead: a key held across it was pressed on one side and released on the other. A patch in `image/inputplumber/patches` makes that switch go to mode 3, so that they have one path. Unverified on a real device.
 
 ## Game host (hearth-emu, org.hearth.Game1)
 

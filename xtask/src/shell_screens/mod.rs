@@ -650,13 +650,14 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
-            self.lower_volume(&control, VOLUME)?;
+            press_key(&control, KEY_VOLUMEDOWN)?;
             capture(
                 "level-indicator",
                 MOVING,
                 &|frame| layout.shows_level_indicator(frame),
                 "the level indicator",
             )?;
+            self.wait_volume(VOLUME - VOLUME_STEP)?;
             capture(
                 "home-from-level",
                 STILL,
@@ -703,13 +704,14 @@ impl Session<'_> {
                 &|frame| layout.shows_the_game(frame),
                 "the game",
             )?;
-            self.lower_volume(&control, VOLUME - VOLUME_STEP)?;
+            press_key(&control, KEY_VOLUMEDOWN)?;
             capture(
                 "game-level-indicator",
                 MOVING,
                 &|frame| layout.shows_level_indicator(frame),
                 "the level indicator over the game",
             )?;
+            self.wait_volume(VOLUME - 2 * VOLUME_STEP)?;
             // The display comes back in the mode Both, and takes the game.
             command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
             let path = self.out.join(format!("{}-game-display.png", self.name));
@@ -932,17 +934,11 @@ impl Session<'_> {
         Ok(failures)
     }
 
-    /// Presses the volume down key with the sink at `percent`, and waits for
-    /// the sink to follow.
-    fn lower_volume(&self, control: &Path, percent: u32) -> Result<()> {
-        for action in ["down", "up"] {
-            command(control, &format!("key {KEY_VOLUMEDOWN} {action}"))?;
-            thread::sleep(PRESS);
-        }
-        let lowered = percent - VOLUME_STEP;
+    /// Waits for the sink to be at `percent`.
+    fn wait_volume(&self, percent: u32) -> Result<()> {
         wait_until(
-            || Ok(self.sink.read()? == lowered),
-            &format!("the volume key to take the sink from {percent} % to {lowered} %"),
+            || Ok(self.sink.read()? == percent),
+            &format!("the sink to be at {percent} %"),
         )
     }
 
@@ -1040,6 +1036,15 @@ pub(crate) fn start_compositor(
 pub(crate) fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
         plumber.emit_intercepted(CONTROLLER, event, value)?;
+        thread::sleep(PRESS);
+    }
+    Ok(())
+}
+
+/// Presses and releases a key of the console, by its evdev code.
+fn press_key(control: &Path, key: u32) -> Result<()> {
+    for action in ["down", "up"] {
+        command(control, &format!("key {key} {action}"))?;
         thread::sleep(PRESS);
     }
     Ok(())

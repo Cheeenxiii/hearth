@@ -752,8 +752,7 @@ impl Shell {
             Some(Step::Drive { id, .. }) if !connected(*id) => {
                 let id = *id;
                 self.leave_import();
-                self.notices
-                    .push(NoticeKind::DriveRemoved, Subject::Drive(id), self.now_ms);
+                self.notify(NoticeKind::DriveRemoved, Subject::Drive(id));
             }
             Some(Step::NoDrive) if !ids.is_empty() => {
                 self.import.help = false;

@@ -15,6 +15,9 @@ Item {
 
     signal cleared
 
+    // A nudge of the indicator still fading in, which plays once it is seen.
+    property int nudgeOwed: -1
+
     // Brings the shown notices in line with the controller's, keyed by the
     // subject, so that a notice whose subject stays changes its text in
     // place.
@@ -66,7 +69,10 @@ Item {
         }
 
         function onLevelBoundaryReached(direction) {
-            nudge.play(direction);
+            if (indicator.opacity < 1)
+                root.nudgeOwed = direction;
+            else
+                nudge.play(direction);
         }
     }
 
@@ -83,10 +89,19 @@ Item {
         Transition {
             to: "level"
 
-            NumberAnimation {
-                property: "opacity"
-                duration: Tokens.durationFast
-                easing.type: Tokens.easingEnter
+            SequentialAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    duration: Tokens.durationFast
+                    easing.type: Tokens.easingEnter
+                }
+                ScriptAction {
+                    script: {
+                        if (root.nudgeOwed >= 0)
+                            nudge.play(root.nudgeOwed);
+                        root.nudgeOwed = -1;
+                    }
+                }
             }
         },
         Transition {

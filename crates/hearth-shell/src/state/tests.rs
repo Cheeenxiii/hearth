@@ -5398,7 +5398,7 @@ fn a_held_volume_key_goes_on_as_the_home_menu_opens() -> TestResult {
 }
 
 #[test]
-fn the_time_of_a_notice_runs_under_the_indicator() -> TestResult {
+fn a_notice_keeps_its_time_under_the_indicator() -> TestResult {
     let mut console = console_at(heard(50))?;
     console.play(0, UNIT);
     console.end(Exit::GpuFailed);
@@ -5408,13 +5408,10 @@ fn the_time_of_a_notice_runs_under_the_indicator() -> TestResult {
         [Effect::SetVolume(heard(55))],
         "the layer is mapped already"
     );
-    assert_eq!(console.wait(1000), [], "the indicator still shows");
-    assert_eq!(console.notices(), []);
-    assert_eq!(
-        console.wait(INDICATOR_MS - 1000),
-        [Effect::UnmapNotices],
-        "then nothing does"
-    );
+    assert_eq!(console.wait(INDICATOR_MS), []);
+    assert_eq!(console.notices(), [(NoticeKind::DisplayFailed, 0)]);
+    assert_eq!(console.shell.next_deadline_ms(), Some(console.now + 1000));
+    assert_eq!(console.wait(1000), [Effect::UnmapNotices]);
     Ok(())
 }
 

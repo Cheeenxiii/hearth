@@ -78,8 +78,8 @@ const CAPABILITY_REPORT: &str = "InputCapabilityReport";
 type Properties = HashMap<String, OwnedValue>;
 
 /// Delay after a Guide event in pass mode before the modes are written again:
-/// in pass mode, InputPlumber switches a device to mode 2 by itself on this
-/// button, and does not announce it. They are not written while
+/// in pass mode, InputPlumber switches a device to gamepad only by itself on
+/// this button, and does not announce it. They are not written while
 /// it is held: InputPlumber reports a release for every input held when pass
 /// mode is written (ADR 0038).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
