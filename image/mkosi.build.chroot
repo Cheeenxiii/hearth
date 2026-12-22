@@ -66,6 +66,7 @@ done
 install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"
 install -D --mode=0644 "$BUILDDIR/fonts/OFL.txt" "$DESTDIR/usr/share/licenses/manrope/OFL.txt"
 
-# The licences of the icons and button glyphs compiled into the shell.
+# The licences of the icons, button glyphs and sounds compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
 install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"
+install -D --mode=0644 crates/hearth-design/assets/uisfx-zen/LICENSE-AUDIO "$DESTDIR/usr/share/licenses/uisfx-zen/LICENSE-AUDIO"

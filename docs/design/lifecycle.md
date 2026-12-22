@@ -26,7 +26,7 @@ Rules that hold for every moment below:
 | Anything else | Nothing: no version, no tagline, no spinner, no progress, no text |
 | Minimum time | None. A shell whose first screen is ready when its first frame is due shows that screen instead, and the wordmark is never held |
 | Exit | The shell cross-fades the first screen over it in `durationSlow`, on each output separately |
-| Sound | `boot` (562 ms, −14 dB) starts with the first frame of the first screen, whichever screen it is (home, first boot, installer), only on the first screen after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
+| Sound | `boot` (637 ms, −14 dB) starts with the first frame of the first screen, whichever screen it is (home, first boot, installer), only on the first screen after power on; never after a shell restart or a wake. It follows the system volume and the interface sounds setting |
 
 Targets, all unverified: under 15 s from the power button to the first screen on a supported device (the firmware's share is outside Hearth's control); the compositor's first frame within 3 s of the kernel's start, and the boot scene committed within 500 ms of the shell's start, on a Steam Deck ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md), [ADR 0015](../adr/0015-text-is-a-client-surface.md)).
 

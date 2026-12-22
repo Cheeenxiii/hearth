@@ -109,6 +109,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SettingsSection {
         DisplaySection,
+        SoundSection,
         ControllersSection,
         SystemSection,
     }
@@ -124,6 +125,7 @@ pub mod ffi {
         FillScreenRow,
         DisplayModeRow,
         ButtonsInGamesRow,
+        InterfaceSoundsRow,
         VibrationRow,
         ReducedMotionRow,
         AboutRow,
@@ -494,6 +496,7 @@ pub mod ffi {
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
         #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
+        #[qproperty(i32, launched_game, READ = launched_game, NOTIFY = launched_game_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
         #[qproperty(i32, home_dialog_focus, READ = home_dialog_focus, NOTIFY = home_dialog_focus_changed)]
@@ -583,6 +586,7 @@ pub mod ffi {
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
+        #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
@@ -612,6 +616,9 @@ pub mod ffi {
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
         fn save_error(self: &ShellController) -> SaveError;
+        /// The game that home has given way to: launching, in front, or under
+        /// the HOME menu; -1 for none.
+        fn launched_game(self: &ShellController) -> i32;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// The dialog over home, kept under the HOME menu.
@@ -784,6 +791,8 @@ pub mod ffi {
         fn fill_screen(self: &ShellController) -> bool;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
+        /// Whether the interface has sounds.
+        fn interface_sounds(self: &ShellController) -> bool;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -824,6 +833,8 @@ pub mod ffi {
         fn session_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn save_error_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn launched_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -943,10 +954,16 @@ pub mod ffi {
         #[qsignal]
         fn buttons_in_games_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn interface_sounds_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
 
+        /// The focused element was pressed and acts. Comes before the change
+        /// it makes, while the element still has the focus.
+        #[qsignal]
+        fn element_pressed(self: Pin<&mut ShellController>);
         /// `Effect::Boundary`.
         #[qsignal]
         fn boundary_reached(self: Pin<&mut ShellController>, direction: Direction);

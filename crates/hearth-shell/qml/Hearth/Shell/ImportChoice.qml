@@ -84,7 +84,7 @@ Item {
         }
 
         Behavior on scroll {
-            enabled: !root.shell.reducedMotion
+            enabled: !Motion.reduced
 
             SpringAnimation {
                 spring: Tokens.scrollSpring

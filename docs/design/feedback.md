@@ -38,7 +38,7 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 
 Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, which is hidden under them while a notice shows, as under the level indicator. While the HOME menu is open, notices stack to the left of the panel instead, their right edge at W − `overlayPanelWidth` − `space4` and their width at most the space between `marginX` and that edge: they never cover the menu. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Notices keep their place while a panel opened from the left is open. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
 
-Motion: in, fade and move down from `space3` above its place (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
+Motion: in, fade (`durationBase`, `easingEnter`) and drop by `noticeDrop` to its place on a spring ([design-system.md](design-system.md#motion)); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
 
 ### During a game
 

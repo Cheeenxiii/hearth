@@ -80,6 +80,17 @@ Rectangle {
         height: badge.implicitHeight + root.metrics.space1
         radius: root.metrics.radiusSmall
         color: Tokens.accent
+        scale: root.paused ? 1 : 0
+
+        Behavior on scale {
+            enabled: root.paused && !Motion.reduced
+
+            SpringAnimation {
+                spring: Tokens.liftSpring
+                damping: Tokens.liftDamping
+                epsilon: Tokens.liftEpsilon
+            }
+        }
 
         UiText {
             id: badge

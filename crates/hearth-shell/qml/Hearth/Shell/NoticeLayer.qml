@@ -100,11 +100,12 @@ Item {
                 duration: Tokens.durationBase
                 easing.type: Tokens.easingEnter
             }
-            NumberAnimation {
+            SpringAnimation {
                 property: "y"
-                from: root.shell.reducedMotion ? 0 : -metrics.space3
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingEnter
+                from: Motion.reduced ? 0 : -metrics.noticeDrop
+                spring: Tokens.liftSpring
+                damping: Tokens.liftDamping
+                epsilon: metrics.travelEpsilon
             }
         }
         remove: Transition {
@@ -126,7 +127,7 @@ Item {
         displaced: Transition {
             NumberAnimation {
                 property: "y"
-                duration: root.shell.reducedMotion ? 0 : Tokens.durationBase
+                duration: Motion.reduced ? 0 : Tokens.durationBase
                 easing.type: Tokens.easingMove
             }
         }

@@ -30,6 +30,7 @@ mod levels;
 mod notices;
 mod options;
 mod settings;
+mod sound;
 #[cfg(test)]
 mod tests;
 pub mod text_entry;
@@ -38,6 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use hearth_design::sounds::Sound;
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, SaveError,
     SeenButtons,
@@ -917,6 +919,12 @@ pub struct Shell {
     /// The game reports that arrived while asleep, in order.
     asleep_reports: Vec<Input>,
     now_ms: u64,
+    /// What the input handled last sounds like.
+    sound: Option<Sound>,
+    /// When the focus last moved with a sound.
+    move_sound_ms: Option<u64>,
+    /// Whether the input handled last pressed the focused element.
+    element_pressed: bool,
 }
 
 impl Shell {
@@ -967,6 +975,9 @@ impl Shell {
             idle: Idle::default(),
             asleep_reports: Vec::new(),
             now_ms: 0,
+            sound: None,
+            move_sound_ms: None,
+            element_pressed: false,
         }
     }
 
@@ -1398,6 +1409,24 @@ impl Shell {
         self.displays.mode_in_effect()
     }
 
+    /// The game that home has given way to: launching, in front, or under the
+    /// HOME menu.
+    pub fn launched_game(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Launching { game, .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Launching { game },
+                ..
+            } => Some(game),
+            Screen::Playing
+            | Screen::HomeMenu {
+                over: MenuOver::Game,
+                ..
+            } => self.session_game(),
+            _ => None,
+        }
+    }
+
     /// The game whose tile shows the spinner: a launch that takes long, and
     /// for `SPINNER_MINIMUM_MS` once its spinner has shown.
     pub fn spinner_game(&self) -> Option<usize> {
@@ -1539,6 +1568,8 @@ impl Shell {
 
     pub fn handle(&mut self, now_ms: u64, input: Input) -> Vec<Effect> {
         self.now_ms = now_ms;
+        self.sound = None;
+        self.element_pressed = false;
         let accepted = (input.is_game_report()
             || matches!(
                 input,
@@ -1614,7 +1645,12 @@ impl Shell {
         // Notices that arrive while asleep wait for the wake, and show for
         // their full time from then.
         if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
-            self.notices.show_waiting(self.now_ms);
+            let shown = self.notices.show_waiting(self.now_ms);
+            if let Some(class) = shown
+                && self.screen != Screen::Playing
+            {
+                self.sound = Some(class.sound());
+            }
         }
         let notices_wanted = !self.notices.as_slice().is_empty();
         if notices_wanted != self.notices_mapped {
@@ -1643,6 +1679,9 @@ impl Shell {
         }
         let lights = self.idle.light_displays(self.displays.enabled());
         effects.extend(lights.into_iter().map(Effect::LightDisplay));
+        if !self.preferences.interface_sounds {
+            self.sound = None;
+        }
         effects
     }
 
@@ -2136,6 +2175,7 @@ impl Shell {
 
     fn open_power_menu(&mut self) {
         self.close_choice();
+        self.sound = Some(Sound::PanelOpen);
         self.idle.activity(self.now_ms);
         self.power_menu = self.power_rows().first().copied();
     }
@@ -2429,8 +2469,18 @@ impl Shell {
         self.act(Act::Move(direction), true)
     }
 
-    /// Acts on a press, or on a repeat of a held direction.
+    /// Acts on a press, or on a repeat of a held direction, with its sound.
     fn act(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        let before = self.scene();
+        let effects = self.act_on_front(action, repeat);
+        self.sound = self.answer(action, repeat, &before, &effects);
+        self.element_pressed =
+            action == Act::Accept && self.sound.is_some_and(|sound| sound != Sound::Boundary);
+        effects
+    }
+
+    /// Acts on the layer in front.
+    fn act_on_front(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         if let Some(row) = self.power_menu {
             return self.act_power_menu(row, action, repeat);
         }
@@ -2478,7 +2528,7 @@ impl Shell {
                 self.power_menu = None;
                 match self.screen {
                     Screen::HomeMenu { over, .. } => self.close_menu(over),
-                    _ => self.act(Act::Home, false),
+                    _ => self.act_on_front(Act::Home, false),
                 }
             }
         }
@@ -3278,6 +3328,7 @@ impl Shell {
 
     /// The HOME menu over a launch, which goes on under it.
     fn open_menu_over_launch(&mut self, game: usize) {
+        self.sound = Some(Sound::PanelOpen);
         self.screen = Screen::HomeMenu {
             over: MenuOver::Launching { game },
             dialog: None,
@@ -3292,6 +3343,7 @@ impl Shell {
             Screen::Launching {
                 home_pressed: true, ..
             } => {
+                self.sound = Some(Sound::PanelOpen);
                 self.screen = Screen::HomeMenu {
                     over: MenuOver::HOME,
                     dialog: None,
@@ -3764,6 +3816,15 @@ impl Shell {
             effects.push(Effect::Milestone(Milestone::GameLaunched { game }));
         }
         if under_menu {
+            if matches!(
+                self.screen,
+                Screen::Launching {
+                    home_pressed: true,
+                    ..
+                }
+            ) {
+                self.sound = Some(Sound::PanelOpen);
+            }
             self.screen = Screen::MENU_OVER_GAME;
             effects.push(Effect::PauseGame);
         } else {

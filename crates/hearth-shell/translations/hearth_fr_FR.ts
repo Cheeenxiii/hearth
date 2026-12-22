@@ -909,6 +909,18 @@
         <source>Buttons in games</source>
         <translation>Boutons dans les jeux</translation>
     </message>
+    <message>
+        <source>Sound</source>
+        <translation>Son</translation>
+    </message>
+    <message>
+        <source>Interface sounds</source>
+        <translation>Sons de l’interface</translation>
+    </message>
+    <message>
+        <source>Sounds when you move and choose in menus. Games are not affected.</source>
+        <translation>Sons quand vous naviguez et choisissez dans les menus. Les jeux ne changent pas.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>

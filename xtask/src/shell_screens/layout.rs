@@ -50,6 +50,10 @@ const SYSTEM_BUTTONS: usize = 2;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
+/// `tileFocusScale`.
+const TILE_FOCUS_SCALE: f64 = 1.04;
+/// `buttonFocusScale`.
+const BUTTON_FOCUS_SCALE: f64 = 1.08;
 /// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// `libraryTile`, the least width of a tile of the library, and
@@ -116,8 +120,8 @@ const CONTENT_TOP: f64 = 132.0;
 const DESCRIPTION_BOTTOM: f64 = 100.0;
 /// The line of body type, that of a description.
 const BODY_LINE: f64 = 42.0;
-/// The sections of Settings: Display, Controllers and System.
-pub const SETTINGS_SECTIONS: usize = 3;
+/// The sections of Settings: Display, Sound, Controllers and System.
+pub const SETTINGS_SECTIONS: usize = 4;
 /// The rows of Display on a console without a second display: Interface
 /// size, Screen off after, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 5;
@@ -304,18 +308,27 @@ impl Home {
         self.px(MARGIN_X) + offset * self.px(HOME_TILE + HOME_TILE_GAP)
     }
 
-    /// Whether the focus ring is drawn at the left of a tile that starts at
-    /// `left`, on a line `y` that crosses it: whether `focusRing` shows
-    /// anywhere across the ring's width, wherever its edges round to; `None`
-    /// when that is not wholly in the frame.
-    fn ringed(&self, frame: &Frame, left: f64, y: f64) -> Option<bool> {
-        let mut x = left - self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+    /// Whether the focus ring is drawn at the left of an element that starts
+    /// at `left`, on the line `y` that crosses its middle: whether `focusRing`
+    /// shows anywhere across the ring's width, wherever its edges round to;
+    /// `None` when that is not wholly in the frame. `grown` is by how much the
+    /// element is drawn past `left`, and its scale.
+    fn ringed(&self, frame: &Frame, left: f64, y: f64, grown: (f64, f64)) -> Option<bool> {
+        let (past, scale) = grown;
+        let edge = left - past;
+        let mut x = edge - self.px((FOCUS_GAP + FOCUS_RING_WIDTH) * scale);
         let mut ringed = false;
-        while x < left - self.px(FOCUS_GAP) {
+        while x < edge - self.px(FOCUS_GAP * scale) {
             ringed |= frame.is(x, y, FOCUS_RING)?;
             x += 1.0;
         }
         Some(ringed)
+    }
+
+    /// By how much an element `size` units wide is drawn past its left at
+    /// `scale`, and that scale.
+    fn grown(&self, size: f64, scale: f64) -> (f64, f64) {
+        (self.px(size * (scale - 1.0) / 2.0), scale)
     }
 
     /// The recent row of `tiles` elements, focus on `focus`: a tile starts
@@ -331,13 +344,22 @@ impl Home {
             if frame.is_background(left + INSET, y) == Some(true) {
                 failures.push(format!("tile {tile} does not start at x = {left:.0}"));
             }
-            let gap = left - self.px(HOME_TILE_GAP) / 2.0;
+            // Clear of the focused tile, which reaches into the gaps beside it.
+            let into = if tile == focus {
+                0.8
+            } else if tile == focus + 1 {
+                0.2
+            } else {
+                0.5
+            };
+            let gap = left - self.px(HOME_TILE_GAP * into);
             if frame.is_background(gap, y) == Some(false) {
                 failures.push(format!(
                     "the gap before tile {tile} at x = {gap:.0} is drawn"
                 ));
             }
-            let ringed = self.ringed(frame, left, y);
+            let scale = if tile == focus { TILE_FOCUS_SCALE } else { 1.0 };
+            let ringed = self.ringed(frame, left, y, self.grown(HOME_TILE, scale));
             match (tile == focus, ringed) {
                 (true, Some(false)) => failures.push(format!("tile {tile} has no focus ring")),
                 (false, Some(true)) => {
@@ -428,7 +450,8 @@ impl Home {
     /// The top and bottom of the line of the titles over the tiles, whose
     /// bottom is `space3` above the focus ring.
     fn title_line(&self) -> (f64, f64) {
-        let ring = self.row_middle() - self.px(HOME_TILE / 2.0 + FOCUS_GAP + FOCUS_RING_WIDTH);
+        let ring = self.row_middle()
+            - self.px((HOME_TILE / 2.0 + FOCUS_GAP + FOCUS_RING_WIDTH) * TILE_FOCUS_SCALE);
         let bottom = ring - self.px(SPACE3);
         (bottom - self.px(LABEL_LINE), bottom)
     }
@@ -517,7 +540,9 @@ impl Home {
                     "system button {index} is not as focused: {focused}"
                 ));
             }
-            if self.ringed(frame, button, middle) != Some(focused) {
+            let scale = if focused { BUTTON_FOCUS_SCALE } else { 1.0 };
+            let grown = self.grown(SYSTEM_BUTTON, scale);
+            if self.ringed(frame, button, middle, grown) != Some(focused) {
                 failures.push(format!(
                     "the focus ring of system button {index} is not as focused: {focused}"
                 ));
@@ -529,8 +554,10 @@ impl Home {
                 ));
             }
         }
-        if frame.is(shape + INSET, middle, BG_RAISED) != Some(true)
-            || frame.is_background(shape - INSET, middle) != Some(true)
+        // Above the middle, where the ring of the first button nears the edge.
+        let beside_ring = top + self.px(SPACE3);
+        if frame.is(shape + INSET, beside_ring, BG_RAISED) != Some(true)
+            || frame.is_background(shape - INSET, beside_ring) != Some(true)
         {
             failures.push(format!(
                 "the shape of the system row does not start at x = {shape:.0}"
@@ -741,26 +768,27 @@ impl Home {
 
     /// The left edge of the last tile of the library's first row, and the
     /// middle of that row.
-    fn library_row_end(&self) -> (f64, f64) {
+    fn library_row_end(&self) -> (f64, f64, f64) {
         let gap = self.px(LIBRARY_GAP_X);
         let columns = self.library_columns() as f64;
         let right = self.width - self.px(MARGIN_X);
         let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;
         let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6);
-        (right - tile, top + tile / 2.0)
+        (right - tile, top + tile / 2.0, tile)
     }
 
     /// Whether the last tile of the library's first row has the focus ring.
     pub fn library_row_end_ringed(&self, frame: &Frame) -> bool {
-        let (left, y) = self.library_row_end();
-        self.ringed(frame, left, y) == Some(true)
+        let (left, y, tile) = self.library_row_end();
+        let grown = (tile * (TILE_FOCUS_SCALE - 1.0) / 2.0, TILE_FOCUS_SCALE);
+        self.ringed(frame, left, y, grown) == Some(true)
     }
 
     /// The library under a layer that dims it evenly: its first tile, focused
     /// before, has no focus ring.
     pub fn check_library_unfocused(&self, frame: &Frame) -> Vec<String> {
         let left = self.px(MARGIN_X);
-        let (_, y) = self.library_row_end();
+        let (_, y, _) = self.library_row_end();
         let margin = left / 2.0;
         match frame.colour(margin, y) {
             Some(background)

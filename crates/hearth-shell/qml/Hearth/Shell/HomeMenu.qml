@@ -134,14 +134,17 @@ Item {
         width: metrics.overlayPanelWidth
         height: parent.height
         anchors.right: parent.right
-        anchors.rightMargin: root.mapped || root.shell.reducedMotion ? 0 : -metrics.panelSlide
+        anchors.rightMargin: root.mapped || Motion.reduced ? 0 : -metrics.panelSlide
         opacity: root.mapped ? 1 : 0
         color: Tokens.bgOverlay
 
         Behavior on anchors.rightMargin {
-            NumberAnimation {
-                duration: Tokens.durationBase
-                easing.type: root.mapped ? Tokens.easingEnter : Tokens.easingExit
+            enabled: !Motion.reduced
+
+            SpringAnimation {
+                spring: Tokens.panelSpring
+                damping: Tokens.panelDamping
+                epsilon: metrics.travelEpsilon
             }
         }
         Behavior on opacity {
@@ -153,6 +156,14 @@ Item {
                         root.dismissed();
                 }
             }
+        }
+
+        // Behind the edge of the screen, for the spring to pass it.
+        Rectangle {
+            anchors.left: parent.right
+            width: metrics.panelSlide
+            height: parent.height
+            color: parent.color
         }
 
         // The entries, which alone scroll.

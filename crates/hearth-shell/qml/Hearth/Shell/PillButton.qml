@@ -17,6 +17,10 @@ Rectangle {
     implicitWidth: Math.max(metrics.buttonMinWidth, label.implicitWidth + 2 * metrics.buttonPadding)
     height: metrics.buttonHeight
     radius: height / 2
+    transform: Lift {
+        target: root
+        focused: root.focused
+    }
     color: focused && !held ? Tokens.focusFill : Tokens.stroke
     border.color: Tokens.focusRing
     border.width: focused && held ? metrics.focusFrameWidth : 0

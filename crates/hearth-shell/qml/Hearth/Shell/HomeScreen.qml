@@ -133,6 +133,20 @@ Rectangle {
     }
 
     Binding {
+        target: Motion
+        property: "reduced"
+        value: root.shell.reducedMotion
+    }
+
+    Connections {
+        target: root.shell
+
+        function onElementPressed() {
+            Motion.pressed();
+        }
+    }
+
+    Binding {
         target: WallClock
         property: "timeZone"
         value: root.shell.timeZone

@@ -4,11 +4,13 @@
 //! `Tokens` is a singleton for colour, type families and motion; `Metrics`,
 //! created once per window, holds every size. `Icon` draws a vendored
 //! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
-//! data the `Icons` and `Glyphs` singletons serve.
+//! data the `Icons` and `Glyphs` singletons serve. [`sounds`] holds the vendored
+//! UI SFX interface sounds.
 
 pub mod bridge;
 pub mod glyphs;
 pub mod icons;
+pub mod sounds;
 mod svg;
 
 /// Registers the `Hearth.Design` module with Qt; called once, before Qt

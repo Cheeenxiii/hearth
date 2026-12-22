@@ -32,6 +32,8 @@ Item {
     // edge of the tile beyond on each side the row can scroll to.
     property int first: 0
     property real scroll: first * step
+    // What stays behind fades while a game takes the screen.
+    property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
     // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
@@ -47,11 +49,18 @@ Item {
     onFitChanged: followFocus()
     onTilesChanged: followFocus()
     Behavior on scroll {
-        enabled: !root.shell.reducedMotion
+        enabled: !Motion.reduced
 
         SpringAnimation {
             spring: Tokens.scrollSpring
             damping: Tokens.scrollDamping
+        }
+    }
+
+    Behavior on restOpacity {
+        NumberAnimation {
+            duration: Tokens.durationSlow
+            easing.type: Tokens.easingMove
         }
     }
 
@@ -75,13 +84,16 @@ Item {
                 readonly property bool focused: root.showsFocus && !root.inSystemRow && index === root.focusIndex
                 readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
                 readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
+                readonly property bool launched: game >= 0 && game === root.shell.launchedGame
 
+                z: focused || launched ? 1 : 0
+                opacity: launched ? 1 : root.restOpacity
                 width: root.metrics.homeTile
                 height: root.metrics.homeTile
 
                 // The title, over the focused tile and clear of its ring.
                 UiText {
-                    y: -root.metrics.focusGap - root.metrics.focusRingWidth - root.metrics.space3 - height
+                    y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
                     width: parent.width
                     metrics: root.metrics
                     textStyle: UiText.Label
@@ -96,31 +108,43 @@ Item {
                     }
                 }
 
-                GameTile {
+                Item {
                     anchors.fill: parent
-                    visible: slot.game >= 0
-                    metrics: root.metrics
-                    name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                    hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
-                    cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
-                    paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
-                    spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
-                    focused: slot.focused
-                }
+                    transform: Lift {
+                        id: lift
 
-                LibraryTile {
-                    anchors.fill: parent
-                    visible: slot.library
-                    metrics: root.metrics
-                    count: root.shell.libraryGames
-                    focused: slot.focused
-                }
+                        target: slot
+                        focused: slot.focused
+                        launched: slot.launched
+                        focusScale: Tokens.tileFocusScale
+                    }
 
-                EmptySlot {
-                    anchors.fill: parent
-                    visible: slot.game < 0 && !slot.library
-                    metrics: root.metrics
-                    focused: slot.focused
+                    GameTile {
+                        anchors.fill: parent
+                        visible: slot.game >= 0
+                        metrics: root.metrics
+                        name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                        hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
+                        cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
+                        paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
+                        spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
+                        focused: slot.focused
+                    }
+
+                    LibraryTile {
+                        anchors.fill: parent
+                        visible: slot.library
+                        metrics: root.metrics
+                        count: root.shell.libraryGames
+                        focused: slot.focused
+                    }
+
+                    EmptySlot {
+                        anchors.fill: parent
+                        visible: slot.game < 0 && !slot.library
+                        metrics: root.metrics
+                        focused: slot.focused
+                    }
                 }
             }
         }
@@ -133,6 +157,7 @@ Item {
         height: buttons.height + 2 * root.metrics.space3
         radius: root.metrics.radiusDialog
         color: Tokens.bgRaised
+        opacity: root.restOpacity
         transform: Nudge {
             id: systemNudge
 
