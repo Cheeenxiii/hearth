@@ -53,7 +53,10 @@ pub enum Shown {
     Background,
     /// The background and a word in the middle.
     BootScene,
+    /// Anything drawn on the background.
     Screen,
+    /// Anything else, such as text on black.
+    Other,
 }
 
 /// What an output must show.
@@ -199,14 +202,18 @@ impl Picture {
                 if !is_central(index % self.width, self.width)
                     || !is_central(index / self.width, self.height)
                 {
-                    return Shown::Screen;
+                    return if differ(ground, BG_BASE) {
+                        Shown::Other
+                    } else {
+                        Shown::Screen
+                    };
                 }
             }
         }
         if !word && !differ(ground, BLACK) {
             Shown::Nothing
         } else if differ(ground, BG_BASE) {
-            Shown::Screen
+            Shown::Other
         } else if word {
             Shown::BootScene
         } else {
@@ -419,9 +426,9 @@ mod tests {
             (upright(HOME, &[]), Shown::Background),
             (upright(HOME, &[(word, [0xff; 3])]), Shown::BootScene),
             (upright(HOME, &[(word, PANEL)]), Shown::BootScene),
-            (upright([0xff; 3], &[]), Shown::Screen),
-            (upright(BLACK, &[(word, [0xff; 3])]), Shown::Screen),
-            (upright(BLACK, &[([0, 0, 9, 2], [0xff; 3])]), Shown::Screen),
+            (upright([0xff; 3], &[]), Shown::Other),
+            (upright(BLACK, &[(word, [0xff; 3])]), Shown::Other),
+            (upright(BLACK, &[([20, 0, 29, 2], [0xff; 3])]), Shown::Other),
             (home(), Shown::Screen),
         ] {
             assert_eq!(picture.shown(), shown);

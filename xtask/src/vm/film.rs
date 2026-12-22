@@ -25,42 +25,51 @@ const INTERVAL: Duration = Duration::from_millis(20);
 /// Longest time that QEMU takes to open its sockets.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// A picture of an output, unlike the one before it on that output.
-struct Frame {
+/// The film of an output that the shell lights.
+struct Reel {
+    output: Output,
+    /// The output's place on the GPU.
     head: usize,
+    last: Option<Picture>,
+    frames: Vec<Frame>,
+}
+
+/// A picture unlike the one before it.
+struct Frame {
     shown: Shown,
-    /// Whether the power key was held by then.
+    /// Whether the power key was held, or about to be.
     powering_off: bool,
     path: PathBuf,
 }
 
-/// The film being taken, of every output that the shell lights.
+/// The film being taken.
 pub struct Film {
     powering_off: Arc<AtomicBool>,
-    camera: JoinHandle<Result<Vec<Frame>>>,
+    camera: JoinHandle<Result<Vec<Reel>>>,
 }
 
 impl Film {
-    /// Films into the empty directory `dir`, from when QEMU listens on `socket` until it
-    /// ends.
-    pub fn start(socket: PathBuf, outputs: &[Output], dir: &Path) -> Self {
+    /// Films into the new directory `dir`, from when QEMU listens on `socket` until it ends.
+    pub fn start(socket: PathBuf, outputs: &[Output], dir: PathBuf) -> Result<Self> {
+        fs::create_dir(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
         let powering_off = Arc::new(AtomicBool::new(false));
-        let heads = outputs
+        let reels = outputs
             .iter()
             .enumerate()
             .filter(|(_, output)| lit_by_shell(outputs, output))
-            .map(|(head, output)| (head, output.clone()))
+            .map(|(head, output)| Reel {
+                output: output.clone(),
+                head,
+                last: None,
+                frames: Vec::new(),
+            })
             .collect();
-        let camera = Camera {
-            heads,
-            dir: dir.to_owned(),
-            started: Instant::now(),
-            powering_off: powering_off.clone(),
-        };
-        Self {
+        let held = powering_off.clone();
+        let camera = thread::spawn(move || film(connect(&socket)?, reels, &dir, &held));
+        Ok(Self {
             powering_off,
-            camera: thread::spawn(move || camera.film(connect(&socket)?)),
-        }
+            camera,
+        })
     }
 
     /// The power key is about to be held.
@@ -70,17 +79,15 @@ impl Film {
 
     /// Once QEMU has ended, fails unless the film shows a start and a power-off without a
     /// seam.
-    pub fn check(self, outputs: &[Output]) -> Result<()> {
-        let frames = self
+    pub fn check(self) -> Result<()> {
+        let reels = self
             .camera
             .join()
             .map_err(|_| anyhow!("the camera panicked"))?
             .context("the outputs could not be filmed")?;
-        for (head, output) in outputs.iter().enumerate() {
-            if lit_by_shell(outputs, output) {
-                let frames: Vec<&Frame> = frames.iter().filter(|f| f.head == head).collect();
-                check(&frames).with_context(|| format!("the film of {}", output.connector))?;
-            }
+        for reel in reels {
+            check(&reel.frames)
+                .with_context(|| format!("the film of {}", reel.output.connector))?;
         }
         Ok(())
     }
@@ -96,56 +103,52 @@ fn connect(socket: &Path) -> Result<Qmp> {
     }
 }
 
-struct Camera {
-    /// The outputs filmed, with their head on the GPU.
-    heads: Vec<(usize, Output)>,
-    dir: PathBuf,
-    started: Instant,
-    powering_off: Arc<AtomicBool>,
-}
-
-impl Camera {
-    fn film(self, mut qmp: Qmp) -> Result<Vec<Frame>> {
-        let dump = self.dir.join("dump.ppm");
-        let mut frames = Vec::new();
-        let mut last: Vec<Option<Picture>> = self.heads.iter().map(|_| None).collect();
-        loop {
-            for ((head, output), last) in self.heads.iter().zip(&mut last) {
-                let powering_off = self.powering_off.load(Ordering::SeqCst);
-                let arguments = json!({
-                    "filename": dump.display().to_string(),
-                    "device": qemu::GPU_ID,
-                    "head": head,
-                });
-                match qmp.execute("screendump", Some(arguments)) {
-                    Err(err) if powering_off && qmp::is_closed(&err) => {
-                        // The last dump may be missing or cut short.
-                        let _ = fs::remove_file(&dump);
-                        return Ok(frames);
-                    }
-                    result => result?,
-                };
-                let picture = Picture::read_ppm(&dump, output)?;
-                if last.as_ref().is_some_and(|last| picture.looks_like(last)) {
-                    continue;
-                }
-                let name = format!(
-                    "{}-{:06}ms.png",
-                    output.connector,
-                    self.started.elapsed().as_millis()
-                );
-                let path = self.dir.join(name);
-                picture.write_png(BufWriter::new(File::create(&path)?))?;
-                frames.push(Frame {
-                    head: *head,
-                    shown: picture.shown(),
-                    powering_off,
-                    path,
-                });
-                *last = Some(picture);
+fn film(
+    mut qmp: Qmp,
+    mut reels: Vec<Reel>,
+    dir: &Path,
+    powering_off: &AtomicBool,
+) -> Result<Vec<Reel>> {
+    let started = Instant::now();
+    let dump = dir.with_extension("ppm");
+    loop {
+        for reel in &mut reels {
+            let powering_off = powering_off.load(Ordering::SeqCst);
+            let arguments = json!({
+                "filename": dump.display().to_string(),
+                "device": qemu::GPU_ID,
+                "head": reel.head,
+            });
+            match qmp.execute("screendump", Some(arguments)) {
+                Err(err) if powering_off && qmp::is_closed(&err) => return Ok(reels),
+                result => result?,
+            };
+            let picture = Picture::read_ppm(&dump, &reel.output)
+                .with_context(|| format!("failed to read {}", dump.display()))?;
+            if reel
+                .last
+                .as_ref()
+                .is_some_and(|last| picture.looks_like(last))
+            {
+                continue;
             }
-            sleep(INTERVAL);
+            let path = dir.join(format!(
+                "{}-{:06}ms.png",
+                reel.output.connector,
+                started.elapsed().as_millis()
+            ));
+            File::create(&path)
+                .map_err(Into::into)
+                .and_then(|file| picture.write_png(BufWriter::new(file)))
+                .with_context(|| format!("failed to write {}", path.display()))?;
+            reel.frames.push(Frame {
+                shown: picture.shown(),
+                powering_off,
+                path,
+            });
+            reel.last = Some(picture);
         }
+        sleep(INTERVAL);
     }
 }
 
@@ -155,7 +158,7 @@ impl Camera {
 /// the output shows nothing but the background, then the boot scene unless the first screen
 /// is ready before it, then screens. Once the power key is held, it shows screens, then the
 /// boot scene, then nothing.
-fn check(frames: &[&Frame]) -> Result<()> {
+fn check(frames: &[Frame]) -> Result<()> {
     let first = frames
         .iter()
         .position(|frame| frame.shown == Shown::Background)
@@ -211,7 +214,6 @@ mod tests {
     fn passes(start: &[Shown], end: &[Shown]) -> bool {
         let frame = |powering_off| {
             move |&shown: &Shown| Frame {
-                head: 0,
                 shown,
                 powering_off,
                 path: PathBuf::new(),
@@ -222,13 +224,13 @@ mod tests {
             .map(frame(false))
             .chain(end.iter().map(frame(true)))
             .collect();
-        check(&frames.iter().collect::<Vec<_>>()).is_ok()
+        check(&frames).is_ok()
     }
 
     #[test]
     fn a_film_without_a_seam_passes() {
-        use Shown::{Background, BootScene, Nothing, Screen};
-        let start = [Screen, Nothing, Background, BootScene, Screen, Screen];
+        use Shown::{Background, BootScene, Nothing, Other, Screen};
+        let start = [Other, Nothing, Background, BootScene, Screen, Screen];
         let end = [Screen, BootScene, Nothing];
         assert!(passes(&start, &end));
         assert!(passes(&[Background, Screen], &end));
@@ -237,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_seam_fails() {
-        use Shown::{Background, BootScene, Nothing, Screen};
+        use Shown::{Background, BootScene, Nothing, Other, Screen};
         let start = [Background, BootScene, Screen];
         let end = [Screen, BootScene, Nothing];
         for start in [
@@ -245,6 +247,8 @@ mod tests {
             &[Background, BootScene],
             &[Background, Nothing, Screen],
             &[Background, Screen, BootScene, Screen],
+            &[Background, Other, Screen],
+            &[Background, BootScene, Other, Screen],
             &[Background, BootScene, Background, Screen],
         ] {
             assert!(!passes(start, &end), "{start:?}");
@@ -253,6 +257,8 @@ mod tests {
             &[][..],
             &[Nothing],
             &[Screen, Nothing, BootScene],
+            &[Screen, Other, BootScene],
+            &[BootScene, Other],
             &[BootScene, Screen],
             &[BootScene, Nothing, Screen],
             &[Background, BootScene],

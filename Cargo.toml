@@ -46,6 +46,9 @@ opt-level = 2
 [profile.dev.package.crc32fast]
 opt-level = 2
 
+[profile.dev.package.simd-adler32]
+opt-level = 2
+
 [profile.release]
 debug = "line-tables-only"
 panic = "abort"

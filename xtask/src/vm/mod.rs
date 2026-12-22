@@ -516,10 +516,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let film = args
         .scenario
         .films()
-        .then(|| {
-            fs::create_dir(results.film())
-                .map(|()| Film::start(results.film_socket(), &outputs, &results.film()))
-        })
+        .then(|| Film::start(results.film_socket(), &outputs, results.film()))
         .transpose()?;
 
     let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
@@ -572,6 +569,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         }))
     };
     vm.kill();
+    let filmed = film.map_or(Ok(()), Film::check);
     for record in journal.finish() {
         journal_files.append(&record)?;
         observations.record(&record.entry);
@@ -592,10 +590,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         (Verdict::Passed, Some(Ok(()))) => check_screenshots(args.scenario, results, &outputs)
             .err()
             .map(|err| format!("{err:#}"))
-            .or_else(|| {
-                let err = film?.check(&outputs).err()?;
-                Some(format!("{err:#}"))
-            })
+            .or_else(|| filmed.err().map(|err| format!("{err:#}")))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;

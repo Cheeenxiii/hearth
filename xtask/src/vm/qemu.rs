@@ -357,7 +357,7 @@ mod tests {
             outputs: &outputs,
             credentials: &credentials,
             kernel_cmdline: "console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
-            films: false,
+            films: true,
             restarts: false,
         });
 
@@ -407,7 +407,10 @@ mod tests {
         assert_eq!(option_values(&args, "-serial"), ["chardev:serial0"]);
         assert_eq!(
             option_values(&args, "-qmp"),
-            ["unix:/out/vm/boot/qmp.sock,server=on,wait=off"]
+            [
+                "unix:/out/vm/boot/qmp.sock,server=on,wait=off",
+                "unix:/out/vm/boot/film.sock,server=on,wait=off",
+            ]
         );
         assert_eq!(
             option_values(&args, "-virtfs"),
