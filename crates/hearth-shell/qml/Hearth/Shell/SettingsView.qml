@@ -140,7 +140,7 @@ Item {
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
         case Shell.ReducedMotionRow:
-            return qsTr("Replaces slides with short fades.");
+            return qsTr("Replaces movement with short fades.");
         default:
             return "";
         }

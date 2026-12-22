@@ -5761,6 +5761,93 @@ fn each_press_in_settings_has_its_sound() -> TestResult {
 }
 
 #[test]
+fn the_options_of_a_game_and_its_buttons_have_their_sounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut console = Console::new(0)?;
+    console.shell.library = library_with_buttons(3)?;
+    console.input(Input::Marks(ButtonMarks::Xbox));
+    console.hears(&[
+        (Action::Option, Some(Sound::PanelOpen)),
+        (Action::Option, Some(Sound::PanelClose)),
+        (Action::Option, Some(Sound::PanelOpen)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Left, Some(Sound::Boundary)),
+        (Action::L1, Some(Sound::Accept)),
+        (Action::Back, Some(Sound::Back)),
+        (Action::Back, Some(Sound::PanelClose)),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn text_entry_has_its_sounds() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.ask_name();
+    console.hears(&[
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Move)),
+        (Action::Option, Some(Sound::Accept)),
+    ]);
+    console.ask_name();
+    console.hears(&[
+        (Action::Option, Some(Sound::Boundary)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn the_first_boot_has_its_sounds() -> TestResult {
+    let mut console = left_alone()?;
+    console.shell.begin_first_boot(Step::DateAndTime);
+    console.hears(&[(Action::Back, Some(Sound::Back))]);
+    console.shell.begin_first_boot(Step::DateAndTime);
+    console.edit_date();
+    console.hears(&[
+        (Action::Up, Some(Sound::Move)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    console.hears(&[
+        (Action::Up, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Left, Some(Sound::Boundary)),
+    ]);
+    console.focus_clock_row(ClockRow::TimeFormat);
+    console.hears(&[
+        (Action::Accept, None),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn the_import_has_its_sounds() -> ImportResult {
+    let games = found(&[Finding::new("One"), Finding::new("Two")])?;
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    console.open_import();
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    console.hears(&[
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Toggle)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Boundary)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
 fn a_press_that_acts_presses_the_focused_element() -> TestResult {
     let mut console = Console::new(3)?;
     let mut pressed = |action| {

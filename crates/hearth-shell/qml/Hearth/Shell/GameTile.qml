@@ -24,6 +24,11 @@ Rectangle {
     readonly property real coverRatio: art.status === Image.Ready ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
     property int titleStyle: UiText.Heading
 
+    onPausedChanged: {
+        if (paused && !Motion.reduced)
+            badgeGrowth.restart();
+    }
+
     radius: metrics.radiusLarge
     color: hue < 0 ? Tokens.stroke : Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
 
@@ -80,16 +85,16 @@ Rectangle {
         height: badge.implicitHeight + root.metrics.space1
         radius: root.metrics.radiusSmall
         color: Tokens.accent
-        scale: root.paused ? 1 : 0
 
-        Behavior on scale {
-            enabled: root.paused && !Motion.reduced
+        SpringAnimation on scale {
+            id: badgeGrowth
 
-            SpringAnimation {
-                spring: Tokens.liftSpring
-                damping: Tokens.liftDamping
-                epsilon: Tokens.liftEpsilon
-            }
+            running: false
+            from: 0
+            to: 1
+            spring: Tokens.liftSpring
+            damping: Tokens.liftDamping
+            epsilon: Tokens.liftEpsilon
         }
 
         UiText {

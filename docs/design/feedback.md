@@ -73,7 +73,7 @@ It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its 
 | Steps | 5 % steps, 0 to 100, on the perceptual (cubic) scale WirePlumber exposes, unverified. A held key repeats as [navigation repeat](interaction.md#navigation-repeat) does. |
 | Limits | At 100 or 0 a further press nudges the indicator by `boundaryNudge` and plays `boundary` outside a game. |
 | Mute | Level 0 is silent and shows the `speaker-x` icon. A `mute` key, where the device has one, toggles mute and keeps the level; volume up while muted unmutes at the kept level plus one step; volume down while muted lowers the kept level and stays muted. Needs a `mute` system key ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)). |
-| Sound | `toggle` at the new level, outside a game only; none while muted. |
+| Sound | `move` at the new level, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
 Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.

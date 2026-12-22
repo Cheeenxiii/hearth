@@ -259,7 +259,7 @@ Each page in this section returns to its row with B. A list page (language, time
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Accessibility* (section) | | | | |
-| Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
+| Reduced motion | Toggle, off | "Replaces movement with short fades." | M1 | shell |
 | *Software* (section) | | | | |
 | System update `caret-right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one (it opens Applying while that update is applied), replaced by "Restart" once the update is ready | "Update from a USB drive." | M2 | systemd-sysupdate |
 | About `caret-right` | [About](#about) | — | M1 | — |

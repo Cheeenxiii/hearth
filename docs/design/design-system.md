@@ -142,6 +142,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `textFieldHeight`, `textFieldWidth` | 96, 960 | The field, centred over the keyboard; narrower where the Cancel button would not fit beside it, `space4` apart, whether or not the button shows |
 | `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
 | `boundaryNudge`, `panelSlide`, `noticeDrop` | 15, 110, 66 | Edge feedback; distance a panel and a notice travel as they fade in |
+| `travelEpsilon` | 0.1 | How near its end a travel on a spring stops |
 | `burnInShift` | 24 | Largest offset of static content on idle screens |
 | `wordmarkSize` | 72 | Wordmark |
 | `companionArt`, `companionClockSize` | 420, 120 | Companion screen |
@@ -273,7 +274,7 @@ For each element, ask whether a picture would help the player find it among seve
 Motion answers the player. It shows that the press was felt, where the focus went and what came of it, and it never decorates. These rules hold everywhere:
 
 - **Nothing waits for a motion.** Input acts at once, on the state of the shell, and every motion turns back from wherever it is.
-- **Only an answer bounces.** What the player does may overshoot and settle: the focus, a press, an edge, a launch, a panel or a dialog that opens, a toggle. A notice drops in the same way, because it calls the player. Everything else fades or slides without overshoot, and nothing moves on its own: no loop but the spinner, no glow, no breathing.
+- **Only an answer bounces.** What the player does may overshoot and settle: the focus, a press, an edge, a launch, a panel or a dialog that opens, a toggle. A notice drops in the same way, because it calls the player. Everything else fades or slides without overshoot, and nothing moves on its own: no loop but the spinner and a progress bar without an end to show, no glow, no breathing.
 - **One event, one answer.** The motion and the sound of an event start together.
 - **The more often it happens, the less it shows.** Moving the focus is small and quiet; launching a game is the largest movement and the loudest answer of the interface.
 - **While a game is in front the interface does not move**, except for a notice.
@@ -290,7 +291,7 @@ Entering uses `easingEnter` (OutCubic), leaving `easingExit` (InCubic), moving `
 | Answer | Movement | Spring |
 |---|---|---|
 | Focus | The ring moves at once. The tile grows to `tileFocusScale`, the system button to `buttonFocusScale`; the one left goes back | `lift` |
-| Press | A on an element that acts: it shrinks to `pressScale` of its size for `pressTime`, a row to `rowPressScale` | `lift` |
+| Press | A on an element that acts: it shrinks to `pressScale` of its size for `pressTime`, a row to `rowPressScale`. A key of the keyboard inverts instead | `lift` |
 | Edge | What holds the focus is pushed by `boundaryNudge` in the direction pressed; down for B with nowhere to go. Once per press, however long it is held | `nudge` |
 | Launch | The tile grows to `launchScale` and stays there while the rest of the view fades to `launchDimLevel`. When home shows again, both go back, and the "Paused" badge grows in | `lift` |
 | Panel | Travels `panelSlide` from its edge as it fades in, and goes back the same way | `panel` |
@@ -314,6 +315,7 @@ A spring is a pair of `SpringAnimation` values. Its stiffness is 62.5 times `spr
 | `pressScale`, `rowPressScale` | 0.96, 0.985 |
 | `launchScale`, `launchDimLevel` | 1.1, 0.4 |
 | `dialogScale`, `knobScale` | 0.94, 1.22 |
+| `liftEpsilon` | 0.0005, how near its end a change of size stops |
 
 Reduced motion (Settings > System > Accessibility): nothing changes size, travels or springs. Fades and changes of colour remain, and the ring, the frame and the inverted fill still show the focus.
 
@@ -335,21 +337,21 @@ Sounds with the same peak are not equally loud, so the peak is what gives each t
 
 | Sound | File | Length | Loudness | Peak | When |
 |---|---|---|---|---|---|
-| move | `hover.wav` | 122 ms | −39 LUFS | −26.3 dB | Focus moves, or left and right change a value; at most one per 50 ms during repeat |
+| move | `hover.wav` | 122 ms | −39 LUFS | −26.3 dB | Focus moves, left and right change a value, or a key of the keyboard is pressed; at most one per 50 ms during repeat |
 | boundary | `press.wav` | 155 ms | −36 LUFS | −24.7 dB | Edge reached |
 | accept | `select.wav` | 254 ms | −33 LUFS | −24.8 dB | A on any element |
 | back | `back.wav` | 269 ms | −33 LUFS | −23.6 dB | B |
-| tab | `focus.wav` | 207 ms | −36 LUFS | to set | L1, R1, L2, R2 |
-| toggle | `toggle-on.wav` | 268 ms | −33 LUFS | −24.5 dB | A toggle switches |
-| panel open, close | `open.wav`, `close.wav` | 327 ms, 303 ms | −33 LUFS | −26.4 dB, −25.7 dB | The HOME menu and other panels |
+| tab | `focus.wav` | 207 ms | −36 LUFS | to set | L1, R1, L2, R2. Not implemented |
+| toggle | `toggle-on.wav` | 268 ms | −33 LUFS | −24.5 dB | A toggle switches, or a game to import is chosen or left out |
+| panel open, close | `open.wav`, `close.wav` | 327 ms, 303 ms | −33 LUFS | −26.4 dB, −25.7 dB | The HOME menu, the options of a game, and the power menu, which closes with `back` |
 | launch | `start.wav` | 401 ms | −29 LUFS | −20.3 dB | Launch begins |
 | notice | `notification.wav` | 458 ms | −30 LUFS | −22.9 dB | A notice of information or warning appears |
 | error | `error.wav` | 481 ms | −30 LUFS | −23.2 dB | A notice of failure appears |
-| boot | `complete.wav` | 637 ms | −27 LUFS | to set | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
+| boot | `complete.wav` | 637 ms | −27 LUFS | to set | Not implemented. First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
 
-Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the paused game.
+Interface sounds follow the system volume and can be turned off in Settings > Sound. The sounds follow the controller. While a game has it, the interface is silent, notices included; while the HOME menu is open over a game the controller is the menu's, and its sounds play.
 
-An input makes one sound at most: that of a notice, before that of the press. A press that changes nothing is silent, and B at the edge of Home sounds as an edge. B closes the HOME menu with `panel close` and any other layer with `back`. A sound asked for while the same one plays starts it again; different sounds mix. The stream is active only around a sound, so the output can go to sleep, and a sound that no output took within 500 ms is dropped.
+An input makes one sound at most: that of a notice, before that of the press. A press that changes nothing is silent, and B at the edge of Home sounds as an edge. B closes the HOME menu and the options of a game with `panel close` and any other layer with `back`. A sound asked for while the same one plays starts it again; different sounds mix. The stream is active only around a sound, so the output can go to sleep, and a sound that no output took within 500 ms is dropped.
 
 ## Accessibility
 

@@ -33,7 +33,7 @@ Item {
     property int first: 0
     property real scroll: first * step
     // What stays behind fades while a game takes the screen.
-    property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
+    readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
     // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
@@ -54,13 +54,6 @@ Item {
         SpringAnimation {
             spring: Tokens.scrollSpring
             damping: Tokens.scrollDamping
-        }
-    }
-
-    Behavior on restOpacity {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
         }
     }
 
@@ -90,6 +83,13 @@ Item {
                 opacity: launched ? 1 : root.restOpacity
                 width: root.metrics.homeTile
                 height: root.metrics.homeTile
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Tokens.durationSlow
+                        easing.type: Tokens.easingMove
+                    }
+                }
 
                 // The title, over the focused tile and clear of its ring.
                 UiText {
@@ -126,7 +126,7 @@ Item {
                         name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
                         hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
                         cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
-                        paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
+                        paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
                         spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
                         focused: slot.focused
                     }
@@ -162,6 +162,13 @@ Item {
             id: systemNudge
 
             metrics: root.metrics
+        }
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
         }
 
         Row {

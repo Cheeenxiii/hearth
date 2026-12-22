@@ -1033,7 +1033,9 @@ impl Shell {
         let Some(asked) = &mut self.asked_text else {
             return Vec::new();
         };
-        match asked.entry.handle(self.now_ms, input) {
+        let reply = asked.entry.handle(self.now_ms, input);
+        self.sound = Self::text_answer(input, &reply).or(self.sound);
+        match reply {
             Reply::Nothing => Vec::new(),
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
             Reply::Arranged(arrangement) => {
@@ -1985,7 +1987,16 @@ impl Shell {
             return self.type_text(text_entry::Input::Pressed(action));
         }
         if self.choosing_for().is_some() {
-            return self.choose_button(action);
+            let effects = self.choose_button(action);
+            let refused = effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Boundary(_)));
+            self.sound = Some(if refused {
+                Sound::Boundary
+            } else {
+                Sound::Accept
+            });
+            return effects;
         }
         if let Some(direction) = action.direction() {
             self.held = Some(Held {
@@ -1997,7 +2008,9 @@ impl Shell {
             Some(act) => self.act(act, false),
             None => {
                 if action == Action::Option {
+                    let before = self.scene();
                     self.toggle_options();
+                    self.sound = self.options_answer(&before);
                 }
                 Vec::new()
             }
@@ -2113,6 +2126,9 @@ impl Shell {
                 }
                 Some(entry) => Accepts::Entry(entry),
             },
+            Screen::FirstBoot if self.focused_clock_row() == Some(ClockRow::TimeFormat) => {
+                Accepts::Nothing
+            }
             Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
             Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => Accepts::Nothing,
         }

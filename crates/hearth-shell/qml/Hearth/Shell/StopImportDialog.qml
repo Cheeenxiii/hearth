@@ -50,14 +50,14 @@ DialogTemplate {
         PillButton {
             width: buttons.buttonWidth
             metrics: root.metrics
-            focused: root.shell.homeDialogFocus === 0
+            focused: root.active && root.shell.homeDialogFocus === 0
             text: qsTr("Cancel")
         }
 
         PillButton {
             width: buttons.buttonWidth
             metrics: root.metrics
-            focused: root.shell.homeDialogFocus === 1
+            focused: root.active && root.shell.homeDialogFocus === 1
             //: Stops the import.
             text: qsTr("Stop")
         }

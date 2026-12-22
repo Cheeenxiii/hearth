@@ -868,8 +868,8 @@
         <translation>Permet aux jeux de faire vibrer les manettes.</translation>
     </message>
     <message>
-        <source>Replaces slides with short fades.</source>
-        <translation>Remplace les glissements par de courts fondus.</translation>
+        <source>Replaces movement with short fades.</source>
+        <translation>Remplace les mouvements par de courts fondus.</translation>
     </message>
     <message>
         <source>Game picture</source>

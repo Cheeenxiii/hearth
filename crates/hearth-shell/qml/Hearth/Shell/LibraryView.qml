@@ -22,7 +22,7 @@ Item {
     // The focus ring stays inside the clipped grid, around a tile grown.
     readonly property real ringRoom: (metrics.focusGap + metrics.focusRingWidth) * Tokens.launchScale + tile * (Tokens.launchScale - 1) / 2
     // What stays behind fades while a game takes the screen.
-    property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
+    readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
     // The focused row stays fully visible, with part of the next row
     // showing below it when there is one.
@@ -36,13 +36,6 @@ Item {
         if (top - target < 0)
             target = top;
         grid.scroll = Math.max(0, Math.min(target, grid.contentHeight - grid.height));
-    }
-
-    Behavior on restOpacity {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
     }
 
     onColumnsChanged: shell.setLibraryColumns(columns)
@@ -110,6 +103,13 @@ Item {
             width: root.cellWidth
             height: root.cellHeight
 
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Tokens.durationSlow
+                    easing.type: Tokens.easingMove
+                }
+            }
+
             GameTile {
                 id: tile
 
@@ -120,7 +120,7 @@ Item {
                 hue: cell.hue
                 cover: cell.cover
                 titleStyle: UiText.Label
-                paused: cell.game === root.shell.suspendedGame
+                paused: cell.game === root.shell.suspendedGame && !cell.launched
                 spinner: cell.game === root.shell.spinnerGame
                 focused: cell.focused
                 transform: Lift {

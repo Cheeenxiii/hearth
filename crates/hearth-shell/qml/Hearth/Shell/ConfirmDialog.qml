@@ -97,14 +97,14 @@ DialogTemplate {
         PillButton {
             width: buttons.buttonWidth
             metrics: root.metrics
-            focused: root.focusIndex === 0
+            focused: root.active && root.focusIndex === 0
             text: qsTr("Cancel")
         }
 
         PillButton {
             width: buttons.buttonWidth
             metrics: root.metrics
-            focused: root.focusIndex === 1
+            focused: root.active && root.focusIndex === 1
             text: root.confirmation
         }
     }

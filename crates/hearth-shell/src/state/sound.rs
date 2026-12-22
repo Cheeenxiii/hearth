@@ -2,9 +2,12 @@
 
 use hearth_design::sounds::Sound;
 
+use super::clock::Editor;
+use super::import::ImportAccept;
+use super::text_entry::{self, Reply};
 use super::{
-    Accepts, Act, Effect, Home, MenuEntry, MenuOver, Mode, PowerRequest, RowKind, Screen,
-    SettingsScreen, Shell,
+    Accepts, Act, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode, Outcome,
+    PowerRequest, RowKind, Screen, SettingsScreen, Shell,
 };
 
 /// The focus or a value moves with one sound at most in this long while a
@@ -16,15 +19,40 @@ pub(super) struct Scene {
     screen: Screen,
     home: Home,
     settings: SettingsScreen,
+    first_boot: Option<FirstBoot>,
+    /// The focused region, and city once one is open.
+    zones: Option<(usize, Option<usize>)>,
+    editor: Option<Editor>,
+    import: ImportScene,
     menu_entry: Option<MenuEntry>,
     power_menu: Option<PowerRequest>,
     screen_choice: Option<Mode>,
     accepts: Accepts,
 }
 
+/// Where the Import screen is.
+#[derive(PartialEq)]
+struct ImportScene {
+    step: Option<ImportStep>,
+    drive: Option<usize>,
+    game: Option<usize>,
+    /// The first line shown of the games not imported.
+    line: Option<usize>,
+}
+
 impl Scene {
     fn home_menu(&self) -> bool {
         matches!(self.screen, Screen::HomeMenu { .. })
+    }
+
+    fn options(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Home {
+                options: Some(_),
+                ..
+            }
+        )
     }
 
     fn launching(&self) -> bool {
@@ -43,6 +71,10 @@ impl Scene {
         self.screen != before.screen
             || self.home != before.home
             || self.settings != before.settings
+            || self.first_boot != before.first_boot
+            || self.zones != before.zones
+            || self.editor != before.editor
+            || self.import != before.import
             || self.menu_entry != before.menu_entry
             || self.power_menu != before.power_menu
     }
@@ -65,6 +97,18 @@ impl Shell {
             screen: self.screen,
             home: self.home.clone(),
             settings: self.settings_screen.clone(),
+            first_boot: self.first_boot.clone(),
+            zones: self
+                .zone_lists
+                .as_ref()
+                .map(|lists| (lists.region(), lists.city())),
+            editor: self.editor,
+            import: ImportScene {
+                step: self.import.step(),
+                drive: self.import.focused_drive(),
+                game: self.import.focused_game(),
+                line: self.import.outcome().map(Outcome::first_line),
+            },
             menu_entry: self.menu_entry(),
             power_menu: self.power_menu,
             screen_choice: self.displays.mode(),
@@ -95,15 +139,17 @@ impl Shell {
         if after.launching() && !before.launching() {
             return Some(Sound::Launch);
         }
-        let menu_closed = before.home_menu() && !after.home_menu();
+        let panel_closed = before.home_menu() && !after.home_menu()
+            || before.options() && after.screen == Screen::HOME;
         match action {
             Act::Accept => match before.accepts {
                 Accepts::Nothing => None,
                 Accepts::Game { .. } if self.recovering => None,
                 Accepts::Row(row) if row.kind() == RowKind::Toggle => Some(Sound::Toggle),
+                Accepts::Import(ImportAccept::Toggle(_)) => Some(Sound::Toggle),
                 _ => Some(Sound::Accept),
             },
-            Act::Back | Act::Home if menu_closed => Some(Sound::PanelClose),
+            Act::Back | Act::Home if panel_closed => Some(Sound::PanelClose),
             Act::Back => after.moved(before).then_some(Sound::Back),
             Act::Home => None,
             Act::Move(_) => {
@@ -117,6 +163,27 @@ impl Shell {
                     });
                 changed.then(|| self.move_sound(repeat)).flatten()
             }
+        }
+    }
+
+    /// The sound of the button that opens the options panel of a game and
+    /// closes it.
+    pub(super) fn options_answer(&self, before: &Scene) -> Option<Sound> {
+        match (before.options(), self.scene().options()) {
+            (false, true) => Some(Sound::PanelOpen),
+            (true, false) => Some(Sound::PanelClose),
+            _ => None,
+        }
+    }
+
+    /// The sound that answers an input of text entry. A key makes that of a
+    /// move, the quietest: the player presses many.
+    pub(super) fn text_answer(input: text_entry::Input, reply: &Reply) -> Option<Sound> {
+        match reply {
+            Reply::Boundary(_) => Some(Sound::Boundary),
+            Reply::Done(_) => Some(Sound::Accept),
+            Reply::Cancelled => Some(Sound::Back),
+            Reply::Nothing | Reply::Arranged(_) => input.is_press().then_some(Sound::Move),
         }
     }
 
