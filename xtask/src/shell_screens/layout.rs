@@ -42,8 +42,11 @@ const HOME_TILE_GAP: f64 = 28.0;
 const HOME_ROW_GAP: f64 = 74.0;
 /// `systemRowBottom`.
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
-/// `systemButton`.
+/// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
+const SYSTEM_BUTTON_GAP: f64 = 40.0;
+/// The buttons of the system row: Import, then Settings.
+const SYSTEM_BUTTONS: usize = 2;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
@@ -98,6 +101,11 @@ const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
+/// `stepDot`, also the gap between two, and `stepDotActive`.
+const STEP_DOT: f64 = 12.0;
+const STEP_DOT_ACTIVE: f64 = 36.0;
+/// The steps of an import.
+const IMPORT_STEPS: usize = 3;
 
 /// `settingsNavWidth`, `contentTop`, `descriptionBottom`: the columns of
 /// Settings.
@@ -465,42 +473,54 @@ impl Home {
         failures
     }
 
-    /// The system row: the Settings button on its shape, centred, with its
-    /// label under it only when `focused`, and nothing beside them.
-    pub fn check_system_row(&self, frame: &Frame, focused: bool) -> Vec<String> {
+    /// Whether home's system row shows: the fill of its first button, between the
+    /// button's edge and its icon.
+    pub fn shows_system_row(&self, frame: &Frame) -> bool {
+        let row = SYSTEM_BUTTONS as f64 * (SYSTEM_BUTTON + SYSTEM_BUTTON_GAP) - SYSTEM_BUTTON_GAP;
+        let x = self.width / 2.0 - self.px(row / 2.0) + self.px(SPACE3);
+        let y = self.system_row_top() + self.px(SYSTEM_BUTTON / 2.0);
+        frame.is_background(x, y) == Some(false)
+    }
+
+    /// The system row: its buttons on their shape, centred, the one at
+    /// `focus` alone focused, with its label under it, and nothing beside
+    /// them.
+    pub fn check_system_row(&self, frame: &Frame, focus: Option<usize>) -> Vec<String> {
         let top = self.system_row_top();
         let middle = top + self.px(SYSTEM_BUTTON / 2.0);
         let centre = self.width / 2.0;
-        let button = centre - self.px(SYSTEM_BUTTON / 2.0);
-        let shape = button - self.px(SPACE3);
+        let pitch = SYSTEM_BUTTON + SYSTEM_BUTTON_GAP;
+        let row = SYSTEM_BUTTONS as f64 * pitch - SYSTEM_BUTTON_GAP;
+        let shape = centre - self.px(row / 2.0 + SPACE3);
+        let label = top + self.px(SYSTEM_BUTTON + SPACE4);
         let mut failures = Vec::new();
-        let fill = if focused { FOCUS_FILL } else { BG_ELEVATED };
-        // Between the button's edge and its icon.
-        if frame.is(button + self.px(SPACE3), middle, fill) != Some(true) {
-            failures.push(format!("the Settings button is not as focused: {focused}"));
-        }
-        if self.ringed(frame, button, middle) != Some(focused) {
-            failures.push(format!(
-                "the focus ring of the Settings button is not as focused: {focused}"
-            ));
+        for index in 0..SYSTEM_BUTTONS {
+            let focused = focus == Some(index);
+            let button = centre - self.px(row / 2.0) + self.px(index as f64 * pitch);
+            let fill = if focused { FOCUS_FILL } else { BG_ELEVATED };
+            // Between the button's edge and its icon.
+            if frame.is(button + self.px(SPACE3), middle, fill) != Some(true) {
+                failures.push(format!(
+                    "system button {index} is not as focused: {focused}"
+                ));
+            }
+            if self.ringed(frame, button, middle) != Some(focused) {
+                failures.push(format!(
+                    "the focus ring of system button {index} is not as focused: {focused}"
+                ));
+            }
+            let right = button + self.px(SYSTEM_BUTTON);
+            if frame.draws_in(button, label, right, label + self.px(LABEL_LINE)) != focused {
+                failures.push(format!(
+                    "the label of system button {index} is not as focused: {focused}"
+                ));
+            }
         }
         if frame.is(shape + INSET, middle, BG_RAISED) != Some(true)
             || frame.is_background(shape - INSET, middle) != Some(true)
         {
             failures.push(format!(
                 "the shape of the system row does not start at x = {shape:.0}"
-            ));
-        }
-        let label = top + self.px(SYSTEM_BUTTON + SPACE4);
-        if frame.draws_in(
-            button,
-            label,
-            2.0 * centre - button,
-            label + self.px(LABEL_LINE),
-        ) != focused
-        {
-            failures.push(format!(
-                "the Settings button's label is not as focused: {focused}"
             ));
         }
         let beside = self.px(SYSTEM_BUTTON + SPACE3 + INSET);
@@ -513,6 +533,21 @@ impl Home {
             }
         }
         failures
+    }
+
+    /// Whether the Import screen shows its `step`th step of three, from 0,
+    /// with no layer over it.
+    pub fn shows_import_step(&self, frame: &Frame, step: usize) -> bool {
+        let middle = self.height - self.px(MARGIN_BOTTOM + LABEL_LINE / 2.0);
+        let mut left = MARGIN_X;
+        (0..IMPORT_STEPS).all(|index| {
+            let current = index == step;
+            let width = if current { STEP_DOT_ACTIVE } else { STEP_DOT };
+            let dot = self.px(left + width / 2.0);
+            left += width + STEP_DOT;
+            frame.is_background(dot, middle) == Some(false)
+                && frame.is(dot, middle, FOCUS_FILL) == Some(current)
+        })
     }
 
     /// The left edge of the Settings sections, and that of the rows.

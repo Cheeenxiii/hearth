@@ -8,19 +8,17 @@
 //! the system goes on. It takes a new one on `PrepareForSleep(false)`, or if
 //! the shutdown is cancelled.
 
-use std::io;
-use std::pin::pin;
 use std::time::Duration;
 
 use async_io::Timer;
-use futures_util::future::{self, Either};
+use futures_util::future;
 use futures_util::{StreamExt, stream};
 use tracing::{debug, error, info, warn};
-use zbus::connection::Builder;
 use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
+use crate::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
 
 const DESTINATION: &str = "org.freedesktop.login1";
@@ -32,31 +30,12 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 /// logind's error for a sleep or power off asked while another is under
 /// way.
 const OPERATION_IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress";
-/// The longest wait for the bus, and for the answer to a call.
-const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest wait for the answer to a request, connection included: past it,
 /// the request is not sent any more.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-/// Between two attempts to follow logind.
-const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 
 async fn system() -> zbus::Result<Connection> {
-    within(
-        CALL_TIMEOUT,
-        Builder::system().method_timeout(CALL_TIMEOUT).build(),
-    )
-    .await
-}
-
-/// Gives up `work` after `limit`.
-async fn within<T>(
-    limit: Duration,
-    work: impl Future<Output = zbus::Result<T>>,
-) -> zbus::Result<T> {
-    match future::select(pin!(work), Timer::after(limit)).await {
-        Either::Left((result, _)) => result,
-        Either::Right(_) => Err(io::Error::from(io::ErrorKind::TimedOut).into()),
-    }
+    bus::system(CALL_TIMEOUT).await
 }
 
 /// logind's manager, its properties read anew each time: it tells of no
@@ -384,6 +363,7 @@ mod tests {
 
     use async_io::block_on;
     use hearth_test_inputplumber::SystemBus;
+    use zbus::connection::Builder;
     use zbus::object_server::SignalEmitter;
 
     use super::*;
@@ -546,12 +526,6 @@ mod tests {
             Input::RequestRefused(PowerRequest::Restart)
         ));
         Ok(())
-    }
-
-    #[test]
-    fn work_that_never_ends_is_given_up() {
-        let work = future::pending::<zbus::Result<()>>();
-        assert!(block_on(within(Duration::from_millis(1), work)).is_err());
     }
 
     #[test]

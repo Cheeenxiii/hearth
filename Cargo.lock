@@ -1304,6 +1304,8 @@ dependencies = [
  "hearth-library",
  "hearth-test-inputplumber",
  "hearth-test-pipewire",
+ "hearth-test-udisks",
+ "libc",
  "pipewire",
  "pkg-config",
  "rustix 1.1.6",
@@ -1360,6 +1362,14 @@ dependencies = [
 [[package]]
 name = "hearth-test-save"
 version = "0.0.0"
+
+[[package]]
+name = "hearth-test-udisks"
+version = "0.0.0"
+dependencies = [
+ "async-io",
+ "zbus 6.8.0",
+]
 
 [[package]]
 name = "heck"
@@ -3364,6 +3374,7 @@ dependencies = [
  "hearth-library",
  "hearth-test-inputplumber",
  "hearth-test-save",
+ "hearth-test-udisks",
  "png",
  "serde",
  "serde_json",

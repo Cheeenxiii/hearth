@@ -35,10 +35,15 @@ fn main() -> Result<()> {
     let library = Library::open(&args.library, &args.catalog).context("opening the library")?;
     let interrupt = Interrupt::new();
     let contents = library
-        .scan(&args.games, &systems, &interrupt, |_| {})?
+        .scan(
+            std::slice::from_ref(&args.games),
+            &systems,
+            &interrupt,
+            |_| {},
+        )?
         .context("the scan was interrupted")?;
     let candidates: Vec<_> = contents.new_games().cloned().collect();
-    let report = library.import(&candidates, &interrupt, |_| {})?;
+    let report = library.import(&candidates, &interrupt, |_| {});
     if report.end != ImportEnd::Completed || !report.not_imported.is_empty() {
         bail!("import incomplete: {report:?}");
     }

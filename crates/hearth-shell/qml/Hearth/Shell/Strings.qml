@@ -18,20 +18,6 @@ QtObject {
         return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
     }
 
-    // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is
-    // zero.
-    function dataSize(bytes) {
-        const units = [qsTr("%1 KB"), qsTr("%1 MB"), qsTr("%1 GB")];
-        let unit = 0;
-        let value = Math.max(0.1, bytes / 1000);
-        while (value >= 999.5 && unit < units.length - 1) {
-            value /= 1000;
-            unit += 1;
-        }
-        const decimals = value < 99.95 && Math.round(value * 10) % 10 !== 0 ? 1 : 0;
-        return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
-    }
-
     // The product's own name, which some regions change.
     function platform(system) {
         switch (system) {
@@ -51,6 +37,37 @@ QtObject {
             return qsTr("Nintendo 3DS");
         default:
             return "";
+        }
+    }
+
+    // A size in decimal units, as drives are sold, with one decimal under 100
+    // unless it is zero: "384 KB", "1.4 GB", "2 GB".
+    function size(bytes) {
+        const units = [qsTr("%1 KB"), qsTr("%1 MB"), qsTr("%1 GB"), qsTr("%1 TB")];
+        let value = Math.max(0, bytes) / 1000;
+        let unit = 0;
+        while (value >= 999.5 && unit < units.length - 1) {
+            value /= 1000;
+            ++unit;
+        }
+        const decimals = value < 99.95 && Math.round(value * 10) % 10 !== 0 ? 1 : 0;
+        return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
+    }
+
+    function importFailure(reason) {
+        switch (reason) {
+        case Shell.DamagedFile:
+            return qsTr("Damaged file");
+        case Shell.NeedsNewerHearth:
+            return qsTr("Needs a newer Hearth");
+        case Shell.UnreadableFile:
+            return qsTr("Couldn't be read");
+        case Shell.NoSpace:
+            return qsTr("Not enough space");
+        case Shell.NotCopied:
+            return qsTr("Couldn't be copied");
+        default:
+            return qsTr("Not a recognised game");
         }
     }
 
@@ -94,9 +111,31 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
-    // `name` is the game's title or the display's name.
-    function notice(kind, name) {
+    // `name` is the game's title or the display's name; `count` and `others`
+    // are games.
+    function notice(kind, name, count, others) {
         switch (kind) {
+        case Shell.GamesToImport:
+            return count > 0 ? qsTr("USB drive connected · %1 to import").arg(gameCount(count)) : qsTr("USB drive connected · no new games");
+        case Shell.NoGamesFound:
+            return qsTr("USB drive connected · no games found");
+        case Shell.DriveUnreadable:
+            return qsTr("This USB drive can't be read");
+        case Shell.DriveRemoved:
+            return qsTr("USB drive removed");
+        case Shell.RemovedDuringImport:
+            return qsTr("USB drive removed · %1 of %2 imported").arg(count).arg(gameCount(others));
+        case Shell.ImportFinished:
+            {
+                const imported = count > 0 ? qsTr("%1 imported").arg(gameCount(count)) : qsTr("No games imported");
+                return others > 0 ? qsTr("%1 · %2 not imported").arg(imported).arg(others) : imported;
+            }
+        case Shell.NotEnoughSpace:
+            return qsTr("Not enough space for these games");
+        case Shell.NothingSelected:
+            return qsTr("Turn on a game to import it");
+        case Shell.WaitForImport:
+            return qsTr("Wait until the import finishes");
         case Shell.Crashed:
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
         case Shell.DisplayLost:

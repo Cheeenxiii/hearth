@@ -61,17 +61,22 @@ impl Console {
     fn scan(&self) -> Result<DriveContents, Box<dyn std::error::Error>> {
         Ok(self
             .library
-            .scan(&self.drive, SYSTEMS, &Interrupt::new(), |_| {})?
+            .scan(
+                std::slice::from_ref(&self.drive),
+                SYSTEMS,
+                &Interrupt::new(),
+                |_| {},
+            )?
             .ok_or("scan interrupted")?)
     }
 
-    fn import(&self, games: &[Candidate]) -> Result<ImportReport, hearth_library::Error> {
+    fn import(&self, games: &[Candidate]) -> ImportReport {
         self.library.import(games, &Interrupt::new(), |_| {})
     }
 
     fn import_all(&self) -> Result<ImportReport, Box<dyn std::error::Error>> {
         let contents = self.scan()?;
-        let mut report = self.import(&contents.games)?;
+        let mut report = self.import(&contents.games);
         let mut refused = contents.refused;
         refused.append(&mut report.not_imported);
         report.not_imported = refused;
@@ -157,7 +162,12 @@ fn scan_finds_games_anywhere_and_lists_them_by_title() -> TestResult {
     let mut checked = 0;
     let contents = console
         .library
-        .scan(&console.drive, SYSTEMS, &Interrupt::new(), |n| checked = n)?
+        .scan(
+            std::slice::from_ref(&console.drive),
+            SYSTEMS,
+            &Interrupt::new(),
+            |n| checked = n,
+        )?
         .ok_or("interrupted")?;
     let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
     assert_eq!(titles, ["advance wars", "Super Mario World"]);
@@ -174,12 +184,59 @@ fn scan_of_a_missing_drive_fails() -> TestResult {
         console
             .library
             .scan(
-                &console.drive.join("absent"),
+                &[console.drive.join("absent")],
                 SYSTEMS,
                 &Interrupt::new(),
                 |_| {}
             )
             .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn every_file_system_of_a_drive_is_searched() -> TestResult {
+    let console = Console::new()?;
+    console.put("first/a.gba", b"a")?;
+    console.put("second/b.gba", b"b")?;
+    let mounts = ["first", "absent", "second"].map(|mount| console.drive.join(mount));
+    let contents = console
+        .library
+        .scan(&mounts, SYSTEMS, &Interrupt::new(), |_| {})?
+        .ok_or("scan interrupted")?;
+    let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
+    assert_eq!(titles, ["a", "b"]);
+    Ok(())
+}
+
+#[test]
+fn a_failure_of_the_storage_ends_the_import() -> TestResult {
+    let console = Console::new()?;
+    for name in ["a", "b", "c"] {
+        console.put(&format!("{name}.gba"), name.as_bytes())?;
+    }
+    let contents = console.scan()?;
+    let incoming = console.library_root.join("incoming");
+    let report = console
+        .library
+        .import(&contents.games, &Interrupt::new(), |event| {
+            if let ImportEvent::Copying { index: 1, .. } = event {
+                // A file in its place refuses the staging directory.
+                let replaced =
+                    fs::remove_dir_all(&incoming).and_then(|()| fs::write(&incoming, b""));
+                assert!(replaced.is_ok(), "{replaced:?}");
+            }
+        });
+    assert_eq!(report.end, ImportEnd::Completed);
+    assert_eq!(report.imported, [id_of(b"a")]);
+    let left: Vec<_> = report
+        .not_imported
+        .iter()
+        .map(|left| (left.file.file.as_str(), left.reason))
+        .collect();
+    assert_eq!(
+        left,
+        [("b.gba", Reason::NotCopied), ("c.gba", Reason::NotCopied)]
     );
     Ok(())
 }
@@ -191,7 +248,12 @@ fn scan_offers_only_the_systems_given() -> TestResult {
     console.put("b.nes", b"b")?;
     let contents = console
         .library
-        .scan(&console.drive, &[SystemId::Nes], &Interrupt::new(), |_| {})?
+        .scan(
+            std::slice::from_ref(&console.drive),
+            &[SystemId::Nes],
+            &Interrupt::new(),
+            |_| {},
+        )?
         .ok_or("interrupted")?;
     assert_eq!(contents.games.len(), 1);
     assert_eq!(contents.games[0].title(), "b");
@@ -222,7 +284,7 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
                 ImportEvent::Progress { copied, total } => format!("{copied}/{total}"),
                 ImportEvent::Imported(game) => format!("imported {}", game.title),
             });
-        })?;
+        });
     assert_eq!(report.end, ImportEnd::Completed);
     assert_eq!(report.imported.len(), 2);
     assert_eq!(
@@ -279,7 +341,7 @@ fn games_already_on_the_console_are_marked_then_discarded_by_id() -> TestResult 
     );
     assert_eq!(contents.new_games().count(), 2);
 
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.imported, [id_of(b"new")]);
     assert_eq!(report.already_on_console, 2);
     assert_eq!(console.titles()?, ["Advance Wars", "New"]);
@@ -332,7 +394,7 @@ fn a_package_brings_its_title_and_cover() -> TestResult {
 
     let contents = console.scan()?;
     assert_eq!(contents.games[0].title(), "Chrono Quest");
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.imported.len(), 1);
     let game = console.library.game(&id_of(b"cq"))?.ok_or("cq")?;
     assert_eq!(game.title, "Chrono Quest");
@@ -382,7 +444,7 @@ fn images_beside_games_on_the_drive_are_their_covers() -> TestResult {
         ]
     );
 
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.imported.len(), 4);
     let cover = |rom: &[u8]| -> Result<Option<Vec<u8>>, Box<dyn std::error::Error>> {
         let game = console.library.game(&id_of(rom))?.ok_or("not installed")?;
@@ -426,7 +488,7 @@ fn images_in_zip_archives_and_beside_them_are_covers() -> TestResult {
             ("Streets", None),
         ]
     );
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.imported.len(), 3);
     let sonic = console.library.game(&id_of(b"sonic"))?.ok_or("sonic")?;
     assert_eq!(fs::read(sonic.cover.ok_or("cover")?)?, PNG);
@@ -458,7 +520,7 @@ fn an_image_that_cannot_be_used_leaves_the_game_without_a_cover() -> TestResult 
             .all(|game| game.title() == "Metroid" || game.read_cover().is_none())
     );
     fs::remove_file(image)?;
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.imported.len(), 3);
     for rom in [b"sonic".as_slice(), b"streets", b"metroid"] {
         let game = console.library.game(&id_of(rom))?.ok_or("not installed")?;
@@ -503,7 +565,7 @@ fn a_package_cover_wins_over_the_image_beside_it() -> TestResult {
     assert_eq!(contents.games[0].title(), "Bare");
     assert_eq!(contents.games[0].read_cover(), Some(beside.clone()));
     assert_eq!(contents.games[1].read_cover(), Some(PNG.to_vec()));
-    console.import(&contents.games)?;
+    console.import(&contents.games);
     let cq = console.library.game(&id_of(b"cq"))?.ok_or("cq")?;
     assert_eq!(fs::read(cq.cover.ok_or("cover")?)?, PNG);
     let bare = console.library.game(&id_of(b"bare"))?.ok_or("bare")?;
@@ -678,11 +740,33 @@ fn stopping_discards_the_game_being_copied() -> TestResult {
             {
                 interrupt.stop();
             }
-        })?;
+        });
     assert_eq!(report.end, ImportEnd::Interrupted(Interruption::Stopped));
     assert_eq!(report.imported, [id_of(b"a")]);
     assert!(report.not_imported.is_empty());
     assert_eq!(console.titles()?, ["a"]);
+    assert!(console.incoming_is_empty()?);
+    Ok(())
+}
+
+#[test]
+fn a_game_larger_than_the_free_space_is_skipped() -> TestResult {
+    let console = Console::new()?;
+    console.put("large.gba", b"")?;
+    // Sparse: it takes no room on the drive.
+    fs::File::options()
+        .write(true)
+        .open(console.drive.join("large.gba"))?
+        .set_len(console.library.free_space()?)?;
+    console.put("small.gba", b"small")?;
+    let report = console.import_all()?;
+    assert_eq!(report.end, ImportEnd::Completed);
+    assert_eq!(report.imported, [id_of(b"small")]);
+    let [refused] = report.not_imported.as_slice() else {
+        return Err(format!("{:?}", report.not_imported).into());
+    };
+    assert_eq!(refused.file.file, "large.gba");
+    assert_eq!(refused.reason, Reason::NotEnoughSpace);
     assert!(console.incoming_is_empty()?);
     Ok(())
 }
@@ -694,7 +778,7 @@ fn a_drive_removed_before_a_copy_ends_the_import() -> TestResult {
     console.put("b.gba", b"b")?;
     let contents = console.scan()?;
     fs::remove_dir_all(&console.drive)?;
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(
         report.end,
         ImportEnd::Interrupted(Interruption::DriveRemoved)
@@ -710,7 +794,7 @@ fn a_file_that_shrank_since_the_scan_is_damaged() -> TestResult {
     let path = console.put("a.gba", b"abcdef")?;
     let contents = console.scan()?;
     fs::write(path, b"abc")?;
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.end, ImportEnd::Completed);
     assert_eq!(report.not_imported[0].reason, Reason::Damaged);
     Ok(())
@@ -871,7 +955,7 @@ fn a_large_drive_is_listed_and_imported_whole() -> TestResult {
     assert_eq!(contents.games.len(), 300);
     assert_eq!(contents.games[0].title(), "Game 000");
     assert_eq!(contents.games[299].title(), "Game 299");
-    let report = console.import(&contents.games)?;
+    let report = console.import(&contents.games);
     assert_eq!(report.imported.len(), 300);
     assert_eq!(console.library.games()?.len(), 300);
     Ok(())
@@ -900,7 +984,7 @@ fn the_library_is_usable_from_several_threads() -> TestResult {
             reads += 1;
         }
         assert!(reads > 0);
-        let report = import.join().map_err(|_| "import thread panicked")??;
+        let report = import.join().map_err(|_| "import thread panicked")?;
         assert_eq!(report.imported.len(), 50);
         Ok(())
     })?;
@@ -949,9 +1033,12 @@ fn an_interrupted_scan_returns_nothing() -> TestResult {
     console.put("a.gba", b"a")?;
     let interrupt = Interrupt::new();
     interrupt.drive_removed();
-    let contents = console
-        .library
-        .scan(&console.drive, SYSTEMS, &interrupt, |_| {})?;
+    let contents = console.library.scan(
+        std::slice::from_ref(&console.drive),
+        SYSTEMS,
+        &interrupt,
+        |_| {},
+    )?;
     assert_eq!(contents, None);
     Ok(())
 }
@@ -969,7 +1056,7 @@ fn a_drive_reported_removed_ends_the_import() -> TestResult {
             if let ImportEvent::Imported(_) = event {
                 interrupt.drive_removed();
             }
-        })?;
+        });
     assert_eq!(
         report.end,
         ImportEnd::Interrupted(Interruption::DriveRemoved)
@@ -1169,7 +1256,7 @@ fn removing_during_an_import_keeps_files_and_records_consistent() -> TestResult 
     let contents = console.scan()?;
     std::thread::scope(|scope| -> TestResult {
         let import = scope.spawn(|| console.import(&contents.games));
-        let mut removed = 0;
+        let mut removed = 0usize;
         while !import.is_finished() {
             for game in console.library.games()? {
                 if console.library.remove(&game.id)? {
@@ -1177,9 +1264,9 @@ fn removing_during_an_import_keeps_files_and_records_consistent() -> TestResult 
                 }
             }
         }
-        let report = import.join().map_err(|_| "import thread panicked")??;
+        let report = import.join().map_err(|_| "import thread panicked")?;
         assert_eq!(report.imported.len(), 40);
-        assert!(removed <= 40);
+        assert_eq!(console.library.games()?.len(), 40 - removed);
         Ok(())
     })?;
     let games = console.library.games()?;

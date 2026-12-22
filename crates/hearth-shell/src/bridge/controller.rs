@@ -26,6 +26,7 @@ pub mod ffi {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qlist.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        type QList_bool = cxx_qt_lib::QList<bool>;
         type QList_u32 = cxx_qt_lib::QList<u32>;
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
         include!("cxx-qt-lib/qmap.h");
@@ -73,6 +74,7 @@ pub mod ffi {
         HomeMenu,
         ShuttingDown,
         SettingsScreen,
+        ImportScreen,
     }
 
     /// The buttons of home's system row.
@@ -80,6 +82,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SystemButton {
         NoButton,
+        ImportButton,
         SettingsButton,
     }
 
@@ -200,6 +203,45 @@ pub mod ffi {
         NoDialog,
         SwitchDialog,
         CloseDialog,
+        StopImportDialog,
+    }
+
+    /// What the Import screen shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ImportStep {
+        ImportNoDrive,
+        ImportReading,
+        ImportUnreadable,
+        ImportNothingFound,
+        ImportSeveralDrives,
+        ImportChoose,
+        ImportCopy,
+        ImportDone,
+        ImportDriveRemoved,
+        ImportStorageFull,
+        ImportHelp,
+    }
+
+    /// Why a file was not imported.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ImportFailure {
+        DamagedFile,
+        NeedsNewerHearth,
+        NotRecognised,
+        UnreadableFile,
+        NoSpace,
+        NotCopied,
+    }
+
+    /// How much a notice matters.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum NoticeClass {
+        InfoNotice,
+        WarningNotice,
+        FailureNotice,
     }
 
     /// What a notice says about its subject.
@@ -224,6 +266,15 @@ pub mod ffi {
         /// It moved to the display named.
         NowOnDisplay,
         SwitchFailed,
+        GamesToImport,
+        NoGamesFound,
+        DriveUnreadable,
+        DriveRemoved,
+        RemovedDuringImport,
+        ImportFinished,
+        NotEnoughSpace,
+        NothingSelected,
+        WaitForImport,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -302,6 +353,30 @@ pub mod ffi {
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
+        #[qproperty(bool, import_open, READ = import_open, NOTIFY = import_changed)]
+        #[qproperty(ImportStep, import_step, READ = import_step, NOTIFY = import_changed)]
+        #[qproperty(QList_QVariant, import_drives, READ = import_drives, NOTIFY = import_changed)]
+        #[qproperty(QString, import_drive, READ = import_drive, NOTIFY = import_changed)]
+        #[qproperty(i32, import_checked, READ = import_checked, NOTIFY = import_changed)]
+        #[qproperty(i32, import_scan, READ = import_scan, NOTIFY = import_changed)]
+        #[qproperty(i32, import_found, READ = import_found, NOTIFY = import_changed)]
+        #[qproperty(i32, import_new, READ = import_new, NOTIFY = import_changed)]
+        #[qproperty(QList_bool, import_included, READ = import_included, NOTIFY = import_changed)]
+        #[qproperty(i32, import_focus, READ = import_focus, NOTIFY = import_changed)]
+        #[qproperty(i32, import_selected, READ = import_selected, NOTIFY = import_changed)]
+        #[qproperty(f64, import_selected_bytes, READ = import_selected_bytes, NOTIFY = import_changed)]
+        #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
+        #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
+        #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
+        #[qproperty(QString, import_title, READ = import_title, NOTIFY = import_changed)]
+        #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
+        #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
+        #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
+        #[qproperty(i32, import_remaining_seconds, READ = import_remaining_seconds, NOTIFY = import_changed)]
+        #[qproperty(i32, import_imported, READ = import_imported, NOTIFY = import_changed)]
+        #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
+        #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
+        #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
@@ -311,6 +386,7 @@ pub mod ffi {
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
+        #[qproperty(QString, game_extensions, READ = game_extensions, CONSTANT)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
         #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
         type ShellController = super::ShellControllerRust;
@@ -401,6 +477,31 @@ pub mod ffi {
         fn system_focus(self: &ShellController) -> SystemButton;
         /// Whether the Settings screen shows, under the HOME menu or not.
         fn settings_open(self: &ShellController) -> bool;
+        fn game_extensions(self: &ShellController) -> QString;
+        fn import_open(self: &ShellController) -> bool;
+        fn import_step(self: &ShellController) -> ImportStep;
+        fn import_drives(self: &ShellController) -> QList_QVariant;
+        fn import_drive(self: &ShellController) -> QString;
+        fn import_checked(self: &ShellController) -> i32;
+        fn import_scan(self: &ShellController) -> i32;
+        fn import_found(self: &ShellController) -> i32;
+        fn import_new(self: &ShellController) -> i32;
+        fn import_included(self: &ShellController) -> QList_bool;
+        fn import_focus(self: &ShellController) -> i32;
+        fn import_selected(self: &ShellController) -> i32;
+        fn import_selected_bytes(self: &ShellController) -> f64;
+        fn import_free_bytes(self: &ShellController) -> f64;
+        fn import_fits(self: &ShellController) -> bool;
+        fn import_games(self: &ShellController) -> i32;
+        fn import_title(self: &ShellController) -> QString;
+        fn import_index(self: &ShellController) -> i32;
+        fn import_copied_bytes(self: &ShellController) -> f64;
+        fn import_total_bytes(self: &ShellController) -> f64;
+        fn import_remaining_seconds(self: &ShellController) -> i32;
+        fn import_imported(self: &ShellController) -> i32;
+        fn import_already(self: &ShellController) -> i32;
+        fn import_failures(self: &ShellController) -> i32;
+        fn import_first_line(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The section whose rows show.
@@ -512,6 +613,8 @@ pub mod ffi {
         #[qsignal]
         fn settings_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn import_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_section_changed(self: Pin<&mut ShellController>);
@@ -564,20 +667,46 @@ pub mod ffi {
         #[qsignal]
         fn tick_cancelled(self: Pin<&mut ShellController>);
 
-        /// The title of the game at a library row.
+        /// The title of the game of this index.
         #[qinvokable]
-        fn title_name(self: &ShellController, row: i32) -> QString;
-        /// The hue, in degrees, of the key colour of the game at a library
-        /// row.
+        fn title_name(self: &ShellController, game: i32) -> QString;
+        /// The hue, in degrees, of the key colour of the game of this index.
         #[qinvokable]
-        fn title_hue(self: &ShellController, row: i32) -> i32;
-        /// The cover of the game at a library row, a local file; empty for a
+        fn title_hue(self: &ShellController, game: i32) -> i32;
+        /// The cover of the game of this index, a local file; empty for a
         /// game without one.
         #[qinvokable]
-        fn title_cover(self: &ShellController, row: i32) -> QUrl;
+        fn title_cover(self: &ShellController, game: i32) -> QUrl;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+        /// The index of the game at a library row; -1 without one.
+        #[qinvokable]
+        fn game_at_row(self: &ShellController, row: i32) -> i32;
+        /// The title of a game found on the drive.
+        #[qinvokable]
+        fn found_title(self: &ShellController, found: i32) -> QString;
+        /// The bytes of a game found on the drive.
+        #[qinvokable]
+        fn found_bytes(self: &ShellController, found: i32) -> f64;
+        /// Whether a game found on the drive is on the console already.
+        #[qinvokable]
+        fn found_on_console(self: &ShellController, found: i32) -> bool;
+        /// Whether the drive holds a cover for a game found on it.
+        #[qinvokable]
+        fn found_has_cover(self: &ShellController, found: i32) -> bool;
+        /// The name of a file that was not imported.
+        #[qinvokable]
+        fn failure_name(self: &ShellController, failure: i32) -> QString;
+        /// For a game in an archive, its name there.
+        #[qinvokable]
+        fn failure_entry(self: &ShellController, failure: i32) -> QString;
+        #[qinvokable]
+        fn failure_reason(self: &ShellController, failure: i32) -> ImportFailure;
+        /// The number of lines the view shows at once of the files that were
+        /// not imported.
+        #[qinvokable]
+        fn set_import_lines(self: Pin<&mut ShellController>, lines: i32);
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
@@ -624,6 +753,15 @@ pub mod ffi {
         #[rust_name = "role_names"]
         fn roleNames(self: &ShellController) -> QHash_i32_QByteArray;
 
+        #[inherit]
+        fn begin_insert_rows(
+            self: Pin<&mut ShellController>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        fn end_insert_rows(self: Pin<&mut ShellController>);
         #[inherit]
         fn index(
             self: &ShellController,

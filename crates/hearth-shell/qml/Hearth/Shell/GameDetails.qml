@@ -66,7 +66,7 @@ Item {
                     },
                     {
                         label: qsTr("Size"),
-                        value: Strings.dataSize(root.title.size)
+                        value: Strings.size(root.title.size)
                     }
                 ].filter(row => row.value !== "")
 

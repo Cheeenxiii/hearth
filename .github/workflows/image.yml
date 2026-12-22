@@ -154,6 +154,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
 
+      - name: "VM: games are imported from a USB drive with a gamepad, then played"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gamepad.outcome == 'success' && steps.play.outcome == 'success' }}
+        run: cargo --locked xtask vm --twin steam-deck-lcd --scenario import --label import --payload out/payload --timeout 600
+
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@v4
