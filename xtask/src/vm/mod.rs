@@ -858,14 +858,14 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
     }
 }
 
-/// Prints the compositor and error entries of the guest journal to stderr.
+/// Prints the entries of the guest journal that tell most of a failure to stderr.
 fn print_excerpt(excerpt: &Excerpt) {
     let mut lines = excerpt.lines().peekable();
     if lines.peek().is_none() {
-        eprintln!("the guest journal has no compositor or error entries");
+        eprintln!("the guest journal has no session, harness or error entries");
         return;
     }
-    eprintln!("guest journal, compositor and error entries:");
+    eprintln!("guest journal, session, harness and error entries:");
     if excerpt.omitted() > 0 {
         eprintln!("  ({} earlier entries omitted)", excerpt.omitted());
     }
