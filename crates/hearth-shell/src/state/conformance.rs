@@ -2186,6 +2186,9 @@ struct Unit {
     killed: bool,
     /// Whether a pause or a resume was asked for, and may still fail.
     controlled: bool,
+    paused: bool,
+    /// Whether it was asked to pause while paused, or to resume while running.
+    controlled_twice: bool,
 }
 
 impl Unit {
@@ -2222,11 +2225,15 @@ impl World {
                         failed: false,
                         killed: false,
                         controlled: false,
+                        paused: false,
+                        controlled_twice: false,
                     });
                 }
                 Effect::StopGame => {
                     if let Some(unit) = &mut self.unit {
                         unit.stop_requested = true;
+                        // A stop thaws the unit.
+                        unit.paused = false;
                     }
                 }
                 Effect::KillGame => {
@@ -2236,7 +2243,10 @@ impl World {
                 }
                 Effect::PauseGame | Effect::ResumeGame => {
                     if let Some(unit) = &mut self.unit {
+                        let pause = matches!(effect, Effect::PauseGame);
                         unit.controlled = true;
+                        unit.controlled_twice |= unit.paused == pause;
+                        unit.paused = pause;
                     }
                 }
                 Effect::Request(request) => self.request = Some(*request),
@@ -2483,6 +2493,7 @@ impl State {
             idle,
             // Follow from the world and from `State::asleep`.
             asleep_reports: _,
+            resume_due,
             now_ms: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
@@ -2543,7 +2554,7 @@ impl State {
             .hash(&mut hasher);
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
-        (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
+        (spinner_shown.map(|shown| shown.game), sleep, resume_due).hash(&mut hasher);
         (idle.light, idle.sleep_requested).hash(&mut hasher);
         (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
@@ -3348,6 +3359,26 @@ fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), 
     Ok(())
 }
 
+/// The open game runs while it is in front of an awake console, and only then.
+/// What happens to it during a sleep waits for the wake.
+fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
+    let Some(unit) = &state.world.unit else {
+        return Ok(());
+    };
+    if unit.controlled_twice {
+        return Err("a pause or a resume changes nothing".to_owned());
+    }
+    let asleep = state.shell.sleep == Sleep::Asleep;
+    if asleep && symbol != Symbol::Sleep {
+        return Ok(());
+    }
+    let runs = state.shell.screen.shows_the_game() && !asleep;
+    if state.world.open().is_some() && unit.paused == runs {
+        return Err(format!("the game paused: {}, wrongly", unit.paused));
+    }
+    Ok(())
+}
+
 /// Feeds one symbol to the shell in `state`, which shows `before`, checks where it leads against
 /// the graph and moves the graph's stack along; none if the symbol cannot
 /// happen now.
@@ -3367,6 +3398,7 @@ fn step(
             "{symbol:?}: the shutdown goes on over a running game"
         ));
     }
+    check_running(&next, symbol).map_err(|error| format!("{symbol:?}: {error}"))?;
     let mut expect = Expect {
         drives: next.world.drives.as_ref().map_or(0, Vec::len),
         ..state.expect(graph, before)

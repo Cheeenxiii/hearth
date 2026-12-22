@@ -770,7 +770,7 @@ def openers(gr):
 
     def stay(i, a, flow_opener):
         """The layers that i did not open stay on top, over the node its event leaves; a game that maps
-        under them pauses under the HOME menu, or behind Home when HOME was pressed during the launch."""
+        under them shows under the HOME menu, or behind Home when HOME was pressed during the launch."""
         opened, land = mine(i), landing(i, a, flow_opener)
         if N[i].get("home") == "launch" and playing in land:
             land = land | {gr.root}

@@ -450,6 +450,7 @@ impl ShellController {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
             }
+            Effect::ReadSession => Command::ReadSession,
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
             Effect::SetVolume(volume) => {

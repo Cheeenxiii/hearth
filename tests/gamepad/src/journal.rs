@@ -82,6 +82,17 @@ impl Journal {
         }
         Ok(())
     }
+
+    /// Fails if any of `events` was logged and not waited for.
+    pub fn refuse(&mut self, events: &[Event]) -> Result<()> {
+        while let Ok(entry) = self.entries.try_recv() {
+            let entry = entry?;
+            if let Some(event) = events.iter().find(|event| event.matches(&entry)) {
+                bail!("logged out of place: {event:?}");
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Journal {

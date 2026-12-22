@@ -105,7 +105,7 @@ Details:
 **Waking**, on `PrepareForSleep(false)`:
 
 1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). A game in the foreground thaws and resumes: the player is back where they were. A game suspended behind another screen stays suspended.
-2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act.
+2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act. Over a game the shell receives HOME and `quick` only: another press goes to the game, if the hardware delivers the one that woke the console at all (unverified).
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
 **Failure.** If logind refuses, the node that asked stays as it is; if the kernel returns at once, the outputs fade back in. Either way the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes", "Wait until the import finishes", "Wait until the reset finishes"; Info class, 6 s) and does nothing else.
@@ -118,7 +118,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly, and while one launches the player waits for it: no idle timer runs, and the console never dims or sleeps then.
+**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under the quick menu or not, it goes on and its picture is watched, and while one launches the player waits for it: no idle timer runs, and the console never dims or sleeps then.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
 

@@ -1,6 +1,6 @@
 # 0038: HOME goes home, holding it opens the quick menu over a game that goes on
 
-Status: accepted (2026-12-22). Extends [0012](0012-shell-protocol-input-and-outputs.md); amends [0011](0011-input-focus-in-the-compositor.md): in pass mode the intercept mode is written again only once HOME is released.
+Status: accepted (2026-12-22). Extends [0012](0012-shell-protocol-input-and-outputs.md); amends [0011](0011-input-focus-in-the-compositor.md): in pass mode the intercept mode is written again only once HOME is released, and the quick menu no longer pauses the game.
 
 ## Context
 A press of HOME opened a menu everywhere, and home was one entry of that menu. On a Nintendo Switch a press goes to the home screen and a hold opens a small menu of quick settings, which is what the project owner wants. Two effects on one button need the real times of its press and of its release, during play too.
@@ -14,12 +14,13 @@ InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, no
 - An activation of several buttons (`SetInterceptActivation`) sends its target event as a press and a release 80 ms apart, whatever the buttons do.
 - Taking the controllers from a game releases what is held on its virtual gamepads (`clear_state`, `clear_gamepad_state`), so a game that goes on under a menu sees no button stuck.
 
-The menu used to pause the game and offer to resume it. On a Switch the quick settings are an overlay: the system tells a game that it lost the focus for a dialog the game opened, for the HOME menu and for sleep, and by default suspends it for the last two only ([libnx, `applet.h`](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)). Nintendo's own page says how to [open and close them](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22321), and nothing of the game. Sony describes the PS5's control centre as reached [without leaving the game](https://www.playstation.com/fr-ch/support/games/customize-ps5-control-center/). Neither was tried on a console.
+The menu used to pause the game and offer to resume it. On a Switch the quick settings are an overlay: the system tells a game that it lost the focus for a dialog the game opened, for the HOME menu and for sleep, and by default suspends it for the last two only ([libnx, `applet.h`](https://github.com/switchbrew/libnx/blob/master/nx/include/switch/services/applet.h)). Nintendo's own page says how to [open and close them](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22321), and nothing of the game. Sony describes the PS5's control centre as reached [without leaving the game](https://www.playstation.com/fr-ch/support/games/customize-ps5-control-center/). That a game goes on, picture and sound, under either is inferred from these: no source says it in so many words, and neither was tried on a console (unverified).
 
 ## Decision
 - **The shell tells the two apart**, with one constant (500 ms) and one timer of its state machine. A press released earlier goes home, on the release; one still held at 500 ms opens or closes the menu at that instant, and its release does nothing. `quick` opens and closes the menu on press. The compositor keeps forwarding `guide` and `quick` as they are.
 - **The menu leaves the game running**, picture and sound, and takes only its controllers. It has no entry to resume: closing it is enough. It opens on Volume, on which A does nothing, with the settings first, then Home and Close game. What pauses a game is leaving it (HOME, Home, Close game), sleep, and the two events that need an answer (critical battery, a lost controller).
-- **Waking goes back to the game**: sleep closes the menu, and a game that was in front resumes on waking; so does one that a restarted shell finds paused in front.
+- **Waking goes back to the game**: sleep closes the menu, and a game that was in front resumes on waking; so does one that a restarted shell finds paused in front. It resumes only once what was reported during the sleep is read, so a game that ended or lost its picture meanwhile does not.
+- **No idle timer runs under the menu over a game**, as during play: the picture that would dim is the game's.
 - **No release is made up during a hold.** In pass mode, the compositor writes the mode again 500 ms after the last HOME event, and never while HOME is held; only a change of focus writes it sooner. A device that goes away releases what it held. A game that comes to the front with no menu over it takes the controllers, whose buttons are released for the shell: the shell forgets a HOME still held then, which would otherwise read as a short press and leave the game.
 - **One mechanism during a launch.** HOME never opens anything over a launch: it asks for the game to stay suspended behind home. The deferral of HOME before the spinner is gone.
 - **The graph has two rules per node** ([schema](../design/navigation.md#schema), version 15): `home` for the press, in the shell phase only, and `menu` for the hold and `quick`.
@@ -34,6 +35,8 @@ The menu used to pause the game and offer to resume it. On a Switch the quick se
 
 ## Consequences
 - A game under the menu goes on without its player, who can lose in it.
+- A game can be running again before a Bluetooth controller has reconnected after a sleep; the no-controller state waits 5 s.
+- The play time shown in the menu is read as it opens, since no pause records it.
 - Opening the menu no longer writes the save at once; it is durable within 5 s of the game writing it ([0013](0013-game-saves.md)).
 - An InputPlumber activation of several buttons that targets Guide cannot carry a hold. The image sets none.
 - A game that takes the focus while HOME is held gets the physical release of a button whose press it never saw, on its virtual gamepad.

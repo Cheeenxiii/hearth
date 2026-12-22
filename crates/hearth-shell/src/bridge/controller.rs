@@ -578,7 +578,7 @@ pub mod ffi {
         /// sizes in bytes and moments in milliseconds since the Unix epoch,
         /// without `lastPlayed` for a game never played.
         fn option_title(self: &ShellController) -> QMap_QString_QVariant;
-        /// Whether the HOME menu shows over the paused game.
+        /// Whether the HOME menu shows over the game in front.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
@@ -596,8 +596,8 @@ pub mod ffi {
         fn muted(self: &ShellController) -> bool;
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
-        /// How long the open game has been played since it started, up to
-        /// its last pause.
+        /// How long the open game has been played since it started, as
+        /// read when the HOME menu last opened over it or it last paused.
         fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.

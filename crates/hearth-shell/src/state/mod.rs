@@ -205,8 +205,8 @@ pub enum Input {
     GameStarted {
         instance: String,
     },
-    /// How long the open game has been played since it started, when a pause
-    /// stops the count.
+    /// How long the open game has been played since it started: answers
+    /// `ReadSession`, and comes with each pause.
     SessionLength {
         length: Duration,
         /// What the library's record does not count yet.
@@ -339,6 +339,9 @@ pub enum Effect {
     /// console can sleep, and the brightness. `Input::SleepAvailable` and
     /// `Input::Brightness` answer it.
     ReadConsole,
+    /// Reads how long the open game has been played, for the HOME menu over
+    /// it. `Input::SessionLength` answers it.
+    ReadSession,
     /// An `Input::Volume` answers it once it is in effect.
     SetVolume(Volume),
     /// In percent; an `Input::Brightness` answers it once it is in effect.
@@ -406,7 +409,8 @@ pub enum Milestone {
     HomeShown,
     /// The launched game comes to the front for the first time.
     GameLaunched { game: usize },
-    /// The suspended game resumes in front, from home or after a sleep.
+    /// The suspended game resumes in front: from home, after a sleep,
+    /// or found paused there by a shell that starts.
     GameResumed { game: usize },
 }
 
@@ -902,6 +906,9 @@ pub struct Shell {
     idle: Idle,
     /// The game reports that arrived while asleep, in order.
     asleep_reports: Vec<Input>,
+    /// Whether the game in front was paused by a sleep, or by a shell that
+    /// this one replaces, and is to resume.
+    resume_due: bool,
     now_ms: u64,
 }
 
@@ -950,6 +957,7 @@ impl Shell {
             sleep: Sleep::Awake,
             idle: Idle::default(),
             asleep_reports: Vec::new(),
+            resume_due: false,
             now_ms: 0,
         }
     }
@@ -1403,14 +1411,14 @@ impl Shell {
         self.saves.error
     }
 
-    /// The time played since the open game started, up to its last pause.
+    /// The time played since the open game started, as last read.
     pub fn session_length(&self) -> Duration {
         self.session
             .as_ref()
             .map_or(Duration::ZERO, |session| session.length)
     }
 
-    /// How long the open game has been played in all, up to its last pause.
+    /// How long the open game has been played in all, as last read.
     pub fn play_time(&self) -> Duration {
         self.session.as_ref().map_or(Duration::ZERO, |session| {
             let recorded = self.library.get(session.game).map(|game| game.play_time);
@@ -1490,11 +1498,15 @@ impl Shell {
         let first_boot_was_covered = !self.first_boot_in_front();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
+        effects.extend(self.resume_if_due());
         if first_boot_was_covered && self.first_boot_in_front() {
             self.return_to_first_boot();
         }
         if !menu_was_open && self.menu_open() {
             effects.push(Effect::ReadConsole);
+            if self.screen.shows_the_game() {
+                effects.push(Effect::ReadSession);
+            }
         }
         effects.extend(self.let_go());
         let asker = self.asker();
@@ -1625,7 +1637,9 @@ impl Shell {
             Screen::Home { .. } | Screen::Settings | Screen::FirstBoot | Screen::Import { .. } => {
                 true
             }
-            Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching(_)),
+            Screen::HomeMenu { over, .. } => {
+                !matches!(over, MenuOver::Game | MenuOver::Launching(_))
+            }
             Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => false,
         }
     }
@@ -2090,6 +2104,7 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::Playing;
+                self.resume_due = true;
                 self.pause()
             }
             Screen::Launching(_)
@@ -2180,12 +2195,13 @@ impl Shell {
     /// stopped once home hides it. The shell then lets the system go on.
     fn shutting_down(&mut self) -> Vec<Effect> {
         let mut effects = self.woke();
+        let paused = std::mem::take(&mut self.resume_due);
         effects.extend(match self.screen {
             Screen::Playing
             | Screen::HomeMenu {
                 over: MenuOver::Game,
                 ..
-            } => self.pause(),
+            } if !paused => self.pause(),
             Screen::Launching(_)
             | Screen::HomeMenu {
                 over: MenuOver::Launching(_),
@@ -2225,8 +2241,7 @@ impl Shell {
         vec![Effect::TakeInhibitor]
     }
 
-    /// What was reported of the game while asleep acts now, then the game that
-    /// was in front goes on.
+    /// What was reported of the game while asleep acts now.
     fn woke(&mut self) -> Vec<Effect> {
         if self.sleep != Sleep::Asleep {
             return Vec::new();
@@ -2237,15 +2252,11 @@ impl Shell {
         self.release_due = false;
         self.idle.activity(self.now_ms);
         self.notices.woke(self.now_ms);
-        let was_playing = self.screen == Screen::Playing;
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
         for report in std::mem::take(&mut self.asleep_reports) {
             effects.extend(self.dispatch(report));
-        }
-        if was_playing && self.screen == Screen::Playing {
-            effects.extend(self.resume());
         }
         effects
     }
@@ -2981,18 +2992,13 @@ impl Shell {
     }
 
     /// The suspended game shows first and resumes once it is in front: a
-    /// game is never hidden while running.
+    /// game is never hidden while running. It then counts as resumed, or as
+    /// launched when it stayed behind home until now.
     fn resume_from_home(&mut self) -> Vec<Effect> {
         let Some(instance) = self.shown_instance() else {
             return Vec::new();
         };
         self.screen = Screen::Playing;
-        self.resume_in_front(instance)
-    }
-
-    /// Brings the game to the front and resumes it there; it then counts as
-    /// resumed, or as launched when it stayed behind home until now.
-    fn resume_in_front(&mut self, instance: String) -> Vec<Effect> {
         let first = self.first_shown();
         let mut then = vec![Effect::ResumeGame];
         if first.is_empty() {
@@ -3004,8 +3010,16 @@ impl Shell {
         effects
     }
 
-    /// The game that should play in front resumes, once it is there.
-    fn resume(&mut self) -> Vec<Effect> {
+    /// The paused game that a sleep or a restart of the shell left in front
+    /// resumes once the console is awake, unless what happened meanwhile took
+    /// it away.
+    fn resume_if_due(&mut self) -> Vec<Effect> {
+        if self.sleep == Sleep::Asleep || !std::mem::take(&mut self.resume_due) {
+            return Vec::new();
+        }
+        if !self.screen.shows_the_game() || self.shown_instance().is_none() {
+            return Vec::new();
+        }
         let mut then = vec![Effect::ResumeGame];
         then.extend(self.resumed());
         match &mut self.awaited {
@@ -3590,10 +3604,13 @@ impl Shell {
         }
         let mut effects = self.adopt_as_shown();
         match (in_front, paused) {
-            (true, false) => self.screen = Screen::Playing,
-            (true, true) => {
-                self.screen = Screen::Playing;
-                effects.extend(self.resume());
+            (true, paused) => {
+                self.screen = if self.menu_open() {
+                    Screen::MENU_OVER_GAME
+                } else {
+                    Screen::Playing
+                };
+                self.resume_due = paused;
             }
             (false, true) => self.enter_home(0),
             (false, false) => {

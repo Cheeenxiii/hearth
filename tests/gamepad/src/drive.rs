@@ -203,6 +203,9 @@ impl Driver {
         self.controller.hold(Press::Home)?;
         self.wait(&[INPUT_TO_SHELL])?;
         self.capture("home-menu")?;
+        self.journal
+            .refuse(&[ENGINE_PAUSED])
+            .context("the game stopped under the menu")?;
         // Down from Volume to Home.
         self.controller.press(Press::Down)?;
         self.controller.press(Press::A)?;

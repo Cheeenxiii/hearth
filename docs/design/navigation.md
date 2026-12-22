@@ -158,8 +158,8 @@ A system event applies to every node of its phases under one rule; no screen lis
 | The shell reaches its start limit (during play, deferred until HOME or the game's end) | Shell, first boot, installer | Failure ([lifecycle.md](lifecycle.md#unrecoverable-failure)) | Restart, Erase |
 | Power key, short press, sleep unavailable | Shell, first boot, installer | Power menu, without Sleep | B, a choice |
 | Power key, short press, a write in progress | Shell, installer | Notice "Wait until <operation> finishes" | Its duration |
-| Idle timer (not during play or a launch) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input but the power key, swallowed; an event that opens a layer or a screen ([Idle and the no-controller state](#system-events)) |
-| Sleep timer, sleep available (not during play, a launch or a write) | Shell | Nothing: it requests sleep ([Power requests](#system-events)) | — |
+| Idle timer (not with a game in the foreground, nor during a launch) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input but the power key, swallowed; an event that opens a layer or a screen ([Idle and the no-controller state](#system-events)) |
+| Sleep timer, sleep available (not with a game in the foreground, during a launch or a write) | Shell | Nothing: it requests sleep ([Power requests](#system-events)) | — |
 | No controller | Shell, first boot, installer | No-controller state ([feedback.md](feedback.md#no-controller)) | A controller or a keyboard connects; the first press of a gamepad it paired |
 | Controller lost (with a game in the foreground only; elsewhere a notice) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning, the no-controller state replacing it, the game ending |
 | Battery critical | Shell, first boot, installer | Battery critical ([feedback.md](feedback.md#critical-battery)) | B, a choice, the charger, the end of the countdown |
@@ -304,7 +304,7 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 | `back_hint` | Label of the B hint; `Back` when absent. It also labels the B of `back_inner` |
 | `back_inner` | Where B moves focus inside the screen before it leaves, or what it does before it closes |
 | `home` | Required on a node that can appear in the `shell` phase, except on an overlay, and absent elsewhere. The effect of a press of HOME in that phase ([HOME](#home)): `clear` (clears the stack to Home, pausing a game in the foreground; over a launch, only the layers over it close, and the launch takes the request), `launch` (a launch: asks for the game to stay behind Home; leaving the launch otherwise than by `game-mapped` drops it) or `none` |
-| `menu` | Required except on an overlay. The effect of a hold of HOME and of `quick`: `open` (opens the quick menu over this node), `close` (the quick menu itself: closes it, resuming the game when it is in the foreground), `close-all` (a dialog over the quick menu: closes the dialog and the menu together, [Exceptions to the quick menu](#exceptions-to-the-quick-menu)), `replace` (closes this node, then opens the quick menu over the node under it: a field being edited) or `none` |
+| `menu` | Required except on an overlay. The effect of a hold of HOME and of `quick`: `open` (opens the quick menu over this node), `close` (the quick menu itself: closes it), `close-all` (a dialog over the quick menu: closes the dialog and the menu together, [Exceptions to the quick menu](#exceptions-to-the-quick-menu)), `replace` (closes this node, then opens the quick menu over the node under it: a field being edited) or `none` |
 | `menu_else` | `open`, on a `close-all` node that is also opened without the quick menu under it: there the dialog closes and the quick menu acts as on the node under it ([Exceptions to the quick menu](#exceptions-to-the-quick-menu)) |
 | `home_reason` | Why HOME acts as it does, or why it is hinted. Required when `home` or `menu` is `none`, and with `menu_hint` |
 | `menu_hint` | Label of a HOME hint, without the glyph (`Hold for menu` for "HOME Hold for menu"), on at most one node (the controller test, [Button grammar](#button-grammar)) |
@@ -356,7 +356,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `game-in-front` | A game is in the foreground, alone or under the layers on the stack |
 | `game-suspended` | The game of the focused tile, row, panel or page is the suspended one |
 | `other-game-suspended` | Another game than that one is suspended |
-| `playing` | The node is Playing: a game is in the foreground |
+| `playing` | The node is Playing: a game is in the foreground, with nothing over it |
 | `two-screens-one-output` | Both screens of the open two-screen game share one output |
 | `backlight` | An enabled built-in panel has a backlight |
 | `battery-low` | The battery is under the action's threshold and not charging |

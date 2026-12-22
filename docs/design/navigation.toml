@@ -54,13 +54,13 @@ effect = "during play, deferred until HOME or the game's end; the recovery clien
 [[global_event]]
 event = "idle"
 phases = ["shell", "first-boot", "installer"]
-when = "not playing, not launching"
+when = "not game-in-front, not launching"
 target = "Idle"
 
 [[global_event]]
 event = "sleep-timer"
 phases = ["shell"]
-when = "sleep-available, not playing, not launching, not write-in-progress"
+when = "sleep-available, not game-in-front, not launching, not write-in-progress"
 effect = "request sleep from logind"
 
 [[global_event]]
