@@ -14,7 +14,8 @@ DialogTemplate {
         const games = shell.rowCount();
         if (games === 0)
             return qsTr("Saves and settings will be deleted. This can't be undone.");
-        return games === 1 ? qsTr("1 game and its saves will be deleted. This can't be undone.") : qsTr("%1 games and their saves will be deleted. This can't be undone.").arg(games);
+        //: %Ln is the number of games on the console.
+        return qsTr("%Ln games and their saves will be deleted. This can't be undone.", "", games);
     }
 
     shown: dialog === Shell.EraseDialog

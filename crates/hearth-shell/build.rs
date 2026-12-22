@@ -5,6 +5,7 @@
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 //! ICU, which formats the time and date, through pkg-config.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,9 @@ use std::process::Command;
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
+
+/// The locale of the source text of the interface.
+const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
 const QML_FILES: [&str; 36] = [
@@ -95,6 +99,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    compile_translations(Path::new(&query(&qmake, "QT_HOST_BINS")?))?;
+
     // QtWaylandClient's window and screen classes are private API; their
     // headers include those of QtGui, QtCore and QtWaylandGlobal.
     let private_includes: Vec<PathBuf> = ["QtCore", "QtGui", "QtWaylandGlobal", "QtWaylandClient"]
@@ -112,6 +118,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
+        // Only the directory of the headers: cxx-qt-build watches it for changes, and
+        // writes `.qmlls.ini` at the root, so the second build would start over.
+        .crate_include_root(Some("cpp".to_owned()))
         .qt_module("Quick")
         .qt_module("WaylandClient")
         .files([
@@ -147,9 +156,48 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
-    println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=qml");
+    println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
+    Ok(())
+}
+
+/// Compiles each `translations/hearth_<locale>.ts`, and lists the locales
+/// with their translations for `src/language.rs`.
+fn compile_translations(host_bins: &Path) -> Result<(), Box<dyn Error>> {
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    let mut translations = BTreeMap::new();
+    for entry in std::fs::read_dir("translations")? {
+        let source = entry?.path();
+        let locale = source
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_prefix("hearth_")?.strip_suffix(".ts"))
+            .ok_or_else(|| format!("{} is not hearth_<locale>.ts", source.display()))?
+            .to_owned();
+        let compiled = out.join(&locale).with_extension("qm");
+        let mut lrelease = Command::new(host_bins.join("lrelease"));
+        lrelease
+            .args(["-silent", "-nounfinished"])
+            .arg(&source)
+            .arg("-qm")
+            .arg(&compiled);
+        run(&mut lrelease)?;
+        translations.insert(locale, compiled);
+    }
+    let source = translations
+        .keys()
+        .position(|locale| locale == SOURCE_LOCALE)
+        .ok_or("the source text has no file for its plural forms")?;
+    let list: String = translations
+        .iter()
+        .map(|(locale, compiled)| format!("({locale:?}, include_bytes!({compiled:?})),\n"))
+        .collect();
+    std::fs::write(
+        out.join("translations.rs"),
+        format!(
+            "static TRANSLATIONS: &[(&str, &[u8])] = &[\n{list}];\nconst SOURCE: usize = {source};\n"
+        ),
+    )?;
     Ok(())
 }
 

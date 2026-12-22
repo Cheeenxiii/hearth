@@ -1,0 +1,211 @@
+From 249a021cdbf2789cd47f2b1d90c43d745e88bae9 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:41:06 +0000
+Subject: [PATCH] Libretro: expose the whole clock of a cartridge, and skip the
+ boot logo
+
+RETRO_MEMORY_RTC was the emulator's own state: it changed at every frame,
+its layout followed the source, and it lacked the clock of HuC3 cartridges.
+It is now what SameBoy's battery files hold after the RAM, and is loaded as
+they are, before the first frame.
+
+A clock saved later than the host's, which was set back since, was reset,
+and one running at that moment stood still. No time has passed for them now.
+
+The boot ROM of the Game Boy Color shows the SameBoy logo for a few
+seconds. It now runs while the game loads, without picture or sound.
+---
+ Core/gb.c           | 15 ++--------
+ Core/timing.c       |  5 ++++
+ libretro/libretro.c | 70 +++++++++++++++++++++++++++++++++++++--------
+ 3 files changed, 65 insertions(+), 25 deletions(-)
+
+diff --git a/Core/gb.c b/Core/gb.c
+index e6d6c12..cf0478b 100644
+--- a/Core/gb.c
++++ b/Core/gb.c
+@@ -985,10 +985,7 @@ void GB_load_battery_from_buffer(GB_gameboy_t *gb, const uint8_t *buffer, size_t
+         
+         load_tpp1_save_data(gb, &rtc_save);
+         
+-        if (gb->last_rtc_second > time(NULL)) {
+-            /* We must reset RTC here, or it will not advance. */
+-            goto reset_rtc;
+-        }
++        GB_rtc_set_time(gb, time(NULL));
+         return;
+     }
+     
+@@ -1004,10 +1001,7 @@ void GB_load_battery_from_buffer(GB_gameboy_t *gb, const uint8_t *buffer, size_t
+         gb->huc3.alarm_minutes = LE16(rtc_save.alarm_minutes);
+         gb->huc3.alarm_days = LE16(rtc_save.alarm_days);
+         gb->huc3.alarm_enabled = rtc_save.alarm_enabled;
+-        if (gb->last_rtc_second > time(NULL)) {
+-            /* We must reset RTC here, or it will not advance. */
+-            goto reset_rtc;
+-        }
++        GB_rtc_set_time(gb, time(NULL));
+         return;
+     }
+ 
+@@ -1051,11 +1045,6 @@ void GB_load_battery_from_buffer(GB_gameboy_t *gb, const uint8_t *buffer, size_t
+         default:
+             goto reset_rtc;
+     }
+-    if (gb->last_rtc_second > time(NULL)) {
+-        /* We must reset RTC here, or it will not advance. */
+-        goto reset_rtc;
+-    }
+-
+     if (gb->last_rtc_second < 852076800) { /* 1/1/97. There weren't any RTC games that time,
+                                             so if the value we read is lower it means it wasn't
+                                             really RTC data. */
+diff --git a/Core/timing.c b/Core/timing.c
+index 752311c..c92f3d1 100644
+--- a/Core/timing.c
++++ b/Core/timing.c
+@@ -344,6 +344,11 @@ void GB_set_rtc_multiplier(GB_gameboy_t *gb, double multiplier)
+ 
+ void GB_rtc_set_time(GB_gameboy_t *gb, uint64_t current_time)
+ {
++    /* The host's clock was set back: no time passed, and the RTC goes on from here. */
++    if (gb->last_rtc_second > current_time) {
++        gb->last_rtc_second = current_time;
++    }
++
+     if (gb->cartridge_type->mbc_type == GB_HUC3) {
+         while (gb->last_rtc_second / 60 < current_time / 60) {
+             gb->last_rtc_second += 60;
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index 2cb699e..1444089 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -110,6 +110,13 @@ char retro_system_directory[4096];
+ 
+ GB_gameboy_t gameboy[2];
+ 
++/* The battery save of a single cartridge as GB_save_battery_to_buffer lays it out. Its end, after
++   the RAM, is the state of the cartridge's clock and the time it was taken: RETRO_MEMORY_RTC. */
++static uint8_t *battery = NULL;
++static size_t battery_size = 0;
++/* The frontend writes the clock it saved between retro_load_game and the first retro_run. */
++static bool restore_clock = false;
++
+ extern const unsigned char dmg_boot[], mgb_boot[], cgb0_boot[], cgb_boot[], agb_boot[], sgb_boot[], sgb2_boot[];
+ extern const unsigned dmg_boot_length, mgb_boot_length, cgb0_boot_length, cgb_boot_length, agb_boot_length, sgb_boot_length, sgb2_boot_length;
+ bool vblank1_occurred = false, vblank2_occurred = false;
+@@ -1443,6 +1450,34 @@ void retro_reset(void)
+     geometry_updated = true;
+ }
+ 
++static size_t clock_size(void)
++{
++    return battery_size > gameboy[0].mbc_ram_size? battery_size - gameboy[0].mbc_ram_size : 0;
++}
++
++static void init_battery(void)
++{
++    battery_size = GB_save_battery_size(&gameboy[0]);
++    if (!clock_size()) return;
++
++    battery = malloc(battery_size);
++    GB_save_battery_to_buffer(&gameboy[0], battery, battery_size);
++    restore_clock = true;
++}
++
++/* A Game Boy Color shows the logo of its boot ROM, which is SameBoy's own here. */
++static void skip_boot_logo(void)
++{
++    if (!GB_is_cgb(&gameboy[0])) return;
++
++    GB_set_rendering_disabled(&gameboy[0], true);
++    while (!gameboy[0].boot_rom_finished) {
++        GB_run(&gameboy[0]);
++    }
++    GB_set_rendering_disabled(&gameboy[0], false);
++    output_audio_buffer.sizes[0] = output_audio_buffer.sizes[1] = 0;
++}
++
+ void retro_run(void)
+ {
+ 
+@@ -1480,6 +1515,12 @@ void retro_run(void)
+         GB_update_keys_status(&gameboy[0], 0);
+     }
+ 
++    if (restore_clock) {
++        memcpy(battery, gameboy[0].mbc_ram, gameboy[0].mbc_ram_size);
++        GB_load_battery_from_buffer(&gameboy[0], battery, battery_size);
++        restore_clock = false;
++    }
++
+     vblank1_occurred = vblank2_occurred = false;
+     signed delta = 0;
+     if (emulated_devices == 2) {
+@@ -1524,6 +1565,14 @@ void retro_run(void)
+                  GB_get_screen_width(&gameboy[0]) * sizeof(uint32_t));
+     }
+ 
++    if (battery) {
++        /* The clock advances a few times a second, and is saved with the time of the save. */
++        if (gameboy[0].rtc_mode == GB_RTC_MODE_SYNC_TO_HOST) {
++            GB_rtc_set_time(&gameboy[0], time(NULL));
++        }
++        GB_save_battery_to_buffer(&gameboy[0], battery, battery_size);
++    }
++
+     upload_output_audio_buffer();
+     initialized = true;
+ }
+@@ -1612,6 +1661,9 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+     check_variables();
+ 
++    init_battery();
++    skip_boot_logo();
++
+     retro_set_memory_maps();
+ 
+     return true;
+@@ -1623,6 +1675,10 @@ void retro_unload_game(void)
+         log_cb(RETRO_LOG_INFO, "Unloading GB: %d\n", emulated_devices);
+         GB_free(&gameboy[i]);
+     }
++    free(battery);
++    battery = NULL;
++    battery_size = 0;
++    restore_clock = false;
+ }
+ 
+ unsigned retro_get_region(void)
+@@ -1781,12 +1837,7 @@ void *retro_get_memory_data(unsigned type)
+                 data = gameboy[0].vram;
+                 break;
+             case RETRO_MEMORY_RTC:
+-                if (gameboy[0].cartridge_type->has_rtc) {
+-                    data = GB_GET_SECTION(&gameboy[0], rtc);
+-                }
+-                else {
+-                    data = NULL;
+-                }
++                data = battery? battery + gameboy[0].mbc_ram_size : NULL;
+                 break;
+             default:
+                 break;
+@@ -1854,12 +1905,7 @@ size_t retro_get_memory_size(unsigned type)
+                 size = gameboy[0].vram_size;
+                 break;
+             case RETRO_MEMORY_RTC:
+-                if (gameboy[0].cartridge_type->has_rtc) {
+-                    size = GB_SECTION_SIZE(rtc);
+-                }
+-                else {
+-                    size =  0;
+-                }
++                size = clock_size();
+                 break;
+             default:
+                 break;
+-- 
+2.43.0
+

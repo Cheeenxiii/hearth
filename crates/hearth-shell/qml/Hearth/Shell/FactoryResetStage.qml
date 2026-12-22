@@ -26,8 +26,11 @@ StageTemplate {
 
     title: qsTr("Factory reset")
     body: {
-        const erased = qsTr("Erases every game, save, setting and controller pairing, then restarts the console as new.");
-        return shell.consoleVersion === "" ? erased : qsTr("%1 The system stays on version %2.").arg(erased).arg(shell.consoleVersion);
+        const version = shell.consoleVersion;
+        if (version === "")
+            return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new.");
+        //: %1 is the version of the system.
+        return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.").arg(version);
     }
 
     PillButton {

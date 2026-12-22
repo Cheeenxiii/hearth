@@ -5,27 +5,36 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
 
     function gameCount(count) {
-        return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
+        return qsTr("%Ln games", "", count);
     }
 
     // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
     function duration(seconds) {
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor(seconds / 60) % 60;
-        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
+        if (hours === 0) {
+            //: A length of time under an hour, in minutes: "47 min".
+            return qsTr("%1 min").arg(minutes);
+        }
+        //: A length of play: %1 hours and %2 minutes, always two digits, "12 h 05 min".
+        return qsTr("%L1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0"));
     }
 
     // Which screens are on beside an external display.
     function displayMode(mode) {
         switch (mode) {
         case Shell.ExternalScreen:
+            //: The screens in use: the external display alone.
             return qsTr("External");
         case Shell.ThisScreen:
+            //: The screens in use: the console's own alone.
             return qsTr("This screen");
         case Shell.BothScreens:
+            //: The screens in use: the external display and the console's own.
             return qsTr("Both");
         default:
             return "";
@@ -35,10 +44,13 @@ QtObject {
     function interfaceSize(size) {
         switch (size) {
         case Shell.LargeSize:
+            //: A size of the interface, above Standard.
             return qsTr("Large");
         case Shell.LargerSize:
+            //: The biggest size of the interface, above Large.
             return qsTr("Larger");
         default:
+            //: The usual size of the interface, below Large.
             return qsTr("Standard");
         }
     }
@@ -47,16 +59,23 @@ QtObject {
     function delay(minutes) {
         if (minutes === 0)
             return qsTr("Never");
-        return minutes < 60 ? qsTr("%1 min").arg(minutes) : qsTr("%1 h").arg(minutes / 60);
+        if (minutes < 60)
+            //: A length of time under an hour, in minutes: "47 min".
+            return qsTr("%1 min").arg(minutes);
+        //: A length of time in hours: "2 h".
+        return qsTr("%1 h").arg(minutes / 60);
     }
 
     function picture(picture) {
         switch (picture) {
         case Shell.SoftPicture:
+            //: A look of the picture of games: smoothed.
             return qsTr("Soft");
         case Shell.OriginalPicture:
+            //: A look of the picture of games: as on the screen of their time.
             return qsTr("Original screen");
         default:
+            //: A look of the picture of games: every pixel crisp.
             return qsTr("Sharp");
         }
     }
@@ -69,8 +88,10 @@ QtObject {
     function lostByClosing(saveError, name) {
         switch (saveError) {
         case Shell.StorageFull:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't save because storage is full. Progress since its last successful save will be lost.").arg(name);
         case Shell.OtherSaveError:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't save. Progress since its last successful save will be lost.").arg(name);
         default:
             return qsTr("Progress since the game's last save will be lost.");
@@ -81,30 +102,43 @@ QtObject {
     function notice(kind, name) {
         switch (kind) {
         case Shell.Crashed:
+            //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
         case Shell.CrashedUnwatched:
+            //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly").arg(name);
         case Shell.DisplayLost:
+            //: %1 is the title of a game.
             return qsTr("%1 was closed when the display restarted, and its save was kept").arg(name);
         case Shell.SaveFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 was closed because its progress couldn't be saved, perhaps because storage is full").arg(name);
         case Shell.NotSavedStorageFull:
+            //: %1 is the title of a game.
             return qsTr("Couldn't save %1: storage is full, so keep the game open and free some space").arg(name);
         case Shell.NotSaved:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't save").arg(name);
         case Shell.ClosedUnsaved:
+            //: %1 is the title of a game.
             return qsTr("%1 closed without saving its latest progress").arg(name);
         case Shell.CrashedUnsaved:
+            //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and its latest progress couldn't be saved").arg(name);
         case Shell.ContentUnreadable:
+            //: %1 is the title of a game.
             return qsTr("%1 can't be read and may be damaged").arg(name);
         case Shell.DisplayFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't display its picture").arg(name);
         case Shell.StartFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't start").arg(name);
         case Shell.Unresponsive:
+            //: %1 is the title of a game.
             return qsTr("%1 stopped responding and was closed").arg(name);
         case Shell.CloseFailed:
+            //: %1 is the title of a game.
             return qsTr("%1 couldn't be closed").arg(name);
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
@@ -119,6 +153,7 @@ QtObject {
         case Shell.NowOnExternalScreen:
             return qsTr("Now showing on the external display");
         case Shell.NowOnDisplay:
+            //: %1 is the name of a display, such as "Samsung S90".
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");

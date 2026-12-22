@@ -73,6 +73,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo xtask cores check
+      - run: cargo xtask translations check
 
   test:
     name: Tests, levels 1 and 2 (${{ matrix.crates }})
@@ -115,27 +116,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/workspace
         with:
-          packages: g++ make cmake git python3
+          packages: g++ make cmake git python3 bsdextrautils
           qt: false
-      # A core is built by the runner image's toolchain. `ImageOS` and
-      # `ImageVersion` are in the runner's environment, not in the `env` context.
-      - name: Identify the runner image
-        id: image
-        run: |
-          : "${ImageOS:?}" "${ImageVersion:?}"
-          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-      # Only the libraries are cached: the installed manifests and licence
-      # files are not tested, and a cache hit must not serve stale ones. The
-      # engine manifests the tests read come from the repository.
+      # Kept for the whole Ubuntu release: a compiler update within it does not
+      # change what these tests check, and the image has its own build.
       - name: Restore the built cores
-        id: cores
         uses: actions/cache@v4
         with:
-          path: target/cores/usr/lib/libretro
-          key: cores-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.image }}-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/**', 'xtask/Cargo.toml', 'Cargo.lock') }}
-      - name: Build the cores
-        if: steps.cores.outputs.cache-hit != 'true'
-        run: cargo xtask cores build --destdir target/cores
+          path: target/cores-build/built
+          key: cores-ubuntu-24.04-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs') }}
+          restore-keys: cores-ubuntu-24.04-
+      - name: Build the cores that changed
+        run: cargo xtask cores build --toolchain ubuntu-24.04 --destdir target/cores
       # The harness runs the compositor binary of target/debug.
       - run: cargo build -p hearth-compositor --locked
       # The `cores` target has `test = false`, which `--all-targets` skips.

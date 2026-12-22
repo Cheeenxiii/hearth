@@ -1303,6 +1303,7 @@ dependencies = [
  "hearth-games",
  "hearth-library",
  "hearth-test-inputplumber",
+ "hearth-test-localed",
  "hearth-test-pipewire",
  "pipewire",
  "pkg-config",
@@ -1350,6 +1351,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-localed"
+version = "0.0.0"
+dependencies = [
+ "zbus 5.19.0",
+]
+
+[[package]]
 name = "hearth-test-pipewire"
 version = "0.0.0"
 dependencies = [
@@ -1360,6 +1368,22 @@ dependencies = [
 [[package]]
 name = "hearth-test-save"
 version = "0.0.0"
+
+[[package]]
+name = "hearth-wireless"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "futures-util",
+ "hearth-test-inputplumber",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "zbus 6.8.0",
+]
 
 [[package]]
 name = "heck"
@@ -2142,6 +2166,15 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "rsqlite-vfs"
@@ -3363,8 +3396,10 @@ dependencies = [
  "hearth-games",
  "hearth-library",
  "hearth-test-inputplumber",
+ "hearth-test-localed",
  "hearth-test-save",
  "png",
+ "roxmltree",
  "serde",
  "serde_json",
  "spdx",

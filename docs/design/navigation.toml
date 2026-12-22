@@ -9,7 +9,7 @@ start = "Boot"
 home_menu = "HOME menu"
 playing = "Playing"
 writes = ["Installer: Installing", "Update (applying)", "Import: Copy"]
-sections = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and region", "System"]
+sections = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region", "System"]
 
 [[global_event]]
 event = "power-key-short"
@@ -859,6 +859,11 @@ target = "pop"
 effect = "show the screen that was there; the press is swallowed and reaches no button. The power key is not such an input: its global event acts"
 hint = ""
 [[node.action]]
+button = "event:gamepad-found"
+target = "pop"
+effect = "the no-controller state shows again and pairs it"
+hint = ""
+[[node.action]]
 button = "event:prepare-for-sleep"
 target = "Asleep"
 effect = "Asleep replaces Idle, after the layers close as for any sleep"
@@ -995,15 +1000,59 @@ effect = "change the value of the focused row"
 hint = "Adjust"
 [[node.action]]
 button = "A"
+on = "row:network"
+when = "wifi-on, not network-usable"
+effect = "greyed: notice that says why the console can't join it"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:network"
+when = "wifi-on, network-usable, network-known"
+target = "Network page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:network"
+when = "wifi-on, network-usable, not network-known, network-secured"
+target = "Text entry"
+effect = "ask for the password"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:network"
+when = "wifi-on, network-usable, not network-known, not network-secured"
+target = "Joining network"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Other network"
+when = "wifi-on"
+target = "Text entry"
+effect = "ask for the name of the network"
+hint = "Choose"
+[[node.action]]
+button = "A"
 on = "row:toggle"
-when = "not toggled-on"
+when = "not switch-blocked, not toggled-on"
 effect = "switch the setting"
 hint = "Turn on"
 [[node.action]]
 button = "A"
 on = "row:toggle"
-when = "toggled-on"
+when = "not switch-blocked, toggled-on"
 effect = "switch the setting"
+hint = "Turn off"
+[[node.action]]
+button = "A"
+on = "row:toggle"
+when = "switch-blocked, not toggled-on"
+effect = "greyed: notice Turned off by a switch on this device"
+hint = "Turn on"
+[[node.action]]
+button = "A"
+on = "row:toggle"
+when = "switch-blocked, toggled-on"
+effect = "greyed: notice Turned off by a switch on this device"
 hint = "Turn off"
 
 [[node]]
@@ -1099,6 +1148,163 @@ target = "pop"
 hint = "Cancel"
 
 [[node]]
+id = "Network page"
+kind = "screen"
+template = "T3"
+spec = "content.md#network-page"
+entry.fresh = "first"
+entry.return = "opener"
+back = "pop"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "row:Connect"
+when = "not network-connected"
+target = "Joining network"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Disconnect"
+when = "network-connected"
+target = "pop"
+effect = "disconnect; the console stays off this network until the player connects to it again"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Forget this network"
+target = "Forget network"
+hint = "Choose"
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
+
+[[node]]
+id = "Forget network"
+kind = "layer"
+template = "T6"
+spec = "content.md#network-page"
+entry.fresh = "safe-choice"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Forget"
+target = "pop-to:Settings"
+effect = "forget the network and its password; the dialog and the network's page close; stable focus"
+hint = "Forget"
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Joining network"
+kind = "layer"
+template = "T6"
+spec = "content.md#joining-a-network"
+entry.fresh = "safe-choice"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+home = "menu"
+[[node.action]]
+button = "event:network-joined"
+target = "pop-to:Settings"
+effect = "the dialog and the network's page close; the network's row is the stored focus (stable-id)"
+hint = ""
+[[node.action]]
+button = "event:password-needed"
+target = "Text entry"
+effect = "the name typed is found and asks for a password"
+hint = ""
+[[node.action]]
+button = "event:wrong-password"
+target = "Text entry"
+effect = "the password again, with the text typed"
+hint = ""
+[[node.action]]
+button = "event:join-failed"
+target = "Join failed"
+hint = ""
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
+[[node.action]]
+button = "A"
+on = "button:Cancel"
+target = "pop"
+hint = "Cancel"
+
+[[node]]
+id = "Join failed"
+kind = "layer"
+template = "T6"
+spec = "content.md#joining-a-network"
+entry.fresh = "first"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Close"
+home = "menu"
+[[node.action]]
+button = "A"
+on = "button:Try again"
+when = "not network-name-missing"
+target = "Joining network"
+hint = "Try again"
+closes_layers = true
+[[node.action]]
+button = "A"
+on = "button:Try again"
+when = "network-name-missing"
+target = "Text entry"
+effect = "the name again, with the text typed"
+hint = "Try again"
+closes_layers = true
+[[node.action]]
+button = "A"
+on = "button:Close"
+target = "pop"
+hint = "Close"
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
+
+[[node]]
+id = "Text entry"
+kind = "layer"
+spec = "content.md#text-typed-to-join"
+entry.fresh = "first"
+entry.return = "stable-id"
+back = "pop"
+back_hint = "Cancel"
+back_inner = "B ends the entry with nothing; a join it belongs to is cancelled."
+home = "menu"
+[[node.action]]
+button = "A"
+effect = "press the focused key"
+hint = "Type"
+[[node.action]]
+button = "event:text-entered"
+when = "text-for-network"
+target = "Joining network"
+effect = "the key that ends the entry: the join goes on with the text"
+hint = ""
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
+
+[[node]]
 id = "Button layout"
 kind = "screen"
 template = "T3"
@@ -1164,25 +1370,25 @@ hint = "Choose"
 button = "A"
 on = "row:device-with-display"
 when = "connecting"
-effect = "greyed: notice Connecting…"
+effect = "greyed: notice Connecting…, or Wait for the other device on another row"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:keyboard"
 when = "connecting"
-effect = "greyed: notice Connecting…"
+effect = "greyed: notice Connecting…, or Wait for the other device on another row"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:gamepad"
 when = "connecting"
-effect = "greyed: notice Connecting…"
+effect = "greyed: notice Connecting…, or Wait for the other device on another row"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:audio-device"
 when = "connecting"
-effect = "greyed: notice Connecting…"
+effect = "greyed: notice Connecting…, or Wait for the other device on another row"
 hint = "Choose"
 [[node.action]]
 button = "event:paired"
@@ -1412,7 +1618,14 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:field"
+when = "not network-time"
 target = "Editing (date/time field)"
+hint = "Edit"
+[[node.action]]
+button = "A"
+on = "row:field"
+when = "network-time"
+effect = "greyed: notice The network sets the clock"
 hint = "Edit"
 
 [[node]]
@@ -1441,6 +1654,11 @@ button = "A"
 target = "pop"
 effect = "write the value through timedated"
 hint = "Keep"
+[[node.action]]
+button = "event:network-time-set"
+target = "pop"
+effect = "the previous value; the network sets the clock"
+hint = ""
 
 [[node]]
 id = "Update page"
@@ -2417,7 +2635,20 @@ admits = ["battery-critical", "idle", "prepare-for-sleep", "prepare-for-shutdown
 [[node.action]]
 button = "event:controller-connected"
 target = "pop"
-effect = "the place under it shows, focus as it was"
+effect = "a wired controller, one already paired or a keyboard: the place under it shows, focus as it was"
+hint = ""
+[[node.action]]
+button = "event:gamepad-found"
+effect = "pair it without a question; the text names it"
+hint = ""
+[[node.action]]
+button = "event:gamepad-answers"
+target = "pop"
+effect = "the first press of a gamepad paired here, swallowed: as controller-connected"
+hint = ""
+[[node.action]]
+button = "event:pair-failed"
+effect = "the text says so; the search goes on"
 hint = ""
 
 [[node]]

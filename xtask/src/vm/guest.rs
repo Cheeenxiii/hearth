@@ -253,9 +253,9 @@ ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, and checks that a USB drive cannot be mounted writable. It
-/// waits for udisks2 to know the drive, which it learns after udev. systemd would expand
-/// `$`, so the shell's own are written `$$`.
+/// may do without a prompt, once the shell shows, and checks that a USB drive cannot be
+/// mounted writable. It waits for udisks2 to know the drive, which it learns after udev.
+/// systemd would expand `$`, so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
@@ -263,13 +263,14 @@ fn services_unit() -> String {
         "\
 [Unit]
 Description=Use system services as the player's session (VM services scenario)
-After=hearth-compositor.service {device_unit}
-Requisite=hearth-compositor.service
+After=hearth-shell.service {device_unit}
+Requisite=hearth-shell.service
 Wants={device_unit}
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
+ExecStart=/usr/bin/localectl --no-ask-password set-locale LANG=fr_FR.UTF-8
 ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
