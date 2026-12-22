@@ -188,6 +188,7 @@ pub mod ffi {
         #[qproperty(Dialog, menu_dialog, READ = menu_dialog, NOTIFY = menu_dialog_changed)]
         #[qproperty(i32, menu_dialog_focus, READ = menu_dialog_focus, NOTIFY = menu_dialog_focus_changed)]
         #[qproperty(i32, dialog_target, READ = dialog_target, NOTIFY = dialog_target_changed)]
+        #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
@@ -196,8 +197,8 @@ pub mod ffi {
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, brightness, READ = brightness, NOTIFY = brightness_changed)]
-        #[qproperty(i32, session_minutes, READ = session_minutes, NOTIFY = session_minutes_changed)]
-        #[qproperty(i32, played_minutes, READ = played_minutes, NOTIFY = played_minutes_changed)]
+        #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
+        #[qproperty(i32, played_seconds, READ = played_seconds, NOTIFY = played_seconds_changed)]
         #[qproperty(DisplayMode, screen_choice, READ = screen_choice, NOTIFY = screen_choice_changed)]
         #[qproperty(DisplayMode, display_mode, READ = display_mode, NOTIFY = display_mode_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
@@ -236,6 +237,8 @@ pub mod ffi {
         fn menu_dialog_focus(self: &ShellController) -> i32;
         /// The game a switch dialog would start; -1 for none.
         fn dialog_target(self: &ShellController) -> i32;
+        /// Whether the HOME menu shows over the paused game.
+        fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
@@ -254,10 +257,10 @@ pub mod ffi {
         fn brightness(self: &ShellController) -> i32;
         /// How long the open game has been played since it started, up to
         /// its last pause.
-        fn session_minutes(self: &ShellController) -> i32;
+        fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.
-        fn played_minutes(self: &ShellController) -> i32;
+        fn played_seconds(self: &ShellController) -> i32;
         /// The mode the Screen row of the HOME menu shows, before it
         /// applies.
         fn screen_choice(self: &ShellController) -> DisplayMode;
@@ -305,6 +308,8 @@ pub mod ffi {
         #[qsignal]
         fn dialog_target_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn menu_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn menu_entries_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn menu_focus_changed(self: Pin<&mut ShellController>);
@@ -321,9 +326,9 @@ pub mod ffi {
         #[qsignal]
         fn brightness_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn session_minutes_changed(self: Pin<&mut ShellController>);
+        fn session_seconds_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn played_minutes_changed(self: Pin<&mut ShellController>);
+        fn played_seconds_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn screen_choice_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -424,6 +429,22 @@ pub mod ffi {
         #[cxx_override]
         #[rust_name = "role_names"]
         fn roleNames(self: &ShellController) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        fn index(
+            self: &ShellController,
+            row: i32,
+            column: i32,
+            parent: &QModelIndex,
+        ) -> QModelIndex;
+        #[inherit]
+        #[qsignal]
+        fn data_changed(
+            self: Pin<&mut ShellController>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
     }
 
     impl cxx_qt::Constructor<(ShellSetup,), NewArguments = (ShellSetup,)> for ShellController {}

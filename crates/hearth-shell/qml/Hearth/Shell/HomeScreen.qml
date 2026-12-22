@@ -148,18 +148,7 @@ Rectangle {
         here: root.shell.screen !== Shell.HomeMenu
     }
 
-    // The console restarts or powers off.
-    Rectangle {
-        anchors.fill: parent
-        opacity: root.shell.screen === Shell.ShuttingDown ? 1 : 0
-        visible: opacity > 0
-        color: Tokens.bgBase
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
-        }
+    ShutdownScene {
+        shell: root.shell
     }
 }

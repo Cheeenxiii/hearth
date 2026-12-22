@@ -1,0 +1,19 @@
+[Unit]
+Description=Wait for the first screen of a version on trial
+# systemd-bless-boot pulls this in, through boot-complete.target, only while the
+# running version is on trial (ADR 0028).
+# Wants= and not Requires=: a session that cannot start must fail this unit, and
+# one that restarts later must not start it again.
+Wants=hearth-session.service
+After=hearth-session.service
+FailureAction=reboot
+JobTimeoutSec=120
+JobTimeoutAction=reboot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=hearth
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+# Returns once the shell has drawn its first frame, or has failed.
+ExecStart=/usr/bin/systemctl --user start hearth-shell.service

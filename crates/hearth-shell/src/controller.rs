@@ -12,6 +12,7 @@
 
 use std::pin::Pin;
 use std::time::Duration;
+use std::time::SystemTime;
 
 use async_channel::Sender;
 use cxx::UniquePtr;
@@ -41,7 +42,7 @@ pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 3] = ["name", "hue", "cover"];
+const ROLES: [&str; 5] = ["name", "hue", "cover", "playSeconds", "lastPlayed"];
 
 /// What runs the effects outside the interface.
 pub struct Services {
@@ -118,7 +119,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 29] = [
+        let changes: [(bool, Notify); 30] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -177,6 +178,10 @@ impl ShellController {
                 Self::dialog_target_changed,
             ),
             (
+                before.menu_over_game != after.menu_over_game,
+                Self::menu_over_game_changed,
+            ),
+            (
                 before.menu_entries != after.menu_entries,
                 Self::menu_entries_changed,
             ),
@@ -203,12 +208,12 @@ impl ShellController {
                 Self::brightness_changed,
             ),
             (
-                before.session_minutes != after.session_minutes,
-                Self::session_minutes_changed,
+                before.session_seconds != after.session_seconds,
+                Self::session_seconds_changed,
             ),
             (
-                before.played_minutes != after.played_minutes,
-                Self::played_minutes_changed,
+                before.played_seconds != after.played_seconds,
+                Self::played_seconds_changed,
             ),
             (
                 before.screen_choice != after.screen_choice,
@@ -272,6 +277,7 @@ impl ShellController {
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
             Effect::UnmapNotices => return self.notices_requested(false),
+            Effect::TitleChanged { game } => return self.title_changed(index(game)),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
             Effect::Milestone(milestone) => return self.log_milestone(milestone),
         };
@@ -290,6 +296,12 @@ impl ShellController {
         if self.services.brightness.try_send(command).is_err() {
             error!(?command, "nothing follows the brightness any more");
         }
+    }
+
+    /// Every role of the title at `row` may have changed.
+    fn title_changed(self: Pin<&mut Self>, row: i32) {
+        let title = self.index(row, 0, &ffi::QModelIndex::default());
+        self.data_changed(&title, &title, &QList::default());
     }
 
     /// Logs the milestone's journal line, with the id of the game it names.
@@ -510,6 +522,10 @@ impl ShellController {
         self.view.dialog_target
     }
 
+    pub(crate) fn menu_over_game(&self) -> bool {
+        self.view.menu_over_game
+    }
+
     pub(crate) fn menu_entries(&self) -> QList<i32> {
         let mut entries = QList::default();
         for &entry in &self.view.menu_entries {
@@ -550,12 +566,12 @@ impl ShellController {
         self.view.brightness
     }
 
-    pub(crate) fn session_minutes(&self) -> i32 {
-        self.view.session_minutes
+    pub(crate) fn session_seconds(&self) -> i32 {
+        self.view.session_seconds
     }
 
-    pub(crate) fn played_minutes(&self) -> i32 {
-        self.view.played_minutes
+    pub(crate) fn played_seconds(&self) -> i32 {
+        self.view.played_seconds
     }
 
     pub(crate) fn screen_choice(&self) -> ffi::DisplayMode {
@@ -610,6 +626,11 @@ impl ShellController {
             0 => QVariant::from(&QString::from(title.title.as_str())),
             1 => QVariant::from(&i32::from(key_hue(&title.id))),
             2 => QVariant::from(&cover_url(title)),
+            3 => QVariant::from(&title.play_time.as_secs()),
+            4 => title
+                .last_played
+                .map(|played| QVariant::from(&unix_ms(played)))
+                .unwrap_or_default(),
             _ => QVariant::default(),
         }
     }
@@ -641,6 +662,7 @@ struct View {
     menu_dialog: ffi::Dialog,
     menu_dialog_focus: i32,
     dialog_target: i32,
+    menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     request_pending: bool,
@@ -649,8 +671,8 @@ struct View {
     volume: i32,
     muted: bool,
     brightness: i32,
-    session_minutes: i32,
-    played_minutes: i32,
+    session_seconds: i32,
+    played_seconds: i32,
     screen_choice: ffi::DisplayMode,
     display_mode: ffi::DisplayMode,
     notices: Vec<NoticeView>,
@@ -709,11 +731,6 @@ impl View {
         let menu_entries = shell.menu_entries();
         let power_rows = shell.power_rows();
         let volume = shell.volume();
-        let session = shell.session_length();
-        let played = shell
-            .session_game()
-            .and_then(|game| shell.library().get(game))
-            .map_or(session, |game| game.play_time + session);
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
@@ -723,6 +740,13 @@ impl View {
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
             library_open: home.view == HomeView::Library,
+            menu_over_game: matches!(
+                screen,
+                Screen::HomeMenu {
+                    over: MenuOver::Game,
+                    ..
+                }
+            ),
             recent_games: recent.games().iter().copied().map(index).collect(),
             recent_focus: index(home.recent_focus),
             recent_slots: index(recent.elements()),
@@ -755,8 +779,8 @@ impl View {
             volume: volume.map_or(-1, |volume| i32::from(volume.percent)),
             muted: volume.is_some_and(|volume| volume.muted),
             brightness: shell.brightness().map_or(-1, i32::from),
-            session_minutes: minutes(session),
-            played_minutes: minutes(played),
+            session_seconds: seconds(shell.session_length()),
+            played_seconds: seconds(shell.play_time()),
             screen_choice: display_mode(shell.screen_choice()),
             display_mode: display_mode(shell.display_mode()),
             notices: shell
@@ -840,8 +864,8 @@ fn power_row(row: PowerRequest) -> ffi::PowerRow {
     }
 }
 
-fn minutes(duration: Duration) -> i32 {
-    i32::try_from(duration.as_secs() / 60).unwrap_or(i32::MAX)
+fn seconds(duration: Duration) -> i32 {
+    i32::try_from(duration.as_secs()).unwrap_or(i32::MAX)
 }
 
 fn display_mode(mode: Option<Mode>) -> ffi::DisplayMode {
@@ -881,6 +905,15 @@ fn ffi_direction(direction: Option<state::Direction>) -> ffi::Direction {
         Some(state::Direction::Right) => ffi::Direction::Right,
         None => ffi::Direction::InPlace,
     }
+}
+
+/// Milliseconds since the Unix epoch, as `QDateTime` counts them; 0 for a
+/// time before it.
+fn unix_ms(time: SystemTime) -> i64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_millis()).ok())
+        .unwrap_or_default()
 }
 
 /// A count or position as Qt's `int`; libraries never come near the limit.

@@ -338,7 +338,7 @@ Item {
                         metrics: metrics
                         textStyle: UiText.Caption
                         color: Tokens.textSecondary
-                        text: qsTr("Played %1").arg(Strings.duration(root.shell.playedMinutes))
+                        text: qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds))
                     }
 
                     UiText {
@@ -346,7 +346,7 @@ Item {
                         metrics: metrics
                         textStyle: UiText.Caption
                         color: Tokens.textSecondary
-                        text: qsTr("Session %1").arg(Strings.duration(root.shell.sessionMinutes))
+                        text: qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
                     }
                 }
             }

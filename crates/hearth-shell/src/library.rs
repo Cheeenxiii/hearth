@@ -44,11 +44,11 @@ impl Library {
     }
 
     /// Replaces the record of a game already listed, as the library holds
-    /// it after a session; its position does not change.
-    pub fn update(&mut self, game: Game) {
-        if let Some(index) = self.position(&game.id) {
-            self.games[index] = game;
-        }
+    /// it after play; its position, returned, does not change.
+    pub fn update(&mut self, game: Game) -> Option<usize> {
+        let index = self.position(&game.id)?;
+        self.games[index] = game;
+        Some(index)
     }
 
     /// Every game, most recent activity first: its last play, or for a
@@ -171,7 +171,7 @@ pub(crate) mod tests {
             [2, 3, 0, 1],
             "a game never played counts from the time it was added"
         );
-        library.update(played(1, 40)?);
+        assert_eq!(library.update(played(1, 40)?), Some(1));
         assert_eq!(library.get(1), Some(&played(1, 40)?));
         assert_eq!(library.by_activity(), [1, 2, 3, 0]);
         Ok(())

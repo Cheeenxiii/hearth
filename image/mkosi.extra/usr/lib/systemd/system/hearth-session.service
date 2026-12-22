@@ -4,6 +4,8 @@ After=systemd-user-sessions.service getty@tty1.service
 Conflicts=getty@tty1.service
 
 [Service]
+# Started once the login session is open, which is when the user manager runs.
+Type=exec
 User=hearth
 # Opens a logind session: standard XDG_RUNTIME_DIR, seat access and power
 # management for the active local user, without extra groups or polkit rules.

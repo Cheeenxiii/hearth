@@ -3,6 +3,7 @@
 mod guest;
 mod journal;
 mod output;
+mod power;
 mod qemu;
 mod qmp;
 mod random;
@@ -25,6 +26,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use self::output::Output;
+use self::power::PowerCuts;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
@@ -34,7 +36,14 @@ use self::twin::{TWINS_DIR, Twin};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+/// As `POLL_INTERVAL`, while an update is about to lose power.
+const POWER_CUT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Runs in a row in which an update completes before its power is cut that show that the
+/// cuts do not work.
+const MAX_RUNS_WITHOUT_CUT: u32 = 5;
 
 /// logind's long press is 5 s, timed from when it reads the key down; the margin covers
 /// a guest that a slow emulator stalls.
@@ -62,8 +71,8 @@ const DISK_SIZE: &str = "24G";
 /// GPT type of the x86-64 system partition (`usr-x86-64`).
 const SYSTEM_PARTITION_TYPE: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
 
-/// Size in KiB of the services scenario's USB drive, a FAT file system.
-const USB_DRIVE_KIB: &str = "65536";
+/// Free space in KiB of the USB drive that a scenario plugs in, a FAT file system.
+const USB_DRIVE_FREE_KIB: u64 = 65536;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -87,10 +96,25 @@ pub struct Args {
     /// gamepad or check game units need their files in it, built for the image.
     #[arg(long, value_name = "DIR")]
     payload: Option<PathBuf>,
-    /// Seconds to wait for the scenario [default: 120 with KVM, 600 without]
+    /// Update that the scenarios that apply one find on a USB drive, as built by
+    /// `cargo xtask update`.
+    #[arg(long, value_name = "DIR")]
+    update: Option<PathBuf>,
+    /// Power cuts of the power cuts scenario, in as many runs as it takes: a run ends when
+    /// an update completes before its power is cut.
+    #[arg(
+        long,
+        value_name = "COUNT",
+        default_value_t = 10,
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    cuts: u32,
+    /// Seconds to wait for the scenario, and again after each power cut [default: 120 with
+    /// KVM, 600 without]
     #[arg(long, value_name = "SECS")]
     timeout: Option<u64>,
-    /// Results directory [default: out/vm/<label>]
+    /// Results directory, followed by the number of the run for the power cuts scenario
+    /// [default: out/vm/<label>]
     #[arg(long, value_name = "DIR", conflicts_with = "label")]
     results: Option<PathBuf>,
     /// Name of the results directory under out/vm [default: the twin or scenario name]
@@ -174,7 +198,7 @@ impl ResultsDir {
         self.0.join("sound.wav")
     }
 
-    /// Removable USB drive of the services scenario.
+    /// Removable USB drive of the scenarios that plug one in.
     fn usb_drive(&self) -> PathBuf {
         self.0.join("usb-drive.img")
     }
@@ -191,6 +215,15 @@ impl ResultsDir {
     /// File that tells the guest that the screen `name` has been captured.
     fn captured(&self, name: &str) -> PathBuf {
         self.guest().join(format!("captured-{name}"))
+    }
+
+    /// Removes the disk and the USB drive, which take gigabytes.
+    fn remove_drives(&self) -> Result<()> {
+        for drive in [self.disk(), self.usb_drive()] {
+            fs::remove_file(&drive)
+                .with_context(|| format!("failed to remove {}", drive.display()))?;
+        }
+        Ok(())
     }
 
     /// Creates the directory empty, refusing to wipe anything but a previous run.
@@ -256,6 +289,9 @@ struct Summary<'a> {
     powered_off: bool,
     /// What the system manager reported in each boot.
     boots: &'a [Boot],
+    /// What the update had written to the disk at each power cut, in bytes.
+    #[serde(skip_serializing_if = "<[u64]>::is_empty")]
+    power_cuts: &'a [u64],
     /// Controllers the compositor saw connected.
     controllers_connected: u32,
     /// What the shell, the game host and logind reported of play, in scenarios that play.
@@ -268,7 +304,46 @@ struct Summary<'a> {
     failure: Option<String>,
 }
 
+/// What a run needs to know to be decided.
+struct Plan<'a> {
+    scenario: Scenario,
+    machine: Machine<'a>,
+    timeout: Duration,
+    qmp_socket: PathBuf,
+}
+
 pub fn run(args: &Args) -> Result<()> {
+    let label = args.label.as_deref().or(args.twin.as_deref());
+    let results = args.results.clone().unwrap_or_else(|| {
+        repo_root()
+            .join("out/vm")
+            .join(label.unwrap_or(args.scenario.name()))
+    });
+    let results = std::path::absolute(&results)
+        .with_context(|| format!("invalid results path {}", results.display()))?;
+    if args.scenario != Scenario::PowerCuts {
+        return run_once(args, &ResultsDir::new(results), 0).map(drop);
+    }
+    let mut left = args.cuts;
+    let mut round = 1;
+    let mut without_cut = 0;
+    while left > 0 {
+        let results = ResultsDir::new(format!("{}-{round}", results.display()).into());
+        let done = run_once(args, &results, left)?;
+        results.remove_drives()?;
+        left -= done;
+        round += 1;
+        without_cut = if done == 0 { without_cut + 1 } else { 0 };
+        if without_cut == MAX_RUNS_WITHOUT_CUT {
+            bail!("updates keep completing before their power is cut");
+        }
+    }
+    Ok(())
+}
+
+/// Boots the image once and decides the scenario, with at most `cuts` power cuts. Returns
+/// how many there were.
+fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let root = repo_root();
     let twin = args
         .twin
@@ -321,15 +396,17 @@ pub fn run(args: &Args) -> Result<()> {
         }
         None => {}
     }
-    let results = args.results.clone().unwrap_or_else(|| {
-        let label = args.label.as_deref().or(args.twin.as_deref());
-        root.join("out/vm")
-            .join(label.unwrap_or(args.scenario.name()))
-    });
-    let results = ResultsDir::new(
-        std::path::absolute(&results)
-            .with_context(|| format!("invalid results path {}", results.display()))?,
-    );
+    if args.update.is_some() != args.scenario.updates() {
+        bail!(
+            "the {} scenario {} --update",
+            args.scenario.name(),
+            if args.scenario.updates() {
+                "needs"
+            } else {
+                "takes no"
+            }
+        );
+    }
     results.prepare()?;
 
     let accel = match args.accel {
@@ -356,14 +433,10 @@ pub fn run(args: &Args) -> Result<()> {
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
     }
-    let usb_drive = (args.scenario == Scenario::Services).then(|| results.usb_drive());
+    let usb_drive = (args.scenario == Scenario::Services || args.scenario.updates())
+        .then(|| results.usb_drive());
     if let Some(drive) = &usb_drive {
-        run_command(
-            Command::new("mkfs.fat")
-                .args(["-C", "-n", guest::USB_DRIVE_LABEL])
-                .arg(drive)
-                .arg(USB_DRIVE_KIB),
-        )?;
+        make_usb_drive(drive, args.update.as_deref())?;
     }
 
     // Listen before QEMU starts: journald connects as soon as the initrd runs.
@@ -380,7 +453,7 @@ pub fn run(args: &Args) -> Result<()> {
         memory_mib: args.memory,
         cpus: args.cpus,
         firmware_code: &firmware.code,
-        results: &results,
+        results,
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
@@ -388,7 +461,7 @@ pub fn run(args: &Args) -> Result<()> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
-        restarts: args.scenario.ends_before_session(),
+        restarts: args.scenario.ends_before_session() || args.scenario.updates(),
     });
     let log_path = results.qemu_log();
     let log = File::create(&log_path)
@@ -417,23 +490,32 @@ pub fn run(args: &Args) -> Result<()> {
         results.0.display()
     );
 
+    let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
+    let mut power_cuts = PowerCuts::new(cuts, update_size);
     let mut screenshots = Vec::new();
     let (verdict, mut observations) = watch(
         &mut vm,
         &mut journal,
         &mut journal_files,
-        args.scenario,
-        machine,
-        timeout,
+        &Plan {
+            scenario: args.scenario,
+            machine,
+            timeout,
+            qmp_socket: results.qmp_socket(),
+        },
+        &mut power_cuts,
         |name| {
             let mut qmp = Qmp::connect(&results.qmp_socket())?;
-            screenshots.extend(take_screenshots(&mut qmp, &outputs, &results, Some(name))?);
+            screenshots.extend(take_screenshots(&mut qmp, &outputs, results, Some(name))?);
             let captured = results.captured(name);
             File::create(&captured)
                 .map(drop)
                 .with_context(|| format!("failed to create {}", captured.display()))
         },
     )?;
+
+    // QMP serves one connection at a time, and an armed cut holds it.
+    let power_cuts = power_cuts.into_done();
 
     // A guest whose boots end before the session restarts until it is stopped; there is
     // nothing to show or power off.
@@ -445,7 +527,7 @@ pub fn run(args: &Args) -> Result<()> {
         if vm.is_running() {
             match Qmp::connect(&results.qmp_socket()) {
                 Ok(mut connection) => {
-                    match take_screenshots(&mut connection, &outputs, &results, None) {
+                    match take_screenshots(&mut connection, &outputs, results, None) {
                         Ok(names) => screenshots.extend(names),
                         Err(err) => eprintln!("warning: {err:#}"),
                     }
@@ -472,12 +554,12 @@ pub fn run(args: &Args) -> Result<()> {
     let failure = match verdict {
         Verdict::Passed if args.scenario.ends_before_session() => None,
         Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
-        Verdict::Passed => check_screenshots(&results, &outputs)
-            .or_else(|| check_collected(&results, &observations.core_dumps))
+        Verdict::Passed => check_screenshots(results, &outputs)
+            .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;
                 observations.play.check_power_off().or_else(|| {
-                    check_played(args.scenario, &results, &observations.play, sound)
+                    check_played(args.scenario, results, &observations.play, sound)
                         .err()
                         .map(|err| format!("{err:#}"))
                 })
@@ -497,6 +579,7 @@ pub fn run(args: &Args) -> Result<()> {
         screenshots,
         powered_off,
         boots: &observations.boots,
+        power_cuts: &power_cuts,
         controllers_connected: observations.controllers_connected,
         play: args.scenario.plays().then_some(&observations.play),
         sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
@@ -509,7 +592,8 @@ pub fn run(args: &Args) -> Result<()> {
         serde_json::to_string_pretty(&summary)? + "\n",
     )
     .with_context(|| format!("failed to write {}", summary_path.display()))?;
-    report(&summary, excerpt, &results.0)
+    report(&summary, excerpt, &results.0)?;
+    Ok(power_cuts.len() as u32)
 }
 
 /// Records the guest journal until the scenario is decided, QEMU exits or `timeout`
@@ -517,23 +601,23 @@ pub fn run(args: &Args) -> Result<()> {
 ///
 /// A passing scenario is decided once it has held for `SETTLE_TIME`, which may extend
 /// past `timeout`. Entries that arrive after the decision are left in `journal`.
-/// `capture` takes a picture of each screen the guest asks for by name.
+/// `capture` takes a picture of each screen the guest asks for by name. `power_cuts` cuts
+/// the power of updates that start; each cut starts `timeout` again.
 fn watch(
     vm: &mut Vm,
     journal: &mut JournalReceiver,
     files: &mut JournalFiles,
-    scenario: Scenario,
-    machine: Machine<'_>,
-    timeout: Duration,
+    plan: &Plan<'_>,
+    power_cuts: &mut PowerCuts,
     mut capture: impl FnMut(&str) -> Result<()>,
 ) -> Result<(Verdict, Observations)> {
-    let deadline = Instant::now() + timeout;
+    let mut deadline = Instant::now() + plan.timeout;
     let mut observations = Observations::default();
     let mut settled_at = None;
     loop {
         if let Some(status) = vm.0.try_wait()? {
             // No scenario lets the guest power off by itself, and only those that
-            // fail boot let it restart without ending QEMU.
+            // fail boot or apply an update let it restart without ending QEMU.
             let reason = if status.success() {
                 "the guest powered off or restarted by itself".to_owned()
             } else {
@@ -547,10 +631,20 @@ fn watch(
             if settled_at.is_some() {
                 return Ok((Verdict::Passed, observations));
             }
-            let reason = format!("timed out after {}s", timeout.as_secs());
+            let reason = format!("timed out after {}s", plan.timeout.as_secs());
             return Ok((Verdict::Failed(reason), observations));
         }
-        if let Some(record) = journal.next(remaining.min(POLL_INTERVAL))? {
+        match power_cuts.poll() {
+            Ok(true) => deadline = Instant::now() + plan.timeout,
+            Ok(false) => {}
+            Err(err) => return Ok((no_power_cut(&err), observations)),
+        }
+        let interval = if power_cuts.is_armed() {
+            POWER_CUT_POLL_INTERVAL
+        } else {
+            POLL_INTERVAL
+        };
+        if let Some(record) = journal.next(remaining.min(interval))? {
             files.append(&record)?;
             observations.record(&record.entry);
             if let Some(name) = scenario::capture_request(&record.entry)
@@ -559,7 +653,13 @@ fn watch(
                 let reason = format!("no picture of {name}: {err:#}");
                 return Ok((Verdict::Failed(reason), observations));
             }
-            match scenario::evaluate(scenario, machine, &observations) {
+            if let Some(boot) = observations.boot_id()
+                && let Err(err) =
+                    power_cuts.follow(boot, observations.update_started, &plan.qmp_socket)
+            {
+                return Ok((no_power_cut(&err), observations));
+            }
+            match scenario::evaluate(plan.scenario, plan.machine, &observations) {
                 Verdict::Passed => {
                     settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
                 }
@@ -568,6 +668,10 @@ fn watch(
             }
         }
     }
+}
+
+fn no_power_cut(err: &anyhow::Error) -> Verdict {
+    Verdict::Failed(format!("the power could not be cut: {err:#}"))
 }
 
 /// Dumps every output to a PNG file, of the screen `name` if the scenario goes on, and
@@ -756,6 +860,46 @@ fn print_excerpt(excerpt: &Excerpt) {
     for line in lines {
         eprintln!("  {line}");
     }
+}
+
+/// Total size in bytes of the files in `dir`.
+fn dir_size(dir: &Path) -> Result<u64> {
+    let context = || format!("failed to list {}", dir.display());
+    let mut size = 0;
+    for entry in fs::read_dir(dir).with_context(context)? {
+        let entry = entry.with_context(context)?;
+        size += entry.metadata().with_context(context)?.len();
+    }
+    Ok(size)
+}
+
+/// Creates a FAT file system in the file `drive`, holding the files of `content`.
+fn make_usb_drive(drive: &Path, content: Option<&Path>) -> Result<()> {
+    let mut files = Vec::new();
+    let mut size = 0;
+    if let Some(dir) = content {
+        let context = || format!("failed to list {}", dir.display());
+        for entry in fs::read_dir(dir).with_context(context)? {
+            files.push(entry.with_context(context)?.path());
+        }
+        size = dir_size(dir)?;
+    }
+    run_command(
+        Command::new("mkfs.fat")
+            .args(["-C", "-n", guest::USB_DRIVE_LABEL])
+            .arg(drive)
+            .arg((size.div_ceil(1024) + USB_DRIVE_FREE_KIB).to_string()),
+    )?;
+    if files.is_empty() {
+        return Ok(());
+    }
+    run_command(
+        Command::new("mcopy")
+            .arg("-i")
+            .arg(drive)
+            .args(files)
+            .arg("::"),
+    )
 }
 
 /// Overwrites, in the overlay `disk` of `image`, the first sector of the system partition.

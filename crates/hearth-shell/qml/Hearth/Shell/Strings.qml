@@ -11,10 +11,11 @@ QtObject {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
     }
 
-    function duration(minutes) {
-        const hours = Math.floor(minutes / 60);
-        const rest = minutes % 60;
-        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(rest).padStart(2, "0")) : qsTr("%1 min").arg(rest);
+    // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
+    function duration(seconds) {
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor(seconds / 60) % 60;
+        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
     }
 
     // Which screens are on beside an external display.

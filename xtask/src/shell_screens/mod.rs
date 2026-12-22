@@ -123,6 +123,11 @@ pub fn run(args: &Args) -> Result<()> {
             let size = format!("{width}x{height}");
             let runtime = work.path().join(format!("run-{library}-{size}"));
             fs::create_dir(&runtime)?;
+            // The mode remembered for the display at the size before.
+            let settings = data.join("settings.toml");
+            if settings.exists() {
+                fs::remove_file(&settings)?;
+            }
             fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
             let session = Session {
                 bin: &bin,
@@ -159,11 +164,12 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, home and the HOME menu's choice of screens while a
-    /// display is connected, the HOME menu over home, the recent row scrolled
-    /// to its end, then, past the row's slots, the library and the HOME menu
-    /// over it, and from `PLAYED_LIBRARY` a game played and closed;
-    /// returns what the checks found.
+    /// Captures home, home, the HOME menu's choice of screens and the
+    /// companion while a display is connected, the HOME menu over home, the
+    /// recent row scrolled to its end, then, past the row's slots, the library
+    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
+    /// moved to the display and back, and closed; returns what the checks
+    /// found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -286,8 +292,8 @@ impl Session<'_> {
         press(plumber, "ui_guide")?;
         press(plumber, "ui_down")?;
         // The Screen row, under Volume, goes from External to This screen and
-        // back. The compositor alone would leave both on. The shell stores
-        // each choice.
+        // back, then on to Both. The compositor alone would leave both on. The
+        // shell stores each choice.
         let settings = data.join("settings.toml");
         for (output, off, mode, screen, button) in [
             (DISPLAY, OUTPUT, "\"external\"", "display-menu", "ui_right"),
@@ -303,7 +309,7 @@ impl Session<'_> {
                 OUTPUT,
                 "\"external\"",
                 "display-menu-back",
-                "ui_guide",
+                "ui_left",
             ),
         ] {
             let path = self.out.join(format!("{}-{screen}.png", self.name));
@@ -321,6 +327,24 @@ impl Session<'_> {
             )?;
             press(plumber, button)?;
         }
+        wait_until(
+            || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains("\"both\""))),
+            "the mode Both to be stored",
+        )?;
+        press(plumber, "ui_guide")?;
+        let path = self.out.join(format!("{}-display-both.png", self.name));
+        await_capture(&control, DISPLAY, &path, STILL, &shows_home)
+            .context("waiting for home on the display beside the panel")?;
+        let path = self.out.join(format!("{}-companion.png", self.name));
+        let companion = await_capture(&control, OUTPUT, &path, STILL, &|frame| {
+            if games == 0 {
+                layout.shows_companion_clock(frame)
+            } else {
+                layout.shows_companion_game(frame)
+            }
+        })
+        .context("waiting for the companion on the panel")?;
+        failures.extend(layout.check_companion_margins(&companion));
         command(&control, &format!("disconnect {DISPLAY}"))?;
         let path = self.out.join(format!("{}-home-back.png", self.name));
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)
@@ -408,6 +432,24 @@ impl Session<'_> {
                 &|frame| layout.shows_the_game(frame),
                 "the game",
             )?;
+            // The display comes back in the mode Both, and takes the game.
+            command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
+            let path = self.out.join(format!("{}-game-display.png", self.name));
+            await_capture(&control, DISPLAY, &path, MOVING, &|frame| {
+                Home::new(frame).shows_the_game(frame)
+            })
+            .context("waiting for the game on the display")?;
+            let path = self.out.join(format!("{}-companion-game.png", self.name));
+            await_capture(&control, OUTPUT, &path, STILL, &|frame| {
+                layout.shows_companion_playing(frame)
+            })
+            .context("waiting for the companion beside the game")?;
+            command(&control, &format!("disconnect {DISPLAY}"))?;
+            let path = self.out.join(format!("{}-game-back.png", self.name));
+            await_capture(&control, OUTPUT, &path, MOVING, &|frame| {
+                layout.shows_the_game(frame)
+            })
+            .context("waiting for the game back on the panel")?;
             press(plumber, "ui_guide")?;
             let menu = capture(
                 "game-menu",

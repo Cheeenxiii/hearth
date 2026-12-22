@@ -68,9 +68,15 @@ impl Console {
         if let Some(game) = self.shown.take() {
             self.sessions += 1;
             let record = played(game, self.sessions).map_err(|error| error.to_string());
+            // Asleep, the shell keeps the record until it wakes.
+            let shown = if self.shell.sleep == Sleep::Asleep {
+                vec![]
+            } else {
+                vec![Effect::TitleChanged { game }]
+            };
             assert_eq!(
                 record.map(|record| self.input(Input::Played(record))),
-                Ok(vec![])
+                Ok(shown)
             );
         }
         self.input(Input::GameExited(exit))
@@ -1883,6 +1889,7 @@ fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
         [
             Effect::TakeInhibitor,
             Effect::ReadConsole,
+            Effect::TitleChanged { game: 0 },
             Effect::MapNotices
         ]
     );
@@ -2975,11 +2982,35 @@ fn a_shutdown_stops_the_game_before_it_lets_the_system_go_on() -> TestResult {
 fn the_session_length_is_that_of_the_last_pause() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.input(Input::SessionLength(Duration::from_secs(120)));
-    assert_eq!(console.shell.session_length(), Duration::from_secs(120));
+    let length = Duration::from_secs(120);
+    console.input(Input::SessionLength {
+        length,
+        unrecorded: length,
+    });
+    assert_eq!(console.shell.session_length(), length);
     console.exit(Exit::Normal, UNIT);
     console.play(1, OTHER_UNIT);
     assert_eq!(console.shell.session_length(), Duration::ZERO);
+    Ok(())
+}
+
+#[test]
+fn the_play_time_counts_the_session_once_the_library_records_it_or_not() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    let before = console.shell.play_time();
+    let length = Duration::from_secs(120);
+    console.input(Input::SessionLength {
+        length,
+        unrecorded: length,
+    });
+    assert_eq!(console.shell.play_time(), before + length);
+
+    let mut record = played(0, 1)?;
+    record.play_time = before + length;
+    console.input(Input::Played(record));
+    assert_eq!(console.shell.play_time(), before + length);
+    assert_eq!(console.shell.session_length(), length);
     Ok(())
 }
 

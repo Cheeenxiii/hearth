@@ -1,0 +1,4 @@
+# Presets are applied once, at first boot, and end up in /etc, where no update
+# reaches them. Every unit Hearth needs is a static link in /usr instead
+# (ADR 0019).
+disable *

@@ -164,7 +164,11 @@ pub enum Input {
     },
     /// How long the open game has been played since it started, when a pause
     /// stops the count.
-    SessionLength(Duration),
+    SessionLength {
+        length: Duration,
+        /// What the library's record does not count yet.
+        unrecorded: Duration,
+    },
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
     /// A `PauseGame` or `ResumeGame` failed: the game's state is unknown.
@@ -239,8 +243,12 @@ pub enum Effect {
     /// whose stop failed; its end is reported as any other.
     KillGame,
     /// The open game came to the front for the first time: its session
-    /// counts as play, recorded in the library when it ends.
+    /// counts as play, recorded in the library at each pause and at its end.
     GameShown,
+    /// The library's record of a game changed: the title list shows it.
+    TitleChanged {
+        game: usize,
+    },
     /// Asks logind for a sleep, a restart or a power off. The shell pauses
     /// or closes a game when logind announces it, whoever asked for it.
     Request(PowerRequest),
@@ -467,6 +475,8 @@ struct Session {
     shown: bool,
     /// The time played since the game started, up to its last pause.
     length: Duration,
+    /// What the library's record does not count of it yet.
+    unrecorded: Duration,
 }
 
 impl Session {
@@ -479,6 +489,7 @@ impl Session {
             failed: None,
             shown: false,
             length: Duration::ZERO,
+            unrecorded: Duration::ZERO,
         }
     }
 }
@@ -849,6 +860,14 @@ impl Shell {
             .map_or(Duration::ZERO, |session| session.length)
     }
 
+    /// How long the open game has been played in all, up to its last pause.
+    pub fn play_time(&self) -> Duration {
+        self.session.as_ref().map_or(Duration::ZERO, |session| {
+            let recorded = self.library.get(session.game).map(|game| game.play_time);
+            recorded.unwrap_or_default() + session.unrecorded
+        })
+    }
+
     pub fn notices(&self) -> &[Notice] {
         self.notices.as_slice()
     }
@@ -990,13 +1009,19 @@ impl Shell {
                 self.recovered()
             }
             Input::Played(game) => {
-                self.library.update(game);
-                Vec::new()
+                let Some(game) = self.library.update(game) else {
+                    return Vec::new();
+                };
+                if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
+                    session.unrecorded = Duration::ZERO;
+                }
+                vec![Effect::TitleChanged { game }]
             }
             Input::GameStarted { instance } => self.started(instance),
-            Input::SessionLength(length) => {
+            Input::SessionLength { length, unrecorded } => {
                 if let Some(session) = &mut self.session {
                     session.length = length;
+                    session.unrecorded = unrecorded;
                 }
                 Vec::new()
             }
