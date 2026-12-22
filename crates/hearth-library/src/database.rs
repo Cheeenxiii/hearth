@@ -77,7 +77,9 @@ const TABLES: &[Table] = &[
     },
     Table {
         name: "profiles",
-        columns: "id, name, number, avatar, created, current, removed",
+        // Without `removed`: a removal that damage made up would delete a player's saves,
+        // and one undone can be asked for again.
+        columns: "id, name, number, avatar, created, current",
     },
     Table {
         name: "plays",
@@ -108,7 +110,7 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
         prepared => return Ok(prepared.map(|()| db)?),
     };
     let copy = copy_pages(&db)?;
-    if user_version(&copy)? > SCHEMA {
+    if is_of_newer_version(&copy)? {
         return Err(damage.into());
     }
     error!(error = %damage, "damaged library database");
@@ -140,9 +142,15 @@ fn user_version(db: &Connection) -> rusqlite::Result<i64> {
     db.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
+/// Whether a newer version wrote the database, which is then opened without the checks of
+/// [`prepare`].
+pub(crate) fn is_of_newer_version(db: &Connection) -> rusqlite::Result<bool> {
+    Ok(user_version(db)? > SCHEMA)
+}
+
 /// Configures the connection, creates the tables that do not exist and checks the database.
 fn prepare(db: &Connection, path: &Path) -> rusqlite::Result<()> {
-    let version = user_version(db)?;
+    let newer = is_of_newer_version(db)?;
     // SQLite only reads a file whose header asks for a later file format.
     if db.is_readonly(MAIN_DB)? && fs::File::options().write(true).open(path).is_ok() {
         return Err(corrupt("a header that forbids writing"));
@@ -151,7 +159,7 @@ fn prepare(db: &Connection, path: &Path) -> rusqlite::Result<()> {
     db.pragma_update(None, "synchronous", "FULL")?;
     db.pragma_update(None, "foreign_keys", true)?;
     create_tables(db)?;
-    if version > SCHEMA { Ok(()) } else { check(db) }
+    if newer { Ok(()) } else { check(db) }
 }
 
 /// Checks that the tables are those this version creates, and that they, their indexes and
@@ -256,9 +264,6 @@ fn salvage(damaged: &Connection) -> rusqlite::Result<Connection> {
             copied => copied?,
         }
     }
-    // A removal that damage made up would delete a player's saves; one undone can be asked
-    // for again.
-    new.execute("UPDATE profiles SET removed = 0", [])?;
     Ok(new)
 }
 

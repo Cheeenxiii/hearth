@@ -11,6 +11,7 @@ use rusqlite::types::{Type, ValueRef};
 use rusqlite::{Connection, Row, params};
 use tracing::{error, info, warn};
 
+use crate::database;
 use crate::library::{Error, Library, Result, decoded, from_unix_seconds, lock, unix_seconds};
 use crate::title::is_bidi_format;
 
@@ -80,7 +81,9 @@ impl Library {
     pub(crate) fn recover_profiles(&self) -> Result<()> {
         let mut known = self.profile_ids("SELECT id FROM profiles")?;
         let mut found = self.profiles_with_saves()?;
-        found.extend(self.profile_ids("SELECT DISTINCT profile FROM plays")?);
+        found.extend(
+            self.profile_ids("SELECT profile FROM plays GROUP BY profile ORDER BY MIN(rowid)")?,
+        );
         for id in found {
             if known.contains(&id) {
                 continue;
@@ -185,7 +188,12 @@ impl Library {
 
     /// Completes the removals a crash or a failure interrupted. One that fails again does not
     /// keep the library from opening.
+    /// The marks of a newer version's database, which is not checked for damage, are left to
+    /// that version: they only hide the profiles.
     pub(crate) fn complete_profile_removals(&self) -> Result<()> {
+        if database::is_of_newer_version(&self.db())? {
+            return Ok(());
+        }
         for id in self.profile_ids("SELECT id FROM profiles WHERE removed = 1")? {
             info!(profile = %id, "completing the removal of a profile");
             self.complete_profile_removal(&id);
