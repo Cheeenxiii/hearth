@@ -27,6 +27,11 @@ const UPDATE_BEING_WRITTEN: Event = Event {
     fields: &[],
 };
 
+/// The options of systemctl that select the player's service manager.
+const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
+
+const INPUT_PLUMBER_GONE: Event =
+    compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
@@ -192,7 +197,10 @@ impl Driver {
 
     /// Starts writing the update on the USB drive to the slot that is not running.
     pub fn write_update(&mut self) -> Result<()> {
-        user_unit(&["start", "--no-block", "hearth-vm-write-update.service"])?;
+        systemctl(
+            &PLAYER,
+            &["start", "--no-block", "hearth-vm-write-update.service"],
+        )?;
         self.wait(&[UPDATE_BEING_WRITTEN])
     }
 
@@ -248,16 +256,28 @@ impl Driver {
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        user_unit(&["kill", "--signal=SIGKILL", "hearth-shell.service"])?;
+        systemctl(
+            &PLAYER,
+            &["kill", "--signal=SIGKILL", "hearth-shell.service"],
+        )?;
         println!("shell killed");
         self.wait(&[SHELL_READY])
     }
+
+    /// Kills InputPlumber as a crash would, and waits until the game can be played with the
+    /// gamepad again.
+    pub fn kill_input_plumber(&mut self) -> Result<()> {
+        systemctl(&[], &["kill", "--signal=SIGKILL", "inputplumber.service"])?;
+        println!("InputPlumber killed");
+        self.wait(&[INPUT_PLUMBER_GONE])?;
+        self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
+    }
 }
 
-/// Has the player's service manager do `command`.
-fn user_unit(command: &[&str]) -> Result<()> {
+/// Has the service manager that `manager`, options of systemctl, selects do `command`.
+fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
     let status = Command::new("systemctl")
-        .args(["--user", "--machine=hearth@.host"])
+        .args(manager)
         .args(command)
         .status()
         .context("running systemctl")?;

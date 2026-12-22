@@ -85,7 +85,7 @@ impl Save {
 fn played(scenario: Scenario) -> u32 {
     match scenario {
         Scenario::Play => PLAY_SECONDS,
-        Scenario::ShellKilled => 2 * RECORDING_SECONDS,
+        Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
         _ => RECORDING_SECONDS,
     }
 }

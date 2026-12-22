@@ -1,0 +1,23 @@
+feat(profiles): send the quick access button to D-Bus targets
+
+Events of the DBus capability go to the D-Bus targets in every intercept
+mode and never to the virtual gamepads, so an overlay can open on the quick
+access button while a game has the gamepad.
+
+diff --git a/rootfs/usr/share/inputplumber/profiles/default.yaml b/rootfs/usr/share/inputplumber/profiles/default.yaml
+index f97f495..70f4be3 100644
+--- a/rootfs/usr/share/inputplumber/profiles/default.yaml
++++ b/rootfs/usr/share/inputplumber/profiles/default.yaml
+@@ -39,6 +39,12 @@ mapping:
+           button: Guide
+       - gamepad:
+           button: North
++  - name: QuickAccess
++    source_event:
++      gamepad:
++        button: QuickAccess
++    target_events:
++      - dbus: ui_quick
+   - name: QuickAccess2
+     source_event:
+       gamepad:

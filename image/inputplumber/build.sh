@@ -3,7 +3,8 @@
 # Hearth's patches applied, and installs it into the image. Called by
 # third-party.sh.
 #
-# Patches, each to be dropped once an upstream release includes it:
+# Patches. 0006 is Hearth's own; the others are dropped once an upstream
+# release includes them:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so
 #   the next suspend or GamepadOrder write leaves the device without a virtual
 #   gamepad.
@@ -15,6 +16,13 @@
 #   no other button can press it any more.
 # - 0005: X and Y of the Pro Controller, the Joy-Con and the Super Nintendo
 #   controller are exchanged.
+# - 0006: the default profile, which InputPlumber loads for every controller,
+#   sends the quick button to the compositor in every intercept mode, and never
+#   to the virtual gamepad, so that it opens the HOME menu during a game too
+#   (ADR 0012).
+# - 0007: a D-pad reported as a hat axis that goes straight from one direction
+#   to the opposite one never releases the first, whose next press is then
+#   dropped.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.
