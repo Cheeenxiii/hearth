@@ -914,16 +914,24 @@ fn the_television_draws_no_mask_when_a_line_is_under_three_pixels() -> anyhow::R
 #[test]
 fn the_lcd_draws_its_grid_at_the_period_of_the_game_pixels() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let session = Session::start()?;
-    let game = session.launch_with_options(&["--picture", "original"])?;
-    game.connect()?;
-    let frame = session.capture_until(|f| f.pixel(400, 300)[0] > 100)?;
-    // 240 game pixels over 1200: five output pixels each.
-    let along = red_along(&frame, 300);
-    ensure!(repeats_with(&along, SCALE as usize), "no grid: {along:?}");
-    // The grid gaps are between the pixels, not in the colours: the picture
-    // keeps the game's red quadrant and its edges.
-    ensure!(frame.pixel(LEFT - 1, 400) == BLACK && frame.pixel(LEFT + 20, 20)[0] > 100);
+    for system in ["gba", "gbc"] {
+        let session = Session::start()?;
+        let game = session.launch_as(system, test_core::CONTENT, &["--picture", "original"])?;
+        game.connect()?;
+        let frame = session.capture_until(|f| f.pixel(400, 300)[0] > 100)?;
+        // 240 game pixels over 1200: five output pixels each.
+        let along = red_along(&frame, 300);
+        ensure!(
+            repeats_with(&along, SCALE as usize),
+            "{system}: no grid: {along:?}"
+        );
+        // The grid gaps are between the pixels, not in the colours: the picture
+        // keeps the game's red quadrant and its edges.
+        ensure!(
+            frame.pixel(LEFT - 1, 400) == BLACK && frame.pixel(LEFT + 20, 20)[0] > 100,
+            "{system}"
+        );
+    }
     Ok(())
 }
 
