@@ -40,7 +40,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Between two attempts to follow logind.
 const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 
-async fn system() -> zbus::Result<Connection> {
+/// The system bus.
+pub(crate) async fn system() -> zbus::Result<Connection> {
     within(
         CALL_TIMEOUT,
         Builder::system().method_timeout(CALL_TIMEOUT).build(),

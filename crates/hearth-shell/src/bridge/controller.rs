@@ -202,6 +202,20 @@ pub mod ffi {
         /// It moved to the display named.
         NowOnDisplay,
         SwitchFailed,
+        BatteryLow,
+        BatteryAlmostEmpty,
+        Charging,
+        Charged,
+    }
+
+    /// What the colour of an icon says.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum Tone {
+        InfoTone,
+        SuccessTone,
+        WarningTone,
+        DangerTone,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -260,6 +274,9 @@ pub mod ffi {
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
+        #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
+        #[qproperty(bool, battery_charging, READ = battery_charging, NOTIFY = battery_changed)]
+        #[qproperty(Tone, battery_tone, READ = battery_tone, NOTIFY = battery_changed)]
         #[qproperty(i32, brightness, READ = brightness, NOTIFY = brightness_changed)]
         #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
         #[qproperty(i32, played_seconds, READ = played_seconds, NOTIFY = played_seconds_changed)]
@@ -339,6 +356,11 @@ pub mod ffi {
         /// How long the open game has been played since it started, up to
         /// its last pause.
         fn session_seconds(self: &ShellController) -> i32;
+        /// The charge of the console's battery; -1 on a console without one.
+        fn battery_percent(self: &ShellController) -> i32;
+        fn battery_charging(self: &ShellController) -> bool;
+        /// Warns of a low battery, then of one almost empty.
+        fn battery_tone(self: &ShellController) -> Tone;
         /// How long the open game has been played in all, this session
         /// included.
         fn played_seconds(self: &ShellController) -> i32;
@@ -346,9 +368,10 @@ pub mod ffi {
         fn screen_choice(self: &ShellController) -> DisplayMode;
         /// The mode the screens are in.
         fn display_mode(self: &ShellController) -> DisplayMode;
-        /// As they stack, from the top, each `{ kind: NoticeKind, subject:
-        /// int, name: string }`: `subject` identifies the notice, and `name`
-        /// is the game's title or the display's name, empty without one.
+        /// As they stack, from the top, each `{ kind: NoticeKind, tone:
+        /// Tone, subject: int, name: string }`: `subject` identifies the
+        /// notice, and `name` is the game's title, the display's name or the
+        /// battery's percentage, empty without one.
         fn notices(self: &ShellController) -> QList_QVariant;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
@@ -438,6 +461,8 @@ pub mod ffi {
         fn volume_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn muted_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn battery_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn brightness_changed(self: Pin<&mut ShellController>);
         #[qsignal]

@@ -23,7 +23,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, logind, sounds};
+use hearth_shell::{audio, backlight, logind, sounds, upower};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -131,15 +131,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
                 }
-                let follow_system = future::join4(
+                let follow_system = future::join5(
                     logind::serve(power_commands, report.clone()),
                     logind::watch_power(report.clone()),
                     logind::watch_lid(report.clone()),
                     backlight::serve(brightnesses, report.clone()),
+                    upower::watch(report.clone()),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
-                // logind and the backlight are followed for as long as the supervisor serves.
+                // logind, UPower and the backlight are followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
                     supervisor.recover(&library).await;
                     supervisor.run(receiver).await;

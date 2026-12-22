@@ -14,3 +14,4 @@ pub mod settings;
 pub mod sounds;
 pub mod state;
 pub mod supervisor;
+pub mod upower;

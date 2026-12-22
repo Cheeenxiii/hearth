@@ -88,6 +88,7 @@ Rectangle {
     }
 
     StatusBar {
+        shell: root.shell
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
 

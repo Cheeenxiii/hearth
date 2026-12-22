@@ -33,10 +33,10 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::sounds::SoundSender;
 use crate::state::{
-    self, Class, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
+    self, Battery, Charge, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
     Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell,
-    Subject, SystemButton,
+    Subject, SystemButton, Tone, Warning,
 };
 use crate::supervisor::Command;
 
@@ -127,7 +127,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 44] = [
+        let changes: [(bool, Notify); 45] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -211,6 +211,7 @@ impl ShellController {
             ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
+            (before.battery != after.battery, Self::battery_changed),
             (
                 before.brightness != after.brightness,
                 Self::brightness_changed,
@@ -614,6 +615,33 @@ impl ShellController {
         self.view.muted
     }
 
+    pub(crate) fn battery_percent(&self) -> i32 {
+        self.view
+            .battery
+            .map_or(-1, |battery| i32::from(battery.percent))
+    }
+
+    pub(crate) fn battery_charging(&self) -> bool {
+        self.view
+            .battery
+            .is_some_and(|battery| battery.charge == Charge::Charging)
+    }
+
+    pub(crate) fn battery_tone(&self) -> ffi::Tone {
+        match self.view.battery {
+            Some(Battery {
+                charge: Charge::Discharging,
+                warning,
+                ..
+            }) => match warning {
+                Warning::None => ffi::Tone::InfoTone,
+                Warning::Low => ffi::Tone::WarningTone,
+                Warning::Critical => ffi::Tone::DangerTone,
+            },
+            _ => ffi::Tone::InfoTone,
+        }
+    }
+
     pub(crate) fn brightness(&self) -> i32 {
         self.view.brightness
     }
@@ -639,7 +667,7 @@ impl ShellController {
         for shown in &self.view.notices {
             let mut notice = QMap::<QMapPair_QString_QVariant>::default();
             notice.insert(QString::from("kind"), QVariant::from(&shown.kind.repr));
-            notice.insert(QString::from("failure"), QVariant::from(&shown.failure));
+            notice.insert(QString::from("tone"), QVariant::from(&shown.tone.repr));
             notice.insert(QString::from("subject"), QVariant::from(&shown.subject));
             notice.insert(
                 QString::from("name"),
@@ -801,6 +829,7 @@ struct View {
     power_focus: i32,
     volume: i32,
     muted: bool,
+    battery: Option<Battery>,
     brightness: i32,
     session_seconds: i32,
     played_seconds: i32,
@@ -828,7 +857,7 @@ struct View {
 #[derive(Clone, PartialEq)]
 struct NoticeView {
     kind: ffi::NoticeKind,
-    failure: bool,
+    tone: ffi::Tone,
     subject: i32,
     name: String,
 }
@@ -837,19 +866,26 @@ impl NoticeView {
     fn of(notice: &Notice, library: &Library) -> Self {
         let name = match (&notice.kind, notice.subject) {
             (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (
+                NoticeKind::BatteryLow(percent)
+                | NoticeKind::BatteryAlmostEmpty(percent)
+                | NoticeKind::Charging(percent),
+                _,
+            ) => percent.to_string(),
             (_, Subject::Game(game)) => library
                 .get(game)
                 .map(|game| game.title.clone())
                 .unwrap_or_default(),
-            (_, Subject::Console | Subject::Displays) => String::new(),
+            (_, Subject::Console | Subject::Displays | Subject::Battery) => String::new(),
         };
         Self {
             kind: notice_kind(&notice.kind),
-            failure: notice.kind.class() == Class::Failure,
+            tone: tone(notice.kind.tone()),
             subject: match notice.subject {
                 Subject::Game(game) => index(game),
                 Subject::Console => -1,
                 Subject::Displays => -2,
+                Subject::Battery => -3,
             },
             name,
         }
@@ -930,6 +966,7 @@ impl View {
             power_rows: power_rows.into_iter().map(power_row).collect(),
             volume: volume.map_or(-1, |volume| i32::from(volume.percent)),
             muted: volume.is_some_and(|volume| volume.muted),
+            battery: shell.battery(),
             brightness: shell.brightness().map_or(-1, i32::from),
             session_seconds: seconds(shell.session_length()),
             played_seconds: seconds(shell.play_time()),
@@ -1108,6 +1145,15 @@ fn surround(surround: Surround) -> ffi::Surround {
     }
 }
 
+fn tone(tone: Tone) -> ffi::Tone {
+    match tone {
+        Tone::Info => ffi::Tone::InfoTone,
+        Tone::Success => ffi::Tone::SuccessTone,
+        Tone::Warning => ffi::Tone::WarningTone,
+        Tone::Danger => ffi::Tone::DangerTone,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
@@ -1125,6 +1171,10 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
         NoticeKind::SwitchFailed => ffi::NoticeKind::SwitchFailed,
+        NoticeKind::BatteryLow(_) => ffi::NoticeKind::BatteryLow,
+        NoticeKind::BatteryAlmostEmpty(_) => ffi::NoticeKind::BatteryAlmostEmpty,
+        NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
+        NoticeKind::Charged => ffi::NoticeKind::Charged,
     }
 }
 
@@ -1274,7 +1324,7 @@ mod tests {
             ended.notices
                 == [NoticeView {
                     kind: ffi::NoticeKind::DisplayFailed,
-                    failure: true,
+                    tone: ffi::Tone::DangerTone,
                     subject: 6,
                     name: "0006".into(),
                 }]

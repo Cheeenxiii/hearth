@@ -102,7 +102,7 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 
 Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/etc/UPower/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
-Status area: battery icon filled in five steps, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
+Status area: battery icon filled in five steps, the nearest quarter of the charge, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
 
 | Event (UPower) | Layer | String | Duration | Home | Game |
 |---|---|---|---|---|---|
@@ -110,9 +110,9 @@ Status area: battery icon filled in five steps, then the percentage; the icon in
 | `WarningLevel` critical (5 %), discharging | T6 Dialog, see below | | until answered | yes | pauses the game |
 | Each further percent after the dialog was closed | Notice, warning | "Battery almost empty: <p> %" | 6 s | yes | yes |
 | `State` charging or pending-charge, from discharging | Notice, success, `battery-charging` icon | "Charging: <p> %" | 3 s | yes | dropped |
-| `State` fully-charged | Notice, success | "Battery charged" | 3 s | yes | dropped |
+| `State` fully-charged, once per connection of the charger | Notice, success | "Battery charged" | 3 s | yes | dropped |
 
-Low and critical each show once per discharge; charging resets them. All on the primary output.
+Low and critical each show once per discharge; charging resets them. A shell that starts on a low battery only colours the icon, since it cannot tell a power on from its own restart; from the critical level, it warns. An unknown `State` keeps the one before it. Connecting the charger during a game withdraws a battery warning that still shows. All on the primary output.
 
 ### Critical battery
 
@@ -132,6 +132,8 @@ Low and critical each show once per discharge; charging resets them. All on the 
 6. At UPower's action level (2 %), UPower powers off through logind (`CriticalPowerAction=PowerOff`), during a write too. The shell holds a logind delay inhibitor (`shutdown:sleep`) for the whole session; on `PrepareForShutdown(true)` or `PrepareForSleep(true)` it pauses a running game (save written, 2 s at most), then releases the lock. The power-off sequence is in [lifecycle.md](lifecycle.md#power-off-and-restart).
 
 Sound: `error` when the dialog opens.
+
+The dialog is not built yet: until it is, the "Battery almost empty" notice shows from the critical level on, in a game too, and the game goes on until UPower powers off at its action level, which writes the save first.
 
 ## Controllers
 

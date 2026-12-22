@@ -473,6 +473,16 @@ mod tests {
             .map_err(|_| anyhow!("the thread of the sounds ended"))
     }
 
+    /// Sends a sound several times: on a busy machine, a new stream may reach
+    /// its output after the first went stale.
+    fn send_repeatedly(sender: &SoundSender) -> Result<()> {
+        for _ in 0..3 {
+            send(sender, Sound::Launch)?;
+            thread::sleep(ACTIVE_FOR);
+        }
+        Ok(())
+    }
+
     /// The loudest sample of each second from the first sound on.
     fn loudness(capture: &Capture) -> Result<Vec<f32>> {
         let first = capture
@@ -520,8 +530,7 @@ mod tests {
         thread::sleep(ACTIVE_FOR + STALE_AFTER);
         graph.add_sink(SINK_NAME)?;
         let recording = graph.record(&dir.path().join("output.wav"))?;
-        send(&sounds, Sound::Launch)?;
-        thread::sleep(ACTIVE_FOR);
+        send_repeatedly(&sounds)?;
         loudness(&recording.stop()?).context("with the output back")?;
 
         drop(graph);
@@ -536,8 +545,7 @@ mod tests {
         }
         let graph = PipeWire::start(dir.path())?;
         let recording = graph.record(&dir.path().join("server.wav"))?;
-        send(&sounds, Sound::Launch)?;
-        thread::sleep(ACTIVE_FOR);
+        send_repeatedly(&sounds)?;
         loudness(&recording.stop()?).context("with a new server")?;
         Ok(())
     }

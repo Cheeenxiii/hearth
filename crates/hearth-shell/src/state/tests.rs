@@ -128,7 +128,7 @@ impl Console {
             .iter()
             .filter_map(|notice| match notice.subject {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
-                Subject::Console | Subject::Displays => None,
+                Subject::Console | Subject::Displays | Subject::Battery => None,
             })
             .collect()
     }
@@ -3682,5 +3682,37 @@ fn a_deferred_home_is_silent_until_its_own_game_shows() -> TestResult {
     console.input(Input::GameMapped(OTHER_UNIT.into()));
     assert_eq!(console.screen(), &menu_over_game());
     assert_eq!(console.shell.sound(), Some(Sound::PanelOpen));
+    Ok(())
+}
+
+#[test]
+fn during_a_game_the_battery_warns_and_the_charger_only_withdraws_the_warning() -> TestResult {
+    let battery = |percent, charge, warning| {
+        Input::Battery(Some(Battery {
+            percent,
+            charge,
+            warning,
+        }))
+    };
+    let kinds = |console: &Console| -> Vec<NoticeKind> {
+        let notices = console.shell.notices().iter();
+        notices.map(|notice| notice.kind.clone()).collect()
+    };
+    let mut console = Console::new(20)?;
+    console.input(battery(16, Charge::Discharging, Warning::None));
+    console.play(0, UNIT);
+    console.input(battery(15, Charge::Discharging, Warning::Low));
+    assert_eq!(kinds(&console), [NoticeKind::BatteryLow(15)]);
+    assert_eq!(console.shell.sound(), None);
+    console.input(battery(15, Charge::Charging, Warning::None));
+    assert_eq!(kinds(&console), []);
+
+    console.press(Action::Guide);
+    console.input(battery(15, Charge::Discharging, Warning::Low));
+    assert_eq!(console.shell.sound(), Some(Sound::Notice));
+    console.input(battery(15, Charge::Charging, Warning::None));
+    assert_eq!(kinds(&console), [NoticeKind::Charging(15)]);
+    console.input(Input::Battery(None));
+    assert_eq!(console.shell.battery(), None);
     Ok(())
 }

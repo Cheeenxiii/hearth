@@ -260,10 +260,11 @@ Item {
                 width: parent.width
                 height: metrics.statusBarHeight
 
-                Clock {
+                StatusGroup {
                     anchors.right: parent.right
                     anchors.rightMargin: metrics.marginX - metrics.panelPaddingX
                     anchors.verticalCenter: parent.verticalCenter
+                    shell: root.shell
                     metrics: metrics
                 }
             }

@@ -10,15 +10,17 @@ use super::displays::DisplayName;
 
 /// How long a notice shows, by its class.
 pub const INFO_MS: u64 = 3000;
+pub const WARNING_MS: u64 = 6000;
 pub const FAILURE_MS: u64 = 6000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
-/// The classes of notices, in the order they stack
+/// The classes of notices, the most serious first
 /// (`docs/design/feedback.md`, "Classes, durations and sound").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
     Failure,
+    Warning,
     Info,
 }
 
@@ -26,6 +28,7 @@ impl Class {
     fn duration_ms(self) -> u64 {
         match self {
             Self::Failure => FAILURE_MS,
+            Self::Warning => WARNING_MS,
             Self::Info => INFO_MS,
         }
     }
@@ -34,7 +37,7 @@ impl Class {
     pub(super) fn sound(self) -> Sound {
         match self {
             Self::Failure => Sound::Error,
-            Self::Info => Sound::Notice,
+            Self::Warning | Self::Info => Sound::Notice,
         }
     }
 }
@@ -67,12 +70,28 @@ pub enum NoticeKind {
     NowShowing(DisplayName),
     /// The compositor could not apply a choice of screens.
     SwitchFailed,
+    /// In percent, as for the next two.
+    BatteryLow(u8),
+    BatteryAlmostEmpty(u8),
+    Charging(u8),
+    Charged,
+}
+
+/// How a notice reads: the colour of its icon
+/// (`docs/design/feedback.md`, "Anatomy").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Info,
+    Success,
+    Warning,
+    Danger,
 }
 
 impl NoticeKind {
     pub fn class(&self) -> Class {
         match self {
-            Self::NowShowing(_) => Class::Info,
+            Self::NowShowing(_) | Self::Charging(_) | Self::Charged => Class::Info,
+            Self::BatteryLow(_) | Self::BatteryAlmostEmpty(_) => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -85,6 +104,15 @@ impl NoticeKind {
             | Self::RestartFailed
             | Self::PowerOffFailed
             | Self::SwitchFailed => Class::Failure,
+        }
+    }
+
+    pub fn tone(&self) -> Tone {
+        match self.class() {
+            Class::Failure => Tone::Danger,
+            Class::Warning => Tone::Warning,
+            Class::Info if matches!(self, Self::Charging(_) | Self::Charged) => Tone::Success,
+            Class::Info => Tone::Info,
         }
     }
 
@@ -118,6 +146,7 @@ pub enum Subject {
     Console,
     /// Which display shows the picture.
     Displays,
+    Battery,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +168,7 @@ struct Waiting {
 /// for room.
 ///
 /// A new notice takes the place of the oldest info notice when three are
-/// shown. It waits when all three are failures, and shows when one of them
+/// shown. It waits when there is none among them, and shows when one of them
 /// expires, its time counted from then; an info notice that has waited for
 /// its own duration is dropped. Pushed notices wait until
 /// [`Notices::show_waiting`], which the shell calls while the console is
@@ -200,7 +229,7 @@ impl Notices {
     /// most serious class among those that appear.
     pub fn show_waiting(&mut self, now_ms: u64) -> Option<Class> {
         self.waiting.retain(|waiting| match waiting.kind.class() {
-            Class::Failure => true,
+            Class::Failure | Class::Warning => true,
             Class::Info => now_ms < waiting.since_ms + INFO_MS,
         });
         let mut appeared = None;
@@ -226,16 +255,20 @@ impl Notices {
     /// Whether one more notice can show, once the oldest info notice has
     /// made room for it if need be.
     fn make_room(&mut self) -> bool {
-        self.shown.len() < MAX_NOTICES
-            || self
-                .shown
-                .pop_if(|oldest| oldest.kind.class() == Class::Info)
-                .is_some()
+        if self.shown.len() < MAX_NOTICES {
+            return true;
+        }
+        let oldest = self
+            .shown
+            .iter()
+            .rposition(|notice| notice.kind.class() == Class::Info);
+        oldest.map(|index| self.shown.remove(index)).is_some()
     }
 
-    /// Failures go above the others; each class keeps the newest first.
+    /// Failures go above the others; both keep the newest first.
     fn stack(&mut self) {
-        self.shown.sort_by_key(|notice| notice.kind.class());
+        self.shown
+            .sort_by_key(|notice| notice.kind.class() != Class::Failure);
     }
 
     pub fn next_expiry_ms(&self) -> Option<u64> {
@@ -373,6 +406,44 @@ mod tests {
         assert_eq!(
             subjects(&notices),
             [Subject::Game(2), Subject::Game(1), Subject::Game(0)]
+        );
+    }
+
+    #[test]
+    fn a_warning_stacks_by_age_and_only_info_makes_room() {
+        let mut notices = Notices::default();
+        push(&mut notices, moved(), Subject::Displays, 0);
+        push(
+            &mut notices,
+            NoticeKind::BatteryLow(15),
+            Subject::Battery,
+            0,
+        );
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(0), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(0), Subject::Battery, Subject::Displays]
+        );
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(1), 0);
+        let full = [Subject::Game(1), Subject::Game(0), Subject::Battery];
+        assert_eq!(subjects(&notices), full);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(2), 0);
+        assert_eq!(subjects(&notices), full, "it waits");
+
+        let mut notices = Notices::default();
+        push(
+            &mut notices,
+            NoticeKind::BatteryLow(15),
+            Subject::Battery,
+            0,
+        );
+        push(&mut notices, moved(), Subject::Displays, 0);
+        push(&mut notices, moved(), Subject::Game(0), 0);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(1), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(1), Subject::Game(0), Subject::Battery],
+            "the oldest info goes, not the older warning"
         );
     }
 

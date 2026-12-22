@@ -58,7 +58,8 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
-    // `name` is the game's title or the display's name.
+    // `name` is the game's title, the display's name or the battery's
+    // percentage.
     function notice(kind, name) {
         switch (kind) {
         case Shell.Crashed:
@@ -91,6 +92,14 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.BatteryLow:
+            return qsTr("Battery low: %1 %").arg(name);
+        case Shell.BatteryAlmostEmpty:
+            return qsTr("Battery almost empty: %1 %").arg(name);
+        case Shell.Charging:
+            return qsTr("Charging: %1 %").arg(name);
+        case Shell.Charged:
+            return qsTr("Battery charged");
         default:
             return "";
         }

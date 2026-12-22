@@ -17,6 +17,7 @@
 //! leaving it for another foreground until that foreground is in front.
 //! The notice layer is mapped while notices show.
 
+mod battery;
 #[cfg(test)]
 mod conformance;
 mod controllers;
@@ -37,15 +38,19 @@ use hearth_games::Exit;
 
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
+use battery::{BatteryStatus, Change};
 use displays::{DisplayEffect, Displays};
 
+pub use battery::{Battery, Charge, Warning};
 pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use levels::Volume;
-pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use notices::{
+    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject, Tone, WARNING_MS,
+};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -207,6 +212,8 @@ pub enum Input {
     /// The brightness of the console's panel changed, in percent; none
     /// without a backlight.
     Brightness(Option<u8>),
+    /// UPower reported the battery; none without one.
+    Battery(Option<Battery>),
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
     /// The compositor reported a change of the displays, or logind one of
@@ -628,6 +635,7 @@ pub struct Shell {
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
+    battery: BatteryStatus,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
     mapped: BTreeSet<String>,
@@ -683,6 +691,7 @@ impl Shell {
             sleep_available: false,
             volume: None,
             brightness: None,
+            battery: BatteryStatus::default(),
             session: None,
             mapped: BTreeSet::new(),
             foreground: None,
@@ -848,6 +857,11 @@ impl Shell {
     /// panel with a backlight is on.
     pub fn brightness(&self) -> Option<u8> {
         self.brightness.filter(|_| self.displays.panel_enabled())
+    }
+
+    /// The console's battery; none on a console without one.
+    pub fn battery(&self) -> Option<Battery> {
+        self.battery.current()
     }
 
     /// Whether a Screen row, of the HOME menu or of Settings, has the focus.
@@ -1147,6 +1161,10 @@ impl Shell {
                 self.brightness = brightness;
                 Vec::new()
             }
+            Input::Battery(battery) => {
+                self.battery_changed(battery);
+                Vec::new()
+            }
             Input::GameLost => self.lost(),
             Input::Controller(event) => {
                 self.controllers.apply(event);
@@ -1154,6 +1172,19 @@ impl Shell {
             }
             Input::Display(event) => self.display_changed(event),
         }
+    }
+
+    fn battery_changed(&mut self, battery: Option<Battery>) {
+        if battery.is_none() {
+            self.notices.remove(Subject::Battery);
+        }
+        let notice = match self.battery.update(battery) {
+            Some(Change::Warn(notice)) => notice,
+            Some(Change::Tell(notice)) if self.screen != Screen::Playing => notice,
+            Some(Change::Tell(_)) => return self.notices.remove(Subject::Battery),
+            None => return,
+        };
+        self.notices.push(notice, Subject::Battery, self.now_ms);
     }
 
     fn display_changed(&mut self, event: DisplayEvent) -> Vec<Effect> {

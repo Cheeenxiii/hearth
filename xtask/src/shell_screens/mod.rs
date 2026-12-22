@@ -7,7 +7,7 @@
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
 //! InputPlumber on a private system bus, through which the buttons are
-//! pressed. It also gets a notification socket, on which it must report
+//! pressed, and to the battery of a fake UPower there. It also gets a notification socket, on which it must report
 //! readiness once, as `hearth-shell.service` (`Type=notify`) expects, and
 //! its log must hold the journal lines of the shell contract
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
@@ -34,11 +34,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
+use hearth_test_inputplumber::{DisplayDevice, FakeInputPlumber, FakeUPower, SystemBus};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS, SUCCESS, WARNING,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -71,6 +71,25 @@ const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 const SHELL_MODE: u32 = 3;
+/// The console's battery, but while its notices are captured.
+const BATTERY: DisplayDevice = DisplayDevice {
+    present: true,
+    percentage: 62.0,
+    state: 2,
+    warning_level: 1,
+};
+/// The battery at UPower's low level.
+const LOW_BATTERY: DisplayDevice = DisplayDevice {
+    percentage: 15.0,
+    warning_level: 3,
+    ..BATTERY
+};
+/// The charger connected at the low level.
+const CHARGING_BATTERY: DisplayDevice = DisplayDevice {
+    state: 1,
+    warning_level: 1,
+    ..LOW_BATTERY
+};
 /// Time between a press and its release.
 const PRESS: Duration = Duration::from_millis(60);
 
@@ -125,6 +144,7 @@ pub fn run(args: &Args) -> Result<()> {
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
+    let upower = FakeUPower::start(&bus, BATTERY)?;
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
@@ -156,7 +176,14 @@ pub fn run(args: &Args) -> Result<()> {
                 bus: &bus,
             };
             let mut found = session
-                .capture_all(&plumber, &data, &catalog, engine.manifests(), games)
+                .capture_all(
+                    &plumber,
+                    &upower,
+                    &data,
+                    &catalog,
+                    engine.manifests(),
+                    games,
+                )
                 .with_context(|| format!("{library} at {size}"))?;
             failures.extend(
                 found
@@ -185,13 +212,15 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
+    /// system row and Settings, the notices of the battery, the recent row
+    /// scrolled to its end, then, past the row's slots, the library and the
+    /// HOME menu over it, and from `PLAYED_LIBRARY` a game played,
     /// moved to the display and back, and closed; returns what the checks
     /// found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
+        upower: &FakeUPower,
         data: &Path,
         catalog: &Path,
         engines: &Path,
@@ -473,6 +502,29 @@ impl Session<'_> {
             &|frame| layout.check_row(frame, 0, tiles).is_empty(),
             "home after Settings",
         )?;
+
+        upower.set(LOW_BATTERY)?;
+        capture(
+            "battery-low",
+            STILL,
+            &|frame| layout.shows_notice(frame, WARNING),
+            "the notice of a low battery",
+        )?;
+        upower.set(CHARGING_BATTERY)?;
+        capture(
+            "battery-charging",
+            STILL,
+            &|frame| layout.shows_notice(frame, SUCCESS),
+            "the notice of a connected charger",
+        )?;
+        let charging = capture(
+            "battery-status",
+            STILL,
+            &|frame| !layout.shows_a_notice(frame),
+            "the status bar after the notices",
+        )?;
+        failures.extend(layout.check_status(&charging));
+        upower.set(BATTERY)?;
 
         for _ in 1..tiles {
             press(plumber, "ui_right")?;

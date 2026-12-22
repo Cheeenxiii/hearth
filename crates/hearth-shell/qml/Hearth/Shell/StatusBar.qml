@@ -1,11 +1,13 @@
 import QtQuick
 import Hearth.Design
+import Hearth.Shell
 
-// The top line of a screen: its own content on the left, the time on the
-// right, hidden while a notice covers it.
+// The top line of a screen: its own content on the left, the battery and
+// the time on the right, hidden while a notice covers them.
 Item {
     id: root
 
+    required property ShellController shell
     required property Metrics metrics
     property bool trailingHidden
     default property alias leading: leadingRow.data
@@ -25,10 +27,11 @@ Item {
         spacing: root.metrics.space3
     }
 
-    Clock {
+    StatusGroup {
         visible: !root.trailingHidden
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
+        shell: root.shell
         metrics: root.metrics
     }
 }

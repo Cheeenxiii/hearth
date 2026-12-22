@@ -18,6 +18,10 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
+/// `success`.
+pub const SUCCESS: [u8; 3] = [0x5f, 0xd3, 0x8d];
+/// `warning`.
+pub const WARNING: [u8; 3] = [0xf2, 0xc1, 0x4e];
 /// `bgElevated`: a system button, the selected section of Settings, and a
 /// focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
@@ -72,6 +76,8 @@ const SPACE6: f64 = 48.0;
 const LABEL_LINE: f64 = 38.0;
 /// The line of heading type.
 const HEADING_LINE: f64 = 46.0;
+/// `noticeHeight`.
+const NOTICE_HEIGHT: f64 = 80.0;
 /// `iconSize`.
 const ICON_SIZE: f64 = 48.0;
 /// `playerDot`.
@@ -198,6 +204,14 @@ impl Frame {
             y += 1.0;
         }
         false
+    }
+
+    /// Whether any pixel of the rectangle is `colour`.
+    fn holds(&self, left: f64, top: f64, right: f64, bottom: f64, colour: [u8; 3]) -> bool {
+        (top as u32..bottom as u32).any(|y| {
+            (left as u32..right as u32)
+                .any(|x| self.is(f64::from(x), f64::from(y), colour) == Some(true))
+        })
     }
 
     /// Whether any pixel of the rectangle is not `bgBase`.
@@ -712,6 +726,55 @@ impl Home {
             }
             _ => vec!["the library has a focus ring under a layer".to_owned()],
         }
+    }
+
+    /// Whether a notice stands at the top right: its background is all there
+    /// is in the padding at its right end.
+    pub fn shows_a_notice(&self, frame: &Frame) -> bool {
+        let right = self.width - self.px(MARGIN_X);
+        let middle = self.px(MARGIN_TOP + NOTICE_HEIGHT / 2.0);
+        frame.is(right - self.px(SPACE4 / 2.0), middle, BG_ELEVATED) == Some(true)
+    }
+
+    /// Whether a notice shows with its icon in `tone`.
+    pub fn shows_notice(&self, frame: &Frame, tone: [u8; 3]) -> bool {
+        let top = self.px(MARGIN_TOP);
+        self.shows_a_notice(frame)
+            && frame.holds(
+                self.width / 2.0,
+                top,
+                self.width - self.px(MARGIN_X),
+                top + self.px(NOTICE_HEIGHT),
+                tone,
+            )
+    }
+
+    /// The battery and the time stand apart at the right of the status bar,
+    /// and the time ends at the margin.
+    pub fn check_status(&self, frame: &Frame) -> Vec<String> {
+        let top = self.px(MARGIN_TOP);
+        let bottom = top + self.px(STATUS_BAR_HEIGHT);
+        let right = self.width - self.px(MARGIN_X);
+        let gap = self.px(SPACE5) - 2.0 * INSET;
+        let mut failures = Vec::new();
+        if frame.draws_in(right + INSET, top, self.width, bottom) {
+            failures.push("the status bar passes the right margin".to_owned());
+        }
+        let drawn: Vec<bool> = (0..(self.width / 2.0) as u32)
+            .map(|x| right - f64::from(x))
+            .map(|x| frame.draws_in(x, top, x + 1.0, bottom))
+            .collect();
+        let groups = drawn
+            .split(|drawn| *drawn)
+            .filter(|empty| empty.len() as f64 >= gap)
+            .count();
+        // Between the two, and left of the battery.
+        if groups != 2 {
+            failures.push(format!(
+                "{groups} gaps in the status bar instead of one before the battery and one after"
+            ));
+        }
+        failures
     }
 
     /// The HOME menu's panel above its header, where every screen under it

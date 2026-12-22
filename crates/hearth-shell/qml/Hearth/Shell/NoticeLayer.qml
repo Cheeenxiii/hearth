@@ -33,7 +33,7 @@ Item {
                 shown.insert(i, {
                     subject: notice.subject,
                     kind: notice.kind,
-                    failure: notice.failure,
+                    tone: notice.tone,
                     name: notice.name
                 });
                 return;
@@ -41,7 +41,7 @@ Item {
             if (at !== i)
                 shown.move(at, i, 1);
             shown.setProperty(i, "kind", notice.kind);
-            shown.setProperty(i, "failure", notice.failure);
+            shown.setProperty(i, "tone", notice.tone);
             shown.setProperty(i, "name", notice.name);
         });
     }
@@ -131,10 +131,27 @@ Item {
             id: slot
 
             required property int kind
-            required property bool failure
+            required property int tone
             required property string name
 
-            readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
+            readonly property string iconName: {
+                switch (kind) {
+                case Shell.NowOnThisScreen:
+                case Shell.NowOnExternalScreen:
+                case Shell.NowOnDisplay:
+                case Shell.SwitchFailed:
+                    return "monitor";
+                case Shell.BatteryLow:
+                case Shell.BatteryAlmostEmpty:
+                    return "battery-low";
+                case Shell.Charging:
+                    return "battery-charging";
+                case Shell.Charged:
+                    return "battery-full";
+                default:
+                    return "warning-circle";
+                }
+            }
 
             readonly property real natural: Math.min(metrics.noticeMaxWidth, list.rightEdge - metrics.marginX, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
@@ -156,13 +173,13 @@ Item {
                     x: metrics.space4
                     spacing: metrics.space3
 
-                    Icon {
+                    ToneIcon {
                         id: icon
 
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
-                        name: slot.aboutScreens ? "monitor" : "warning-circle"
-                        color: slot.failure ? Tokens.danger : Tokens.textPrimary
+                        name: slot.iconName
+                        tone: slot.tone
                     }
 
                     UiText {
