@@ -1,5 +1,8 @@
 name: Install from the image's Arch snapshot
-description: Installs packages from the Arch Linux Archive at the date image/mkosi.conf pins.
+description: >-
+  Installs packages from the Arch Linux Archive at the date image/mkosi.conf pins. Main
+  keeps the packages and their databases in a cache that every branch reads, so the
+  archive is only asked for what main has not used yet.
 
 inputs:
   packages:
@@ -18,25 +21,42 @@ runs:
         echo "snapshot=$snapshot" >> "$GITHUB_ENV"
         echo "packages=$(echo "$PACKAGES" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
-    # The archive is slow and refuses downloads at times.
     - id: cache
       uses: actions/cache/restore@v4
       with:
-        path: /var/cache/pacman/pkg
+        path: |
+          /var/cache/pacman/pkg
+          /var/lib/pacman/sync
         key: pacman-${{ env.snapshot }}-${{ steps.key.outputs.packages }}
 
     - shell: sh -e {0}
       env:
         PACKAGES: ${{ inputs.packages }}
+        CACHED: ${{ steps.cache.outputs.cache-hit }}
+      # The archive stalls downloads at times, and pacman gives up on one after
+      # ten seconds. The next attempt keeps the packages already downloaded.
       run: |
+        download() {
+          for pause in 15 30 60; do
+            pacman --noconfirm --downloadonly "$@" && return
+            sleep "$pause"
+          done
+          pacman --noconfirm --downloadonly "$@"
+        }
+
         echo "Server = https://archive.archlinux.org/repos/$snapshot/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
         pacman-key --init
         pacman-key --populate archlinux
-        pacman -Syy --noconfirm archlinux-keyring
-        pacman -Suu --noconfirm --needed $PACKAGES
+        [ "$CACHED" = true ] || download -Syy
+        download -S archlinux-keyring
+        pacman --noconfirm -S archlinux-keyring
+        download -Suu --needed $PACKAGES
+        pacman --noconfirm -Suu --needed $PACKAGES
 
     - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v4
       with:
-        path: /var/cache/pacman/pkg
+        path: |
+          /var/cache/pacman/pkg
+          /var/lib/pacman/sync
         key: ${{ steps.cache.outputs.cache-primary-key }}

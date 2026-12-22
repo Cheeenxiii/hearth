@@ -88,8 +88,8 @@ pub struct Stage {
     dim: Fade,
 }
 
-/// The cross-fade in progress: `from` is drawn opaque, the foreground on top
-/// of it with `progress` as its opacity.
+/// The cross-fade in progress, from `from` at `progress` 0 to the foreground
+/// at 1.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Crossfade<'a> {
     pub from: &'a Foreground,
