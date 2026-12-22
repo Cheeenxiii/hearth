@@ -528,7 +528,8 @@ mod tests {
     #[test]
     fn play_time_is_recorded_once_and_keeps_its_fractions() -> Result<(), InvalidGameId> {
         let mut session = Session::new(format!("{:064x}", 1).parse()?, true);
-        session.played = Duration::from_millis(1700);
+        session.length = Duration::from_millis(1700);
+        session.played = session.length;
         session.paused();
         assert_eq!(session.unrecorded(), None, "it never came to the front");
 
@@ -538,6 +539,8 @@ mod tests {
         assert_eq!(session.unrecorded(), Some(first), "until it is recorded");
         session.recorded(first);
         assert_eq!(session.unrecorded(), None, "it has not run since");
+        assert!(session.length >= Duration::from_millis(1700));
+        assert_eq!(session.length - session.played, first);
 
         session.resumed();
         session.played += Duration::from_millis(400);

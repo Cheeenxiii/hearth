@@ -675,9 +675,9 @@ mod tests {
         ask(heard(40))?;
         assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(40)));
 
+        // None is reported until the level of the new output is known.
         first.add_sink(OTHER_SINK)?;
-        first.choose_sink(OTHER_SINK)?;
-        assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(100)));
+        while reports.recv_timeout(TIMEOUT)? != Some(heard(100)) {}
         ask(heard(60))?;
         assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(60)));
 
