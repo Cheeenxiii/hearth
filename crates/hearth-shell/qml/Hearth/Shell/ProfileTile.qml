@@ -9,13 +9,14 @@ Item {
 
     required property Metrics metrics
     required property string name
+    // The room for the focus ring on each side of the disc.
+    required property int ringRoom
     property alias picture: disc.picture
     property alias icon: disc.icon
     property alias focused: disc.focused
     property alias marked: disc.marked
     property alias surface: disc.surface
     property bool spinner: false
-    readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
 
     implicitHeight: disc.height + metrics.space3 + label.implicitHeight
 

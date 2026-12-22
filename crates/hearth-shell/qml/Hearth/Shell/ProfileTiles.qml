@@ -31,8 +31,10 @@ Item {
     readonly property real step: tileWidth + metrics.profileTileGap
     readonly property int fit: metrics.profileColumns(available)
     readonly property bool overflows: tiles > fit
+    // What a column leaves around its disc for the focus ring.
+    readonly property int ringRoom: Math.ceil(metrics.focusGap + metrics.focusRingWidth)
     // The height with a name on two lines, whatever the names are.
-    readonly property real fullHeight: tileWidth - 2 * (metrics.focusGap + metrics.focusRingWidth) + metrics.space3 + 2 * metrics.labelLine
+    readonly property real fullHeight: tileWidth - 2 * ringRoom + metrics.space3 + 2 * metrics.labelLine
     property int first: 0
     property real scroll: first * step
 
@@ -76,6 +78,7 @@ Item {
                 required property var modelData
 
                 width: root.tileWidth
+                ringRoom: root.ringRoom
                 metrics: root.metrics
                 name: Strings.profileName(modelData)
                 picture: root.shell.avatarSource(modelData.avatar)
@@ -89,6 +92,7 @@ Item {
         ProfileTile {
             visible: root.addTile
             width: root.tileWidth
+            ringRoom: root.ringRoom
             metrics: root.metrics
             name: qsTr("Add a profile")
             icon: "plus"

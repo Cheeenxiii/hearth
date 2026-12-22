@@ -53,8 +53,8 @@ QtObject {
     readonly property real systemButtonGap: 40 * unit
     readonly property real systemButtonIcon: 52 * unit
     readonly property real profileButton: 52 * unit
-    readonly property real profileTile: 192 * unit
-    readonly property real profileTileGap: 16 * unit
+    readonly property int profileTile: Math.round(192 * unit)
+    readonly property int profileTileGap: Math.round(16 * unit)
     readonly property real avatarTile: 144 * unit
     readonly property real avatarGap: 32 * unit
     // Of the disc's width.
@@ -158,8 +158,8 @@ QtObject {
     }
 
     // The column of a profile, narrow enough for eight in `available`.
-    function profileTileWidth(available: real): real {
-        return Math.min(profileTile, (available - 7 * profileTileGap) / 8);
+    function profileTileWidth(available: real): int {
+        return Math.min(profileTile, Math.floor((available - 7 * profileTileGap) / 8));
     }
 
     // The profiles that `available` holds side by side.

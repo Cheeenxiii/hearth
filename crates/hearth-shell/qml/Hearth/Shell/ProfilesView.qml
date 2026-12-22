@@ -70,8 +70,8 @@ Item {
     ProfileTiles {
         id: tiles
 
-        x: overflows ? root.metrics.marginX : (root.width - width) / 2
-        y: (root.metrics.contentTop + root.metrics.contentBottom - fullHeight) / 2
+        x: Math.round(overflows ? root.metrics.marginX : (root.width - width) / 2)
+        y: Math.round((root.metrics.contentTop + root.metrics.contentBottom - fullHeight) / 2)
         shell: root.shell
         metrics: root.metrics
         available: root.width - 2 * root.metrics.marginX

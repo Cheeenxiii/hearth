@@ -8,10 +8,8 @@ import Hearth.Shell
 DialogTemplate {
     id: root
 
-    readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
-
     shown: shell.whoPlaysFocus >= 0
-    cardWidth: Math.max(header.titleWidth, Math.max(tiles.width, tiles.widthOf(3)) - 2 * ringRoom) + 2 * metrics.space6
+    cardWidth: Math.max(header.titleWidth, Math.max(tiles.width, tiles.widthOf(3)) - 2 * tiles.ringRoom) + 2 * metrics.space6
     spacing: metrics.space6
     hints: [
         {
@@ -49,16 +47,16 @@ DialogTemplate {
 
         Item {
             x: -root.metrics.space6
-            y: -root.ringRoom
+            y: -tiles.ringRoom
             width: root.cardWidth
-            height: parent.height + 2 * root.ringRoom
+            height: parent.height + 2 * tiles.ringRoom
             clip: tiles.overflows
 
             ProfileTiles {
                 id: tiles
 
-                x: overflows ? root.metrics.space6 - root.ringRoom : (parent.width - width) / 2
-                y: root.ringRoom
+                x: Math.round(overflows ? root.metrics.space6 - ringRoom : (parent.width - width) / 2)
+                y: ringRoom
                 shell: root.shell
                 metrics: root.metrics
                 available: root.width - 2 * root.metrics.marginX - 2 * root.metrics.space6

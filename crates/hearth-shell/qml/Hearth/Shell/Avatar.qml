@@ -15,6 +15,8 @@ Rectangle {
     property bool focused: false
     // Whether it has the mark of the current profile or picture.
     property bool marked: false
+    // Whole pixels around the icon keep its edges even.
+    readonly property int iconMargin: Math.round(width * (1 - metrics.avatarIcon) / 2)
     // The colour of what is under it.
     property color surface: Tokens.bgBase
 
@@ -60,7 +62,7 @@ Rectangle {
     Icon {
         anchors.centerIn: parent
         visible: root.picture.toString() === "" || art.status === Image.Error
-        size: root.width * root.metrics.avatarIcon
+        size: root.width - 2 * root.iconMargin
         name: root.icon
         color: Tokens.textPrimary
     }

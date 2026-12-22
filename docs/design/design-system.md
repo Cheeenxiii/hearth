@@ -101,7 +101,7 @@ Spacing, margins and radii are in [Sizes](#sizes); buttons and pills are fully r
 
 ## Sizes
 
-Every size in `Metrics`, in units of the 1080-line design space. Type sizes and `clockSize`, `wordmarkSize` and `companionClockSize` are rounded to whole pixels.
+Every size in `Metrics`, in units of the 1080-line design space. Type sizes and `clockSize`, `wordmarkSize` and `companionClockSize` are rounded to whole pixels, and so are the column of a profile and its gap, so that the discs and the icons on them stay sharp.
 
 | Names | Units | Use |
 |---|---|---|

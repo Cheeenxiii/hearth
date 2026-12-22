@@ -770,9 +770,18 @@ impl Home {
 
     /// The width of a column of a profile, with `available` to share.
     fn profile_tile(&self, available: f64) -> f64 {
-        let gaps = (PROFILES_IN_ROW - 1.0) * self.px(PROFILE_TILE_GAP);
-        self.px(PROFILE_TILE)
-            .min((available - gaps) / PROFILES_IN_ROW)
+        let gaps = (PROFILES_IN_ROW - 1.0) * self.profile_gap();
+        let shared = ((available - gaps) / PROFILES_IN_ROW).floor();
+        self.px(PROFILE_TILE).round().min(shared)
+    }
+
+    fn profile_gap(&self) -> f64 {
+        self.px(PROFILE_TILE_GAP).round()
+    }
+
+    /// What a column of a profile leaves on each side of its disc.
+    fn profile_ring_room(&self) -> f64 {
+        self.px(FOCUS_GAP + FOCUS_RING_WIDTH).ceil()
     }
 
     /// A row of `tiles` columns `tile` wide from `(left, top)`, over
@@ -787,11 +796,11 @@ impl Home {
         focused: usize,
         surface: [u8; 3],
     ) -> Vec<String> {
-        let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let ring = self.profile_ring_room();
         let disc = tile - 2.0 * ring;
         let middle = top + disc / 2.0;
         let name = top + disc + self.px(SPACE3);
-        let gap = self.px(PROFILE_TILE_GAP);
+        let gap = self.profile_gap();
         let mut failures = Vec::new();
         for index in 0..tiles {
             let column = left + index as f64 * (tile + gap);
@@ -831,9 +840,9 @@ impl Home {
     pub fn check_profiles(&self, frame: &Frame, profiles: usize, focused: usize) -> Vec<String> {
         let tiles = profiles + 1;
         let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X));
-        let gap = self.px(PROFILE_TILE_GAP);
+        let gap = self.profile_gap();
         let row = tiles as f64 * (tile + gap) - gap;
-        let disc = tile - 2.0 * self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let disc = tile - 2.0 * self.profile_ring_room();
         let height = disc + self.px(SPACE3) + 2.0 * self.line(LABEL_LINE);
         let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
         let top = (self.px(CONTENT_TOP) + bottom - height) / 2.0;
@@ -871,9 +880,9 @@ impl Home {
         focused: usize,
     ) -> Vec<String> {
         let padding = self.px(SPACE6);
-        let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let ring = self.profile_ring_room();
         let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X) - 2.0 * padding);
-        let gap = self.px(PROFILE_TILE_GAP);
+        let gap = self.profile_gap();
         let row = profiles as f64 * (tile + gap) - gap;
         let card = row.max(3.0 * (tile + gap) - gap) - 2.0 * ring + 2.0 * padding;
         let art = self.px(DIALOG_ART);
