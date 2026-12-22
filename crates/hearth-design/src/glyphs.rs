@@ -8,7 +8,15 @@
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 5] = [
+const GLYPHS: [(&str, &str); 7] = [
+    (
+        "playstation_button_circle",
+        include_str!("../assets/kenney-input-prompts/playstation_button_circle.svg"),
+    ),
+    (
+        "playstation_button_cross",
+        include_str!("../assets/kenney-input-prompts/playstation_button_cross.svg"),
+    ),
     (
         "switch_buttons_down_outline",
         include_str!("../assets/kenney-input-prompts/switch_buttons_down_outline.svg"),

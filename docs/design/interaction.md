@@ -27,9 +27,10 @@ Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph compon
 |---|---|---|---|
 | `xbox` | `xbox_button_a` | `xbox_button_b` | `xbox_dpad_horizontal_outline` |
 | `nintendo` | `xbox_button_b` | `xbox_button_a` | the same |
-| `position` (unknown), `playstation` | `switch_buttons_down_outline` | `switch_buttons_right_outline` | the same |
+| `playstation` | `playstation_button_cross` | `playstation_button_circle` | the same |
+| `position` (unknown) | `switch_buttons_down_outline` | `switch_buttons_right_outline` | the same |
 
-A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. PlayStation controllers use them until the set's PlayStation glyphs are vendored ([assets.md](assets.md)). First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
+A and B are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat
 

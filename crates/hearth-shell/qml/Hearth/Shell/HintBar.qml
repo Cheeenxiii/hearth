@@ -20,8 +20,8 @@ Row {
     required property int buttonLabels
     property var hints: []
 
-    // Accept is the south face button, back the east one. PlayStation shows
-    // their positions too: its symbols are not vendored.
+    // Accept is the south face button, back the east one, drawn as printed,
+    // or by their positions on an unknown controller.
     function glyph(button) {
         if (button === HintBar.LeftRight)
             return "xbox_dpad_horizontal_outline";
@@ -29,6 +29,8 @@ Row {
         switch (buttonLabels) {
         case Shell.Xbox:
             return accept ? "xbox_button_a" : "xbox_button_b";
+        case Shell.PlayStation:
+            return accept ? "playstation_button_cross" : "playstation_button_circle";
         case Shell.Nintendo:
             return accept ? "xbox_button_b" : "xbox_button_a";
         default:
