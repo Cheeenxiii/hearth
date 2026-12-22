@@ -1,4 +1,4 @@
-//! The enums the C++ host passes to the controller.
+//! The types the C++ host passes to the controller.
 
 #[cxx::bridge(namespace = "hearth")]
 pub mod ffi {
@@ -55,6 +55,27 @@ pub mod ffi {
         Down = 0x0100_0015,
     }
 
+    /// A connected display: the events of its `hearth_display_v1`.
+    struct DisplayInfo {
+        id: u32,
+        connector: QString,
+        built_in: bool,
+        /// Whether the display sent its identity; its parts are empty
+        /// otherwise.
+        identified: bool,
+        make: QString,
+        model: QString,
+        serial: QString,
+    }
+
+    // SAFETY: a type from cxx-qt-lib, declared with the header that defines
+    // it.
+    #[namespace = ""]
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
     // SAFETY: `Qt::Key` is an existing enum; declaring it only makes cxx
     // check the values above against Qt's header.
     #[namespace = "Qt"]
@@ -64,4 +85,4 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{Key, ShellAction, SystemKey};
+pub use ffi::{DisplayInfo, Key, ShellAction, SystemKey};

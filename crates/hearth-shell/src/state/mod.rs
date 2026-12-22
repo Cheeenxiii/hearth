@@ -20,6 +20,7 @@
 #[cfg(test)]
 mod conformance;
 mod controllers;
+mod displays;
 mod home;
 mod notices;
 #[cfg(test)]
@@ -30,10 +31,14 @@ use std::collections::BTreeSet;
 use hearth_games::Exit;
 
 use crate::library::Library;
+use displays::{DisplayEffect, Displays};
 
 pub use controllers::{ControllerEvent, Controllers};
+pub use displays::{
+    Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
+};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot};
-pub use notices::{MAX_NOTICES, NOTICE_MS, Notice, NoticeKind, Notices, Subject};
+pub use notices::{FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -170,6 +175,9 @@ pub enum Input {
     SleepFailed,
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
+    /// The compositor reported a change of the displays, or logind one of
+    /// the lid.
+    Display(DisplayEvent),
 }
 
 impl Input {
@@ -221,6 +229,14 @@ pub enum Effect {
     ShowGame {
         instance: String,
     },
+    /// `hearth_shell_v1.configure_outputs`; a `Display` input answers it.
+    ConfigureDisplays {
+        serial: u32,
+        enabled: Vec<u32>,
+        primary: u32,
+    },
+    /// [`Shell::display_memory`] changed: it is stored.
+    StoreDisplays,
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
@@ -251,12 +267,14 @@ pub enum Milestone {
 }
 
 /// An entry of the HOME menu. Each one shows only where it applies
-/// ([`Shell::menu_entries`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// ([`Shell::menu_entries`]), in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MenuEntry {
     Resume,
     Home,
     CloseGame,
+    /// Which screens are on: left and right change it.
+    Screen,
 }
 
 /// What a confirm dialog asks.
@@ -514,6 +532,7 @@ pub struct Shell {
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
     controllers: Controllers,
+    displays: Displays,
     held: Option<Held>,
     /// The first A before this time is swallowed.
     accept_from_ms: Option<u64>,
@@ -528,7 +547,9 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(library: Library) -> Self {
+    /// The shell of a console that keeps `display_memory` from its last
+    /// sessions.
+    pub fn new(library: Library, display_memory: Memory) -> Self {
         Self {
             library,
             home: Home::default(),
@@ -546,6 +567,7 @@ impl Shell {
             spinner_shown: None,
             notices: Notices::default(),
             controllers: Controllers::default(),
+            displays: Displays::new(display_memory),
             held: None,
             accept_from_ms: None,
             guide_pressed: false,
@@ -587,7 +609,8 @@ impl Shell {
 
     /// The entries of the HOME menu; none while it is closed. A game's
     /// entries show while one is open, and Home where it leads elsewhere: not
-    /// over home's recent row, nor over a launch.
+    /// over home's recent row, nor over a launch. Screen shows while there is
+    /// a choice of screens.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
         let Screen::HomeMenu { over, .. } = self.screen else {
             return Vec::new();
@@ -602,19 +625,46 @@ impl Shell {
             (MenuEntry::Resume, game_open),
             (MenuEntry::Home, leads_home),
             (MenuEntry::CloseGame, game_open),
+            (MenuEntry::Screen, self.displays.mode().is_some()),
         ]
         .into_iter()
         .filter_map(|(entry, shows)| shows.then_some(entry))
         .collect()
     }
 
-    /// The focused entry of the HOME menu; the first when none was focused
-    /// or the one focused before does not show any more.
+    /// The focused entry of the HOME menu, the first when none was focused.
+    /// When the one focused before does not show any more, the next one, or
+    /// else the one before it.
     pub fn menu_entry(&self) -> Option<MenuEntry> {
         let entries = self.menu_entries();
-        self.menu_entry
-            .filter(|entry| entries.contains(entry))
-            .or(entries.first().copied())
+        entries
+            .iter()
+            .find(|&&entry| Some(entry) >= self.menu_entry)
+            .or(entries.last())
+            .copied()
+    }
+
+    /// Whether the Screen row of the HOME menu has the focus.
+    fn screen_row_focused(&self) -> bool {
+        matches!(self.screen, Screen::HomeMenu { dialog: None, .. })
+            && self.menu_entry() == Some(MenuEntry::Screen)
+    }
+
+    /// The mode the Screen row shows, which applies once it has rested; none
+    /// while there is no choice of screens.
+    pub fn screen_choice(&self) -> Option<Mode> {
+        self.displays.mode()
+    }
+
+    /// The mode the screens are in; none while there is no choice of
+    /// screens.
+    pub fn display_mode(&self) -> Option<Mode> {
+        self.displays.mode_in_effect()
+    }
+
+    /// The mode of each external display the console remembers.
+    pub fn display_memory(&self) -> &Memory {
+        self.displays.memory()
     }
 
     /// The game whose tile shows the spinner: a launch that takes long, and
@@ -702,6 +752,7 @@ impl Shell {
                 .filter(|_| !self.launching_with_spinner())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
             spinner,
+            self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
         ]
         .into_iter()
@@ -711,8 +762,15 @@ impl Shell {
 
     pub fn handle(&mut self, now_ms: u64, input: Input) -> Vec<Effect> {
         self.now_ms = now_ms;
-        let accepted = (input.is_game_report() || input == Input::Woke).then(|| self.accepts());
+        let accepted = (input.is_game_report() || matches!(input, Input::Woke | Input::Display(_)))
+            .then(|| self.accepts());
         let mut effects = self.dispatch(input);
+        // A mode that the Screen row shows applies at once when focus leaves
+        // the row.
+        if !self.screen_row_focused() {
+            let applied = self.displays.apply_resting();
+            effects.extend(self.display_effects(applied));
+        }
         if accepted.is_some_and(|before| before != self.accepts()) {
             self.swallow_accept();
         }
@@ -795,7 +853,43 @@ impl Shell {
                 self.controllers.apply(event);
                 Vec::new()
             }
+            Input::Display(event) => self.display_changed(event),
         }
+    }
+
+    fn display_changed(&mut self, event: DisplayEvent) -> Vec<Effect> {
+        let effects = self.displays.handle(event, self.now_ms);
+        self.display_effects(effects)
+    }
+
+    /// Runs what the display policy decided: its notices here, the rest by
+    /// the main loop.
+    fn display_effects(&mut self, decided: Vec<DisplayEffect>) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        for effect in decided {
+            match effect {
+                DisplayEffect::Configure {
+                    serial,
+                    enabled,
+                    primary,
+                } => effects.push(Effect::ConfigureDisplays {
+                    serial,
+                    enabled,
+                    primary,
+                }),
+                DisplayEffect::Moved(name) => {
+                    self.notices
+                        .push(NoticeKind::NowShowing(name), Subject::Displays, self.now_ms);
+                }
+                DisplayEffect::Returned => self.notices.remove(Subject::Displays),
+                DisplayEffect::Refused => {
+                    self.notices
+                        .push(NoticeKind::SwitchFailed, Subject::Displays, self.now_ms);
+                }
+                DisplayEffect::Remember => effects.push(Effect::StoreDisplays),
+            }
+        }
+        effects
     }
 
     /// Whether a press or release is ignored: while asleep, and the first
@@ -884,9 +978,10 @@ impl Shell {
                     Some(Slot::Empty) | None => Accepts::Nothing,
                 }
             }
-            Screen::HomeMenu { dialog: None, .. } => {
-                self.menu_entry().map_or(Accepts::Nothing, Accepts::Entry)
-            }
+            Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
+                Some(MenuEntry::Screen) | None => Accepts::Nothing,
+                Some(entry) => Accepts::Entry(entry),
+            },
             Screen::Launching { .. } | Screen::Playing => Accepts::Nothing,
         }
     }
@@ -946,6 +1041,7 @@ impl Shell {
         self.power_pressed = false;
         self.sleep = Sleep::Asleep;
         self.notices.withdraw();
+        effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
         effects.push(Effect::AllowSleep);
         effects
     }
@@ -955,7 +1051,9 @@ impl Shell {
         self.sleep = Sleep::Woken {
             swallow_until_ms: self.now_ms + WAKE_SWALLOW_MS,
         };
+        self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::DelaySleep];
+        effects.extend(self.display_changed(DisplayEvent::Woke));
         for report in std::mem::take(&mut self.asleep_reports) {
             effects.extend(self.dispatch(report));
         }
@@ -987,6 +1085,8 @@ impl Shell {
             self.spinner_shown = None;
         }
         let mut effects = self.closing_deadlines();
+        let applied = self.displays.tick(self.now_ms);
+        effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
         effects
     }
@@ -1057,15 +1157,20 @@ impl Shell {
     /// nothing to do. A held direction stops at the edge: it does not repeat
     /// the feedback, and nothing repeats it until it is pressed again.
     fn boundary(&mut self, direction: Option<Direction>, repeat: bool) -> Vec<Effect> {
-        if let Some(held) = &mut self.held
-            && Some(held.direction) == direction
-        {
-            held.next_ms = None;
+        if direction.is_some() {
+            self.stop_repeat();
         }
         if repeat {
             Vec::new()
         } else {
             vec![Effect::Boundary(direction)]
+        }
+    }
+
+    /// The held direction acts again only once pressed again.
+    fn stop_repeat(&mut self) {
+        if let Some(held) = &mut self.held {
+            held.next_ms = None;
         }
     }
 
@@ -1354,6 +1459,12 @@ impl Shell {
                     None => self.boundary(Some(direction), repeat),
                 }
             }
+            Act::Move(direction) if focused == Some(MenuEntry::Screen) => {
+                self.displays
+                    .step(direction == Direction::Right, self.now_ms);
+                self.stop_repeat();
+                Vec::new()
+            }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
             Act::Back | Act::Home => self.close_menu(over),
             Act::Accept => match focused {
@@ -1366,7 +1477,7 @@ impl Shell {
                     };
                     Vec::new()
                 }
-                None => Vec::new(),
+                Some(MenuEntry::Screen) | None => Vec::new(),
             },
         }
     }

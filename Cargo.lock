@@ -1304,6 +1304,7 @@ dependencies = [
  "pkg-config",
  "rustix 1.1.6",
  "sd-notify",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "toml",

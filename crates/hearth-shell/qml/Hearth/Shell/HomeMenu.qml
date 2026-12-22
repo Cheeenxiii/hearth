@@ -14,6 +14,7 @@ Item {
     // must go; the panel then fades out and `dismissed` follows.
     property bool mapped: false
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && shell.menuDialog === Shell.NoDialog
+    readonly property bool screenFocused: shell.menuEntries[shell.menuFocus] === Shell.ScreenRow
     readonly property int game: shell.suspendedGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
 
@@ -27,6 +28,8 @@ Item {
             return "house";
         case Shell.CloseGame:
             return "x";
+        case Shell.ScreenRow:
+            return "monitor";
         default:
             return "";
         }
@@ -40,6 +43,8 @@ Item {
             return qsTr("Home");
         case Shell.CloseGame:
             return qsTr("Close game");
+        case Shell.ScreenRow:
+            return qsTr("Screen");
         default:
             return "";
         }
@@ -149,6 +154,7 @@ Item {
                         metrics: metrics
                         text: root.label(modelData)
                         icon: root.icon(modelData)
+                        value: modelData === Shell.ScreenRow ? Strings.displayMode(root.shell.screenChoice) : ""
                         // Only the topmost layer shows focus.
                         focused: index === root.shell.menuFocus && root.shell.menuDialog === Shell.NoDialog
                     }
@@ -156,10 +162,20 @@ Item {
             }
         }
 
-        HintBar {
-            visible: root.takesFocus
+        DisplayModeIcon {
             anchors.left: parent.left
             anchors.leftMargin: metrics.panelPaddingX
+            anchors.verticalCenter: hints.verticalCenter
+            metrics: metrics
+            mode: root.shell.displayMode
+        }
+
+        HintBar {
+            id: hints
+
+            visible: root.takesFocus
+            anchors.right: parent.right
+            anchors.rightMargin: metrics.panelPaddingX
             metrics: metrics
             buttonLabels: root.shell.buttonLabels
             hints: {
@@ -171,7 +187,13 @@ Item {
                     button: HintBar.Accept,
                     label: qsTr("Select")
                 };
-                return root.shell.menuFocus >= 0 ? [back, select] : [back];
+                const adjust = {
+                    button: HintBar.LeftRight,
+                    label: qsTr("Adjust")
+                };
+                if (root.shell.menuFocus < 0)
+                    return [back];
+                return root.screenFocused ? [back, adjust] : [back, select];
             }
         }
     }

@@ -19,7 +19,8 @@
 //!
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
-//! row and the focus have no practical bound.
+//! row and the focus have no practical bound. The displays, which change the
+//! rows of the HOME menu, have a walk of their own.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -49,12 +50,11 @@ const IMPLEMENTED: [&str; 9] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 8] = [
+const GAPS: [(&str, &str); 7] = [
     (HOME_RECENT, "button:Import"),
     (HOME_RECENT, "button:Settings"),
     ("HOME menu", "entry:Sleep"),
     ("HOME menu", "entry:Power"),
-    ("HOME menu", "row:Screen"),
     ("HOME menu", "row:Volume"),
     ("HOME menu", "row:Brightness"),
     ("HOME menu", "row:Layout"),
@@ -73,15 +73,28 @@ const AT_HOME: Start = Start {
     node: HOME_RECENT,
     game_open: false,
 };
-/// The walks: a library, its start states and the inputs other than moves
-/// from there. 3 games leave empty slots; one more than the slots brings the
-/// Library tile, and with it a library to launch, resume and switch games
-/// from.
-const WALKS: [(usize, &[Start], usize); 2] = [
-    (3, &[AT_HOME], 11),
-    (
-        ROW_SLOTS + 1,
-        &[
+/// A walk: a library, its start states, and the inputs other than moves from there.
+struct Plan {
+    games: usize,
+    starts: &'static [Start],
+    depth: usize,
+    /// Whether the console has a panel of its own and an external display
+    /// comes and goes.
+    displays: bool,
+}
+
+/// 3 games leave empty slots; one more than the slots brings the Library
+/// tile, and with it a library to launch, resume and switch games from.
+const PLANS: [Plan; 3] = [
+    Plan {
+        games: 3,
+        starts: &[AT_HOME],
+        depth: 11,
+        displays: false,
+    },
+    Plan {
+        games: ROW_SLOTS + 1,
+        starts: &[
             AT_HOME,
             Start {
                 path: &SUSPENDED,
@@ -99,9 +112,64 @@ const WALKS: [(usize, &[Start], usize); 2] = [
                 game_open: true,
             },
         ],
-        5,
-    ),
+        depth: 5,
+        displays: false,
+    },
+    Plan {
+        games: 1,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: true,
+    },
 ];
+/// A display of the walk.
+struct TestDisplay {
+    id: u32,
+    connector: &'static str,
+    built_in: bool,
+}
+
+const PANEL: TestDisplay = TestDisplay {
+    id: 1,
+    connector: "eDP-1",
+    built_in: true,
+};
+/// It returns under the same id, which keeps the states few.
+const EXTERNAL: TestDisplay = TestDisplay {
+    id: 2,
+    connector: "HDMI-A-1",
+    built_in: false,
+};
+
+impl TestDisplay {
+    fn display(&self) -> Display {
+        Display {
+            id: self.id,
+            connector: self.connector.into(),
+            built_in: self.built_in,
+            identity: None,
+        }
+    }
+
+    /// What the compositor says when only this display is enabled.
+    fn enabled_alone(&self) -> DisplayEvent {
+        DisplayEvent::Configured {
+            serial: 0,
+            configuration: Configuration {
+                enabled: vec![self.id],
+                primary: Some(self.id),
+            },
+        }
+    }
+}
+
 /// The first game of the row, played, then suspended behind home.
 const SUSPENDED: [Symbol; 6] = [
     Symbol::A,
@@ -434,6 +502,7 @@ fn view(shell: &Shell) -> View {
                 MenuEntry::Resume => Element::named("entry", "Resume"),
                 MenuEntry::Home => Element::named("entry", "Home"),
                 MenuEntry::CloseGame => Element::named("entry", "Close game"),
+                MenuEntry::Screen => Element::named("row", "Screen"),
             };
             View {
                 node: "HOME menu",
@@ -530,6 +599,8 @@ struct Expect<'a> {
     open: Option<usize>,
     /// The games of the library.
     games: usize,
+    /// Whether an external display is connected beside the console's panel.
+    external: bool,
 }
 
 impl Expect<'_> {
@@ -593,6 +664,7 @@ impl Expect<'_> {
             "game-suspended" => self.open.is_some_and(focused),
             "other-game-suspended" => self.open.is_some_and(|open| !focused(open)),
             "more-than-row" => self.games > ROW_SLOTS,
+            "screen-choice" => self.external,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
     }
@@ -923,14 +995,17 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             .split('|')
             .find_map(|on| view.elements.iter().find(|element| element.accepted_by(on)))
             .map(|element| element.id.as_str());
-        if first.is_none()
-            && !alternatives
+        match first {
+            Some(first) => Some(first),
+            // The element that stands in for one the shell does not show yet.
+            None if alternatives
                 .split('|')
-                .any(|on| GAPS.contains(&(view.node, on)))
-        {
-            return Err(format!("fresh entry `{rule}`: no such element shows"));
+                .any(|on| GAPS.contains(&(view.node, on))) =>
+            {
+                view.elements.first().map(|element| element.id.as_str())
+            }
+            None => return Err(format!("fresh entry `{rule}`: no such element shows")),
         }
-        first
     } else {
         return Err(format!("the fresh rule `{rule}` is not walked yet"));
     };
@@ -975,6 +1050,12 @@ struct World {
     /// The foreground the shell asked for and the compositor has not
     /// reported yet.
     requested: Option<Option<String>>,
+    /// Whether an external display is connected beside the console's panel;
+    /// none on a console whose displays stay as they are.
+    external: Option<bool>,
+    /// The configuration of the displays the shell asked for, and the
+    /// compositor has not answered yet.
+    configured: Option<(u32, Configuration)>,
 }
 
 #[derive(Debug, Clone, Hash)]
@@ -1046,6 +1127,17 @@ impl World {
                 }
                 Effect::ShowHome => self.requested = Some(None),
                 Effect::ShowGame { instance } => self.requested = Some(Some(instance.clone())),
+                Effect::ConfigureDisplays {
+                    serial,
+                    enabled,
+                    primary,
+                } => {
+                    let configuration = Configuration {
+                        enabled: enabled.clone(),
+                        primary: Some(*primary),
+                    };
+                    self.configured = Some((*serial, configuration));
+                }
                 _ => {}
             }
         }
@@ -1085,9 +1177,11 @@ enum Symbol {
     PowerKey,
     Sleep,
     Wake,
+    /// The external display connects, or disconnects.
+    Display,
 }
 
-const SYMBOLS: [Symbol; 20] = [
+const SYMBOLS: [Symbol; 21] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
@@ -1108,6 +1202,7 @@ const SYMBOLS: [Symbol; 20] = [
     Symbol::PowerKey,
     Symbol::Sleep,
     Symbol::Wake,
+    Symbol::Display,
 ];
 
 /// What a symbol is in the graph.
@@ -1162,6 +1257,7 @@ impl State {
             spinner_shown,
             notices: _,
             controllers,
+            displays,
             held,
             // Past, once `feed` returns.
             accept_from_ms: _,
@@ -1207,6 +1303,9 @@ impl State {
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (guide_pressed, power_pressed).hash(&mut hasher);
+        (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
+        displays.next_deadline_ms().is_some().hash(&mut hasher);
+        displays.memory().hash(&mut hasher);
         (&self.world, &self.stack, self.home_pending, &self.asleep).hash(&mut hasher);
         hasher.finish()
     }
@@ -1224,17 +1323,36 @@ impl State {
             focus: view.focus.as_ref(),
             open: self.world.open(),
             games: self.shell.library.len(),
+            external: self.world.external == Some(true),
         }
     }
 
     /// Hands `input` to the shell; the compositor reports at once the
-    /// foreground the shell asks for.
+    /// foreground and the displays the shell asks for.
     fn handle(&mut self, input: Input) {
         let effects = self.shell.handle(self.now, input);
         self.world.apply(&effects);
         if let Some(foreground) = self.world.requested.take() {
             self.report_foreground(foreground);
         }
+        if let Some((serial, configuration)) = self.world.configured.take() {
+            self.handle(Input::Display(DisplayEvent::Configured {
+                serial,
+                configuration,
+            }));
+        }
+    }
+
+    /// The external display connects or disconnects: the compositor says so,
+    /// then which displays are enabled.
+    fn external_display(&mut self, connected: bool) {
+        self.world.external = Some(connected);
+        self.handle(Input::Display(if connected {
+            DisplayEvent::Connected(EXTERNAL.display())
+        } else {
+            DisplayEvent::Removed(EXTERNAL.id)
+        }));
+        self.handle(Input::Display(PANEL.enabled_alone()));
     }
 
     fn report_foreground(&mut self, foreground: Option<String>) {
@@ -1373,6 +1491,11 @@ impl State {
                 self.handle(Input::GoingToSleep);
                 return Some(Happening::Event(&["prepare-for-sleep"]));
             }
+            Symbol::Display => {
+                let connected = self.world.external?;
+                self.external_display(!connected);
+                return Some(Happening::Unseen);
+            }
             Symbol::Wake => {
                 if !asleep {
                     return None;
@@ -1493,24 +1616,26 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
     path
 }
 
-/// Walks every state reachable with a library of `games` from the states
-/// of `starts`, in at most `depth` inputs other than moves.
-fn walk(
-    graph: &Graph,
-    games: usize,
-    starts: &[Start],
-    depth: usize,
-) -> Result<Walk, InvalidGameId> {
-    let mut shell = Shell::new(library(games)?);
+/// Walks every state reachable as `plan` says.
+fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
+    let mut shell = Shell::new(library(plan.games)?, Memory::new());
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
+    if plan.displays {
+        shell.handle(0, Input::Display(DisplayEvent::LidClosed(false)));
+        shell.handle(0, Input::Display(DisplayEvent::Connected(PANEL.display())));
+        shell.handle(0, Input::Display(PANEL.enabled_alone()));
+    }
     let home = State {
         stack: vec![Entry::new(&graph.root)],
         shell,
         now: 0,
         sessions: 0,
-        world: World::default(),
+        world: World {
+            external: plan.displays.then_some(false),
+            ..World::default()
+        },
         home_pending: false,
         asleep: Vec::new(),
     };
@@ -1529,7 +1654,7 @@ fn walk(
     }
     let mut trace: Trace = vec![None];
     let mut queue = VecDeque::new();
-    for start in starts {
+    for start in plan.starts {
         let mut state = home.clone();
         let mut index = 0;
         let path = start.path;
@@ -1577,7 +1702,7 @@ fn walk(
         let before = view(&state.shell);
         for symbol in SYMBOLS {
             let is_move = matches!(symbol, Symbol::Move(_));
-            if inputs == depth && !is_move {
+            if inputs == plan.depth && !is_move {
                 continue;
             }
             let next = match step(graph, &state, &before, symbol, &mut result) {
@@ -1699,8 +1824,9 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             failures.push(format!("`{node}` has no `{on}` in the graph"));
         }
     }
-    for (games, starts, depth) in WALKS {
-        let walk = walk(&graph, games, starts, depth)?;
+    for plan in &PLANS {
+        let games = plan.games;
+        let walk = walk(&graph, plan)?;
         println!("{games} games: {} states", walk.states);
         reached.extend(walk.nodes);
         failures.extend(

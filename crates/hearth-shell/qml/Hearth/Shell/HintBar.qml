@@ -5,14 +5,16 @@ import Hearth.Design
 import Hearth.Shell
 
 // What the buttons do on this screen, at the bottom margin; the caller
-// places it across. The primary action last. `hints` is a list of `{ button, label }`, `button` a HintBar.Button.
-// Until the button glyphs are vendored, a button is named in text.
+// places it across. The primary action last. `hints` is a list of
+// `{ button, label }`, `button` a HintBar.Button. Until the button glyphs
+// are vendored, a button is named in text.
 Row {
     id: root
 
     enum Button {
         Accept,
-        Back
+        Back,
+        LeftRight
     }
 
     required property Metrics metrics
@@ -20,9 +22,11 @@ Row {
     property var hints: []
 
     // The name printed on the button: accept is the south face button, back
-    // the east one. Without known labels, those of the interaction
-    // specification's hint column.
+    // the east one; the D-pad has the same name everywhere. Without known
+    // labels, those of the interaction specification's hint column.
     function buttonName(button) {
+        if (button === HintBar.LeftRight)
+            return qsTr("D-pad");
         const accept = button === HintBar.Accept;
         switch (buttonLabels) {
         case Shell.PlayStation:

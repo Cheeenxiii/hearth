@@ -1,5 +1,5 @@
-//! Runs game and power effects, one at a time, and reports their outcome as
-//! [`Input`]s.
+//! Runs game and power effects, and stores the settings, one at a time, and
+//! reports their outcome as [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
@@ -27,7 +27,7 @@ use crate::library::Library;
 use crate::logind;
 use crate::paths::Paths;
 use crate::settings::Settings;
-use crate::state::{Input, RecoveredGame};
+use crate::state::{Input, Memory, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -45,6 +45,8 @@ pub enum Command {
     AllowSleep,
     /// Takes the sleep inhibitor again.
     DelaySleep,
+    /// Stores the mode of each external display.
+    StoreDisplays(Memory),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -287,6 +289,15 @@ impl<R: Fn(Input)> Supervisor<R> {
             }
             Command::DelaySleep => {
                 self.delay_sleep().await;
+                false
+            }
+            Command::StoreDisplays(displays) => {
+                self.settings.displays = displays;
+                let settings = self.settings.clone();
+                let file = self.paths.settings.clone();
+                if let Err(error) = blocking::unblock(move || settings.store(&file)).await {
+                    error!(%error, "cannot store the settings");
+                }
                 false
             }
             Command::Kill => {
