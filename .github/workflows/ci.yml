@@ -39,12 +39,34 @@ jobs:
           unrelated: \.md$|^tools/navigation/
 
   reuse:
-    name: REUSE compliance
+    name: REUSE compliance and session links
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No link to an agent's session
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          pattern='claude\.ai/code/[[:alnum:]]|^[[:space:]]*Claude-Session:'
+          found=0
+          commits=$(git log --format='%h %s' --regexp-ignore-case --extended-regexp --grep="$pattern" "$BASE..$HEAD")
+          if [ -n "$commits" ]; then
+            printf 'These commit messages link to a session:\n%s\n' "$commits"
+            found=1
+          fi
+          if printf '%s\n' "$TITLE" "$BODY" | grep --quiet --ignore-case --extended-regexp "$pattern"; then
+            echo 'The text of the pull request links to a session. Once corrected, it is read at the next push.'
+            found=1
+          fi
+          exit "$found"
       - uses: fsfe/reuse-action@v5
 
   navigation:
