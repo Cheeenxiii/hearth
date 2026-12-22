@@ -49,6 +49,14 @@ impl Source {
     fn holds_games(&self) -> bool {
         matches!(&self.scan, Scan::Ended(found) if !found.contents.games.is_empty())
     }
+
+    /// How many of its games are not on the console yet.
+    fn new_games(&self) -> usize {
+        match &self.scan {
+            Scan::Ended(found) => found.contents.new_games().count(),
+            Scan::Running { .. } | Scan::Unreadable => 0,
+        }
+    }
 }
 
 /// The games chosen on a drive.
@@ -379,6 +387,11 @@ impl Import {
 
     pub fn drive(&self) -> Option<&Drive> {
         self.read().map(|source| &source.drive)
+    }
+
+    /// How many games not yet on the console the drives hold.
+    pub fn new_games(&self) -> usize {
+        self.drives.iter().map(Source::new_games).sum()
     }
 
     /// The files examined so far on the drive being read.
@@ -780,7 +793,13 @@ impl Shell {
         if waits {
             self.import.step = Some(self.import.reading(id));
         }
-        let shown = self.import.shows(id);
+        // The last step of the first boot shows a button for the games.
+        let offered = self.focused_games_button().is_some()
+            && self
+                .import
+                .source(id)
+                .is_some_and(|source| source.new_games() > 0);
+        let shown = self.import.shows(id) || offered;
         let Some(source) = self.import.source_mut(id) else {
             return;
         };
