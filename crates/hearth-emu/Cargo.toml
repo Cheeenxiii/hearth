@@ -45,17 +45,21 @@ hearth-games = { path = "../hearth-games" }
 hearth-test-pipewire = { path = "../hearth-test-pipewire" }
 hearth-test-save = { path = "../hearth-test-save" }
 png = "0.18"
-rustix = { version = "1", features = ["event", "process"] }
 tempfile.workspace = true
 wayland-backend = "0.3"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-scanner = "0.31"
-zbus = { version = "6", features = ["p2p"] }
 
 [[test]]
 name = "cores"
 path = "tests/cores/main.rs"
 # Needs the built cores (HEARTH_CORES_DIR): run with `--test cores`.
+test = false
+
+[[test]]
+name = "cores-ps1"
+path = "tests/cores/ps1/main.rs"
+# Needs the built SwanStation (HEARTH_CORES_DIR): run with `--test cores-ps1`.
 test = false
 
 [lints]

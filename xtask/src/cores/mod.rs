@@ -63,6 +63,8 @@ struct Core {
     recipe: Recipe,
     /// The files of `patches/`, in the order they are applied to the source.
     patches: Vec<PathBuf>,
+    /// The files of `licenses/`: licence texts that the source leaves out.
+    licenses: Vec<PathBuf>,
     /// Text of `recipe.toml`.
     recipe_text: String,
     /// Path and text of `engine.toml`.
@@ -108,6 +110,7 @@ impl Core {
             name: name.to_owned(),
             recipe,
             patches: patches(&directory.join("patches"))?,
+            licenses: files(&directory.join("licenses"))?,
             recipe_text,
             engine: (engine_path, engine),
             multitaps,
@@ -115,18 +118,25 @@ impl Core {
     }
 }
 
-/// The patches of `dir`, sorted by name; none when it does not exist.
-fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+/// The files of `dir`, sorted by name; none when it does not exist.
+fn files(dir: &Path) -> Result<Vec<PathBuf>> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
-    let mut patches = fs::read_dir(dir)
+    let mut files = fs::read_dir(dir)
         .and_then(|entries| {
             entries
                 .map(|entry| Ok(entry?.path()))
                 .collect::<Result<Vec<_>, _>>()
         })
         .with_context(|| format!("failed to read {}", dir.display()))?;
+    files.sort();
+    Ok(files)
+}
+
+/// The patches of `dir`, sorted by name; none when it does not exist.
+fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
+    let patches = files(dir)?;
     for path in &patches {
         ensure!(
             path.extension()
@@ -135,7 +145,6 @@ fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
             path.display()
         );
     }
-    patches.sort();
     Ok(patches)
 }
 

@@ -1,5 +1,6 @@
-//! The passes of the original screen: a fragment program that draws one
-//! triangle covering a texture, and the textures that passes read and write.
+//! Drawing off screen: the textures that are drawn into and read, and the
+//! passes of the original screen, fragment programs that each draw one
+//! triangle covering a texture.
 #![allow(unsafe_code)]
 
 use std::collections::HashMap;
@@ -8,10 +9,11 @@ use std::rc::Rc;
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
 
-use crate::video::renderer::saturate;
+use super::renderer::saturate;
 
-const VERTEX_SHADER: &str = include_str!("../../../shaders/fullscreen.vert");
-const PRELUDE: &str = include_str!("../../../shaders/prelude.frag");
+/// Draws a triangle that covers the viewport from `gl_VertexID`.
+pub const VERTEX_SHADER: &str = include_str!("../../shaders/fullscreen.vert");
+const PRELUDE: &str = include_str!("../../shaders/prelude.frag");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -136,6 +138,20 @@ impl Target {
             Ok(target)
         }
     }
+
+    /// Makes what is drawn next go into the whole target.
+    ///
+    /// # Safety
+    /// The context is current.
+    pub unsafe fn bind(&self) {
+        let (width, height) = self.image.size;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            self.gl
+                .bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
+            self.gl.viewport(0, 0, saturate(width), saturate(height));
+        }
+    }
 }
 
 impl Drop for Target {
@@ -178,7 +194,7 @@ impl Pass {
         }
         // SAFETY: guaranteed by the caller.
         unsafe {
-            let program = crate::video::renderer::link(gl, VERTEX_SHADER, &fragment)?;
+            let program = super::renderer::link(gl, VERTEX_SHADER, &fragment)?;
             let uniforms = (0..gl.get_active_uniforms(program))
                 .filter_map(|index| {
                     let name = gl.get_active_uniform(program, index)?.name;
@@ -215,13 +231,7 @@ impl Pass {
         };
         // SAFETY: guaranteed by the caller.
         unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
-            gl.viewport(
-                0,
-                0,
-                saturate(target.image.size.0),
-                saturate(target.image.size.1),
-            );
+            target.bind();
             gl.use_program(Some(self.program));
             let set_size = |name: &str, size: (u32, u32)| {
                 let [w, h, iw, ih] = sizes(size);

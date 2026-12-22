@@ -11,7 +11,7 @@
 
 # The adapter is in the second port: players 2 to 5.
 [[multitap]]
-devices = [1, 513]
+devices = [257, 513]
 
 [multitap.games]
 5670308f143087f1ca6e19978e3fe1e776cdf249 = "Bakukyuu Renpatsu!! Super B-Daman (Japan)"

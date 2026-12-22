@@ -5,6 +5,8 @@
 //! only expected client, and may reconnect after a restart. Method calls
 //! and property writes never touch engine state: they travel to the main
 //! thread as [`Request`]s and the D-Bus reply waits for [`Request::reply`].
+//! A write of the current value travels too: a write before it may still be
+//! on its way, and the last one must win.
 //! Properties are read from a shared copy of the last [`Status`] the main
 //! thread reported. The main thread stores every status itself, in order,
 //! and queues what changed for every live connection; each connection has a
@@ -349,13 +351,6 @@ impl Game {
         }
     }
 
-    /// Forwards the write of a picture property, unless it keeps the value.
-    async fn write(&self, changes: bool, command: Command) {
-        if changes {
-            self.forward(command).await;
-        }
-    }
-
     /// Returns once this connection has announced everything stored before
     /// the call. A call replies only then: a client that caches properties
     /// from the announcements must have the new status when its call
@@ -401,9 +396,7 @@ impl Game {
     #[zbus(property)]
     async fn set_picture(&self, value: String) -> fdo::Result<()> {
         let picture = Picture::parse(&value).ok_or_else(|| invalid("Picture", &value))?;
-        let current = self.shared.status().picture.picture;
-        self.write(current != picture, Command::Picture(picture))
-            .await;
+        self.forward(Command::Picture(picture)).await;
         Ok(())
     }
 
@@ -415,9 +408,7 @@ impl Game {
     #[zbus(property)]
     async fn set_surround(&self, value: String) -> fdo::Result<()> {
         let surround = Surround::parse(&value).ok_or_else(|| invalid("Surround", &value))?;
-        let current = self.shared.status().picture.surround;
-        self.write(current != surround, Command::Surround(surround))
-            .await;
+        self.forward(Command::Surround(surround)).await;
         Ok(())
     }
 
@@ -428,9 +419,7 @@ impl Game {
 
     #[zbus(property)]
     async fn set_fill_screen(&self, value: bool) {
-        let current = self.shared.status().picture.fill_screen;
-        self.write(current != value, Command::FillScreen(value))
-            .await;
+        self.forward(Command::FillScreen(value)).await;
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
@@ -440,9 +429,7 @@ impl Game {
 
     #[zbus(property)]
     async fn set_vibration(&self, value: bool) {
-        let current = self.shared.status().vibration;
-        self.write(current != value, Command::Vibration(value))
-            .await;
+        self.forward(Command::Vibration(value)).await;
     }
 }
 
@@ -603,6 +590,7 @@ mod tests {
 
     use calloop::EventLoop;
     use calloop::channel::{Channel, Event};
+    use futures_util::future::join;
     use futures_util::{FutureExt, StreamExt};
     use zbus::proxy;
 
@@ -809,17 +797,44 @@ mod tests {
     }
 
     #[test]
-    fn writing_the_current_value_does_not_reach_the_main_thread() -> anyhow::Result<()> {
+    fn the_last_of_two_writes_in_flight_wins() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        // Requests that arrive are never answered, so a write that returned
-        // was not forwarded.
-        let (_control, _publisher, path) = serve(dir.path(), Behaviour::Drop)?;
+        let path = dir.path().join("game.sock");
+        let (sender, requests) = calloop::channel::channel::<Request>();
+        let _control = Control::listen(&path, initial(), sender)?;
+        let (arrived, first_arrived) = oneshot::channel();
+        // Answers no request before both have arrived.
+        std::thread::spawn(move || {
+            let mut arrived = Some(arrived);
+            let mut received = Vec::new();
+            while received.len() < 2 {
+                let Ok(request) = requests.recv() else { return };
+                received.push(request);
+                if let Some(arrived) = arrived.take() {
+                    let _ = arrived.send(());
+                }
+            }
+            for request in received {
+                let Command::Picture(picture) = request.command() else {
+                    return;
+                };
+                let mut status = initial();
+                status.picture.picture = picture;
+                request.reply(status);
+            }
+        });
         run(async move {
             let game = client(&path).await?;
-            game.set_picture("sharp").await?;
-            game.set_surround("black").await?;
-            game.set_fill_screen(false).await?;
-            game.set_vibration(true).await?;
+            let first = game.set_picture("soft");
+            let second = async {
+                let _ = first_arrived.await;
+                // The value in force, since the first write is unanswered.
+                game.set_picture("sharp").await
+            };
+            let (first, second) = join(first, second).await;
+            first?;
+            second?;
+            assert_eq!(game.picture().await?, "sharp");
             Ok(())
         });
         Ok(())
