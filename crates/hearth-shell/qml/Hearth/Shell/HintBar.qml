@@ -14,6 +14,7 @@ Row {
         Accept,
         Back,
         LeftRight,
+        UpDown,
         Menu
     }
 
@@ -27,6 +28,8 @@ Row {
     function glyph(button) {
         if (button === HintBar.LeftRight)
             return "xbox_dpad_horizontal_outline";
+        if (button === HintBar.UpDown)
+            return "xbox_dpad_vertical_outline";
         if (button === HintBar.Menu) {
             switch (buttonLabels) {
             case Shell.PlayStation:

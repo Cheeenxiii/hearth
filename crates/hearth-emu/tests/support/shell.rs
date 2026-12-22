@@ -142,13 +142,20 @@ impl Shell {
         })
     }
 
+    /// Waits until the compositor has announced the display on `connector`.
+    pub fn wait_display(&mut self, connector: &str) -> anyhow::Result<()> {
+        // One that was there before may be gone.
+        self.queue.roundtrip(&mut self.state)?;
+        self.wait(&format!("the display on {connector}"), |state| {
+            state.display_on(connector).is_some()
+        })
+    }
+
     /// Makes the display on this connector the primary output, which is
     /// where the compositor places the game's screen 0, once it is known. The
     /// others stay enabled.
     pub fn set_primary_output(&mut self, connector: &str) -> anyhow::Result<()> {
-        self.wait(&format!("the display on {connector}"), |state| {
-            state.display_on(connector).is_some()
-        })?;
+        self.wait_display(connector)?;
         let primary = self
             .state
             .display_on(connector)

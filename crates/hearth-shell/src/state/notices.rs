@@ -58,6 +58,10 @@ pub enum NoticeKind {
     RestartFailed,
     /// logind could not power the console off.
     PowerOffFailed,
+    /// The clock or its time zone could not be set.
+    ClockFailed,
+    /// The language could not be set.
+    LanguageFailed,
     /// The picture moved to another display.
     NowShowing(DisplayName),
     /// The compositor could not apply a choice of screens.
@@ -115,6 +119,8 @@ impl NoticeKind {
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed
+            | Self::ClockFailed
+            | Self::LanguageFailed
             | Self::SwitchFailed => Class::Failure,
         }
     }

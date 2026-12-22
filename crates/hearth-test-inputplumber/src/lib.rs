@@ -11,8 +11,8 @@
 //!   never announces as changed; a gamepad target is a separate object with
 //!   `org.shadowblip.Input.Gamepad`, which exists before it is attached;
 //! - the device profile of a composite device, which it starts with and which
-//!   `LoadProfileFromYaml` replaces. The fake does not translate events by it:
-//!   a scenario sends them as they come out of the profile;
+//!   `LoadProfileFromYaml` replaces. The fake translates only the quick button
+//!   by it: a scenario sends the other events as they come out of the profile;
 //! - `StopTargetDevice` drops the target from its composite device, so that
 //!   `TargetDevices` no longer lists it and the device's next suspension
 //!   works. This is the behaviour of the InputPlumber Hearth pins in its
@@ -42,33 +42,30 @@
 //! gamepads were created in, so scenarios observe what the compositor asked
 //! of InputPlumber and what games would see.
 //!
-//! A controller's events reach its D-Bus target as InputPlumber's
-//! [usage documentation](https://inputplumber.readthedocs.io/en/latest/usage/)
-//! describes each intercept mode:
+//! A controller's events reach its D-Bus target as in `src/` of InputPlumber,
+//! by intercept mode:
 //!
-//! - `0`: nothing is intercepted, so nothing reaches the target; a debug
-//!   target receives the device's reports;
-//! - `1`: only Guide events are intercepted, and a Guide press switches
-//!   the device to mode `2` without any signal; a debug target receives the
-//!   device's reports. A write that enters the mode reports a release for
-//!   every input still held. The fake treats Quick the same way, as the
-//!   image configures InputPlumber's intercept activation for it (ADR 0012;
-//!   unverified until the image runs the Steam Deck controller twin);
+//! - `0`, in which a device starts: nothing is intercepted; a debug target
+//!   receives the device's reports;
+//! - `1`: only a Guide press is intercepted, and switches the device to mode
+//!   `2` without any signal; a debug target receives the device's reports;
 //! - `2`: every event is intercepted;
-//! - `3`: every gamepad event is intercepted.
+//! - `3`: every gamepad event is intercepted. The volume keys are keyboard
+//!   events, so they are not.
 //!
-//! The fake's controllers are gamepads only, so modes `2` and `3` deliver
-//! the same events. Unverified: that the Guide event which switches mode
-//! `1` to `2` itself reaches the target (ADR 0011 relies on it), and whether
-//! mode `3` counts a gamepad's volume buttons as gamepad events. A device
-//! starts in mode `0`, also unverified.
+//! Quick reaches the D-Bus target in every mode and changes none while the
+//! device's profile maps the quick button to a D-Bus event, as the image's
+//! default profile does (ADR 0012); it is a gamepad event otherwise. A switch to
+//! mode `0` or `1` releases what the D-Bus target reported pressed, and the load
+//! of a profile does not. The target reports changes only, so it does not report
+//! the release that follows again.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -167,44 +164,102 @@ impl Drop for SystemBus {
     }
 }
 
+/// The event of the Guide button, the only one mode `1` intercepts.
+const GUIDE: &str = "ui_guide";
+/// The event of the quick button.
+const QUICK: &str = "ui_quick";
+/// The target of a profile's mapping that makes Quick a D-Bus event.
+const QUICK_TARGET: &str = "- dbus: ui_quick";
+/// The events of keyboard keys, which mode `3` does not intercept.
+const KEYBOARD_EVENTS: [&str; 2] = ["ui_volume_up", "ui_volume_down"];
+
 /// The intercept mode of a device and every mode written to it.
 #[derive(Default)]
 struct ModeState {
     current: u32,
     writes: Vec<u32>,
-    /// The events reported to the D-Bus target as pressed.
-    held: BTreeSet<String>,
+    /// Whether the D-Bus target last reported each event pressed.
+    reported: BTreeMap<String, bool>,
 }
 
 impl ModeState {
-    /// Whether an event reaches the D-Bus target in the current mode;
-    /// applies the switch a Guide or Quick press causes in mode `1`.
-    fn intercept(&mut self, event: &str, pressed: bool) -> bool {
-        match self.current {
-            1 if event == "ui_guide" || event == "ui_quick" => {
-                if pressed {
-                    self.current = 2;
-                }
+    /// Whether the D-Bus target reports an event in the current mode, under
+    /// `profile`; applies the switch a Guide press causes in mode `1`.
+    fn reports(&mut self, profile: &str, event: &str, value: f64) -> bool {
+        let pressed = value != 0.0;
+        let intercepted = match self.current {
+            _ if event == QUICK && profile.contains(QUICK_TARGET) => true,
+            1 if event == GUIDE && pressed => {
+                self.current = 2;
                 true
             }
-            2 | 3 => true,
+            2 => true,
+            3 => !KEYBOARD_EVENTS.contains(&event),
             _ => false,
-        }
+        };
+        intercepted && self.reported.insert(event.to_owned(), pressed) != Some(pressed)
     }
 
-    /// Writes the mode; returns the inputs that writing it releases.
-    fn write(&mut self, mode: u32) -> BTreeSet<String> {
-        let changes = std::mem::replace(&mut self.current, mode) != mode;
+    /// Takes a mode written to the device; returns the events the D-Bus
+    /// target releases.
+    fn write(&mut self, mode: u32) -> Vec<String> {
         self.writes.push(mode);
-        if changes && mode == 1 {
-            std::mem::take(&mut self.held)
-        } else {
-            BTreeSet::new()
+        let switched = std::mem::replace(&mut self.current, mode) != mode;
+        if !switched || mode > 1 {
+            return Vec::new();
         }
+        self.reported
+            .iter_mut()
+            .filter_map(|(event, pressed)| std::mem::take(pressed).then(|| event.clone()))
+            .collect()
+    }
+
+    /// The device starts again, with nothing held.
+    fn reset(&mut self) {
+        self.current = 0;
+        self.reported.clear();
     }
 }
 
-/// The device profile a device starts with.
+/// Emits `event` from the D-Bus target of the device.
+fn emit_input_event(
+    connection: &Connection,
+    index: u32,
+    event: &str,
+    value: f64,
+) -> zbus::Result<()> {
+    connection.emit_signal(
+        None::<()>,
+        target_path(index),
+        DBUS_DEVICE,
+        "InputEvent",
+        &(event, value),
+    )
+}
+
+/// Sends an event of the device where its mode and profile route it; returns
+/// whether its D-Bus target reports it.
+fn send(
+    connection: &Connection,
+    index: u32,
+    state: &mut State,
+    event: &str,
+    value: f64,
+) -> anyhow::Result<bool> {
+    let profile = state
+        .profiles
+        .get(&index)
+        .map_or(DEFAULT_PROFILE, String::as_str);
+    let mode = state.modes.entry(index).or_default();
+    let reported = mode.reports(profile, event, value);
+    if reported {
+        emit_input_event(connection, index, event, value)?;
+    }
+    Ok(reported)
+}
+
+/// The device profile a device starts with: two mappings of the image's default
+/// profile.
 pub const DEFAULT_PROFILE: &str = "\
 version: 1
 kind: DeviceProfile
@@ -217,6 +272,12 @@ mapping:
   target_events:
   - gamepad:
       button: LeftPaddle1
+- name: QuickAccess
+  source_event:
+    gamepad:
+      button: QuickAccess
+  target_events:
+  - dbus: ui_quick
 ";
 
 /// A profile loaded into a device.
@@ -274,8 +335,8 @@ struct State {
     /// Whether the reply to the device listing waits, in the read of the
     /// first device's source devices.
     listing_held: bool,
-    /// Whether a listing waits for its release.
-    listing_blocked: bool,
+    /// How many listings have waited for the release since the last start.
+    listings_held: u32,
     /// How many of the next reads of `GamepadOrder` fail.
     failing_order_reads: u32,
     /// How many of the next writes of an intercept mode fail.
@@ -311,8 +372,6 @@ struct Shared {
     /// Held while a reordering runs: the manager takes one at a time and
     /// queues the others.
     reordering: Arc<Mutex<()>>,
-    /// Signalled when the listing is released.
-    listing_released: Arc<Condvar>,
 }
 
 impl Shared {
@@ -320,18 +379,18 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Blocks while the listing is held, as the reply to a listing is built.
-    fn pass_listing_hold(&self) {
-        let mut state = self.lock();
-        if !state.listing_held {
-            return;
+    /// Waits while the listing is held, as the reply to a listing is built.
+    async fn pass_listing_hold(&self) {
+        {
+            let mut state = self.lock();
+            if !state.listing_held {
+                return;
+            }
+            state.listings_held += 1;
         }
-        state.listing_blocked = true;
-        let mut state = self
-            .listing_released
-            .wait_while(state, |state| state.listing_held)
-            .unwrap_or_else(PoisonError::into_inner);
-        state.listing_blocked = false;
+        while self.lock().listing_held {
+            async_io::Timer::after(POLL).await;
+        }
     }
 }
 
@@ -363,8 +422,8 @@ impl CompositeDevice {
     }
 
     #[zbus(property)]
-    fn source_device_paths(&self) -> Vec<String> {
-        self.shared.pass_listing_hold();
+    async fn source_device_paths(&self) -> Vec<String> {
+        self.shared.pass_listing_hold().await;
         Vec::new()
     }
 
@@ -413,33 +472,22 @@ impl CompositeDevice {
             .map_or(0, |state| state.current)
     }
 
+    /// Takes the device shared: a held listing reads its properties
+    /// meanwhile, and a write that waited for it would stop the next one.
     #[zbus(property)]
-    async fn set_intercept_mode(
-        &mut self,
+    fn set_intercept_mode(
+        &self,
         mode: u32,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> zbus::Result<()> {
-        let released = {
-            let mut state = self.shared.lock();
-            if state.failing_mode_writes > 0 {
-                state.failing_mode_writes -= 1;
-                return Err(zbus::Error::Failure("not authorized".to_owned()));
-            }
-            state.modes.entry(self.index).or_default().write(mode)
-        };
-        for event in released {
-            let emitted = connection
-                .emit_signal(
-                    None::<()>,
-                    target_path(self.index),
-                    DBUS_DEVICE,
-                    "InputEvent",
-                    &(event.as_str(), 0.0_f64),
-                )
-                .await;
-            if let Err(error) = emitted {
-                eprintln!("the fake InputPlumber cannot release {event}: {error}");
-            }
+        let connection = Connection::from(connection.clone());
+        let mut state = self.shared.lock();
+        if state.failing_mode_writes > 0 {
+            state.failing_mode_writes -= 1;
+            return Err(zbus::Error::Failure("not authorized".to_owned()));
+        }
+        for event in state.modes.entry(self.index).or_default().write(mode) {
+            emit_input_event(&connection, self.index, &event, 0.0)?;
         }
         Ok(())
     }
@@ -932,7 +980,11 @@ impl FakeInputPlumber {
         for &index in &self.devices {
             serve_device(&connection, index, &self.shared)?;
         }
-        self.shared.lock().listing_held = hold_listing;
+        {
+            let mut state = self.shared.lock();
+            state.listing_held = hold_listing;
+            state.listings_held = 0;
+        }
         connection.request_name(BUS_NAME)?;
         self.connection = Some(connection);
         Ok(())
@@ -1078,49 +1130,38 @@ impl FakeInputPlumber {
         Ok(())
     }
 
-    /// The controller sends `event` with `value`. It is emitted as
-    /// `InputEvent(event, value)` from the controller's D-Bus target if its
-    /// intercept mode intercepts it, and goes to the virtual gamepad
-    /// otherwise, where nothing observes it.
+    /// The controller sends `event` with `value`: `1.0` pressed, `0.0`
+    /// released. It is emitted as `InputEvent(event, value)` from the
+    /// controller's D-Bus target if that is where its intercept mode routes
+    /// it and the target has not reported it already. Nothing observes it
+    /// otherwise.
     pub fn emit(&self, index: u32, event: &str, value: f64) -> anyhow::Result<()> {
-        self.send(index, event, value).map(drop)
-    }
-
-    /// Like [`FakeInputPlumber::emit`], but fails unless the event reaches
-    /// the D-Bus target, so that a scenario observes what the compositor
-    /// does with it rather than what the fake's mode does.
-    pub fn emit_intercepted(&self, index: u32, event: &str, value: f64) -> anyhow::Result<()> {
-        if !self.send(index, event, value)? {
-            bail!(
-                "controller {index} in mode {} does not intercept {event}",
-                self.mode(index)
-            );
-        }
-        Ok(())
-    }
-
-    /// Emits `event` if the controller's mode intercepts it; returns
-    /// whether it did.
-    fn send(&self, index: u32, event: &str, value: f64) -> anyhow::Result<bool> {
         let connection = self.connection()?;
         let mut state = self.shared.lock();
-        let mode = state.modes.entry(index).or_default();
-        let intercepted = mode.intercept(event, value > 0.0);
-        if intercepted {
-            if value > 0.0 {
-                mode.held.insert(event.to_owned());
-            } else {
-                mode.held.remove(event);
+        send(connection, index, &mut state, event, value).map(drop)
+    }
+
+    /// Like [`FakeInputPlumber::emit`], but fails unless the D-Bus target
+    /// reports the event, so that a scenario observes what the compositor
+    /// does with it rather than what the fake's mode does.
+    pub fn emit_intercepted(&self, index: u32, event: &str, value: f64) -> anyhow::Result<()> {
+        self.emit_sequence(index, &[(event, value)]).map(drop)
+    }
+
+    /// Like [`FakeInputPlumber::emit_intercepted`] for several events, with
+    /// no mode written between them; returns the mode they leave.
+    pub fn emit_sequence(&self, index: u32, events: &[(&str, f64)]) -> anyhow::Result<u32> {
+        let connection = self.connection()?;
+        let mut state = self.shared.lock();
+        for &(event, value) in events {
+            if !send(connection, index, &mut state, event, value)? {
+                bail!(
+                    "controller {index} in mode {} does not report {event} {value}",
+                    state.modes.entry(index).or_default().current
+                );
             }
-            connection.emit_signal(
-                None::<()>,
-                target_path(index),
-                DBUS_DEVICE,
-                "InputEvent",
-                &(event, value),
-            )?;
         }
-        Ok(intercepted)
+        Ok(state.modes.entry(index).or_default().current)
     }
 
     /// The report of the controller's state, as its debug target emits it:
@@ -1482,15 +1523,18 @@ impl FakeInputPlumber {
         self.connect(true)
     }
 
-    /// Waits until a listing waits for its release.
-    pub fn wait_listing_blocked(&self) -> anyhow::Result<()> {
-        self.wait_until(|state| state.listing_blocked, "a device listing to wait")
+    /// Waits until `count` listings have been asked for since the restart and
+    /// held.
+    pub fn wait_listings_held(&self, count: u32) -> anyhow::Result<()> {
+        self.wait_until(
+            |state| state.listings_held >= count,
+            &format!("{count} held device listings"),
+        )
     }
 
     /// Lets the held listing be answered.
     pub fn release_listing(&self) {
         self.shared.lock().listing_held = false;
-        self.shared.listing_released.notify_all();
     }
 
     /// Drops the connection: the controllers go back to mode `0` and to
@@ -1500,7 +1544,7 @@ impl FakeInputPlumber {
         {
             let mut state = self.shared.lock();
             for mode in state.modes.values_mut() {
-                mode.current = 0;
+                mode.reset();
             }
             state.profiles.clear();
             state.debug_targets.clear();
@@ -1531,4 +1575,60 @@ fn serve_device(connection: &Connection, index: u32, shared: &Shared) -> anyhow:
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_PROFILE, ModeState, QUICK_TARGET};
+
+    /// What the image changes in InputPlumber's default profile.
+    const PROFILE_PATCH: &str = include_str!(
+        "../../../image/inputplumber/patches/0006-feat-profiles-send-the-quick-access-button-to-D-Bus-.patch"
+    );
+
+    fn trimmed<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+        lines.map(str::trim).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn the_quick_button_is_mapped_as_in_the_profile_of_the_image() {
+        let added = trimmed(
+            PROFILE_PATCH
+                .lines()
+                .filter(|line| !line.starts_with("+++"))
+                .filter_map(|line| line.strip_prefix('+')),
+        );
+        assert!(added.contains(QUICK_TARGET), "{added}");
+        assert!(trimmed(DEFAULT_PROFILE.lines()).contains(&added), "{added}");
+    }
+
+    #[test]
+    fn a_release_the_mode_switch_made_is_not_reported_again() {
+        let mut state = ModeState::default();
+        state.write(3);
+        assert!(state.reports(DEFAULT_PROFILE, "ui_accept", 1.0));
+        assert_eq!(state.write(1), ["ui_accept"]);
+        state.write(3);
+        assert!(!state.reports(DEFAULT_PROFILE, "ui_accept", 0.0));
+        assert!(state.reports(DEFAULT_PROFILE, "ui_accept", 1.0));
+    }
+
+    #[test]
+    fn a_press_passed_to_the_game_is_not_reported() {
+        let mut state = ModeState::default();
+        state.write(1);
+        assert!(!state.reports(DEFAULT_PROFILE, "ui_accept", 1.0));
+        assert!(state.reports(DEFAULT_PROFILE, "ui_quick", 1.0));
+        assert!(state.reports(DEFAULT_PROFILE, "ui_guide", 1.0));
+        assert_eq!(state.write(1), ["ui_guide", "ui_quick"]);
+    }
+
+    #[test]
+    fn quick_goes_to_the_game_under_a_profile_that_does_not_map_it() {
+        let mut state = ModeState::default();
+        state.write(1);
+        assert!(!state.reports("name: Other", "ui_quick", 1.0));
+        state.write(3);
+        assert!(state.reports("name: Other", "ui_quick", 1.0));
+    }
 }

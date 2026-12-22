@@ -228,8 +228,10 @@ BOOT = [
            back_reason="No effect once the sequence has started.",
            home_reason="No shell is on screen to draw the menu.",
            actions=[event("restart", START),
-                    event("shutdown-cancelled", ROOT, clears_stack=True,
-                          effect="logind gave up; a game not stopped yet is suspended")]),
+                    event("shutdown-cancelled", ROOT, when="not first-boot", clears_stack=True,
+                          effect="logind gave up; a game not stopped yet is suspended"),
+                    event("shutdown-cancelled", when="first-boot",
+                          effect="logind gave up; the step of the first boot shows again")]),
 ]
 
 

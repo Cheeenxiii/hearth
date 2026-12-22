@@ -20,6 +20,7 @@
    | Interface size, screen off, sleep after, game picture, screen arrangement | Settings > Display |
    | Language, time zone, date and time, time format | Settings > Language and region |
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
+   | Arrangement of the on-screen keyboard | Its key on the keyboard |
    | Wi-Fi, known networks, wired connection | Settings > Network |
    | Power actions (sleep, restart, power off) | HOME menu (Sleep, and Power, whose menu lists Sleep, Restart and Power off), and the power key; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
    | Layout of an open two-screen game | HOME menu (Layout) |
@@ -46,7 +47,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Playing | The game, nothing else | `Playing` |
 | HOME menu | The [quick menu](#the-home-menu), the one menu of the console, opened with a hold of HOME or `quick` over any screen | `HomeMenu { entry }`: a T5 Panel over any screen; over a game it pauses the game |
 | Settings | Everything that persists | `Settings` |
-| First boot | Language, controller, date and time, first games | `FirstBoot { step }` (M8) |
+| First boot | Language, controller, date and time, interface size, first games | `FirstBoot` |
 
 Notices (errors, controllers, battery) never take focus; see [Notices](#notices).
 

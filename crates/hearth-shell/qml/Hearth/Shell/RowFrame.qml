@@ -1,9 +1,9 @@
 import QtQuick
 import Hearth.Design
 
-// What every row of a list shares: its size, an optional leading icon, and,
-// focused, a background and a frame inside its edge; selected, the
-// background alone.
+// What every row of a list shares: its size, an optional leading icon or
+// player dot, and, focused, a background and a frame inside its edge;
+// selected, the background alone.
 Rectangle {
     id: root
 

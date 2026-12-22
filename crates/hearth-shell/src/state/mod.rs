@@ -17,10 +17,12 @@
 //! leaving it for another foreground until that foreground is in front.
 //! The notice layer is mapped while notices show.
 
+mod clock;
 #[cfg(test)]
 mod conformance;
 mod controllers;
 mod displays;
+mod first_boot;
 mod home;
 mod idle;
 mod import;
@@ -30,6 +32,7 @@ mod options;
 mod settings;
 #[cfg(test)]
 mod tests;
+pub mod text_entry;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -37,20 +40,24 @@ use std::time::Duration;
 
 use hearth_games::{ButtonMarks, Exit, SaveError, SeenButtons};
 
+use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
 use crate::language::Language;
 use crate::library::Library;
-use crate::settings::{Preferences, Settings};
+use crate::settings::{HourCycle, Preferences, Settings};
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
 use settings::Conditions;
+use text_entry::{Arrangement, Reply, Request, TextEntry};
 
-pub use controllers::{ControllerEvent, Controllers};
+pub use clock::{Edited, Editor, Field, ZoneLists};
+pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
+pub use first_boot::{ClockRow, FirstBoot, GamesButton, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
@@ -94,7 +101,7 @@ pub const REPEAT_FAST_AFTER_MS: u64 = 1000;
 pub const REPEAT_FAST_INTERVAL_MS: u64 = 40;
 
 /// Controller actions the shell reacts to, from `hearth_shell_v1.action`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Accept,
     Back,
@@ -109,6 +116,13 @@ pub enum Action {
     Quick,
     /// ≡: the options of the focused game.
     Option,
+    /// The buttons that only type, in text entry.
+    Context,
+    Action,
+    L1,
+    R1,
+    L2,
+    R2,
 }
 
 impl Action {
@@ -118,7 +132,18 @@ impl Action {
             Self::Down => Some(Direction::Down),
             Self::Left => Some(Direction::Left),
             Self::Right => Some(Direction::Right),
-            Self::Accept | Self::Back | Self::Guide | Self::Quick | Self::Option => None,
+            _ => None,
+        }
+    }
+
+    /// What the action does on every screen once it acts, outside text
+    /// entry; none for ≡, which belongs to home, for HOME and `quick`, which
+    /// act above the screens, and for the buttons that only type.
+    fn act(self) -> Option<Act> {
+        match self {
+            Self::Accept => Some(Act::Accept),
+            Self::Back => Some(Act::Back),
+            _ => self.direction().map(Act::Move),
         }
     }
 }
@@ -140,10 +165,12 @@ pub enum Direction {
 }
 
 /// Something that happened, in the order it happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     Pressed(Action),
     Released(Action),
+    /// A finger, or a key of a hardware keyboard, on text entry.
+    Typing(text_entry::Input),
     /// `hearth_shell_v1.system_key` for the power key. Its long press
     /// belongs to logind, which powers off without the shell.
     PowerKey {
@@ -223,6 +250,27 @@ pub enum Input {
     Brightness(Option<u8>),
     /// The language of the system changed.
     Language(Language),
+    /// The time zone of the system, by its id.
+    TimeZone(String),
+    /// Answers [`Effect::SetClock`]: the clock took the change, or stays as
+    /// it was.
+    ClockAnswered {
+        command: ClockCommand,
+        taken: bool,
+    },
+    /// Answers [`Effect::SetLanguage`]: the system took the language, or
+    /// keeps its own.
+    LanguageAnswered {
+        language: Language,
+        taken: bool,
+    },
+    /// Answers [`Effect::ReadTimeZones`].
+    TimeZones(TimeZones),
+    /// Answers [`Effect::ReadClock`].
+    Clock {
+        date: Date,
+        time: Time,
+    },
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
     /// The compositor reported a change of the displays, or logind one of
@@ -310,6 +358,16 @@ pub enum Effect {
     /// [`Shell::settings`] changed: they are stored, and the open game takes
     /// those of games.
     StoreSettings,
+    /// Answered by [`Input::LanguageAnswered`].
+    SetLanguage(Language),
+    /// Answered by [`Input::ClockAnswered`].
+    SetClock(ClockCommand),
+    /// Asks for the time zones to choose from, named in the language.
+    ReadTimeZones,
+    /// Asks for the date and time to edit.
+    ReadClock,
+    /// Records that the first boot is done up to this step.
+    RecordFirstBoot(Step),
     /// Scans a USB drive for games.
     ScanDrive {
         drive: DriveId,
@@ -424,6 +482,8 @@ pub enum Screen {
     },
     /// The Settings screen; [`Shell::settings_screen`] tells where in it.
     Settings,
+    /// The first boot; [`Shell::first_boot`] tells where in it.
+    FirstBoot,
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -459,6 +519,38 @@ pub enum Spinner {
     Shown,
 }
 
+/// What text entry asks for, which the view words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextSubject {
+    Name,
+    Password,
+}
+
+/// What a screen does with the text it asked for; none when the player
+/// cancels.
+pub type TextAnswer = fn(&mut Shell, Option<String>) -> Vec<Effect>;
+
+/// What text entry opens over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asker {
+    Home,
+    /// The options panel of a game.
+    Options,
+    /// The details page of a game.
+    Details,
+    Settings,
+}
+
+/// The line of text a screen asks for.
+#[derive(Debug, Clone)]
+struct AskedText {
+    subject: TextSubject,
+    /// The screen that asks.
+    over: Option<Asker>,
+    entry: TextEntry,
+    answer: TextAnswer,
+}
+
 /// What the HOME menu opened over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuOver {
@@ -471,6 +563,7 @@ pub enum MenuOver {
         dialog: Option<Dialog>,
     },
     Settings,
+    FirstBoot,
     /// The Import screen, with its dialog, as home.
     Import {
         dialog: Option<Dialog>,
@@ -506,7 +599,11 @@ impl Screen {
     fn takes_input(&self) -> bool {
         matches!(
             self,
-            Self::Home { .. } | Self::Settings | Self::Import { .. } | Self::HomeMenu { .. }
+            Self::Home { .. }
+                | Self::Settings
+                | Self::FirstBoot
+                | Self::Import { .. }
+                | Self::HomeMenu { .. }
         )
     }
 
@@ -515,7 +612,11 @@ impl Screen {
             Self::Home { dialog, .. } | Self::Import { dialog } | Self::HomeMenu { dialog, .. } => {
                 dialog.as_mut()
             }
-            Self::Settings | Self::Launching(_) | Self::Playing | Self::ShuttingDown => None,
+            Self::Settings
+            | Self::FirstBoot
+            | Self::Launching(_)
+            | Self::Playing
+            | Self::ShuttingDown => None,
         }
     }
 
@@ -662,6 +763,8 @@ enum Accepts {
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
+    /// With the focused button of its last step.
+    FirstBoot(Option<GamesButton>),
     Import(ImportAccept),
     Entry(MenuEntry),
     Button(Dialog),
@@ -675,23 +778,42 @@ struct SpinnerShown {
     since_ms: u64,
 }
 
-/// A held direction and when it repeats next; never once it has reached
-/// an edge.
+/// When something held repeats, on the curve of the `REPEAT_*` constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Held {
-    direction: Direction,
+struct Repeat {
     pressed_ms: u64,
-    next_ms: Option<u64>,
+    next_ms: u64,
 }
 
-impl Held {
-    fn interval_at(&self, time_ms: u64) -> u64 {
-        if time_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
+impl Repeat {
+    fn pressed(now_ms: u64) -> Self {
+        Self {
+            pressed_ms: now_ms,
+            next_ms: now_ms + REPEAT_DELAY_MS,
+        }
+    }
+
+    /// Whether to repeat now, which sets the time of the next one. True at
+    /// most once per tick: a stall does not queue the missed repeats.
+    fn due(&mut self, now_ms: u64) -> bool {
+        if now_ms < self.next_ms {
+            return false;
+        }
+        let interval = if now_ms.saturating_sub(self.pressed_ms) >= REPEAT_FAST_AFTER_MS {
             REPEAT_FAST_INTERVAL_MS
         } else {
             REPEAT_INTERVAL_MS
-        }
+        };
+        self.next_ms = now_ms + interval;
+        true
     }
+}
+
+/// A held direction, until it is released or reaches an edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Held {
+    direction: Direction,
+    repeat: Repeat,
 }
 
 /// The element of `list` after `focused`, or before it; none at the end.
@@ -712,11 +834,25 @@ pub struct Shell {
     library: Library,
     home: Home,
     settings_screen: SettingsScreen,
+    /// None once it is done.
+    first_boot: Option<FirstBoot>,
+    /// The lists of the time zones, while they are open.
+    zone_lists: Option<ZoneLists>,
+    /// The date or the time being edited, over the row that shows it.
+    editor: Option<Editor>,
+    /// The system's.
+    time_zone: String,
+    /// The one the system was asked to take, until it answers.
+    chosen_zone: Option<String>,
+    /// The same, for `language`.
+    chosen_language: Option<Language>,
     import: Import,
     /// The settings but for the memory of the displays, which `displays`
     /// keeps.
     preferences: Preferences,
     screen: Screen,
+    /// Over home and Settings, and under every other layer.
+    asked_text: Option<AskedText>,
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
@@ -777,9 +913,16 @@ impl Shell {
             library,
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
+            first_boot: None,
+            zone_lists: None,
+            editor: None,
+            time_zone: String::new(),
+            chosen_zone: None,
+            chosen_language: None,
             import: Import::default(),
             preferences: settings.preferences,
             screen: Screen::HOME,
+            asked_text: None,
             menu_entry: None,
             power_menu: None,
             pending: None,
@@ -819,6 +962,96 @@ impl Shell {
 
     pub fn screen(&self) -> &Screen {
         &self.screen
+    }
+
+    /// Opens text entry over home or Settings, which asks for one text at a
+    /// time; `answer` gets the text, or none when the player cancels or
+    /// leaves that screen. The letters stand as the player last chose.
+    pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
+        self.held = None;
+        self.asked_text = Some(AskedText {
+            subject,
+            over: self.asker(),
+            entry: TextEntry::new(request, self.arrangement()),
+            answer,
+        });
+    }
+
+    /// The arrangement of the letters: the language's, until the player
+    /// chooses another.
+    fn arrangement(&self) -> Arrangement {
+        self.preferences
+            .keyboard
+            .unwrap_or_else(|| Arrangement::of_locale(self.language().locale()))
+    }
+
+    /// What text entry asks for, and its state, while it is open.
+    pub fn text_entry(&self) -> Option<(TextSubject, &TextEntry)> {
+        self.asked_text
+            .as_ref()
+            .map(|asked| (asked.subject, &asked.entry))
+    }
+
+    /// Whether buttons, keys and fingers go to text entry: no other layer is
+    /// over it.
+    pub fn is_typing(&self) -> bool {
+        self.asked_text.is_some()
+            && self.power_menu.is_none()
+            && matches!(
+                self.screen,
+                Screen::Home { dialog: None, .. } | Screen::Settings
+            )
+    }
+
+    fn type_text(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        let Some(asked) = &mut self.asked_text else {
+            return Vec::new();
+        };
+        match asked.entry.handle(self.now_ms, input) {
+            Reply::Nothing => Vec::new(),
+            Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
+            Reply::Arranged(arrangement) => {
+                let of_language = Arrangement::of_locale(self.language().locale());
+                self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
+                vec![Effect::StoreSettings]
+            }
+            Reply::Done(text) => self.answer_text(Some(text)),
+            Reply::Cancelled => self.answer_text(None),
+        }
+    }
+
+    /// What is in front, or under the HOME menu, when it is one that asks
+    /// for text.
+    fn asker(&self) -> Option<Asker> {
+        match self.screen {
+            Screen::Home { options, .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Home { options, .. },
+                ..
+            } => Some(match options {
+                Some(options) if options.details => Asker::Details,
+                Some(_) => Asker::Options,
+                None => Asker::Home,
+            }),
+            Screen::Settings
+            | Screen::HomeMenu {
+                over: MenuOver::Settings,
+                ..
+            } => Some(Asker::Settings),
+            Screen::FirstBoot
+            | Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::Import { .. }
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => None,
+        }
+    }
+
+    fn answer_text(&mut self, text: Option<String>) -> Vec<Effect> {
+        match self.asked_text.take() {
+            Some(asked) => (asked.answer)(self, text),
+            None => Vec::new(),
+        }
     }
 
     pub fn home(&self) -> &Home {
@@ -914,6 +1147,42 @@ impl Shell {
         }
     }
 
+    /// Shows the first boot from `step`, the first one not completed.
+    pub fn begin_first_boot(&mut self, step: Step) {
+        self.first_boot = Some(FirstBoot::new(
+            step,
+            self.language(),
+            self.preferences.ui_scale,
+        ));
+        self.screen = Screen::FirstBoot;
+    }
+
+    /// The first boot, until it is done.
+    pub fn first_boot(&self) -> Option<&FirstBoot> {
+        self.first_boot.as_ref()
+    }
+
+    pub fn zone_lists(&self) -> Option<&ZoneLists> {
+        self.zone_lists.as_ref()
+    }
+
+    pub fn editor(&self) -> Option<&Editor> {
+        self.editor.as_ref()
+    }
+
+    /// The id of the time zone chosen, or else of the system's; empty until
+    /// it is known.
+    pub fn time_zone(&self) -> &str {
+        self.chosen_zone.as_ref().unwrap_or(&self.time_zone)
+    }
+
+    /// The hour cycle chosen, or else the one of the language.
+    pub fn hour_cycle(&self) -> HourCycle {
+        self.preferences
+            .hour_cycle
+            .unwrap_or_else(|| self.language().hour_cycle())
+    }
+
     pub fn preferences(&self) -> &Preferences {
         &self.preferences
     }
@@ -955,9 +1224,11 @@ impl Shell {
         let leads_home = match over {
             MenuOver::Game | MenuOver::Settings | MenuOver::Import { .. } => true,
             MenuOver::Home { options, .. } => {
-                self.home.view != HomeView::Recent || options.is_some_and(|options| options.details)
+                self.home.view != HomeView::Recent
+                    || options.is_some_and(|options| options.details)
+                    || self.asked_text.is_some()
             }
-            MenuOver::Launching(_) => false,
+            MenuOver::FirstBoot | MenuOver::Launching(_) => false,
         };
         [
             (MenuEntry::Resume, game_open),
@@ -966,7 +1237,7 @@ impl Shell {
             (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
             (MenuEntry::Brightness, self.brightness().is_some()),
-            (MenuEntry::Sleep, self.sleep_available && !self.writing()),
+            (MenuEntry::Sleep, self.sleep_offered()),
             (MenuEntry::Power, !self.writing()),
         ]
         .into_iter()
@@ -986,10 +1257,15 @@ impl Shell {
             .copied()
     }
 
+    /// The console does not sleep before its first boot is done, nor during a write.
+    fn sleep_offered(&self) -> bool {
+        self.sleep_available && self.first_boot.is_none() && !self.writing()
+    }
+
     /// The rows of the power menu.
     pub fn power_rows(&self) -> Vec<PowerRequest> {
         [
-            (PowerRequest::Sleep, self.sleep_available),
+            (PowerRequest::Sleep, self.sleep_offered()),
             (PowerRequest::Restart, true),
             (PowerRequest::PowerOff, true),
         ]
@@ -1073,6 +1349,7 @@ impl Shell {
             } => Some(launch),
             Screen::Home { .. }
             | Screen::Settings
+            | Screen::FirstBoot
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -1089,6 +1366,7 @@ impl Shell {
             } => Some(launch),
             Screen::Home { .. }
             | Screen::Settings
+            | Screen::FirstBoot
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -1147,9 +1425,8 @@ impl Shell {
         self.notices.as_slice()
     }
 
-    /// The player numbers of the connected controllers, in order.
-    pub fn players(&self) -> &[u32] {
-        self.controllers.players()
+    pub fn controllers(&self) -> &Controllers {
+        &self.controllers
     }
 
     /// When the main loop must send the next `Tick`, if ever.
@@ -1176,18 +1453,21 @@ impl Shell {
             wait,
             self.pending.map(|pending| pending.until_ms),
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
-            self.held.and_then(|held| held.next_ms),
+            self.held.map(|held| held.repeat.next_ms),
             self.spinner_shown
                 .filter(|_| self.launch_with_spinner().is_none())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
             spinner,
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
+            self.asked_text
+                .as_ref()
+                .and_then(|asked| asked.entry.next_deadline_ms()),
             self.saves
                 .due_ms()
                 .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
             self.idle
-                .next_deadline_ms(&self.preferences, self.may_fall_asleep())
+                .next_deadline_ms(&self.preferences, self.sleep_offered())
                 .filter(|_| self.sleep != Sleep::Asleep),
         ]
         .into_iter()
@@ -1210,12 +1490,24 @@ impl Shell {
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
+        let first_boot_was_covered = !self.first_boot_in_front();
         let layers = self.layers();
         let mut effects = self.dispatch(input);
+        if first_boot_was_covered && self.first_boot_in_front() {
+            self.return_to_first_boot();
+        }
         if !menu_was_open && self.menu_open() {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
+        let asker = self.asker();
+        if self
+            .asked_text
+            .as_ref()
+            .is_some_and(|asked| asker.is_none() || asked.over != asker)
+        {
+            effects.extend(self.answer_text(None));
+        }
         let suspended = self.suspended_game();
         if let Some(options) = self.options_mut() {
             options.settle(suspended == Some(options.game));
@@ -1251,6 +1543,10 @@ impl Shell {
         if !self.screen.takes_input() && self.power_menu.is_none() {
             self.held = None;
         }
+        // Nor are a button and a finger, once another layer takes them.
+        if !self.is_typing() || self.sleep == Sleep::Asleep {
+            effects.extend(self.type_text(text_entry::Input::ReleaseAll));
+        }
         // Notices that arrive while asleep wait for the wake, and show for
         // their full time from then.
         if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
@@ -1267,7 +1563,9 @@ impl Shell {
         }
         self.home
             .clamp(self.recent().elements(), self.library.len());
-        self.menu_entry = self.menu_entry();
+        if self.power_menu.is_none() {
+            self.menu_entry = self.menu_entry();
+        }
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
         let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
@@ -1314,8 +1612,9 @@ impl Shell {
         ]
     }
 
+    /// The language chosen, or else the system's.
     pub fn language(&self) -> Language {
-        self.language
+        self.chosen_language.unwrap_or(self.language)
     }
 
     pub fn set_language(&mut self, language: Language) {
@@ -1326,15 +1625,12 @@ impl Shell {
     /// nor once the console shuts down.
     fn can_idle(&self) -> bool {
         match self.screen {
-            Screen::Home { .. } | Screen::Settings | Screen::Import { .. } => true,
+            Screen::Home { .. } | Screen::Settings | Screen::FirstBoot | Screen::Import { .. } => {
+                true
+            }
             Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching(_)),
             Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => false,
         }
-    }
-
-    /// Whether the console left alone goes to sleep: not during a write.
-    fn may_fall_asleep(&self) -> bool {
-        self.sleep_available && !self.writing()
     }
 
     /// Whether the HOME menu or the power menu is open.
@@ -1354,6 +1650,7 @@ impl Shell {
         match input {
             Input::Pressed(action) => self.pressed(action),
             Input::Released(action) => self.released(action),
+            Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::Tick => self.tick(),
             Input::LibraryColumns(columns) => {
@@ -1429,6 +1726,32 @@ impl Shell {
             Input::ShutdownCancelled => self.shutdown_cancelled(),
             Input::Language(language) => {
                 self.set_language(language);
+                Vec::new()
+            }
+            Input::TimeZone(id) => {
+                self.time_zone = id;
+                Vec::new()
+            }
+            Input::ClockAnswered { command, taken } => {
+                self.clock_answered(command, taken);
+                Vec::new()
+            }
+            Input::LanguageAnswered { language, taken } => {
+                self.language_answered(language, taken);
+                Vec::new()
+            }
+            Input::TimeZones(zones) => {
+                if self.focused_clock_row() == Some(ClockRow::TimeZone) {
+                    self.zone_lists = Some(ZoneLists::new(zones, self.time_zone()));
+                    self.stop_repeat();
+                }
+                Vec::new()
+            }
+            Input::Clock { date, time } => {
+                if let Some(edited) = self.focused_clock_row().and_then(ClockRow::edited) {
+                    self.editor = Some(Editor::new(edited, date, time));
+                    self.stop_repeat();
+                }
                 Vec::new()
             }
             Input::Volume(volume) => {
@@ -1534,39 +1857,39 @@ impl Shell {
             return Vec::new();
         }
         match action {
-            Action::Up => self.pressed_direction(Direction::Up),
-            Action::Down => self.pressed_direction(Direction::Down),
-            Action::Left => self.pressed_direction(Direction::Left),
-            Action::Right => self.pressed_direction(Direction::Right),
             Action::Accept
                 if self
                     .accept_from_ms
                     .take()
                     .is_some_and(|from| self.now_ms < from) =>
             {
-                Vec::new()
+                return Vec::new();
             }
-            Action::Accept => self.act(Act::Accept, false),
-            Action::Back => self.act(Act::Back, false),
             Action::Guide => {
                 self.guide_pressed_ms = Some(self.now_ms);
-                Vec::new()
+                return Vec::new();
             }
-            Action::Quick => self.toggle_menu(),
-            Action::Option => {
-                self.toggle_options();
+            Action::Quick => return self.toggle_menu(),
+            _ => {}
+        }
+        if self.is_typing() {
+            return self.type_text(text_entry::Input::Pressed(action));
+        }
+        if let Some(direction) = action.direction() {
+            self.held = Some(Held {
+                direction,
+                repeat: Repeat::pressed(self.now_ms),
+            });
+        }
+        match action.act() {
+            Some(act) => self.act(act, false),
+            None => {
+                if action == Action::Option {
+                    self.toggle_options();
+                }
                 Vec::new()
             }
         }
-    }
-
-    fn pressed_direction(&mut self, direction: Direction) -> Vec<Effect> {
-        self.held = Some(Held {
-            direction,
-            pressed_ms: self.now_ms,
-            next_ms: Some(self.now_ms + REPEAT_DELAY_MS),
-        });
-        self.act(Act::Move(direction), false)
     }
 
     fn released(&mut self, action: Action) -> Vec<Effect> {
@@ -1589,7 +1912,22 @@ impl Shell {
         {
             self.held = None;
         }
+        if self.is_typing() {
+            return self.type_text(text_entry::Input::Released(action));
+        }
         Vec::new()
+    }
+
+    /// Text entry's own input: a finger on the keyboard, a key of a
+    /// connected one.
+    fn typed(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        if self.swallowed()
+            || input.is_press() && self.idle.activity(self.now_ms)
+            || !self.is_typing()
+        {
+            return Vec::new();
+        }
+        self.type_text(input)
     }
 
     fn accepts(&self) -> Accepts {
@@ -1611,6 +1949,9 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             } => Accepts::Button(dialog),
+            Screen::Home { dialog: None, .. } | Screen::Settings if self.asked_text.is_some() => {
+                Accepts::Nothing
+            }
             Screen::Home {
                 options: Some(options),
                 dialog: None,
@@ -1654,6 +1995,7 @@ impl Shell {
                 }
                 Some(entry) => Accepts::Entry(entry),
             },
+            Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
             Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => Accepts::Nothing,
         }
     }
@@ -1688,7 +2030,7 @@ impl Shell {
             self.notices
                 .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
             Vec::new()
-        } else if self.sleep_available {
+        } else if self.sleep_offered() {
             vec![Effect::Request(PowerRequest::Sleep)]
         } else {
             self.power_key_menu()
@@ -1701,6 +2043,7 @@ impl Shell {
         if self.power_menu.is_some() {
             return Vec::new();
         }
+        self.editor = None;
         self.open_power_menu();
         if self.screen == Screen::Playing {
             self.pause_to_menu()
@@ -1776,6 +2119,14 @@ impl Shell {
                 self.screen = Screen::Settings;
                 Vec::new()
             }
+            Screen::FirstBoot
+            | Screen::HomeMenu {
+                over: MenuOver::FirstBoot,
+                ..
+            } => {
+                self.screen = Screen::FirstBoot;
+                Vec::new()
+            }
             Screen::Import { .. }
             | Screen::HomeMenu {
                 over: MenuOver::Import { .. },
@@ -1819,10 +2170,11 @@ impl Shell {
         effects
     }
 
-    /// The power menu closes, nothing is held any more, and logind has
-    /// answered.
+    /// The power menu and an editor close, nothing is held any more, and
+    /// logind has answered.
     fn release_all(&mut self) {
         self.power_menu = None;
+        self.editor = None;
         self.pending = None;
         self.held = None;
         self.guide_pressed_ms = None;
@@ -1860,14 +2212,18 @@ impl Shell {
         effects
     }
 
-    /// The console stays on: home shows again, with the game suspended if it
-    /// was not stopped yet.
+    /// The console stays on: the first boot shows again, or home with the
+    /// game suspended if it was not stopped yet.
     fn shutdown_cancelled(&mut self) -> Vec<Effect> {
         if self.screen != Screen::ShuttingDown {
             return Vec::new();
         }
         self.release_due = false;
-        self.enter_home(0);
+        if self.first_boot.is_some() {
+            self.screen = Screen::FirstBoot;
+        } else {
+            self.enter_home(0);
+        }
         vec![Effect::TakeInhibitor]
     }
 
@@ -1925,12 +2281,16 @@ impl Shell {
         {
             effects.extend(self.toggle_menu());
         }
+        effects.extend(self.type_text(text_entry::Input::Tick));
         if self.sleep != Sleep::Asleep
             && self
                 .idle
-                .tick(self.now_ms, &self.preferences, self.may_fall_asleep())
+                .tick(self.now_ms, &self.preferences, self.sleep_offered())
         {
             effects.push(Effect::Request(PowerRequest::Sleep));
+        }
+        if self.idle.is_idle() {
+            self.editor = None;
         }
         effects
     }
@@ -1966,20 +2326,16 @@ impl Shell {
         }
     }
 
-    /// Repeats a held direction at most once per tick: after a stall, the
-    /// focus does not jump by the missed repeats.
+    /// Repeats a held direction.
     fn repeat(&mut self) -> Vec<Effect> {
-        let Some(held) = self
-            .held
-            .filter(|held| held.next_ms.is_some_and(|next| next <= self.now_ms))
-        else {
+        let Some(held) = &mut self.held else {
             return Vec::new();
         };
-        self.held = Some(Held {
-            next_ms: Some(self.now_ms + held.interval_at(self.now_ms)),
-            ..held
-        });
-        self.act(Act::Move(held.direction), true)
+        if !held.repeat.due(self.now_ms) {
+            return Vec::new();
+        }
+        let direction = held.direction;
+        self.act(Act::Move(direction), true)
     }
 
     /// Acts on a press, or on a repeat of a held direction.
@@ -1997,6 +2353,7 @@ impl Shell {
             } => self.act_options(options, action, repeat),
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Settings => self.act_settings(action, repeat),
+            Screen::FirstBoot => self.act_first_boot(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Launching(launch) => match (action, launch.spinner) {
                 (Act::Back, Spinner::Shown) => self.cancel_launch(),
@@ -2008,10 +2365,10 @@ impl Shell {
     }
 
     /// HOME goes home, its row first focused; every layer closes without
-    /// acting. Over a launch, it asks for the game to stay behind home, and
+    /// acting. The first boot has no home to go to. Over a launch, it asks for the game to stay behind home, and
     /// only the layers over the launch close.
     fn press_home(&mut self) -> Vec<Effect> {
-        if self.request_pending() {
+        if self.request_pending() || self.first_boot.is_some() {
             return Vec::new();
         }
         self.held = None;
@@ -2030,6 +2387,7 @@ impl Shell {
             }
             Screen::HOME
                 if power_menu.is_none()
+                    && self.asked_text.is_none()
                     && self.home.view == HomeView::Recent
                     && self.home.system_focus.is_none()
                     && self.home.recent_focus == 0 =>
@@ -2039,6 +2397,7 @@ impl Shell {
             Screen::ShuttingDown => Vec::new(),
             Screen::Home { .. }
             | Screen::Settings
+            | Screen::FirstBoot
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. } => self.go_home(),
@@ -2050,11 +2409,10 @@ impl Shell {
     /// is in front.
     fn go_home(&mut self) -> Vec<Effect> {
         let in_front = self.screen.shows_the_game();
-        let mut effects = if self.screen == Screen::Playing {
-            self.pause()
-        } else {
-            Vec::new()
-        };
+        let mut effects = self.answer_text(None);
+        if self.screen == Screen::Playing {
+            effects.extend(self.pause());
+        }
         self.enter_home(0);
         if in_front {
             self.menu_until = self.menu_mapped.then_some(None);
@@ -2071,6 +2429,7 @@ impl Shell {
             return Vec::new();
         }
         self.power_menu = None;
+        self.editor = None;
         let over = match self.screen {
             Screen::HomeMenu { over, .. } => return self.close_menu(over),
             Screen::Playing => return self.pause_to_menu(),
@@ -2080,6 +2439,7 @@ impl Shell {
                 dialog: dialog.filter(|dialog| dialog.confirm != Confirm::Close),
             },
             Screen::Settings => MenuOver::Settings,
+            Screen::FirstBoot => MenuOver::FirstBoot,
             Screen::Import { dialog } => MenuOver::Import { dialog },
             Screen::Launching(launch) => MenuOver::Launching(launch),
         };
@@ -2124,9 +2484,7 @@ impl Shell {
 
     /// The held direction acts again only once pressed again.
     fn stop_repeat(&mut self) {
-        if let Some(held) = &mut self.held {
-            held.next_ms = None;
-        }
+        self.held = None;
     }
 
     /// ≡ opens the options panel of the focused game, and closes it.
@@ -2304,6 +2662,246 @@ impl Shell {
             }
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
             (Act::Accept, _) => Vec::new(),
+        }
+    }
+
+    fn clock_answered(&mut self, command: ClockCommand, taken: bool) {
+        if let ClockCommand::SetTimeZone(zone) = command {
+            // A later choice still waits for its own answer.
+            self.chosen_zone.take_if(|chosen| *chosen == zone);
+            if taken {
+                self.time_zone = zone;
+            }
+        }
+        if !taken {
+            self.notices
+                .push(NoticeKind::ClockFailed, Subject::Console, self.now_ms);
+        }
+    }
+
+    fn language_answered(&mut self, language: Language, taken: bool) {
+        self.chosen_language.take_if(|chosen| *chosen == language);
+        if taken {
+            self.language = language;
+        } else {
+            self.notices
+                .push(NoticeKind::LanguageFailed, Subject::Console, self.now_ms);
+        }
+    }
+
+    /// Whether the first boot shows, with no menu over it.
+    fn first_boot_in_front(&self) -> bool {
+        self.screen == Screen::FirstBoot && self.power_menu.is_none()
+    }
+
+    /// The first boot shows again once a menu over it closes: a list of
+    /// choices focuses the current one, the rest keeps its focus.
+    fn return_to_first_boot(&mut self) {
+        let language = self.language();
+        if let Some(first_boot) = &mut self.first_boot {
+            first_boot.focus_choices(language, self.preferences.ui_scale);
+        }
+        if let Some(lists) = &mut self.zone_lists {
+            lists.focus_current_city();
+        }
+    }
+
+    /// The row of the date and time step that has the focus, with nothing
+    /// over it.
+    fn focused_clock_row(&self) -> Option<ClockRow> {
+        let first_boot = self
+            .first_boot
+            .as_ref()
+            .filter(|_| self.first_boot_in_front())
+            .filter(|_| self.zone_lists.is_none() && self.editor.is_none())
+            .filter(|first_boot| first_boot.step() == Step::DateAndTime)?;
+        Some(first_boot.clock_row())
+    }
+
+    /// The focused button of the last step, a menu over it or not; none under
+    /// the help on preparing a drive.
+    pub(super) fn focused_games_button(&self) -> Option<GamesButton> {
+        let first_boot = self
+            .first_boot
+            .as_ref()
+            .filter(|first_boot| first_boot.step() == Step::Games && !first_boot.help())?;
+        Some(first_boot.games_button(self.import.new_games()))
+    }
+
+    /// The help on preparing a drive has nothing to focus.
+    fn act_first_boot_help(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Back => {
+                if let Some(first_boot) = &mut self.first_boot {
+                    first_boot.help = false;
+                }
+                self.stop_repeat();
+                Vec::new()
+            }
+            Act::Accept => Vec::new(),
+        }
+    }
+
+    fn act_first_boot(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.editor.is_some() {
+            return self.act_editor(action, repeat);
+        }
+        if self.zone_lists.is_some() {
+            return self.act_zone_lists(action, repeat);
+        }
+        if self.first_boot.as_ref().is_some_and(FirstBoot::help) {
+            return self.act_first_boot_help(action, repeat);
+        }
+        let games = self.import.new_games();
+        let clock_row = self.focused_clock_row();
+        let language = self.language();
+        let Some(first_boot) = &mut self.first_boot else {
+            return Vec::new();
+        };
+        match action {
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                if first_boot.move_focus(direction, &self.controllers, games) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            Act::Move(_) if clock_row == Some(ClockRow::TimeFormat) => {
+                self.stop_repeat();
+                self.preferences.hour_cycle = Some(match self.hour_cycle() {
+                    HourCycle::TwentyFour => HourCycle::Twelve,
+                    HourCycle::Twelve => HourCycle::TwentyFour,
+                });
+                vec![Effect::StoreSettings]
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Back => {
+                if first_boot.back(language, self.preferences.ui_scale) {
+                    self.stop_repeat();
+                    Vec::new()
+                } else {
+                    self.boundary(None, false)
+                }
+            }
+            Act::Accept => self.accept_first_boot(),
+        }
+    }
+
+    /// A on a step: what it chooses applies at once, and the next step shows.
+    fn accept_first_boot(&mut self) -> Vec<Effect> {
+        let mut language = self.language();
+        let games_button = self.focused_games_button();
+        let Some(first_boot) = &mut self.first_boot else {
+            return Vec::new();
+        };
+        let step = first_boot.step();
+        let mut effects = match step {
+            Step::Language => {
+                language = first_boot.language();
+                self.chosen_language = Some(language);
+                vec![Effect::SetLanguage(language)]
+            }
+            Step::Controller => {
+                if !first_boot.check_controller(&self.controllers) {
+                    return Vec::new();
+                }
+                Vec::new()
+            }
+            Step::DateAndTime => match first_boot.clock_row() {
+                ClockRow::TimeZone => return vec![Effect::ReadTimeZones],
+                ClockRow::Date | ClockRow::Time => return vec![Effect::ReadClock],
+                ClockRow::TimeFormat => return Vec::new(),
+                ClockRow::Next => Vec::new(),
+            },
+            Step::InterfaceSize => {
+                self.preferences.ui_scale = first_boot.ui_scale();
+                vec![Effect::StoreSettings]
+            }
+            Step::Games => {
+                if games_button == Some(GamesButton::PrepareDrive) {
+                    first_boot.help = true;
+                    self.stop_repeat();
+                    return Vec::new();
+                }
+                Vec::new()
+            }
+        };
+        effects.extend(first_boot.complete().map(Effect::RecordFirstBoot));
+        if let Some(next) = step.next() {
+            first_boot.enter_next(next, language, self.preferences.ui_scale);
+        } else {
+            self.first_boot = None;
+            self.enter_home(0);
+            if games_button == Some(GamesButton::Import) {
+                effects.extend(self.open_import());
+            }
+        }
+        self.stop_repeat();
+        effects
+    }
+
+    /// A keeps the value edited, B gives it up.
+    fn act_editor(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => {
+                let moved = self
+                    .editor
+                    .as_mut()
+                    .is_some_and(|editor| editor.act(direction));
+                if moved {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            Act::Accept => {
+                self.stop_repeat();
+                self.editor
+                    .take()
+                    .map(|editor| Effect::SetClock(editor.command()))
+                    .into_iter()
+                    .collect()
+            }
+            Act::Back => {
+                self.stop_repeat();
+                self.editor = None;
+                Vec::new()
+            }
+        }
+    }
+
+    /// A opens a region, then sets the time zone of a city and closes both
+    /// lists; B goes back from the cities to the regions, then to the row.
+    fn act_zone_lists(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        let Some(lists) = &mut self.zone_lists else {
+            return Vec::new();
+        };
+        match action {
+            Act::Move(direction) => {
+                if lists.step(direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            Act::Accept => {
+                let zone = lists.accept();
+                self.stop_repeat();
+                let Some(zone) = zone else {
+                    return Vec::new();
+                };
+                self.zone_lists = None;
+                self.chosen_zone = Some(zone.clone());
+                vec![Effect::SetClock(ClockCommand::SetTimeZone(zone))]
+            }
+            Act::Back => {
+                if !lists.back() {
+                    self.zone_lists = None;
+                }
+                self.stop_repeat();
+                Vec::new()
+            }
         }
     }
 
@@ -2626,6 +3224,10 @@ impl Shell {
                 self.screen = Screen::Settings;
                 Vec::new()
             }
+            MenuOver::FirstBoot => {
+                self.screen = Screen::FirstBoot;
+                Vec::new()
+            }
             MenuOver::Import { dialog } => {
                 self.screen = Screen::Import { dialog };
                 Vec::new()
@@ -2651,7 +3253,7 @@ impl Shell {
                 self.resume_in_front(instance)
             }
             (MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. }, None)
-            | (MenuOver::Launching(_), _) => Vec::new(),
+            | (MenuOver::FirstBoot | MenuOver::Launching(_), _) => Vec::new(),
         }
     }
 
@@ -2685,6 +3287,10 @@ impl Shell {
             }
             MenuOver::Import { .. } => {
                 self.screen = Screen::Import { dialog: None };
+                stop
+            }
+            MenuOver::FirstBoot => {
+                self.screen = Screen::FirstBoot;
                 stop
             }
         }
@@ -2826,6 +3432,7 @@ impl Shell {
             } => *dialog = None,
             Screen::Settings
             | Screen::Launching(_)
+            | Screen::FirstBoot
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -2987,6 +3594,10 @@ impl Shell {
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
+        // A game started: the first boot was done, even if its record was lost.
+        self.first_boot = None;
+        self.zone_lists = None;
+        self.editor = None;
         self.tell_save_error();
         if self.screen == Screen::ShuttingDown {
             return self.adopt_to_stop(mapped, paused);

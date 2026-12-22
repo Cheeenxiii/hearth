@@ -2,7 +2,7 @@
 
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSetRef, EventType, InputEvent, KeyCode};
 
-use super::layout::{Layout, id};
+use super::layout::{Layout, Position, id};
 
 /// Trigger travel, in thousandths of the axis range, at which a trigger counts
 /// as pressed, and below which it counts as released again.
@@ -77,10 +77,20 @@ pub struct Pad {
     /// pressed (B=0, Y=1, SELECT=2, START=3, UP=4, DOWN=5, LEFT=6, RIGHT=7,
     /// A=8, X=9, L=10, R=11, L2=12, R2=13, L3=14, R3=15).
     pub buttons: u16,
+    /// The controls held, whatever they press in the game, each as the
+    /// RetroPad button of its position.
+    pub held: u16,
     /// Left analog stick.
     pub left: Stick,
     /// Right analog stick.
     pub right: Stick,
+}
+
+impl Pad {
+    /// Whether the button at `position` is held.
+    pub fn holds(&self, position: Position) -> bool {
+        self.held & position.mask() != 0
+    }
 }
 
 /// The reported range of one absolute axis.
@@ -154,8 +164,6 @@ pub struct Mapper {
     face_codes: FaceCodes,
     layout: Layout,
     pad: Pad,
-    /// The controls held, each as the RetroPad button of its position.
-    held: u16,
     /// The D-pad directions the left stick is pushed towards.
     stick: u16,
     ranges: Ranges,
@@ -210,9 +218,9 @@ impl Mapper {
     fn set_button(&mut self, button: u16, pressed: bool) {
         let mask = 1 << button;
         if pressed {
-            self.held |= mask;
+            self.pad.held |= mask;
         } else {
-            self.held &= !mask;
+            self.pad.held &= !mask;
         }
         self.update_buttons();
     }
@@ -220,8 +228,12 @@ impl Mapper {
     /// The D-pad wins over the stick, so that a game never sees two opposite
     /// directions, which no original controller could send.
     fn update_buttons(&mut self) {
-        let stick = if self.held & DPAD == 0 { self.stick } else { 0 };
-        self.pad.buttons = self.layout.buttons(self.held) | stick;
+        let stick = if self.pad.held & DPAD == 0 {
+            self.stick
+        } else {
+            0
+        };
+        self.pad.buttons = self.layout.buttons(self.pad.held) | stick;
     }
 
     /// Follows the left stick with the D-pad directions, when the layout asks

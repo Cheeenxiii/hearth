@@ -30,20 +30,25 @@ use tracing::{debug, error, info};
 use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
+use crate::clock::{self, ClockCommand, time_zones};
 use crate::drives::DriveId;
+use crate::first_boot_view::FirstBootView;
 use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
+use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView, Identity, ImportStep,
-    Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome,
-    Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
+    self, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
+    DialogButton, Display, DisplayEvent, DisplayName, Effect, GameButtons, GameOption, HomeView,
+    Identity, ImportStep, Input, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice,
+    NoticeKind, Outcome, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell, Subject,
+    SystemButton,
 };
 use crate::supervisor::Command;
+use crate::text_view::{self, TextEntryView};
 
 pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
@@ -58,6 +63,8 @@ pub struct Services {
     pub power: Sender<PowerCommand>,
     pub volume: VolumeSender,
     pub brightness: Sender<BrightnessCommand>,
+    pub language: Sender<Language>,
+    pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
 }
 
@@ -72,6 +79,15 @@ pub struct ShellControllerRust {
     about: About,
     /// The systems whose games the console runs.
     systems: Vec<SystemId>,
+    text_entry: UniquePtr<TextEntryView>,
+}
+
+impl ShellControllerRust {
+    fn publish_text_entry(&mut self) {
+        if let Some(view) = self.text_entry.as_mut() {
+            view.publish(self.shell.text_entry());
+        }
+    }
 }
 
 impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
@@ -104,6 +120,7 @@ impl ShellController {
                 services,
                 button_labels: ffi::ButtonLabels::Position,
                 about: About::read(),
+                text_entry: TextEntryView::create(),
                 systems,
             }),
         })
@@ -128,6 +145,7 @@ impl ShellController {
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
         self.as_mut().publish(&before);
+        self.as_mut().rust_mut().publish_text_entry();
         self.as_mut().request_game_buttons(&before);
         for effect in effects {
             self.as_mut().run(effect);
@@ -153,7 +171,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 56] = [
+        let changes: [(bool, Notify); 71] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -297,6 +315,66 @@ impl ShellController {
                 Self::system_focus_changed,
             ),
             (
+                before.first_boot.open != after.first_boot.open,
+                Self::first_boot_open_changed,
+            ),
+            (
+                before.first_boot.step != after.first_boot.step,
+                Self::first_boot_step_changed,
+            ),
+            (
+                before.first_boot.focus != after.first_boot.focus,
+                Self::first_boot_focus_changed,
+            ),
+            (
+                before.first_boot.games != after.first_boot.games,
+                Self::first_boot_games_changed,
+            ),
+            (
+                before.first_boot.help != after.first_boot.help,
+                Self::first_boot_help_changed,
+            ),
+            (
+                before.first_boot.controllers != after.first_boot.controllers,
+                Self::controllers_changed,
+            ),
+            (
+                before.first_boot.time_zone != after.first_boot.time_zone,
+                Self::time_zone_changed,
+            ),
+            (
+                before.first_boot.twelve_hour != after.first_boot.twelve_hour,
+                Self::twelve_hour_changed,
+            ),
+            (
+                before.first_boot.zone_regions != after.first_boot.zone_regions,
+                Self::zone_regions_changed,
+            ),
+            (
+                before.first_boot.zone_region != after.first_boot.zone_region,
+                Self::zone_region_changed,
+            ),
+            (
+                before.first_boot.zone_cities != after.first_boot.zone_cities,
+                Self::zone_cities_changed,
+            ),
+            (
+                before.first_boot.zone_city != after.first_boot.zone_city,
+                Self::zone_city_changed,
+            ),
+            (
+                before.first_boot.zone_current_city != after.first_boot.zone_current_city,
+                Self::zone_current_city_changed,
+            ),
+            (
+                before.first_boot.edited_field != after.first_boot.edited_field,
+                Self::edited_field_changed,
+            ),
+            (
+                before.first_boot.edited_values != after.first_boot.edited_values,
+                Self::edited_values_changed,
+            ),
+            (
                 before.settings_open != after.settings_open,
                 Self::settings_open_changed,
             ),
@@ -383,6 +461,30 @@ impl ShellController {
             Effect::SetBrightness(percent) => {
                 return self.ask_backlight(BrightnessCommand::Set(percent));
             }
+            Effect::SetLanguage(language) => {
+                if self.services.language.try_send(language).is_err() {
+                    error!("nothing sets the language any more");
+                }
+                return;
+            }
+            Effect::SetClock(command) => {
+                if self.services.clock.try_send(command).is_err() {
+                    error!("nothing sets the clock any more");
+                }
+                return;
+            }
+            Effect::ReadTimeZones => match time_zones(self.shell.language()) {
+                Ok(zones) => return self.handle_now(Input::TimeZones(zones)),
+                Err(error) => {
+                    error!(%error, "cannot list the time zones");
+                    return;
+                }
+            },
+            Effect::ReadClock => {
+                let (date, time) = clock::now(self.shell.time_zone());
+                return self.handle_now(Input::Clock { date, time });
+            }
+            Effect::RecordFirstBoot(step) => Command::RecordFirstBoot(step),
             Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
@@ -534,10 +636,54 @@ impl ShellController {
         }
     }
 
-    pub(crate) fn key(self: Pin<&mut Self>, key: Key, pressed: bool, time: u32) {
-        if let Some(action) = input::from_key(key) {
+    pub(crate) fn key(
+        mut self: Pin<&mut Self>,
+        key: Key,
+        text: &QString,
+        pressed: bool,
+        time: u32,
+    ) {
+        if self.shell.is_typing() {
+            let now_ms = input::event_time(time, input::now_ms());
+            for typed in input::typing_from_key(key, &text.to_string(), pressed) {
+                self.as_mut().handle(now_ms, Input::Typing(typed));
+            }
+        } else if let Some(action) = input::from_key(key) {
             self.press(action, pressed, time);
         }
+    }
+
+    pub(crate) fn touch_keyboard(
+        self: Pin<&mut Self>,
+        finger: i32,
+        phase: ffi::TouchPhase,
+        x: f64,
+        y: f64,
+    ) {
+        let phase = match phase {
+            ffi::TouchPhase::TouchDown => Phase::Down,
+            ffi::TouchPhase::TouchMoved => Phase::Moved,
+            ffi::TouchPhase::TouchUp => Phase::Up,
+            _ => Phase::Cancelled,
+        };
+        self.handle_now(Input::Typing(text_entry::Input::Touch {
+            finger,
+            phase,
+            x,
+            y,
+        }));
+    }
+
+    pub(crate) fn place_text_caret(self: Pin<&mut Self>, position: i32) {
+        let Some((_, entry)) = self.shell.text_entry() else {
+            return;
+        };
+        let index = text_view::char_index(&entry.text(), position);
+        self.handle_now(Input::Typing(text_entry::Input::PlaceCaret(index)));
+    }
+
+    pub(crate) fn cancel_text(self: Pin<&mut Self>) {
+        self.handle_now(Input::Typing(text_entry::Input::Cancel));
     }
 
     fn press(self: Pin<&mut Self>, action: state::Action, pressed: bool, time: u32) {
@@ -583,6 +729,33 @@ impl ShellController {
 
     pub(crate) fn controller_player(self: Pin<&mut Self>, id: u32, number: u32) {
         self.handle_now(Input::Controller(ControllerEvent::Player { id, number }));
+    }
+
+    pub(crate) fn controller_named(self: Pin<&mut Self>, id: u32, name: &QString) {
+        let name = name.to_string();
+        self.handle_now(Input::Controller(ControllerEvent::Named { id, name }));
+    }
+
+    pub(crate) fn controller_connection(
+        self: Pin<&mut Self>,
+        id: u32,
+        connection: ffi::ControllerConnection,
+    ) {
+        let connection = match connection {
+            ffi::ControllerConnection::BuiltIn => Connection::BuiltIn,
+            ffi::ControllerConnection::Usb => Connection::Usb,
+            ffi::ControllerConnection::Bluetooth => Connection::Bluetooth,
+            // A later protocol version may know more.
+            _ => Connection::Unknown,
+        };
+        self.handle_now(Input::Controller(ControllerEvent::Connection {
+            id,
+            connection,
+        }));
+    }
+
+    pub(crate) fn controller_active(self: Pin<&mut Self>, id: u32) {
+        self.handle_now(Input::Controller(ControllerEvent::Active { id }));
     }
 
     pub(crate) fn controller_removed(self: Pin<&mut Self>, id: u32) {
@@ -633,6 +806,14 @@ impl ShellController {
         self.view.screen
     }
 
+    pub(crate) fn language(&self) -> Language {
+        self.view.language
+    }
+
+    pub(crate) fn first_boot_view(&self) -> &FirstBootView {
+        &self.view.first_boot
+    }
+
     pub(crate) fn locale(&self) -> QString {
         QString::from(self.view.language.locale())
     }
@@ -646,11 +827,7 @@ impl ShellController {
     }
 
     pub(crate) fn recent_games(&self) -> QList<i32> {
-        let mut games = QList::default();
-        for &game in &self.view.recent_games {
-            games.append(game);
-        }
-        games
+        list(self.view.recent_games.iter().copied())
     }
 
     pub(crate) fn recent_focus(&self) -> i32 {
@@ -755,11 +932,7 @@ impl ShellController {
     }
 
     pub(crate) fn menu_entries(&self) -> QList<i32> {
-        let mut entries = QList::default();
-        for &entry in &self.view.menu_entries {
-            entries.append(entry.repr);
-        }
-        entries
+        list(self.view.menu_entries.iter().map(|entry| entry.repr))
     }
 
     pub(crate) fn menu_focus(&self) -> i32 {
@@ -771,11 +944,7 @@ impl ShellController {
     }
 
     pub(crate) fn power_rows(&self) -> QList<i32> {
-        let mut rows = QList::default();
-        for &row in &self.view.power_rows {
-            rows.append(row.repr);
-        }
-        rows
+        list(self.view.power_rows.iter().map(|row| row.repr))
     }
 
     pub(crate) fn power_focus(&self) -> i32 {
@@ -832,11 +1001,7 @@ impl ShellController {
     }
 
     pub(crate) fn players(&self) -> QList<i32> {
-        let mut players = QList::default();
-        for &player in &self.view.players {
-            players.append(player);
-        }
-        players
+        list(self.view.players.iter().copied())
     }
 
     pub(crate) fn button_labels(&self) -> ffi::ButtonLabels {
@@ -1045,11 +1210,7 @@ impl ShellController {
     }
 
     pub(crate) fn settings_rows(&self) -> QList<i32> {
-        let mut rows = QList::default();
-        for &row in &self.view.settings_rows {
-            rows.append(row.repr);
-        }
-        rows
+        list(self.view.settings_rows.iter().map(|row| row.repr))
     }
 
     pub(crate) fn settings_focus(&self) -> i32 {
@@ -1097,11 +1258,11 @@ impl ShellController {
     }
 
     pub(crate) fn settings_sections(&self) -> QList<i32> {
-        let mut sections = QList::default();
-        for section in Section::ALL {
-            sections.append(settings_section(section).repr);
-        }
-        sections
+        list(
+            Section::ALL
+                .into_iter()
+                .map(|section| settings_section(section).repr),
+        )
     }
 
     pub(crate) fn console_version(&self) -> QString {
@@ -1117,6 +1278,10 @@ impl ShellController {
             .memory_gb
             .and_then(|memory| i32::try_from(memory).ok())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn text_entry(&self) -> *mut TextEntryView {
+        self.text_entry.as_mut_ptr()
     }
 
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {
@@ -1194,6 +1359,7 @@ struct View {
     notices: Vec<NoticeView>,
     players: Vec<i32>,
     system_focus: ffi::SystemButton,
+    first_boot: FirstBootView,
     settings_open: bool,
     import: ImportView,
     settings_place: ffi::SettingsPlace,
@@ -1389,12 +1555,15 @@ impl View {
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching(_),
+                over:
+                    MenuOver::Game | MenuOver::Settings | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
-            Screen::Settings | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
-                (None, None)
-            }
+            Screen::Settings
+            | Screen::FirstBoot
+            | Screen::Launching(_)
+            | Screen::Playing
+            | Screen::ShuttingDown => (None, None),
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -1410,6 +1579,7 @@ impl View {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings => ffi::Screen::SettingsScreen,
+                Screen::FirstBoot => ffi::Screen::FirstBoot,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
@@ -1481,11 +1651,13 @@ impl View {
                 .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
             players: shell
+                .controllers()
                 .players()
-                .iter()
-                .map(|&player| i32::try_from(player).unwrap_or(i32::MAX))
+                .into_iter()
+                .map(count)
                 .collect(),
             system_focus: system_button(home.system_focus),
+            first_boot: FirstBootView::of(shell),
             settings_open: shell.settings_open(),
             import: ImportView::of(shell),
             settings_place: settings_place(settings.place()),
@@ -1518,6 +1690,7 @@ impl View {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
         }
+        self.first_boot = self.first_boot.after(&before.first_boot);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -1735,7 +1908,7 @@ fn game_button(position: Position) -> GameButton {
     }
 }
 
-fn interface_size(scale: UiScale) -> ffi::InterfaceSize {
+pub(crate) fn interface_size(scale: UiScale) -> ffi::InterfaceSize {
     match scale {
         UiScale::Standard => ffi::InterfaceSize::StandardSize,
         UiScale::Large => ffi::InterfaceSize::LargeSize,
@@ -1787,6 +1960,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
+        NoticeKind::ClockFailed => ffi::NoticeKind::ClockFailed,
+        NoticeKind::LanguageFailed => ffi::NoticeKind::LanguageFailed,
         NoticeKind::SwitchFailed => ffi::NoticeKind::SwitchFailed,
         NoticeKind::GamesToImport(_) => ffi::NoticeKind::GamesToImport,
         NoticeKind::NoGamesFound => ffi::NoticeKind::NoGamesFound,
@@ -1851,12 +2026,24 @@ fn unix_ms(time: SystemTime) -> i64 {
         .unwrap_or_default()
 }
 
-/// A count or position as Qt's `int`; libraries never come near the limit.
-fn index(value: usize) -> i32 {
+pub(crate) fn list(values: impl Iterator<Item = i32>) -> QList<i32> {
+    let mut list = QList::default();
+    for value in values {
+        list.append(value);
+    }
+    list
+}
+
+pub(crate) fn count(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-fn optional_index(value: Option<usize>) -> i32 {
+/// A count or position as Qt's `int`; libraries never come near the limit.
+pub(crate) fn index(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+pub(crate) fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
 }
 
