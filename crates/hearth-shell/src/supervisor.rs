@@ -32,6 +32,7 @@ use hearth_games::{
 };
 use tracing::{error, info, warn};
 
+use crate::first_boot::{self, Step};
 use crate::library::Library;
 use crate::logind;
 use crate::paths::Paths;
@@ -54,6 +55,8 @@ pub enum Command {
     TakeInhibitor,
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
+    /// Records that the first boot is done up to a step.
+    RecordFirstBoot(Step),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -352,6 +355,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::StoreSettings(settings) => self.store(settings).await,
+            Command::RecordFirstBoot(step) => {
+                self.record_first_boot(step).await;
+                false
+            }
             Command::Kill => {
                 self.kill().await;
                 false
@@ -388,6 +395,14 @@ impl<R: Fn(Input)> Supervisor<R> {
         let before = std::mem::replace(&mut self.settings, settings);
         let changed = game_settings(&before) != game_settings(&self.settings);
         changed && !self.settings_owed && self.configure().await
+    }
+
+    async fn record_first_boot(&self, completed: Step) {
+        let file = self.paths.first_boot.clone();
+        match blocking::unblock(move || first_boot::record(&file, completed)).await {
+            Ok(()) => info!(?completed, "first boot step"),
+            Err(error) => error!(%error, "cannot record the first boot"),
+        }
     }
 
     /// Gives the open game the settings; returns whether it ended instead.

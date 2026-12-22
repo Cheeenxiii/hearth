@@ -216,9 +216,10 @@ pub enum Scenario {
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
     Games,
-    /// From home, with a gamepad alone, the first game of the library starts and is played
-    /// for ten minutes with replayed input; then the power key is held, and the game writes
-    /// its save as the console powers off. The sound card must have played the game's sound.
+    /// With a gamepad alone, the first boot is done, then the first game of the library
+    /// starts and is played for ten minutes with replayed input; then the power key is held,
+    /// and the game writes its save as the console powers off. The sound card must have
+    /// played the game's sound.
     Play,
     /// As `play`, but instead of playing, the player goes from the game to home and back
     /// fifty times, then plays on; the same game process carries on throughout.
@@ -226,8 +227,9 @@ pub enum Scenario {
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
     ShellKilled,
-    /// From home on a console without games, with a gamepad alone, the games of a USB drive
-    /// are imported; then the first one starts, is played and writes its save as in `play`.
+    /// With a gamepad alone, the first boot of a console without games leads to the import of
+    /// those of a USB drive; then the first one starts, is played and writes its save as in
+    /// `play`.
     Import,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
