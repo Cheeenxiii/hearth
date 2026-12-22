@@ -295,14 +295,14 @@ impl Session<'_> {
     }
 
     /// Captures home, the HOME menu's choice of screens and the companion
-    /// while a display is connected, the HOME menu over home, a game with
-    /// a cover, the system row and Settings, for `LEFT_ALONE` its picture
-    /// dimmed and off, the recent row scrolled to its end, then, past the
-    /// row's slots, the library and the HOME menu over it, and from
+    /// while a display is connected, the HOME menu over home, a game with a
+    /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
+    /// and off, the recent row scrolled to its end, then, past the row's
+    /// slots, the library and the HOME menu over it, and from
     /// `PLAYED_LIBRARY` a game played, moved to the display and back, and
-    /// closed, with its options before it is played and while it is paused, or
-    /// into `IMPORT_LIBRARY` an import from a USB drive; returns what the
-    /// checks found.
+    /// closed, with its options before it is played and while it is paused,
+    /// and a slow launch cancelled, or into `IMPORT_LIBRARY` an import from a
+    /// USB drive; returns what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -902,6 +902,41 @@ impl Session<'_> {
                         .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
                 },
                 "the end of the game's unit",
+            )?;
+
+            for _ in 0..fixture::SLOW {
+                press(plumber, "ui_right")?;
+            }
+            press(plumber, "ui_accept")?;
+            let slow = capture(
+                "launch-slow",
+                MOVING,
+                &|frame| layout.shows_spinner(frame, &home, fixture::SLOW),
+                "the spinner of a slow launch",
+            )?;
+            if !layout.shows_hint(&slow) {
+                failures.push("no hint shows with the spinner".to_owned());
+            }
+            press(plumber, "ui_back")?;
+            capture(
+                "launch-cancelled",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, fixture::SLOW, tiles).is_empty()
+                        && !layout.shows_spinner(frame, &home, fixture::SLOW)
+                },
+                "home after a launch cancelled",
+            )?;
+            wait_until(
+                || {
+                    let log = read_log(&shell_log)?;
+                    Ok(log
+                        .lines()
+                        .filter(|line| line.contains("game ended"))
+                        .count()
+                        == 2)
+                },
+                "the end of the cancelled game's unit",
             )?;
         }
 
