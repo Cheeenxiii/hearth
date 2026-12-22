@@ -33,7 +33,7 @@ use hearth_games::{
 use tracing::{error, info, warn};
 
 use crate::library::Library;
-use crate::logind;
+use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::state::{Input, RecoveredGame};
@@ -458,7 +458,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         if self.inhibitor.is_some() {
             return;
         }
-        match logind::inhibit().await {
+        match logind::inhibit(Inhibit::Delay).await {
             Ok(fd) => self.inhibitor = Some(fd),
             Err(error) => {
                 error!(%error, "cannot delay sleep and shutdown: games are not saved before them")

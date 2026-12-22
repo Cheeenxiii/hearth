@@ -6,7 +6,7 @@
 //! is awake. `PrepareForSleep(true)` gives it the time to pause a game, and
 //! `PrepareForShutdown(true)` to close it; it then releases the inhibitor and
 //! the system goes on. It takes a new one on `PrepareForSleep(false)`, or if
-//! the shutdown is cancelled.
+//! the shutdown is cancelled. An import holds a second one, which blocks sleep.
 
 use std::time::Duration;
 
@@ -45,22 +45,37 @@ async fn manager(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
         .await
 }
 
-/// Takes a delay inhibitor for sleep and shutdown; either waits for it, up
-/// to logind's `InhibitDelayMaxSec`, until the descriptor is closed.
-pub async fn inhibit() -> zbus::Result<OwnedFd> {
-    let bus = system().await?;
+/// What an inhibitor holds back, until its descriptor is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inhibit {
+    /// Sleep and shutdown wait, up to logind's `InhibitDelayMaxSec`.
+    Delay,
+    /// The console does not go to sleep during a write, not even when its lid
+    /// closes. logind looks at a closed lid again once the write ends.
+    Sleep,
+}
+
+/// Takes an inhibitor.
+pub async fn inhibit(inhibit: Inhibit) -> zbus::Result<OwnedFd> {
+    inhibit_through(&system().await?, inhibit).await
+}
+
+async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus::Result<OwnedFd> {
+    let (what, why, mode) = match inhibit {
+        Inhibit::Delay => (
+            "sleep:shutdown",
+            "Save the game before the console stops",
+            "delay",
+        ),
+        Inhibit::Sleep => ("sleep", "Finish writing to the storage", "block"),
+    };
     let reply = bus
         .call_method(
             Some(DESTINATION),
             PATH,
             Some(MANAGER),
             "Inhibit",
-            &(
-                "sleep:shutdown",
-                "Hearth",
-                "Save the game before the console stops",
-                "delay",
-            ),
+            &(what, "Hearth", why, mode),
         )
         .await?;
     reply.body().deserialize()
@@ -353,6 +368,8 @@ async fn follow_lid(report: &impl Fn(bool), following: impl FnOnce()) -> zbus::R
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::io::{self, Seek, Write};
     use std::sync::mpsc::{self, Receiver};
     use std::thread;
 
@@ -392,6 +409,24 @@ mod tests {
         }
 
         fn suspend(&self, _interactive: bool) {}
+
+        /// The descriptor names what was asked.
+        fn inhibit(
+            &self,
+            what: &str,
+            _who: &str,
+            _why: &str,
+            mode: &str,
+        ) -> zbus::fdo::Result<OwnedFd> {
+            let written = || -> io::Result<File> {
+                let mut asked = tempfile::tempfile()?;
+                write!(asked, "{mode} {what}")?;
+                asked.rewind()?;
+                Ok(asked)
+            };
+            let asked = written().map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
+            Ok(std::os::fd::OwnedFd::from(asked).into())
+        }
 
         fn reboot(&self, _interactive: bool) -> Result<(), Refusal> {
             Err(Refusal::SleepVerbNotSupported("no".into()))
@@ -520,6 +555,22 @@ mod tests {
             reports.recv_timeout(TIMEOUT)?,
             Input::RequestRefused(PowerRequest::Restart)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_blocks_sleep_and_a_game_delays_sleep_and_shutdown() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let _logind = block_on(start_logind(&bus, FakeLogind::default()))?;
+        let console = block_on(Builder::address(bus.address()).build())?;
+        let asked = |inhibit| -> Result<String, Box<dyn std::error::Error>> {
+            let held = block_on(inhibit_through(&console, inhibit))?;
+            let held = std::os::fd::OwnedFd::from(held);
+            Ok(io::read_to_string(File::from(held))?)
+        };
+        assert_eq!(asked(Inhibit::Sleep)?, "block sleep");
+        assert_eq!(asked(Inhibit::Delay)?, "delay sleep:shutdown");
         Ok(())
     }
 

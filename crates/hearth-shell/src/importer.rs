@@ -20,6 +20,7 @@ use tracing::{error, info, warn};
 
 use crate::drives::DriveId;
 use crate::io_priority;
+use crate::logind::{self, Inhibit};
 use crate::state::{Input, ScanId};
 
 /// Between two reports of how far a scan or an import is.
@@ -256,6 +257,9 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
             if let Err(error) = io_priority::set_idle() {
                 warn!(%error, "the import runs at the normal I/O priority");
             }
+            let awake = async_io::block_on(logind::inhibit(Inhibit::Sleep)).inspect_err(
+                |error| warn!(%error, "the console may go to sleep during the import"),
+            );
             let candidates: Vec<_> = games
                 .into_iter()
                 .filter_map(|game| found.contents.games.get(game).cloned())
@@ -274,6 +278,7 @@ impl<R: Fn(Input) + Clone + Send + 'static> Importer<R> {
                 };
                 report(Input::Import(event));
             });
+            drop(awake);
             report(Input::Import(Report::Finished(finished)));
         });
         if let Err(error) = spawned {
