@@ -3,16 +3,23 @@
 mod fake;
 
 use std::cell::Cell;
+use std::pin::pin;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
+use async_io::Timer;
+use futures_util::StreamExt;
+use futures_util::future::{Either, select};
 use hearth_test_inputplumber::SystemBus;
 use tempfile::TempDir;
 use zbus::connection::Builder;
+use zbus::fdo::MonitoringProxy;
+use zbus::{MatchRule, MessageStream};
 
 use self::fake::{EAP, Fake, Outcome, PSK, Result, SAE};
+use super::bus;
 use super::client::serve_through;
 use super::model::Limits;
 use super::*;
@@ -233,6 +240,32 @@ fn networkmanager_may_be_absent_start_late_and_restart() -> Result {
     shell.ask(Command::Disconnect)?;
     shell.until_wifi(|wifi| wifi.connection.is_none())?;
     eventually(|| manager.calls("DeactivateConnection") == 1)
+}
+
+#[test]
+fn networkmanager_is_asked_to_start() -> Result {
+    let mut shell = Shell::start()?;
+    let monitor = Builder::address(shell.bus.address()).build();
+    let monitor = async_io::block_on(monitor)?;
+    let rule = MatchRule::builder().member("StartServiceByName").build()?;
+    async_io::block_on(async {
+        MonitoringProxy::new(&monitor)
+            .await?
+            .become_monitor(&[rule], 0)
+            .await
+    })?;
+    // The bus also tells the monitor that it lost its name.
+    let mut calls = pin!(MessageStream::from(monitor).filter_map(async |message| {
+        let (name, _): (String, u32) = message.ok()?.body().deserialize().ok()?;
+        Some(name)
+    }));
+    shell.restart();
+    let asked = select(calls.next(), Timer::after(TIMEOUT));
+    match async_io::block_on(asked) {
+        Either::Left((name, _)) => assert_eq!(name.as_deref(), Some(bus::NAME)),
+        Either::Right(_) => return Err("nobody asked for a service".into()),
+    }
+    Ok(())
 }
 
 #[test]
