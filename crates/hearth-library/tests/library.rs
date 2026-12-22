@@ -24,7 +24,7 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06
                      \0\0\0\0IDAT\0\0\0\0";
 
 struct Console {
-    _dir: TempDir,
+    dir: TempDir,
     drive: PathBuf,
     library_root: PathBuf,
     catalog: PathBuf,
@@ -41,7 +41,7 @@ impl Console {
         fs::create_dir_all(&catalog)?;
         let library = Library::open(&library_root, &catalog)?;
         Ok(Self {
-            _dir: dir,
+            dir,
             drive,
             library_root,
             catalog,
@@ -78,9 +78,28 @@ impl Console {
         Ok(report)
     }
 
-    fn reopen(&mut self) -> Result<(), hearth_library::Error> {
-        self.library = Library::open(&self.library_root, &self.catalog)?;
-        Ok(())
+    /// Closes the library, calls `change` on its files, and opens it again.
+    fn reopen_after(
+        self,
+        change: impl FnOnce(&Path) -> TestResult,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let Self {
+            dir,
+            drive,
+            library_root,
+            catalog,
+            library,
+        } = self;
+        drop(library);
+        change(&library_root)?;
+        let library = Library::open(&library_root, &catalog)?;
+        Ok(Self {
+            dir,
+            drive,
+            library_root,
+            catalog,
+            library,
+        })
     }
 
     fn titles(&self) -> Result<Vec<String>, hearth_library::Error> {
@@ -756,19 +775,20 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
     Ok(())
 }
 
-fn database(console: &Console) -> rusqlite::Result<rusqlite::Connection> {
-    rusqlite::Connection::open(console.library_root.join("library.sqlite"))
+fn database(library_root: &Path) -> rusqlite::Result<rusqlite::Connection> {
+    rusqlite::Connection::open(library_root.join("library.sqlite"))
 }
 
 #[test]
 fn opening_completes_an_import_interrupted_after_the_move() -> TestResult {
-    let mut console = Console::new()?;
+    let console = Console::new()?;
     console.put("a.gba", b"a")?;
     console.import_all()?;
-    database(&console)?.execute("UPDATE games SET installed = 0", [])?;
-    fs::write(console.library_root.join("incoming/left-over"), b"x")?;
-
-    console.reopen()?;
+    let console = console.reopen_after(|root| {
+        database(root)?.execute("UPDATE games SET installed = 0", [])?;
+        fs::write(root.join("incoming/left-over"), b"x")?;
+        Ok(())
+    })?;
     assert_eq!(console.titles()?, ["a"]);
     assert!(console.incoming_is_empty()?);
     Ok(())
@@ -776,17 +796,16 @@ fn opening_completes_an_import_interrupted_after_the_move() -> TestResult {
 
 #[test]
 fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
-    let mut console = Console::new()?;
+    let console = Console::new()?;
     console.put("a.gba", b"a")?;
     console.put("b.gba", b"b")?;
     console.import_all()?;
     let b = console.library.game(&id_of(b"b"))?.ok_or("b")?;
-    fs::rename(
-        b.content.parent().ok_or("no parent")?,
-        console.library_root.join("incoming/removed"),
-    )?;
-
-    console.reopen()?;
+    let console = console.reopen_after(|root| {
+        let game = b.content.parent().ok_or("no parent")?;
+        fs::rename(game, root.join("incoming/removed"))?;
+        Ok(())
+    })?;
     assert_eq!(console.titles()?, ["a"]);
     assert_eq!(
         console.library.last_known_title(&b.id)?.as_deref(),
@@ -797,19 +816,33 @@ fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
 }
 
 #[test]
+fn a_removal_frees_its_space_before_its_record_is_written() -> TestResult {
+    let console = Console::new()?;
+    console.put("a.gba", b"a")?;
+    console.import_all()?;
+    let console = console.reopen_after(|root| {
+        Ok(database(root)?.execute_batch(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON games
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )?)
+    })?;
+    assert!(console.library.remove(&id_of(b"a")).is_err());
+    assert_eq!(fs::read_dir(console.library_root.join("games"))?.count(), 0);
+    assert!(console.incoming_is_empty()?);
+
+    let console =
+        console.reopen_after(|root| Ok(database(root)?.execute_batch("DROP TRIGGER refuse")?))?;
+    assert!(console.titles()?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_lost_database_never_deletes_games() -> TestResult {
-    let mut console = Console::new()?;
+    let console = Console::new()?;
     console.put("a.gba", b"a")?;
     console.import_all()?;
     let content = console.library.game(&id_of(b"a"))?.ok_or("a")?.content;
-    for name in ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
-        let path = console.library_root.join(name);
-        if path.exists() {
-            fs::remove_file(path)?;
-        }
-    }
-
-    console.reopen()?;
+    let console = console.reopen_after(|root| Ok(fs::remove_file(root.join("library.sqlite"))?))?;
     assert!(console.titles()?.is_empty());
     assert!(content.exists());
     let report = console.import_all()?;
@@ -818,16 +851,27 @@ fn a_lost_database_never_deletes_games() -> TestResult {
     Ok(())
 }
 
+/// A file mapped in shared memory needs free space each time the library opens.
+#[test]
+fn the_open_database_has_no_shared_memory_file() -> TestResult {
+    let console = Console::new()?;
+    console.put("a.gba", b"a")?;
+    console.import_all()?;
+    assert!(console.library_root.join("library.sqlite-wal").exists());
+    assert!(!console.library_root.join("library.sqlite-shm").exists());
+    Ok(())
+}
+
 #[test]
 fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
-    let mut console = Console::new()?;
+    let console = Console::new()?;
     console.put("a.gba", b"a")?;
     console.import_all()?;
     let future = id_of(b"future");
     let future_dir = console.library_root.join("games").join(future.to_string());
     fs::create_dir_all(future_dir.join("disc 1"))?;
-    {
-        let db = database(&console)?;
+    let console = console.reopen_after(|root| {
+        let db = database(root)?;
         db.execute_batch(
             "ALTER TABLE games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
              CREATE TABLE collections (name TEXT PRIMARY KEY) STRICT;
@@ -838,23 +882,25 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
              VALUES (?1, 'n64', 'Future', 'z64', 1, 0, 1)",
             [future.to_string()],
         )?;
-    }
-
-    console.reopen()?;
+        Ok(())
+    })?;
     assert_eq!(console.titles()?, ["a"]);
     assert!(future_dir.join("disc 1").exists());
-    let installed: bool = database(&console)?.query_row(
-        "SELECT installed FROM games WHERE id = ?1",
-        [future.to_string()],
-        |row| row.get(0),
-    )?;
-    assert!(installed);
-    let version: i64 =
-        database(&console)?.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    assert_eq!(version, 2);
     console.put("b.gba", b"b")?;
     console.import_all()?;
     assert_eq!(console.titles()?, ["a", "b"]);
+    console.reopen_after(|root| {
+        let db = database(root)?;
+        let installed: bool = db.query_row(
+            "SELECT installed FROM games WHERE id = ?1",
+            [future.to_string()],
+            |row| row.get(0),
+        )?;
+        assert!(installed);
+        let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        assert_eq!(version, 2);
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -1133,13 +1179,14 @@ fn a_fake_end_record_in_the_comment_is_checked_too() -> TestResult {
 
 #[test]
 fn a_row_written_before_a_crash_shows_no_game() -> TestResult {
-    let mut console = Console::new()?;
-    database(&console)?.execute(
-        "INSERT INTO games (id, system, title, extension, size, added, installed)
-         VALUES (?1, 'gba', 'Pending', 'gba', 1, 0, 0)",
-        [id_of(b"pending").to_string()],
-    )?;
-    console.reopen()?;
+    let console = Console::new()?.reopen_after(|root| {
+        database(root)?.execute(
+            "INSERT INTO games (id, system, title, extension, size, added, installed)
+             VALUES (?1, 'gba', 'Pending', 'gba', 1, 0, 0)",
+            [id_of(b"pending").to_string()],
+        )?;
+        Ok(())
+    })?;
     assert!(console.titles()?.is_empty());
     console.put("Pending.gba", b"pending")?;
     console.import_all()?;
@@ -1149,11 +1196,10 @@ fn a_row_written_before_a_crash_shows_no_game() -> TestResult {
 
 #[test]
 fn a_leftover_from_replacing_a_directory_does_not_block_imports() -> TestResult {
-    let mut console = Console::new()?;
+    let console = Console::new()?;
     console.put("a.gba", b"a")?;
     console.import_all()?;
-    fs::remove_file(console.library_root.join("library.sqlite"))?;
-    console.reopen()?;
+    let console = console.reopen_after(|root| Ok(fs::remove_file(root.join("library.sqlite"))?))?;
     fs::create_dir_all(console.library_root.join("incoming/replaced/left"))?;
     let report = console.import_all()?;
     assert_eq!(report.imported, [id_of(b"a")]);

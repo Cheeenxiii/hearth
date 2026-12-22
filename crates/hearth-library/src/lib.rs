@@ -11,6 +11,7 @@
 
 mod catalog;
 mod cover;
+mod database;
 mod format;
 mod import;
 mod interrupt;

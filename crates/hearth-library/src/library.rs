@@ -10,10 +10,10 @@
 //!
 //! A directory under `games/` is always a whole game. An import writes the game's row,
 //! not installed, then moves the synced directory into `games/`, then marks the row
-//! installed; a removal moves the directory out to `incoming/` before marking the row
-//! removed. [`Library::open`] completes either after a crash. Rows are never deleted: a
-//! removed game keeps its title, which names its save, and its favourite and play time,
-//! which come back if it is imported again, as its save does.
+//! installed; a removal moves the directory out to `incoming/` and deletes it before
+//! marking the row removed. [`Library::open`] completes either after a crash. Rows are
+//! never deleted: a removed game keeps its title, which names its save, and its favourite
+//! and play time, which come back if it is imported again, as its save does.
 
 use std::collections::HashSet;
 use std::fs;
@@ -23,37 +23,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, SystemId};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
 use tracing::{info, warn};
 
 use crate::cover::ArtFormat;
-
-/// Version of the database schema this version writes. Schema changes are additive (new
-/// tables, new columns with defaults), so that a version rolled back to reads and writes
-/// a database a newer version created.
-const SCHEMA: i64 = 1;
-
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS games (
-    id TEXT PRIMARY KEY,
-    system TEXT NOT NULL,
-    title TEXT NOT NULL,
-    extension TEXT NOT NULL,
-    cover TEXT,
-    size INTEGER NOT NULL,
-    added INTEGER NOT NULL,
-    installed INTEGER NOT NULL,
-    favourite INTEGER NOT NULL DEFAULT 0,
-    play_seconds INTEGER NOT NULL DEFAULT 0,
-    last_played INTEGER
-) STRICT;
-CREATE TABLE IF NOT EXISTS sources (
-    name TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    game TEXT NOT NULL REFERENCES games (id),
-    PRIMARY KEY (name, size)
-) STRICT;
-";
+use crate::database;
 
 const GAME_COLUMNS: &str =
     "id, system, title, extension, cover, size, added, favourite, play_seconds, last_played";
@@ -113,25 +87,15 @@ impl Library {
     /// Opens the library under `root`, creating it if needed; `catalog` is the directory
     /// of catalog files ([ADR 0018](../../../docs/adr/0018-game-library.md)). Clears
     /// imports interrupted by a crash and reconciles the database with the game files.
-    /// Blocks on file I/O: call it off the UI thread.
+    /// Needs no free space when the library exists. Only one `Library` at a time can have
+    /// a root open. Blocks on file I/O: call it off the UI thread.
     pub fn open(root: &Path, catalog: &Path) -> Result<Self> {
         fs::create_dir_all(root.join("games"))?;
         let incoming = root.join("incoming");
-        if incoming.exists() {
-            fs::remove_dir_all(&incoming)?;
-        }
         fs::create_dir_all(&incoming)?;
+        empty_dir(&incoming)?;
 
-        let db = Connection::open(root.join("library.sqlite"))?;
-        db.pragma_update(None, "journal_mode", "WAL")?;
-        db.pragma_update(None, "synchronous", "FULL")?;
-        db.pragma_update(None, "foreign_keys", true)?;
-        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        db.execute_batch(SCHEMA_SQL)?;
-        if version < SCHEMA {
-            db.pragma_update(None, "user_version", SCHEMA)?;
-        }
-
+        let db = database::open(&root.join("library.sqlite"))?;
         let library = Self {
             root: root.to_owned(),
             catalog: catalog.to_owned(),
@@ -139,7 +103,12 @@ impl Library {
             import_lock: Mutex::new(()),
             commit_lock: Mutex::new(()),
         };
-        library.reconcile()?;
+        match library.reconcile() {
+            Err(error) if is_storage_full(&error) => {
+                warn!("storage full: an interrupted change is left to the next opening");
+            }
+            reconciled => reconciled?,
+        }
         Ok(library)
     }
 
@@ -208,7 +177,9 @@ impl Library {
     }
 
     /// Removes a game from the console: its files are deleted, its record kept. Its save
-    /// is not the library's and stays. False when no such game is installed.
+    /// is not the library's and stays. False when no such game is installed. The files go
+    /// first, so that a full storage has room for the record; a removal that fails after
+    /// them is completed by calling this again or by the next opening.
     pub fn remove(&self, id: &GameId) -> Result<bool> {
         let _commit = lock(&self.commit_lock);
         if !self.is_installed(id)? {
@@ -218,31 +189,19 @@ impl Library {
         if removed.exists() {
             fs::remove_dir_all(&removed)?;
         }
-        let moved = match fs::rename(self.game_dir(id), &removed) {
-            Ok(()) => true,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-            Err(error) => return Err(error.into()),
-        };
-        let marked = sync_dir(&self.root.join("games"))
-            .map_err(Error::from)
-            .and_then(|()| {
-                self.db()
-                    .execute(
-                        "UPDATE games SET installed = 0 WHERE id = ?1",
-                        [id.to_string()],
-                    )
-                    .map_err(Error::from)
-            });
-        if let Err(error) = marked {
-            if moved {
-                fs::rename(&removed, self.game_dir(id))?;
-            }
-            return Err(error);
+        match fs::rename(self.game_dir(id), &removed) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => sync_dir(&self.root.join("games"))?,
         }
         match fs::remove_dir_all(&removed) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(true),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
         }
+        self.db().execute(
+            "UPDATE games SET installed = 0 WHERE id = ?1",
+            [id.to_string()],
+        )?;
+        Ok(true)
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -425,6 +384,25 @@ impl Library {
 /// Panics abort the process, so a lock is never poisoned in practice.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the database could not grow because the storage is full.
+fn is_storage_full(error: &Error) -> bool {
+    matches!(error, Error::Database(error)
+        if error.sqlite_error_code() == Some(ErrorCode::DiskFull))
+}
+
+/// Deletes everything in `dir`, keeping `dir`, whose recreation could need free space.
+fn empty_dir(dir: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Makes the entries of a directory durable.

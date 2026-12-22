@@ -1,6 +1,6 @@
 # 0018: Game library: one database, games by id, titles from an open catalog, packages for art
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended (2026-12-22)
 
 ## Context
 From M3 the shell lists the games on the console, imports them from a USB drive mounted read-only by udisks2, and shows a title and, when one exists, a cover for each ([content.md](../design/content.md#import), [experience.md](../design/experience.md#home)). Hearth ships no art ([assets.md](../design/assets.md)), and a game must never show its file name or anything that reveals emulation ([experience.md](../design/experience.md#principles)). The library must survive a power cut during an import, and a rollback to the previous version must still read it ([lifecycle.md](../design/lifecycle.md#update)).
@@ -47,3 +47,6 @@ Box art published by stores, libretro-thumbnails, ScreenScraper, IGDB and SteamG
 
 ## What would change it
 A licence-compatible source of box art keyed by hash; formats spanning several files (PS1 `.cue` and `.bin`, M4), which need a game directory with several files and an id defined over them; a need for package signatures, which nothing in v1 requires since the player is trusted with their own files.
+
+## Amended (2026-12-22)
+- **Full storage.** `Library::open` needs no free space once the library exists: the database is opened with SQLite's exclusive locking mode, which keeps the index of the write-ahead log in memory instead of in a `-shm` file. Durability is unchanged (`synchronous=FULL`). One process at a time can have the library open. An interrupted change that cannot be recorded for lack of space is left to the next opening. A removal deletes the game's files before marking its row removed, so that the space they free lets the row be written; a removal interrupted in between is completed by the next opening.
