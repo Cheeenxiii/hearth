@@ -25,6 +25,7 @@ mod home;
 mod import;
 mod levels;
 mod notices;
+mod profiles;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -33,15 +34,17 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hearth_games::{Exit, GameId};
+use hearth_games::{Exit, GameId, ProfileId};
 use hearth_library::Play;
 
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
 use crate::library::Library;
+use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{Preferences, Settings};
 use displays::{DisplayEffect, Displays};
 use import::ImportAccept;
+use profiles::{ProfilesAccept, WhoPlays};
 
 pub use controllers::{ControllerEvent, Controllers};
 pub use displays::{
@@ -51,6 +54,7 @@ pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::Volume;
 pub use notices::{Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, Subject};
+pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -86,6 +90,8 @@ pub const REPEAT_FAST_INTERVAL_MS: u64 = 40;
 pub enum Action {
     Accept,
     Back,
+    /// The screen's single action, `action` in the protocol.
+    Action,
     Up,
     Down,
     Left,
@@ -103,7 +109,7 @@ impl Action {
             Self::Down => Some(Direction::Down),
             Self::Left => Some(Direction::Left),
             Self::Right => Some(Direction::Right),
-            Self::Accept | Self::Back | Self::Guide | Self::Quick => None,
+            Self::Accept | Self::Back | Self::Action | Self::Guide | Self::Quick => None,
         }
     }
 
@@ -113,6 +119,7 @@ impl Action {
         match self {
             Self::Accept => Act::Accept,
             Self::Back => Act::Back,
+            Self::Action => Act::Edit,
             Self::Guide | Self::Quick => Act::Home,
             Self::Up => Act::Move(Direction::Up),
             Self::Down => Act::Move(Direction::Down),
@@ -127,6 +134,8 @@ impl Action {
 enum Act {
     Accept,
     Back,
+    /// Edits the focused profile, the one such action of the screens yet.
+    Edit,
     Home,
     Move(Direction),
 }
@@ -154,6 +163,10 @@ pub enum Input {
     Tick,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
+    /// The number of columns the view gives the pictures of profiles.
+    AvatarColumns(usize),
+    /// The answer to an [`Effect::Profile`].
+    Profile(ProfileReport),
     /// `hearth_shell_v1.foreground`; `None` is home.
     Foreground(Option<String>),
     /// `hearth_shell_v1.game_mapped`.
@@ -270,6 +283,11 @@ pub enum Effect {
     TitleChanged {
         game: usize,
     },
+    /// The library's history of every game changed, with the current profile.
+    HistoryChanged,
+    /// Asks the library to change the profiles, after the game effects issued
+    /// before it.
+    Profile(ProfileRequest),
     /// Asks logind for a sleep, a restart or a power off. The shell pauses
     /// or closes a game when logind announces it, whoever asked for it.
     Request(PowerRequest),
@@ -378,6 +396,11 @@ pub enum Confirm {
     Close,
     /// Stop the import that copies; over its screen.
     StopImport,
+    /// Close the open game for `to` to become the current profile; over
+    /// Profiles.
+    SwitchProfile { to: ProfileId },
+    /// Remove the profile whose page shows; over it.
+    RemoveProfile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -412,6 +435,9 @@ pub enum Screen {
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
+    /// The Profiles screen, with a confirm dialog over it or not;
+    /// [`Shell::profiles`] tells what it shows.
+    Profiles { dialog: Option<Dialog> },
     /// From the chosen game to its first frame.
     Launching {
         game: usize,
@@ -457,6 +483,10 @@ pub enum MenuOver {
     Import {
         dialog: Option<Dialog>,
     },
+    /// The Profiles screen, with its dialog, as home.
+    Profiles {
+        dialog: Option<Dialog>,
+    },
     /// A launch showing its spinner, which goes on under the menu.
     Launching {
         game: usize,
@@ -475,15 +505,20 @@ impl Screen {
     fn takes_input(&self) -> bool {
         matches!(
             self,
-            Self::Home { .. } | Self::Settings | Self::Import { .. } | Self::HomeMenu { .. }
+            Self::Home { .. }
+                | Self::Settings
+                | Self::Import { .. }
+                | Self::Profiles { .. }
+                | Self::HomeMenu { .. }
         )
     }
 
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
-            Self::Home { dialog } | Self::Import { dialog } | Self::HomeMenu { dialog, .. } => {
-                dialog.as_mut()
-            }
+            Self::Home { dialog }
+            | Self::Import { dialog }
+            | Self::Profiles { dialog }
+            | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
             Self::Settings | Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
         }
     }
@@ -605,6 +640,7 @@ enum Accepts {
     Section(Section),
     Row(SettingsRow),
     Import(ImportAccept),
+    Profiles(ProfilesAccept),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
@@ -640,7 +676,7 @@ impl Held {
 fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direction) -> Option<T> {
     let index = list.iter().position(|&item| Some(item) == focused)?;
     let next = match direction {
-        Direction::Up => index.checked_sub(1)?,
+        Direction::Up | Direction::Left => index.checked_sub(1)?,
         _ => index + 1,
     };
     list.get(next).copied()
@@ -652,6 +688,9 @@ pub struct Shell {
     home: Home,
     settings_screen: SettingsScreen,
     import: Import,
+    profiles: Profiles,
+    /// "Who's playing?", under the switch dialog or the HOME menu or not.
+    who_plays: Option<WhoPlays>,
     /// The settings but for the memory of the displays, which `displays`
     /// keeps.
     preferences: Preferences,
@@ -707,12 +746,14 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(library: Library, settings: Settings) -> Self {
+    pub fn new(library: Library, profiles: Profiles, settings: Settings) -> Self {
         Self {
             library,
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
             import: Import::default(),
+            profiles,
+            who_plays: None,
             preferences: settings.preferences,
             screen: Screen::HOME,
             menu_entry: None,
@@ -823,7 +864,10 @@ impl Shell {
         };
         let game_open = self.suspended_game().is_some();
         let leads_home = match over {
-            MenuOver::Game | MenuOver::Settings | MenuOver::Import { .. } => true,
+            MenuOver::Game
+            | MenuOver::Settings
+            | MenuOver::Import { .. }
+            | MenuOver::Profiles { .. } => true,
             MenuOver::Home { .. } => self.home.view != HomeView::Recent,
             MenuOver::Launching { .. } => false,
         };
@@ -962,6 +1006,14 @@ impl Shell {
             .map(|session| session.game)
     }
 
+    /// The game whose unit is alive and that the shell is not closing.
+    fn open_game(&self) -> Option<usize> {
+        self.session
+            .as_ref()
+            .filter(|session| session.stopping.is_none())
+            .map(|session| session.game)
+    }
+
     /// The time played since the open game started, up to its last pause.
     pub fn session_length(&self) -> Duration {
         self.session
@@ -1014,6 +1066,7 @@ impl Shell {
                 .filter(|_| !self.launching_with_spinner())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
             spinner,
+            self.profiles.next_deadline_ms(),
             self.displays.next_deadline_ms(),
             self.notices.next_expiry_ms(),
         ]
@@ -1034,6 +1087,7 @@ impl Shell {
                     | Input::SleepAvailable(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Profile(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -1042,6 +1096,18 @@ impl Shell {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
+        effects.extend(self.show_next_history());
+        self.profiles.follow_spinner(now_ms);
+        if !matches!(
+            self.screen,
+            Screen::Home { .. }
+                | Screen::HomeMenu {
+                    over: MenuOver::Home { .. },
+                    ..
+                }
+        ) {
+            self.who_plays = None;
+        }
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.
         if !self.screen_row_focused() {
@@ -1120,6 +1186,11 @@ impl Shell {
                 self.home.columns = columns.max(1);
                 Vec::new()
             }
+            Input::AvatarColumns(columns) => {
+                self.profiles.set_picture_columns(columns);
+                Vec::new()
+            }
+            Input::Profile(report) => self.profile_reported(report),
             Input::Foreground(foreground) => self.foreground_changed(foreground),
             Input::GameMapped(instance) => self.game_mapped(instance),
             Input::GameGone(instance) => self.game_gone(instance),
@@ -1333,10 +1404,14 @@ impl Shell {
             | Screen::Import {
                 dialog: Some(dialog),
             }
+            | Screen::Profiles {
+                dialog: Some(dialog),
+            }
             | Screen::HomeMenu {
                 dialog: Some(dialog),
                 ..
             } => Accepts::Button(dialog),
+            Screen::Home { dialog: None } if self.who_plays.is_some() => self.profiles_accepts(),
             Screen::Home { dialog: None } => {
                 if let (HomeView::Recent, Some(button)) = (self.home.view, self.home.system_focus) {
                     return Accepts::System(button);
@@ -1363,6 +1438,7 @@ impl Shell {
                 Place::Page(_) => Accepts::Nothing,
             },
             Screen::Import { dialog: None } => self.import_accepts(),
+            Screen::Profiles { dialog: None } => self.profiles_accepts(),
             Screen::HomeMenu { dialog: None, .. } => match self.menu_entry() {
                 Some(MenuEntry::Volume | MenuEntry::Screen | MenuEntry::Brightness) | None => {
                     Accepts::Nothing
@@ -1482,6 +1558,7 @@ impl Shell {
                 over: MenuOver::Home { .. },
                 ..
             } => {
+                self.who_plays = None;
                 self.screen = Screen::HOME;
                 Vec::new()
             }
@@ -1499,6 +1576,14 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::Import { dialog: None };
+                Vec::new()
+            }
+            Screen::Profiles { .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Profiles { .. },
+                ..
+            } => {
+                self.screen = Screen::Profiles { dialog: None };
                 Vec::new()
             }
             Screen::ShuttingDown => Vec::new(),
@@ -1697,10 +1782,14 @@ impl Shell {
             return self.act_dialog(action, repeat);
         }
         match self.screen {
+            Screen::Home { .. } if let Some(who) = self.who_plays => {
+                self.act_who_plays(who, action, repeat)
+            }
             Screen::Home { .. } if action == Act::Home => self.open_menu(),
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Settings => self.act_settings(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
+            Screen::Profiles { .. } => self.act_profiles(action, repeat),
             Screen::Launching { .. } => self.act_launching(action),
             Screen::Playing if action == Act::Home => self.pause_to_menu(),
             Screen::Playing | Screen::ShuttingDown => Vec::new(),
@@ -1722,6 +1811,7 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Edit => Vec::new(),
             Act::Accept | Act::Back | Act::Home if self.request_pending() => Vec::new(),
             Act::Accept => self.request(row),
             Act::Back => {
@@ -1799,16 +1889,18 @@ impl Shell {
         }
     }
 
-    /// A opens the button's screen, B goes back to the recent row.
+    /// On a button of home, A opens its screen and B goes back to the recent
+    /// row.
     fn act_system_row(&mut self, button: SystemButton, action: Act) -> Vec<Effect> {
         match (action, button) {
+            (Act::Accept, SystemButton::Profile) => self.open_profiles(),
             (Act::Accept, SystemButton::Import) => return self.open_import(),
             (Act::Accept, SystemButton::Settings) => {
                 self.settings_screen = SettingsScreen::default();
                 self.screen = Screen::Settings;
             }
             (Act::Back, _) => self.home.system_focus = None,
-            (Act::Home | Act::Move(_), _) => {}
+            (Act::Home | Act::Edit | Act::Move(_), _) => {}
         }
         Vec::new()
     }
@@ -1840,12 +1932,14 @@ impl Shell {
                 self.stop_repeat();
                 Vec::new()
             }
-            (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Rows, Act::Accept | Act::Back | Act::Move(_)) => {
+                self.act_settings_row(action, repeat)
+            }
             (Place::Page(_), Act::Back) => {
                 self.settings_screen.place = Place::Rows;
                 Vec::new()
             }
-            (Place::Page(_), Act::Accept) => Vec::new(),
+            (Place::Page(_), Act::Accept) | (_, Act::Edit) => Vec::new(),
             (Place::Sections | Place::Page(_), Act::Move(direction)) => {
                 self.boundary(Some(direction), repeat)
             }
@@ -1877,7 +1971,7 @@ impl Shell {
                 Vec::new()
             }
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
-            (Act::Accept | Act::Home, _) => Vec::new(),
+            (Act::Accept | Act::Home | Act::Edit, _) => Vec::new(),
         }
     }
 
@@ -1898,22 +1992,30 @@ impl Shell {
         }
     }
 
-    /// A on a game, from the recent row or the library. A game a previous
+    /// A on a game, from the recent row or the library: resumes it, or plays
+    /// it once the player has told who plays. A game a previous
     /// shell left running may still be adopted: nothing starts until
     /// recovery is done.
     fn activate(&mut self, game: usize) -> Vec<Effect> {
         if self.recovering {
-            return Vec::new();
+            Vec::new()
+        } else if self.open_game() == Some(game) {
+            self.resume_from_home()
+        } else if self.ask_who_plays(game) {
+            Vec::new()
+        } else {
+            self.play(game)
         }
+    }
+
+    /// Launches `game`, once the player has agreed to close the open one.
+    fn play(&mut self, game: usize) -> Vec<Effect> {
         let Some(session) = &self.session else {
             return self.start(game);
         };
         if session.stopping.is_some() {
             self.launch_after_stop(game);
             return Vec::new();
-        }
-        if session.game == game {
-            return self.resume_from_home();
         }
         self.screen = Screen::Home {
             dialog: Some(Dialog::new(Confirm::Switch { to: game })),
@@ -1922,6 +2024,7 @@ impl Shell {
     }
 
     fn launch(&mut self, game: usize) {
+        self.take_who_plays();
         self.screen = Screen::Launching {
             game,
             spinner: Spinner::Waiting {
@@ -1947,7 +2050,11 @@ impl Shell {
         self.begin(game)
     }
 
+    /// The game starts for the current profile, once that is the one chosen.
     fn begin(&mut self, game: usize) -> Vec<Effect> {
+        if !self.profiles.settled() {
+            return self.change_profile();
+        }
         self.session = Some(Session::new(game, None));
         vec![Effect::StartGame { game }]
     }
@@ -2022,6 +2129,7 @@ impl Shell {
                 _ => self.open_menu(),
             },
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
+            (Act::Edit, _) => Vec::new(),
         }
     }
 
@@ -2029,6 +2137,7 @@ impl Shell {
     fn dismiss_dialog(&mut self) {
         if let Screen::Home { dialog }
         | Screen::Import { dialog }
+        | Screen::Profiles { dialog }
         | Screen::HomeMenu { dialog, .. } = &mut self.screen
         {
             *dialog = None;
@@ -2041,6 +2150,8 @@ impl Shell {
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => Vec::new(),
             (Confirm::StopImport, _) => self.stop_import(),
+            (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),
+            (Confirm::RemoveProfile, _) => self.remove_profile(),
         }
     }
 
@@ -2147,6 +2258,7 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.adjust(focused, direction, repeat),
+            Act::Edit => Vec::new(),
             Act::Back | Act::Home | Act::Accept if self.request_pending() => Vec::new(),
             Act::Back | Act::Home => self.close_menu(over),
             Act::Accept => match focused {
@@ -2202,12 +2314,13 @@ impl Shell {
         }
     }
 
-    /// HOME over home or the Import screen opens the menu over it, dialog
-    /// included.
+    /// HOME over home, the Import screen or Profiles opens the menu over it,
+    /// dialog included.
     fn open_menu(&mut self) -> Vec<Effect> {
         let over = match self.screen {
             Screen::Home { dialog } => MenuOver::Home { dialog },
             Screen::Import { dialog } => MenuOver::Import { dialog },
+            Screen::Profiles { dialog } => MenuOver::Profiles { dialog },
             _ => return Vec::new(),
         };
         self.screen = Screen::HomeMenu { over, dialog: None };
@@ -2249,6 +2362,10 @@ impl Shell {
                 self.screen = Screen::Import { dialog };
                 Vec::new()
             }
+            MenuOver::Profiles { dialog } => {
+                self.screen = Screen::Profiles { dialog };
+                Vec::new()
+            }
             MenuOver::Launching { game } => {
                 self.screen = Screen::Launching {
                     game,
@@ -2266,15 +2383,17 @@ impl Shell {
         match (over, self.shown_instance()) {
             (MenuOver::Game, _) => self.close_menu(over),
             (
-                MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. },
+                MenuOver::Home { .. }
+                | MenuOver::Settings
+                | MenuOver::Import { .. }
+                | MenuOver::Profiles { .. },
                 Some(instance),
             ) => {
                 self.screen = Screen::Playing;
                 self.menu_until = Some(Some(instance.clone()));
                 self.resume_in_front(instance)
             }
-            (MenuOver::Home { .. } | MenuOver::Settings | MenuOver::Import { .. }, None)
-            | (MenuOver::Launching { .. }, _) => Vec::new(),
+            (_, _) => Vec::new(),
         }
     }
 
@@ -2298,6 +2417,7 @@ impl Shell {
             MenuOver::Home { .. }
             | MenuOver::Settings
             | MenuOver::Import { .. }
+            | MenuOver::Profiles { .. }
             | MenuOver::Launching { .. } => Vec::new(),
         }
     }
@@ -2316,6 +2436,7 @@ impl Shell {
                 self.show_home(vec![Effect::StopGame])
             }
             MenuOver::Home { .. } | MenuOver::Launching { .. } => {
+                self.who_plays = None;
                 self.screen = Screen::HOME;
                 vec![Effect::StopGame]
             }
@@ -2327,10 +2448,15 @@ impl Shell {
                 self.screen = Screen::Import { dialog: None };
                 vec![Effect::StopGame]
             }
+            MenuOver::Profiles { .. } => {
+                self.screen = Screen::Profiles { dialog: None };
+                vec![Effect::StopGame]
+            }
         }
     }
 
     fn enter_home(&mut self, recent_focus: usize) {
+        self.who_plays = None;
         self.screen = Screen::HOME;
         self.home.show_recent(recent_focus);
     }
@@ -2441,8 +2567,13 @@ impl Shell {
                 _ => Screen::HOME,
             };
         }
+        // Removing a profile is not about the game.
+        let close_switch = |dialog: &mut Option<Dialog>| {
+            dialog.take_if(|dialog| matches!(dialog.confirm, Confirm::SwitchProfile { .. }));
+        };
         match &mut self.screen {
             Screen::Home { dialog } => *dialog = None,
+            Screen::Profiles { dialog } => close_switch(dialog),
             Screen::HomeMenu {
                 over: MenuOver::Home { dialog: under },
                 dialog,
@@ -2454,6 +2585,13 @@ impl Shell {
                 over: MenuOver::Settings | MenuOver::Import { .. },
                 dialog,
             } => *dialog = None,
+            Screen::HomeMenu {
+                over: MenuOver::Profiles { dialog: under },
+                dialog,
+            } => {
+                close_switch(under);
+                *dialog = None;
+            }
             Screen::Settings
             | Screen::Import { .. }
             | Screen::Launching { .. }
@@ -2461,8 +2599,12 @@ impl Shell {
             | Screen::HomeMenu { .. }
             | Screen::ShuttingDown => {}
         }
-        // The focused entry may have gone with the game: the menu then shows
-        // as if opened anew.
+        self.forget_gone_entry();
+    }
+
+    /// The focused entry may have gone with what it was about: the menu then
+    /// shows as if opened anew.
+    fn forget_gone_entry(&mut self) {
         let entries = self.menu_entries();
         self.menu_entry.take_if(|entry| !entries.contains(entry));
     }
@@ -2522,14 +2664,7 @@ impl Shell {
                 over: MenuOver::Launching { game },
                 ..
             } => (game, true),
-            Screen::Home { .. }
-            | Screen::Settings
-            | Screen::Import { .. }
-            | Screen::Playing
-            | Screen::HomeMenu { .. }
-            | Screen::ShuttingDown => {
-                return Vec::new();
-            }
+            _ => return Vec::new(),
         };
         let Some(instance) = self
             .session
@@ -2655,7 +2790,7 @@ impl Shell {
         };
         match session.stopping {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
-            Some(AfterStop::Home) => Vec::new(),
+            Some(AfterStop::Home) => self.change_profile(),
             None => {
                 self.notices.push(
                     NoticeKind::of_start(exit),
@@ -2670,22 +2805,19 @@ impl Shell {
         }
     }
 
-    /// Whether `game` is launching, its spinner under the HOME menu or not.
     fn is_launching(&self, game: usize) -> bool {
+        self.launching_game() == Some(game)
+    }
+
+    /// The game that is launching, its spinner under the HOME menu or not.
+    fn launching_game(&self) -> Option<usize> {
         match self.screen {
-            Screen::Launching {
-                game: launching, ..
-            }
+            Screen::Launching { game, .. }
             | Screen::HomeMenu {
-                over: MenuOver::Launching { game: launching },
+                over: MenuOver::Launching { game },
                 ..
-            } => launching == game,
-            Screen::Home { .. }
-            | Screen::Settings
-            | Screen::Import { .. }
-            | Screen::Playing
-            | Screen::HomeMenu { .. }
-            | Screen::ShuttingDown => false,
+            } => Some(game),
+            _ => None,
         }
     }
 
@@ -2722,7 +2854,7 @@ impl Shell {
         self.leave_game(launching);
         match session.stopping {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
-            Some(AfterStop::Home) | None => Vec::new(),
+            Some(AfterStop::Home) | None => self.change_profile(),
         }
     }
 
@@ -2765,6 +2897,7 @@ impl Shell {
         }
         let game = session.game;
         let after = session.stopping.take();
+        self.profiles.drop_choice();
         self.notices
             .push(NoticeKind::CloseFailed, Subject::Game(game), self.now_ms);
         if matches!(after, Some(AfterStop::Start { .. })) {

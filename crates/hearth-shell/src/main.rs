@@ -23,7 +23,7 @@ use hearth_shell::paths::{CATALOG_DIR, Paths};
 use hearth_shell::profiles;
 use hearth_shell::service;
 use hearth_shell::settings::Settings;
-use hearth_shell::state::{Input, Shell};
+use hearth_shell::state::{Input, Profiles, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{audio, backlight, drives, logind};
 use tracing::{error, info, warn};
@@ -111,7 +111,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
-                let (games, store, library) = match open(&engines, &paths).await {
+                let (games, store, library, profiles) = match open(&engines, &paths).await {
                     Ok(opened) => opened,
                     Err(error) => {
                         if ready.send(Err(error)).is_err() {
@@ -120,7 +120,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         return;
                     }
                 };
-                if ready.send(Ok(library.clone())).is_err() {
+                let player = profiles.current();
+                if ready.send(Ok((library.clone(), profiles))).is_err() {
                     return;
                 }
                 let Ok(qt_thread) = controller_ready.recv() else {
@@ -159,7 +160,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     Supervisor::new(games, store, engines, paths, supervised, report);
                 // The system is followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
-                    supervisor.recover(&library).await;
+                    supervisor.recover(&library, player).await;
                     supervisor.run(receiver).await;
                 });
                 if let Either::Right((_, served)) =
@@ -170,14 +171,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             });
         })
         .context("cannot start the supervisor thread")?;
-    let library = opened
+    let (library, profiles) = opened
         .recv()
         .map_err(|_| anyhow!("the supervisor thread ended"))??;
     info!(games = library.len(), "library opened");
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let shell = Shell::new(library, settings);
+    let shell = Shell::new(library, profiles, settings);
     let services = Services {
         supervisor: commands,
         power,
@@ -211,29 +212,28 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 }
 
 /// Opens the library and connects to systemd: without them the shell has
-/// nothing to offer. Returns the games the state starts with, and the current
-/// profile's history of them.
+/// nothing to offer. Returns the games the state starts with, the current
+/// profile's history of them, and the profiles.
 async fn open(
     engines: &Engines,
     paths: &Paths,
-) -> anyhow::Result<(Games, Arc<hearth_library::Library>, Library)> {
+) -> anyhow::Result<(Games, Arc<hearth_library::Library>, Library, Profiles)> {
     let (data, catalog) = (paths.data.clone(), paths.catalog.clone());
     let store = blocking::unblock(move || hearth_library::Library::open(&data, &catalog))
         .await
         .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
     let store = Arc::new(store);
     let reader = Arc::clone(&store);
-    let (profile, games, history) = blocking::unblock(move || {
-        let profile = profiles::current(&reader)?;
-        let games = reader.games()?;
-        let history = reader.history(&profile.id)?;
-        Ok::<_, hearth_library::Error>((profile, games, history))
+    let ((listed, player), games) = blocking::unblock(move || {
+        let profiles = profiles::open(&reader)?;
+        Ok::<_, hearth_library::Error>((profiles, reader.games()?))
     })
     .await
     .context("cannot read the library")?;
     let systemd = Games::connect(&paths.data)
         .await
         .context("cannot reach systemd")?;
-    let library = Library::playable(profile.id, games, history, engines);
-    Ok((systemd, store, library))
+    let library = Library::playable(games, player.history, engines);
+    let profiles = Profiles::new(listed, player.profile);
+    Ok((systemd, store, library, profiles))
 }

@@ -67,6 +67,7 @@ Item {
         focusIndex: root.shell.profileFocus
         showsFocus: root.showsFocus
         addTile: root.shell.addProfileTile
+        spinnerIndex: root.shell.profileSpinner
         opacity: root.shell.profilesPlace === Shell.AtProfiles ? 1 : 0
         visible: opacity > 0
 

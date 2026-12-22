@@ -1,4 +1,4 @@
-//! Runs game effects, holds the inhibitor of sleep and shutdown, and stores
+//! Runs game effects, changes the profiles, holds the inhibitor of sleep and shutdown, and stores
 //! the settings, one at a time, and reports their outcome as [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
@@ -14,7 +14,10 @@
 //! watched is stopped, or killed if it cannot be, then reported as
 //! `GameLost`. Each time a game stops running, paused or ended, its play
 //! time is recorded and `Played` reports the profile's new history of it,
-//! before the end if it ended.
+//! before the end if it ended. A change of the profiles is answered by its
+//! [`profiles::Report`](crate::profiles::Report): in its turn among the
+//! commands, so a game starts for a profile the library already has as the
+//! current one.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -31,6 +34,7 @@ use tracing::{error, info, warn};
 use crate::library::Library;
 use crate::logind;
 use crate::paths::Paths;
+use crate::profiles;
 use crate::settings::Settings;
 use crate::state::{Input, RecoveredGame};
 
@@ -52,6 +56,8 @@ pub enum Command {
     ReleaseInhibitor,
     /// Takes the inhibitor again.
     TakeInhibitor,
+    /// Changes the profiles.
+    Profile(profiles::Request),
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
 }
@@ -181,22 +187,25 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// Adopts the game a previous shell left running, if `games` lists it;
+    /// Adopts the game a previous shell left running, if `games` lists it and
+    /// `player`, the current profile, plays it;
     /// others are stopped, since nothing could show them. A unit that
     /// cannot be read is logged and left to the next recovery. Reports
     /// `Recovered` once, whatever the outcome.
-    pub async fn recover(&mut self, games: &Library) {
+    pub async fn recover(&mut self, games: &Library, player: ProfileId) {
         let mut adopted = None;
         match self.games.recover().await {
             Ok(recovered) => {
                 for recovered in recovered {
                     match recovered {
                         Recovered::Running(game) => {
-                            adopted = adopted.or(self.recover_game(game, false, games).await);
+                            adopted =
+                                adopted.or(self.recover_game(game, false, games, player).await);
                         }
                         Recovered::Paused(game, save) => {
                             log_paused_save(&game, save);
-                            adopted = adopted.or(self.recover_game(game, true, games).await);
+                            adopted =
+                                adopted.or(self.recover_game(game, true, games, player).await);
                         }
                         Recovered::Exited {
                             game,
@@ -221,10 +230,11 @@ impl<R: Fn(Input)> Supervisor<R> {
         game: Game,
         paused: bool,
         games: &Library,
+        player: ProfileId,
     ) -> Option<RecoveredGame> {
         let index = games
             .position(&game.id())
-            .filter(|_| self.current.is_none() && game.profile() == games.profile());
+            .filter(|_| self.current.is_none() && game.profile() == player);
         let Some(index) = index else {
             warn!(unit = %game.unit(), "stopping a game the shell cannot show");
             match game.stop().await {
@@ -326,6 +336,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.take_inhibitor().await;
                 false
             }
+            Command::Profile(request) => {
+                self.change_profiles(request).await;
+                false
+            }
             Command::StoreSettings(settings) => self.store(settings).await,
             Command::Kill => {
                 self.kill().await;
@@ -348,6 +362,17 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
             }
         }
+    }
+
+    async fn change_profiles(&self, request: profiles::Request) {
+        let library = Arc::clone(&self.library);
+        let report = blocking::unblock(move || request.carry_out(&library))
+            .await
+            .unwrap_or_else(|error| {
+                error!(?request, %error, "cannot change the profiles");
+                profiles::Report::Failed(request)
+            });
+        (self.report)(Input::Profile(report));
     }
 
     /// Stores the settings and gives the open game its own; returns whether it

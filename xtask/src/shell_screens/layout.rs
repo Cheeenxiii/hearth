@@ -134,6 +134,20 @@ const GAME_QUARTERS: [[u8; 3]; 4] = [
     [0xff, 0xff, 0xff],
 ];
 
+/// `profileTile`, `profileTileGap`: a column of a profile, narrow enough for
+/// eight in the width available, and the gap between two.
+const PROFILE_TILE: f64 = 192.0;
+const PROFILE_TILE_GAP: f64 = 16.0;
+const PROFILES_IN_ROW: f64 = 8.0;
+/// `dialogWidth`, and the line of title type.
+const DIALOG_WIDTH: f64 = 800.0;
+const TITLE_LINE: f64 = 52.0;
+/// `profileAvatar`, on a profile's page.
+const PROFILE_AVATAR: f64 = 360.0;
+/// `avatarTile`, the least width of a picture to choose, and `avatarGap`.
+const AVATAR_TILE: f64 = 144.0;
+const AVATAR_GAP: f64 = 32.0;
+
 /// The stand-in controllers, each a player dot at the bottom left.
 const CONTROLLERS: usize = 2;
 
@@ -669,8 +683,7 @@ impl Home {
     }
 
     /// The controllers stand at the bottom left: the controller icon, then
-    /// one player dot for each stand-in controller, and no more. The left of
-    /// the status bar is empty.
+    /// one player dot for each stand-in controller, and no more.
     pub fn check_controllers(&self, frame: &Frame) -> Vec<String> {
         let left = self.px(MARGIN_X);
         let bottom = self.height - self.px(MARGIN_BOTTOM);
@@ -678,15 +691,6 @@ impl Home {
         let mut failures = Vec::new();
         if !frame.draws_in(left, top, left + self.px(ICON_SIZE), bottom) {
             failures.push("no controller icon at the bottom left".to_owned());
-        }
-        let bar = self.px(MARGIN_TOP);
-        if frame.draws_in(
-            left,
-            bar,
-            self.width / 2.0,
-            bar + self.px(STATUS_BAR_HEIGHT),
-        ) {
-            failures.push("the left of the status bar draws something".to_owned());
         }
         let middle = (top + bottom) / 2.0;
         for dot in 0..=CONTROLLERS {
@@ -698,6 +702,194 @@ impl Home {
                 (true, false) => failures.push(format!("no player dot {} at x = {x:.0}", dot + 1)),
                 (false, true) => failures.push(format!("more than {CONTROLLERS} player dots")),
                 _ => {}
+            }
+        }
+        failures
+    }
+
+    /// The profile button at the left of the status bar, as high as it, with
+    /// its focus ring and the profile's name beside it only when `focused`.
+    pub fn check_profile_button(&self, frame: &Frame, focused: bool) -> Vec<String> {
+        let (left, top) = (self.px(MARGIN_X), self.px(MARGIN_TOP));
+        let bottom = top + self.px(STATUS_BAR_HEIGHT);
+        let right = left + self.px(STATUS_BAR_HEIGHT);
+        let middle = (top + bottom) / 2.0;
+        let mut failures = Vec::new();
+        if [left + INSET, right - INSET]
+            .into_iter()
+            .any(|x| frame.is_background(x, middle) != Some(false))
+        {
+            failures.push("no profile button at the left of the status bar".to_owned());
+        }
+        if self.ringed(frame, left, middle) != Some(focused) {
+            failures.push(format!(
+                "the focus ring of the profile button is not as focused: {focused}"
+            ));
+        }
+        let name = right + self.px(FOCUS_GAP + FOCUS_RING_WIDTH) + INSET;
+        if frame.draws_in(name, top, self.width / 2.0, bottom) != focused {
+            failures.push(format!("the profile's name is not as focused: {focused}"));
+        }
+        failures
+    }
+
+    /// The width of a column of a profile, with `available` to share.
+    fn profile_tile(&self, available: f64) -> f64 {
+        let gaps = (PROFILES_IN_ROW - 1.0) * self.px(PROFILE_TILE_GAP);
+        self.px(PROFILE_TILE)
+            .min((available - gaps) / PROFILES_IN_ROW)
+    }
+
+    /// A row of `tiles` columns `tile` wide from `(left, top)`, over
+    /// `surface`: each its disc, with a name under it, the disc `focused`
+    /// alone with the focus ring, and nothing drawn beside them.
+    fn check_profile_row(
+        &self,
+        frame: &Frame,
+        (left, top): (f64, f64),
+        tile: f64,
+        tiles: usize,
+        focused: usize,
+        surface: [u8; 3],
+    ) -> Vec<String> {
+        let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let disc = tile - 2.0 * ring;
+        let middle = top + disc / 2.0;
+        let name = top + disc + self.px(SPACE3);
+        let gap = self.px(PROFILE_TILE_GAP);
+        let mut failures = Vec::new();
+        for index in 0..tiles {
+            let column = left + index as f64 * (tile + gap);
+            let edges = [column + ring + INSET, column + ring + disc - INSET];
+            if edges
+                .into_iter()
+                .any(|x| frame.is(x, middle, surface) != Some(false))
+            {
+                failures.push(format!("no disc of profile {index} at x = {column:.0}"));
+            }
+            if self.ringed(frame, column + ring, middle) != Some(index == focused) {
+                failures.push(format!(
+                    "the focus ring of profile {index} is not as focus on {focused}"
+                ));
+            }
+            if !frame.differs_in(
+                column,
+                name,
+                column + tile,
+                name + self.px(LABEL_LINE),
+                surface,
+            ) {
+                failures.push(format!("profile {index} has no name"));
+            }
+        }
+        let end = left + tiles as f64 * (tile + gap) - gap;
+        for (from, to) in [(left - gap, left - 1.0), (end + 1.0, end + gap)] {
+            if frame.differs_in(from, top, to, name, surface) {
+                failures.push("something stands beside the profiles".to_owned());
+            }
+        }
+        failures
+    }
+
+    /// Profiles, of `profiles` and "Add a profile", focus on `focused`: one
+    /// row, centred between the status bar and the hints.
+    pub fn check_profiles(&self, frame: &Frame, profiles: usize, focused: usize) -> Vec<String> {
+        let tiles = profiles + 1;
+        let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X));
+        let gap = self.px(PROFILE_TILE_GAP);
+        let row = tiles as f64 * (tile + gap) - gap;
+        let disc = tile - 2.0 * self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let height = disc + self.px(SPACE3 + 2.0 * LABEL_LINE);
+        let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
+        let top = (self.px(CONTENT_TOP) + bottom - height) / 2.0;
+        let left = (self.width - row) / 2.0;
+        self.check_profile_row(frame, (left, top), tile, tiles, focused, BG_BASE)
+    }
+
+    /// "Who's playing?" over home, of `profiles`, focus on `focused`: a card
+    /// in the middle as wide as its row and its padding, at least a
+    /// dialog's, with a title and the game's over the row.
+    pub fn check_who_plays(&self, frame: &Frame, profiles: usize, focused: usize) -> Vec<String> {
+        let padding = self.px(SPACE6);
+        let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X) - 2.0 * padding);
+        let gap = self.px(PROFILE_TILE_GAP);
+        let row = profiles as f64 * (tile + gap) - gap;
+        let card = (row - 2.0 * ring + 2.0 * padding).max(self.px(DIALOG_WIDTH));
+        let names = self.px(SPACE3 + 2.0 * LABEL_LINE);
+        let titles = self.px(TITLE_LINE + LABEL_LINE);
+        let height = 2.0 * padding + titles + self.px(SPACE5) + tile - 2.0 * ring + names;
+        let (left, top) = ((self.width - card) / 2.0, (self.height - height) / 2.0);
+        let mut failures = Vec::new();
+        let middle = self.height / 2.0;
+        for (x, inside) in [
+            (left - INSET, false),
+            (left + INSET, true),
+            (left + card - INSET, true),
+            (left + card + INSET, false),
+        ] {
+            if frame.is(x, middle, BG_ELEVATED) != Some(inside) {
+                failures.push(format!("the card of Who's playing? is not {card:.0} wide"));
+            }
+        }
+        let text = left + padding;
+        for (line, height) in [(0.0, TITLE_LINE), (TITLE_LINE, LABEL_LINE)] {
+            let line = top + padding + self.px(line);
+            let end = text + self.px(HOME_TILE);
+            if !frame.differs_in(text, line, end, line + self.px(height), BG_ELEVATED) {
+                failures.push("a title of Who's playing? is missing".to_owned());
+            }
+        }
+        let tiles = (text - ring, top + padding + titles + self.px(SPACE5));
+        failures.extend(self.check_profile_row(frame, tiles, tile, profiles, focused, BG_ELEVATED));
+        failures
+    }
+
+    /// The page of a profile, its first row focused: the row's frame, and the
+    /// picture on the right half.
+    pub fn check_profile_page(&self, frame: &Frame) -> Vec<String> {
+        let mut failures = Vec::new();
+        let row = self.px(CONTENT_TOP + TITLE_LINE + SPACE4);
+        if self.framed(frame, self.px(MARGIN_X), row) != Some(true) {
+            failures.push("the first row of the profile's page is not framed".to_owned());
+        }
+        let left = self.width / 2.0 + self.px(SPACE5);
+        let middle = self.px(CONTENT_TOP + PROFILE_AVATAR / 2.0);
+        for (x, inside) in [
+            (left - INSET, false),
+            (left + INSET, true),
+            (left + self.px(PROFILE_AVATAR) - INSET, true),
+            (left + self.px(PROFILE_AVATAR) + INSET, false),
+        ] {
+            if frame.is_background(x, middle) != Some(!inside) {
+                failures.push(format!("the profile's picture does not end at x = {x:.0}"));
+            }
+        }
+        failures
+    }
+
+    /// The pictures to choose from, focus on the first: the row of discs
+    /// spans the margins.
+    pub fn check_pictures(&self, frame: &Frame) -> Vec<String> {
+        let room = self.width / self.unit - 2.0 * MARGIN_X + AVATAR_GAP;
+        let columns = (room / (AVATAR_TILE + AVATAR_GAP)).floor().max(1.0);
+        let gap = self.px(AVATAR_GAP);
+        let span = self.width - 2.0 * self.px(MARGIN_X);
+        let tile = (span - (columns - 1.0) * gap) / columns;
+        let middle = self.px(CONTENT_TOP) + tile / 2.0;
+        let mut failures = Vec::new();
+        for column in 0..columns as usize {
+            let left = self.px(MARGIN_X) + column as f64 * (tile + gap);
+            if [left + INSET, left + tile - INSET]
+                .into_iter()
+                .any(|x| frame.is_background(x, middle) != Some(false))
+            {
+                failures.push(format!("no picture {column} at x = {left:.0}"));
+            }
+            if self.ringed(frame, left, middle) != Some(column == 0) {
+                failures.push(format!(
+                    "the focus ring of picture {column} is not as focus on the first"
+                ));
             }
         }
         failures

@@ -20,6 +20,8 @@ Item {
     required property bool showsFocus
     // Whether the row ends with "Add a profile".
     property bool addTile: false
+    // The position of the tile that shows the spinner; -1 for none.
+    property int spinnerIndex: -1
     property color surface: Tokens.bgBase
 
     readonly property int tiles: shell.profiles.length + (addTile ? 1 : 0)
@@ -71,6 +73,7 @@ Item {
                 avatar: modelData.avatar
                 marked: index === root.shell.currentProfile
                 focused: root.showsFocus && index === root.focusIndex
+                spinner: index === root.spinnerIndex
                 surface: root.surface
             }
         }

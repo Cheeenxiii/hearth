@@ -3,6 +3,7 @@ import Hearth.Design
 
 // A profile in a row of profiles: its avatar, then its name on at most two
 // lines, whose room is always kept. The focus ring stays inside the column.
+// A change to it that takes long shows a spinner over a scrim.
 Item {
     id: root
 
@@ -13,6 +14,7 @@ Item {
     property alias focused: disc.focused
     property alias marked: disc.marked
     property alias surface: disc.surface
+    property bool spinner: false
     readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
 
     implicitHeight: disc.height + metrics.space3 + 2 * metrics.labelLine
@@ -23,6 +25,27 @@ Item {
         x: root.ringRoom
         width: root.width - 2 * x
         metrics: root.metrics
+    }
+
+    Rectangle {
+        anchors.fill: disc
+        radius: disc.radius
+        color: Tokens.scrim
+        opacity: root.spinner ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationBase
+                easing.type: Tokens.easingEnter
+            }
+        }
+
+        Spinner {
+            anchors.centerIn: parent
+            metrics: root.metrics
+            color: Tokens.textPrimary
+        }
     }
 
     UiText {

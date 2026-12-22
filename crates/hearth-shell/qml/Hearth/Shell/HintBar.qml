@@ -23,8 +23,9 @@ Row {
     property var hints: []
 
     // The name printed on the button: accept is the south face button, back
-    // the east one, action the north one; the D-pad has the same name everywhere. Without known
-    // labels, those of the interaction specification's hint column.
+    // the east one, action the north one; the D-pad has the same name
+    // everywhere. Without known labels, those of the interaction
+    // specification's hint column.
     function buttonName(button) {
         if (button === HintBar.LeftRight)
             return qsTr("D-pad");

@@ -75,6 +75,11 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    /// The library could not add the profile.
+    ProfileNotAdded,
+    /// The library could not change a picture, or who the current profile is.
+    ProfileNotChanged,
+    ProfileNotRemoved,
 }
 
 impl NoticeKind {
@@ -101,7 +106,10 @@ impl NoticeKind {
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed
-            | Self::SwitchFailed => Class::Failure,
+            | Self::SwitchFailed
+            | Self::ProfileNotAdded
+            | Self::ProfileNotChanged
+            | Self::ProfileNotRemoved => Class::Failure,
         }
     }
 
@@ -150,6 +158,8 @@ pub enum Subject {
     Displays,
     /// The import of games.
     Import,
+    /// The players.
+    Profiles,
     /// A USB drive.
     Drive(DriveId),
 }

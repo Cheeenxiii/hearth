@@ -12,7 +12,9 @@
 //! its log must hold the journal lines of the shell contract
 //! (`ARCHITECTURE.md`) and no warning of the QML engine.
 //!
-//! With 3 games, the shell then plays one, so that the HOME menu and its
+//! The libraries with games have three profiles, and the other one lets the
+//! shell create its profile. With 3 games, the shell then plays one as
+//! another profile, chosen in "Who's playing?", so that the HOME menu and its
 //! dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
@@ -191,10 +193,12 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
-    /// moved to the display and back, and closed, or into `IMPORT_LIBRARY`
-    /// an import from a USB drive; returns what the checks found.
+    /// system row and Settings, the profile button and Profiles, the recent
+    /// row scrolled to its end, then, past the row's slots, the library and
+    /// the HOME menu over it, and from `PLAYED_LIBRARY` "Who's playing?" and
+    /// a game played, moved to the display and back, and closed, or into
+    /// `IMPORT_LIBRARY` an import from a USB drive; returns what the checks
+    /// found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -301,6 +305,7 @@ impl Session<'_> {
         failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
         failures.extend(layout.check_system_row(&home, None));
         failures.extend(layout.check_controllers(&home));
+        failures.extend(layout.check_profile_button(&home, false));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
         failures.extend(contract.check());
@@ -488,6 +493,60 @@ impl Session<'_> {
             "home after Settings",
         )?;
 
+        let profiles = if games == 0 {
+            1
+        } else {
+            fixture::PROFILES.len()
+        };
+        press(plumber, "ui_up")?;
+        capture(
+            "home-profile",
+            STILL,
+            &|frame| layout.check_profile_button(frame, true).is_empty(),
+            "the profile button",
+        )?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "profiles",
+            STILL,
+            &|frame| layout.check_profiles(frame, profiles, 0).is_empty(),
+            "Profiles",
+        )?;
+        press(plumber, "ui_action")?;
+        capture(
+            "profile-page",
+            STILL,
+            &|frame| layout.check_profile_page(frame).is_empty(),
+            "the profile's page",
+        )?;
+        press(plumber, "ui_back")?;
+        for _ in 0..profiles {
+            press(plumber, "ui_right")?;
+        }
+        capture(
+            "profiles-add",
+            STILL,
+            &|frame| layout.check_profiles(frame, profiles, profiles).is_empty(),
+            "Add a profile",
+        )?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "profile-pictures",
+            STILL,
+            &|frame| layout.check_pictures(frame).is_empty(),
+            "the pictures",
+        )?;
+        for _ in ["the profiles", "home"] {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_down")?;
+        capture(
+            "home-from-profiles",
+            STILL,
+            &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+            "home after Profiles",
+        )?;
+
         for _ in 1..tiles {
             press(plumber, "ui_right")?;
         }
@@ -547,6 +606,27 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            press(plumber, "ui_accept")?;
+            let asks = capture(
+                "who-plays",
+                STILL,
+                &|frame| layout.check_who_plays(frame, profiles, 0).is_empty(),
+                "Who's playing?",
+            )?;
+            failures.extend(layout.check_unfocused(&asks, 0, tiles));
+            for _ in 0..fixture::PLAYER {
+                press(plumber, "ui_right")?;
+            }
+            capture(
+                "who-plays-other",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_who_plays(frame, profiles, fixture::PLAYER)
+                        .is_empty()
+                },
+                "another profile in Who's playing?",
+            )?;
             press(plumber, "ui_accept")?;
             capture(
                 "game",
@@ -718,6 +798,9 @@ impl Session<'_> {
         drop(shell);
         drop(compositor);
         failures.extend(qml_warnings(&read_log(&shell_log)?));
+        if games == PLAYED_LIBRARY {
+            failures.extend(fixture::check_player(data, catalog)?);
+        }
         Ok(failures)
     }
 

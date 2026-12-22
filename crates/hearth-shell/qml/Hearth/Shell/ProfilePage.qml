@@ -13,28 +13,6 @@ Item {
     // Whether the focused row is drawn focused.
     required property bool showsFocus
 
-    function icon(row) {
-        switch (row) {
-        case Shell.ProfileNameRow:
-            return "pencil-simple";
-        case Shell.ProfilePictureRow:
-            return "user";
-        default:
-            return "trash";
-        }
-    }
-
-    function label(row) {
-        switch (row) {
-        case Shell.ProfileNameRow:
-            return qsTr("Name");
-        case Shell.ProfilePictureRow:
-            return qsTr("Picture");
-        default:
-            return qsTr("Remove profile");
-        }
-    }
-
     Column {
         x: root.metrics.marginX
         y: root.metrics.contentTop
@@ -61,12 +39,13 @@ Item {
                 delegate: MenuRow {
                     required property int index
                     required property int modelData
+                    readonly property bool removes: modelData === Shell.RemoveProfileRow
 
                     width: rows.width
                     metrics: root.metrics
-                    text: root.label(modelData)
-                    icon: root.icon(modelData)
-                    opensPage: modelData !== Shell.RemoveProfileRow
+                    text: removes ? qsTr("Remove profile") : qsTr("Picture")
+                    icon: removes ? "trash" : "user"
+                    opensPage: !removes
                     focused: root.showsFocus && index === root.shell.profileRowFocus
                 }
             }

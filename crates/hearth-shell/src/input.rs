@@ -15,6 +15,7 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
     match action {
         ShellAction::Accept => Some(Action::Accept),
         ShellAction::Back => Some(Action::Back),
+        ShellAction::Action => Some(Action::Action),
         ShellAction::Up => Some(Action::Up),
         ShellAction::Down => Some(Action::Down),
         ShellAction::Left => Some(Action::Left),
@@ -22,7 +23,6 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
         ShellAction::Guide => Some(Action::Guide),
         ShellAction::Quick => Some(Action::Quick),
         ShellAction::Context
-        | ShellAction::Action
         | ShellAction::Option
         | ShellAction::Select
         | ShellAction::L1
@@ -175,6 +175,7 @@ mod tests {
     fn navigation_actions_map_and_others_are_ignored() {
         assert_eq!(from_action(ShellAction::Accept), Some(Action::Accept));
         assert_eq!(from_action(ShellAction::Back), Some(Action::Back));
+        assert_eq!(from_action(ShellAction::Action), Some(Action::Action));
         assert_eq!(from_action(ShellAction::Up), Some(Action::Up));
         assert_eq!(from_action(ShellAction::Down), Some(Action::Down));
         assert_eq!(from_action(ShellAction::Left), Some(Action::Left));
@@ -183,7 +184,6 @@ mod tests {
         assert_eq!(from_action(ShellAction::Quick), Some(Action::Quick));
         for ignored in [
             ShellAction::Context,
-            ShellAction::Action,
             ShellAction::Option,
             ShellAction::Select,
             ShellAction::L1,

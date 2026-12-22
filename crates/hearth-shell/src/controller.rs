@@ -22,7 +22,7 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
 use hearth_games::{Picture, Surround, SystemId};
-use hearth_library::{Candidate, Game, NotImported, Play, Reason};
+use hearth_library::{Candidate, Game, NotImported, Play, Profile, Reason};
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -37,8 +37,8 @@ use crate::settings::UiScale;
 use crate::state::{
     self, Class, Configuration, Confirm, ControllerEvent, Copying, Dialog, DialogButton, Display,
     DisplayEvent, DisplayName, Effect, HomeView, Identity, ImportStep, Input, MenuEntry, MenuOver,
-    Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, Screen, Section,
-    SettingsRow, Shell, Subject, SystemButton,
+    Milestone, Mode, Notice, NoticeKind, Outcome, Page, Place, PowerRequest, ProfileRow,
+    ProfilesPlace, Screen, Section, SettingsRow, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 
@@ -140,7 +140,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 44] = [
+        let changes: [(bool, Notify); 45] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -255,6 +255,7 @@ impl ShellController {
                 Self::settings_open_changed,
             ),
             (before.import != after.import, Self::import_changed),
+            (before.profiles != after.profiles, Self::profiles_changed),
             (
                 before.settings_place != after.settings_place,
                 Self::settings_place_changed,
@@ -299,7 +300,7 @@ impl ShellController {
         let command = match effect {
             Effect::StartGame { game } => match self.shell.library().get(game) {
                 Some(title) => Command::Start {
-                    profile: self.shell.library().profile(),
+                    profile: self.shell.profiles().current(),
                     game: title.clone(),
                 },
                 None => {
@@ -366,6 +367,8 @@ impl ShellController {
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
+            Effect::Profile(request) => Command::Profile(request),
+            Effect::HistoryChanged => return self.history_changed(),
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
@@ -404,6 +407,15 @@ impl ShellController {
         };
         let title = self.index(index(row), 0, &ffi::QModelIndex::default());
         self.data_changed(&title, &title, &QList::default());
+    }
+
+    /// The play times and dates of every title may have changed.
+    fn history_changed(self: Pin<&mut Self>) {
+        let list = ffi::QModelIndex::default();
+        if let Some(last) = self.shell.library().len().checked_sub(1) {
+            let (first, last) = (self.index(0, 0, &list), self.index(index(last), 0, &list));
+            self.data_changed(&first, &last, &QList::default());
+        }
     }
 
     /// Logs the milestone's journal line, with the id of the game it names.
@@ -472,6 +484,11 @@ impl ShellController {
     pub(crate) fn set_library_columns(self: Pin<&mut Self>, columns: i32) {
         let columns = usize::try_from(columns).unwrap_or_default();
         self.handle_now(Input::LibraryColumns(columns));
+    }
+
+    pub(crate) fn set_avatar_columns(self: Pin<&mut Self>, columns: i32) {
+        let columns = usize::try_from(columns).unwrap_or_default();
+        self.handle_now(Input::AvatarColumns(columns));
     }
 
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
@@ -738,6 +755,62 @@ impl ShellController {
 
     pub(crate) fn settings_open(&self) -> bool {
         self.view.settings_open
+    }
+
+    pub(crate) fn profiles(&self) -> QList<QVariant> {
+        let mut profiles = QList::default();
+        for profile in &self.view.profiles.listed {
+            profiles.append(QVariant::from(&profile.to_map()));
+        }
+        profiles
+    }
+
+    pub(crate) fn current_profile(&self) -> i32 {
+        self.view.profiles.current
+    }
+
+    pub(crate) fn profiles_open(&self) -> bool {
+        self.view.profiles.open
+    }
+
+    pub(crate) fn profiles_place(&self) -> ffi::ProfilesPlace {
+        self.view.profiles.place
+    }
+
+    pub(crate) fn profile_focus(&self) -> i32 {
+        self.view.profiles.focus
+    }
+
+    pub(crate) fn profile_spinner(&self) -> i32 {
+        self.view.profiles.spinner
+    }
+
+    pub(crate) fn add_profile_tile(&self) -> bool {
+        self.view.profiles.add_tile
+    }
+
+    pub(crate) fn chosen_profile(&self) -> QMap<QMapPair_QString_QVariant> {
+        self.view.profiles.chosen.to_map()
+    }
+
+    pub(crate) fn profile_rows(&self) -> QList<i32> {
+        let mut rows = QList::default();
+        for &row in &self.view.profiles.rows {
+            rows.append(row.repr);
+        }
+        rows
+    }
+
+    pub(crate) fn profile_row_focus(&self) -> i32 {
+        self.view.profiles.row_focus
+    }
+
+    pub(crate) fn avatar_focus(&self) -> i32 {
+        self.view.profiles.avatar_focus
+    }
+
+    pub(crate) fn who_plays_focus(&self) -> i32 {
+        self.view.profiles.who_plays_focus
     }
 
     pub(crate) fn import_open(&self) -> bool {
@@ -1065,6 +1138,7 @@ struct View {
     system_focus: ffi::SystemButton,
     settings_open: bool,
     import: ImportView,
+    profiles: ProfilesView,
     settings_place: ffi::SettingsPlace,
     settings_section: ffi::SettingsSection,
     settings_rows: Vec<ffi::SettingsRow>,
@@ -1166,6 +1240,107 @@ impl ImportView {
     }
 }
 
+/// The profiles, the Profiles screen and "Who's playing?".
+#[derive(Clone, PartialEq)]
+struct ProfilesView {
+    listed: Vec<ProfileView>,
+    current: i32,
+    open: bool,
+    place: ffi::ProfilesPlace,
+    focus: i32,
+    spinner: i32,
+    add_tile: bool,
+    /// The profile that a page or a dialog is about.
+    chosen: ProfileView,
+    /// Whether one is, now.
+    about_chosen: bool,
+    rows: Vec<ffi::ProfileRow>,
+    row_focus: i32,
+    avatar_focus: i32,
+    who_plays_focus: i32,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct ProfileView {
+    name: String,
+    avatar: String,
+}
+
+impl ProfileView {
+    fn of(profile: &Profile) -> Self {
+        Self {
+            name: profile.name.clone(),
+            avatar: profile.avatar.clone(),
+        }
+    }
+
+    fn to_map(&self) -> QMap<QMapPair_QString_QVariant> {
+        let mut map = QMap::default();
+        for (key, value) in [("name", &self.name), ("avatar", &self.avatar)] {
+            map.insert(
+                QString::from(key),
+                QVariant::from(&QString::from(value.as_str())),
+            );
+        }
+        map
+    }
+}
+
+impl ProfilesView {
+    fn of(shell: &Shell, dialog: Option<Dialog>) -> Self {
+        let profiles = shell.profiles();
+        let rows = shell.profile_rows();
+        let asked = matches!(
+            dialog.map(|dialog| dialog.confirm),
+            Some(Confirm::SwitchProfile { .. } | Confirm::RemoveProfile)
+        );
+        Self {
+            listed: profiles.listed().map(ProfileView::of).collect(),
+            current: index(profiles.current_index()),
+            open: shell.profiles_open(),
+            place: match profiles.place() {
+                ProfilesPlace::Profiles => ffi::ProfilesPlace::AtProfiles,
+                ProfilesPlace::Page => ffi::ProfilesPlace::AtProfilePage,
+                ProfilesPlace::Picture => ffi::ProfilesPlace::AtProfilePicture,
+                ProfilesPlace::New => ffi::ProfilesPlace::AtNewProfile,
+            },
+            focus: index(profiles.focus()),
+            spinner: optional_index(profiles.spinner()),
+            add_tile: profiles.add_tile(),
+            chosen: profiles.focused().map(ProfileView::of).unwrap_or_default(),
+            about_chosen: asked
+                || matches!(
+                    profiles.place(),
+                    ProfilesPlace::Page | ProfilesPlace::Picture
+                ),
+            row_focus: optional_index(rows.iter().position(|&row| row == shell.profile_row())),
+            rows: rows
+                .into_iter()
+                .map(|row| match row {
+                    ProfileRow::Picture => ffi::ProfileRow::ProfilePictureRow,
+                    ProfileRow::Remove => ffi::ProfileRow::RemoveProfileRow,
+                })
+                .collect(),
+            avatar_focus: index(profiles.picture()),
+            who_plays_focus: optional_index(shell.who_plays().map(|(_, profile)| profile)),
+        }
+    }
+
+    /// What a page or a dialog that closes shows stands while it fades out,
+    /// and so does what the screen does.
+    fn after(mut self, before: &Self) -> Self {
+        if !self.about_chosen {
+            self.chosen.clone_from(&before.chosen);
+            self.rows.clone_from(&before.rows);
+            self.row_focus = before.row_focus;
+        }
+        if !self.open {
+            self.spinner = before.spinner;
+        }
+        self
+    }
+}
+
 /// A notice as the view shows it; `subject` identifies it.
 #[derive(Clone, PartialEq)]
 struct NoticeView {
@@ -1209,8 +1384,9 @@ impl NoticeView {
                 Subject::Console => -1,
                 Subject::Displays => -2,
                 Subject::Import => -3,
+                Subject::Profiles => -4,
                 Subject::Drive(DriveId(drive)) => {
-                    i32::try_from(drive).map_or(i32::MIN, |drive| -3 - drive)
+                    i32::try_from(drive).map_or(i32::MIN, |drive| -4 - drive)
                 }
             },
             name,
@@ -1224,9 +1400,14 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog } | Screen::Import { dialog } => (dialog, None),
+            Screen::Home { dialog } | Screen::Import { dialog } | Screen::Profiles { dialog } => {
+                (dialog, None)
+            }
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under } | MenuOver::Import { dialog: under },
+                over:
+                    MenuOver::Home { dialog: under }
+                    | MenuOver::Import { dialog: under }
+                    | MenuOver::Profiles { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
@@ -1251,6 +1432,7 @@ impl View {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings => ffi::Screen::SettingsScreen,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
+                Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
                 Screen::Launching { .. } => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
@@ -1278,7 +1460,7 @@ impl View {
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close | Confirm::StopImport) => -1,
+                _ => optional_index(shell.who_plays().map(|(game, _)| game)),
             },
             menu_focus: optional_index(
                 shell
@@ -1313,6 +1495,7 @@ impl View {
             system_focus: system_button(home.system_focus),
             settings_open: shell.settings_open(),
             import: ImportView::of(shell),
+            profiles: ProfilesView::of(shell, home_dialog),
             settings_place: settings_place(settings.place()),
             settings_section: settings_section(settings.section()),
             settings_focus: optional_index(
@@ -1333,8 +1516,13 @@ impl View {
 
     /// This view as it follows `before`: the entries of a menu that closes
     /// stand until the next one opens, and so does what the Import screen
-    /// shows, since they are still fading out.
+    /// shows, a dialog's game and a profile's page, since they are still
+    /// fading out.
     fn after(mut self, before: &Self) -> Self {
+        if self.dialog_target < 0 {
+            self.dialog_target = before.dialog_target;
+        }
+        self.profiles = self.profiles.after(&before.profiles);
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
@@ -1375,6 +1563,8 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
+        Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
+        Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
     }
 }
 
@@ -1423,6 +1613,7 @@ fn display_mode(mode: Option<Mode>) -> ffi::DisplayMode {
 fn system_button(button: Option<SystemButton>) -> ffi::SystemButton {
     match button {
         None => ffi::SystemButton::NoButton,
+        Some(SystemButton::Profile) => ffi::SystemButton::ProfileButton,
         Some(SystemButton::Import) => ffi::SystemButton::ImportButton,
         Some(SystemButton::Settings) => ffi::SystemButton::SettingsButton,
     }
@@ -1506,6 +1697,9 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
+        NoticeKind::ProfileNotAdded => ffi::NoticeKind::ProfileNotAdded,
+        NoticeKind::ProfileNotChanged => ffi::NoticeKind::ProfileNotChanged,
+        NoticeKind::ProfileNotRemoved => ffi::NoticeKind::ProfileNotRemoved,
     }
 }
 
@@ -1575,6 +1769,7 @@ mod tests {
 
     use super::*;
     use crate::library::tests::library;
+    use crate::profiles::tests::players;
     use crate::settings::{Settings, UiScale};
     use crate::state::Action;
 
@@ -1587,7 +1782,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_settings() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = Shell::new(library(3)?, players(1), Settings::default());
         shell.handle(0, Input::Recovered(None));
         press(&mut shell, Action::Down);
         assert!(View::of(&shell).system_focus == ffi::SystemButton::ImportButton);
@@ -1626,7 +1821,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Settings::default());
+        let mut shell = Shell::new(library(20)?, players(1), Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         let home = View::of(&shell);
@@ -1701,7 +1896,7 @@ mod tests {
 
     #[test]
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = Shell::new(library(3)?, players(1), Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Right);
@@ -1749,9 +1944,105 @@ mod tests {
         Ok(())
     }
 
+    fn as_shown(shell: &Shell, before: &View) -> View {
+        View::of(shell).after(before)
+    }
+
+    #[test]
+    fn the_view_follows_profiles_and_keeps_what_fades_out() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(3)?, players(3), Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        press(&mut shell, Action::Up);
+        let home = View::of(&shell);
+        assert!(home.system_focus == ffi::SystemButton::ProfileButton);
+        assert_eq!(home.profiles.listed.len(), 3);
+        assert_eq!((home.profiles.current, home.profiles.spinner), (0, -1));
+
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Right);
+        let row = as_shown(&shell, &home);
+        assert!(row.screen == ffi::Screen::ProfilesScreen);
+        assert!(row.profiles.open && row.profiles.add_tile);
+        assert!(row.profiles.place == ffi::ProfilesPlace::AtProfiles);
+        assert_eq!(row.profiles.focus, 1);
+
+        press(&mut shell, Action::Action);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
+        let page = as_shown(&shell, &row);
+        assert!(page.profiles.place == ffi::ProfilesPlace::AtProfilePage);
+        assert!(page.home_dialog == ffi::Dialog::RemoveProfileDialog);
+        assert_eq!(page.profiles.chosen.name, "Player 2");
+        assert_eq!((page.profiles.rows.len(), page.profiles.row_focus), (2, 1));
+
+        press(&mut shell, Action::Right);
+        press(&mut shell, Action::Accept);
+        let removed = as_shown(&shell, &page);
+        assert_eq!(removed.profiles.listed.len(), 2);
+        assert_eq!(removed.profiles.focus, 1);
+        assert_eq!(removed.profiles.chosen.name, "Player 2");
+        assert_eq!(removed.profiles.row_focus, 1);
+
+        press(&mut shell, Action::Accept);
+        shell.handle(2_000, Input::Tick);
+        let waits = as_shown(&shell, &removed);
+        assert_eq!(waits.profiles.spinner, 1);
+        press(&mut shell, Action::Back);
+        shell.handle(9_000, Input::ShuttingDown);
+        assert_eq!(as_shown(&shell, &waits).profiles.spinner, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_follows_who_plays_under_the_switch_dialog() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(3)?, players(2), Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        let home = View::of(&shell);
+        assert_eq!(
+            (home.dialog_target, home.profiles.who_plays_focus),
+            (-1, -1)
+        );
+
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Accept);
+        shell.handle(
+            0,
+            Input::GameStarted {
+                instance: "game".into(),
+            },
+        );
+        shell.handle(0, Input::GameMapped("game".into()));
+        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Right);
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Right);
+        let asks = View::of(&shell);
+        assert!(asks.screen == ffi::Screen::Home);
+        assert_eq!((asks.dialog_target, asks.profiles.who_plays_focus), (1, 1));
+
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Guide);
+        let menu = as_shown(&shell, &asks);
+        assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
+        assert_eq!((menu.dialog_target, menu.profiles.who_plays_focus), (1, 1));
+        assert_eq!(menu.session_game, 0);
+
+        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Back);
+        press(&mut shell, Action::Back);
+        let closed = as_shown(&shell, &menu);
+        assert_eq!(
+            (closed.dialog_target, closed.profiles.who_plays_focus),
+            (1, -1)
+        );
+        Ok(())
+    }
+
     #[test]
     fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Settings::default());
+        let mut shell = Shell::new(library(20)?, players(1), Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         for _ in 0..12 {
