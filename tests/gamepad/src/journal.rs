@@ -24,7 +24,7 @@ pub struct Event {
 impl Event {
     fn matches(&self, entry: &Entry) -> bool {
         field(entry, "SYSLOG_IDENTIFIER") == Some(self.identifier)
-            && field(entry, "MESSAGE") == Some(self.message)
+            && field(entry, "MESSAGE").map(without_header) == Some(self.message)
             && self
                 .fields
                 .iter()
@@ -95,6 +95,14 @@ fn field<'a>(entry: &'a Entry, name: &str) -> Option<&'a str> {
     entry.get(name).map(String::as_str)
 }
 
+/// `message` without the `[<time> <level> <module>] ` that InputPlumber starts its own with.
+fn without_header(message: &str) -> &str {
+    message
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+        .map_or(message, |(_, text)| text)
+}
+
 /// The text fields of one line of `journalctl --output=json`; fields that are
 /// not valid UTF-8 come as byte arrays and are left out.
 fn parse(line: &str) -> Result<Entry> {
@@ -123,6 +131,13 @@ mod tests {
         assert_eq!(field(&entry, "SYSLOG_IDENTIFIER"), Some("hearth-shell"));
         assert_eq!(field(&entry, "RAW"), None);
         Ok(())
+    }
+
+    #[test]
+    fn leaves_the_header_of_a_message_out() {
+        let message = "[2026-12-22T00:12:07Z INFO  inputplumber::input::manager] Finished";
+        assert_eq!(without_header(message), "Finished");
+        assert_eq!(without_header("home shown"), "home shown");
     }
 
     #[test]

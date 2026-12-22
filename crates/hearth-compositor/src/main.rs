@@ -8,6 +8,7 @@ mod accept;
 mod backend;
 mod controller_protocol;
 mod display_source;
+mod displays;
 mod game_protocol;
 mod handlers;
 mod input;
@@ -46,12 +47,12 @@ struct Cli {
     #[arg(long)]
     headless: bool,
 
-    /// Virtual output present at startup, `NAME:WIDTHxHEIGHT[:ORIENTATION]`
+    /// Virtual display connected at startup, `NAME:WIDTHxHEIGHT[:ORIENTATION]`
     /// (orientation: normal, upside-down, left-side-up, right-side-up).
     #[arg(long = "output", value_name = "SPEC", requires = "headless")]
     outputs: Vec<VirtualOutputSpec>,
 
-    /// Control socket that connects, disconnects and captures virtual outputs.
+    /// Control socket that connects, disconnects and captures virtual displays.
     #[arg(long, value_name = "PATH", requires = "headless")]
     control: Option<PathBuf>,
 }
@@ -98,8 +99,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     let mut control_socket = None;
     let backend = if cli.headless {
         let mut headless = Headless::new()?;
-        for spec in &cli.outputs {
-            headless.connect(&mut hearth, spec)?;
+        for spec in cli.outputs {
+            headless.connect(&mut hearth, spec, None)?;
         }
         if let Some(path) = cli.control {
             control_socket = Some(control::listen(&loop_handle, path)?);

@@ -8,9 +8,14 @@
     A game shows one xdg_toplevel per screen. Single-screen systems need
     nothing from this protocol: their only toplevel is screen 0. Dual-screen
     systems (DS, 3DS) assign each toplevel a screen. The compositor shows
-    screen 0 on the primary output and screen 1 on the next connected output,
+    screen 0 on the primary output and screen 1 on the next enabled output,
     or both side by side on the primary output when it is the only one, and
     configures each toplevel with the size it is shown at.
+
+    The outputs may change while a game runs: a display is connected, or the
+    player chooses another. The game gets the new size as usual and is not
+    paused. Until it draws a frame of that size, its last one is shown,
+    scaled to fit with its shape kept and centred on black.
 
     The surfaces of a toplevel, subsurfaces included, enter the output of
     its screen where they overlap that output, each from its own first
@@ -18,7 +23,8 @@
     foreground. A game can thus learn the output's mode and refresh before
     it is shown. The compositor sends wl_surface.leave when the screen moves
     to another output, before the wl_surface.enter of the new one, when the
-    toplevel is unmapped or destroyed, and when the output is disconnected.
+    toplevel is unmapped or destroyed, and when the output is disabled or
+    disconnected.
   </description>
 
   <interface name="hearth_game_v1" version="1">

@@ -355,7 +355,7 @@ pub fn run(args: &Args) -> Result<()> {
     let mut journal_files =
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
-    let credentials = guest::credentials(args.scenario, journal.port());
+    let credentials = guest::credentials(args.scenario, machine, journal.port());
     let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
     let qemu_args = qemu::args(&qemu::Config {
         accel,

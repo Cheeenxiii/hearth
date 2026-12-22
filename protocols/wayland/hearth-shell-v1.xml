@@ -18,9 +18,15 @@
     Overlays and notices are always shown on the primary output, whatever
     output was requested. The size comes from the usual xdg configure
     sequence: the compositor sends the output's logical size. Outputs use an
-    integer wl_output scale. While a single-screen game is the foreground,
-    other outputs show their home, dimmed. A toplevel without a role is not
-    shown.
+    integer wl_output scale. A home that names no output follows the primary
+    output; one that names an output stays there while it exists. While a
+    single-screen game is the foreground, other outputs show their home,
+    dimmed. A toplevel without a role is not shown.
+
+    A display is a connector with something plugged into it; it has a
+    wl_output only while it is enabled. The compositor reports every display
+    as a hearth_display_v1 object. The shell chooses which are enabled and
+    which one is the primary output (ADR 0026).
 
     The compositor advertises hearth_shell_v1 only to clients outside a
     security context. Games connect through one created by the shell
@@ -36,16 +42,24 @@
 
   <interface name="hearth_shell_v1" version="1">
     <description summary="shell control">
-      Global singleton. On bind, the compositor sends primary_output,
-      button_labels, controller for every controller with the events of its
-      object, then controllers_done, output_level for every output whose
-      level is not settled at 1, retained_frame for every output that holds
-      one, game_mapped for every mapped game, then foreground, so that a
-      shell restarted while a game runs recovers the current state. An output the shell binds after
-      the hearth_shell_v1 object is told its primary_output, output_level
-      and retained_frame when it binds it.
-      The primary output choice is the shell's setting: the shell sends
-      set_primary_output (null for the default) right after binding.
+      Global singleton. On bind, the compositor sends display for every
+      connected display with the events of its object, output_configuration,
+      primary_output, button_labels, controller for every controller with the
+      events of its object, then controllers_done, output_level for every
+      output whose level is not settled at 1, retained_frame for every output
+      that holds one, game_mapped for every mapped game, then foreground, so
+      that a shell restarted while a game runs recovers the current state. An
+      output the shell binds after the hearth_shell_v1 object is told its
+      primary_output, output_level and retained_frame when it binds it.
+
+      A client that decides which displays are enabled sends
+      take_output_policy right after binding. While none has, the compositor
+      applies its default: a display that connects is enabled, and on a
+      machine with a built-in panel an external one becomes the primary
+      output. Whoever decides, the compositor keeps one display enabled and
+      primary while one is connected: when the primary output goes, the
+      built-in panel is the primary output, enabled if it was not, else the
+      first enabled display, else the first connected one.
 
       While no hearth_shell_v1 object exists, the foreground is unchanged,
       every output is at level 1 (or fading back to it), and nothing of the
@@ -63,7 +77,8 @@
       compositor's own image, a solid fill of the design system's bgBase
       colour, as does any output without a retained frame. A retained frame
       ends when a home toplevel of the next shell maps on its output, when
-      the output is disconnected, or when the GPU or its renderer is lost.
+      the output is disabled or disconnected, or when the GPU or its renderer
+      is lost.
       The compositor draws nothing else.
     </description>
 
@@ -74,6 +89,10 @@
              summary="the surface already has a shell role, or has already attached a buffer"/>
       <entry name="player_order" value="2"
              summary="the array of set_player_order is not a list of 32-bit ids"/>
+      <entry name="output_ids" value="3"
+             summary="the array of configure_outputs is not a list of 32-bit ids"/>
+      <entry name="output_policy" value="4"
+             summary="configure_outputs without the output policy"/>
     </enum>
 
     <request name="destroy" type="destructor"/>
@@ -122,23 +141,71 @@
       <arg name="instance_id" type="string" summary="the game's instance id, empty for home"/>
     </event>
 
-    <request name="set_primary_output">
-      <description summary="choose the output that hosts screen 0 and the overlay">
-        The given output is the primary output; null, or an output that is
-        gone, means the first connected output. The choice outlives this
-        object, so a game keeps its output while the shell restarts, and
-        lasts until the next request or until the output is disconnected. A
-        disconnected output that is connected again is a new wl_output: the
-        shell sends the request again to choose it.
+    <event name="display">
+      <description summary="a display is connected">
+        Sent on bind for every connected display, in connection order, and
+        whenever one connects, enabled or not. The compositor then sends the
+        new object's connector and identity events, then
+        output_configuration. id is never 0, is unique among the displays
+        the compositor has reported since it started and is never reused: a
+        display that is unplugged and connected again, or swapped for another
+        on its connector, has a new one, while a shell that restarts finds a
+        display that stayed under the same id.
       </description>
-      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
+      <arg name="display" type="new_id" interface="hearth_display_v1"/>
+      <arg name="id" type="uint"/>
+    </event>
+
+    <request name="take_output_policy">
+      <description summary="decide which displays are enabled">
+        From now until this object is destroyed, the shell decides: a display
+        that connects stays off until configure_outputs enables it, unless
+        none is enabled. The present configuration stays as it is, and it
+        outlives this object, so a game keeps its output while the shell
+        restarts. A recovery client, which has no such policy, does not send
+        this request.
+      </description>
     </request>
+
+    <request name="configure_outputs">
+      <description summary="choose the enabled displays and the primary output">
+        Enables the listed displays and no other, with primary as the primary
+        output, in one change: the displays it adds are lit before those it
+        leaves out are turned off, no state in between is reported, and every
+        client sees the new wl_outputs before the old ones go. The compositor
+        answers with one output_configuration carrying the same
+        serial: the configuration asked for, or, when the request is refused,
+        the one in effect before. It is refused when it enables nothing, when
+        an id names no connected display, when primary is not listed, or when
+        a display cannot be lit. A malformed array is the output_ids error,
+        and a request without take_output_policy the output_policy error.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the shell, not 0"/>
+      <arg name="enabled" type="array"
+           summary="display ids, 32-bit unsigned integers in native byte order, in any order"/>
+      <arg name="primary" type="uint" summary="the id of the primary output's display"/>
+    </request>
+
+    <event name="output_configuration">
+      <description summary="the enabled displays and the primary output">
+        Sent on bind after the last display, as the answer to every
+        configure_outputs, and, with serial 0, after every change the
+        compositor makes or reports by itself: displays connected or removed,
+        whether or not the enabled ones change.
+      </description>
+      <arg name="serial" type="uint" summary="of the request it answers, 0 for none"/>
+      <arg name="enabled" type="array"
+           summary="display ids, 32-bit unsigned integers in native byte order, in connection order"/>
+      <arg name="primary" type="uint"
+           summary="the id of the primary output's display, 0 when none is enabled"/>
+    </event>
 
     <event name="primary_output">
       <description summary="the output that hosts screen 0 and the overlay">
-        Sent on bind and when the primary output changes: the output chosen
-        with set_primary_output while it is connected, else the first
-        connected output.
+        The wl_output of the primary display of output_configuration. Sent
+        on bind, when the primary output changes, after the
+        output_configuration that changes it, and when the shell binds its
+        wl_output.
       </description>
       <arg name="output" type="object" interface="wl_output"/>
     </event>
@@ -151,9 +218,12 @@
         showing black until the next request. A level above 0 turns it on
         before the fade starts. A level outside 0..1 is clamped to that
         range. The level lasts until the next request, until the output is
-        disconnected, or until this object is destroyed, which returns every
-        output to 1 in a fade of 250 ms. A request that comes during a fade
-        starts a new fade from the current level.
+        disabled or disconnected, or until this object is destroyed, which
+        returns every output to 1 in a fade of 250 ms. An output that becomes
+        enabled starts at 1, but off, at 0, when the primary output was at 0
+        or fading to it, so that nothing lights while the screen is off. A
+        request that comes during a fade starts a new fade from the current
+        level.
       </description>
       <arg name="output" type="object" interface="wl_output"/>
       <arg name="level" type="fixed"/>
@@ -342,6 +412,50 @@
       <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
     </event>
   </interface>
+
+  <interface name="hearth_display_v1" version="1">
+    <description summary="one connected display">
+      Created by hearth_shell_v1.display. It exists whether or not the
+      display is enabled. While the display is enabled, its wl_output has the
+      name of its connector.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="forget the display">
+        Sent by the shell after removed, or at any time. Events for a
+        destroyed object are no longer sent.
+      </description>
+    </request>
+
+    <event name="connector">
+      <description summary="where the display is connected">
+        Sent once, first. built_in tells the machine's own panel: an eDP,
+        LVDS or DSI connector, unless the udev property HEARTH_BUILT_IN of
+        the connector's device says otherwise (ADR 0009).
+      </description>
+      <arg name="name" type="string" summary="the kernel's connector name, such as HDMI-A-1"/>
+      <arg name="built_in" type="uint" summary="1 for the machine's own panel, else 0"/>
+    </event>
+
+    <event name="identity">
+      <description summary="which display it is">
+        Sent once, after connector, for a display whose EDID can be read;
+        a part the EDID does not give is empty. A display that sends none is
+        known by its connector only.
+      </description>
+      <arg name="make" type="string"/>
+      <arg name="model" type="string"/>
+      <arg name="serial" type="string"/>
+    </event>
+
+    <event name="removed">
+      <description summary="the display is gone">
+        The display was disconnected. output_configuration follows. No other
+        event follows on this object; the shell destroys it.
+      </description>
+    </event>
+  </interface>
+
   <interface name="hearth_controller_v1" version="1">
     <description summary="one connected controller">
       Created by hearth_shell_v1.controller. The compositor is the only

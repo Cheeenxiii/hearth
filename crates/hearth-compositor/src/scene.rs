@@ -12,14 +12,17 @@ use anyhow::Context;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::{AsRenderElements, render_elements};
+use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
 use smithay::utils::{Logical, Size};
 
-use crate::layout::Layer;
+use crate::layout::{self, Layer};
 use crate::retained::{RetainedElement, Snapshots};
 use crate::state::Hearth;
+use crate::windows::ClientKind;
 
 /// Colour of the dimming layer; its opacity comes from the layout.
 const DIM: Color32F = Color32F::new(0.0, 0.0, 0.0, 1.0);
@@ -29,7 +32,7 @@ pub const BG_BASE: Color32F = Color32F::new(20.0 / 255.0, 17.0 / 255.0, 15.0 / 2
 
 render_elements! {
     pub OutputRenderElements<R> where R: ImportAll + ImportMem;
-    Window = WaylandSurfaceRenderElement<R>,
+    Window = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Retained = RetainedElement<R>,
     Solid = SolidColorRenderElement,
 }
@@ -79,7 +82,9 @@ impl CompositorImage {
 /// level below 1, the layout's layers, then the compositor's image.
 /// `snapshots` holds the textures of the retained frames the layers name.
 ///
-/// Outputs are never scaled: one logical pixel is one physical pixel.
+/// Outputs are never scaled: one logical pixel is one physical pixel. A
+/// toplevel is scaled only while its last frame is not of the size of its
+/// place, as after a change of output; that of a game is then on black.
 pub fn output_elements<R>(
     renderer: &mut R,
     hearth: &Hearth,
@@ -107,21 +112,33 @@ where
                 rect,
                 alpha,
             } => {
-                let Some(window) = hearth.toplevels.get(*window).map(|t| &t.window) else {
+                let Some(toplevel) = hearth.toplevels.get(*window) else {
                     continue;
                 };
-                let origin = (rect.loc - window.geometry().loc).to_physical(1);
+                let geometry = toplevel.window.geometry();
+                let fit = layout::fit(geometry.size, *rect);
+                let origin = fit.origin.to_physical(1);
                 elements.extend(
                     AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
-                        window,
+                        &toplevel.window,
                         renderer,
-                        origin,
+                        origin - geometry.loc.to_physical(1),
                         1.0.into(),
                         *alpha,
                     )
                     .into_iter()
+                    .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
                     .map(OutputRenderElements::Window),
                 );
+                if matches!(toplevel.kind, ClientKind::Game(_)) && geometry.size != rect.size {
+                    elements.push(OutputRenderElements::Solid(SolidColorRenderElement::new(
+                        toplevel.backdrop.clone(),
+                        rect.to_physical(1),
+                        CommitCounter::default(),
+                        Color32F::BLACK * *alpha,
+                        Kind::Unspecified,
+                    )));
+                }
             }
             Layer::Retained {
                 toplevel,

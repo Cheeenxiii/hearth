@@ -13,6 +13,7 @@ board_name = "Jupiter"
 connector = "Virtual-1"
 mode = "800x1280"
 panel_orientation = "right_side_up"
+built_in = true
 
 [[outputs]]
 connector = "Virtual-2"

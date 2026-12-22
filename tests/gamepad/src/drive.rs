@@ -30,6 +30,14 @@ const INPUT_TO_SHELL: Event = compositor("intercept mode set", &[GAMEPAD_NAME, (
 /// handheld's own, may be there at the same time.
 const GAMEPAD_NAME: (&str, &str) = ("F_NAME", "Microsoft X-Box 360 pad");
 
+/// InputPlumber creates the controllers again in player order; presses made meanwhile are
+/// lost.
+const CONTROLLERS_REORDERED: Event = Event {
+    identifier: "inputplumber",
+    message: "Finished reordering target devices",
+    fields: &[],
+};
+
 const fn shell(message: &'static str) -> Event {
     Event {
         identifier: "hearth-shell",
@@ -77,8 +85,9 @@ pub struct Driver {
 
 impl Driver {
     /// Waits for home, then plugs the gamepad in and waits until the shell
-    /// can be driven with it.
-    pub fn start() -> Result<Self> {
+    /// can be driven with it. On a `handheld`, that is once the gamepad has become the first
+    /// player, before the built-in controller.
+    pub fn start(handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(&[HOME_SHOWN], BOOT_TIMEOUT)?;
         let mut driver = Self {
@@ -86,6 +95,9 @@ impl Driver {
             journal,
         };
         driver.wait(&[GAMEPAD_REGISTERED, INPUT_TO_SHELL])?;
+        if handheld {
+            driver.wait(&[CONTROLLERS_REORDERED])?;
+        }
         Ok(driver)
     }
 
