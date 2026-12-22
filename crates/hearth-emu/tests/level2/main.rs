@@ -14,12 +14,14 @@
 mod support;
 mod test_core;
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, ensure};
+use inotify::{EventMask, Inotify, WatchMask};
 use rustix::process::Signal;
 
 use crate::support::game_client::GameClient;
@@ -435,6 +437,58 @@ fn a_game_that_ends_with_its_save_unwritten_exits_with_status_7() -> anyhow::Res
     game.signal(Signal::TERM)?;
     ensure!(game.exit_code()? == 7, "log:\n{}", game.log());
     Ok(())
+}
+
+#[test]
+fn files_the_core_writes_as_it_unloads_are_synced_when_the_save_cannot_be_written()
+-> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let saves = session.save_dir()?;
+    std::fs::create_dir_all(saves.join("save.0/occupied"))?;
+    let mut game = session.launch()?;
+    game.connect()?;
+    session.capture_until(|f| frame_count(f) > SAVE_FRAME + 10)?;
+    let core_dir = saves.join("core");
+    let mut accesses = Inotify::init()?;
+    accesses.watches().add(
+        &core_dir,
+        WatchMask::ACCESS | WatchMask::CLOSE_WRITE | WatchMask::OPEN,
+    )?;
+    game.signal(Signal::TERM)?;
+    ensure!(game.exit_code()? == 7, "log:\n{}", game.log());
+
+    let written = std::fs::read(core_dir.join("unload.sav"))?;
+    ensure!(written.len() == SAVE_SIZE - STAMP_SIZE);
+    // A sync of everything the core wrote lists the directory and opens each
+    // file. The watcher, which may not get to run before the process exits,
+    // opens the file it was told of and lists nothing.
+    let events = queued_events(&mut accesses)?;
+    let mut later = events.iter();
+    ensure!(
+        later.any(|e| *e == (EventMask::CLOSE_WRITE, "unload.sav".into()))
+            && later.any(|e| *e == (EventMask::ACCESS | EventMask::ISDIR, String::new()))
+            && later.any(|e| *e == (EventMask::OPEN, "unload.sav".into())),
+        "the file was not synced after the core wrote it: {events:?}"
+    );
+    Ok(())
+}
+
+/// The events `inotify` holds now, each with the name of its file, empty for
+/// the watched directory itself.
+fn queued_events(inotify: &mut Inotify) -> anyhow::Result<Vec<(EventMask, String)>> {
+    let mut buffer = [0; 4096];
+    let mut events = Vec::new();
+    loop {
+        match inotify.read_events(&mut buffer) {
+            Ok(read) => events.extend(read.map(|event| {
+                let name = event.name.map(|name| name.to_string_lossy().into_owned());
+                (event.mask, name.unwrap_or_default())
+            })),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(events),
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 #[test]
