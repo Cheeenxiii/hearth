@@ -348,7 +348,7 @@ impl Session<'_> {
             let shows_menu = |frame: &Frame| Home::new(frame).shows_menu(frame);
             await_capture(&control, output, &path, STILL, &shows_menu)
                 .with_context(|| format!("waiting for the HOME menu on {output}"))?;
-            let unused = Path::new(&user_runtime).join("off.png");
+            let unused = self.runtime.join("off.png");
             wait_until(
                 || Ok(is_off(&reply(&control, &capture_line(off, &unused))?)),
                 &format!("{off} to be off"),
