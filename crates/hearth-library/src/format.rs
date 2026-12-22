@@ -15,6 +15,7 @@ const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
     ("md", SystemId::Md, Layout::OneFile),
     ("gen", SystemId::Md, Layout::OneFile),
     ("nds", SystemId::Nds, Layout::OneFile),
+    ("chd", SystemId::Ps1, Layout::OneFile),
     ("cue", SystemId::Ps1, Layout::Cue),
 ];
 
@@ -162,6 +163,6 @@ mod tests {
             ["sfc", "smc", "md", "gen"]
         );
         assert_eq!(extensions(&[SystemId::Nds]), ["nds"]);
-        assert_eq!(extensions(&[SystemId::Ps1]), ["cue"]);
+        assert_eq!(extensions(&[SystemId::Ps1]), ["chd", "cue"]);
     }
 }

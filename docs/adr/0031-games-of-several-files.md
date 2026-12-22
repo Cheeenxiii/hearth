@@ -3,7 +3,7 @@
 Status: accepted (2026-12-22)
 
 ## Context
-[ADR 0018](0018-game-library.md) stores a game as one file named by its SHA-256. PC games (M4) are directories of up to hundreds of gigabytes and tens of thousands of files, some of them laid down by an installer. PlayStation games (M6) are a `.cue` naming its tracks, sometimes over several discs. The id names the saves of every player ([ADR 0029](0029-player-profiles.md)) and the layout is on every console from the first release, so both are settled before it.
+[ADR 0018](0018-game-library.md) stores a game as one file named by its SHA-256. PC games (M4) are directories of up to hundreds of gigabytes and tens of thousands of files, some of them laid down by an installer. PlayStation games (M6) are a disc in one file (`.chd`) or a `.cue` naming its tracks, sometimes over several discs. The id names the saves of every player ([ADR 0029](0029-player-profiles.md)) and the layout is on every console from the first release, so both are settled before it.
 
 Measured in a cloud container on ext4, with files of 16 KiB: 5,000 files took 1.2 s to write with a sync each and 0.18 s with one sync of the file system; deleting 50,000 took 5 s. The Wine prototype measured SHA-256 at 0.76 GB/s on one core, about a minute for 50 GB: affordable during a copy, not as a second pass over a drive.
 

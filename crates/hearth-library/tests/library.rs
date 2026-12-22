@@ -220,7 +220,7 @@ fn scan_finds_games_anywhere_and_lists_them_by_title() -> TestResult {
         .ok_or("interrupted")?;
     let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
     assert_eq!(titles, ["advance wars", "Super Mario World"]);
-    assert_eq!(checked, 3);
+    assert_eq!(checked, 4);
     assert!(contents.refused.is_empty());
     assert!(contents.games.iter().all(|game| !game.already_on_console()));
     Ok(())
