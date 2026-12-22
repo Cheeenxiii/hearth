@@ -82,6 +82,8 @@ QtObject {
         switch (kind) {
         case Shell.Crashed:
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
+        case Shell.CrashedUnwatched:
+            return qsTr("%1 stopped unexpectedly").arg(name);
         case Shell.DisplayLost:
             return qsTr("%1 was closed when the display restarted, and its save was kept").arg(name);
         case Shell.SaveFailed:

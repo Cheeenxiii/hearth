@@ -1156,6 +1156,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NotSaved(SaveError::Failed) => ffi::NoticeKind::NotSaved,
         NoticeKind::ClosedUnsaved => ffi::NoticeKind::ClosedUnsaved,
         NoticeKind::CrashedUnsaved => ffi::NoticeKind::CrashedUnsaved,
+        NoticeKind::CrashedUnwatched => ffi::NoticeKind::CrashedUnwatched,
         NoticeKind::ContentUnreadable => ffi::NoticeKind::ContentUnreadable,
         NoticeKind::DisplayFailed => ffi::NoticeKind::DisplayFailed,
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,

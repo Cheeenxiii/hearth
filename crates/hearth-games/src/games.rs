@@ -62,6 +62,8 @@ pub enum Error {
     SecurityContext(#[from] SecurityContextError),
     #[error("I/O: {0}")]
     Io(#[from] io::Error),
+    #[error("the start was cancelled")]
+    Cancelled,
     #[error("the game ended before it was ready: {0:?}")]
     StartFailed(Exit),
     #[error("the game ended: {0:?}")]
@@ -155,9 +157,14 @@ impl Games {
 
     /// Starts a game. Returns once the engine is ready and its control socket connected.
     /// Refused while another game unit is loaded. A unit whose start fails is stopped
-    /// before this returns; if the future is dropped, the unit is stopped in the
+    /// before this returns, and so is one whose start is `cancelled` before it is ready,
+    /// which fails with [`Error::Cancelled`]; if the future is dropped, the unit is stopped in the
     /// background, and `start` answers `Busy` until it has ended.
-    pub async fn start(&self, launch: Launch<'_>) -> Result<Game> {
+    pub async fn start(
+        &self,
+        launch: Launch<'_>,
+        cancelled: impl Future<Output = ()>,
+    ) -> Result<Game> {
         let Launch {
             engine,
             system,
@@ -224,7 +231,7 @@ impl Games {
                 return Err(error.into());
             }
         };
-        let started = async {
+        let start = async {
             loop {
                 let signal = jobs.next().await.ok_or(Error::ManagerGone)?;
                 if signal.args()?.job == job {
@@ -238,16 +245,21 @@ impl Games {
                 Settled::Active => Game::attach(handle, game, engine.id().to_owned(), paths).await,
                 Settled::Exited(exit) => Err(Error::StartFailed(exit)),
             }
-        }
-        .await;
+        };
+        let started = match future::select(pin!(start), pin!(cancelled)).await {
+            Either::Left((started, _)) => started,
+            Either::Right(_) => Err(Error::Cancelled),
+        };
         match &started {
             Ok(_) => tracing::info!(%unit, %game, engine = engine.id(), "game started"),
             Err(Error::StartFailed(_)) => {}
+            Err(Error::Cancelled) => {
+                tracing::info!(%unit, "game start cancelled, stopping its unit");
+                self.end_failed_start(&unit).await;
+            }
             Err(error) => {
                 tracing::error!(%unit, "game start failed, stopping its unit: {error}");
-                if let Err(stop_error) = self.stop_and_release(&unit).await {
-                    tracing::error!(%unit, "cannot stop the unit of a failed start: {stop_error}");
-                }
+                self.end_failed_start(&unit).await;
             }
         }
         abandoned.unit = None;
@@ -342,6 +354,18 @@ impl Games {
             .filter(|unit| unit.3 != "inactive")
             .filter_map(|unit| Some((UnitName::parse(&unit.0)?, unit.6)))
             .collect())
+    }
+
+    /// Stops the unit of a start that failed, or has it killed if it cannot be.
+    async fn end_failed_start(&self, unit: &UnitName) {
+        let Err(error) = self.stop_and_release(unit).await else {
+            return;
+        };
+        tracing::error!(%unit, "cannot stop the unit of a failed start, killing it: {error}");
+        let killed = self.0.manager.kill_unit(unit.as_str(), "all", KILL_SIGNAL);
+        if let Err(error) = ignore_unloaded(killed.await) {
+            tracing::error!(%unit, "cannot kill the unit of a failed start: {error}");
+        }
     }
 
     /// Stops a unit no [`Game`] owns, waits until it has ended and releases it.

@@ -2134,6 +2134,24 @@ fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
 }
 
 #[test]
+fn a_restarted_shell_tells_why_the_game_ended_without_it() -> TestResult {
+    for (exit, told) in [
+        (Exit::DisplayLost, Some(NoticeKind::DisplayLost)),
+        (
+            Exit::Crashed(Termination::Signal(11)),
+            Some(NoticeKind::CrashedUnwatched),
+        ),
+        (Exit::Normal, None),
+    ] {
+        let mut shell = Shell::new(library(10)?, Settings::default());
+        shell.handle(0, Input::EndedUnwatched { game: 4, exit });
+        let kinds = shell.notices().iter().map(|notice| notice.kind.clone());
+        assert_eq!(kinds.collect::<Vec<_>>(), Vec::from_iter(told));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_restarted_shell_keeps_a_game_suspended_behind_home() -> TestResult {
     for (paused, effects) in [
         (true, vec![Effect::GameShown]),

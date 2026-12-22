@@ -298,9 +298,14 @@ fn write(
             jobs.recv().map_err(RecvTimeoutError::from)
         };
         if let Ok(Job::Flush(_)) | Err(RecvTimeoutError::Timeout) = job
-            && let Some((snapshot, _)) = failed.take()
+            && let Some((snapshot, cause)) = failed.take()
         {
-            failed = store.commit(&snapshot).err().map(|error| (snapshot, error));
+            failed = store.commit(&snapshot).err().map(|error| {
+                if SaveError::of(&error) != SaveError::of(&cause) {
+                    tracing::error!("still cannot commit the game's save: {error:#}");
+                }
+                (snapshot, error)
+            });
         }
         let reply = match job {
             Err(RecvTimeoutError::Disconnected) => return,

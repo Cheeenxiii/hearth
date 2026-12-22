@@ -211,6 +211,7 @@ pub mod ffi {
         NotSaved,
         ClosedUnsaved,
         CrashedUnsaved,
+        CrashedUnwatched,
         ContentUnreadable,
         DisplayFailed,
         StartFailed,

@@ -46,6 +46,8 @@ pub enum NoticeKind {
     ClosedUnsaved,
     /// The game ended unexpectedly while its saves were failing.
     CrashedUnsaved,
+    /// The game ended unexpectedly while no shell ran.
+    CrashedUnwatched,
     /// The game's content cannot be read.
     ContentUnreadable,
     /// The game could not set up its picture.
@@ -78,6 +80,7 @@ impl NoticeKind {
             | Self::NotSaved(_)
             | Self::ClosedUnsaved
             | Self::CrashedUnsaved
+            | Self::CrashedUnwatched
             | Self::ContentUnreadable
             | Self::DisplayFailed
             | Self::StartFailed

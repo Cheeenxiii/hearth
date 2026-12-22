@@ -165,6 +165,11 @@ pub enum Input {
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
+    /// On startup, before `Recovered`: a game that ended while no shell ran.
+    EndedUnwatched {
+        game: usize,
+        exit: Exit,
+    },
     /// The library's record of a game after a pause or the end of a session of
     /// it recorded its play time; arrives before the end is reported.
     Played(hearth_library::Game),
@@ -1151,6 +1156,17 @@ impl Shell {
                 self.recovering = recovered.is_some();
                 self.recovered = recovered;
                 self.recovered()
+            }
+            Input::EndedUnwatched { game, exit } => {
+                // Whether its last save was written is not known.
+                let kind = match NoticeKind::of(exit) {
+                    Some(NoticeKind::Crashed) => Some(NoticeKind::CrashedUnwatched),
+                    kind => kind,
+                };
+                if let Some(kind) = kind {
+                    self.notices.push(kind, Subject::Game(game), self.now_ms);
+                }
+                Vec::new()
             }
             Input::Played(game) => {
                 let Some(game) = self.library.update(game) else {
