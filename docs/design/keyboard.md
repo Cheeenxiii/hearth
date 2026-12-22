@@ -1,0 +1,127 @@
+# On-screen keyboard
+
+One keyboard for touch and controller, drawn by the shell ([ADR 0030](../adr/0030-on-screen-keyboard.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. Later it also shows alone over a PC program ([Over a program](#over-a-program)).
+
+Three rules decide the rest:
+
+1. **A key answers at once.** It types when it is pressed, not when it is released, and the first frame after the press shows both the key pressed and the character.
+2. **The controller goes from key to key.** It has a focused key and a button for each frequent key; there is no cursor.
+3. **Nothing falls between two keys.** Every point of the keyboard belongs to a key.
+
+## Text entry
+
+Template T8 ([templates.md](templates.md#templates)). A screen opens it with a request and gets the text back, or nothing.
+
+| Part of the request | Meaning |
+|---|---|
+| Title | What is asked: "Name", "Password". In the status bar's title place |
+| Message | Optional, one line above the field: "Wrong password" |
+| Starting text | The caret starts at its end |
+| Kind | Name: the first letter is a capital, spaces at both ends are dropped. Text: taken as typed. Password: as typed, and hidden |
+| Length | The least, in characters, and the most, in characters or in bytes of UTF-8 |
+| Characters | Any, or printable ASCII only |
+
+- **Done** gives the text back and closes the screen. While the text is too short, Done is greyed and the line under the field says why: "At least 8 characters"; "Enter a name" for an empty name.
+- **B** closes the screen and gives nothing back: the text that was there before stays.
+- A character that the length or the allowed characters refuse is not typed: the field nudges and the boundary sound plays.
+- HOME, sleep and system events behave as on any screen. The text, the caret and the focused key are there on return.
+- **Password.** Each character shows as a dot, the one just typed for `passwordReveal` first. The key with an eye shows the whole text, and hides it again.
+
+## Keys
+
+Twelve columns and five rows. A wide key covers several columns.
+
+| Row | Keys, with their width in columns when it is not 1 |
+|---|---|
+| 1 | 1 2 3 4 5 6 7 8 9 0, Backspace (2) |
+| 2 | q w e r t y u i o p - _ |
+| 3 | a s d f g h j k l ' @ / |
+| 4 | Shift (2), z x c v b n m , . ! |
+| 5 | Symbols (2), Space (6), Left, Right, Done (2) |
+
+A password takes the last column of Space for the eye.
+
+The symbols page replaces rows 2 to 4, and its key then reads "abc":
+
+| Row | Keys |
+|---|---|
+| 2 | ! " # $ % & ( ) = ? + * |
+| 3 | : ; < > [ ] { } \ &#124; ~ ^ |
+| 4 | - _ ' @ / , . &#96; € £ ¥ ° |
+
+Together the pages hold every printable ASCII character.
+
+- **Shift** goes from off to one capital, to capitals until pressed again, to off. One capital ends with the next letter.
+- **Letter variants.** A letter held for the repeat delay ([Navigation repeat](interaction.md#navigation-repeat)) opens a row of its accented forms over it, itself first. It has typed the plain letter already; choosing a form replaces it.
+
+| Letter | Forms |
+|---|---|
+| a | à â ä á ã å æ |
+| c | ç |
+| e | é è ê ë |
+| i | î ï í ì |
+| n | ñ |
+| o | ô ö ó ò õ ø œ |
+| s | ß |
+| u | ù û ü ú |
+| y | ÿ ý |
+
+- Backspace, Left and Right repeat while held, with the curve of the navigation repeat. No other key repeats.
+- Other arrangements (AZERTY, QWERTZ) are other tables of letters. They come with the setting that chooses one, beside the interface language.
+
+## Controller
+
+| Button | Does |
+|---|---|
+| D-pad, stick | Moves the focus to the next key, with the navigation repeat; nothing wraps. Up and down keep to the column the move started from, across wide keys |
+| A | Presses the focused key; held on a letter, opens its variants |
+| X (`context`) | Backspace |
+| Y (`action`) | Space |
+| L1, R1 | Caret left, right |
+| L2 | Shift |
+| R2 | Symbols, letters |
+| ≡ (`option`) | Done |
+| B | Cancel |
+
+In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter.
+
+The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph, so the hint bar holds B alone. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch.
+
+## Touch
+
+- The finger's position goes to the key under it, or the nearest one. The key is drawn pressed (`focusFill`, `textOnFocus`) without a transition, and fades back in `durationFast` when the finger lifts.
+- Several fingers type at once, each its own key, in the order they land.
+- A finger that slides changes nothing, except on a row of variants, where it chooses the form it is over; lifting takes it.
+- A touch on the field puts the caret at the nearest character.
+- A cancelled touch ([ADR 0030](../adr/0030-on-screen-keyboard.md)) releases the key; what it typed stays.
+
+## Keyboard with keys
+
+A connected keyboard types into the field: characters, Backspace, Delete, left and right for the caret, Home, End, Enter for Done and Escape for Cancel.
+
+## Sizes
+
+In units of [design-system.md](design-system.md#units-and-scaling).
+
+| Name | Units | Use |
+|---|---|---|
+| `keyboardMaxWidth` | 1600 | The keyboard is as wide as the screen less `marginX` on both sides, and no wider than this; centred |
+| `keyboardMaxHeight` | 520 | Five rows, from `contentBottom` upward; less where the interface size leaves less room above `textFieldZone` |
+| `keyGap` | 8 | Between two keys, inside the share of each |
+| `textFieldHeight`, `textFieldWidth` | 96, 1040 | The field, centred over the keyboard |
+| `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
+
+On a 7-inch 1280x800 panel a key's share is 11.6 by 9.1 mm. A fingertip needs about 9 mm.
+
+## Latency
+
+| From | To | Budget |
+|---|---|---|
+| The touch reaches the shell | The shell submits the frame with the key and the character | One refresh, 16.7 ms at 60 Hz |
+| The touch reaches the compositor | That frame is on the output | Three refreshes, 50 ms at 60 Hz |
+
+The same holds for a controller's press. What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
+
+## Over a program
+
+To build with the PC games engine ([ADR 0030](../adr/0030-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that Done closes the keyboard, B too, and an Enter key takes the place of Done's.

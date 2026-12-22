@@ -10,7 +10,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
 | `action` | Y | The screen's single action: sort and filter in the library; nothing elsewhere |
-| `context`, `select` | | Reserved; no effect |
+| `context`, `select` | | Reserved; no effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
@@ -18,6 +18,8 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `quick` | ··· | The same HOME menu (the Steam Deck's ··· button); no other meaning |
 
 A press acts on press, except `guide`, which acts on release. Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
+
+While text entry shows, the buttons type ([keyboard.md](keyboard.md#controller)), and so do the keys of a connected keyboard.
 
 ## Button glyphs
 

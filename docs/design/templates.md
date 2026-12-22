@@ -1,6 +1,6 @@
 # Screen templates
 
-Every screen of the shell is an instance of one of seven templates, and every transient element is one of four layers. A new screen picks a template; it does not invent a layout. A screen that fits no template is a design change: add or change a template here first, and every screen that uses it changes with it.
+Every screen of the shell is an instance of one of eight templates, and every transient element is one of four layers. A new screen picks a template; it does not invent a layout. A screen that fits no template is a design change: add or change a template here first, and every screen that uses it changes with it.
 
 Regions are given in design units (see [design-system.md](design-system.md#units-and-scaling)). `W` is the window width in units.
 
@@ -25,6 +25,7 @@ Shared by templates 1 to 4.
 | T5 | Panel | Full-height side panel (`overlayPanelWidth`, the only panel width) from the left over the current screen (the HOME menu: from the right, its header the status bar's right group, at the status bar's place and right inset): header block, list; no footer except the HOME menu's bottom row: the display-mode icon at the left (while `screen-choice` holds) and the hints of the focused entry, derived as everywhere, right-aligned. The HOME menu is always a toplevel of the `overlay` role, so the compositor dims every output under it lightly (`scrimLight`), game or not, and the shell draws no scrim for it; the panels the shell opens inside its own screen (game options, sort and filter) lie over `scrim`. The screen's hint bar is hidden; the panel's hints sit inside it, bottom left, except in the HOME menu, whose bottom row right-aligns them after the display-mode icon. | HOME menu, game options, sort and filter |
 | T6 | Dialog | Centred card (`dialogWidth`) over `scrim`: optional art, title, optional subtitle, body (text, or a vertical list of Rows for the power menu), buttons from the body's x across the content width (two buttons share it, (content − `space3`) / 2 each; one button takes all of it), the safe one focused (none when the body is a list). | Every confirmation; power menu |
 | T7 | Companion | Whole secondary output; no focus, no status bar, no hints. | Secondary outputs |
+| T8 | Text entry | Frame, the title being what is asked; the keyboard, centred, from `contentBottom` upward; over it, centred between `contentTop` and the keyboard, the message, the field and the line that says why Done is greyed. Sizes in [keyboard.md](keyboard.md#sizes). | Every line of text the player types |
 
 One full-screen moment sits outside the frame because nothing else is on screen: the boot scene, whose layout is fixed in [lifecycle.md](lifecycle.md#boot). Launching a game is not one: it stays on home ([experience.md](experience.md#start-a-game)).
 
@@ -45,4 +46,4 @@ One full-screen moment sits outside the frame because nothing else is on screen:
 - A greyed row or button ([Unavailable elements](navigation.md#within-a-screen)) has its label in `textDisabled` and a line in label type, `textSecondary`, that says why: beneath a button, at the value's place in a row. A choice held by a pending power request has no such line ([Power requests](navigation.md#system-events)).
 - Which layer shows focus is decided in [navigation.md](navigation.md#layers).
 - Lists, grids and shelves never wrap focus; edges are the template's edges.
-- The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.
+- The QML module implements each template as one component (`ShelfTemplate`, `GridTemplate`, `ListTemplate`, `StageTemplate`, `PanelTemplate`, `DialogTemplate`, `CompanionTemplate`, `TextEntryTemplate`) whose regions are properties the screen fills; templates hold geometry only, no logic.

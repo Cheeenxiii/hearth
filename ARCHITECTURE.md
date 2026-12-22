@@ -109,7 +109,7 @@ The one list of what levels 1 to 3 cannot show ([0005](docs/adr/0005-four-level-
 - Sleep and wake, the lid, the power key, the battery, the backlight.
 - Real radios: pairing and range of Bluetooth controllers, Wi-Fi chips.
 - The built-in controls of handhelds, controllers without public descriptors, vibration.
-- Latency from a press to the picture, and the touch feel of the on-screen keyboard.
+- Latency from a press to the picture, the mapping of touch panels, and the touch feel of the on-screen keyboard.
 - Boot on real PC firmware.
 - Heat, noise and battery life.
 - A real GPU driver, the frame rate of a 3D game and the cost of the picture filters (rented machine).
