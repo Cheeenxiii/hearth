@@ -384,10 +384,10 @@ ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 
 
 /// Drop-in of the network services in the wireless scenario: they start only once the
 /// compositor listens, so a session that waited for one of them would never start.
-/// Drop-ins of credentials also apply in the initrd, which has its own systemd-resolved.
+/// The drop-ins also apply in the initrd, which must not start them either.
 const LATE_NETWORK_DROPIN: &str = "\
 [Service]
-ExecStartPre=+/usr/bin/sh -c 'until [ -e /etc/initrd-release ] || [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
+ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
 ";
 
 /// User unit of the wireless scenario: pairs the gamepad and joins the networks as the
