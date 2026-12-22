@@ -39,6 +39,7 @@ crc32fast = "1"
 
 [dev-dependencies]
 hearth-games = { path = "../hearth-games" }
+hearth-test-pipewire = { path = "../hearth-test-pipewire" }
 hearth-test-save = { path = "../hearth-test-save" }
 png = "0.18"
 rustix = { version = "1", features = ["event", "process"] }

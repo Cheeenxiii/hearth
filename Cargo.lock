@@ -1216,6 +1216,7 @@ dependencies = [
  "futures-util",
  "glow",
  "hearth-games",
+ "hearth-test-pipewire",
  "hearth-test-save",
  "inotify",
  "khronos-egl",
@@ -1301,10 +1302,14 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "hearth-test-inputplumber",
+ "hearth-test-pipewire",
+ "pipewire",
  "pkg-config",
  "rustix 1.1.6",
  "sd-notify",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
@@ -1342,6 +1347,14 @@ dependencies = [
  "clap",
  "hearth-games",
  "hearth-library",
+]
+
+[[package]]
+name = "hearth-test-pipewire"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "rustix 1.1.6",
 ]
 
 [[package]]

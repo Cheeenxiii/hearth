@@ -9,7 +9,7 @@ tests on both sides keep provider and consumers in agreement.
 | Interface | Provider | Consumers | Transport | Milestone |
 |---|---|---|---|---|
 | [`wayland/hearth-shell-v1.xml`](wayland/hearth-shell-v1.xml) | `hearth-compositor` | `hearth-shell` | Wayland, clients outside any security context | M1 |
-| [`wayland/hearth-game-v1.xml`](wayland/hearth-game-v1.xml) | `hearth-compositor` | engines | Wayland, security-context clients only | M4 |
+| [`wayland/hearth-game-v1.xml`](wayland/hearth-game-v1.xml) | `hearth-compositor` | engines | Wayland, security-context clients only | M6 |
 | [`dbus/org.hearth.Game1.xml`](dbus/org.hearth.Game1.xml) | engine (`hearth-emu`) | `hearth-shell` | peer-to-peer D-Bus on a per-unit socket | M1 |
 | [`engine-manifest.md`](engine-manifest.md) | image (`/usr/share/hearth/engines/`) | `hearth-shell` | files, systemd units | M1 |
 | [`engine-input.md`](engine-input.md) | InputPlumber, configured by the image | engines | evdev | M1 |

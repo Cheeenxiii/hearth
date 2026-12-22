@@ -166,6 +166,8 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 3. The shell releases its delay inhibitor. The boot scene stays, drawn by the compositor, until the session stops. No component takes over after the compositor ([ADR 0014](../adr/0014-no-splash-before-the-compositor.md)).
 4. The session stops and the kernel's screen shows: dark, or where the driver reused the firmware's framebuffer, possibly the firmware's logo (unverified). Power off: the machine powers off. Restart: the screen stays so until the firmware takes over, then [Boot](#boot) runs.
 
+**Given up**, on `PrepareForShutdown(false)`: the shell takes its delay inhibitor again and Home shows. A game that was not stopped yet is suspended.
+
 **Sound.** `accept` on the button that started it; nothing after. No shutdown sound.
 
 **Long press during a hang.** logind acts even if the shell is frozen; the compositor's last frame stays until the session stops. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.
@@ -219,13 +221,13 @@ A power cut during Applying leaves the running version untouched; the record is 
 
 **Trigger.** Settings > System > "Factory reset", or the failure screen ([Unrecoverable failure](#unrecoverable-failure)).
 
-**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change.
+**Mechanism.** A factory reset empties the state partition, `/etc` and `/var`: the shell requests it through a polkit-authorized system unit, then restarts; at the next boot systemd-repart re-creates the partition (`FactoryReset=yes`), and first boot runs. The system version does not change, unless an update waits for the restart: that version then starts, on trial, with the new state. The request holds until the next start, whatever starts it, and nothing withdraws it.
 
 **Screens.**
 
 | Step | Template | Text |
 |---|---|---|
-| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." Control group: button "Back" (focused), then below it button "Erase everything" |
+| Explain | T4 Stage | Title "Factory reset". Body "Erases every game, save, setting and controller pairing, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
 | Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and their saves will be deleted. This can't be undone." (with no game: "Saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
@@ -234,7 +236,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel, until Erase has sent its request ([Power requests](navigation.md#system-events)). **HOME.** Explain and Confirm: the HOME menu.
 
-**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased.
+**Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing was erased. If the request succeeded but logind refuses the restart, the erase will happen at the next start: the dialog's text becomes "Everything will be erased when the console restarts.", with the single button "Restart".
 
 **Sound.** `accept`, `back`; every button plays `accept`.
 
@@ -244,7 +246,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Preparing and booting the drive.** The installer drive is prepared on a computer, outside the console: exception (a) of [principle 7](experience.md#principles). The console boots from it with the firmware's own boot key, which belongs to the firmware and not to Hearth (exception (b) of [principle 7](experience.md#principles)), so the documentation of each supported device names its key (there is no in-house hardware profile format, [ADR 0009](../adr/0009-inputplumber-and-standard-hardware-knowledge.md)). Steam Deck: hold Volume down and press Power to open the firmware's boot manager, then choose the drive (unverified: not confirmed against Valve's documentation). Once the installer runs, a controller is enough.
 
-**Trigger.** The console booted from a removable drive: the boot partition (`LoaderDevicePartUUID`) belongs to a drive that udisks2 reports as removable. The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
+**Trigger.** The console booted from the installation medium, which its kernel command line tells ([technical-needs.md](technical-needs.md#installer-detection)). The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
 
 **Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot scene.
 

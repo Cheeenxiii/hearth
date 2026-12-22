@@ -4,5 +4,4 @@
 
 pub mod game_client;
 pub mod harness;
-pub mod pipewire;
 pub mod shell;

@@ -70,7 +70,10 @@ Item {
     ListView {
         id: list
 
-        x: root.width - metrics.marginX - width
+        // Left of the HOME menu while it is open.
+        readonly property real rightEdge: root.width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
+
+        x: rightEdge - width
         y: metrics.marginTop
         width: {
             let widest = 0;
@@ -133,7 +136,7 @@ Item {
 
             readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
 
-            readonly property real natural: Math.min(metrics.noticeMaxWidth, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
+            readonly property real natural: Math.min(metrics.noticeMaxWidth, list.rightEdge - metrics.marginX, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 
             width: list.width
             height: notice.height
