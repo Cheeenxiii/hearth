@@ -7,7 +7,7 @@ use std::rc::Rc;
 use anyhow::Context as _;
 
 use super::Scene;
-use super::pass::{Filter, Format, Pass, Target, Value, Wrap};
+use crate::video::pass::{Filter, Format, Pass, Target, Value, Wrap};
 use crate::video::rendering::Lcd as Look;
 
 /// The frames kept: the current one and the three before it, which hold
