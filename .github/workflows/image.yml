@@ -443,17 +443,18 @@ jobs:
       - name: Open an issue, or add to the open one
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'skipped') || contains(needs.*.result, 'cancelled') }}
         run: |
-          body="$RUN fails at $GITHUB_SHA. The cause is a change merged since the last run that passed: fix it or revert it before merging anything else."
+          body="$RUN fails at $GITHUB_SHA. Before merging anything else, find out why. If a change merged since the last run that passed is the cause, fix it or revert it. If the run itself broke, run it again."
           if [ -n "$ISSUE" ]; then
             gh issue comment "$ISSUE" --body "$body"
           else
             gh issue create --title "$TITLE" --body "$body"
           fi
 
-      # A run of an older commit, run again, says nothing of what main is now.
+      # Runs of main take turns, so this one is of the newest commit tested,
+      # unless it is run again after main has moved on.
       - name: Close the issue
         if: ${{ env.ISSUE != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped') && !contains(needs.*.result, 'cancelled') }}
         run: |
-          if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA" ]; then
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ] || [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA" ]; then
             gh issue close "$ISSUE" --comment "$RUN passes at $GITHUB_SHA."
           fi
