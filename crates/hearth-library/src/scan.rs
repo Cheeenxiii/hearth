@@ -153,6 +153,8 @@ pub enum Reason {
     Unreadable,
     /// "Not enough space".
     NotEnoughSpace,
+    /// "Couldn't be copied": the console's own storage failed.
+    NotCopied,
 }
 
 impl From<PackageError> for Reason {
@@ -191,32 +193,36 @@ impl DriveContents {
 }
 
 impl Library {
-    /// Lists the games on the drive mounted at `drive` that `systems` run, calling
-    /// `checked` with the number of game files, packages and ZIP archives examined so
-    /// far. `None` when `interrupt` was set. Fails only when the drive's root cannot be
-    /// read; unreadable folders below it are logged and skipped. Blocks on the drive: call
-    /// it off the UI thread.
+    /// Lists the games on the drive whose file systems are mounted at `mounts` that
+    /// `systems` run, calling `checked` with the number of game files, packages and ZIP
+    /// archives examined so far. `None` when `interrupt` was set. Fails only when none of
+    /// the mounts can be read; unreadable folders below them are logged and skipped.
+    /// Blocks on the drive: call it off the UI thread.
     pub fn scan(
         &self,
-        drive: &Path,
+        mounts: &[PathBuf],
         systems: &[SystemId],
         interrupt: &Interrupt,
         mut checked: impl FnMut(u64),
     ) -> Result<Option<DriveContents>> {
         let mut contents = DriveContents::default();
         let mut files = 0;
-        let mut pending = vec![(drive.to_owned(), 0)];
-        let mut root = true;
+        let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
+        let mut unread_mounts = 0;
         while let Some((dir, depth)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
-                Err(error) if root => return Err(error.into()),
                 Err(error) => {
                     warn!(dir = %dir.display(), %error, "cannot read a folder of the drive");
+                    if depth == 0 {
+                        unread_mounts += 1;
+                        if unread_mounts == mounts.len() {
+                            return Err(error.into());
+                        }
+                    }
                     continue;
                 }
             };
-            root = false;
             // The whole folder is listed first, so that a game file finds the image
             // beside it wherever the folder lists it.
             let mut images = Images::default();

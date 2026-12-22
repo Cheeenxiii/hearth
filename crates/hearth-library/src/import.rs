@@ -15,7 +15,7 @@ use hearth_games::GameId;
 use rustix::fs::statvfs;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
@@ -96,15 +96,14 @@ impl Library {
     /// Imports `candidates`, found by [`Library::scan`], until done or until `interrupt`
     /// is set, calling `on_event` as it goes. Another import waits for this one to end;
     /// reads, updates and removals do not.
-    /// Fails only when the console's own storage fails; problems with a candidate or the
-    /// drive are in the report, and each game imported before a failure was reported by
-    /// an [`ImportEvent::Imported`].
+    /// When the console's own storage fails, the import ends there, and the candidates
+    /// left are not imported for [`Reason::NotCopied`].
     pub fn import(
         &self,
         candidates: &[Candidate],
         interrupt: &Interrupt,
         mut on_event: impl FnMut(ImportEvent<'_>),
-    ) -> Result<ImportReport> {
+    ) -> ImportReport {
         let _import = lock(&self.import_lock);
         let mut catalog = Catalog::new(self.catalog_dir());
         let total = candidates
@@ -146,7 +145,15 @@ impl Library {
                     report.end = end;
                     break;
                 }
-                Err(Failure::Library(error)) => return Err(error),
+                Err(Failure::Library(error)) => {
+                    error!(%error, "the console's storage failed: the import ends");
+                    let left = candidates[index..].iter().map(|candidate| NotImported {
+                        file: candidate.file_name(),
+                        reason: Reason::NotCopied,
+                    });
+                    report.not_imported.extend(left);
+                    break;
+                }
             }
         }
         info!(
@@ -156,7 +163,12 @@ impl Library {
             failed = report.not_imported.len(),
             "import finished"
         );
-        Ok(report)
+        report
+    }
+
+    /// Bytes free on the console's storage, [`STORAGE_RESERVE`] included.
+    pub fn free_space(&self) -> Result<u64> {
+        Ok(free_space(self.root())?)
     }
 
     /// Imports one candidate: its game, or `None` when it is already installed.

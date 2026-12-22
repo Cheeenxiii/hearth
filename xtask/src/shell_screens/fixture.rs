@@ -58,7 +58,12 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     }
     let interrupt = Interrupt::new();
     let contents = library
-        .scan(&drive, &[SystemId::Gba], &interrupt, |_| {})?
+        .scan(
+            std::slice::from_ref(&drive),
+            &[SystemId::Gba],
+            &interrupt,
+            |_| {},
+        )?
         .context("the scan was interrupted")?;
     let candidates: Vec<_> = contents.new_games().cloned().collect();
     ensure!(
@@ -67,7 +72,7 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         candidates.len(),
         titles.len()
     );
-    let report = library.import(&candidates, &interrupt, |_| {})?;
+    let report = library.import(&candidates, &interrupt, |_| {});
     ensure!(
         report.end == ImportEnd::Completed && report.imported.len() == titles.len(),
         "imported {} of {} games",
