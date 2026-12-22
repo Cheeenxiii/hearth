@@ -116,7 +116,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action, key or touch the shell receives. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly, and while one launches the player waits for it: no idle timer runs, and the console never dims or sleeps then.
+**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is playing, the game reads the controller directly, and while one launches the player waits for it: no idle timer runs, and the console never dims or sleeps then.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
 
@@ -129,7 +129,7 @@ Details:
 | Screen off | the "Screen off after" delay | Outputs fade to black in `durationSlow` and turn off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
 | Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
 
-A notice that appears while dimmed or off does not wake the screen; a gamepad found by the no-controller state does ([feedback.md](feedback.md#pairing-without-a-controller)); a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not.
+A notice that appears while dimmed or off does not wake the screen; a gamepad found by the no-controller state does ([feedback.md](feedback.md#pairing-without-a-controller)); a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not; "Sleep after" then counts from the end of the write, if later than the last input, so that its result can be seen.
 
 **Two screens.** One idle state for the console: all outputs dim and turn off together. A display change while the screen is dimmed or off follows this state and does not wake it ([multi-screen.md](multi-screen.md#hotplug)). The shell brings every output that becomes enabled to the current state, Active included ([multi-screen.md](multi-screen.md#compositor-contract)). Blanking a secondary output during play is a separate question ([README.md open question 5](README.md#open-questions)).
 

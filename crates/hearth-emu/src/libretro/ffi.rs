@@ -6,11 +6,16 @@ pub const API_VERSION: c_uint = 1;
 
 pub const DEVICE_JOYPAD: c_uint = 1;
 pub const DEVICE_ANALOG: c_uint = 5;
+pub const DEVICE_POINTER: c_uint = 6;
 pub const DEVICE_ID_JOYPAD_MASK: c_uint = 256;
 pub const DEVICE_INDEX_ANALOG_LEFT: c_uint = 0;
 pub const DEVICE_INDEX_ANALOG_RIGHT: c_uint = 1;
 pub const DEVICE_ID_ANALOG_X: c_uint = 0;
 pub const DEVICE_ID_ANALOG_Y: c_uint = 1;
+pub const DEVICE_ID_POINTER_X: c_uint = 0;
+pub const DEVICE_ID_POINTER_Y: c_uint = 1;
+pub const DEVICE_ID_POINTER_PRESSED: c_uint = 2;
+pub const DEVICE_ID_POINTER_COUNT: c_uint = 3;
 
 pub const MEMORY_SAVE_RAM: c_uint = 0;
 pub const MEMORY_RTC: c_uint = 1;

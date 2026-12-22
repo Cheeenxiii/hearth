@@ -100,7 +100,7 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 
 ## Battery
 
-Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/etc/UPower/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
+Source: UPower's display device (`/org/freedesktop/UPower/devices/DisplayDevice`): `IsPresent`, `Type`, `Percentage`, `State`, `WarningLevel`, `TimeToEmpty`. The thresholds are UPower's (`/usr/lib/hearth/UPower.conf`, [technical-needs.md](technical-needs.md#battery-thresholds)); the shell follows `WarningLevel` and never compares percentages itself. Without a battery (`IsPresent` false or `Type` not battery) nothing in this section exists and the status bar shows no battery.
 
 Status area: battery icon filled in five steps, then the percentage; the icon in `warning` at low and in `danger` at critical, `battery-charging` while charging.
 
@@ -258,7 +258,7 @@ The notice names the display as it reports itself (the make and model of its ide
 
 ## USB drives
 
-Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive. What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
+Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell considers block devices with a `Filesystem` interface whose drive has `Removable` true or `ConnectionBus` `usb`, and `HintIgnore` false, but for a drive that holds a mount of the system itself (one outside `/run/media`): the console runs from it. It mounts them read-only with `Filesystem.Mount({"options": "ro,nosuid,nodev,noexec"})`; udisks2 chooses the mount point. Because every mount is read-only, removal is always safe: Hearth never asks to eject a drive. What a drive holds (games to import, `.hearth` packages, a system update) is decided by [content.md](content.md#import) and [lifecycle.md](lifecycle.md#update).
 
 | Event | Layer | String | Duration |
 |---|---|---|---|
@@ -266,7 +266,7 @@ Source: udisks2 (`org.freedesktop.UDisks2`, `ObjectManager`). The shell consider
 | Mount failed (unsupported or damaged file system) | Notice, warning, `warning` icon | "This USB drive can't be read" | 6 s |
 | Drive removed | A node on the stack that reads the drive acts by its own rule ([Events of a node](navigation.md#navigation-stack)): Import before the copy and Update found close with the notice, info, `download-simple` icon; Copy and Storage full → Drive removed; Applying → Stopped. The copy's own notice is [content.md](content.md#import)'s | "USB drive removed" | 3 s |
 
-A drive with several partitions gives one notice, keyed by the drive. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
+A drive with several partitions gives one notice, keyed by the drive: the drive counts as connected once the mount of each of them has ended, within 60 s. A partition that appears later is read with the others, from the start. Removal during a copy is [content.md](content.md#import)'s. Shown during play, silent. Sound outside a game: `notice`, for the mount failure too (Warning class).
 
 ## Storage
 

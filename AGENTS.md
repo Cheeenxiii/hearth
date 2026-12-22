@@ -20,6 +20,7 @@ Working rules for agents and humans.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
 - A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
+- Commit messages and PR texts carry no link to an agent's session. CI refuses them.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
@@ -46,6 +47,7 @@ cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
+cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```

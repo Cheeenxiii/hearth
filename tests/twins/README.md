@@ -32,6 +32,7 @@ Each `<name>.toml` file holds:
   - `built_in` (optional, default false): whether it is the machine's own
     panel, which the virtual connector does not tell. The VM marks it with the
     udev property `HEARTH_BUILT_IN`, as a real machine whose connector does not
-    tell either would.
+    tell either would. Beside an external screen, the scenarios expect this
+    panel to be off, as the shell leaves it for a display it has never seen.
 
 `cargo test -p xtask` parses every twin, so a malformed file fails CI.

@@ -112,7 +112,7 @@ Item {
                     anchors.fill: parent
                     visible: slot.library
                     metrics: root.metrics
-                    count: root.shell.rowCount()
+                    count: root.shell.libraryGames
                     focused: slot.focused
                 }
 
@@ -129,8 +129,8 @@ Item {
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.systemRowTop - root.metrics.space3
-        width: settings.width + 2 * root.metrics.space3
-        height: settings.height + 2 * root.metrics.space3
+        width: buttons.width + 2 * root.metrics.space3
+        height: buttons.height + 2 * root.metrics.space3
         radius: root.metrics.radiusDialog
         color: Tokens.bgRaised
         transform: Nudge {
@@ -139,14 +139,26 @@ Item {
             metrics: root.metrics
         }
 
-        SystemButton {
-            id: settings
+        Row {
+            id: buttons
 
             anchors.centerIn: parent
-            metrics: root.metrics
-            icon: "gear-six"
-            text: qsTr("Settings")
-            focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+            spacing: root.metrics.systemButtonGap
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "download-simple"
+                //: A button of home: opens the import of games from a USB drive.
+                text: qsTr("Import")
+                focused: root.showsFocus && root.shell.systemFocus === Shell.ImportButton
+            }
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "gear-six"
+                text: qsTr("Settings")
+                focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+            }
         }
     }
 

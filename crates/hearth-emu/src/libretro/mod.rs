@@ -12,7 +12,8 @@ pub use self::core::{Core, CoreLibrary};
 pub use self::environment::{Environment, OptionOverride};
 pub use self::ffi::{
     DEVICE_ANALOG, DEVICE_ID_ANALOG_X, DEVICE_ID_ANALOG_Y, DEVICE_ID_JOYPAD_MASK,
-    DEVICE_INDEX_ANALOG_LEFT, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_JOYPAD,
+    DEVICE_ID_POINTER_COUNT, DEVICE_ID_POINTER_PRESSED, DEVICE_ID_POINTER_X, DEVICE_ID_POINTER_Y,
+    DEVICE_INDEX_ANALOG_LEFT, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_JOYPAD, DEVICE_POINTER,
 };
 
 /// The sample rate the host plays, in Hz, and asks of the cores that can
@@ -100,7 +101,24 @@ pub struct Frame<'a> {
     pub format: PixelFormat,
 }
 
-impl Frame<'_> {
+impl<'a> Frame<'a> {
+    /// The part of the frame that starts at (`x`, `y`), of `width` x `height`
+    /// pixels; `None` when it is empty or not within the frame.
+    pub fn region(&self, x: u32, y: u32, width: u32, height: u32) -> Option<Frame<'a>> {
+        if x.checked_add(width)? > self.width || y.checked_add(height)? > self.height {
+            return None;
+        }
+        let row = usize::try_from(y).ok()?.checked_mul(self.pitch)?;
+        let start = row + usize::try_from(x).ok()? * self.format.bytes_per_pixel();
+        let len = Frame::byte_len(self.format, width, height, self.pitch)?;
+        Some(Frame {
+            pixels: self.pixels.get(start..start.checked_add(len)?)?,
+            width,
+            height,
+            ..*self
+        })
+    }
+
     /// Bytes a frame spans, from its first pixel to the end of its last
     /// row; `None` when the description is inconsistent.
     fn byte_len(format: PixelFormat, width: c_uint, height: c_uint, pitch: usize) -> Option<usize> {
@@ -182,6 +200,31 @@ mod tests {
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 240, 160, 100), None);
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 240, 0, 480), None);
         assert_eq!(Frame::byte_len(PixelFormat::Rgb565, 0, 160, 480), None);
+    }
+
+    #[test]
+    fn a_region_starts_at_its_first_pixel_and_keeps_the_pitch() {
+        let pixels: Vec<u8> = (0..60).collect();
+        let frame = Frame {
+            pixels: &pixels,
+            width: 4,
+            height: 6,
+            pitch: 10,
+            format: PixelFormat::Rgb565,
+        };
+        let region = frame.region(1, 2, 3, 4);
+        assert!(region.is_some_and(|region| {
+            region.pixels == &pixels[22..58]
+                && (region.width, region.height, region.pitch) == (3, 4, 10)
+        }));
+        for (x, y, width, height) in [
+            (2, 0, 3, 1),
+            (0, 3, 1, 4),
+            (0, 0, 0, 1),
+            (u32::MAX, 0, 1, 1),
+        ] {
+            assert!(frame.region(x, y, width, height).is_none());
+        }
     }
 
     #[test]

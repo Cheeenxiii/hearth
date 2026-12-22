@@ -7,6 +7,11 @@ import Hearth.Shell
 QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
+    readonly property string cancel: qsTr("Cancel")
+    readonly property string close: qsTr("Close")
+    readonly property string enterName: qsTr("Enter a name")
+    //: Beside the button that types: held on a letter, it shows its accented forms.
+    readonly property string holdForAccents: qsTr("Hold for accents")
 
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
@@ -26,14 +31,16 @@ QtObject {
 
     // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is
     // zero.
-    function dataSize(bytes) {
+    function size(bytes) {
         const units = [
             //: A size in kilobytes, of 1000 bytes: "384 KB".
             qsTr("%1 KB"),
             //: A size in megabytes: "36 MB".
             qsTr("%1 MB"),
             //: A size in gigabytes: "1.4 GB".
-            qsTr("%1 GB")
+            qsTr("%1 GB"),
+            //: A size in terabytes: "1.8 TB".
+            qsTr("%1 TB")
         ];
         let unit = 0;
         let value = Math.max(0.1, bytes / 1000);
@@ -43,6 +50,23 @@ QtObject {
         }
         const decimals = value < 99.95 && Math.round(value * 10) % 10 !== 0 ? 1 : 0;
         return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
+    }
+
+    function importFailure(reason) {
+        switch (reason) {
+        case Shell.DamagedFile:
+            return qsTr("Damaged file");
+        case Shell.NeedsNewerHearth:
+            return qsTr("Needs a newer Hearth");
+        case Shell.UnreadableFile:
+            return qsTr("Couldn't be read");
+        case Shell.NoSpace:
+            return qsTr("Not enough space");
+        case Shell.NotCopied:
+            return qsTr("Couldn't be copied");
+        default:
+            return qsTr("Not a recognised game");
+        }
     }
 
     // The product's own name, which some regions change.
@@ -131,6 +155,71 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
+    function entryTitle(subject) {
+        if (subject === TextEntryView.Password)
+            return qsTr("Password");
+        //: The title of the screen where the player types a name.
+        return qsTr("Name");
+    }
+
+    // What a key of the on-screen keyboard reads when it is not a character.
+    // Empty for a key that shows an icon.
+    function keyWord(kind, label, symbols) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            return label;
+        case TextEntryView.PageKey:
+            //: On the key of the on-screen keyboard that shows the letters again.
+            return symbols ? qsTr("abc") : "#+=";
+        case TextEntryView.SpaceKey:
+            //: On the space bar of the on-screen keyboard.
+            return qsTr("Space");
+        case TextEntryView.DoneKey:
+            //: On the key of the on-screen keyboard that accepts the text.
+            return qsTr("Done");
+        default:
+            return "";
+        }
+    }
+
+    // The spoken name of a key that is not a character.
+    function keyName(kind, label, shift, symbols, revealed) {
+        switch (kind) {
+        case TextEntryView.ArrangementKey:
+            //: The spoken name of the key that changes where the letters of the on-screen keyboard stand. %1 is where they stand: "AZERTY".
+            return qsTr("Keyboard layout: %1").arg(label);
+        case TextEntryView.BackspaceKey:
+            //: The spoken name of the key that erases the character before.
+            return qsTr("Backspace");
+        case TextEntryView.ShiftKey:
+            if (shift === TextEntryView.ShiftLock)
+                //: The spoken name of the Shift key while all letters are capitals.
+                return qsTr("Shift, locked");
+            if (shift === TextEntryView.ShiftOnce)
+                //: The spoken name of the Shift key while the next letter is a capital.
+                return qsTr("Shift, on");
+            return qsTr("Shift");
+        case TextEntryView.PageKey:
+            //: The spoken names of the key that changes the page of the keyboard.
+            return symbols ? qsTr("Letters") : qsTr("Symbols");
+        case TextEntryView.LeftKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret left");
+        case TextEntryView.RightKey:
+            //: The spoken name of the key that moves the caret in the text.
+            return qsTr("Caret right");
+        case TextEntryView.RevealKey:
+            return revealed ? qsTr("Hide password") : qsTr("Show password");
+        default:
+            return keyWord(kind, label, symbols);
+        }
+    }
+
+    // Why a text that is too short cannot be given back.
+    function atLeast(count) {
+        return qsTr("At least %Ln characters", "", count);
+    }
+
     function buttonLayout(layout) {
         return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
     }
@@ -149,9 +238,34 @@ QtObject {
         }
     }
 
-    // `name` is the game's title or the display's name.
-    function notice(kind, name) {
+    // `name` is the game's title or the display's name; `count` and `others`
+    // are games.
+    function notice(kind, name, count, others) {
         switch (kind) {
+        case Shell.GamesToImport:
+            return count > 0 ? qsTr("USB drive connected · %Ln games to import", "", count) : qsTr("USB drive connected · no new games");
+        case Shell.NoGamesFound:
+            return qsTr("USB drive connected · no games found");
+        case Shell.DriveUnreadable:
+            return qsTr("This USB drive can't be read");
+        case Shell.DriveRemoved:
+            return qsTr("USB drive removed");
+        case Shell.RemovedDuringImport:
+            //: %L1 is how many of the %Ln games are on the console.
+            return qsTr("USB drive removed · %L1 of %Ln games imported", "", others).arg(count);
+        case Shell.ImportFinished:
+            if (others === 0)
+                return count > 0 ? qsTr("%Ln games imported", "", count) : qsTr("No games imported");
+            if (count === 0)
+                return qsTr("%Ln games not imported", "", others);
+            //: %Ln games are on the console; %L1 others are not.
+            return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
+        case Shell.NotEnoughSpace:
+            return qsTr("Not enough space on the console");
+        case Shell.NothingSelected:
+            return qsTr("Turn on a game to import it");
+        case Shell.WaitForImport:
+            return qsTr("Wait until the import finishes");
         case Shell.Crashed:
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
