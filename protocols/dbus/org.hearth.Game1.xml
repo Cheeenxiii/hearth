@@ -13,9 +13,10 @@
   The shell is the only client. It combines these methods with systemd unit
   freezing:
 
-    pause:  map the overlay; Pause(); FreezeUnit. If Pause() has not
+    menu:   map the overlay; the game goes on under it.
+    pause:  Pause(); FreezeUnit. If Pause() has not
             returned within 2 s, the shell freezes the unit anyway.
-    resume: ThawUnit; Resume(); unmap the overlay.
+    resume: ThawUnit; Resume().
     settings: ThawUnit; write the writable properties; FreezeUnit. The game
             stays paused. If the writes have not returned within 2 s, the
             shell makes them again on resume, before Resume(), as it does
@@ -25,7 +26,7 @@
     stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its
             save and exits with status 0 (TimeoutStopSec=5).
     suspend: pause first, then let the system sleep, so the save is
-            durable before power can be lost.
+            durable before power can be lost; resume on waking.
 
   The interface raises one D-Bus error: org.freedesktop.DBus.Error.InvalidArgs,
   for a value that a writable property does not take. An engine that cannot

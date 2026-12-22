@@ -61,6 +61,7 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         system: SystemId::Ps1,
         title,
         content: PathBuf::from(format!("/library/games/{index}/game.chd")),
+        content_dir: None,
         cover: None,
         size: 734_003_200,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
@@ -246,7 +247,7 @@ impl Console {
     /// Plays it, then leaves it for home.
     pub fn suspend(&mut self) {
         self.play();
-        self.presses(&[Action::Guide, Action::Down, Action::Accept]);
+        self.press(Action::Guide);
         self.input(Input::Foreground(None));
     }
 

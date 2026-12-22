@@ -187,12 +187,13 @@ jobs:
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
           # Game units cannot execute from /home, which their sandbox replaces.
           sudo install -D --mode=0755 "$executable" /usr/local/libexec/hearth-games-systemd
+      - uses: ./.github/actions/packages
+        with:
+          packages: dbus-user-session
       - name: Start a user service manager
         run: |
           # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
           sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y dbus-user-session
           sudo loginctl enable-linger "$USER"
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
       - name: Run the checks

@@ -77,6 +77,8 @@ pub struct Copying {
     games: Vec<usize>,
     index: usize,
     copied: u64,
+    /// Bytes of `copied` that were there when the import started.
+    kept: u64,
     total: u64,
     started_ms: u64,
     /// The player stopped it: it is about to end.
@@ -118,11 +120,12 @@ impl Copying {
     /// The seconds left at the rate so far; none until it is steady.
     fn remaining_seconds(&self, now_ms: u64) -> Option<u64> {
         let elapsed = now_ms.saturating_sub(self.started_ms);
-        if elapsed < REMAINING_AFTER_MS || self.copied == 0 {
+        let read = self.copied.saturating_sub(self.kept);
+        if elapsed < REMAINING_AFTER_MS || read == 0 {
             return None;
         }
         let left = u128::from(self.total.saturating_sub(self.copied));
-        let ms = left * u128::from(elapsed) / u128::from(self.copied);
+        let ms = left * u128::from(elapsed) / u128::from(read);
         u64::try_from(ms / 1000).ok()
     }
 }
@@ -591,7 +594,6 @@ impl Shell {
 
     pub(super) fn act_import(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match action {
-            Act::Home => self.open_menu(),
             Act::Back => {
                 if !std::mem::take(&mut self.import.help) {
                     self.leave_import();
@@ -658,6 +660,7 @@ impl Shell {
             games: choice.included.iter().copied().collect(),
             index: 0,
             copied: 0,
+            kept: 0,
             total,
             started_ms: self.now_ms,
             stopping: false,
@@ -831,9 +834,14 @@ impl Shell {
                     copying.index = index;
                 }
             }
-            Report::Progress { copied, total } => {
+            Report::Progress {
+                copied,
+                kept,
+                total,
+            } => {
                 if let Some(copying) = &mut self.import.copying {
                     copying.copied = copied;
+                    copying.kept = kept;
                     copying.total = total;
                 }
             }
