@@ -270,7 +270,7 @@ impl ReferenceTargets {
     /// The context is current.
     unsafe fn new(
         gl: &Rc<glow::Context>,
-        rgb: (u32, u32),
+        scanlines: u32,
         picture: (u32, u32),
         stripes: &Stripes,
         pass: &Reference,
@@ -282,7 +282,10 @@ impl ReferenceTargets {
         // As Cathode-Retro sizes it (RGBToCRT.h): a texel as tall as a
         // scanline and, on the screen, as wide.
         let aspect = picture.0 as f32 / picture.1.max(1) as f32;
-        let size = (((rgb.1 as f32 * aspect).round() as u32).max(1), rgb.1);
+        let size = (
+            ((scanlines as f32 * aspect).round() as u32).max(1),
+            scanlines,
+        );
         let reduced = [
             new((2 * size.0, size.1), Filter::Linear, Wrap::Clamp)?,
             new(size, Filter::Linear, Wrap::Clamp)?,
@@ -448,7 +451,7 @@ enum TubeTargets {
 /// What the targets were made for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Key {
-    rgb: (u32, u32),
+    scanlines: u32,
     picture: (u32, u32),
     stripes: (u32, bool),
 }
@@ -508,7 +511,7 @@ impl Television {
     pub unsafe fn draw(&mut self, scene: &Scene<'_>, look: &Look) -> anyhow::Result<()> {
         let stripes = Stripes::of(look.mask);
         let key = Key {
-            rgb: scene.rgb.size,
+            scanlines: scene.rgb.size.1,
             picture: scene.picture.image.size,
             stripes: (stripes.width, stripes.bgr),
         };
@@ -632,20 +635,20 @@ impl Television {
         // SAFETY: guaranteed by the caller.
         unsafe {
             let signal = match &self.composite {
-                Some(_) => Some(Signal::new(gl, key.rgb.1)?),
+                Some(_) => Some(Signal::new(gl, key.scanlines)?),
                 None => None,
             };
             let tube = match &self.tube {
                 Tube::Reference(pass) => TubeTargets::Reference(ReferenceTargets::new(
                     gl,
-                    key.rgb,
+                    key.scanlines,
                     key.picture,
                     stripes,
                     pass,
                 )?),
                 Tube::Fast(_) => TubeTargets::Fast(FastTargets::new(
                     gl,
-                    (SIGNAL_WIDTH, key.rgb.1),
+                    (SIGNAL_WIDTH, key.scanlines),
                     key.picture,
                 )?),
                 Tube::Lightest(_) => TubeTargets::Lightest,
