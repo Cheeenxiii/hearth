@@ -169,7 +169,10 @@ EVENTS = [
                        "the place on screen stays, and a failure shows its notice"),
     GlobalEvent("stop-failed", [SHELL],
                 effect="a suspended game that the player closed is still open: nothing moves, it is suspended again, and "
-                       "its profile is the current one again; notice"),
+                       "a change of profile that waited for its end is dropped; notice"),
+    GlobalEvent("profile-changed", [SHELL],
+                effect="the profile chosen becomes the current one, once no game's unit is left: outside a launch, the "
+                       "place stays and Home takes its fresh focus"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
@@ -328,8 +331,8 @@ HOME = [
                           effect="the choice waits for the answer: nothing has changed yet")]),
     dialog("Confirm (switch)", "experience.md#switch-games",
            accept("button:Close and play", "Close and play", "Launching", closes_layers=True,
-                  effect="stop the suspended game, make the profile chosen in Who's playing the current one, then start; "
-                         "the spinner shows on the tile under the layers"),
+                  effect="stop the suspended game, make the profile chosen in Who's playing the current one once "
+                         "it has ended, then start; the spinner shows on the tile under the layers"),
            ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
            accept("button:Close", "Close", ROOT, when="game-paused", clears_stack=True, effect="stop the game"),
@@ -397,16 +400,18 @@ HOME = [
 
 PROFILES = [
     screen("Profiles", "T2", "content.md#profiles", "current-value",
-           actions=[accept("row:choice", "Choose", ROOT, when="not game-open", clears_stack=True,
-                           effect="the focused profile becomes the current one"),
-                    accept("row:choice", "Choose", ROOT, when="game-open, profile-current", clears_stack=True,
-                           effect="nothing changes; the game stays suspended"),
+           actions=[accept("row:choice", "Choose", ROOT, when="profile-current", clears_stack=True,
+                           effect="a change of profile that waits is dropped; an open game stays suspended"),
+                    accept("row:choice", "Choose", when="not game-open, not profile-current",
+                           effect="the focused profile becomes the current one, once no game's unit is left"),
                     accept("row:choice", "Choose", "Confirm (switch profile)", when="game-open, not profile-current"),
                     accept("tile:Add a profile", "Open", "Add a profile", when="not profiles-full"),
-                    press("Y", "Edit", "Profile page", on="row:choice")]),
+                    press("Y", "Edit", "Profile page", on="row:choice"),
+                    event("profile-changed", ROOT, clears_stack=True,
+                          effect="the profile chosen is the current one")]),
     dialog("Confirm (switch profile)", "content.md#profiles",
-           accept("button:Close and switch", "Close and switch", ROOT, clears_stack=True,
-                  effect="stop the suspended game; the chosen profile becomes the current one"),
+           accept("button:Close and switch", "Close and switch", "pop",
+                  effect="stop the suspended game; the chosen profile becomes the current one once it has ended"),
            ends_with_game=True),
     screen("Profile page", "T3", "content.md#profile-page", ret="opener",
            actions=[accept("row:Picture", "Choose", "Profile picture"),

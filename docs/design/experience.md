@@ -96,9 +96,9 @@ Target: under 1 s from A to the game's first frame on a supported device, so the
 M5. Playing a game that is not suspended asks who plays when the console has two profiles or more; with one profile it never asks, and Resume never does, since an open game always belongs to the current profile.
 
 - **Dialog.** A T6 Dialog over the screen or the panel: heading "Who's playing?", the game's title as its subtitle, then the [ProfileTile](design-system.md#components)s of every profile in one row, in the order of [Profiles](content.md#profiles), the current one focused and marked. No art, no buttons and no "Add a profile". Left and right move, stopping at the ends. Hints: B Cancel, A Choose. HOME opens the HOME menu over the dialog.
-- **A** starts the game as the focused profile ([Start a game](#start-a-game)): that profile becomes the current one, then the game starts with its saves. With another game suspended, A opens the [switch dialog](#switch-games) over this one instead, and the choice takes effect only with "Close and play", which closes both layers. Cancel or B there comes back here, the chosen profile focused.
+- **A** starts the game as the focused profile ([Start a game](#start-a-game)): that profile becomes the current one, then the game starts with its saves. With another game suspended, A opens the [switch dialog](#switch-games) over this one instead, and nothing changes before "Close and play", which closes both layers. While a game's unit has not ended, the launch waits for it, and the profile changes only then ([Profiles](content.md#profiles)). Cancel or B there comes back here, the chosen profile focused.
 - **B** cancels: nothing starts, nothing closes, and the current profile stays.
-- **The launch** keeps the screen as it was, by the rule that nothing moves during one: the profile button shows the new profile at once, and the order of the row or the grid, the Favourites tab and the play times follow when the launch ends. After a launch that is cancelled or fails, the profile chosen stays the current one, and focus is on the game's tile, or on what the screen's fresh rule names when that profile's row or tab does not show the game (a library tab that is gone gives way to "All").
+- **The launch** keeps the screen as it was, by the rule that nothing moves during one: the profile button shows the new profile as soon as it is the current one, and the order of the row or the grid, the Favourites tab and the play times follow when the launch ends. After a launch that is cancelled or fails, the profile chosen stays the current one, or becomes it once the game that was closing has ended, as a choice in [Profiles](content.md#profiles) does; a change dropped because that game could not be closed leaves the profile as it was. The launch over, focus is on the game's tile, or on what the screen's fresh rule names when that profile's row or tab does not show the game (a library tab that is gone gives way to "All").
 
 ### The HOME menu
 
@@ -138,7 +138,7 @@ From the HOME menu (Close game) or the game options panel on the suspended tile:
 
 ### Switch games
 
-A on another game while one is suspended opens the confirm dialog: "Close <title>?", "To play <title>", the same warning, Cancel (focused) and "Close and play". Confirming stops the suspended game, then starts the new one as in [Start a game](#start-a-game). One game runs at a time. With two profiles or more, this dialog comes after ["Who's playing?"](#whos-playing), so that backing out of either costs nothing.
+A on another game while one is suspended opens the confirm dialog: "Close <title>?", "To play <title>", the same warning, Cancel (focused) and "Close and play". Confirming stops the suspended game and, once it has ended, makes the profile chosen the current one, then starts the new game as in [Start a game](#start-a-game). One game runs at a time. With two profiles or more, this dialog comes after ["Who's playing?"](#whos-playing), so that backing out of either costs nothing.
 
 ### First boot (M8)
 
@@ -205,15 +205,18 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Who's playing | A on a profile, nothing suspended | Launching | make the profile current, start game |
 | Who's playing | A on a profile, another game suspended | Confirm (switch) | |
 | Who's playing | B | the screen or panel it opened from | |
-| Profiles | A on a profile, no game open, or on the current one | Home Recent, the stack cleared, its first slot focused | make the profile current; an open game stays suspended |
+| Profiles | A on the current profile | Home Recent, the stack cleared, its first slot focused | drop a change of profile that waits; an open game stays suspended |
+| Profiles | A on another profile, no game open | Profiles, until the change of profile takes effect | make the profile current, once a closing game has ended |
 | Profiles | A on another profile, a game open | Confirm (switch profile) | |
-| Confirm (switch profile) | Close and switch | Home Recent, the stack cleared, its first slot focused | stop suspended game, make the profile current |
+| Confirm (switch profile) | Close and switch | Profiles, the profile focused, its spinner after 1 s | stop suspended game; once it has ended, make the profile current |
+| Profiles, and pages, dialogs and the HOME menu over it | the change of profile takes effect | Home Recent, the stack cleared, its first slot focused; an open HOME menu stays over it | swallow an A within 500 ms |
+| Any other place but a launch | the change of profile takes effect | the same place; Home takes its fresh focus | swallow an A within 500 ms when it changes what A does |
 | Confirm (switch profile) | Cancel or B | Profiles, the profile focused | |
 | Profiles | Y on a profile | Profile page | |
 | Profiles | A on "Add a profile", then on a picture | Profiles, the new profile focused | create the profile |
 | Remove profile | Remove | Profiles, stable focus among the profiles | delete the profile, its saves and its history |
 | Profiles | B | Home Recent, the profile button focused | |
-| Confirm (switch) | Close and play | Launching | stop suspended game, make the profile chosen in Who's playing current, then start |
+| Confirm (switch) | Close and play | Launching | stop suspended game; once it has ended, make the profile chosen in Who's playing current, then start |
 | Confirm (close), from the game options panel | Close | the screen under the panel, the closed game's tile focused (stable id) | stop game |
 | Confirm (close), from the HOME menu | Close | Home Recent when the game is in the foreground, otherwise the screen under the menu | `show_home` if the game is in the foreground; on `foreground`: unmap menu, stop game |
 | Confirm, from home | Cancel or B | the screen or the dialog it opened from | |
@@ -230,8 +233,8 @@ This table is the target that the state machine in `hearth-shell` implements; th
 | Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
 | HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the close and controller lost dialogs closed | as above |
 | Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close, switch and switch profile dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
-| Any other place, after Close or "Close and switch" on a suspended game | the stop failed | the same place; the game suspended again and first, its profile the current one again | `Pause()`, `FreezeUnit`; notice |
-| Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused, the profile of the game still open the current one again; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
+| Any other place, after Close or "Close and switch" on a suspended game | the stop failed | the same place; the game suspended again and first; a change of profile that waited is dropped | `Pause()`, `FreezeUnit`; notice |
+| Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused, the current profile unchanged; then a [deferred](navigation.md#schema) HOME acts | notice; nothing starts |
 | HOME menu, over a game | Resume, B, HOME, `quick` | Playing | thaw, `Resume()`, unmap menu after the slide |
 | HOME menu | Home, over any screen but Home (`Home Recent`), whichever row is focused | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `show_home`; on `foreground`: unmap menu |
 | HOME menu, over another screen | Resume | Playing | `show_game`; on `foreground`: thaw, `Resume()`, unmap menu |

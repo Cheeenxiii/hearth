@@ -80,7 +80,12 @@ effect = "a suspended game exits by itself, or fails and the shell stops it: it 
 [[global_event]]
 event = "stop-failed"
 phases = ["shell"]
-effect = "a suspended game that the player closed is still open: nothing moves, it is suspended again, and its profile is the current one again; notice"
+effect = "a suspended game that the player closed is still open: nothing moves, it is suspended again, and a change of profile that waited for its end is dropped; notice"
+
+[[global_event]]
+event = "profile-changed"
+phases = ["shell"]
+effect = "the profile chosen becomes the current one, once no game's unit is left: outside a launch, the place stays and Home takes its fresh focus"
 
 [[global_event]]
 event = "battery-critical"
@@ -619,7 +624,7 @@ ends_with_game = true
 button = "A"
 on = "button:Close and play"
 target = "Launching"
-effect = "stop the suspended game, make the profile chosen in Who's playing the current one, then start; the spinner shows on the tile under the layers"
+effect = "stop the suspended game, make the profile chosen in Who's playing the current one once it has ended, then start; the spinner shows on the tile under the layers"
 hint = "Close and play"
 closes_layers = true
 [[node.action]]
@@ -925,19 +930,17 @@ home = "menu"
 [[node.action]]
 button = "A"
 on = "row:choice"
-when = "not game-open"
+when = "profile-current"
 target = "Home Recent"
-effect = "the focused profile becomes the current one"
+effect = "a change of profile that waits is dropped; an open game stays suspended"
 hint = "Choose"
 clears_stack = true
 [[node.action]]
 button = "A"
 on = "row:choice"
-when = "game-open, profile-current"
-target = "Home Recent"
-effect = "nothing changes; the game stays suspended"
+when = "not game-open, not profile-current"
+effect = "the focused profile becomes the current one, once no game's unit is left"
 hint = "Choose"
-clears_stack = true
 [[node.action]]
 button = "A"
 on = "row:choice"
@@ -955,6 +958,12 @@ button = "Y"
 on = "row:choice"
 target = "Profile page"
 hint = "Edit"
+[[node.action]]
+button = "event:profile-changed"
+target = "Home Recent"
+effect = "the profile chosen is the current one"
+hint = ""
+clears_stack = true
 
 [[node]]
 id = "Confirm (switch profile)"
@@ -970,10 +979,9 @@ ends_with_game = true
 [[node.action]]
 button = "A"
 on = "button:Close and switch"
-target = "Home Recent"
-effect = "stop the suspended game; the chosen profile becomes the current one"
+target = "pop"
+effect = "stop the suspended game; the chosen profile becomes the current one once it has ended"
 hint = "Close and switch"
-clears_stack = true
 [[node.action]]
 button = "A"
 on = "button:Cancel"
