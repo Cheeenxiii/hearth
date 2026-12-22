@@ -239,9 +239,19 @@ impl Notices {
         }
     }
 
-    /// Withdraws the notices shown, as before sleep; those waiting stay.
-    pub fn withdraw(&mut self) {
-        self.shown.clear();
+    /// Withdraws the notices shown, as before sleep; those waiting stay. The
+    /// result of an import waits for the wake: with the lid closed, the
+    /// console sleeps as soon as the import ends.
+    pub fn withdraw(&mut self, now_ms: u64) {
+        for Notice { kind, subject, .. } in self.shown.drain(..) {
+            if subject == Subject::Import {
+                self.waiting.push_back(Waiting {
+                    kind,
+                    subject,
+                    since_ms: now_ms,
+                });
+            }
+        }
     }
 
     /// Shows waiting notices, oldest first, while there is room.
@@ -394,7 +404,7 @@ mod tests {
         for game in 0..4 {
             push(&mut notices, NoticeKind::Crashed, Subject::Game(game), 0);
         }
-        notices.withdraw();
+        notices.withdraw(0);
         assert_eq!(notices.next_expiry_ms(), None);
         notices.show_waiting(500);
         assert_eq!(subjects(&notices), [Subject::Game(3)]);
@@ -460,6 +470,23 @@ mod tests {
         notices.show_waiting(10 * INFO_MS);
         assert_eq!(subjects(&notices), [Subject::Displays]);
         assert_eq!(notices.next_expiry_ms(), Some(11 * INFO_MS));
+    }
+
+    #[test]
+    fn the_result_of_an_import_shows_again_after_a_sleep() {
+        let mut notices = Notices::default();
+        let result = NoticeKind::ImportFinished {
+            imported: 8,
+            not_imported: 0,
+        };
+        push(&mut notices, result.clone(), Subject::Import, 0);
+        push(&mut notices, moved(), Subject::Displays, 0);
+        notices.withdraw(100);
+        assert_eq!(subjects(&notices), []);
+        notices.woke(10 * INFO_MS);
+        notices.show_waiting(10 * INFO_MS);
+        assert_eq!(subjects(&notices), [Subject::Import]);
+        assert_eq!(notices.as_slice()[0].kind, result);
     }
 
     #[test]

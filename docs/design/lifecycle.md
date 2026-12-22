@@ -83,7 +83,7 @@ Details:
 
 ## Sleep and wake
 
-**Availability.** Sleep exists only in the shell phase, where logind's `CanSuspend` answers `yes`, and never while a write is in progress ([System events](navigation.md#system-events)). Elsewhere every Sleep entry is hidden, the power key's short press opens the [power menu](#power-menu) (during a write it shows a notice), and idle stops at screen off. Sleep on any given device is unverified until tested on it.
+**Availability.** Sleep exists only in the shell phase, where logind's `CanSuspend` answers `yes` (or `inhibited`, its answer while a write holds the inhibitor), and never while a write is in progress ([System events](navigation.md#system-events)). Elsewhere every Sleep entry is hidden, the power key's short press opens the [power menu](#power-menu) (during a write it shows a notice), and idle stops at screen off. Sleep on any given device is unverified until tested on it.
 
 **Triggers.**
 

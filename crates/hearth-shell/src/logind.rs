@@ -17,7 +17,7 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{RECONNECT_AFTER, system, within};
+use crate::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
 
 const DESTINATION: &str = "org.freedesktop.login1";
@@ -57,7 +57,10 @@ pub enum Inhibit {
 
 /// Takes an inhibitor.
 pub async fn inhibit(inhibit: Inhibit) -> zbus::Result<OwnedFd> {
-    inhibit_through(&system().await?, inhibit).await
+    within(CALL_TIMEOUT, async {
+        inhibit_through(&system().await?, inhibit).await
+    })
+    .await
 }
 
 async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus::Result<OwnedFd> {
@@ -157,15 +160,15 @@ fn report_answer(asked: PowerRequest, answer: zbus::Result<Answer>, report: &imp
     }
 }
 
-/// Whether `CanSuspend` answers `yes` (`docs/design/lifecycle.md`,
-/// "Availability").
+/// Whether the console can sleep, now or once a write that blocks sleep ends
+/// (`docs/design/lifecycle.md`, "Availability").
 async fn can_sleep(bus: &Connection) -> zbus::Result<bool> {
     let reply = bus
         .call_method(Some(DESTINATION), PATH, Some(MANAGER), "CanSuspend", &())
         .await?;
     let answer: String = reply.body().deserialize()?;
     debug!(answer, "CanSuspend");
-    Ok(answer == "yes")
+    Ok(matches!(answer.as_str(), "yes" | "inhibited"))
 }
 
 /// Asks logind for `request`, as the user of the active session.
@@ -395,17 +398,27 @@ mod tests {
 
     /// logind's manager: it sleeps, refuses to restart, and is already
     /// powering off.
-    #[derive(Default)]
     struct FakeLogind {
-        /// How long it takes to tell whether the console can sleep.
+        /// Whether the console can sleep.
+        can_suspend: &'static str,
+        /// How long it takes to tell that.
         delay: Duration,
+    }
+
+    impl Default for FakeLogind {
+        fn default() -> Self {
+            Self {
+                can_suspend: "yes",
+                delay: Duration::ZERO,
+            }
+        }
     }
 
     #[zbus::interface(name = "org.freedesktop.login1.Manager")]
     impl FakeLogind {
         async fn can_suspend(&self) -> &str {
             Timer::after(self.delay).await;
-            "yes"
+            self.can_suspend
         }
 
         fn suspend(&self, _interactive: bool) {}
@@ -532,6 +545,7 @@ mod tests {
         let bus = SystemBus::start(dir.path())?;
         let slow = FakeLogind {
             delay: Duration::from_secs(60),
+            ..FakeLogind::default()
         };
         let _logind = block_on(start_logind(&bus, slow))?;
         let (commands, receiver) = async_channel::unbounded();
@@ -571,6 +585,27 @@ mod tests {
         };
         assert_eq!(asked(Inhibit::Sleep)?, "block sleep");
         assert_eq!(asked(Inhibit::Delay)?, "delay sleep:shutdown");
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_that_blocks_sleep_does_not_make_it_unavailable() -> TestResult {
+        for (can_suspend, available) in [
+            ("yes", true),
+            ("inhibited", true),
+            ("no", false),
+            ("na", false),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let bus = SystemBus::start(dir.path())?;
+            let logind = FakeLogind {
+                can_suspend,
+                ..FakeLogind::default()
+            };
+            let _logind = block_on(start_logind(&bus, logind))?;
+            let console = block_on(Builder::address(bus.address()).build())?;
+            assert_eq!(block_on(can_sleep(&console))?, available, "{can_suspend}");
+        }
         Ok(())
     }
 
