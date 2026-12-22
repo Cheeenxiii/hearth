@@ -2024,6 +2024,8 @@ impl State {
             library,
             home,
             screen,
+            // No screen of the walk asks for text.
+            asked_text: _,
             settings_screen,
             import,
             // They tell when the idle timers fire, not where anything leads: a

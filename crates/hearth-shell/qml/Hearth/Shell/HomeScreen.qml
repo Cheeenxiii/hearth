@@ -17,7 +17,7 @@ Rectangle {
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
     // Whether a dialog or the HOME menu is over what the window shows.
     readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
 
@@ -47,7 +47,7 @@ Rectangle {
         active: root.takesFocus && root.recentOpen
         showsFocus: root.showsFocus
         opacity: root.recentOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -64,7 +64,7 @@ Rectangle {
         active: root.takesFocus && root.libraryOpen
         showsFocus: root.showsFocus
         opacity: root.libraryOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -83,7 +83,7 @@ Rectangle {
         active: root.takesFocus && root.settingsOpen
         showsFocus: root.showsFocus
         opacity: root.settingsOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -137,9 +137,9 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.shell.detailsOpen && !root.layered
+        active: root.shell.detailsOpen && !root.layered && !root.shell.textEntry.open
         opacity: root.shell.detailsOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -245,7 +245,17 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         open: root.shell.optionsOpen && !root.shell.detailsOpen
-        showsFocus: !root.layered
+        showsFocus: !root.layered && !root.shell.textEntry.open
+        visible: opacity > 0 && !textEntry.covers
+    }
+
+    TextEntryScreen {
+        id: textEntry
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: !root.layered
     }
 
     ConfirmDialog {

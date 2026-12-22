@@ -106,6 +106,8 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens ${{ matrix.sizes }}
+      - name: Type on the on-screen keyboard
+        run: cargo xtask text-entry --out target/shell-screens/text-entry ${{ matrix.sizes }}
       - name: Show the journal of the game units
         if: failure()
         run: |

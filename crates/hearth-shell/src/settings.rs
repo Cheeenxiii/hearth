@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use tracing::warn;
 
+use crate::state::text_entry::Arrangement;
 use crate::state::{Key, Memory, Mode};
 
 /// Everything the console keeps for the player beside games and saves.
@@ -36,6 +37,9 @@ pub struct Preferences {
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
+    /// Where the player put the letters of the on-screen keyboard; none
+    /// follows the language.
+    pub keyboard: Option<Arrangement>,
 }
 
 impl Default for Preferences {
@@ -48,6 +52,7 @@ impl Default for Preferences {
             buttons_in_games: ButtonLayout::default(),
             vibration: true,
             reduced_motion: false,
+            keyboard: None,
         }
     }
 }
@@ -65,6 +70,8 @@ struct Stored {
     buttons_in_games: ButtonLayout,
     vibration: bool,
     reduced_motion: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keyboard: Option<Arrangement>,
     displays: Vec<StoredDisplay>,
 }
 
@@ -135,6 +142,7 @@ impl Settings {
             buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+            keyboard: reader.take("keyboard", default.keyboard),
         };
         let displays = reader
             .take::<Vec<toml::Value>>("displays", Vec::new())
@@ -159,6 +167,7 @@ impl Settings {
             buttons_in_games,
             vibration,
             reduced_motion,
+            keyboard,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
@@ -170,6 +179,7 @@ impl Settings {
             buttons_in_games,
             vibration,
             reduced_motion,
+            keyboard,
             displays: self
                 .displays
                 .iter()
@@ -299,6 +309,7 @@ mod tests {
             buttons_in_games: ButtonLayout::Matching,
             vibration: false,
             reduced_motion: true,
+            keyboard: Some(Arrangement::Qwertz),
         };
         settings.displays = vec![
             (
@@ -338,6 +349,7 @@ fill-the-screen = true
 buttons-in-games = "matching"
 vibration = false
 reduced-motion = true
+keyboard = "azerty"
 
 [[displays]]
 mode = "external"
@@ -367,6 +379,7 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                 buttons_in_games: ButtonLayout::Matching,
                 vibration: false,
                 reduced_motion: true,
+                keyboard: Some(Arrangement::Azerty),
             }
         );
         assert_eq!(

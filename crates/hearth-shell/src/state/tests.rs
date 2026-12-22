@@ -1,10 +1,12 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 
+use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
@@ -4577,6 +4579,261 @@ fn the_home_menu_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestRes
     console.input(Input::GoingToSleep);
     console.input(Input::Woke);
     assert_eq!(*console.screen(), Screen::SETTINGS);
+    Ok(())
+}
+
+thread_local! {
+    /// What text entry gave back in this test, `None` once cancelled.
+    static ANSWERS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+impl Console {
+    fn ask_name(&mut self) {
+        let request = Request {
+            text: String::new(),
+            kind: Kind::Name,
+            min_chars: 1,
+            max: Limit::Chars(16),
+            charset: Charset::Any,
+        };
+        self.shell
+            .ask_text(TextSubject::Name, request, |_, answer| {
+                ANSWERS.with_borrow_mut(|answers| answers.push(answer));
+                Vec::new()
+            });
+    }
+
+    fn text(&self) -> Option<String> {
+        self.shell.text_entry().map(|(_, entry)| entry.text())
+    }
+
+    fn typing(&mut self, input: text_entry::Input) -> Vec<Effect> {
+        self.input(Input::Typing(input))
+    }
+
+    /// The finger over a key of the second row.
+    fn finger(&mut self, phase: Phase, column: f64) -> Vec<Effect> {
+        self.typing(text_entry::Input::Touch {
+            finger: 0,
+            phase,
+            x: (column + 0.5) / 12.0,
+            y: 0.3,
+        })
+    }
+}
+
+fn answers() -> Vec<Option<String>> {
+    ANSWERS.take()
+}
+
+#[test]
+fn text_is_typed_by_controller_finger_and_keyboard_then_given_back() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.ask_name();
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.text().as_deref(), Some("G"), "the first key");
+    console.finger(Phase::Down, 2.0);
+    assert_eq!(console.text().as_deref(), Some("Ge"), "on touch, not lift");
+    console.finger(Phase::Up, 2.0);
+    console.typing(text_entry::Input::Typed('é'));
+    console.press(Action::Option);
+    assert_eq!(answers(), [Some("Geé".to_owned())]);
+    assert_eq!(console.text(), None);
+    assert_eq!(console.shell.home().recent_focus, 0, "home did not move");
+    console.press(Action::Right);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn the_keyboard_keeps_the_arrangement_the_player_chose() -> TestResult {
+    let mut console = Console::new(20)?;
+    let arrangement = |console: &Console| {
+        let (_, entry) = console.shell.text_entry()?;
+        Some(entry.arrangement())
+    };
+    console.ask_name();
+    assert_eq!(arrangement(&console), Some(Arrangement::Qwerty));
+    console.press(Action::Back);
+    let mut languages = Language::all();
+    let french = languages.find(|language| language.locale() == "fr_FR");
+    console.input(Input::Language(french.unwrap_or_default()));
+    console.ask_name();
+    assert_eq!(arrangement(&console), Some(Arrangement::Azerty));
+
+    let tap = |console: &mut Console| {
+        let touch = |phase| text_entry::Input::Touch {
+            finger: 0,
+            phase,
+            x: 0.25,
+            y: 0.9,
+        };
+        let effects = console.typing(touch(Phase::Down));
+        console.typing(touch(Phase::Up));
+        effects
+    };
+    assert_eq!(tap(&mut console), [Effect::StoreSettings]);
+    console.press(Action::Back);
+    console.ask_name();
+    assert_eq!(arrangement(&console), Some(Arrangement::Qwertz));
+    let kept = |console: &Console| console.shell.settings().preferences.keyboard;
+    assert_eq!(kept(&console), Some(Arrangement::Qwertz));
+
+    // Back on the language's, it follows the language again.
+    tap(&mut console);
+    tap(&mut console);
+    assert_eq!(arrangement(&console), Some(Arrangement::Azerty));
+    assert_eq!(kept(&console), None);
+    Ok(())
+}
+
+#[test]
+fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.open_settings();
+    console.ask_name();
+    console.press(Action::Down);
+    assert_eq!(console.place(), (Section::Display, Place::Sections));
+    console.press(Action::Back);
+    assert_eq!(answers(), [None]);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
+    console.press(Action::Guide);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), Screen::SETTINGS);
+    Ok(())
+}
+
+#[test]
+fn the_home_menu_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.ask_name();
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    assert_eq!(console.screen(), &menu_over_home());
+    assert_eq!(console.game_entries(), [MenuEntry::Home]);
+    console.finger(Phase::Down, 2.0);
+    console.typing(text_entry::Input::Typed('x'));
+    console.press(Action::Back);
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.text().as_deref(), Some("G"));
+
+    console.press(Action::Guide);
+    console.press(Action::Up);
+    console.press(Action::Accept);
+    assert_eq!(answers(), [None]);
+    assert_eq!((console.screen(), console.text()), (&home(), None));
+    Ok(())
+}
+
+#[test]
+fn a_held_key_stops_under_another_layer_and_asleep() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.ask_name();
+    for leave in [Input::Pressed(Action::Quick), Input::GoingToSleep] {
+        console.typing(text_entry::Input::Typed('a'));
+        console.typing(text_entry::Input::Typed('b'));
+        console.typing(text_entry::Input::Edit {
+            edit: Edit::Backspace,
+            pressed: true,
+        });
+        let text = console.text();
+        console.input(leave);
+        console.wait(5_000);
+        assert_eq!(console.text(), text);
+        console.press(Action::Back);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_touch_on_the_dimmed_keyboard_only_lights_it() -> TestResult {
+    let mut console = left_alone()?;
+    console.ask_name();
+    console.wait(MINUTE_MS);
+    console.finger(Phase::Down, 2.0);
+    console.finger(Phase::Up, 2.0);
+    console.wait(2 * MINUTE_MS - 1);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed)],
+        "the timers start again at each key"
+    );
+    console.finger(Phase::Down, 3.0);
+    console.finger(Phase::Up, 3.0);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(console.text().as_deref(), Some("E"));
+    console.typing(text_entry::Input::Typed('d'));
+    assert_eq!(console.text().as_deref(), Some("Ed"));
+    Ok(())
+}
+
+#[test]
+fn text_entry_takes_the_buttons_of_the_options_panel() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    let panel = *console.screen();
+    assert!(matches!(
+        panel,
+        Screen::Home {
+            options: Some(_),
+            ..
+        }
+    ));
+    console.ask_name();
+    for action in [Action::Option, Action::Down, Action::Back] {
+        console.press(action);
+        assert_eq!(*console.screen(), panel, "{action:?}");
+    }
+    assert_eq!((answers(), console.text()), (vec![None], None));
+    console.press(Action::Option);
+    assert_eq!(*console.screen(), Screen::HOME);
+    Ok(())
+}
+
+#[test]
+fn text_entry_opens_over_the_details_of_a_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    for action in [Action::Option, Action::Down, Action::Accept] {
+        console.press(action);
+    }
+    let details = *console.screen();
+    assert!(
+        console
+            .shell
+            .options()
+            .is_some_and(|options| options.details)
+    );
+    console.ask_name();
+    console.press(Action::Back);
+    assert_eq!((answers(), console.text()), (vec![None], None));
+    assert_eq!(*console.screen(), details);
+    Ok(())
+}
+
+#[test]
+fn text_entry_closes_with_the_options_panel_that_asked() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    console.ask_name();
+    console.input(Input::GoingToSleep);
+    assert_eq!(*console.screen(), Screen::HOME);
+    assert_eq!((answers(), console.text()), (vec![None], None));
+    Ok(())
+}
+
+#[test]
+fn text_entry_closes_with_the_screen_that_asked() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(4, UNIT);
+    console.open_settings();
+    console.ask_name();
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Resume));
+    assert_eq!(answers(), [], "the menu is only over it");
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!((answers(), console.text()), (vec![None], None));
     Ok(())
 }
 

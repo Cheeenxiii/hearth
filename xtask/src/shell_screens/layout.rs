@@ -23,11 +23,11 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 /// `focusFill`, a focused system button.
-const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
+pub const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
-const MARGIN_X: f64 = 64.0;
+pub const MARGIN_X: f64 = 64.0;
 /// `marginTop`.
 const MARGIN_TOP: f64 = 40.0;
 /// `marginBottom`.
@@ -188,7 +188,7 @@ impl Frame {
 
     /// The colour of the pixel at `(x, y)`, rounded down; `None` outside the
     /// frame.
-    fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
+    pub fn colour(&self, x: f64, y: f64) -> Option<[u8; 3]> {
         if x < 0.0 || y < 0.0 || x >= f64::from(self.width) || y >= f64::from(self.height) {
             return None;
         }
@@ -289,7 +289,7 @@ impl Home {
         }
     }
 
-    fn px(&self, units: f64) -> f64 {
+    pub fn px(&self, units: f64) -> f64 {
         units * self.unit
     }
 
