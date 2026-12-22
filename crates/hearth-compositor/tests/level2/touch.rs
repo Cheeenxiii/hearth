@@ -296,11 +296,13 @@ fn a_popup_takes_the_touches_on_it() -> anyhow::Result<()> {
         ],
     )?;
 
+    // Finger 2 has nothing of the dialog under it any more, and a client's
+    // touches are cancelled together.
     game.client.close_popup(list)?;
+    ensure_touches(&mut game.client, &[TouchEvent::Cancel])?;
     for finger in 0..4 {
         touch(&compositor, &format!("up {finger}"))?;
     }
-    game.client.take_touch_events()?;
     touch(&compositor, &format!("down 0 0.5 {}", y(700.0)))?;
     ensure_touches(
         &mut game.client,

@@ -355,7 +355,7 @@ impl Hearth {
     }
 
     /// Whether toplevel `index` covers `position` of its `place`: a dialog
-    /// where the picture of its window or one of its popups is, any other
+    /// where its picture or something it shows beyond it is, any other
     /// all of it, as a game is on black.
     fn covers(
         &self,
