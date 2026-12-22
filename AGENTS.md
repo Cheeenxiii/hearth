@@ -24,7 +24,7 @@ Working rules for agents and humans.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
-- A new or changed string of the interface comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
+- A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
 - `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.

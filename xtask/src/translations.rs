@@ -16,7 +16,7 @@ use crate::repo_root;
 const TRANSLATIONS: &str = "translations";
 const SOURCES: [&str; 2] = ["qml", "cpp"];
 /// The language of the source text: its translation holds plural forms only.
-const SOURCE_LANGUAGE: &str = "hearth_en";
+const SOURCE_LANGUAGE: &str = "hearth_en_GB";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -115,8 +115,9 @@ fn host_tool(name: &str) -> Result<PathBuf> {
     Ok(Path::new(String::from_utf8(output.stdout)?.trim()).join(name))
 }
 
-/// The strings of a translation file that are not translated, or whose
-/// translation does not show the same values.
+/// The strings of a translation file that are not translated, whose
+/// translation does not show the same values, or whose values are not
+/// explained to translators.
 fn incomplete(text: &str) -> Result<Vec<String>> {
     let options = roxmltree::ParsingOptions {
         allow_dtd: true,
@@ -146,6 +147,13 @@ fn incomplete(text: &str) -> Result<Vec<String>> {
             .collect();
         if translation.has_attribute("type") || forms.contains(&"") {
             failures.push(format!("not translated: \"{source}\""));
+        } else if !markers(source).is_empty()
+            && !message.has_attribute("numerus")
+            && child("extracomment").is_none()
+        {
+            failures.push(format!(
+                "a `//:` comment must tell translators what the values are in \"{source}\""
+            ));
         } else if forms.iter().any(|form| markers(form) != markers(source)) {
             failures.push(format!("other values than in \"{source}\": {forms:?}"));
         }
@@ -153,11 +161,12 @@ fn incomplete(text: &str) -> Result<Vec<String>> {
     Ok(failures)
 }
 
-/// The places of values in a string: `%1` to `%9`, and `%n`.
+/// The places of values in a string: `%1` to `%9`, and `%n`, each with `L`
+/// when written in the locale's digits.
 fn markers(text: &str) -> BTreeSet<char> {
     text.split('%')
         .skip(1)
-        .filter_map(|rest| rest.chars().next())
+        .filter_map(|rest| rest.strip_prefix('L').unwrap_or(rest).chars().next())
         .filter(|&marker| marker == 'n' || marker.is_ascii_digit())
         .collect()
 }
@@ -176,7 +185,8 @@ mod tests {
     #[test]
     fn translated_strings_pass() -> Result<()> {
         let text = file(
-            "<message><source>Close %1?</source><translation>Fermer %1 ?</translation></message>\
+            "<message><source>Close %1?</source><extracomment>%1 is a game.</extracomment>\
+             <translation>Fermer %1 ?</translation></message>\
              <message numerus=\"yes\"><source>%n games</source><translation>\
              <numerusform>%n jeu</numerusform><numerusform>%n jeux</numerusform>\
              </translation></message>",
@@ -193,7 +203,9 @@ mod tests {
              <message numerus=\"yes\"><source>%n games</source><translation>\
              <numerusform>%n jeu</numerusform><numerusform></numerusform>\
              </translation></message>\
-             <message><source>Close %1?</source><translation>Fermer ?</translation></message>",
+             <message><source>Close %1?</source><extracomment>%1 is a game.</extracomment>\
+             <translation>Fermer ?</translation></message>\
+             <message><source>%L1 h</source><translation>%L1 h</translation></message>",
         );
         assert_eq!(
             incomplete(&text)?,
@@ -202,6 +214,7 @@ mod tests {
                 "not translated: \"Back\"",
                 "not translated: \"%n games\"",
                 "other values than in \"Close %1?\": [\"Fermer ?\"]",
+                "a `//:` comment must tell translators what the values are in \"%L1 h\"",
             ]
         );
         Ok(())

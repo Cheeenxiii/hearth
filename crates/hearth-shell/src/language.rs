@@ -14,52 +14,54 @@ const DESTINATION: &str = "org.freedesktop.locale1";
 const PATH: &str = "/org/freedesktop/locale1";
 const INTERFACE: &str = "org.freedesktop.locale1";
 
-/// A language the interface is translated into, `translations/hearth_*.ts`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Language {
+// `TRANSLATIONS`, every translation of the interface by its locale without the
+// encoding, and `SOURCE`, the place there of the source text's.
+include!(concat!(env!("OUT_DIR"), "/translations.rs"));
+
+/// A language the interface is translated into: a file of `translations/`,
+/// `hearth_<locale>.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Language(usize);
+
+impl Default for Language {
     /// The language of the source text, and of a console that has not been
     /// given one.
-    #[default]
-    English,
-    French,
+    fn default() -> Self {
+        Self(SOURCE)
+    }
 }
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::English, Self::French];
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..TRANSLATIONS.len()).map(Self)
+    }
 
     /// Its locale, without the encoding. The country sets the formats of the
     /// time and the date.
     pub fn locale(self) -> &'static str {
-        match self {
-            Self::English => "en_GB",
-            Self::French => "fr_FR",
-        }
+        TRANSLATIONS[self.0].0
     }
 
-    /// Its translation, in the form QTranslator loads. English has one for its
-    /// plural forms.
+    /// Its translation, in the form QTranslator loads.
     pub fn translation(self) -> &'static [u8] {
-        match self {
-            Self::English => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/translations/hearth_en.qm"))
-            }
-            Self::French => {
-                include_bytes!(concat!(env!("OUT_DIR"), "/translations/hearth_fr.qm"))
-            }
-        }
+        TRANSLATIONS[self.0].1
     }
 
     /// The language of a system locale, a list of assignments as in
-    /// locale.conf(5). English stands for a language without a translation.
+    /// locale.conf(5): the translation for that locale, or else for its
+    /// language in another country, or else the source text.
     fn of_system(locale: &[String]) -> Self {
-        let code = |locale: &str| locale.split(['_', '.', '@']).next().map(str::to_owned);
-        let system = locale
+        let code = |locale: &str| locale.split('_').next().map(str::to_owned);
+        let Some(system) = locale
             .iter()
             .find_map(|assignment| assignment.strip_prefix("LANG="))
-            .and_then(code);
-        Self::ALL
-            .into_iter()
-            .find(|language| code(language.locale()) == system)
+            .and_then(|locale| locale.split(['.', '@']).next())
+        else {
+            return Self::default();
+        };
+        Self::all()
+            .find(|language| language.locale() == system)
+            .or_else(|| Self::all().find(|language| code(language.locale()) == code(system)))
             .unwrap_or_default()
     }
 }
@@ -121,7 +123,7 @@ async fn localed(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
 async fn read(localed: &zbus::Proxy<'_>) -> zbus::Result<Language> {
     let locale: Vec<String> = localed.get_property("Locale").await?;
     let language = Language::of_system(&locale);
-    info!(?locale, ?language, "system locale");
+    info!(?locale, language = language.locale(), "system locale");
     Ok(language)
 }
 
@@ -145,17 +147,21 @@ mod tests {
     #[test]
     fn the_language_follows_the_system_locale() {
         for (locale, language) in [
-            (&[][..], Language::English),
-            (&["LANG=C.UTF-8"], Language::English),
-            (&["LANG=en_US.UTF-8"], Language::English),
-            (&["LANG=fr_FR.UTF-8"], Language::French),
-            (&["LANG=fr_CA"], Language::French),
-            (&["LC_TIME=en_GB.UTF-8", "LANG=fr"], Language::French),
-            (&["LANG=fro_FR.UTF-8"], Language::English),
-            (&["LC_TIME=fr_FR.UTF-8"], Language::English),
+            (&[][..], "en_GB"),
+            (&["LANG=C.UTF-8"], "en_GB"),
+            (&["LANG=en_US.UTF-8"], "en_GB"),
+            (&["LANG=fr_FR.UTF-8"], "fr_FR"),
+            (&["LANG=fr_CA"], "fr_FR"),
+            (&["LC_TIME=en_GB.UTF-8", "LANG=fr"], "fr_FR"),
+            (&["LANG=fro_FR.UTF-8"], "en_GB"),
+            (&["LC_TIME=fr_FR.UTF-8"], "en_GB"),
         ] {
             let locale: Vec<String> = locale.iter().map(|&part| part.to_owned()).collect();
-            assert_eq!(Language::of_system(&locale), language, "{locale:?}");
+            assert_eq!(
+                Language::of_system(&locale).locale(),
+                language,
+                "{locale:?}"
+            );
         }
     }
 
@@ -175,8 +181,8 @@ mod tests {
                 follow(&connection, &report, || ()).await
             })
         });
-        assert_eq!(reports.recv_timeout(TIMEOUT)?, Language::English);
-        for language in [Language::French, Language::English] {
+        assert_eq!(reports.recv_timeout(TIMEOUT)?, Language::default());
+        for language in Language::all().chain([Language::default()]) {
             localed.set_locale(&format!("{}.UTF-8", language.locale()))?;
             assert_eq!(reports.recv_timeout(TIMEOUT)?, language);
         }

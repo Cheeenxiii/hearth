@@ -458,7 +458,7 @@ impl Session<'_> {
             wait_until(
                 || {
                     Ok(read_log(&shell_log)?.lines().any(|line| {
-                        line.contains("system locale") && line.contains("language=French")
+                        line.contains("system locale") && line.contains("language=\"fr_FR\"")
                     }))
                 },
                 "the shell to take the French locale",

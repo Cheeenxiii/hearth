@@ -5,6 +5,7 @@
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 //! ICU, which formats the time and date, through pkg-config.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,9 @@ use std::process::Command;
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
+
+/// The locale of the source text of the interface.
+const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
 const QML_FILES: [&str; 27] = [
@@ -147,22 +151,42 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Compiles each `translations/<name>.ts` into `translations/<name>.qm` of
-/// the build directory, which `src/language.rs` includes.
+/// Compiles each `translations/hearth_<locale>.ts`, and lists the locales
+/// with their translations for `src/language.rs`.
 fn compile_translations(host_bins: &Path) -> Result<(), Box<dyn Error>> {
-    let compiled = PathBuf::from(env::var("OUT_DIR")?).join("translations");
-    std::fs::create_dir_all(&compiled)?;
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    let mut translations = BTreeMap::new();
     for entry in std::fs::read_dir("translations")? {
         let source = entry?.path();
-        let name = source.file_stem().ok_or("a translation without a name")?;
+        let locale = source
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_prefix("hearth_")?.strip_suffix(".ts"))
+            .ok_or_else(|| format!("{} is not hearth_<locale>.ts", source.display()))?
+            .to_owned();
+        let compiled = out.join(&locale).with_extension("qm");
         let mut lrelease = Command::new(host_bins.join("lrelease"));
         lrelease
             .args(["-silent", "-nounfinished"])
             .arg(&source)
             .arg("-qm")
-            .arg(compiled.join(name).with_extension("qm"));
+            .arg(&compiled);
         run(&mut lrelease)?;
+        translations.insert(locale, compiled);
     }
+    let source = translations
+        .keys()
+        .position(|locale| locale == SOURCE_LOCALE)
+        .ok_or("the source text has no file for its plural forms")?;
+    let list: String = translations
+        .iter()
+        .map(|(locale, compiled)| format!("({locale:?}, include_bytes!({compiled:?})),\n"))
+        .collect();
+    std::fs::write(
+        out.join("translations.rs"),
+        format!(
+            "static TRANSLATIONS: &[(&str, &[u8])] = &[\n{list}];\nconst SOURCE: usize = {source};\n"
+        ),
+    )?;
     Ok(())
 }
 

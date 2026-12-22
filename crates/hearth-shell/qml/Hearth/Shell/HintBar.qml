@@ -26,10 +26,12 @@ Row {
     // labels, those of the interaction specification's hint column.
     function buttonName(button) {
         if (button === HintBar.LeftRight)
+            //: The four direction buttons of a controller.
             return qsTr("D-pad");
         const accept = button === HintBar.Accept;
         switch (buttonLabels) {
         case Shell.PlayStation:
+            //: The names of two buttons of a PlayStation controller.
             return accept ? qsTr("Cross") : qsTr("Circle");
         case Shell.Nintendo:
             return accept ? "B" : "A";

@@ -103,7 +103,7 @@ const SHELL_IDENTIFIER: &str = "hearth-shell";
 /// in `LANGUAGE`.
 const SYSTEM_LOCALE: &str = "system locale";
 /// The language the services scenario chooses.
-const CHOSEN_LANGUAGE: &str = "French";
+const CHOSEN_LANGUAGE: &str = "fr_FR";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
@@ -2082,7 +2082,7 @@ mod tests {
             services(&[frame_1(P1), frame_2(P1), started()]),
             Verdict::Pending
         );
-        for language in ["English", CHOSEN_LANGUAGE] {
+        for language in ["en_GB", CHOSEN_LANGUAGE] {
             assert_eq!(
                 services(&[
                     frame_1(P1),
@@ -2101,7 +2101,7 @@ mod tests {
                 frame_2(P1),
                 started(),
                 shell_started(),
-                speaks("English"),
+                speaks("en_GB"),
                 finished(),
                 speaks(CHOSEN_LANGUAGE)
             ]),
