@@ -1,8 +1,14 @@
 //! The transitions of `docs/design/experience.md`, one test per rule.
 
+use std::sync::Arc;
+
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
+use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 
 use super::*;
+use crate::drives::{Drive, DriveId};
+use crate::importer::tests::{Finding, found};
+use crate::importer::{Found, Report};
 use crate::library::Library;
 use crate::library::tests::{game, library, library_with_buttons, played};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
@@ -143,7 +149,7 @@ impl Console {
             .iter()
             .filter_map(|notice| match notice.subject {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
-                Subject::Console | Subject::Displays => None,
+                Subject::Console | Subject::Displays | Subject::Import | Subject::Drive(_) => None,
             })
             .collect()
     }
@@ -3530,6 +3536,7 @@ impl Console {
     /// Opens Settings from home's system row.
     fn open_settings(&mut self) {
         self.press(Action::Down);
+        self.press(Action::Right);
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
         assert_eq!(*self.screen(), Screen::Settings);
@@ -3556,7 +3563,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     console.press(Action::Down);
     assert_eq!(
         console.shell.home().system_focus,
-        Some(SystemButton::Settings)
+        Some(SystemButton::Import)
     );
     console.press(Action::Back);
     assert_eq!(console.shell.home().system_focus, None);
@@ -3853,6 +3860,447 @@ fn a_held_direction_stops_when_a_layer_opens_or_closes() -> TestResult {
     Ok(())
 }
 
+/// A drive as it is reported, plugged in while the shell runs.
+fn usb(id: u32) -> Drive {
+    Drive {
+        id: DriveId(id),
+        label: None,
+        size: 0,
+        mounts: vec![format!("/run/media/{id}").into()],
+        plugged_in: true,
+    }
+}
+
+/// Two new games, and one on the console already.
+fn three_games() -> Result<Arc<Found>, Box<dyn std::error::Error>> {
+    found(&[
+        Finding::new("New"),
+        Finding::new("Newer"),
+        Finding::on_console("Known"),
+    ])
+}
+
+fn report_of(end: ImportEnd, imported: usize) -> Result<ImportReport, InvalidGameId> {
+    Ok(ImportReport {
+        end,
+        imported: (0..imported)
+            .map(|index| Ok(game(index)?.id))
+            .collect::<Result<_, InvalidGameId>>()?,
+        already_on_console: 0,
+        not_imported: Vec::new(),
+    })
+}
+
+impl Console {
+    fn drives(&mut self, drives: &[u32]) -> Vec<Effect> {
+        self.input(Input::Drives(drives.iter().copied().map(usb).collect()))
+    }
+
+    fn import(&mut self, report: Report) -> Vec<Effect> {
+        self.input(Input::Import(report))
+    }
+
+    /// The scan of `drive` under way.
+    fn scan_of(&self, drive: u32) -> ScanId {
+        let scan = self.shell.import().running_scan(DriveId(drive));
+        scan.unwrap_or_else(|| panic!("no scan of drive {drive} runs"))
+    }
+
+    /// The scan of `drive` ends; A acts again on what it shows.
+    fn scanned(&mut self, drive: u32, found: Option<&Arc<Found>>) {
+        self.import(Report::Scanned {
+            drive: DriveId(drive),
+            scan: self.scan_of(drive),
+            found: found.cloned(),
+        });
+        self.settle();
+    }
+
+    /// Opens Import from home's system row.
+    fn open_import(&mut self) {
+        self.press(Action::Down);
+        self.settle();
+        assert_eq!(self.press(Action::Accept), [Effect::ReadFreeSpace]);
+        assert_eq!(*self.screen(), Screen::Import { dialog: None });
+    }
+
+    /// Opens Import and copies the new games of drive 1.
+    fn copy(&mut self, found: &Arc<Found>) {
+        self.open_import();
+        self.drives(&[1]);
+        self.scanned(1, Some(found));
+        assert_eq!(self.press(Action::Accept), [Effect::StartImport]);
+        assert_eq!(self.step(), Some(ImportStep::Copy));
+    }
+
+    fn step(&self) -> Option<ImportStep> {
+        self.shell.import().step()
+    }
+
+    fn kinds(&self) -> Vec<NoticeKind> {
+        let notices = self.shell.notices();
+        notices.iter().map(|notice| notice.kind.clone()).collect()
+    }
+}
+
+type ImportResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn a_drive_leads_from_its_scan_to_the_choice_of_its_new_games() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    assert_eq!(console.step(), Some(ImportStep::NoDrive));
+    assert_eq!(
+        console.drives(&[1]),
+        [Effect::ScanDrive {
+            drive: DriveId(1),
+            scan: ScanId(1),
+            mounts: usb(1).mounts,
+        }]
+    );
+    console.import(Report::Checked {
+        drive: DriveId(1),
+        scan: ScanId(1),
+        files: 7,
+    });
+    assert_eq!(console.step(), Some(ImportStep::Reading));
+    assert_eq!(console.shell.import().files_checked(), 7);
+    let games = three_games()?;
+    console.scanned(1, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    let included = |console: &Console| -> Vec<_> {
+        let import = console.shell.import();
+        (0..3).filter(|&game| import.is_included(game)).collect()
+    };
+    assert_eq!(included(&console), [0, 1], "those not on the console");
+    assert_eq!(console.shell.import().focused_game(), None, "the button");
+    assert_eq!(console.kinds(), [], "the screen shows it all");
+
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    assert_eq!(included(&console), [0]);
+    console.press(Action::Down);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    console.presses(Action::Up, 3);
+    assert_eq!(console.press(Action::Accept), [Effect::StartImport]);
+    let copying = console.shell.import().copying().ok_or("no copy")?;
+    assert_eq!(copying.games(), [0]);
+    assert_eq!(copying.title(), "New");
+    Ok(())
+}
+
+#[test]
+fn a_button_with_nothing_to_copy_or_no_room_says_so() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    let first = games.contents.games[0].size();
+    console.import(Report::FreeSpace(STORAGE_RESERVE + first));
+    assert!(!console.shell.import().selection_fits());
+    console.press(Action::Accept);
+    assert_eq!(console.kinds(), [NoticeKind::NotEnoughSpace]);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    assert!(console.shell.import().selection_fits());
+    console.press(Action::Up);
+    console.press(Action::Accept);
+    console.press(Action::Up);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.kinds(),
+        [NoticeKind::NothingSelected],
+        "in place of the other"
+    );
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_drive_plugged_in_elsewhere_only_shows_a_notice() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.drives(&[1]);
+    assert_eq!(console.kinds(), [], "until its games are known");
+    console.scanned(1, Some(&games));
+    assert_eq!(console.kinds(), [NoticeKind::GamesToImport(2)]);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.drives(&[]),
+        [Effect::ForgetDrive(DriveId(1)), Effect::UnmapNotices]
+    );
+    assert_eq!(console.kinds(), [], "it holds no more");
+
+    console.drives(&[2]);
+    console.scanned(2, None);
+    assert_eq!(console.kinds(), [NoticeKind::DriveUnreadable]);
+
+    let mut console = Console::new(3)?;
+    console.input(Input::Drives(vec![Drive {
+        plugged_in: false,
+        ..usb(1)
+    }]));
+    console.scanned(1, Some(&games));
+    assert_eq!(console.kinds(), [], "it was there before the shell");
+    console.open_import();
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_drive_that_goes_closes_the_screen_that_reads_it() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.open_import();
+    console.drives(&[1]);
+    console.drives(&[]);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.shell.home().system_focus,
+        Some(SystemButton::Import)
+    );
+    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    Ok(())
+}
+
+#[test]
+fn several_drives_are_offered_until_one_is_left() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1, 2, 3]);
+    console.open_import();
+    assert_eq!(console.step(), Some(ImportStep::SeveralDrives));
+    console.press(Action::Down);
+    console.drives(&[1, 3]);
+    assert_eq!(console.shell.import().focused_drive(), Some(1));
+    console.drives(&[3]);
+    assert_eq!(console.step(), Some(ImportStep::Reading));
+    assert_eq!(console.shell.import().drive(), Some(&usb(3)));
+    Ok(())
+}
+
+#[test]
+fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    let new = hearth_library::Game {
+        added: std::time::SystemTime::now(),
+        ..game(3)?
+    };
+    console.import(Report::Imported(new));
+    assert_eq!(console.recent()[0], 3, "in front");
+
+    console.press(Action::Guide);
+    assert_eq!(
+        console.shell.menu_entries(),
+        [MenuEntry::Volume],
+        "neither sleep nor power off during a write"
+    );
+    console.press(Action::Back);
+    assert_eq!(short_power_press(&mut console), [Effect::MapNotices]);
+    assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
+
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::Copy), "it shows again");
+    console.press(Action::Back);
+    let effects = console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(
+        effects,
+        [Effect::ScanDrive {
+            drive: DriveId(1),
+            scan: ScanId(2),
+            mounts: usb(1).mounts,
+        }],
+        "what it holds is on the console now"
+    );
+    assert_eq!(
+        console.kinds(),
+        [NoticeKind::ImportFinished {
+            imported: 2,
+            not_imported: 0,
+        }]
+    );
+    console.press(Action::Guide);
+    assert_eq!(
+        console.shell.menu_entries(),
+        [MenuEntry::Volume, MenuEntry::Sleep, MenuEntry::Power]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_copy_stops_only_once_confirmed() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Accept);
+    let asked = Screen::Import {
+        dialog: Some(Dialog::new(Confirm::StopImport)),
+    };
+    assert_eq!(*console.screen(), asked);
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    assert_eq!(*console.screen(), Screen::Import { dialog: None });
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopImport]);
+    assert_eq!(console.press(Action::Accept), [], "it is stopping");
+    let stopped = ImportEnd::Interrupted(Interruption::Stopped);
+    console.import(Report::Finished(report_of(stopped, 1)?));
+    assert_eq!(console.step(), Some(ImportStep::Done));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().system_focus, None, "on the new games");
+    Ok(())
+}
+
+#[test]
+fn a_drive_removed_during_the_copy_leads_back_to_the_choice_once_it_returns() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    console.copy(&games);
+    console.drives(&[]);
+    console.import(Report::Finished(report_of(removed, 1)?));
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    console.drives(&[2]);
+    console.scanned(2, Some(&found(&[])?));
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    assert_eq!(console.kinds(), [NoticeKind::NoGamesFound], "another drive");
+    console.drives(&[2, 3]);
+    console.scanned(3, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+
+    let mut console = Console::new(3)?;
+    console.copy(&games);
+    console.press(Action::Back);
+    console.drives(&[]);
+    console.import(Report::Finished(report_of(removed, 1)?));
+    assert_eq!(
+        console.kinds(),
+        [NoticeKind::RemovedDuringImport {
+            imported: 1,
+            games: 2,
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_full_storage_ends_the_copy() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.import(Report::Finished(report_of(ImportEnd::StorageFull, 1)?));
+    assert_eq!(console.step(), Some(ImportStep::StorageFull));
+    console.drives(&[]);
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    Ok(())
+}
+
+#[test]
+fn the_time_left_shows_once_the_rate_is_steady() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    let progress = Report::Progress {
+        copied: 100,
+        total: 400,
+    };
+    console.wait(4_000);
+    console.import(progress.clone());
+    assert_eq!(console.shell.import_remaining(), None);
+    console.wait(6_000);
+    console.import(progress);
+    assert_eq!(console.shell.import_remaining(), Some(30));
+    Ok(())
+}
+
+#[test]
+fn the_files_not_imported_scroll_line_by_line() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    let not_imported = |file: &str| NotImported {
+        file: hearth_library::FileName {
+            file: file.into(),
+            entry: None,
+        },
+        reason: hearth_library::Reason::Damaged,
+    };
+    console.import(Report::Finished(ImportReport {
+        not_imported: ["a", "b", "c"].map(not_imported).into(),
+        ..report_of(ImportEnd::Completed, 0)?
+    }));
+    console.input(Input::ImportLines(2));
+    let first_line = |console: &Console| {
+        let outcome = console.shell.import().outcome();
+        outcome.map(crate::state::Outcome::first_line)
+    };
+    assert_eq!(console.press(Action::Down), []);
+    assert_eq!(first_line(&console), Some(1));
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    console.input(Input::ImportLines(3));
+    assert_eq!(first_line(&console), Some(0));
+    Ok(())
+}
+
+#[test]
+fn the_scan_before_the_last_no_longer_counts() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.copy(&games);
+    console.drives(&[1, 2]);
+    let before = console.scan_of(2);
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_ne!(console.scan_of(2), before, "it is read again");
+    console.press(Action::Back);
+    console.settle();
+    console.import(Report::Scanned {
+        drive: DriveId(2),
+        scan: before,
+        found: Some(Arc::clone(&games)),
+    });
+    assert!(
+        console.shell.import().running_scan(DriveId(2)).is_some(),
+        "what it held may be on the console now"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_drive_back_before_the_import_ended_leads_to_its_games() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.copy(&games);
+    console.drives(&[]);
+    console.drives(&[2]);
+    console.scanned(2, Some(&games));
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    console.import(Report::Finished(report_of(removed, 1)?));
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    console.scanned(2, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    Ok(())
+}
+
+#[test]
+fn a_drive_there_before_the_removal_leaves_what_it_says() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let games = three_games()?;
+    console.copy(&games);
+    console.drives(&[1, 2]);
+    console.drives(&[2]);
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    console.import(Report::Finished(report_of(removed, 1)?));
+    console.scanned(2, Some(&games));
+    assert_eq!(console.step(), Some(ImportStep::DriveRemoved));
+    Ok(())
+}
+
 const MINUTE_MS: u64 = 60_000;
 
 /// A handheld whose screen turns off after 2 min, and that sleeps after 10.
@@ -3936,6 +4384,21 @@ fn a_console_left_alone_asks_for_sleep_once() -> TestResult {
     assert_eq!(console.lights(), [], "the screen stays off");
     console.input(Input::Woke);
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+#[test]
+fn a_console_left_alone_during_an_import_dims_but_sleeps_only_after_it() -> ImportResult {
+    let mut console = left_alone()?;
+    console.copy(&three_games()?);
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(console.wait(10 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::Request(PowerRequest::Sleep)]);
     Ok(())
 }
 

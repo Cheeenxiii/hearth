@@ -69,7 +69,7 @@ Item {
                     {
                         //: Above the space a game takes on the console.
                         label: qsTr("Size"),
-                        value: Strings.dataSize(root.title.size)
+                        value: Strings.size(root.title.size)
                     }
                 ].filter(row => row.value !== "")
 
