@@ -18,7 +18,6 @@ QtObject {
         const minutes = Math.floor(seconds / 60) % 60;
         if (hours === 0) {
             //: A length of play under an hour, in minutes: "47 min".
-            //: %1 is the title of a game.
             return qsTr("%1 min").arg(minutes);
         }
         //: A length of play: %1 hours and %2 minutes, always two digits, "12 h 05 min".
