@@ -217,7 +217,12 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.connect_display();
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    let sections = [("Display", 7), ("Controllers", 2), ("System", 2)];
+    let sections = [
+        ("Display", 7),
+        ("Controllers", 2),
+        ("Language and region", 4),
+        ("System", 2),
+    ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(&mut console, &format!("settings, {section}"));
         console.press(Action::Right);
@@ -232,6 +237,28 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     }
     console.press(Action::Accept);
     check.home(&mut console, "settings, About");
+    region(check, scale)
+}
+
+/// The pages of Settings > Language and region.
+fn region(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::new(1, scale)?;
+    console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
+    check.home(&mut console, "settings, languages");
+    console.presses(&[Action::Back, Action::Down, Action::Accept]);
+    console.read_clock()?;
+    check.home(&mut console, "settings, regions of the time zones");
+    console.press(Action::Accept);
+    check.home(&mut console, "settings, cities");
+    console.presses(&[Action::Back, Action::Back, Action::Down, Action::Accept]);
+    for row in ["date", "time"] {
+        check.home(&mut console, &format!("settings, clock on the {row}"));
+        console.press(Action::Accept);
+        console.read_clock()?;
+        check.home(&mut console, &format!("settings, editing the {row}"));
+        console.presses(&[Action::Back, Action::Down]);
+    }
     Ok(())
 }
 

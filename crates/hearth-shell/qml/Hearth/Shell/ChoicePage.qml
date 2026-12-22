@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// A list of the time zones over the date and time: its name, then its rows
-// down to the hint bar.
+// A list of choices on a page of its own: its name, then its rows, which
+// scroll past the height of the page.
 Item {
     id: root
 
@@ -17,8 +17,7 @@ Item {
     UiText {
         id: title
 
-        x: root.metrics.marginX
-        y: root.metrics.contentTop
+        x: root.metrics.rowPadding
         metrics: root.metrics
         textStyle: UiText.Heading
     }
@@ -26,10 +25,9 @@ Item {
     ChoiceList {
         id: list
 
-        x: root.metrics.marginX - root.metrics.rowPadding
-        y: title.y + root.metrics.headingLine + root.metrics.space4
-        width: parent.width - root.metrics.marginX - x
-        maxHeight: root.metrics.contentBottom - y
+        y: root.metrics.headingLine + root.metrics.space4
+        width: parent.width
+        maxHeight: parent.height - y
         shell: root.shell
         metrics: root.metrics
     }

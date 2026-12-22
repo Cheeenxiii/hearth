@@ -94,6 +94,13 @@
     </message>
 </context>
 <context>
+    <name>DateRow</name>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+</context>
+<context>
     <name>FirstBootView</name>
     <message>
         <source>How to prepare the drive</source>
@@ -127,20 +134,6 @@
         <translation>Régler</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
-        <source>Keep</source>
-        <extracomment>Keeps the date or the time as edited.</extracomment>
-        <translation>Garder</translation>
-    </message>
-    <message>
-        <source>Edit</source>
-        <extracomment>Starts changing the date or the time.</extracomment>
-        <translation>Modifier</translation>
-    </message>
-    <message>
         <source>Next</source>
         <extracomment>Goes on to the next step.</extracomment>
         <translation>Suivant</translation>
@@ -168,10 +161,6 @@
         <translation>Langue</translation>
     </message>
     <message>
-        <source>Choose the language of the console.</source>
-        <translation>Choisissez la langue de la console.</translation>
-    </message>
-    <message>
         <source>Your controller</source>
         <translation>Votre manette</translation>
     </message>
@@ -195,32 +184,12 @@
         <translation>Date et heure</translation>
     </message>
     <message>
-        <source>Set the clock of the console.</source>
-        <translation>Réglez l’horloge de la console.</translation>
-    </message>
-    <message>
         <source>Time zone</source>
         <translation>Fuseau horaire</translation>
     </message>
     <message>
-        <source>Date</source>
-        <translation>Date</translation>
-    </message>
-    <message>
-        <source>Time</source>
-        <translation>Heure</translation>
-    </message>
-    <message>
         <source>Time format</source>
         <translation>Format de l’heure</translation>
-    </message>
-    <message>
-        <source>12-hour</source>
-        <translation>12 heures</translation>
-    </message>
-    <message>
-        <source>24-hour</source>
-        <translation>24 heures</translation>
     </message>
     <message>
         <source>Interface size</source>
@@ -237,6 +206,14 @@
     <message>
         <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console. You can change it later in Settings.</source>
+        <translation>Choisissez la langue de la console. Vous pourrez la changer plus tard dans Paramètres.</translation>
+    </message>
+    <message>
+        <source>Set the clock of the console. You can change it later in Settings.</source>
+        <translation>Réglez l’horloge de la console. Vous pourrez la régler à nouveau plus tard dans Paramètres.</translation>
     </message>
 </context>
 <context>
@@ -913,6 +890,26 @@
         <source>Buttons in games</source>
         <translation>Boutons dans les jeux</translation>
     </message>
+    <message>
+        <source>Language and region</source>
+        <translation>Langue et région</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date et heure</translation>
+    </message>
+    <message>
+        <source>Time format</source>
+        <translation>Format de l’heure</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -1464,6 +1461,46 @@
         <source>Triangle</source>
         <extracomment>The button of a PlayStation controller marked with a triangle.</extracomment>
         <translation>Triangle</translation>
+    </message>
+    <message>
+        <source>12-hour</source>
+        <translation>12 heures</translation>
+    </message>
+    <message>
+        <source>24-hour</source>
+        <translation>24 heures</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <extracomment>Keeps the date or the time as edited.</extracomment>
+        <translation>Garder</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>Starts changing the date or the time.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+</context>
+<context>
+    <name>TimeRow</name>
+    <message>
+        <source>Time</source>
+        <translation>Heure</translation>
+    </message>
+</context>
+<context>
+    <name>TimeZonePages</name>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
     </message>
 </context>
 <context>

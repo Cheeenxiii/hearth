@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 59] = [
+const QML_FILES: [&str; 64] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -28,12 +28,16 @@ const QML_FILES: [&str; 59] = [
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
     "qml/Hearth/Shell/Companion.qml",
+    "qml/Hearth/Shell/CrossFade.qml",
     "qml/Hearth/Shell/RecentView.qml",
     "qml/Hearth/Shell/LibraryView.qml",
     "qml/Hearth/Shell/SettingsView.qml",
     "qml/Hearth/Shell/AboutPage.qml",
     "qml/Hearth/Shell/FirstBootView.qml",
-    "qml/Hearth/Shell/ZonePage.qml",
+    "qml/Hearth/Shell/TimeZonePages.qml",
+    "qml/Hearth/Shell/ClockRow.qml",
+    "qml/Hearth/Shell/DateRow.qml",
+    "qml/Hearth/Shell/TimeRow.qml",
     "qml/Hearth/Shell/ImportView.qml",
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
@@ -74,6 +78,7 @@ const QML_FILES: [&str; 59] = [
     "qml/Hearth/Shell/LevelRow.qml",
     "qml/Hearth/Shell/ChoiceRow.qml",
     "qml/Hearth/Shell/ChoiceList.qml",
+    "qml/Hearth/Shell/ChoicePage.qml",
     "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/RowList.qml",
     "qml/Hearth/Shell/Toggle.qml",

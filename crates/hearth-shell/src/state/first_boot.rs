@@ -3,43 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use super::clock::Edited;
-use super::{Controllers, Direction, step_in};
+use super::{ClockRow, Controllers, Direction, step_in};
 use crate::language::Language;
 use crate::settings::UiScale;
 
 pub use crate::first_boot::Step;
-
-/// A row of the date and time step, or its button.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum ClockRow {
-    #[default]
-    TimeZone,
-    Date,
-    Time,
-    /// The hour cycle: left and right change it.
-    TimeFormat,
-    Next,
-}
-
-impl ClockRow {
-    pub const ALL: [Self; 5] = [
-        Self::TimeZone,
-        Self::Date,
-        Self::Time,
-        Self::TimeFormat,
-        Self::Next,
-    ];
-
-    /// What A edits on the row.
-    pub(super) fn edited(self) -> Option<Edited> {
-        match self {
-            Self::Date => Some(Edited::Date),
-            Self::Time => Some(Edited::Time),
-            Self::TimeZone | Self::TimeFormat | Self::Next => None,
-        }
-    }
-}
 
 /// A button of the last step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
