@@ -1,4 +1,4 @@
-//! Touch screens (ADR 0011, ADR 0030): which toplevel each finger touches.
+//! Touch screens (ADR 0011, ADR 0035): which toplevel each finger touches.
 //!
 //! A touch screen covers the panel of one display. A finger that lands goes
 //! to the surface under it, of the toplevel that takes input there, and

@@ -1,6 +1,6 @@
 # On-screen keyboard
 
-One keyboard for touch and controller, drawn by the shell ([ADR 0030](../adr/0030-on-screen-keyboard.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. Later it also shows alone over a PC program ([Over a program](#over-a-program)).
+One keyboard for touch and controller, drawn by the shell ([ADR 0035](../adr/0035-on-screen-keyboard.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. Later it also shows alone over a PC program ([Over a program](#over-a-program)).
 
 Three rules decide the rest:
 
@@ -93,7 +93,7 @@ The focus starts on "g", the middle of the keyboard. The keys that have a button
 - Several fingers type at once, each its own key, in the order they land.
 - A finger that slides changes nothing, except on a row of variants, where it chooses the form it is over; lifting takes it.
 - A touch on the field puts the caret at the nearest character.
-- A cancelled touch ([ADR 0030](../adr/0030-on-screen-keyboard.md)) releases the key; what it typed stays.
+- A cancelled touch ([ADR 0035](../adr/0035-on-screen-keyboard.md)) releases the key; what it typed stays.
 
 ## Keyboard with keys
 
@@ -126,4 +126,4 @@ The same holds for a controller's press. What a real touch panel, controller and
 
 ## Over a program
 
-To build with the PC games engine ([ADR 0030](../adr/0030-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
+To build with the PC games engine ([ADR 0035](../adr/0035-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
