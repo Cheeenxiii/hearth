@@ -12,8 +12,10 @@ use crate::input::layout::{Button, Layout};
 use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::Memory;
 use crate::machine::Machine;
+use crate::multitap::Multitaps;
 use crate::{
-    BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, manifest, manifest_values,
+    BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, core_directory, manifest,
+    manifest_values,
 };
 
 /// Frames for the game to start, its sound included. A Game Boy first shows the
@@ -35,12 +37,17 @@ struct Console {
     /// The buttons the game reads for player `port`, from its battery RAM.
     buttons: fn(ram: &[u8], port: usize) -> u32,
     players: usize,
+    /// The game whose adapter the players' controllers are on.
+    multitap: Option<Listed>,
     /// The marks on the console's own controller, and the buttons they press.
     marks: &'static [(GameButton, u32)],
     /// Every control of the player's controller but the right stick, and the
     /// buttons it presses.
     controls: &'static [(Control, u32)],
 }
+
+/// The SHA-1 of a game that the core's `multitaps.toml` names.
+type Listed = &'static str;
 
 /// A control of the player's controller.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -93,6 +100,7 @@ const NES: Console = Console {
     rom: nes,
     buttons: |ram, port| ram[port].into(),
     players: 2,
+    multitap: None,
     marks: &[
         (GameButton::A, 0x80),
         (GameButton::B, 0x40),
@@ -138,6 +146,7 @@ const SNES: Console = Console {
     rom: snes,
     buttons: |ram, port| u16::from_be_bytes([ram[2 * port], ram[2 * port + 1]]).into(),
     players: 2,
+    multitap: None,
     marks: &[
         (GameButton::B, 0x8000),
         (GameButton::Y, 0x4000),
@@ -180,6 +189,7 @@ const GBA: Console = Console {
     rom: |_| gba(),
     buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]])) & 0x3FF,
     players: 1,
+    multitap: None,
     marks: &[
         (GameButton::A, 0x001),
         (GameButton::B, 0x002),
@@ -220,6 +230,7 @@ const GAME_BOY: Console = Console {
     rom: |_| game_boy(GameBoy::Original),
     buttons: |ram, _| ram[0].into(),
     players: 1,
+    multitap: None,
     marks: &[
         (GameButton::A, 0x01),
         (GameButton::B, 0x02),
@@ -269,6 +280,7 @@ const MD: Console = Console {
         read(0, 0x3F) << 16 | read(1, 0x30) << 8 | read(2, 0x0F)
     },
     players: 2,
+    multitap: None,
     marks: &[
         (GameButton::A, 0x00_10_00),
         (GameButton::B, 0x10_00_00),
@@ -303,6 +315,63 @@ const MD: Console = Console {
     ],
 };
 
+/// A game that reads the five controllers of the Super Multitap: "Super
+/// Bomberman 3".
+const SNES_FIVE_PLAYERS: Console = Console {
+    rom: snes_five_players,
+    players: 5,
+    multitap: Some("cf2d907848a4619b4aea0ef61526a4c44a82f905"),
+    ..SNES
+};
+
+/// Two Team Players: "International Superstar Soccer Deluxe".
+const MD_EIGHT_PLAYERS: Console = Console {
+    rom: |region| md_game(&[team_player(0, 0), team_player(1, 4)].concat(), region),
+    buttons: team_player_buttons,
+    players: 8,
+    multitap: Some("ccc60352b43f8c3d536267dd05a8f2c0f3b73df6"),
+    ..MD
+};
+
+/// A Team Player in the first port: "NBA Action '94".
+const MD_TEAM_PLAYER_FIRST: Console = Console {
+    rom: |region| md_game(&[team_player(0, 0), md_controller(1, 4)].concat(), region),
+    buttons: |ram, player| match player {
+        4 => (MD.buttons)(ram, player),
+        _ => team_player_buttons(ram, player),
+    },
+    players: 5,
+    multitap: Some("e2b5290d656219636e2422fcf93424ae602c4d29"),
+    ..MD
+};
+
+/// A Team Player in the second port: "Columns III".
+const MD_TEAM_PLAYER_SECOND: Console = Console {
+    rom: |region| md_game(&[md_controller(0, 0), team_player(1, 1)].concat(), region),
+    buttons: |ram, player| match player {
+        0 => (MD.buttons)(ram, player),
+        _ => team_player_buttons(ram, player),
+    },
+    players: 5,
+    multitap: Some("8e52a5d0adbff3b2a15f32e9299b4ffdf35f5541"),
+    ..MD
+};
+
+/// "General Chaos" while it reads its first two controllers as usual, without
+/// choosing one on the EA 4-Way Play.
+const MD_FOUR_WAY_PLAY_UNUSED: Console = Console {
+    multitap: MD_FOUR_WAY_PLAY.multitap,
+    ..MD
+};
+
+/// The EA 4-Way Play: "General Chaos".
+const MD_FOUR_WAY_PLAY: Console = Console {
+    rom: md_four_way_play,
+    players: 4,
+    multitap: Some("aea1dfa67b0e583a3d367a67499948998cb92f56"),
+    ..MD
+};
+
 /// The console running its game.
 struct Running {
     console: &'static Console,
@@ -314,6 +383,13 @@ impl Running {
         let pads = vec![controller(console.core.name)?; console.players];
         let mut machine =
             Machine::load(console.core, console.file_name, (console.rom)(region), pads)?;
+        if let Some(game) = console.multitap {
+            let path = core_directory(console.core.name).join("multitaps.toml");
+            let multitaps = Multitaps::read(&path)?;
+            let devices = multitaps.devices(game);
+            ensure!(!devices.is_empty(), "{} has no {game}", path.display());
+            machine.core.connect(devices);
+        }
         machine.run(START_FRAMES);
         Ok(Running { console, machine })
     }
@@ -494,6 +570,11 @@ fn snes_controls() -> anyhow::Result<()> {
 }
 
 #[test]
+fn snes_controls_of_five_players() -> anyhow::Result<()> {
+    check_controls(&SNES_FIVE_PLAYERS)
+}
+
+#[test]
 fn gba_controls() -> anyhow::Result<()> {
     check_controls(&GBA)
 }
@@ -511,6 +592,31 @@ fn game_boy_color_controls() -> anyhow::Result<()> {
 #[test]
 fn mega_drive_controls() -> anyhow::Result<()> {
     check_controls(&MD)
+}
+
+#[test]
+fn mega_drive_controls_of_eight_players() -> anyhow::Result<()> {
+    check_controls(&MD_EIGHT_PLAYERS)
+}
+
+#[test]
+fn mega_drive_controls_with_a_team_player_in_the_first_port() -> anyhow::Result<()> {
+    check_controls(&MD_TEAM_PLAYER_FIRST)
+}
+
+#[test]
+fn mega_drive_controls_with_a_team_player_in_the_second_port() -> anyhow::Result<()> {
+    check_controls(&MD_TEAM_PLAYER_SECOND)
+}
+
+#[test]
+fn mega_drive_controls_with_a_four_way_play() -> anyhow::Result<()> {
+    check_controls(&MD_FOUR_WAY_PLAY)
+}
+
+#[test]
+fn mega_drive_controls_of_two_players_with_a_four_way_play() -> anyhow::Result<()> {
+    check_controls(&MD_FOUR_WAY_PLAY_UNUSED)
 }
 
 #[test]
@@ -640,8 +746,6 @@ const SNES_SOUND_ENTRY: u8 = 0x0D;
 /// Bytes `2 * port` and `2 * port + 1` of the battery RAM are what the
 /// controller of `port` shifts out.
 fn snes(region: Region) -> Vec<u8> {
-    let sound = snes_sound_program();
-    let sound_len = sound.len() as u8;
     let read = |port: u8| {
         let byte = |offset: u8| {
             [
@@ -658,16 +762,63 @@ fn snes(region: Region) -> Vec<u8> {
         };
         [byte(0), byte(1)].concat()
     };
+    let controllers = [&SNES_LATCH[..], &read(0), &read(1)].concat();
+    snes_game(&controllers, region)
+}
+
+/// Latches the controllers.
+const SNES_LATCH: [u8; 8] = [
+    0xA9, 0x01, // lda #$01
+    0x8D, 0x16, 0x40, // sta $4016
+    0x9C, 0x16, 0x40, // stz $4016
+];
+
+/// The same battery RAM for five controllers: the first in its port, and the
+/// others on the Super Multitap in the second, which shifts out two at a time,
+/// chosen by bit 7 of $4201.
+fn snes_five_players(region: Region) -> Vec<u8> {
+    // Bytes 2 * first and 2 * second of the direct page, and those after them,
+    // are what the two data lines of a port shift out.
+    let read = |register: u8, first: u8, second: u8| {
+        [
+            &[0xA2, 0x10][..],       // ldx #16
+            &[0xAD, register, 0x40], // bit: lda $40<register>
+            &[0x4A],                 // lsr a
+            &[0x26, 2 * first + 1],  // rol 2*first+1
+            &[0x26, 2 * first],      // rol 2*first
+            &[0x4A],                 // lsr a
+            &[0x26, 2 * second + 1], // rol 2*second+1
+            &[0x26, 2 * second],     // rol 2*second
+            &[0xCA],                 // dex
+            &[0xD0, 0xF0],           // bne bit
+        ]
+        .concat()
+    };
+    const UNUSED: u8 = 5;
     let controllers = [
-        &[0xA9, 0x01][..],   // loop: lda #$01
-        &[0x8D, 0x16, 0x40], // sta $4016     ; latch both controllers
-        &[0x9C, 0x16, 0x40], // stz $4016
-        &read(0),
-        &read(1),
+        &[0xA9, 0xFF][..],   // lda #$ff
+        &[0x8D, 0x01, 0x42], // sta $4201     ; players 2 and 3
+        &SNES_LATCH,
+        &read(0x16, 0, UNUSED),
+        &read(0x17, 1, 2),
+        &[0x9C, 0x01, 0x42], // stz $4201     ; players 4 and 5
+        &read(0x17, 3, 4),
+        &[0xA2, 0x09],             // ldx #9
+        &[0xB5, 0x00],             // copy: lda $00,x
+        &[0x9F, 0x00, 0x00, 0x70], // sta $700000,x
+        &[0xCA],                   // dex
+        &[0x10, 0xF7],             // bpl copy
     ]
     .concat();
-    // The branch back spans the loop and its own two bytes.
-    let back = (controllers.len() as u8 + 2).wrapping_neg();
+    snes_game(&controllers, region)
+}
+
+/// A game that plays the tone, then runs `controllers` again and again.
+fn snes_game(controllers: &[u8], region: Region) -> Vec<u8> {
+    let sound = snes_sound_program();
+    let sound_len = sound.len() as u8;
+    // The branch back spans the loop and its own three bytes.
+    let [back_lo, back_hi] = (controllers.len() as u16 + 3).wrapping_neg().to_le_bytes();
     let code = |sound_at: u16| {
         let [sound_lo, sound_hi] = sound_at.to_le_bytes();
         [
@@ -702,8 +853,8 @@ fn snes(region: Region) -> Vec<u8> {
             &[0x8A],                     // txa
             &[0x1A],                     // inc a         ; skips a number: the end
             &[0x8D, 0x40, 0x21],         // sta $2140
-            &controllers,
-            &[0x80, back], // bra loop
+            controllers,
+            &[0x82, back_lo, back_hi], // brl controllers
         ]
         .concat()
     };
@@ -778,36 +929,94 @@ fn game_boy(console: GameBoy) -> Vec<u8> {
     games::game_boy_rom(&program, console, GameBoyBoard::Mbc5)
 }
 
-/// The PSG plays 440 Hz; bytes `3 * port` to `3 * port + 2` of the battery RAM
-/// are three reads of the controller of `port`: with its select line high,
-/// low, and high for the fourth time, where a six-button controller gives its
-/// other buttons.
 fn md(region: Region) -> Vec<u8> {
+    md_game(&[md_controller(0, 0), md_controller(1, 1)].concat(), region)
+}
+
+/// Bytes `3 * player` to `3 * player + 2` of the battery RAM are three reads
+/// of the controller of `port`: with its select line high, low, and high for
+/// the fourth time, where a six-button controller gives its other buttons.
+fn md_controller(port: u8, player: u8) -> Vec<u8> {
     const HIGH: [u8; 8] = [0x10, 0xBC, 0x00, 0x40, 0x4E, 0x71, 0x4E, 0x71]; // move.b #$40, (a0); nop; nop
     const LOW: [u8; 8] = [0x10, 0xBC, 0x00, 0x00, 0x4E, 0x71, 0x4E, 0x71]; // move.b #0, (a0); nop; nop
-    let read = |port: u8| {
-        [
-            &[0x41, 0xF9, 0x00, 0xA1, 0x00, 0x03 + 2 * port][..], // lea $a10003+2*port, a0
-            &HIGH,
-            &[0x10, 0x10], // move.b (a0), d0
-            &LOW,
-            &[0x12, 0x10], // move.b (a0), d1
-            &HIGH,
-            &LOW,
-            &HIGH,
-            &LOW,
-            &HIGH,
-            &[0x14, 0x10],                                    // move.b (a0), d2
-            &[0x43, 0xF9, 0x00, 0x20, 0x00, 0x01 + 6 * port], // lea $200001+6*port, a1
-            &[0x12, 0x80],                                    // move.b d0, (a1)
-            &[0x13, 0x41, 0x00, 0x02],                        // move.b d1, 2(a1)
-            &[0x13, 0x42, 0x00, 0x04],                        // move.b d2, 4(a1)
-        ]
-        .concat()
+    [
+        &[0x41, 0xF9, 0x00, 0xA1, 0x00, 0x03 + 2 * port][..], // lea $a10003+2*port, a0
+        &HIGH,
+        &[0x10, 0x10], // move.b (a0), d0
+        &LOW,
+        &[0x12, 0x10], // move.b (a0), d1
+        &HIGH,
+        &LOW,
+        &HIGH,
+        &LOW,
+        &HIGH,
+        &[0x14, 0x10],                                      // move.b (a0), d2
+        &[0x43, 0xF9, 0x00, 0x20, 0x00, 0x01 + 6 * player], // lea $200001+6*player, a1
+        &[0x12, 0x80],                                      // move.b d0, (a1)
+        &[0x13, 0x41, 0x00, 0x02],                          // move.b d1, 2(a1)
+        &[0x13, 0x42, 0x00, 0x04],                          // move.b d2, 4(a1)
+    ]
+    .concat()
+}
+
+/// Bytes `3 * player` and on of the battery RAM are the twelve nibbles of the
+/// four six-button controllers of the Team Player in `port`: right, left, down,
+/// up; Start, A, C, B; Mode, X, Y, Z. The game asks for each nibble by turning
+/// the line TR over, and has it when the line TL follows.
+fn team_player(port: u8, player: u8) -> Vec<u8> {
+    [
+        &[0x41, 0xF9, 0x00, 0xA1, 0x00, 0x03 + 2 * port][..], // lea $a10003+2*port, a0
+        &[0x11, 0x7C, 0x00, 0x60, 0x00, 0x06], // move.b #$60, 6(a0)  ; drive TH and TR
+        &[0x43, 0xF9, 0x00, 0x20, 0x00, 0x01 + 6 * player], // lea $200001+6*player, a1
+        &[0x72, 0x20],                         // moveq #$20, d1
+        &[0x10, 0x81],                         // move.b d1, (a0)     ; TH low: start
+        &[0x74, 0x11],                         // moveq #17, d2
+        &[0x0A, 0x01, 0x00, 0x20],             // next: eori.b #$20, d1
+        &[0x10, 0x81],                         // move.b d1, (a0)
+        &[0x10, 0x10],                         // wait: move.b (a0), d0
+        &[0x18, 0x00],                         // move.b d0, d4
+        &[0xD8, 0x04],                         // add.b d4, d4
+        &[0xB3, 0x04],                         // eor.b d1, d4
+        &[0x02, 0x04, 0x00, 0x20],             // andi.b #$20, d4
+        &[0x66, 0xF2],                         // bne.s wait
+        &[0x0C, 0x02, 0x00, 0x0C],             // cmpi.b #12, d2
+        &[0x6C, 0x04],                         // bge.s skip          ; two zeros, four kinds
+        &[0x12, 0xC0],                         // move.b d0, (a1)+
+        &[0x52, 0x89],                         // addq.l #1, a1
+        &[0x51, 0xCA, 0xFF, 0xE0],             // skip: dbra d2, next
+        &[0x10, 0xBC, 0x00, 0x60],             // move.b #$60, (a0)
+    ]
+    .concat()
+}
+
+/// The nibbles of [`team_player`] as the buttons of [`MD`].
+fn team_player_buttons(ram: &[u8], player: usize) -> u32 {
+    let nibble = |i: usize| u32::from(!ram[2 * (3 * player + i) + 1] & 0x0F);
+    let [directions, buttons, others] = [0, 1, 2].map(nibble);
+    (buttons & 0b11) << 20 | directions << 16 | (buttons & 0b1100) << 10 | others
+}
+
+/// The second port of the 4-Way Play chooses the controller that the first one
+/// reads.
+fn md_four_way_play(region: Region) -> Vec<u8> {
+    let choose = |player: u8| {
+        let line = player << 4 | 0x0C;
+        [0x13, 0xFC, 0x00, line, 0x00, 0xA1, 0x00, 0x05] // move.b #line, $a10005
     };
+    let controllers =
+        (0..4).flat_map(|player| [&choose(player)[..], &md_controller(0, player)].concat());
+    let drive = [0x13, 0xFC, 0x00, 0x7F, 0x00, 0xA1, 0x00, 0x0B]; // move.b #$7f, $a1000b
+    md_game(
+        &drive.into_iter().chain(controllers).collect::<Vec<_>>(),
+        region,
+    )
+}
+
+/// A game that plays 440 Hz on the PSG, then runs `controllers` again and
+/// again.
+fn md_game(controllers: &[u8], region: Region) -> Vec<u8> {
     let controllers = [
-        &read(0)[..],
-        &read(1),
+        controllers,
         &[0x36, 0x3C, 0x30, 0x00], // move.w #$3000, d3
         &[0x51, 0xCB, 0xFF, 0xFE], // wait: dbra d3, wait ; the controllers start over
     ]
