@@ -4045,11 +4045,8 @@ fn a_console_left_alone_during_an_import_dims_but_sleeps_only_after_it() -> Impo
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
     console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
-    assert_eq!(
-        console.wait(1),
-        [Effect::Request(PowerRequest::Sleep)],
-        "nobody touched it since"
-    );
+    assert_eq!(console.wait(10 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), [Effect::Request(PowerRequest::Sleep)]);
     Ok(())
 }
 
