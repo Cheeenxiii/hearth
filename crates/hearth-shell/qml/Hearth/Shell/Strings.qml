@@ -9,6 +9,13 @@ QtObject {
         return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
     }
 
+    // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".
+    function duration(seconds) {
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor(seconds / 60) % 60;
+        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(String(minutes).padStart(2, "0")) : qsTr("%1 min").arg(minutes);
+    }
+
     // Which screens are on beside an external display.
     function displayMode(mode) {
         switch (mode) {

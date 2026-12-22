@@ -11,6 +11,7 @@
 //! no state of its own.
 
 use std::pin::Pin;
+use std::time::SystemTime;
 
 use async_channel::Sender;
 use cxx::UniquePtr;
@@ -37,7 +38,7 @@ pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 3] = ["name", "hue", "cover"];
+const ROLES: [&str; 5] = ["name", "hue", "cover", "playSeconds", "lastPlayed"];
 
 pub struct ShellControllerRust {
     shell: Shell,
@@ -224,12 +225,19 @@ impl ShellController {
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
             Effect::UnmapNotices => return self.notices_requested(false),
+            Effect::TitleChanged { game } => return self.title_changed(index(game)),
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
             Effect::Milestone(milestone) => return self.log_milestone(milestone),
         };
         if let Err(error) = self.commands.try_send(command) {
             error!(command = ?error.into_inner(), "the game supervisor is gone");
         }
+    }
+
+    /// Every role of the title at `row` may have changed.
+    fn title_changed(self: Pin<&mut Self>, row: i32) {
+        let title = self.index(row, 0, &ffi::QModelIndex::default());
+        self.data_changed(&title, &title, &QList::default());
     }
 
     /// Logs the milestone's journal line, with the id of the game it names.
@@ -518,6 +526,11 @@ impl ShellController {
             0 => QVariant::from(&QString::from(title.title.as_str())),
             1 => QVariant::from(&i32::from(key_hue(&title.id))),
             2 => QVariant::from(&cover_url(title)),
+            3 => QVariant::from(&title.play_time.as_secs()),
+            4 => title
+                .last_played
+                .map(|played| QVariant::from(&unix_ms(played)))
+                .unwrap_or_default(),
             _ => QVariant::default(),
         }
     }
@@ -751,6 +764,15 @@ fn ffi_direction(direction: Option<state::Direction>) -> ffi::Direction {
         Some(state::Direction::Right) => ffi::Direction::Right,
         None => ffi::Direction::InPlace,
     }
+}
+
+/// Milliseconds since the Unix epoch, as `QDateTime` counts them; 0 for a
+/// time before it.
+fn unix_ms(time: SystemTime) -> i64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_millis()).ok())
+        .unwrap_or_default()
 }
 
 /// A count or position as Qt's `int`; libraries never come near the limit.

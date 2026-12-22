@@ -372,6 +372,22 @@ pub mod ffi {
         #[cxx_override]
         #[rust_name = "role_names"]
         fn roleNames(self: &ShellController) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        fn index(
+            self: &ShellController,
+            row: i32,
+            column: i32,
+            parent: &QModelIndex,
+        ) -> QModelIndex;
+        #[inherit]
+        #[qsignal]
+        fn data_changed(
+            self: Pin<&mut ShellController>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
     }
 
     impl cxx_qt::Constructor<(ShellSetup,), NewArguments = (ShellSetup,)> for ShellController {}

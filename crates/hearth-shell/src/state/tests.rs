@@ -67,9 +67,15 @@ impl Console {
         if let Some(game) = self.shown.take() {
             self.sessions += 1;
             let record = played(game, self.sessions).map_err(|error| error.to_string());
+            // Asleep, the shell keeps the record until it wakes.
+            let shown = if self.shell.sleep == Sleep::Asleep {
+                vec![]
+            } else {
+                vec![Effect::TitleChanged { game }]
+            };
             assert_eq!(
                 record.map(|record| self.input(Input::Played(record))),
-                Ok(vec![])
+                Ok(shown)
             );
         }
         self.input(Input::GameExited(exit))
@@ -1830,7 +1836,11 @@ fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
     assert_eq!(console.shell.next_deadline_ms(), None);
     assert_eq!(
         console.input(Input::Woke),
-        [Effect::DelaySleep, Effect::MapNotices]
+        [
+            Effect::DelaySleep,
+            Effect::TitleChanged { game: 0 },
+            Effect::MapNotices
+        ]
     );
     assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
     assert_eq!(

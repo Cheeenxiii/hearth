@@ -25,6 +25,9 @@ Q_LOGGING_CATEGORY(lcClock, "hearth.clock")
 // "j" is the locale's preferred hour cycle.
 constexpr char timeSkeleton[] = "jmm";
 constexpr char dateSkeleton[] = "EEEEdMMMM";
+constexpr char weekdaySkeleton[] = "EEEE";
+constexpr char dayMonthSkeleton[] = "dMMMM";
+constexpr char dayMonthYearSkeleton[] = "dMMMMy";
 
 std::unique_ptr<icu::SimpleDateFormat> formatFor(icu::DateTimePatternGenerator &generator,
                                                  const icu::Locale &locale, const char *skeleton)
@@ -36,6 +39,11 @@ std::unique_ptr<icu::SimpleDateFormat> formatFor(icu::DateTimePatternGenerator &
     if (U_FAILURE(status)) {
         qCCritical(lcClock) << "no date format for" << skeleton << u_errorName(status);
         return nullptr;
+    }
+    // Each stands on its own, not within a sentence.
+    format->setContext(UDISPCTX_CAPITALIZATION_FOR_STANDALONE, status);
+    if (U_FAILURE(status)) {
+        qCWarning(lcClock) << "no standalone form for" << skeleton << u_errorName(status);
     }
     return format;
 }
@@ -56,6 +64,9 @@ struct WallClock::Formats
 {
     std::unique_ptr<icu::SimpleDateFormat> time;
     std::unique_ptr<icu::SimpleDateFormat> date;
+    std::unique_ptr<icu::SimpleDateFormat> weekday;
+    std::unique_ptr<icu::SimpleDateFormat> dayMonth;
+    std::unique_ptr<icu::SimpleDateFormat> dayMonthYear;
 };
 
 WallClock::WallClock(QObject *parent)
@@ -72,6 +83,9 @@ WallClock::WallClock(QObject *parent)
     } else {
         m_formats->time = formatFor(*generator, locale, timeSkeleton);
         m_formats->date = formatFor(*generator, locale, dateSkeleton);
+        m_formats->weekday = formatFor(*generator, locale, weekdaySkeleton);
+        m_formats->dayMonth = formatFor(*generator, locale, dayMonthSkeleton);
+        m_formats->dayMonthYear = formatFor(*generator, locale, dayMonthYearSkeleton);
     }
 
     m_timer = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
@@ -92,14 +106,35 @@ WallClock::~WallClock()
     }
 }
 
+QString WallClock::day(qint64 moment, qint64 today) const
+{
+    const QDate date = QDateTime::fromMSecsSinceEpoch(moment).date();
+    const auto at = static_cast<UDate>(moment);
+    const qint64 ago = today - date.toJulianDay();
+    if (ago == 0) {
+        return tr("Today");
+    }
+    if (ago == 1) {
+        return tr("Yesterday");
+    }
+    if (ago > 1 && ago < 7) {
+        return formatted(m_formats->weekday.get(), at);
+    }
+    const bool thisYear = date.year() == QDate::fromJulianDay(today).year();
+    return formatted((thisYear ? m_formats->dayMonth : m_formats->dayMonthYear).get(), at);
+}
+
 void WallClock::read()
 {
-    const auto now = static_cast<UDate>(QDateTime::currentMSecsSinceEpoch());
+    const QDateTime moment = QDateTime::currentDateTime();
+    const auto now = static_cast<UDate>(moment.toMSecsSinceEpoch());
     QString time = formatted(m_formats->time.get(), now);
     QString date = formatted(m_formats->date.get(), now);
-    if (time != m_time || date != m_date) {
+    const qint64 today = moment.date().toJulianDay();
+    if (time != m_time || date != m_date || today != m_today) {
         m_time = std::move(time);
         m_date = std::move(date);
+        m_today = today;
         Q_EMIT changed();
     }
 }
