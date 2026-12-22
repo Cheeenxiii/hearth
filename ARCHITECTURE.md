@@ -60,7 +60,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 - **USB drives** (M3): one client of udisks2 mounts every file system of a removable drive read-only, whatever shows, and reports the drives with their mount points; what reads a drive, an import or an update, reads it from there. The shell scans each drive once it is mounted and copies games on a thread with an idle I/O priority. An import goes on while its screen is closed, and blocks sleep and power off from the interface until it ends.
 - **Sleep and power** (M1): the shell asks logind and acts only on its signals, whoever asked. A delay inhibitor of sleep and shutdown gives it the time to write an open game's save, and at a shutdown to stop the game; it is released after the game commands issued before it. The requests to logind do not wait behind those commands, and a menu stops waiting for an answer after a while.
 - **Idle** (M1): the shell runs the timers of "Screen off after" and "Sleep after" from the last input it receives, while no game is in front or launching; the console does not fall asleep during an import, and "Sleep after" counts from its end when that is later. The `block` inhibitor for `sleep` during an import is not held yet, so the system can still sleep on its own request, such as a closed lid. It keeps one light for the console (lit, dimmed or off) and sends it to every enabled display with `set_output_level`; the backlight is not involved. The displays also turn off as a sleep starts, but the system does not wait yet for their fade to end.
-- **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds the values of the Settings screen and the mode of each external display; a missing file gives the defaults, and so does each value that cannot be read.
+- **Settings** (M1): `/var/lib/hearth/settings.toml`, replaced in one step (written beside, synced, renamed). It holds the values of the Settings screen, the arrangement of the on-screen keyboard and the mode of each external display; a missing file gives the defaults, and so does each value that cannot be read.
 
 ## Games (M1; PC games M4; dual screen M6)
 
@@ -112,7 +112,7 @@ The one list of what levels 1 to 3 cannot show ([0005](docs/adr/0005-four-level-
 - Real sound: speakers, HDMI output, audio delay.
 - Sleep and wake, the lid, the power key, the battery, the backlight.
 - Real radios: pairing and range of Bluetooth controllers, Wi-Fi chips.
-- The built-in controls of handhelds, controllers without public descriptors, vibration.
+- The built-in controls of handhelds, controllers without public descriptors, which button each controller reports as X and as Y, vibration.
 - Latency from a press to the picture, the mapping of touch panels, and the touch feel of the on-screen keyboard.
 - Boot on real PC firmware.
 - Heat, noise and battery life.
