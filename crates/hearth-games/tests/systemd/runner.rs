@@ -15,14 +15,17 @@ use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
     Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState, Games, Launch,
-    PausedSave, Picture, PictureSettings, Recovered, SaveError, Surround, SystemId, Termination,
-    UnitName,
+    PausedSave, Picture, PictureSettings, ProfileId, Recovered, SaveError, Surround, SystemId,
+    Termination, UnitName,
 };
 use zbus::{Connection, proxy};
 
 use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED};
 
 pub const ENGINE_ID: &str = "probe";
+
+/// The profile every game starts for, also when another process starts it.
+const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
 
 /// Checks the probe engine reports besides one `hidden:<path>` per target.
 const PROBE_CHECKS: [&str; 7] = [
@@ -222,6 +225,7 @@ struct Run {
     _owned_root: Option<tempfile::TempDir>,
     content: PathBuf,
     game: GameId,
+    profile: ProfileId,
     /// What the probe engine must not reach.
     targets: Vec<Target>,
     _planted: Option<Planted>,
@@ -303,6 +307,7 @@ impl Run {
             _owned_root: owned_root,
             content,
             game,
+            profile: PROFILE.parse()?,
             targets,
             _planted: planted,
             save_dirs: HashMap::new(),
@@ -370,6 +375,7 @@ impl Run {
             engine: &engine,
             system: SystemId::Gba,
             game: self.game,
+            profile: self.profile,
             content: &self.content,
             save_dir: &save_dir,
             picture: PictureSettings::default(),
@@ -826,7 +832,11 @@ impl Run {
             [Recovered::Paused(game, save)] => (game, Some(*save)),
             other => return Err(format!("recovered {other:?}")),
         };
-        if game.unit().as_str() != unit || game.id() != self.game || save != paused {
+        if game.unit().as_str() != unit
+            || game.id() != self.game
+            || game.profile() != self.profile
+            || save != paused
+        {
             return Err(format!("recovered {recovered:?}"));
         }
         Ok(game.clone())
@@ -889,10 +899,13 @@ impl Run {
                 [
                     Recovered::Exited {
                         game,
+                        profile,
                         engine,
                         exit: Exit::DisplayLost,
                     },
-                ] if *game == self.game && engine == ENGINE_ID => self.no_unit_left(),
+                ] if *game == self.game && *profile == self.profile && engine == ENGINE_ID => {
+                    self.no_unit_left()
+                }
                 other => Err(format!("recovered {other:?}")),
             }
         }

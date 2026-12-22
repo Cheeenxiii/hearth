@@ -33,7 +33,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hearth_games::Exit;
+use hearth_games::{Exit, GameId};
+use hearth_library::Play;
 
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
@@ -163,9 +164,12 @@ pub enum Input {
     /// Arrives before or after the first `Foreground`; until it does, and
     /// until the game it names is adopted, no game is started.
     Recovered(Option<RecoveredGame>),
-    /// The library's record of a game after a pause or the end of a session of
-    /// it recorded its play time; arrives before the end is reported.
-    Played(hearth_library::Game),
+    /// The profile's history of a game after a pause or the end of a session
+    /// of it recorded its play time; arrives before the end is reported.
+    Played {
+        game: GameId,
+        play: Play,
+    },
     /// A `StartGame` succeeded: the unit runs and its control socket is
     /// connected.
     GameStarted {
@@ -234,7 +238,7 @@ impl Input {
             Self::Foreground(_)
                 | Self::GameMapped(_)
                 | Self::GameGone(_)
-                | Self::Played(_)
+                | Self::Played { .. }
                 | Self::GameStarted { .. }
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
@@ -968,8 +972,7 @@ impl Shell {
     /// How long the open game has been played in all, up to its last pause.
     pub fn play_time(&self) -> Duration {
         self.session.as_ref().map_or(Duration::ZERO, |session| {
-            let recorded = self.library.get(session.game).map(|game| game.play_time);
-            recorded.unwrap_or_default() + session.unrecorded
+            self.library.play(session.game).play_time + session.unrecorded
         })
     }
 
@@ -1125,8 +1128,8 @@ impl Shell {
                 self.recovered = recovered;
                 self.recovered()
             }
-            Input::Played(game) => {
-                let Some(game) = self.library.update(game) else {
+            Input::Played { game, play } => {
+                let Some(game) = self.library.set_play(game, play) else {
                     return Vec::new();
                 };
                 if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {

@@ -1,32 +1,34 @@
-//! The games on the console: their files under the library directory and their record in
-//! the library database.
+//! The games on the console: their files under the player's data and their record in the
+//! library database, with what each profile did with them.
 //!
 //! ```text
-//! <root>/library.sqlite          the library database
-//! <root>/games/<game id>/game.<extension>
-//! <root>/games/<game id>/cover.<png|jpg>
-//! <root>/incoming/               imports in progress, emptied when the library opens
+//! <data>/library/library.sqlite  the library database
+//! <data>/library/games/<game id>/game.<extension>
+//! <data>/library/games/<game id>/cover.<png|jpg>
+//! <data>/library/incoming/       imports in progress, emptied when the library opens
+//! <data>/saves/                  the saves, as `crate::saves` describes
 //! ```
 //!
 //! A directory under `games/` is always a whole game. An import writes the game's row,
 //! not installed, then moves the synced directory into `games/`, then marks the row
 //! installed; a removal moves the directory out to `incoming/` before marking the row
 //! removed. [`Library::open`] completes either after a crash. Rows are never deleted: a
-//! removed game keeps its title, which names its save, and its favourite and play time,
-//! which come back if it is imported again, as its save does.
+//! removed game keeps its title, which names its saves, and its favourites and play times,
+//! which come back if it is imported again, as its saves do.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use hearth_games::{GameId, SystemId};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use hearth_games::{GameId, ProfileId, SystemId};
+use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use tracing::{info, warn};
 
 use crate::cover::ArtFormat;
+use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
 
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults), so that a version rolled back to reads and writes
@@ -42,10 +44,7 @@ CREATE TABLE IF NOT EXISTS games (
     cover TEXT,
     size INTEGER NOT NULL,
     added INTEGER NOT NULL,
-    installed INTEGER NOT NULL,
-    favourite INTEGER NOT NULL DEFAULT 0,
-    play_seconds INTEGER NOT NULL DEFAULT 0,
-    last_played INTEGER
+    installed INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS sources (
     name TEXT NOT NULL,
@@ -53,10 +52,28 @@ CREATE TABLE IF NOT EXISTS sources (
     game TEXT NOT NULL REFERENCES games (id),
     PRIMARY KEY (name, size)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    avatar TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    current INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS one_current_profile ON profiles (current) WHERE current = 1;
+CREATE TABLE IF NOT EXISTS plays (
+    profile TEXT NOT NULL REFERENCES profiles (id),
+    game TEXT NOT NULL REFERENCES games (id),
+    favourite INTEGER NOT NULL DEFAULT 0,
+    play_seconds INTEGER NOT NULL DEFAULT 0,
+    last_played INTEGER,
+    PRIMARY KEY (profile, game)
+) STRICT;
 ";
 
-const GAME_COLUMNS: &str =
-    "id, system, title, extension, cover, size, added, favourite, play_seconds, last_played";
+const GAME_COLUMNS: &str = "id, system, title, extension, cover, size, added";
+
+const PLAY_COLUMNS: &str = "favourite, play_seconds, last_played";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -64,6 +81,12 @@ pub enum Error {
     Database(#[from] rusqlite::Error),
     #[error("library files: {0}")]
     Io(#[from] io::Error),
+    #[error("a profile name has 1 to {MAX_PROFILE_NAME} characters, no control or formatting ones")]
+    InvalidProfileName,
+    #[error("the console already has {MAX_PROFILES} profiles")]
+    TooManyProfiles,
+    #[error("the console's last profile cannot be removed")]
+    LastProfile,
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -81,6 +104,11 @@ pub struct Game {
     /// Size of the game file, in bytes.
     pub size: u64,
     pub added: SystemTime,
+}
+
+/// The history a profile has of a game; the default is that of a game never played.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Play {
     pub favourite: bool,
     pub play_time: Duration,
     pub last_played: Option<SystemTime>,
@@ -100,6 +128,7 @@ pub(crate) struct Installed<'a> {
 /// import runs on its own thread while the shell reads and updates games.
 pub struct Library {
     root: PathBuf,
+    saves: PathBuf,
     catalog: PathBuf,
     db: Mutex<Connection>,
     /// Held for the whole of an import, so that imports never run concurrently.
@@ -107,15 +136,24 @@ pub struct Library {
     /// Held while a game directory moves into or out of `games/` with its row, so that an
     /// import and a removal of the same game never interleave.
     pub(crate) commit_lock: Mutex<()>,
+    /// Held while save directories are created, measured or deleted, so that none is
+    /// created for a profile being removed.
+    pub(crate) saves_lock: Mutex<()>,
 }
 
 impl Library {
-    /// Opens the library under `root`, creating it if needed; `catalog` is the directory
-    /// of catalog files ([ADR 0018](../../../docs/adr/0018-game-library.md)). Clears
-    /// imports interrupted by a crash and reconciles the database with the game files.
-    /// Blocks on file I/O: call it off the UI thread.
-    pub fn open(root: &Path, catalog: &Path) -> Result<Self> {
+    /// Opens the library of the player's data directory `data`, creating it if needed;
+    /// `catalog` is the directory of catalog files
+    /// ([ADR 0018](../../../docs/adr/0018-game-library.md)). Clears imports interrupted by
+    /// a crash, reconciles the database with the game files, completes the removal of
+    /// profiles and saves, and recovers the profiles of saves without a record. Blocks on
+    /// file I/O: call it off the UI thread.
+    pub fn open(data: &Path, catalog: &Path) -> Result<Self> {
+        let root = data.join("library");
+        let saves = data.join("saves");
         fs::create_dir_all(root.join("games"))?;
+        fs::create_dir_all(&saves)?;
+        sync_dir(data)?;
         let incoming = root.join("incoming");
         if incoming.exists() {
             fs::remove_dir_all(&incoming)?;
@@ -133,13 +171,18 @@ impl Library {
         }
 
         let library = Self {
-            root: root.to_owned(),
+            root,
+            saves,
             catalog: catalog.to_owned(),
             db: Mutex::new(db),
             import_lock: Mutex::new(()),
             commit_lock: Mutex::new(()),
+            saves_lock: Mutex::new(()),
         };
         library.reconcile()?;
+        library.empty_removed_saves()?;
+        library.complete_profile_removals()?;
+        library.reconcile_saves()?;
         Ok(library)
     }
 
@@ -170,45 +213,93 @@ impl Library {
             .flatten())
     }
 
-    /// The title of a game the console had, installed or removed; it names the save of a
-    /// removed game.
-    pub fn last_known_title(&self, id: &GameId) -> Result<Option<String>> {
-        Ok(self
-            .db()
-            .query_row(
-                "SELECT title FROM games WHERE id = ?1",
-                [id.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?)
+    /// The history `profile` has of each game it played or marked as a favourite, games
+    /// removed from the console included.
+    pub fn history(&self, profile: &ProfileId) -> Result<HashMap<GameId, Play>> {
+        let db = self.db();
+        let mut statement = db.prepare(&format!(
+            "SELECT game, {PLAY_COLUMNS} FROM plays WHERE profile = ?1"
+        ))?;
+        let rows = statement.query_map([profile.to_string()], |row| {
+            Ok((row.get::<_, String>("game")?, play_of_row(row)?))
+        })?;
+        let mut history = HashMap::new();
+        for row in rows {
+            let (game, play) = row?;
+            match game.parse() {
+                Ok(id) => {
+                    history.insert(id, play);
+                }
+                Err(error) => warn!(%error, "history this version cannot represent"),
+            }
+        }
+        Ok(history)
     }
 
-    /// Marks an installed game as a favourite or not. False when no such game is installed.
-    pub fn set_favourite(&self, id: &GameId, favourite: bool) -> Result<bool> {
-        let changed = self.db().execute(
-            "UPDATE games SET favourite = ?2 WHERE id = ?1 AND installed = 1",
-            params![id.to_string(), favourite],
-        )?;
-        Ok(changed == 1)
+    /// Marks an installed game as a favourite of `profile` or not, and returns the
+    /// profile's new history of it. `None` when no such game is installed or the console
+    /// has no such profile.
+    pub fn set_favourite(
+        &self,
+        profile: &ProfileId,
+        id: &GameId,
+        favourite: bool,
+    ) -> Result<Option<Play>> {
+        self.write_play(
+            "INSERT INTO plays (profile, game, favourite)
+             SELECT profiles.id, games.id, ?3 FROM profiles, games
+             WHERE profiles.id = ?1 AND removed = 0 AND games.id = ?2 AND installed = 1
+             ON CONFLICT (profile, game) DO UPDATE SET favourite = excluded.favourite",
+            params![profile.to_string(), id.to_string(), favourite],
+        )
     }
 
-    /// Adds a play session that ended at `ended` and lasted `length`. False when no such
-    /// game is installed.
-    pub fn record_session(&self, id: &GameId, ended: SystemTime, length: Duration) -> Result<bool> {
-        let changed = self.db().execute(
-            "UPDATE games SET play_seconds = play_seconds + ?2, last_played = ?3
-             WHERE id = ?1 AND installed = 1",
+    /// Adds a play session of `profile` that ended at `ended` and lasted `length`, and
+    /// returns the profile's new history of the game. `None` when no such game is installed
+    /// or the console has no such profile.
+    pub fn record_session(
+        &self,
+        profile: &ProfileId,
+        id: &GameId,
+        ended: SystemTime,
+        length: Duration,
+    ) -> Result<Option<Play>> {
+        self.write_play(
+            "INSERT INTO plays (profile, game, play_seconds, last_played)
+             SELECT profiles.id, games.id, ?3, ?4 FROM profiles, games
+             WHERE profiles.id = ?1 AND removed = 0 AND games.id = ?2 AND installed = 1
+             ON CONFLICT (profile, game) DO UPDATE SET
+                 play_seconds = play_seconds + excluded.play_seconds,
+                 last_played = excluded.last_played",
             params![
+                profile.to_string(),
                 id.to_string(),
                 i64::try_from(length.as_secs()).unwrap_or(i64::MAX),
                 unix_seconds(ended)
             ],
-        )?;
-        Ok(changed == 1)
+        )
     }
 
-    /// Removes a game from the console: its files are deleted, its record kept. Its save
-    /// is not the library's and stays. False when no such game is installed.
+    /// Runs `upsert`, which writes at most one row of `plays`, and returns that row.
+    ///
+    /// The commit is explicit because the one SQLite makes once a `RETURNING` statement
+    /// ends would fail unseen: only its row is read.
+    fn write_play(&self, upsert: &str, params: impl Params) -> Result<Option<Play>> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        let play = transaction
+            .query_row(
+                &format!("{upsert} RETURNING {PLAY_COLUMNS}"),
+                params,
+                play_of_row,
+            )
+            .optional()?;
+        transaction.commit()?;
+        Ok(play)
+    }
+
+    /// Removes a game from the console: its files are deleted. Its record and every
+    /// profile's save and history of it are kept. False when no such game is installed.
     pub fn remove(&self, id: &GameId) -> Result<bool> {
         let _commit = lock(&self.commit_lock);
         if !self.is_installed(id)? {
@@ -247,6 +338,10 @@ impl Library {
 
     pub(crate) fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub(crate) fn saves_dir(&self) -> &Path {
+        &self.saves
     }
 
     pub(crate) fn catalog_dir(&self) -> &Path {
@@ -298,8 +393,7 @@ impl Library {
         Ok(())
     }
 
-    /// Records a game about to be moved into place, not installed yet, keeping the
-    /// favourite and play time of an earlier installation.
+    /// Records a game about to be moved into place, not installed yet.
     pub(crate) fn record_pending(&self, game: &Installed<'_>) -> Result<()> {
         self.db().execute(
             "INSERT INTO games (id, system, title, extension, cover, size, added, installed)
@@ -385,7 +479,7 @@ impl Library {
         Ok(())
     }
 
-    fn db(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn db(&self) -> MutexGuard<'_, Connection> {
         lock(&self.db)
     }
 
@@ -402,8 +496,6 @@ impl Library {
         let extension: String = row.get("extension")?;
         let cover: Option<String> = row.get("cover")?;
         let size: i64 = row.get("size")?;
-        let play_seconds: i64 = row.get("play_seconds")?;
-        let last_played: Option<i64> = row.get("last_played")?;
         Ok(Some(Game {
             id,
             system,
@@ -415,11 +507,19 @@ impl Library {
                 .map(|art| dir.join(format!("cover.{}", art.extension()))),
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
-            favourite: row.get("favourite")?,
-            play_time: Duration::from_secs(u64::try_from(play_seconds).unwrap_or(0)),
-            last_played: last_played.map(from_unix_seconds),
         }))
     }
+}
+
+/// A history from a row of [`PLAY_COLUMNS`].
+fn play_of_row(row: &Row<'_>) -> rusqlite::Result<Play> {
+    let play_seconds: i64 = row.get("play_seconds")?;
+    let last_played: Option<i64> = row.get("last_played")?;
+    Ok(Play {
+        favourite: row.get("favourite")?,
+        play_time: Duration::from_secs(u64::try_from(play_seconds).unwrap_or(0)),
+        last_played: last_played.map(from_unix_seconds),
+    })
 }
 
 /// Panics abort the process, so a lock is never poisoned in practice.
@@ -436,13 +536,13 @@ fn sql_size(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 
-fn unix_seconds(time: SystemTime) -> i64 {
+pub(crate) fn unix_seconds(time: SystemTime) -> i64 {
     time.duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
         })
 }
 
-fn from_unix_seconds(seconds: i64) -> SystemTime {
+pub(crate) fn from_unix_seconds(seconds: i64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).unwrap_or(0))
 }

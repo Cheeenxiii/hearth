@@ -1,0 +1,559 @@
+//! Profiles, their play history and their saves, against real files.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use hearth_games::{GameId, ProfileId, SystemId};
+use hearth_library::{
+    Error, Interrupt, Library, MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, Save,
+};
+use tempfile::TempDir;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+struct Console {
+    dir: TempDir,
+    library: Library,
+}
+
+impl Console {
+    /// A console without a profile, which holds a game for each of `games`, titled and
+    /// filled with its name.
+    fn new(games: &[&str]) -> Result<Self, Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let library = open(dir.path())?;
+        let console = Self { dir, library };
+        console.import(games)?;
+        Ok(console)
+    }
+
+    fn import(&self, games: &[&str]) -> TestResult {
+        let drive = tempfile::tempdir()?;
+        for game in games {
+            fs::write(drive.path().join(format!("{game}.gba")), game)?;
+        }
+        let interrupt = Interrupt::new();
+        let contents = self
+            .library
+            .scan(
+                &[drive.path().to_owned()],
+                &[SystemId::Gba],
+                &interrupt,
+                |_| {},
+            )?
+            .ok_or("scan interrupted")?;
+        let report = self.library.import(&contents.games, &interrupt, |_| {});
+        assert_eq!(report.imported.len(), games.len());
+        Ok(())
+    }
+
+    fn profile(&self, name: &str) -> Result<ProfileId, Error> {
+        let id = self.library.create_profile("cat")?.id;
+        self.library.rename_profile(&id, name)?;
+        Ok(id)
+    }
+
+    fn names(&self) -> Result<Vec<String>, Error> {
+        let profiles = self.library.profiles()?;
+        Ok(profiles.into_iter().map(|profile| profile.name).collect())
+    }
+
+    fn current(&self) -> Result<Option<ProfileId>, Error> {
+        Ok(self.library.current_profile()?.map(|profile| profile.id))
+    }
+
+    fn is_favourite(&self, profile: &ProfileId, name: &str) -> Result<bool, Error> {
+        let history = self.library.history(profile)?;
+        Ok(history.get(&id_of(name)).is_some_and(|play| play.favourite))
+    }
+
+    fn saves_dir(&self) -> PathBuf {
+        self.dir.path().join("saves")
+    }
+
+    fn save_dir(&self, profile: &ProfileId, game: &str) -> PathBuf {
+        self.saves_dir()
+            .join(profile.to_string())
+            .join(id_of(game).to_string())
+    }
+
+    /// Saves `bytes` as `profile` playing `game`.
+    fn save(&self, profile: &ProfileId, game: &str, bytes: &[u8]) -> TestResult {
+        let dir = self
+            .library
+            .create_save_dir(profile, &id_of(game))?
+            .ok_or("no such profile")?;
+        assert_eq!(dir, self.save_dir(profile, game));
+        fs::write(dir.join("save.0"), bytes)?;
+        Ok(())
+    }
+
+    /// The saves, ordered by title.
+    fn saves(&self) -> Result<Vec<Save>, Error> {
+        let mut saves = self.library.saves()?;
+        saves.sort_by(|a, b| (&a.title, a.size).cmp(&(&b.title, b.size)));
+        Ok(saves)
+    }
+
+    fn database(&self) -> rusqlite::Result<rusqlite::Connection> {
+        rusqlite::Connection::open(self.dir.path().join("library/library.sqlite"))
+    }
+
+    fn rows(&self, table: &str) -> rusqlite::Result<i64> {
+        self.database()?
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+    }
+
+    fn reopen(&mut self) -> Result<(), Error> {
+        self.library = open(self.dir.path())?;
+        Ok(())
+    }
+
+    fn lose_database(&mut self) -> TestResult {
+        for name in ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
+            let path = self.dir.path().join("library").join(name);
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+        }
+        self.reopen()?;
+        Ok(())
+    }
+
+    fn removed_is_empty(&self) -> std::io::Result<bool> {
+        Ok(fs::read_dir(self.saves_dir().join(".removed"))?
+            .next()
+            .is_none())
+    }
+}
+
+fn open(data: &Path) -> Result<Library, Error> {
+    Library::open(data, &data.join("catalog"))
+}
+
+fn id_of(content: &str) -> GameId {
+    use sha2::Digest as _;
+    GameId::from_digest(sha2::Sha256::digest(content.as_bytes()).into())
+}
+
+fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+#[test]
+fn the_first_profile_created_is_current_and_profiles_keep_their_order() -> TestResult {
+    let mut console = Console::new(&[])?;
+    assert_eq!(console.library.current_profile()?, None);
+    assert!(console.library.profiles()?.is_empty());
+
+    let ada = console.library.create_profile("cat")?;
+    assert_eq!(
+        (ada.name.as_str(), ada.avatar.as_str()),
+        ("Player 1", "cat")
+    );
+    let grace = console.library.create_profile("dog")?;
+    let alan = console.library.create_profile("owl")?;
+    // A console whose clock was set back meanwhile.
+    console.database()?.execute(
+        "UPDATE profiles SET created = 0 WHERE id = ?1",
+        [alan.id.to_string()],
+    )?;
+    let alan = Profile {
+        created: at(0),
+        ..alan
+    };
+    console.reopen()?;
+    assert_eq!(
+        console.library.profiles()?,
+        [ada.clone(), grace.clone(), alan]
+    );
+    assert_eq!(console.library.current_profile()?, Some(ada));
+
+    assert!(console.library.set_current_profile(&grace.id)?);
+    assert_eq!(console.library.current_profile()?, Some(grace.clone()));
+    assert!(
+        !console
+            .library
+            .set_current_profile(&ProfileId::generate())?
+    );
+    assert_eq!(console.library.current_profile()?, Some(grace));
+    Ok(())
+}
+
+#[test]
+fn a_console_has_at_most_eight_profiles() -> TestResult {
+    let console = Console::new(&[])?;
+    for n in 1..=MAX_PROFILES {
+        console.profile(&format!("Player {n}"))?;
+    }
+    assert!(matches!(
+        console.profile("Player 9"),
+        Err(Error::TooManyProfiles)
+    ));
+    let first = console.library.profiles()?[0].id;
+    assert!(console.library.remove_profile(&first)?);
+    console.profile("Player 9")?;
+    assert_eq!(console.library.profiles()?.len(), MAX_PROFILES);
+    Ok(())
+}
+
+#[test]
+fn a_profile_changes_name_and_avatar() -> TestResult {
+    let console = Console::new(&[])?;
+    let id = console.profile("Player 1")?;
+    assert!(console.library.rename_profile(&id, "\tAda ")?);
+    assert!(console.library.set_avatar(&id, "owl")?);
+    let longest = "x".repeat(MAX_PROFILE_NAME);
+    for refused in ["", "  ", "a\nb", &format!("{longest}x")] {
+        assert!(matches!(
+            console.library.rename_profile(&id, refused),
+            Err(Error::InvalidProfileName)
+        ));
+    }
+    let profile = console.library.current_profile()?.ok_or("no profile")?;
+    assert_eq!(
+        (profile.name.as_str(), profile.avatar.as_str()),
+        ("Ada", "owl")
+    );
+    assert!(console.library.rename_profile(&id, &longest)?);
+
+    let unknown = ProfileId::generate();
+    assert!(!console.library.rename_profile(&unknown, "Ada")?);
+    assert!(!console.library.set_avatar(&unknown, "owl")?);
+    Ok(())
+}
+
+#[test]
+fn each_profile_has_its_own_history() -> TestResult {
+    let console = Console::new(&["a", "b"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    let library = &console.library;
+    let hour = Duration::from_secs(3600);
+    let a = id_of("a");
+    library.set_favourite(&ada, &a, true)?;
+    library.record_session(&ada, &a, at(100), hour)?;
+    let adas = library.record_session(&ada, &a, at(200), hour)?;
+    assert_eq!(
+        adas,
+        Some(Play {
+            favourite: true,
+            play_time: 2 * hour,
+            last_played: Some(at(200)),
+        })
+    );
+    let alans = library.record_session(&alan, &a, at(300), hour)?;
+    assert_eq!(
+        alans,
+        Some(Play {
+            favourite: false,
+            play_time: hour,
+            last_played: Some(at(300)),
+        })
+    );
+
+    // Neither has played the other game.
+    for (profile, play) in [(ada, adas), (alan, alans)] {
+        let expected: HashMap<_, _> = play.map(|play| (a, play)).into_iter().collect();
+        assert_eq!(library.history(&profile)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn only_a_profile_and_a_game_of_the_console_get_a_history() -> TestResult {
+    let console = Console::new(&["a"])?;
+    let ada = console.profile("Ada")?;
+    for (profile, game) in [(ada, "absent"), (ProfileId::generate(), "a")] {
+        let (library, game) = (&console.library, id_of(game));
+        assert_eq!(library.set_favourite(&profile, &game, true)?, None);
+        assert_eq!(
+            library.record_session(&profile, &game, at(1), Duration::from_secs(1))?,
+            None
+        );
+    }
+    assert_eq!(console.rows("plays")?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_save_is_listed_with_its_profile_title_size_and_date() -> TestResult {
+    let console = Console::new(&["a", "b"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    console.save(&ada, "a", b"12345")?;
+    console.save(&alan, "a", b"1234567")?;
+    let dir = console.save_dir(&ada, "a");
+    fs::create_dir(dir.join("core"))?;
+    fs::write(dir.join("core/card"), b"123")?;
+    for (file, seconds) in [("save.0", 100), ("core/card", 200)] {
+        fs::File::options()
+            .write(true)
+            .open(dir.join(file))?
+            .set_modified(at(seconds))?;
+    }
+    // Links are measured themselves, never followed out of the save.
+    std::os::unix::fs::symlink("/", dir.join("core/root"))?;
+    let link = fs::symlink_metadata(dir.join("core/root"))?;
+    // Started, but nothing written yet.
+    console
+        .library
+        .create_save_dir(&ada, &id_of("b"))?
+        .ok_or("no such profile")?;
+    fs::create_dir(console.save_dir(&ada, "b").join("core"))?;
+
+    let saves = console.saves()?;
+    assert_eq!(saves.len(), 2);
+    assert_eq!(
+        saves[0],
+        Save {
+            profile: alan,
+            game: id_of("a"),
+            title: Some("a".into()),
+            installed: true,
+            size: 7,
+            written: fs::metadata(console.save_dir(&alan, "a").join("save.0"))?.modified()?,
+        }
+    );
+    assert_eq!((saves[1].profile, saves[1].size), (ada, 8 + link.len()));
+    assert_eq!(saves[1].written, link.modified()?);
+    fs::remove_file(dir.join("core/root"))?;
+    assert_eq!(console.saves()?[1].written, at(200));
+
+    // Creating the directory again leaves the save as it is.
+    console.library.create_save_dir(&ada, &id_of("a"))?;
+    assert_eq!(fs::read(dir.join("save.0"))?, b"12345");
+    Ok(())
+}
+
+#[test]
+fn a_removed_game_keeps_the_saves_and_history_of_every_profile() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    for profile in [ada, alan] {
+        console.save(&profile, "a", b"save")?;
+        console.library.set_favourite(&profile, &id_of("a"), true)?;
+    }
+    assert!(console.library.remove(&id_of("a"))?);
+    console.reopen()?;
+    let saves = console.saves()?;
+    assert_eq!(saves.len(), 2);
+    for save in saves {
+        assert_eq!(save.title.as_deref(), Some("a"));
+        assert!(!save.installed);
+    }
+
+    console.import(&["a"])?;
+    for profile in [ada, alan] {
+        assert!(console.is_favourite(&profile, "a")?);
+    }
+    Ok(())
+}
+
+#[test]
+fn deleting_a_save_leaves_the_others_and_the_history() -> TestResult {
+    let console = Console::new(&["a", "b"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    console.save(&ada, "a", b"1")?;
+    console.save(&ada, "b", b"22")?;
+    console.save(&alan, "a", b"333")?;
+    console.library.set_favourite(&ada, &id_of("a"), true)?;
+
+    assert!(console.library.delete_save(&ada, &id_of("a"))?);
+    assert!(!console.library.delete_save(&ada, &id_of("a"))?);
+    assert!(
+        !console
+            .library
+            .delete_save(&ProfileId::generate(), &id_of("a"))?
+    );
+    assert!(!console.save_dir(&ada, "a").exists());
+    let left: Vec<_> = console.saves()?.iter().map(|save| save.size).collect();
+    assert_eq!(left, [3, 2]);
+    assert!(console.is_favourite(&ada, "a")?);
+    assert!(console.removed_is_empty()?);
+    Ok(())
+}
+
+#[test]
+fn opening_completes_the_deletion_of_a_save() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let ada = console.profile("Ada")?;
+    console.save(&ada, "a", b"1")?;
+    let removed = console
+        .saves_dir()
+        .join(format!(".removed/{ada}-{}", id_of("a")));
+    fs::rename(console.save_dir(&ada, "a"), &removed)?;
+    assert!(console.saves()?.is_empty());
+
+    // A new save of the game is not kept from being deleted by what is left of the first.
+    console.save(&ada, "a", b"2")?;
+    assert!(console.library.delete_save(&ada, &id_of("a"))?);
+    assert!(console.removed_is_empty()?);
+
+    fs::create_dir_all(removed.join("core"))?;
+    console.reopen()?;
+    assert!(console.removed_is_empty()?);
+    assert!(console.saves()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn removing_a_profile_deletes_its_saves_and_history_only() -> TestResult {
+    let console = Console::new(&["a"])?;
+    let (ada, alan, grace) = (
+        console.profile("Ada")?,
+        console.profile("Alan")?,
+        console.profile("Grace")?,
+    );
+    for profile in [ada, alan, grace] {
+        console.save(&profile, "a", b"save")?;
+        console.library.set_favourite(&profile, &id_of("a"), true)?;
+    }
+    assert!(console.library.remove_profile(&alan)?);
+    assert_eq!(console.current()?, Some(ada), "another profile was removed");
+    assert!(!console.library.remove_profile(&alan)?);
+    assert!(!console.library.set_current_profile(&alan)?);
+    assert_eq!(console.library.create_save_dir(&alan, &id_of("a"))?, None);
+    assert!(!console.saves_dir().join(alan.to_string()).exists());
+
+    assert!(console.library.remove_profile(&ada)?);
+    assert_eq!(console.current()?, Some(grace));
+    assert!(matches!(
+        console.library.remove_profile(&grace),
+        Err(Error::LastProfile)
+    ));
+    assert_eq!(console.current()?, Some(grace), "it is still there");
+    assert_eq!(console.names()?, ["Grace"]);
+    assert_eq!(console.saves()?.len(), 1);
+    assert_eq!((console.rows("profiles")?, console.rows("plays")?), (1, 1));
+    Ok(())
+}
+
+#[test]
+fn opening_completes_the_removal_of_a_profile_from_every_step() -> TestResult {
+    type Step = fn(&Path) -> std::io::Result<()>;
+    let steps: [(&str, Step); 2] = [
+        ("the row is marked", |_| Ok(())),
+        ("the saves are moved away", |saves| {
+            let name = saves.file_name().unwrap_or_default();
+            fs::rename(saves, saves.with_file_name(".removed").join(name))
+        }),
+    ];
+    for (step, done) in steps {
+        let mut console = Console::new(&["a", "b"])?;
+        let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+        for profile in [ada, alan] {
+            for game in ["a", "b"] {
+                console.save(&profile, game, b"save")?;
+                console
+                    .library
+                    .set_favourite(&profile, &id_of(game), true)?;
+            }
+        }
+        console.database()?.execute(
+            "UPDATE profiles SET removed = 1 WHERE id = ?1",
+            [alan.to_string()],
+        )?;
+        done(&console.saves_dir().join(alan.to_string()))?;
+        assert_eq!(console.names()?, ["Ada"], "hidden once {step}");
+
+        console.reopen()?;
+        assert_eq!(console.names()?, ["Ada"], "{step}");
+        assert!(
+            !console.saves_dir().join(alan.to_string()).exists(),
+            "{step}"
+        );
+        assert!(console.removed_is_empty()?, "{step}");
+        assert_eq!(console.saves()?.len(), 2, "{step}");
+        assert_eq!(
+            (console.rows("profiles")?, console.rows("plays")?),
+            (1, 2),
+            "{step}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_removal_that_cannot_move_the_saves_is_completed_later() -> TestResult {
+    let mut console = Console::new(&[])?;
+    console.profile("Ada")?;
+    let alan = console.profile("Alan")?;
+    fs::create_dir_all(console.save_dir(&alan, "a"))?;
+    let in_the_way = console.saves_dir().join(".removed").join(alan.to_string());
+    fs::write(&in_the_way, b"")?;
+
+    assert!(console.library.remove_profile(&alan)?);
+    assert_eq!(console.names()?, ["Ada"]);
+    console.reopen()?;
+    assert_eq!(console.names()?, ["Ada"]);
+    assert_eq!(console.rows("profiles")?, 2, "still marked");
+
+    fs::remove_file(&in_the_way)?;
+    console.reopen()?;
+    assert_eq!(console.rows("profiles")?, 1);
+    Ok(())
+}
+
+#[test]
+fn a_lost_database_gives_every_save_a_profile_again() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
+    for profile in [ada, alan] {
+        console.save(&profile, "a", b"save")?;
+    }
+    console.lose_database()?;
+
+    let profiles = console.library.profiles()?;
+    let ids: HashSet<_> = profiles.iter().map(|profile| profile.id).collect();
+    assert_eq!(ids, HashSet::from([ada, alan]));
+    assert_eq!(console.names()?, ["Player 1", "Player 2"]);
+    assert_eq!(console.current()?, Some(profiles[0].id));
+    assert_eq!(console.saves()?.len(), 2);
+
+    console.reopen()?;
+    assert_eq!(console.library.profiles()?, profiles, "recovered once");
+    Ok(())
+}
+
+#[test]
+fn a_new_profile_takes_the_first_free_number() -> TestResult {
+    let console = Console::new(&[])?;
+    let first = console.library.create_profile("cat")?;
+    console.library.create_profile("cat")?;
+    assert!(console.library.remove_profile(&first.id)?);
+    console.library.create_profile("cat")?;
+    assert_eq!(console.names()?, ["Player 2", "Player 1"]);
+    Ok(())
+}
+
+#[test]
+fn directories_that_are_not_saves_are_left_in_place() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let ada = console.profile("Ada")?;
+    console.save(&ada, "a", b"save")?;
+    let unknown = [
+        console.saves_dir().join(id_of("a").to_string()),
+        console.saves_dir().join(ada.to_string()).join("notes"),
+    ];
+    for dir in &unknown {
+        fs::create_dir(dir)?;
+        fs::write(dir.join("file"), b"x")?;
+    }
+    console.reopen()?;
+    assert_eq!(console.saves()?.len(), 1);
+    for dir in &unknown {
+        assert!(dir.join("file").exists());
+    }
+
+    // The save of a game the library never recorded has no title.
+    console.save(&ada, "unrecorded", b"save")?;
+    let saves = console.saves()?;
+    assert_eq!(
+        (saves[0].title.as_deref(), saves[0].installed),
+        (None, false)
+    );
+    Ok(())
+}

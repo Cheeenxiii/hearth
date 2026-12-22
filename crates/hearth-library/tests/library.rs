@@ -5,10 +5,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use hearth_games::{GameId, SystemId};
+use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption,
-    Library, Reason,
+    Library, Play, Reason,
 };
 use sha1::{Digest, Sha1};
 use tempfile::TempDir;
@@ -26,26 +26,31 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06
 struct Console {
     _dir: TempDir,
     drive: PathBuf,
+    data: PathBuf,
     library_root: PathBuf,
     catalog: PathBuf,
     library: Library,
+    player: ProfileId,
 }
 
 impl Console {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let drive = dir.path().join("drive");
-        let library_root = dir.path().join("var/lib/hearth/library");
+        let data = dir.path().join("var/lib/hearth");
         let catalog = dir.path().join("usr/share/hearth/catalog");
         fs::create_dir_all(&drive)?;
         fs::create_dir_all(&catalog)?;
-        let library = Library::open(&library_root, &catalog)?;
+        let library = Library::open(&data, &catalog)?;
+        let player = library.create_profile("cat")?.id;
         Ok(Self {
             _dir: dir,
             drive,
-            library_root,
+            library_root: data.join("library"),
+            data,
             catalog,
             library,
+            player,
         })
     }
 
@@ -84,7 +89,7 @@ impl Console {
     }
 
     fn reopen(&mut self) -> Result<(), hearth_library::Error> {
-        self.library = Library::open(&self.library_root, &self.catalog)?;
+        self.library = Library::open(&self.data, &self.catalog)?;
         Ok(())
     }
 
@@ -282,7 +287,7 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
             events.push(match event {
                 ImportEvent::Copying { index, .. } => format!("copying {index}"),
                 ImportEvent::Progress { copied, total } => format!("{copied}/{total}"),
-                ImportEvent::Imported(game) => format!("imported {}", game.title),
+                ImportEvent::Imported(game) => format!("imported {}", game.id),
             });
         });
     assert_eq!(report.end, ImportEnd::Completed);
@@ -292,11 +297,15 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
         [
             "copying 0",
             "7/16",
-            "imported Metroid Fusion",
+            &format!("imported {}", id_of(b"metroid")),
             "copying 1",
             "16/16",
-            "imported The Legend of Zelda - A Link to the Past",
+            &format!("imported {}", id_of(zelda)),
         ]
+    );
+    assert_eq!(
+        console.titles()?,
+        ["Metroid Fusion", "The Legend of Zelda - A Link to the Past"]
     );
 
     let game = console
@@ -311,8 +320,6 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
     );
     assert_eq!(game.cover, None);
     assert_eq!(game.size, zelda.len() as u64);
-    assert!(!game.favourite);
-    assert_eq!(game.play_time, Duration::ZERO);
     assert!(console.incoming_is_empty()?);
     Ok(())
 }
@@ -807,17 +814,16 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
     console.import_all()?;
     let id = id_of(b"aw");
     let played = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-    assert!(console.library.set_favourite(&id, true)?);
-    assert!(
-        console
-            .library
-            .record_session(&id, played, Duration::from_secs(3600))?
-    );
-    assert!(
-        console
-            .library
-            .record_session(&id, played, Duration::from_secs(60))?
-    );
+    let (library, player) = (&console.library, &console.player);
+    library.set_favourite(player, &id, true)?;
+    library.record_session(player, &id, played, Duration::from_secs(3600))?;
+    let play = library.record_session(player, &id, played, Duration::from_secs(60))?;
+    let kept = Play {
+        favourite: true,
+        play_time: Duration::from_secs(3660),
+        last_played: Some(played),
+    };
+    assert_eq!(play, Some(kept));
     let content = console.library.game(&id)?.ok_or("aw")?.content;
 
     assert!(console.library.remove(&id)?);
@@ -825,18 +831,13 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
     assert!(!content.exists());
     assert_eq!(console.library.game(&id)?, None);
     assert!(console.library.games()?.is_empty());
-    assert!(!console.library.set_favourite(&id, false)?);
-    assert_eq!(
-        console.library.last_known_title(&id)?.as_deref(),
-        Some("Advance Wars")
-    );
+    assert_eq!(library.set_favourite(player, &id, false)?, None);
+    assert_eq!(library.history(player)?.get(&id), Some(&kept));
     assert!(!console.scan()?.games[0].already_on_console());
 
     console.import_all()?;
-    let game = console.library.game(&id)?.ok_or("aw")?;
-    assert!(game.favourite);
-    assert_eq!(game.play_time, Duration::from_secs(3660));
-    assert_eq!(game.last_played, Some(played));
+    assert!(console.library.game(&id)?.is_some());
+    assert_eq!(library.history(player)?.get(&id), Some(&kept));
     Ok(())
 }
 
@@ -872,10 +873,7 @@ fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
 
     console.reopen()?;
     assert_eq!(console.titles()?, ["a"]);
-    assert_eq!(
-        console.library.last_known_title(&b.id)?.as_deref(),
-        Some("b")
-    );
+    assert_eq!(console.library.game(&b.id)?, None);
     assert!(console.incoming_is_empty()?);
     Ok(())
 }
@@ -979,7 +977,9 @@ fn the_library_is_usable_from_several_threads() -> TestResult {
         while !done.load(std::sync::atomic::Ordering::Acquire) {
             let games = console.library.games()?;
             if let Some(game) = games.first() {
-                console.library.set_favourite(&game.id, true)?;
+                console
+                    .library
+                    .set_favourite(&console.player, &game.id, true)?;
             }
             reads += 1;
         }
