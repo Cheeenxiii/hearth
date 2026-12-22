@@ -8,8 +8,9 @@ use calloop::{LoopSignal, PostAction};
 use crate::audio::Audio;
 use crate::control::{Command, Publisher, Request, State, Status};
 use crate::input::{Gamepads, Motor};
-use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
+use crate::libretro::{Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
+use crate::retropad::Controls;
 use crate::save::{Media, Saves};
 use crate::touch::TouchScreen;
 use crate::video::{self, Picture, PictureSettings, Screens, TOUCH_SCREEN};
@@ -118,26 +119,6 @@ impl Host {
         }
     }
 
-    /// What the console's touch screen feels, as a libretro pointer over the
-    /// core's whole picture.
-    fn pointer(&self, index: c_uint, id: c_uint) -> i16 {
-        let Some(touch_screen) = self.touch_screen.as_ref().filter(|_| index == 0) else {
-            return 0;
-        };
-        let (at, touched) = touch_screen.state();
-        let (x, y) = self.screens.pointer(at);
-        match id {
-            libretro::DEVICE_ID_POINTER_X => x,
-            libretro::DEVICE_ID_POINTER_Y => y,
-            libretro::DEVICE_ID_POINTER_PRESSED | libretro::DEVICE_ID_POINTER_COUNT => {
-                i16::from(touched)
-            }
-            _ => 0,
-        }
-    }
-}
-
-impl Host {
     /// Records whether the latest frame reached the windows, and logs a new
     /// error.
     fn shown(&mut self, result: anyhow::Result<()>) {
@@ -173,36 +154,16 @@ impl Frontend for Host {
         let Ok(port) = usize::try_from(port) else {
             return 0;
         };
+        let touch = self
+            .touch_screen
+            .as_ref()
+            .filter(|_| port == STYLUS_PORT)
+            .map(|touch_screen| {
+                let (at, _) = touch_screen.state();
+                (touch_screen, self.screens.pointer(at))
+            });
         let pad = self.gamepads.pad(port);
-        let stylus_has_stick = |port| {
-            port == STYLUS_PORT
-                && self
-                    .touch_screen
-                    .as_ref()
-                    .is_some_and(TouchScreen::takes_stick)
-        };
-        // The low byte is the device type; the rest names a subclass.
-        match device & 0xff {
-            libretro::DEVICE_JOYPAD if id == libretro::DEVICE_ID_JOYPAD_MASK => {
-                i16::from_ne_bytes(pad.buttons.to_ne_bytes())
-            }
-            libretro::DEVICE_JOYPAD if id < 16 => i16::from(pad.buttons >> id & 1 == 1),
-            libretro::DEVICE_ANALOG => {
-                let stick = match index {
-                    libretro::DEVICE_INDEX_ANALOG_LEFT => pad.left,
-                    libretro::DEVICE_INDEX_ANALOG_RIGHT if stylus_has_stick(port) => return 0,
-                    libretro::DEVICE_INDEX_ANALOG_RIGHT => pad.right,
-                    _ => return 0,
-                };
-                match id {
-                    libretro::DEVICE_ID_ANALOG_X => stick.x,
-                    libretro::DEVICE_ID_ANALOG_Y => stick.y,
-                    _ => 0,
-                }
-            }
-            libretro::DEVICE_POINTER if port == 0 => self.pointer(index, id),
-            _ => 0,
-        }
+        Controls { pad, touch }.read(device, index, id)
     }
 
     fn geometry_changed(&mut self, geometry: Geometry) {

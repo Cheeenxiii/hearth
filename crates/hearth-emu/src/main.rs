@@ -11,6 +11,7 @@ mod control;
 mod input;
 mod libretro;
 mod pacing;
+mod retropad;
 mod save;
 mod touch;
 mod video;
