@@ -43,7 +43,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools)/|\.md$|^\.github/workflows/ci\.yml$
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/ci\.yml$
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes
@@ -403,7 +403,7 @@ jobs:
 
       - name: Factory reset during an update
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario factory-reset --label factory-reset --update out/update --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario factory-reset --label factory-reset --update out/update --payload out/payload --timeout 600
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

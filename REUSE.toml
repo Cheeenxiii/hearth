@@ -78,3 +78,11 @@ path = "cores/blastem/patches/**"
 precedence = "override"
 SPDX-FileCopyrightText = ["2013-2026 Michael Pavone", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Captures of the interface, with the art of the games they show, credited one
+# by one in docs/images/README.md.
+[[annotations]]
+path = "docs/images/*.png"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 The Hearth Authors", "The authors of the games shown, listed in docs/images/README.md"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-3.0-only AND MPL-2.0 AND CC-BY-4.0 AND MIT AND Zlib"

@@ -10,8 +10,8 @@ use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
     GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT,
-    Machine, RESET_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT,
-    VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
+    Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT, VERSION_IDENTIFIER,
+    VERSION_UNIT, WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -142,6 +142,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
         Scenario::Games => &[GAMES_CHECK_BINARY],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
+        Scenario::FactoryReset => &[GAMEPAD_BINARY],
         Scenario::Wireless => &[
             RADIOS_BINARY,
             RADIOS_GAMEPAD,
@@ -173,8 +174,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Update
         | Scenario::Rollback
         | Scenario::PowerCuts
-        | Scenario::Install
-        | Scenario::FactoryReset => &[],
+        | Scenario::Install => &[],
     }
 }
 
@@ -264,6 +264,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::FactoryReset => "factory-reset".to_owned(),
         Scenario::InputPlumberKilled => {
             format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
         }
@@ -489,25 +490,25 @@ ExecStart=/usr/bin/systemctl --no-ask-password reboot
 /// File among the player's data that tells that the update was applied.
 const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 
-/// User unit of the factory reset scenario: starts the update on the USB drive, requests a
-/// factory reset, as the shell will, once the update writes to the free slot, then restarts.
-fn reset_unit() -> String {
+const WRITE_UPDATE_UNIT: &str = "hearth-vm-write-update.service";
+
+/// User unit of the factory reset scenario, which the gamepad's drive starts: starts the
+/// update on the USB drive, and says once it writes to the free slot.
+fn write_update_unit() -> String {
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
     let offer_update = offer_update();
     format!(
         "\
 [Unit]
-Description=Request a factory reset during an update (VM factory reset scenario)
-After=hearth-shell.service {device_unit} {DATA_UNIT}
-Requisite=hearth-shell.service
+Description=Write the update on the USB drive (VM factory reset scenario)
+After={device_unit} {DATA_UNIT}
 Wants={device_unit}
-ConditionPathExists=!/run/systemd/factory-reset-complete
 
 [Service]
 Type=oneshot
 TimeoutStartSec=90
-{offer_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
-ExecStart=/usr/bin/systemctl --no-ask-password reboot
+SyslogIdentifier=hearth-vm-write-update
+{offer_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; echo update being written; wait'
 "
     )
 }
@@ -715,12 +716,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             ),
         ]),
         Scenario::FactoryReset => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
             Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
             Credential::new(
                 "tmpfiles.extra",
                 [
                     session_unit_tmpfiles(DATA_UNIT, &data_unit()),
-                    session_unit_tmpfiles(RESET_UNIT, &reset_unit()),
+                    user_unit_tmpfiles(WRITE_UPDATE_UNIT, &write_update_unit()),
                 ]
                 .concat(),
             ),
@@ -842,8 +848,14 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                 " systemd.wants={VERSION_UNIT} systemd.wants={LOSE_UPDATE_SERVICE}"
             );
         }
-        Scenario::PowerCuts | Scenario::FactoryReset => {
+        Scenario::PowerCuts => {
             let _ = write!(cmdline, " systemd.wants={VERSION_UNIT}");
+        }
+        Scenario::FactoryReset => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={VERSION_UNIT} systemd.wants={GAMEPAD_UNIT}"
+            );
         }
         Scenario::Rollback => {
             let _ = write!(
@@ -905,15 +917,22 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     cmdline
 }
 
-/// tmpfiles.d lines installing the user unit `name` into the user session.
+/// tmpfiles.d lines installing the user unit `name`, which the user session starts.
 fn session_unit_tmpfiles(name: &str, content: &str) -> String {
-    let unit = format!("{RUNTIME_USER_UNITS}/{name}");
     let wants = format!("{RUNTIME_USER_UNITS}/hearth-session.target.wants");
     [
-        directory(RUNTIME_USER_UNITS),
-        file(&unit, content),
+        user_unit_tmpfiles(name, content),
         directory(&wants),
-        format!("L {wants}/{name} - - - - {unit}\n"),
+        format!("L {wants}/{name} - - - - {RUNTIME_USER_UNITS}/{name}\n"),
+    ]
+    .concat()
+}
+
+/// tmpfiles.d lines installing the user unit `name`.
+fn user_unit_tmpfiles(name: &str, content: &str) -> String {
+    [
+        directory(RUNTIME_USER_UNITS),
+        file(&format!("{RUNTIME_USER_UNITS}/{name}"), content),
     ]
     .concat()
 }

@@ -64,13 +64,14 @@ const SLOW_SUFFIX: &str = "SLOW";
 const PLAYED: usize = 12;
 
 /// Imports the first `games` of [`TITLES`] into the library under `data`
-/// and records sessions of the first [`PLAYED`] of them.
+/// and records sessions of the first [`PLAYED`] of them by the console's one
+/// profile. Without games it leaves the profile to the shell to create.
 pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     let titles = TITLES.get(..games).context("more games than titles")?;
     let drive = data.with_file_name("drive");
     fs::create_dir_all(&drive)?;
     fs::create_dir_all(catalog)?;
-    let library = Library::open(&data.join("library"), catalog)
+    let library = Library::open(data, catalog)
         .with_context(|| format!("cannot open a library in {}", data.display()))?;
     if titles.is_empty() {
         return Ok(());
@@ -110,16 +111,18 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         report.imported.len(),
         titles.len()
     );
+    let player = library.create_profile("default")?.id;
     let games = library.games()?;
-    let now = SystemTime::now();
+    // The row goes by the time a game was added until it is played later.
+    let added = SystemTime::now();
     for (rank, title) in titles.iter().take(PLAYED).enumerate() {
         let game = games
             .iter()
             .find(|game| game.title == *title)
             .with_context(|| format!("{title} is not in the library"))?;
         let hours = u64::try_from(rank + 1)?;
-        let ended = now - Duration::from_secs(hours * 3600);
-        library.record_session(&game.id, ended, Duration::from_secs(hours * 1500))?;
+        let ended = added + Duration::from_secs(u64::try_from(PLAYED - rank)?);
+        library.record_session(&player, &game.id, ended, Duration::from_secs(hours * 1500))?;
     }
     Ok(())
 }

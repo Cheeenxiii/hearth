@@ -3,9 +3,12 @@
 //! `hearth-compositor`, prints the text entered, and has no library, games
 //! or system services.
 
+use std::collections::HashMap;
+
 use anyhow::{Context, anyhow};
 use clap::Parser;
 use cxx_qt_lib::QGuiApplication;
+use hearth_games::ProfileId;
 use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
@@ -63,7 +66,8 @@ fn main() -> anyhow::Result<()> {
             },
         )
     };
-    let mut shell = Shell::new(Library::new(Vec::new()), Settings::default());
+    let library = Library::new(ProfileId::generate(), Vec::new(), HashMap::new());
+    let mut shell = Shell::new(library, Settings::default());
     let language = Language::all()
         .find(|language| language.locale() == cli.language)
         .with_context(|| format!("no translation for {}", cli.language))?;

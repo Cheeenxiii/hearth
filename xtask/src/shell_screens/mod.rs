@@ -638,6 +638,24 @@ impl Session<'_> {
             "About",
         )?;
         failures.extend(layout.check_sections(&about, SETTINGS_SECTIONS - 1, false));
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset",
+            STILL,
+            &|frame| layout.check_stage(frame, 0).is_empty(),
+            "the factory reset",
+        )?;
+        press(plumber, "ui_down")?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "factory-reset-confirm",
+            STILL,
+            &|frame| layout.check_dialog(frame, 0).is_empty(),
+            "the dialog that confirms the factory reset",
+        )?;
+        press(plumber, "ui_back")?;
         for _ in ["the row", "the section", "home"] {
             press(plumber, "ui_back")?;
         }

@@ -451,6 +451,8 @@ QtObject {
             return qsTr("The console couldn't restart");
         case Shell.PowerOffFailed:
             return qsTr("The console couldn't power off");
+        case Shell.ResetFailed:
+            return qsTr("The console couldn't be reset");
         case Shell.ClockFailed:
             return qsTr("The console couldn't set its clock");
         case Shell.LanguageFailed:

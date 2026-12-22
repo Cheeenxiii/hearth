@@ -58,6 +58,8 @@ pub enum NoticeKind {
     RestartFailed,
     /// logind could not power the console off.
     PowerOffFailed,
+    /// The factory reset could not be requested; nothing is erased.
+    ResetFailed,
     /// The clock or its time zone could not be set.
     ClockFailed,
     /// The language could not be set.
@@ -123,6 +125,7 @@ impl NoticeKind {
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed
+            | Self::ResetFailed
             | Self::ClockFailed
             | Self::LanguageFailed
             | Self::SwitchFailed => Class::Failure,

@@ -14,9 +14,9 @@ use hearth_library::{ImportEnd, Interrupt, Library};
 struct Args {
     /// Folder of game files to import.
     games: PathBuf,
-    /// The player's library.
-    #[arg(long, default_value = "/var/lib/hearth/library")]
-    library: PathBuf,
+    /// The player's data, which holds the library.
+    #[arg(long, default_value = "/var/lib/hearth")]
+    data_dir: PathBuf,
     /// Catalog files that name games.
     #[arg(long, default_value = "/usr/share/hearth/catalog")]
     catalog: PathBuf,
@@ -32,7 +32,7 @@ fn main() -> Result<()> {
         .into_iter()
         .filter(|&system| engines.for_system(system).is_some())
         .collect();
-    let library = Library::open(&args.library, &args.catalog).context("opening the library")?;
+    let library = Library::open(&args.data_dir, &args.catalog).context("opening the library")?;
     let interrupt = Interrupt::new();
     let contents = library
         .scan(

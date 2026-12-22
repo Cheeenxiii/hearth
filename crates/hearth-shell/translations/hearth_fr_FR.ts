@@ -101,6 +101,30 @@
     </message>
 </context>
 <context>
+    <name>FactoryResetStage</name>
+    <message>
+        <source>Erase everything</source>
+        <translation>Tout effacer</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Factory reset</source>
+        <translation>Réinitialisation</translation>
+    </message>
+    <message>
+        <source>Erases every game, save, setting, controller pairing and known network, then restarts the console as new.</source>
+        <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve.</translation>
+    </message>
+    <message>
+        <source>Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.</source>
+        <extracomment>%1 is the version of the system.</extracomment>
+        <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. Le système reste en version %1.</translation>
+    </message>
+</context>
+<context>
     <name>FirstBootView</name>
     <message>
         <source>How to prepare the drive</source>
@@ -802,6 +826,33 @@
     </message>
 </context>
 <context>
+    <name>ResetDialog</name>
+    <message>
+        <source>Saves and settings will be deleted. This can&apos;t be undone.</source>
+        <translation>Les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games and their saves will be deleted. This can&apos;t be undone.</source>
+        <extracomment>%Ln is the number of games on the console.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu et ses sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeux et leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Effacer</translation>
+    </message>
+    <message>
+        <source>Erase everything?</source>
+        <translation>Tout effacer&#xa0;?</translation>
+    </message>
+</context>
+<context>
     <name>SettingsView</name>
     <message>
         <source>Back</source>
@@ -959,6 +1010,18 @@
     <message>
         <source>Time format</source>
         <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>Factory reset</source>
+        <translation>Réinitialisation</translation>
+    </message>
+    <message>
+        <source>Deletes games, saves and settings.</source>
+        <translation>Supprime les jeux, les sauvegardes et les réglages.</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Réinitialiser</translation>
     </message>
 </context>
 <context>
@@ -1547,6 +1610,10 @@
         <source>Edit</source>
         <extracomment>Starts changing the date or the time.</extracomment>
         <translation>Modifier</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t be reset</source>
+        <translation>La console n’a pas pu être réinitialisée</translation>
     </message>
 </context>
 <context>
