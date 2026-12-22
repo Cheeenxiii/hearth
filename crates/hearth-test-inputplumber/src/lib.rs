@@ -300,6 +300,8 @@ struct State {
     listing_blocked: bool,
     /// How many of the next reads of `GamepadOrder` fail.
     failing_order_reads: u32,
+    /// How many of the next writes of an intercept mode fail.
+    failing_mode_writes: u32,
     /// Whether the replies to the creation of debug targets wait.
     creation_replies_held: bool,
     /// Every order written to `GamepadOrder`, oldest first, with the
@@ -403,6 +405,10 @@ impl CompositeDevice {
     ) -> zbus::Result<()> {
         let connection = Connection::from(connection.clone());
         let mut state = self.shared.lock();
+        if state.failing_mode_writes > 0 {
+            state.failing_mode_writes -= 1;
+            return Err(zbus::Error::Failure("not authorized".to_owned()));
+        }
         for event in state.modes.entry(self.index).or_default().write(mode) {
             emit_input_event(&connection, self.index, &event, 0.0)?;
         }
@@ -1124,6 +1130,12 @@ impl FakeInputPlumber {
     /// read fails.
     pub fn fail_order_read(&self) {
         self.shared.lock().failing_order_reads = 2;
+    }
+
+    /// Makes the next `count` writes of an intercept mode fail. They change
+    /// nothing and are not recorded.
+    pub fn fail_mode_writes(&self, count: u32) {
+        self.shared.lock().failing_mode_writes = count;
     }
 
     /// Holds the replies to the creation of debug targets, which exist

@@ -20,10 +20,11 @@
 //! tasks on the thread's executor and report back to the loop, so a slow or
 //! unanswered call never delays an input event. While the device listing
 //! that follows InputPlumber's appearance is awaited, the signals that
-//! change what it holds wait too, and are applied on top of it. A listing or
-//! a read of the gamepad order that fails is made again after a delay. The
-//! loop gives up on every reply after a time; only the reply to the creation
-//! of a debug target is still followed after that, to stop the target.
+//! change what it holds wait too, and are applied on top of it. A listing, a
+//! read of the gamepad order or a write of a device's mode that fails is made
+//! again after a delay. The loop gives up on every reply after a time; only
+//! the reply to the creation of a debug target is still followed after that,
+//! to stop the target.
 //! Writes to one device's mode are serialised, keeping only the newest
 //! pending value; writes to different devices run concurrently.
 //!
@@ -82,9 +83,9 @@ const BUS_RETRY_DELAY: Duration = Duration::from_secs(5);
 /// Longest wait for the reply to a method call.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Delay before a listing of the devices or a read of the gamepad order that
-/// failed is made again.
-const DISCOVERY_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Delay before a listing of the devices, a read of the gamepad order or a
+/// write of a device's mode that failed is made again.
+const RETRY_DELAY: Duration = Duration::from_secs(1);
 
 /// How long a device is watched, after a raw input stream of it ended, for
 /// the debug target that InputPlumber creates when it resumes a device it
@@ -105,6 +106,11 @@ fn mode_for(focus: ControllerFocus, is_tested: bool) -> u32 {
     } else {
         MODE_GAMEPAD_ONLY
     }
+}
+
+/// The mode of the device at `path`, given the raw input stream.
+fn device_mode(focus: ControllerFocus, stream: Option<&Stream>, path: &OwnedObjectPath) -> u32 {
+    mode_for(focus, stream.is_some_and(|stream| stream.device == *path))
 }
 
 /// What the main loop asks of the bridge.
@@ -330,9 +336,8 @@ struct Device {
     writing: bool,
     /// The mode to write once the write in flight ends.
     queued_mode: Option<u32>,
-    /// Whether the last write of its mode failed, so failures are logged
-    /// once.
-    write_failed: bool,
+    /// The next attempt to write its mode, after a write that failed.
+    mode_retry: Retry,
     /// The name InputPlumber gives it.
     name: Option<String>,
     /// What udev tells of it, from its source devices.
@@ -736,8 +741,8 @@ struct Reader {
     decoder: Option<RawDecoder>,
 }
 
-/// A read of InputPlumber's state that is made again when it fails.
-#[derive(Default)]
+/// A call to InputPlumber that is made again when it fails.
+#[derive(Debug, Default)]
 struct Retry {
     /// When to make it again.
     at: Option<Instant>,
@@ -749,7 +754,7 @@ impl Retry {
     /// Records a failure and plans the next attempt. Returns whether the
     /// attempt before did not fail.
     fn failed(&mut self) -> bool {
-        self.at = Some(Instant::now() + DISCOVERY_RETRY_DELAY);
+        self.at = Some(Instant::now() + RETRY_DELAY);
         !std::mem::replace(&mut self.failed, true)
     }
 }
@@ -923,6 +928,7 @@ impl Bridge {
             creation,
         ]
         .into_iter()
+        .chain(self.devices.values().map(|device| device.mode_retry.at))
         .flatten()
         .min()
     }
@@ -933,6 +939,12 @@ impl Bridge {
         let is_due = |at: Instant| at <= now;
         if self.reassert_at.take_if(|at| is_due(*at)).is_some() {
             self.apply_modes(calls);
+        }
+        for (path, device) in &mut self.devices {
+            if device.mode_retry.at.is_some_and(is_due) {
+                let mode = device_mode(self.focus, self.stream.as_ref(), path);
+                request_mode(calls, path, device, mode);
+            }
         }
         if matches!(
             &self.stream,
@@ -1000,11 +1012,8 @@ impl Bridge {
     /// decoder follows, so its state stays correct.
     fn apply_modes(&mut self, calls: &Calls) {
         for (path, device) in &mut self.devices {
-            let is_tested = self
-                .stream
-                .as_ref()
-                .is_some_and(|stream| stream.device == *path);
-            request_mode(calls, path, device, mode_for(self.focus, is_tested));
+            let mode = device_mode(self.focus, self.stream.as_ref(), path);
+            request_mode(calls, path, device, mode);
         }
         let (devices, stream, focus) = (&self.devices, self.stream.as_ref(), self.focus);
         let released = self.decoder.forget_all_but_pass_mode_inputs(
@@ -1157,7 +1166,7 @@ impl Bridge {
                 device.writing = false;
                 match result {
                     Ok(()) => {
-                        device.write_failed = false;
+                        device.mode_retry = Retry::default();
                         tracing::info!(
                             device = path.as_str(),
                             name = device.name.as_deref(),
@@ -1166,15 +1175,14 @@ impl Bridge {
                         );
                     }
                     Err(error) => {
-                        if !device.write_failed {
+                        if device.mode_retry.failed() {
                             tracing::error!(
                                 device = path.as_str(),
                                 mode,
                                 %error,
-                                "cannot set the intercept mode"
+                                "cannot set the intercept mode; trying again"
                             );
                         }
-                        device.write_failed = true;
                     }
                 }
                 if let Some(mode) = device.queued_mode.take() {
@@ -1699,7 +1707,7 @@ impl Bridge {
             targets_generation: 0,
             writing: false,
             queued_mode: None,
-            write_failed: false,
+            mode_retry: Retry::default(),
             name,
             facts: Facts::default(),
             sources_generation: 0,
@@ -1857,8 +1865,9 @@ fn target_mode(
         .iter()
         .find(|(_, device)| device.targets.iter().any(|t| t.as_str() == target))
         .map(|(path, _)| path);
-    let is_tested = owner.is_some_and(|path| stream.is_some_and(|stream| stream.device == *path));
-    mode_for(focus, is_tested)
+    owner.map_or(mode_for(focus, false), |path| {
+        device_mode(focus, stream, path)
+    })
 }
 
 /// Whether a device is a controller: it has had a gamepad target, and
@@ -1919,8 +1928,10 @@ fn set_sources(path: &OwnedObjectPath, device: &mut Device, sources: &[String]) 
 }
 
 /// Writes `mode` to a device, or queues it behind the write in flight so
-/// that writes to one device reach InputPlumber in order.
+/// that writes to one device reach InputPlumber in order. It takes the place
+/// of the next attempt of a write that failed.
 fn request_mode(calls: &Calls, path: &OwnedObjectPath, device: &mut Device, mode: u32) {
+    device.mode_retry.at = None;
     if device.writing {
         device.queued_mode = Some(mode);
     } else {

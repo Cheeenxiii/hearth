@@ -192,6 +192,17 @@ fn a_controller_plugged_later_gets_the_intercept_mode() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_mode_write_that_fails_is_made_again() -> anyhow::Result<()> {
+    let mut rig = Rig::start()?;
+    rig.wait_mode(SHELL_MODE)?;
+
+    rig.plumber.fail_mode_writes(2);
+    let late = rig.plumber.add_device()?;
+    rig.compositor.wait_log("cannot set the intercept mode")?;
+    rig.plumber.wait_mode(late, SHELL_MODE)
+}
+
+#[test]
 fn a_restarted_inputplumber_gets_the_intercept_mode_again() -> anyhow::Result<()> {
     let mut rig = Rig::start()?;
     rig.wait_mode(SHELL_MODE)?;
