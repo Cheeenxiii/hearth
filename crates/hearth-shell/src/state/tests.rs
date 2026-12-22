@@ -3233,3 +3233,68 @@ fn a_menu_that_loses_its_focused_entry_with_the_game_shows_afresh() -> TestResul
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Sleep));
     Ok(())
 }
+
+#[test]
+fn an_a_meant_for_the_shutdown_does_not_act_once_it_is_given_up() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.input(Input::ShuttingDown);
+    console.input(Input::ShutdownCancelled);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_shutdown_right_after_a_resume_waits_for_home() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::ShowGame {
+            instance: UNIT.into()
+        }]
+    );
+    assert_eq!(console.input(Input::ShuttingDown), [Effect::ShowHome]);
+    assert_eq!(
+        console.input(Input::Foreground(None)),
+        [Effect::StopGame, Effect::ReleaseInhibitor]
+    );
+    Ok(())
+}
+
+/// A shell restarted before a sleep, which finds a game running in front.
+fn asleep_with_a_recovered_game() -> Result<Shell, InvalidGameId> {
+    let mut shell = Shell::new(library(10)?, Memory::new());
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::GoingToSleep);
+    shell.handle(0, recovered(false));
+    Ok(shell)
+}
+
+#[test]
+fn a_recovered_game_whose_pause_failed_while_asleep_is_stopped_on_waking() -> TestResult {
+    let mut shell = asleep_with_a_recovered_game()?;
+    shell.handle(0, Input::GameEffectFailed);
+    assert!(shell.handle(0, Input::Woke).contains(&Effect::StopGame));
+    assert_eq!(shell.suspended_game(), None);
+    Ok(())
+}
+
+#[test]
+fn a_recovered_game_whose_picture_went_while_asleep_is_stopped_in_time() -> TestResult {
+    let mut shell = asleep_with_a_recovered_game()?;
+    shell.handle(0, Input::GameGone(UNIT.into()));
+    shell.handle(0, Input::Woke);
+    assert_eq!(shell.suspended_game(), None);
+    assert!(
+        shell
+            .handle(GONE_GRACE_MS, Input::Tick)
+            .contains(&Effect::StopGame)
+    );
+    Ok(())
+}

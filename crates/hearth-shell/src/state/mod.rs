@@ -900,7 +900,11 @@ impl Shell {
         let accepted = (input.is_game_report()
             || matches!(
                 input,
-                Input::Woke | Input::Recovered(_) | Input::Display(_) | Input::SleepAvailable(_)
+                Input::Woke
+                    | Input::ShutdownCancelled
+                    | Input::Recovered(_)
+                    | Input::Display(_)
+                    | Input::SleepAvailable(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -1293,7 +1297,7 @@ impl Shell {
         }
         let mut effects = Vec::new();
         if self.screen == Screen::ShuttingDown {
-            if self.foreground != Some(None) {
+            if self.awaited.is_some() || self.foreground != Some(None) {
                 return Vec::new();
             }
             if let Some(session) = &mut self.session {
@@ -1372,10 +1376,10 @@ impl Shell {
         self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
+        effects.extend(self.adopt());
         for report in std::mem::take(&mut self.asleep_reports) {
             effects.extend(self.dispatch(report));
         }
-        effects.extend(self.adopt());
         effects
     }
 

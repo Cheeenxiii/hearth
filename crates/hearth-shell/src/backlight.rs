@@ -8,7 +8,7 @@ use std::io;
 use std::path::Path;
 use std::str::FromStr;
 
-use tracing::{error, warn};
+use tracing::error;
 
 use crate::logind;
 use crate::state::Input;
@@ -29,6 +29,7 @@ struct Backlight {
 
 impl Backlight {
     /// The backlight of the panel among those in `class`; none without one.
+    /// One that cannot be read is an error only when there is no other.
     fn find(class: &Path) -> io::Result<Option<Self>> {
         let entries = match fs::read_dir(class) {
             Ok(entries) => entries,
@@ -36,17 +37,22 @@ impl Backlight {
             Err(error) => return Err(error),
         };
         let mut found: Vec<(usize, Self)> = Vec::new();
+        let mut unreadable = None;
         for entry in entries {
             let device = entry?.path();
             match Self::read(&device) {
                 Ok((rank, backlight)) => found.push((rank, backlight)),
-                Err(error) => warn!(device = %device.display(), %error, "a backlight is ignored"),
+                Err(error) => unreadable = Some(error),
             }
         }
         found.sort_by(|(rank, one), (other_rank, other)| {
             (rank, &one.name).cmp(&(other_rank, &other.name))
         });
-        Ok(found.into_iter().next().map(|(_, backlight)| backlight))
+        match (found.into_iter().next(), unreadable) {
+            (Some((_, backlight)), _) => Ok(Some(backlight)),
+            (None, Some(error)) => Err(error),
+            (None, None) => Ok(None),
+        }
     }
 
     /// The backlight at `device`, and the place of its kind in [`TYPES`].
@@ -130,12 +136,20 @@ impl Panel {
 pub async fn serve(commands: async_channel::Receiver<BrightnessCommand>, report: impl Fn(Input)) {
     let mut panel = Panel::default();
     let mut command = BrightnessCommand::Read;
+    let mut unreadable = false;
     loop {
         match command {
             BrightnessCommand::Read => {
                 match blocking::unblock(|| Backlight::find(Path::new(CLASS_DIR))).await {
-                    Ok(found) => panel.read(found),
-                    Err(error) => error!(%error, "cannot read the backlight"),
+                    Ok(found) => {
+                        unreadable = false;
+                        panel.read(found);
+                    }
+                    Err(error) => {
+                        if !std::mem::replace(&mut unreadable, true) {
+                            error!(%error, "cannot read the backlight");
+                        }
+                    }
                 }
             }
             BrightnessCommand::Set(percent) => {
@@ -169,9 +183,10 @@ mod tests {
         let class = tempfile::tempdir()?;
         assert_eq!(Backlight::find(class.path())?, None);
         assert_eq!(Backlight::find(&class.path().join("missing"))?, None);
+        fs::create_dir(class.path().join("broken"))?;
+        assert!(Backlight::find(class.path()).is_err());
         device(class.path(), "amdgpu_bl0", "raw", 100, 400)?;
         device(class.path(), "acpi_video0", "firmware", 5, 15)?;
-        fs::create_dir(class.path().join("broken"))?;
         let found = Backlight::find(class.path())?;
         assert_eq!(
             found.map(|found| found.name).as_deref(),

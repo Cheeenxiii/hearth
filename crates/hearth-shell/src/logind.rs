@@ -8,11 +8,14 @@
 //! the system goes on. It takes a new one on `PrepareForSleep(false)`, or if
 //! the shutdown is cancelled.
 
+use std::io;
+use std::pin::pin;
 use std::time::Duration;
 
 use async_io::Timer;
-use futures_util::{StreamExt, future, stream};
-use tracing::{error, info, warn};
+use futures_util::future::{self, Either};
+use futures_util::{StreamExt, stream};
+use tracing::{debug, error, info, warn};
 use zbus::connection::Builder;
 use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
@@ -29,13 +32,31 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 /// logind's error for a sleep or power off asked while another is under
 /// way.
 const OPERATION_IN_PROGRESS: &str = "org.freedesktop.login1.OperationInProgress";
-/// The longest wait for the answer to a call.
+/// The longest wait for the bus, and for the answer to a call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest wait for the answer to a request, connection included: past it,
+/// the request is not sent any more.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Between two attempts to follow logind.
 const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 
 async fn system() -> zbus::Result<Connection> {
-    Builder::system().method_timeout(CALL_TIMEOUT).build().await
+    within(
+        CALL_TIMEOUT,
+        Builder::system().method_timeout(CALL_TIMEOUT).build(),
+    )
+    .await
+}
+
+/// Gives up `work` after `limit`.
+async fn within<T>(
+    limit: Duration,
+    work: impl Future<Output = zbus::Result<T>>,
+) -> zbus::Result<T> {
+    match future::select(pin!(work), Timer::after(limit)).await {
+        Either::Left((result, _)) => result,
+        Either::Right(_) => Err(io::Error::from(io::ErrorKind::TimedOut).into()),
+    }
 }
 
 /// logind's manager, its properties read anew each time: it tells of no
@@ -92,28 +113,39 @@ pub enum PowerCommand {
     ReadSleepAvailable,
 }
 
-/// Serves `commands` until their channel closes, apart from the game
-/// commands: a game that starts slowly does not hold a power off back. The
-/// inhibitor, released after the game commands, keeps the order that saves
-/// need.
+/// Serves `commands` until their channel closes, each on its own: neither a
+/// game that starts slowly nor a slow answer to another command holds one
+/// back. The inhibitor, released after the game commands, keeps the order
+/// that saves need.
 pub async fn serve(commands: async_channel::Receiver<PowerCommand>, report: impl Fn(Input)) {
-    while let Ok(command) = commands.recv().await {
-        let bus = system().await;
-        match (command, bus) {
-            (PowerCommand::Request(asked), Ok(bus)) => {
-                report_answer(asked, request(&bus, asked).await, &report);
+    serve_through(system, commands, report).await;
+}
+
+async fn serve_through(
+    connect: impl AsyncFn() -> zbus::Result<Connection>,
+    commands: async_channel::Receiver<PowerCommand>,
+    report: impl Fn(Input),
+) {
+    let (connect, report) = (&connect, &report);
+    commands
+        .for_each_concurrent(None, |command| async move {
+            match command {
+                PowerCommand::Request(asked) => {
+                    let answer = within(REQUEST_TIMEOUT, async {
+                        request(&connect().await?, asked).await
+                    });
+                    report_answer(asked, answer.await, report);
+                }
+                PowerCommand::ReadSleepAvailable => {
+                    let answer = async { can_sleep(&connect().await?).await };
+                    match answer.await {
+                        Ok(available) => report(Input::SleepAvailable(available)),
+                        Err(error) => debug!(%error, "cannot tell whether the console can sleep"),
+                    }
+                }
             }
-            (PowerCommand::Request(asked), Err(error)) => {
-                report_answer(asked, Err(error), &report);
-            }
-            (PowerCommand::ReadSleepAvailable, Ok(bus)) => {
-                report_sleep_available(&bus, &report).await;
-            }
-            (PowerCommand::ReadSleepAvailable, Err(error)) => {
-                error!(%error, "cannot tell whether the console can sleep");
-            }
-        }
-    }
+        })
+        .await;
 }
 
 /// What logind accepts, it announces; the rest is reported here.
@@ -121,6 +153,7 @@ fn report_answer(asked: PowerRequest, answer: zbus::Result<Answer>, report: &imp
     match answer {
         Ok(Answer::Accepted) => {}
         Ok(Answer::Unavailable) => {
+            info!("the console cannot sleep");
             report(Input::SleepAvailable(false));
             report(Input::RequestRefused(asked));
         }
@@ -142,7 +175,7 @@ async fn can_sleep(bus: &Connection) -> zbus::Result<bool> {
         .call_method(Some(DESTINATION), PATH, Some(MANAGER), "CanSuspend", &())
         .await?;
     let answer: String = reply.body().deserialize()?;
-    info!(answer, "CanSuspend");
+    debug!(answer, "CanSuspend");
     Ok(answer == "yes")
 }
 
@@ -293,28 +326,35 @@ async fn catch_up(manager: &zbus::Proxy<'_>, announced: &mut Announced, report: 
             Err(error) => warn!(property, %error, "logind does not tell"),
         }
     }
-    report_sleep_available(manager.connection(), report).await;
-}
-
-async fn report_sleep_available(bus: &Connection, report: &impl Fn(Input)) {
-    match can_sleep(bus).await {
-        Ok(available) => report(Input::SleepAvailable(available)),
-        Err(error) => error!(%error, "cannot tell whether the console can sleep"),
+    match can_sleep(manager.connection()).await {
+        Ok(available) => {
+            info!(available, "sleep");
+            report(Input::SleepAvailable(available));
+        }
+        Err(error) => warn!(%error, "cannot tell whether the console can sleep"),
     }
 }
 
-/// Reports logind's `LidClosed`, now and at each change, until the bus
-/// connection ends. The lid counts as open when logind cannot tell at the
-/// start; after that, the last answer stays.
+/// Reports logind's `LidClosed`, now and at each change, for as long as the
+/// process lives. The lid counts as open while it cannot be followed; while it
+/// is, the last answer stays.
 pub async fn watch_lid(report: impl Fn(Input)) {
     let lid = |closed| report(Input::Display(DisplayEvent::LidClosed(closed)));
-    if let Err(error) = follow_lid(&lid).await {
-        error!(%error, "cannot follow the lid: it counts as open");
-        lid(false);
+    let mut lost = false;
+    loop {
+        let result = follow_lid(&lid, || lost = false).await;
+        if !std::mem::replace(&mut lost, true) {
+            let error = result.err().map(|error| error.to_string());
+            error!(error, "cannot follow the lid: it counts as open");
+            lid(false);
+        }
+        Timer::after(RECONNECT_AFTER).await;
     }
 }
 
-async fn follow_lid(report: &impl Fn(bool)) -> zbus::Result<()> {
+/// Follows the lid until the bus connection ends; `following` runs once it
+/// does.
+async fn follow_lid(report: &impl Fn(bool), following: impl FnOnce()) -> zbus::Result<()> {
     let bus = system().await?;
     let manager = manager(&bus).await?;
     let properties = PropertiesProxy::new(&bus, DESTINATION, PATH).await?;
@@ -325,7 +365,9 @@ async fn follow_lid(report: &impl Fn(bool)) -> zbus::Result<()> {
         changed.map(|_| ()),
         started.filter_map(|owner| future::ready(owner.map(|_| ()))),
     );
-    report(manager.get_property("LidClosed").await?);
+    let closed = manager.get_property("LidClosed").await?;
+    following();
+    report(closed);
     while events.next().await.is_some() {
         match manager.get_property("LidClosed").await {
             Ok(closed) => report(closed),
@@ -361,11 +403,16 @@ mod tests {
 
     /// logind's manager: it sleeps, refuses to restart, and is already
     /// powering off.
-    struct FakeLogind;
+    #[derive(Default)]
+    struct FakeLogind {
+        /// How long it takes to tell whether the console can sleep.
+        delay: Duration,
+    }
 
     #[zbus::interface(name = "org.freedesktop.login1.Manager")]
     impl FakeLogind {
-        fn can_suspend(&self) -> &str {
+        async fn can_suspend(&self) -> &str {
+            Timer::after(self.delay).await;
             "yes"
         }
 
@@ -397,10 +444,10 @@ mod tests {
         -> zbus::Result<()>;
     }
 
-    async fn start_logind(bus: &SystemBus) -> zbus::Result<Connection> {
+    async fn start_logind(bus: &SystemBus, fake: FakeLogind) -> zbus::Result<Connection> {
         Builder::address(bus.address())
             .name(DESTINATION)
-            .serve_at(PATH, FakeLogind)
+            .serve_at(PATH, fake)
             .build()
             .await
     }
@@ -424,7 +471,7 @@ mod tests {
     fn sleep_and_shutdown_are_reported_in_order_and_after_a_restart_of_logind() -> TestResult {
         let dir = tempfile::tempdir()?;
         let bus = SystemBus::start(dir.path())?;
-        let logind = block_on(start_logind(&bus))?;
+        let logind = block_on(start_logind(&bus, FakeLogind::default()))?;
         let reports = follow(block_on(Builder::address(bus.address()).build())?);
         assert!(matches!(
             reports.recv_timeout(TIMEOUT)?,
@@ -457,7 +504,7 @@ mod tests {
         ));
 
         block_on(logind.close())?;
-        let _logind = block_on(start_logind(&bus))?;
+        let _logind = block_on(start_logind(&bus, FakeLogind::default()))?;
         assert!(
             matches!(reports.recv_timeout(TIMEOUT)?, Input::Woke),
             "the new logind does not prepare a sleep"
@@ -470,10 +517,48 @@ mod tests {
     }
 
     #[test]
+    fn a_request_does_not_wait_behind_slow_answers() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let slow = FakeLogind {
+            delay: Duration::from_secs(60),
+        };
+        let _logind = block_on(start_logind(&bus, slow))?;
+        let (commands, receiver) = async_channel::unbounded();
+        for _ in 0..4 {
+            commands.try_send(PowerCommand::ReadSleepAvailable)?;
+        }
+        commands.try_send(PowerCommand::Request(PowerRequest::Restart))?;
+        let (sender, reports) = mpsc::channel();
+        let address = bus.address().to_owned();
+        thread::spawn(move || {
+            block_on(serve_through(
+                async || Builder::address(address.as_str()).build().await,
+                receiver,
+                |input| {
+                    // The test may have ended.
+                    let _ = sender.send(input);
+                },
+            ));
+        });
+        assert!(matches!(
+            reports.recv_timeout(TIMEOUT)?,
+            Input::RequestRefused(PowerRequest::Restart)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn work_that_never_ends_is_given_up() {
+        let work = future::pending::<zbus::Result<()>>();
+        assert!(block_on(within(Duration::from_millis(1), work)).is_err());
+    }
+
+    #[test]
     fn a_request_is_accepted_refused_or_already_under_way() -> TestResult {
         let dir = tempfile::tempdir()?;
         let bus = SystemBus::start(dir.path())?;
-        let _logind = block_on(start_logind(&bus))?;
+        let _logind = block_on(start_logind(&bus, FakeLogind::default()))?;
         let console = block_on(Builder::address(bus.address()).build())?;
         let ask = |asked| block_on(request(&console, asked));
         assert_eq!(ask(PowerRequest::Sleep)?, Answer::Accepted);

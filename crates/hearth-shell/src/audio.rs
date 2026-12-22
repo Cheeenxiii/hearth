@@ -182,13 +182,13 @@ struct Routes {
 }
 
 impl Routes {
-    /// Takes in the route at `place` of the list, and forgets those that the
-    /// server passed over since the last one.
+    /// Takes in the route at `place` of the list, and forgets the one it
+    /// replaces there and those that the server passed over since the last.
     fn receive(&mut self, place: u32, position: i32, route: Route) {
         let last = self.last.replace(place);
         self.by_position.retain(|_, (listed, _)| match last {
-            Some(last) if place > last => *listed <= last || *listed >= place,
-            Some(last) => (place..=last).contains(listed),
+            Some(last) if place > last => *listed <= last || *listed > place,
+            Some(last) => *listed > place && *listed <= last,
             None => true,
         });
         self.by_position.insert(position, (place, route));
@@ -609,6 +609,10 @@ mod tests {
         routes.receive(3, 13, route(13));
         assert_eq!(routes.at(11), None);
         assert_eq!(routes.at(13), Some(route(13)));
+
+        routes.receive(0, 12, route(12));
+        assert_eq!(routes.at(10), None, "replaced");
+        assert_eq!(routes.at(12), Some(route(12)));
     }
 
     /// The null sink belongs to no card: its level is the node's own.
