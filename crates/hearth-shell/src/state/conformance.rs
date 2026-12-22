@@ -104,13 +104,13 @@ struct Plan {
     can_sleep: bool,
     /// Whether the walk goes to home's system row, and to Settings from it.
     settings: bool,
-    /// Whether the idle timers run.
-    idles: bool,
+    /// The values of the idle timers.
+    timers: (ScreenOff, SleepAfter),
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 7] = [
+const PLANS: [Plan; 8] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -118,7 +118,7 @@ const PLANS: [Plan; 7] = [
         displays: false,
         can_sleep: true,
         settings: false,
-        idles: false,
+        timers: ATTENDED,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -144,7 +144,7 @@ const PLANS: [Plan; 7] = [
         displays: false,
         can_sleep: true,
         settings: false,
-        idles: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -160,7 +160,7 @@ const PLANS: [Plan; 7] = [
         displays: true,
         can_sleep: true,
         settings: false,
-        idles: false,
+        timers: ATTENDED,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -177,7 +177,7 @@ const PLANS: [Plan; 7] = [
         displays: false,
         can_sleep: false,
         settings: false,
-        idles: false,
+        timers: ATTENDED,
     },
     Plan {
         games: 1,
@@ -197,7 +197,7 @@ const PLANS: [Plan; 7] = [
         displays: true,
         can_sleep: true,
         settings: true,
-        idles: false,
+        timers: ATTENDED,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -207,7 +207,7 @@ const PLANS: [Plan; 7] = [
         displays: false,
         can_sleep: true,
         settings: true,
-        idles: true,
+        timers: DEFAULT_TIMERS,
     },
     Plan {
         games: 1,
@@ -216,9 +216,23 @@ const PLANS: [Plan; 7] = [
         displays: false,
         can_sleep: false,
         settings: true,
-        idles: true,
+        timers: DEFAULT_TIMERS,
+    },
+    // Asleep before its screen turns off.
+    Plan {
+        games: 1,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        settings: false,
+        timers: (ScreenOff::Never, SleepAfter::TenMinutes),
     },
 ];
+
+/// The timers never fire.
+const ATTENDED: (ScreenOff, SleepAfter) = (ScreenOff::Never, SleepAfter::Never);
+const DEFAULT_TIMERS: (ScreenOff, SleepAfter) = (ScreenOff::FiveMinutes, SleepAfter::ThirtyMinutes);
 
 const IDLE_STARTS: [Start; 2] = [
     AT_HOME,
@@ -1602,7 +1616,8 @@ impl State {
             home,
             screen,
             settings_screen,
-            // Where the buttons lead does not depend on their values.
+            // They tell when the idle timers fire, not where anything leads: a
+            // state is walked on with the first values that reach it.
             preferences: _,
             menu_entry,
             power_menu,
@@ -1876,7 +1891,7 @@ impl State {
                 if !self.shell.request_pending() {
                     self.world.request = None;
                 }
-                return Some(if !idle && self.shell.idle.is_idle() {
+                return Some(if !asleep && !idle && self.shell.idle.is_idle() {
                     Happening::Event(&["idle"])
                 } else if !unanswered && requested.is_some() && self.world.request.is_none() {
                     Happening::Event(&["sleep-timer"])
@@ -2068,10 +2083,10 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
 /// Walks every state reachable as `plan` says.
 fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     let mut settings = Settings::default();
-    if !plan.idles {
-        settings.preferences.screen_off = ScreenOff::Never;
-        settings.preferences.sleep_after = SleepAfter::Never;
-    }
+    (
+        settings.preferences.screen_off,
+        settings.preferences.sleep_after,
+    ) = plan.timers;
     let mut shell = Shell::new(library(plan.games)?, settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));

@@ -1440,6 +1440,7 @@ impl Shell {
         };
         self.release_all();
         self.sleep = Sleep::Asleep;
+        self.idle.sleep();
         self.notices.withdraw();
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
         self.release_due = true;

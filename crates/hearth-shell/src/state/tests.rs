@@ -3588,6 +3588,22 @@ fn a_console_left_alone_asks_for_sleep_once() -> TestResult {
 }
 
 #[test]
+fn the_displays_are_off_from_the_start_of_a_sleep_to_its_end() -> TestResult {
+    let mut console = left_alone()?;
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+    console.connect_television();
+    console.configured(0, &[PANEL, TELEVISION], PANEL);
+    assert_eq!(console.lights(), [(TELEVISION, Light::Off)]);
+    console.input(Input::Woke);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Lit), (TELEVISION, Light::Lit)]
+    );
+    Ok(())
+}
+
+#[test]
 fn the_idle_timers_stop_during_play_and_start_again_from_the_pause() -> TestResult {
     let mut console = left_alone()?;
     console.play(1, UNIT);

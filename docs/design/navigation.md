@@ -156,6 +156,7 @@ A system event applies to every node of its phases under one rule; no screen lis
 | Power key, short press, sleep unavailable | Shell, first boot, installer | Power menu, without Sleep | B, a choice |
 | Power key, short press, a write in progress | Shell, installer | Notice "Wait until <operation> finishes" | Its duration |
 | Idle timer (not during play or a launch) | Shell, first boot, installer | Idle ([Idle](lifecycle.md#idle)) | Any input but the power key, swallowed; an event that opens a layer or a screen ([Idle and the no-controller state](#system-events)) |
+| Sleep timer, sleep available (not during play, a launch or a write) | Shell | Nothing: it requests sleep ([Power requests](#system-events)) | — |
 | No controller | Shell, first boot, installer | No-controller state ([feedback.md](feedback.md#no-controller)) | A controller or a keyboard connects |
 | Controller lost (during play only; elsewhere a notice) | Shell | Controller lost ([feedback.md](feedback.md#controller-lost-during-a-game)) | B, "Continue without it", the controller returning, the no-controller state replacing it, the game ending |
 | Battery critical | Shell, first boot, installer | Battery critical ([feedback.md](feedback.md#critical-battery)) | B, a choice, the charger, the end of the countdown |

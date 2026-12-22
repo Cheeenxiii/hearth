@@ -63,6 +63,11 @@ impl Idle {
         was_idle
     }
 
+    /// The console goes to sleep: its displays turn off until the next activity.
+    pub(super) fn sleep(&mut self) {
+        self.light = Light::Off;
+    }
+
     /// Runs the timers from now on, unless they run already.
     pub(super) fn run(&mut self, now_ms: u64) {
         self.since_ms.get_or_insert(now_ms);

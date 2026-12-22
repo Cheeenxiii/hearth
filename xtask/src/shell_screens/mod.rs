@@ -145,7 +145,7 @@ pub fn run(args: &Args) -> Result<()> {
         let catalog = games_dir.path().join(&library).join("catalog");
         fixture::create(&data, &catalog, games)?;
         fs::create_dir_all(out.join(&library))?;
-        for (width, height) in sizes {
+        for &(width, height) in sizes {
             let size = format!("{width}x{height}");
             let runtime = work.path().join(format!("run-{library}-{size}"));
             fs::create_dir(&runtime)?;
@@ -195,10 +195,11 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, its picture dimmed and off when `left_alone`, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
-    /// moved to the display and back, and closed; returns what the checks
-    /// found.
+    /// system row and Settings, its picture dimmed and off when `left_alone`,
+    /// the recent row scrolled to its end, then, past the row's slots, the
+    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
+    /// played, moved to the display and back, and closed; returns what the
+    /// checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -441,9 +442,14 @@ impl Session<'_> {
                 "idle-off",
                 STILL,
                 &|frame| frame.is_at_level(&lit, 0.0),
+                "the picture to go black",
+            )?;
+            wait_until(
+                || Ok(read_log(&self.log_path("compositor"))?.contains("output off")),
                 "the display to turn off",
             )?;
-            // It only wakes the display: the value stays.
+            // It only wakes the display: the value stays, which the next two
+            // presses bring to 5 min.
             press(plumber, "ui_right")?;
             capture(
                 "idle-woken",
@@ -466,6 +472,7 @@ impl Session<'_> {
             || {
                 Ok(fs::read_to_string(&settings).is_ok_and(|text| {
                     text.contains("interface-size = \"larger\"")
+                        && text.contains("screen-off-after = \"five-minutes\"")
                         && text.contains("fill-the-screen = true")
                 }))
             },
