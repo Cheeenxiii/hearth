@@ -1,10 +1,11 @@
-//! Runs game effects, holds the inhibitor of sleep and shutdown, and stores
-//! the settings, one at a time, and reports their outcome as [`Input`]s.
+//! Runs game effects, holds the inhibitor of sleep and shutdown, stores the
+//! settings and removes games, one at a time, and reports their outcome as
+//! [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
-//! state machine issued them, so the inhibitor goes after the pause or the
-//! stop issued before. A start is answered by `GameStarted` or
+//! state machine issued them, so the inhibitor goes after the pause, the stop
+//! or the removal issued before. A start is answered by `GameStarted` or
 //! `GameStartFailed`; a pause by the length of its session; a stop by the
 //! game's exit, or by `GameStopFailed`. A kill is answered by the game's exit
 //! alone. A pause, a resume or a change of the settings is answered by
@@ -12,7 +13,8 @@
 //! instead. A stop that finds no game is not answered: the game already ended
 //! by itself, and that exit was reported. A game whose end can no longer be
 //! watched is stopped, or killed if it cannot be, then reported as
-//! `GameLost`. Each time a game stops running, paused or ended, its play
+//! `GameLost`. A removal is answered by `GameRemoved` or `GameRemoveFailed`.
+//! Each time a game stops running, paused or ended, its play
 //! time is recorded and `Played` reports its new record in the library,
 //! before the end if it ended.
 
@@ -49,6 +51,8 @@ pub enum Command {
     TakeInhibitor,
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
+    /// Deletes a game that does not run, but for its save.
+    Remove(GameId),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -310,6 +314,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::StoreSettings(settings) => self.store(settings).await,
+            Command::Remove(game) => {
+                self.remove(game).await;
+                false
+            }
             Command::Kill => {
                 self.kill().await;
                 false
@@ -331,6 +339,24 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
             }
         }
+    }
+
+    /// Removes a game from the library. An import under way may hold it up
+    /// while it moves a game into place, and the disk while it deletes.
+    async fn remove(&self, game: GameId) {
+        let library = Arc::clone(&self.library);
+        (self.report)(
+            match blocking::unblock(move || library.remove(&game)).await {
+                Ok(_) => {
+                    info!(%game, "game removed");
+                    Input::GameRemoved
+                }
+                Err(error) => {
+                    error!(%game, %error, "cannot remove the game");
+                    Input::GameRemoveFailed(game)
+                }
+            },
+        );
     }
 
     /// Stores the settings and gives the open game its own; returns whether it

@@ -42,6 +42,8 @@ pub enum NoticeKind {
     Unresponsive,
     /// Closing the game failed; it is still suspended.
     CloseFailed,
+    /// The game could not be removed; it is still on the console.
+    RemoveFailed,
     /// logind could not put the console to sleep.
     SleepFailed,
     /// logind could not restart the console.
@@ -98,6 +100,7 @@ impl NoticeKind {
             | Self::StartFailed
             | Self::Unresponsive
             | Self::CloseFailed
+            | Self::RemoveFailed
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed

@@ -93,6 +93,10 @@ const PANEL_PADDING_Y: f64 = 40.0;
 const CAPTION_LINE: f64 = 32.0;
 /// `companionArt`.
 const COMPANION_ART: f64 = 420.0;
+/// `dialogWidth`, `dialogArt`, `buttonHeight`: a dialog about a game.
+const DIALOG_WIDTH: f64 = 800.0;
+const DIALOG_ART: f64 = 120.0;
+const BUTTON_HEIGHT: f64 = 80.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
 /// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
@@ -129,6 +133,14 @@ const MENU_GROUPS: [usize; 3] = [3, 1, 1];
 pub const CLOSE_GAME: usize = 2;
 /// The place of Power, the last entry.
 pub const POWER: usize = 4;
+/// The entries of the options of a game, the last of which removes the game
+/// or closes it while it is paused.
+const OPTIONS: usize = 3;
+/// The place of the last entry of the options of a game.
+pub const LAST_OPTION: usize = OPTIONS - 1;
+/// What the details say of a game played before: its platform, play time, when
+/// it was last played, date added and size.
+const DETAILS_ROWS: usize = 5;
 /// The picture of hearth-emu's test core, by quarter: top left, top right,
 /// bottom left, bottom right.
 const GAME_QUARTERS: [[u8; 3]; 4] = [
@@ -793,11 +805,18 @@ impl Home {
         self.options_colour(frame) == Some(under_scrim(BG_RAISED))
     }
 
+    /// The top of the first row of the details of a game whose title is on one
+    /// line.
+    fn details_top(&self) -> f64 {
+        // A line of text is whole pixels.
+        self.px(CONTENT_TOP) + self.px(TITLE_LINE).round() + self.px(SPACE4)
+    }
+
     /// Whether the details of a game show: its title and first row at the
-    /// left, its art against the right margin, and no focus.
+    /// left, its art against the right margin.
     pub fn shows_details(&self, frame: &Frame) -> bool {
         let top = self.px(CONTENT_TOP);
-        let row = top + self.px(TITLE_LINE + SPACE4);
+        let row = self.details_top();
         let left = self.px(MARGIN_X);
         let label = left + self.px(ROW_PADDING);
         let middle = self.width / 2.0;
@@ -808,6 +827,100 @@ impl Home {
             && !frame.draws_in(left, top, label - INSET, row + self.px(ROW_HEIGHT))
             && frame.is_background(art + INSET, inside) == Some(true)
             && frame.is_background(art - INSET, inside) == Some(false)
+    }
+
+    /// The rows of the details of a game played before: what the console knows
+    /// of it, without focus, then, when `removable`, the row that removes it,
+    /// `space4` below, with its icon and the focus.
+    pub fn check_details_rows(&self, frame: &Frame, removable: bool) -> Vec<String> {
+        let left = self.px(MARGIN_X);
+        let label = left + self.px(ROW_PADDING);
+        let row = self.px(ROW_HEIGHT);
+        let top = self.details_top();
+        let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
+        let mut failures = Vec::new();
+        for place in 0..DETAILS_ROWS {
+            let top = top + place as f64 * row;
+            if !frame.draws_in(label, top + inside, label + row, top + row - inside) {
+                failures.push(format!("the details have no row {place}"));
+            }
+            if self.framed(frame, left, top) != Some(false) {
+                failures.push(format!("the row {place} of the details has the focus"));
+            }
+        }
+        let end = top + DETAILS_ROWS as f64 * row;
+        let remove = end + self.px(SPACE4);
+        if !removable {
+            if frame.draws_in(left, end + INSET, label + row, remove + row) {
+                failures.push("the details have one row too many".to_owned());
+            }
+            return failures;
+        }
+        if self.framed(frame, left, remove) != Some(true) {
+            failures.push("the row that removes the game has no focus".to_owned());
+        }
+        if !frame.differs_in(
+            label,
+            remove + inside,
+            label + self.px(ICON_ROW),
+            remove + row - inside,
+            BG_ELEVATED,
+        ) {
+            failures.push("the row that removes the game has no icon".to_owned());
+        }
+        failures
+    }
+
+    /// The dialog over the options of a game: a card centred beside the panel,
+    /// or on the output when it does not fit there with `space4` around it, the
+    /// game's art at its top left and two buttons at its bottom, of which
+    /// the left one has the focus.
+    pub fn check_options_dialog(&self, frame: &Frame) -> Vec<String> {
+        let panel = self.px(OVERLAY_PANEL_WIDTH);
+        let centre = if self.width - panel >= self.px(DIALOG_WIDTH + 2.0 * SPACE4) {
+            (self.width + panel) / 2.0
+        } else {
+            self.width / 2.0
+        };
+        let card = centre - self.px(DIALOG_WIDTH / 2.0);
+        // Between the card's edge and its content.
+        let blank = card + self.px(SPACE6 / 2.0);
+        let is_card = |y: f64| frame.is(blank, y, BG_ELEVATED) == Some(true);
+        let middle = self.height / 2.0;
+        if !is_card(middle) {
+            return vec!["no dialog is centred over the options".to_owned()];
+        }
+        let mut half = 0.0;
+        while is_card(middle - half - 1.0) {
+            half += 1.0;
+        }
+        let mut failures = Vec::new();
+        if !is_card(middle + half - INSET) || is_card(middle + half + INSET) {
+            failures.push("the dialog is not centred on the height of the output".to_owned());
+        }
+        let left = card + self.px(SPACE6);
+        let art = (
+            left + self.px(DIALOG_ART / 2.0),
+            middle - half + self.px(SPACE6 + DIALOG_ART / 2.0),
+        );
+        if frame.is(art.0, art.1, BG_ELEVATED) != Some(false) {
+            failures.push("the dialog has no art".to_owned());
+        }
+        let button = (DIALOG_WIDTH - 2.0 * SPACE6 - SPACE3) / 2.0;
+        let line = middle + half - self.px(SPACE6 + BUTTON_HEIGHT / 2.0);
+        // Between a button's edge and its label.
+        let safe = left + self.px(BUTTON_HEIGHT / 2.0);
+        let other = safe + self.px(button + SPACE3);
+        if frame.is(safe, line, FOCUS_FILL) != Some(true) {
+            failures.push("the safe button of the dialog has no focus".to_owned());
+        }
+        if [FOCUS_FILL, BG_ELEVATED]
+            .iter()
+            .any(|&colour| frame.is(other, line, colour) != Some(false))
+        {
+            failures.push("the dialog has no second button without focus".to_owned());
+        }
+        failures
     }
 
     /// Whether the test core's game shows, its picture centred.
@@ -945,23 +1058,21 @@ impl Home {
     }
 
     /// The top of each entry of the options of a game whose title is on one
-    /// line, played before: Play and Game details, or, `paused`, Resume, Game
-    /// details and Close game, which stands apart.
-    fn option_tops(&self, paused: bool) -> Vec<f64> {
+    /// line, played before: Play or Resume, Game details, then Remove game or
+    /// Close game, which stands apart.
+    fn option_tops(&self) -> [f64; OPTIONS] {
         // Lines of text are whole pixels.
         let line = |units| self.px(units).round();
         let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
         let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
         let row = self.px(ROW_HEIGHT);
-        let mut tops = vec![first, first + row];
-        tops.extend(paused.then_some(first + 2.0 * row + self.px(SPACE4)));
-        tops
+        [first, first + row, first + 2.0 * row + self.px(SPACE4)]
     }
 
-    /// The entries of the options of a game, `paused` or not running.
-    pub fn check_option_entries(&self, frame: &Frame, paused: bool, focused: usize) -> Vec<String> {
+    /// The entries of the options of a game, paused or not running.
+    pub fn check_option_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
         let left = self.px(PANEL_PADDING_X);
-        let tops = self.option_tops(paused);
+        let tops = self.option_tops();
         self.check_entries(frame, "the options panel", left, &tops, focused)
     }
 

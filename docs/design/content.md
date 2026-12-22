@@ -150,7 +150,7 @@ T6 Dialog over the panel or page that opened it. M3.
 - Art, title "Remove <title>?", subtitle the size on the console.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove.
-- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
+- Remove deletes the game file and its library entry, not its save (saves are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. An A within 500 ms is swallowed, so a second press on Remove does not start the game that takes the focus. The tile goes at once, while the files are deleted; when that fails, it comes back with the notice. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
 - Not offered for a suspended or [closing](navigation.md#end-of-a-game) game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 

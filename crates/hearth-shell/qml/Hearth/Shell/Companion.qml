@@ -17,7 +17,7 @@ Rectangle {
         if (playing || shell.settingsOpen || shell.importOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
-            return shell.gameAtRow(shell.libraryFocus);
+            return shell.libraryGame;
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 

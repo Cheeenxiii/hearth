@@ -34,7 +34,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hearth_games::Exit;
+use hearth_games::{Exit, GameId};
 
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
@@ -192,6 +192,10 @@ pub enum Input {
     /// The supervisor can no longer watch the game unit, which it stopped
     /// or killed.
     GameLost,
+    /// A `RemoveGame` succeeded: the game is not on the console any more.
+    GameRemoved,
+    /// A `RemoveGame` failed: the game is still on the console.
+    GameRemoveFailed(GameId),
     /// logind's `PrepareForSleep(true)`: the system is about to suspend.
     GoingToSleep,
     /// logind's `PrepareForSleep(false)`: the system woke up.
@@ -264,6 +268,11 @@ pub enum Effect {
     /// The open game came to the front for the first time: its session
     /// counts as play, recorded in the library at each pause and at its end.
     GameShown,
+    /// Deletes a game from the console, but for its save. The state lists it
+    /// no more; `Input::GameRemoved` or `Input::GameRemoveFailed` answers it.
+    RemoveGame {
+        game: usize,
+    },
     /// The library's record of a game changed: the title list shows it.
     TitleChanged {
         game: usize,
@@ -373,8 +382,17 @@ pub enum Confirm {
     Switch { to: usize },
     /// Close the open game; over the HOME menu or its options panel.
     Close,
+    /// Remove `game` from the console; over its options panel or its details.
+    Remove { game: usize },
     /// Stop the import that copies; over its screen.
     StopImport,
+}
+
+impl Confirm {
+    /// Whether the dialog is about the open game, and closes when it ends.
+    fn ends_with_game(self) -> bool {
+        matches!(self, Self::Switch { .. } | Self::Close)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -622,6 +640,9 @@ enum Accepts {
     Close {
         game: usize,
     },
+    Remove {
+        game: usize,
+    },
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
@@ -804,9 +825,24 @@ impl Shell {
 
     /// The entries of the options panel; none while it is closed.
     pub fn option_entries(&self) -> Vec<GameOption> {
-        self.options().map_or_else(Vec::new, |options| {
-            Options::entries(self.suspended_game() == Some(options.game))
-        })
+        let Some(Options { game, .. }) = self.options() else {
+            return Vec::new();
+        };
+        [
+            (GameOption::Play, true),
+            (GameOption::Details, true),
+            (GameOption::Close, self.suspended_game() == Some(game)),
+            (GameOption::Remove, self.is_removable(game)),
+        ]
+        .into_iter()
+        .filter_map(|(entry, shows)| shows.then_some(entry))
+        .collect()
+    }
+
+    /// Whether `game` can be removed: no unit of it runs, nor may one that a
+    /// previous shell left.
+    fn is_removable(&self, game: usize) -> bool {
+        !self.recovering && self.session_game() != Some(game)
     }
 
     /// The details page, which is a screen of its own, stays where the layers
@@ -1113,6 +1149,7 @@ impl Shell {
                     | Input::SleepAvailable(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::GameRemoveFailed(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -1122,9 +1159,9 @@ impl Shell {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
-        let suspended = self.suspended_game();
+        let entries = self.option_entries();
         if let Some(options) = self.options_mut() {
-            options.settle(suspended == Some(options.game));
+            options.settle(&entries);
         }
         if self.layers() != layers {
             self.held = None;
@@ -1267,6 +1304,11 @@ impl Shell {
             Input::GameEffectFailed => self.control_failed(),
             Input::GameStopFailed => self.stop_failed(),
             Input::GameExited(exit) => self.ended(Some(exit)),
+            Input::GameRemoved => self.game_removed(),
+            Input::GameRemoveFailed(id) => {
+                self.remove_failed(&id);
+                Vec::new()
+            }
             Input::GoingToSleep => self.going_to_sleep(),
             Input::Woke => self.woke(),
             Input::SleepAvailable(available) => {
@@ -1312,8 +1354,8 @@ impl Shell {
         }
     }
 
-    /// Lists a game just imported. The focus stays on the same game, in the
-    /// recent row and in the library.
+    /// Lists a game just imported, or that could not be removed. The focus
+    /// stays on the same game, in the recent row and in the library.
     fn add_game(&mut self, game: hearth_library::Game) {
         let in_row = self.recent().slot(self.home.recent_focus);
         let Some(row) = self.library.add(game) else {
@@ -1325,8 +1367,43 @@ impl Shell {
         self.follow_in_row(in_row);
     }
 
+    /// The player confirmed that `game` goes: the layers about it close, and it
+    /// is listed no more, before the supervisor deletes it. The focus of the
+    /// recent row and that of the library stay on the same element, or go to
+    /// the one that takes the place of the game. The library closes with its
+    /// tile. The next A is swallowed for a while: a double press does not
+    /// start the game that takes the focus.
+    fn remove_game(&mut self, game: usize) -> Vec<Effect> {
+        let in_row = self.recent().slot(self.home.recent_focus);
+        self.screen = Screen::HOME;
+        let Some(row) = self.library.remove(game) else {
+            return Vec::new();
+        };
+        if row < self.home.library_focus {
+            self.home.library_focus -= 1;
+        }
+        self.follow_in_row(in_row);
+        if !self.recent().library_tile() {
+            self.home.view = HomeView::Recent;
+        }
+        self.swallow_accept();
+        vec![Effect::RemoveGame { game }]
+    }
+
+    /// The game is still on the console: it is listed again.
+    fn remove_failed(&mut self, id: &GameId) {
+        let Some(index) = self.library.position(id) else {
+            return;
+        };
+        if let Some(game) = self.library.get(index).cloned() {
+            self.add_game(game);
+        }
+        self.notices
+            .push(NoticeKind::RemoveFailed, Subject::Game(index), self.now_ms);
+    }
+
     /// Moves the focus of the recent row, which was on `slot`, to its new
-    /// place there.
+    /// place there. It keeps its place when the element is gone.
     fn follow_in_row(&mut self, slot: Option<Slot>) {
         let row = self.recent();
         let place = match slot {
@@ -1466,13 +1543,20 @@ impl Shell {
                 options: Some(options),
                 dialog: None,
             } => match options.focus {
-                _ if options.details => Accepts::Nothing,
+                _ if options.details => {
+                    if self.is_removable(options.game) {
+                        Accepts::Remove { game: options.game }
+                    } else {
+                        Accepts::Nothing
+                    }
+                }
                 GameOption::Play => Accepts::Game {
                     game: options.game,
                     open: self.suspended_game(),
                 },
                 GameOption::Details => Accepts::Details,
                 GameOption::Close => Accepts::Close { game: options.game },
+                GameOption::Remove => Accepts::Remove { game: options.game },
             },
             Screen::Home {
                 options: None,
@@ -1510,7 +1594,7 @@ impl Shell {
     }
 
     /// The game focused in the library.
-    fn focused_in_library(&self) -> Option<usize> {
+    pub fn focused_in_library(&self) -> Option<usize> {
         self.library.rows().get(self.home.library_focus).copied()
     }
 
@@ -1928,8 +2012,7 @@ impl Shell {
                 Vec::new()
             }
             Act::Move(direction @ (Direction::Up | Direction::Down)) if !options.details => {
-                let suspended = self.suspended_game() == Some(options.game);
-                if options.move_focus(direction, suspended) {
+                if options.move_focus(direction, &self.option_entries()) {
                     self.screen = Screen::home(Some(options));
                     Vec::new()
                 } else {
@@ -1937,7 +2020,13 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
-            Act::Accept if !options.details => match options.focus {
+            Act::Accept if options.details => {
+                if self.is_removable(options.game) {
+                    self.ask(Confirm::Remove { game: options.game });
+                }
+                Vec::new()
+            }
+            Act::Accept => match options.focus {
                 GameOption::Play => self.activate(options.game),
                 GameOption::Details => {
                     options.details = true;
@@ -1948,13 +2037,17 @@ impl Shell {
                     self.ask(Confirm::Close);
                     Vec::new()
                 }
+                GameOption::Remove => {
+                    self.ask(Confirm::Remove { game: options.game });
+                    Vec::new()
+                }
             },
-            Act::Accept | Act::Home => Vec::new(),
+            Act::Home => Vec::new(),
         }
     }
 
-    /// Opens a confirm dialog over home, and over the options panel if it is
-    /// open.
+    /// Opens a confirm dialog over home, and over the options panel and the
+    /// details page if they are open.
     fn ask(&mut self, confirm: Confirm) {
         self.screen = Screen::Home {
             options: self.options(),
@@ -2245,6 +2338,7 @@ impl Shell {
             (Confirm::Switch { to }, _) => self.switch_to(to),
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
+            (Confirm::Remove { game }, _) => self.remove_game(game),
             (Confirm::StopImport, _) => self.stop_import(),
         }
     }
@@ -2655,13 +2749,16 @@ impl Shell {
                 _ => Screen::HOME,
             };
         }
+        let ends = |dialog: &mut Dialog| dialog.confirm.ends_with_game();
         match &mut self.screen {
-            Screen::Home { dialog, .. } => *dialog = None,
+            Screen::Home { dialog, .. } => {
+                dialog.take_if(ends);
+            }
             Screen::HomeMenu {
                 over: MenuOver::Home { dialog: under, .. },
                 dialog,
             } => {
-                *under = None;
+                under.take_if(ends);
                 *dialog = None;
             }
             Screen::HomeMenu {

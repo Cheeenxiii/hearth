@@ -112,7 +112,7 @@ Item {
                     anchors.fill: parent
                     visible: slot.library
                     metrics: root.metrics
-                    count: root.shell.rowCount()
+                    count: root.shell.gameCount
                     focused: slot.focused
                 }
 

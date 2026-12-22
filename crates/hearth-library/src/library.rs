@@ -208,7 +208,9 @@ impl Library {
     }
 
     /// Removes a game from the console: its files are deleted, its record kept. Its save
-    /// is not the library's and stays. False when no such game is installed.
+    /// is not the library's and stays. False when no such game is installed. After an
+    /// error the game is still installed. Files that cannot be deleted once it is not are
+    /// logged, and deleted at the next removal or when the library opens.
     pub fn remove(&self, id: &GameId) -> Result<bool> {
         let _commit = lock(&self.commit_lock);
         if !self.is_installed(id)? {
@@ -239,10 +241,12 @@ impl Library {
             }
             return Err(error);
         }
-        match fs::remove_dir_all(&removed) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(true),
+        if let Err(error) = fs::remove_dir_all(&removed)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            warn!(game = %id, %error, "the files of a removed game are left to delete");
         }
+        Ok(true)
     }
 
     pub(crate) fn root(&self) -> &Path {

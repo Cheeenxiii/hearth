@@ -2,8 +2,9 @@
 //! installed engine runs, in title order, then by id.
 //!
 //! The state refers to a game by its index, which never changes while the
-//! shell runs: an import adds games after the others. The library lists them
-//! in title order, by their row.
+//! shell runs: an import adds games after the others, and a game removed
+//! keeps its index, which it has again if it comes back. The library lists
+//! the games on the console in title order, by their row.
 
 use std::cmp::Reverse;
 
@@ -12,8 +13,9 @@ use hearth_library::Game;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
+    /// Every game the console has held since the shell started, by its index.
     games: Vec<Game>,
-    /// The index of the game at each row.
+    /// The index of the game at each row; none for a game removed.
     rows: Vec<usize>,
 }
 
@@ -34,23 +36,27 @@ impl Library {
         Self::new(games)
     }
 
+    /// The number of games on the console.
     pub fn len(&self) -> usize {
-        self.games.len()
+        self.rows.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.games.is_empty()
+        self.rows.is_empty()
     }
 
+    /// The game at `index`, on the console or removed: what still names a
+    /// game removed, such as a notice, has its title from here.
     pub fn get(&self, index: usize) -> Option<&Game> {
         self.games.get(index)
     }
 
+    /// The index of a game, on the console or removed.
     pub fn position(&self, id: &GameId) -> Option<usize> {
         self.games.iter().position(|game| &game.id == id)
     }
 
-    /// The indexes of the games, in title order.
+    /// The indexes of the games on the console, in title order.
     pub fn rows(&self) -> &[usize] {
         &self.rows
     }
@@ -60,36 +66,49 @@ impl Library {
         self.rows.iter().position(|&game| game == index)
     }
 
-    /// The row that [`Library::add`] would give `game`; none for a game
-    /// already listed.
-    pub fn row_to_add(&self, game: &Game) -> Option<usize> {
-        if self.position(&game.id).is_some() {
+    /// Lists a game that is new, or that was removed, with its new record;
+    /// its row, returned, moves those after it down. None for a game already
+    /// listed.
+    pub fn add(&mut self, game: Game) -> Option<usize> {
+        let known = self.position(&game.id);
+        if known.is_some_and(|index| self.row(index).is_some()) {
             return None;
         }
-        let key = title_order(game);
-        Some(
-            self.rows
-                .partition_point(|&listed| title_order(&self.games[listed]) < key),
-        )
-    }
-
-    /// Lists a new game; its row, returned, moves those after it down.
-    pub fn add(&mut self, game: Game) -> Option<usize> {
-        let row = self.row_to_add(&game)?;
-        self.rows.insert(row, self.games.len());
-        self.games.push(game);
+        let key = title_order(&game);
+        let row = self
+            .rows
+            .partition_point(|&listed| title_order(&self.games[listed]) < key);
+        let index = match known {
+            Some(index) => {
+                self.games[index] = game;
+                index
+            }
+            None => {
+                self.games.push(game);
+                self.games.len() - 1
+            }
+        };
+        self.rows.insert(row, index);
         Some(row)
     }
 
-    /// Replaces the record of a game already listed, as the library holds
-    /// it after play; its index, returned, and its row do not change.
+    /// Lists the game at `index` no more; the row it had, returned, goes to
+    /// the game after it. None for a game not listed.
+    pub fn remove(&mut self, index: usize) -> Option<usize> {
+        let row = self.row(index)?;
+        self.rows.remove(row);
+        Some(row)
+    }
+
+    /// Replaces the record of a game, as the library holds it after play; its
+    /// index, returned, and its row do not change.
     pub fn update(&mut self, game: Game) -> Option<usize> {
         let index = self.position(&game.id)?;
         self.games[index] = game;
         Some(index)
     }
 
-    /// Every game, most recent activity first: its last play, or for a
+    /// Every game on the console, most recent activity first: its last play, or for a
     /// game never played the time it was added. Equal times keep the
     /// library's order.
     pub fn by_activity(&self) -> Vec<usize> {
@@ -219,7 +238,6 @@ pub(crate) mod tests {
     fn a_game_added_takes_its_row_and_leaves_the_indexes() -> Result<(), InvalidGameId> {
         let mut library = Library::new(vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?]);
         let new = titled(2, "metroid")?;
-        assert_eq!(library.row_to_add(&new), Some(1));
         assert_eq!(library.add(new.clone()), Some(1));
         assert_eq!(library.rows(), [0, 2, 1]);
         assert_eq!(
@@ -229,6 +247,31 @@ pub(crate) mod tests {
         assert_eq!(library.add(new), None, "listed once");
         assert_eq!(library.len(), 3);
         assert_eq!(library.by_activity(), [0, 2, 1], "equal times: by title");
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_removed_leaves_its_row_and_comes_back_under_its_index() -> Result<(), InvalidGameId> {
+        let mut library = library(3)?;
+        assert_eq!(library.remove(1), Some(1));
+        assert_eq!(library.remove(1), None, "removed once");
+        assert_eq!((library.rows(), library.len()), (&[0, 2][..], 2));
+        assert_eq!(library.by_activity(), [0, 2]);
+        assert_eq!(library.get(1), Some(&game(1)?), "what names it still can");
+
+        let renamed = Game {
+            play_time: Duration::from_secs(60),
+            ..titled(1, "zelda")?
+        };
+        assert_eq!(library.add(renamed.clone()), Some(2), "by its new title");
+        assert_eq!(library.rows(), [0, 2, 1]);
+        assert_eq!(library.get(1), Some(&renamed));
+        assert_eq!(library.add(renamed), None, "listed once");
+
+        for index in 0..3 {
+            library.remove(index);
+        }
+        assert!(library.is_empty());
         Ok(())
     }
 

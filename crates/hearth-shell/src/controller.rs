@@ -29,7 +29,7 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::drives::DriveId;
-use crate::importer::{self, Found, Report};
+use crate::importer::{self, Found};
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
@@ -62,6 +62,8 @@ pub struct ShellControllerRust {
     shell: Shell,
     /// What the properties show, as last published.
     view: View,
+    /// The rows of the library, as Qt's views know them.
+    rows: Vec<usize>,
     services: Services,
     /// Presentation only, so not part of the state machine.
     button_labels: ffi::ButtonLabels,
@@ -97,6 +99,7 @@ impl ShellController {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
+                rows: shell.library().rows().to_vec(),
                 shell,
                 services,
                 button_labels: ffi::ButtonLabels::Position,
@@ -109,18 +112,9 @@ impl ShellController {
     /// Feeds one input, at `now_ms`, to the state machine, publishes what
     /// changed and runs the effects in order.
     pub fn handle(mut self: Pin<&mut Self>, now_ms: u64, input: Input) {
-        // Qt's views must know of a new row before and after it comes.
-        let new_row = match &input {
-            Input::Import(Report::Imported(game)) => self.shell.library().row_to_add(game),
-            _ => None,
-        };
-        if let Some(row) = new_row.map(index) {
-            let list = ffi::QModelIndex::default();
-            self.as_mut().begin_insert_rows(&list, row, row);
-        }
         let effects = self.as_mut().rust_mut().shell.handle(now_ms, input);
-        if new_row.is_some() {
-            self.as_mut().end_insert_rows();
+        if self.rows != self.shell.library().rows() {
+            self.as_mut().publish_rows();
         }
         let view = View::of(&self.shell).after(&self.view);
         let before = std::mem::replace(&mut self.as_mut().rust_mut().view, view);
@@ -136,11 +130,34 @@ impl ShellController {
         self.handle(input::now_ms(), input);
     }
 
+    /// Tells Qt's views of the rows that went, then of those that came, each
+    /// before and after it does; the others keep their order.
+    fn publish_rows(mut self: Pin<&mut Self>) {
+        let list = ffi::QModelIndex::default();
+        let after = self.shell.library().rows().to_vec();
+        for row in (0..self.rows.len()).rev() {
+            if !after.contains(&self.rows[row]) {
+                let at = index(row);
+                self.as_mut().begin_remove_rows(&list, at, at);
+                self.as_mut().rust_mut().rows.remove(row);
+                self.as_mut().end_remove_rows();
+            }
+        }
+        for (row, game) in after.into_iter().enumerate() {
+            if self.rows.get(row) != Some(&game) {
+                let at = index(row);
+                self.as_mut().begin_insert_rows(&list, at, at);
+                self.as_mut().rust_mut().rows.insert(row, game);
+                self.as_mut().end_insert_rows();
+            }
+        }
+    }
+
     /// Notifies the properties that differ from `before`.
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 50] = [
+        let changes: [(bool, Notify); 52] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -165,6 +182,14 @@ impl ShellController {
             (
                 before.library_focus != after.library_focus,
                 Self::library_focus_changed,
+            ),
+            (
+                before.library_game != after.library_game,
+                Self::library_game_changed,
+            ),
+            (
+                before.game_count != after.game_count,
+                Self::game_count_changed,
             ),
             (
                 before.suspended_game != after.suspended_game,
@@ -349,6 +374,13 @@ impl ShellController {
             Effect::SetBrightness(percent) => {
                 return self.ask_backlight(BrightnessCommand::Set(percent));
             }
+            Effect::RemoveGame { game } => match self.shell.library().get(game) {
+                Some(title) => Command::Remove(title.id),
+                None => {
+                    error!(game, "no such title to remove");
+                    return;
+                }
+            },
             Effect::StoreSettings => Command::StoreSettings(self.shell.settings()),
             Effect::ConfigureDisplays {
                 serial,
@@ -465,15 +497,6 @@ impl ShellController {
         usize::try_from(game)
             .ok()
             .and_then(|game| self.shell.library().get(game))
-    }
-
-    pub(crate) fn game_at_row(&self, row: i32) -> i32 {
-        let rows = self.shell.library().rows();
-        optional_index(
-            usize::try_from(row)
-                .ok()
-                .and_then(|row| rows.get(row).copied()),
-        )
     }
 
     pub(crate) fn set_library_columns(self: Pin<&mut Self>, columns: i32) {
@@ -612,6 +635,14 @@ impl ShellController {
 
     pub(crate) fn library_focus(&self) -> i32 {
         self.view.library_focus
+    }
+
+    pub(crate) fn library_game(&self) -> i32 {
+        self.view.library_game
+    }
+
+    pub(crate) fn game_count(&self) -> i32 {
+        self.view.game_count
     }
 
     pub(crate) fn suspended_game(&self) -> i32 {
@@ -1045,12 +1076,16 @@ impl ShellController {
     }
 
     pub(crate) fn row_count(&self, _parent: &ffi::QModelIndex) -> i32 {
-        index(self.shell.library().len())
+        index(self.rows.len())
     }
 
     pub(crate) fn data(&self, model_index: &ffi::QModelIndex, role: i32) -> QVariant {
-        let game = self.game_at_row(model_index.row());
-        let Some(title) = self.title(game) else {
+        let game = usize::try_from(model_index.row())
+            .ok()
+            .and_then(|row| self.rows.get(row).copied());
+        let Some((game, title)) =
+            game.and_then(|game| Some((index(game), self.shell.library().get(game)?)))
+        else {
             return QVariant::default();
         };
         match role - ItemDataRole::UserRole.repr {
@@ -1086,6 +1121,8 @@ struct View {
     recent_slots: i32,
     library_tile: bool,
     library_focus: i32,
+    library_game: i32,
+    game_count: i32,
     suspended_game: i32,
     session_game: i32,
     spinner_game: i32,
@@ -1346,6 +1383,8 @@ impl View {
             recent_slots: index(recent.elements()),
             library_tile: recent.library_tile(),
             library_focus: index(home.library_focus),
+            library_game: optional_index(shell.focused_in_library()),
+            game_count: index(shell.library().len()),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
             spinner_game: optional_index(shell.spinner_game()),
@@ -1355,7 +1394,7 @@ impl View {
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close | Confirm::StopImport) => -1,
+                None | Some(Confirm::Close | Confirm::Remove { .. } | Confirm::StopImport) => -1,
             },
             options_open: options.is_some(),
             details_open: options.is_some_and(|options| options.details),
@@ -1469,6 +1508,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         None => ffi::Dialog::NoDialog,
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
+        Some(Confirm::Remove { .. }) => ffi::Dialog::RemoveDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
     }
 }
@@ -1499,6 +1539,7 @@ fn game_option(entry: GameOption) -> ffi::GameOption {
         GameOption::Play => ffi::GameOption::PlayOption,
         GameOption::Details => ffi::GameOption::DetailsOption,
         GameOption::Close => ffi::GameOption::CloseOption,
+        GameOption::Remove => ffi::GameOption::RemoveOption,
     }
 }
 
@@ -1605,6 +1646,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
+        NoticeKind::RemoveFailed => ffi::NoticeKind::RemoveFailed,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
         NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,
@@ -1885,6 +1927,29 @@ mod tests {
         press(&mut shell, Action::Guide);
         let reopened = View::of(&shell).after(&closed);
         assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_keeps_a_removed_game_while_its_dialog_fades_out() -> Result<(), InvalidGameId> {
+        let mut shell = Shell::new(library(14)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        press(&mut shell, Action::Option);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
+        press(&mut shell, Action::Right);
+        let asks = View::of(&shell);
+        assert!(asks.home_dialog == ffi::Dialog::RemoveDialog);
+        assert_eq!((asks.home_dialog_focus, asks.dialog_target), (1, -1));
+        assert_eq!((asks.options_game, asks.library_game), (0, 0));
+        press(&mut shell, Action::Accept);
+        let removed = View::of(&shell).after(&asks);
+        assert!(removed.home_dialog == ffi::Dialog::NoDialog && !removed.options_open);
+        assert_eq!((removed.options_game, removed.library_game), (0, 1));
+        assert_eq!((removed.library_focus, removed.game_count), (0, 13));
+        assert!(removed.option_title == asks.option_title);
+        assert_eq!(removed.recent_games[..2], [1, 2]);
         Ok(())
     }
 

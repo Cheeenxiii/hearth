@@ -160,6 +160,7 @@ pub mod ffi {
         PlayOption,
         DetailsOption,
         CloseOption,
+        RemoveOption,
     }
 
     /// The platform a game was made for.
@@ -203,6 +204,7 @@ pub mod ffi {
         NoDialog,
         SwitchDialog,
         CloseDialog,
+        RemoveDialog,
         StopImportDialog,
     }
 
@@ -256,6 +258,7 @@ pub mod ffi {
         StartFailed,
         Unresponsive,
         CloseFailed,
+        RemoveFailed,
         SleepFailed,
         RestartFailed,
         PowerOffFailed,
@@ -317,6 +320,8 @@ pub mod ffi {
         #[qproperty(i32, recent_slots, READ = recent_slots, NOTIFY = recent_slots_changed)]
         #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
+        #[qproperty(i32, library_game, READ = library_game, NOTIFY = library_game_changed)]
+        #[qproperty(i32, game_count, READ = game_count, NOTIFY = game_count_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
@@ -394,8 +399,8 @@ pub mod ffi {
         fn screen(self: &ShellController) -> Screen;
         /// Whether home shows the library grid rather than the recent row.
         fn library_open(self: &ShellController) -> bool;
-        /// The games of the recent row, as library rows; empty slots
-        /// follow them.
+        /// The games of the recent row, by their indexes; empty slots follow
+        /// them.
         fn recent_games(self: &ShellController) -> QList_i32;
         /// A position in the recent row, of `recentSlots` elements.
         fn recent_focus(self: &ShellController) -> i32;
@@ -404,7 +409,12 @@ pub mod ffi {
         fn recent_slots(self: &ShellController) -> i32;
         /// Whether the recent row ends with the Library tile.
         fn library_tile(self: &ShellController) -> bool;
+        /// The focused row of the library.
         fn library_focus(self: &ShellController) -> i32;
+        /// The game at that row; -1 without one.
+        fn library_game(self: &ShellController) -> i32;
+        /// The number of games on the console.
+        fn game_count(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
@@ -549,6 +559,10 @@ pub mod ffi {
         #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn game_count_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
@@ -680,9 +694,6 @@ pub mod ffi {
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
-        /// The index of the game at a library row; -1 without one.
-        #[qinvokable]
-        fn game_at_row(self: &ShellController, row: i32) -> i32;
         /// The title of a game found on the drive.
         #[qinvokable]
         fn found_title(self: &ShellController, found: i32) -> QString;
@@ -762,6 +773,15 @@ pub mod ffi {
         );
         #[inherit]
         fn end_insert_rows(self: Pin<&mut ShellController>);
+        #[inherit]
+        fn begin_remove_rows(
+            self: Pin<&mut ShellController>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        fn end_remove_rows(self: Pin<&mut ShellController>);
         #[inherit]
         fn index(
             self: &ShellController,

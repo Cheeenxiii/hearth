@@ -807,6 +807,21 @@ impl Shell {
             };
             self.notices.push(kind, Subject::Import, self.now_ms);
         }
+        self.scan_drives()
+    }
+
+    /// A game left the console: what the drives hold may not be on it any
+    /// more. The end of a copy under way scans them.
+    pub(super) fn game_removed(&mut self) -> Vec<Effect> {
+        if self.writing() {
+            Vec::new()
+        } else {
+            self.scan_drives()
+        }
+    }
+
+    /// Scans every drive again.
+    fn scan_drives(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
         for source in &mut self.import.drives {
             if !source.drive.mounts.is_empty() {

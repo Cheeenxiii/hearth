@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game: to play another one, or from its options or the HOME menu.
-// The safe button comes first and is focused when it opens.
+// Closing a game, to play another one or from its options or the HOME menu, or
+// removing one. The safe button comes first and is focused when it opens.
 DialogTemplate {
     id: root
 
@@ -12,9 +12,25 @@ DialogTemplate {
     required property int dialog
     // 0 for the safe button, 1 for the other.
     required property int focusIndex
-    readonly property int game: shell.sessionGame
+    readonly property bool removes: kind === Shell.RemoveDialog
+    readonly property int game: removes ? shell.optionsGame : shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
-    readonly property string confirmation: kind === Shell.SwitchDialog ? qsTr("Close and play") : qsTr("Close")
+    readonly property string confirmation: {
+        switch (kind) {
+        case Shell.SwitchDialog:
+            return qsTr("Close and play");
+        case Shell.RemoveDialog:
+            return qsTr("Remove");
+        default:
+            return qsTr("Close");
+        }
+    }
+    // Under the title; empty for none.
+    readonly property string subtitle: {
+        if (removes)
+            return Strings.size(shell.optionTitle.size ?? 0);
+        return shell.dialogTarget >= 0 ? qsTr("To play %1").arg(shell.titleName(shell.dialogTarget)) : "";
+    }
 
     shown: dialog === kind
     hints: {
@@ -57,17 +73,17 @@ DialogTemplate {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                text: qsTr("Close %1?").arg(root.gameName)
+                text: (root.removes ? qsTr("Remove %1?") : qsTr("Close %1?")).arg(root.gameName)
             }
 
             UiText {
                 width: parent.width
-                visible: root.kind === Shell.SwitchDialog
+                visible: root.kind !== Shell.CloseDialog
                 metrics: root.metrics
                 textStyle: UiText.Label
                 color: Tokens.textSecondary
                 elide: Text.ElideRight
-                text: root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
+                text: root.subtitle
             }
         }
     }
@@ -78,7 +94,7 @@ DialogTemplate {
         textStyle: UiText.Body
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: qsTr("Progress since the game's last save will be lost.")
+        text: root.removes ? qsTr("The game will be deleted from the console. Its save is kept and comes back if you import the game again.") : qsTr("Progress since the game's last save will be lost.")
     }
 
     // From the body's x across the content width, shared by the two buttons

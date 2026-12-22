@@ -23,6 +23,8 @@ Item {
             return "info";
         case Shell.CloseOption:
             return "x";
+        case Shell.RemoveOption:
+            return "trash";
         default:
             return "play";
         }
@@ -34,6 +36,8 @@ Item {
             return qsTr("Game details");
         case Shell.CloseOption:
             return qsTr("Close game");
+        case Shell.RemoveOption:
+            return qsTr("Remove game");
         default:
             return game === shell.suspendedGame ? qsTr("Resume") : qsTr("Play");
         }
@@ -90,9 +94,9 @@ Item {
             metrics: root.metrics
             shell: root.shell
             focusIndex: root.shell.optionFocus
-            // Closing the game stands apart.
+            // Closing the game or removing it stands apart.
             places: root.shell.optionEntries.map((entry, i) => {
-                const y = i * metrics.rowHeight + (entry === Shell.CloseOption ? metrics.space4 : 0);
+                const y = i * metrics.rowHeight + ([Shell.CloseOption, Shell.RemoveOption].includes(entry) ? metrics.space4 : 0);
                 return {
                     top: y,
                     stop: y

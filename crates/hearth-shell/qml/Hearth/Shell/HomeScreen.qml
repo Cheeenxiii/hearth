@@ -154,7 +154,7 @@ Rectangle {
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
-            text: Strings.gameCount(root.shell.rowCount())
+            text: Strings.gameCount(root.shell.gameCount)
         }
     }
 
@@ -198,13 +198,18 @@ Rectangle {
                 label: qsTr("Options")
             };
             if (root.shell.detailsOpen)
-                return [back];
+                return details.removable ? [back,
+                    {
+                        button: HintBar.Accept,
+                        label: qsTr("Choose")
+                    }
+                ] : [back];
             if (root.shell.settingsOpen)
                 return settings.hints;
             if (root.shell.importOpen)
                 return importView.hints;
             if (root.shell.libraryOpen) {
-                const game = root.shell.gameAtRow(root.shell.libraryFocus);
+                const game = root.shell.libraryGame;
                 return game < 0 ? [back] : [options, back, root.playHint(game)];
             }
             if (recent.inSystemRow)
@@ -242,6 +247,17 @@ Rectangle {
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
         panelWidth: metrics.overlayPanelWidth
+        panelAtLeft: true
+    }
+
+    ConfirmDialog {
+        shell: root.shell
+        metrics: metrics
+        kind: Shell.RemoveDialog
+        dialog: root.shell.homeDialog
+        focusIndex: root.shell.homeDialogFocus
+        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+        panelWidth: root.shell.detailsOpen ? 0 : metrics.overlayPanelWidth
         panelAtLeft: true
     }
 

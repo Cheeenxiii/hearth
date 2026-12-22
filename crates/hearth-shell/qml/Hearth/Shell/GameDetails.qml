@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// What the console knows of one game, beside its art. Nothing here takes
-// focus.
+// What the console knows of one game, beside its art, and the way to remove
+// it, which has the focus while it shows.
 Item {
     id: root
 
@@ -16,6 +16,7 @@ Item {
     readonly property int game: shell.optionsGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
     readonly property var title: shell.optionTitle
+    readonly property bool removable: shell.optionEntries.includes(Shell.RemoveOption)
     readonly property bool played: title.lastPlayed !== undefined
 
     transform: Nudge {
@@ -30,15 +31,23 @@ Item {
         width: root.width / 2 - x
         spacing: root.metrics.space4
 
-        UiText {
+        Item {
             x: root.metrics.rowPadding
             width: parent.width - 2 * x
-            metrics: root.metrics
-            textStyle: UiText.Title
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideRight
-            text: root.gameName
+            height: name.lineCount * root.metrics.titleLine
+
+            UiText {
+                id: name
+
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                metrics: root.metrics
+                textStyle: UiText.Title
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                text: root.gameName
+            }
         }
 
         Column {
@@ -79,6 +88,15 @@ Item {
                     value: modelData.value
                 }
             }
+        }
+
+        MenuRow {
+            visible: root.removable
+            width: parent.width
+            metrics: root.metrics
+            text: qsTr("Remove game")
+            icon: "trash"
+            focused: root.active
         }
     }
 

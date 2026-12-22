@@ -68,6 +68,8 @@ Item {
         currentIndex: root.shell.libraryFocus
         highlightFollowsCurrentItem: false
         contentY: scroll - topMargin
+        // A row of tiles came or went.
+        onContentHeightChanged: root.followFocus()
         transform: Nudge {
             id: nudge
 
@@ -128,7 +130,7 @@ Item {
     // comes with that page.
     Column {
         anchors.centerIn: parent
-        visible: root.shell.rowCount() === 0
+        visible: root.shell.gameCount === 0
         spacing: root.metrics.space4
 
         UiText {

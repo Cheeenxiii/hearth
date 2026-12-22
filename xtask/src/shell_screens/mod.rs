@@ -39,7 +39,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
+    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, LAST_OPTION, POWER, ROW_SLOTS, SETTINGS_SECTIONS,
 };
 use crate::{recreate_dir, repo_root, run_command};
 
@@ -191,11 +191,12 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, the recent row scrolled to its end, then, past the row's slots, the library
-    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
-    /// moved to the display and back, and closed, with its options before it
-    /// is played and while it is paused, or into `IMPORT_LIBRARY` an import
-    /// from a USB drive; returns what the checks found.
+    /// system row and Settings, the recent row scrolled to its end, then,
+    /// past the row's slots, the library and the HOME menu over it, and from
+    /// `PLAYED_LIBRARY` a game played, moved to the display and back, closed
+    /// and removed, with its options before it is played, while it is paused
+    /// and after, or into `IMPORT_LIBRARY` an import from a USB drive; returns
+    /// what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -555,7 +556,7 @@ impl Session<'_> {
                 &|frame| layout.shows_options(frame),
                 "the options of a game",
             )?;
-            failures.extend(layout.check_option_entries(&options, false, 0));
+            failures.extend(layout.check_option_entries(&options, 0));
             press(plumber, "ui_option")?;
             capture(
                 "home-from-options",
@@ -609,12 +610,13 @@ impl Session<'_> {
             press(plumber, "ui_option")?;
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
-            capture(
-                "details",
+            let details = capture(
+                "details-paused",
                 STILL,
                 &|frame| layout.shows_details(frame),
                 "the details of the paused game",
             )?;
+            failures.extend(layout.check_details_rows(&details, false));
             press(plumber, "ui_back")?;
             press(plumber, "ui_down")?;
             let options = capture(
@@ -623,7 +625,7 @@ impl Session<'_> {
                 &|frame| layout.shows_options(frame),
                 "the options of the paused game",
             )?;
-            failures.extend(layout.check_option_entries(&options, true, 2));
+            failures.extend(layout.check_option_entries(&options, LAST_OPTION));
             press(plumber, "ui_accept")?;
             capture(
                 "options-close",
@@ -712,6 +714,55 @@ impl Session<'_> {
                         .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
                 },
                 "the end of the game's unit",
+            )?;
+
+            press(plumber, "ui_option")?;
+            for _ in 0..LAST_OPTION {
+                press(plumber, "ui_down")?;
+            }
+            let options = capture(
+                "options-last",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the last entry of the options",
+            )?;
+            failures.extend(layout.check_option_entries(&options, LAST_OPTION));
+            press(plumber, "ui_accept")?;
+            let dialog = capture(
+                "options-remove",
+                STILL,
+                &|frame| layout.shows_options_dialog(frame),
+                "the dialog that removes a game",
+            )?;
+            failures.extend(layout.check_options_dialog(&dialog));
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_up")?;
+            press(plumber, "ui_accept")?;
+            let details = capture(
+                "details",
+                STILL,
+                &|frame| layout.shows_details(frame),
+                "the details of a game",
+            )?;
+            failures.extend(layout.check_details_rows(&details, true));
+            press(plumber, "ui_accept")?;
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            let removed = capture(
+                "home-removed",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, 0, tiles).is_empty()
+                        && layout
+                            .check_slots(frame, 0, tiles, in_row - 1, library_tile)
+                            .is_empty()
+                },
+                "home without the game",
+            )?;
+            failures.extend(layout.check_title(&removed, 0, tiles, true));
+            wait_until(
+                || Ok(fs::read_dir(data.join("library/games"))?.count() == games - 1),
+                "the files of the game to be deleted",
             )?;
         }
 

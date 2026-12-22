@@ -11,6 +11,8 @@ pub enum GameOption {
     Details,
     /// Shows while the game is the suspended one.
     Close,
+    /// Shows while no unit of the game runs.
+    Remove,
 }
 
 /// The panel of `game`, from its opening until it closes.
@@ -31,23 +33,18 @@ impl Options {
         }
     }
 
-    pub(super) fn entries(suspended: bool) -> Vec<GameOption> {
-        let mut entries = vec![GameOption::Play, GameOption::Details];
-        entries.extend(suspended.then_some(GameOption::Close));
-        entries
-    }
-
-    /// Moves up or down the panel; false at an end.
-    pub(super) fn move_focus(&mut self, direction: Direction, suspended: bool) -> bool {
-        step_in(&Self::entries(suspended), Some(self.focus), direction)
+    /// Moves up or down `entries`, those of the panel; false at an end.
+    pub(super) fn move_focus(&mut self, direction: Direction, entries: &[GameOption]) -> bool {
+        step_in(entries, Some(self.focus), direction)
             .inspect(|&entry| self.focus = entry)
             .is_some()
     }
 
-    /// Focus leaves Close with the game, for the entry before it.
-    pub(super) fn settle(&mut self, suspended: bool) {
-        if !suspended {
-            self.focus = self.focus.min(GameOption::Details);
+    /// Focus leaves an entry that is not one of `entries` any more, those of
+    /// the panel, for Game details.
+    pub(super) fn settle(&mut self, entries: &[GameOption]) {
+        if !entries.contains(&self.focus) {
+            self.focus = GameOption::Details;
         }
     }
 }

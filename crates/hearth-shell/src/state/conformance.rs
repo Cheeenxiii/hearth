@@ -46,7 +46,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 27] = [
+const IMPLEMENTED: [&str; 28] = [
     ABOUT,
     "Asleep",
     CONFIRM_CLOSE,
@@ -71,6 +71,7 @@ const IMPLEMENTED: [&str; 27] = [
     LAUNCHING_SPINNER,
     "Playing",
     POWER_MENU,
+    REMOVE_GAME,
     SETTINGS,
     SHUTTING_DOWN,
     STOP_IMPORTING,
@@ -78,9 +79,7 @@ const IMPLEMENTED: [&str; 27] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 24] = [
-    (GAME_DETAILS, "row:Remove game"),
-    (GAME_OPTIONS, "entry:Remove game"),
+const GAPS: [(&str, &str); 22] = [
     (GAME_OPTIONS, "row:toggle"),
     ("HOME menu", "row:Layout"),
     (SETTINGS, "row:controller"),
@@ -138,7 +137,7 @@ struct Plan {
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 7] = [
+const PLANS: [Plan; 9] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -289,6 +288,49 @@ const PLANS: [Plan; 7] = [
         drives: false,
         options: true,
     },
+    // A removal leaves empty slots only, or a library.
+    Plan {
+        games: 2,
+        starts: &[
+            Start {
+                path: &OPTIONS,
+                node: GAME_OPTIONS,
+                game_open: false,
+            },
+            Start {
+                path: &OPTIONS_OTHER_SUSPENDED,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: true,
+    },
+    Plan {
+        games: ROW_SLOTS + 2,
+        starts: &[
+            Start {
+                path: &LIBRARY_OPTIONS,
+                node: GAME_OPTIONS,
+                game_open: false,
+            },
+            Start {
+                path: &LIBRARY_DETAILS_OTHER_SUSPENDED,
+                node: GAME_DETAILS,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: true,
+    },
 ];
 
 /// A display of the walk.
@@ -378,8 +420,19 @@ const OPTIONS: [Symbol; 1] = [Symbol::Options];
 const OPTIONS_SUSPENDED: [Symbol; SUSPENDED.len() + 1] = then(SUSPENDED, OPTIONS);
 const OPTIONS_OTHER_SUSPENDED: [Symbol; SUSPENDED.len() + 2] =
     then(SUSPENDED, [Symbol::Move(Direction::Right), Symbol::Options]);
+const LIBRARY_OPTIONS: [Symbol; LIBRARY.len() + 1] = then(LIBRARY, OPTIONS);
 const LIBRARY_OPTIONS_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 1] =
     then(LIBRARY_SUSPENDED, OPTIONS);
+/// The details of the second game of the library, the first suspended.
+const LIBRARY_DETAILS_OTHER_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 4] = then(
+    LIBRARY_SUSPENDED,
+    [
+        Symbol::Move(Direction::Right),
+        Symbol::Options,
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
 
 /// The path `second` after the path `first`; `LENGTH` is that of both.
 const fn then<const FIRST: usize, const SECOND: usize, const LENGTH: usize>(
@@ -416,6 +469,7 @@ const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
+const REMOVE_GAME: &str = "Remove game";
 const ABOUT: &str = "About";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
@@ -756,6 +810,7 @@ fn view(shell: &Shell) -> View {
         let (node, confirm) = match dialog.confirm {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
+            Confirm::Remove { .. } => (REMOVE_GAME, "Remove"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
         };
         let elements = vec![
@@ -816,14 +871,18 @@ fn view(shell: &Shell) -> View {
         Screen::Settings => settings_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Launching { game, spinner, .. } => {
-            let (_, elements, focus) = home_elements(shell);
+            let (_, mut elements, focus) = home_elements(shell);
+            let focus = elements.get(focus).cloned();
+            // The recent row can lose the tile of the game to one listed again.
+            let launched = Element::game(*game);
+            elements.retain(|element| element.id == launched.id);
             View {
                 node: match spinner {
                     Spinner::Waiting { .. } => LAUNCHING,
                     Spinner::Shown => LAUNCHING_SPINNER,
                 },
-                elements: vec![Element::game(*game)],
-                focus: elements.get(focus).cloned(),
+                elements,
+                focus,
             }
         }
         Screen::Playing => View {
@@ -853,11 +912,15 @@ fn view(shell: &Shell) -> View {
 
 /// The options panel, or the details page over it.
 fn options_view(shell: &Shell, options: &Options) -> View {
+    let entries = shell.option_entries();
     if options.details {
+        let row = entries
+            .contains(&GameOption::Remove)
+            .then(|| Element::named("row", "Remove game"));
         return View {
             node: GAME_DETAILS,
-            elements: Vec::new(),
-            focus: None,
+            elements: row.clone().into_iter().collect(),
+            focus: row,
         };
     }
     let entry = |entry| {
@@ -866,12 +929,13 @@ fn options_view(shell: &Shell, options: &Options) -> View {
             GameOption::Play => "Play",
             GameOption::Details => "Game details",
             GameOption::Close => "Close game",
+            GameOption::Remove => "Remove game",
         };
         Element::named("entry", name)
     };
     View {
         node: GAME_OPTIONS,
-        elements: shell.option_entries().into_iter().map(entry).collect(),
+        elements: entries.into_iter().map(entry).collect(),
         focus: Some(entry(options.focus)),
     }
 }
@@ -959,21 +1023,7 @@ fn import_view(import: &Import) -> View {
 fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
     match shell.home.view {
         HomeView::Recent => {
-            let row = shell.recent();
-            let mut elements: Vec<_> = (0..row.elements())
-                .filter_map(|index| row.slot(index).map(|slot| (index, slot)))
-                .map(|(index, slot)| match slot {
-                    Slot::Game(game) => Element::game(game),
-                    Slot::Empty => Element {
-                        kind: "slot",
-                        name: None,
-                        class: None,
-                        inner: false,
-                        id: format!("slot:{index}"),
-                    },
-                    Slot::Library => Element::named("tile", "Library"),
-                })
-                .collect();
+            let mut elements = recent_row(shell);
             let focus = match shell.home.system_focus {
                 Some(SystemButton::Import) => elements.len(),
                 Some(SystemButton::Settings) => elements.len() + 1,
@@ -985,12 +1035,48 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
             }));
             (HOME_RECENT, elements, focus)
         }
-        HomeView::Library => (
-            HOME_LIBRARY,
-            (0..shell.library.len()).map(Element::game).collect(),
-            shell.home.library_focus,
-        ),
+        HomeView::Library => (HOME_LIBRARY, library_grid(shell), shell.home.library_focus),
     }
+}
+
+fn recent_row(shell: &Shell) -> Vec<Element> {
+    let row = shell.recent();
+    (0..row.elements())
+        .filter_map(|index| row.slot(index).map(|slot| (index, slot)))
+        .map(|(index, slot)| match slot {
+            Slot::Game(game) => Element::game(game),
+            Slot::Empty => Element {
+                kind: "slot",
+                name: None,
+                class: None,
+                inner: false,
+                id: format!("slot:{index}"),
+            },
+            Slot::Library => Element::named("tile", "Library"),
+        })
+        .collect()
+}
+
+fn library_grid(shell: &Shell) -> Vec<Element> {
+    let rows = shell.library.rows().iter();
+    rows.map(|&game| Element::game(game)).collect()
+}
+
+/// Where stable focus goes in the row or the grid of `node` when `gone`, which
+/// it held `before`, left it: to the element that took its place, or else to
+/// the last one. None for another node, whose stable focus is not walked.
+fn stable_focus(node: &str, before: &Shell, after: &Shell, gone: &str) -> Option<String> {
+    let elements = match node {
+        HOME_RECENT | LAUNCHING | LAUNCHING_SPINNER => recent_row,
+        HOME_LIBRARY => library_grid,
+        _ => return None,
+    };
+    let place = elements(before)
+        .iter()
+        .position(|element| element.id == gone)?;
+    let after = elements(after);
+    let taken = after.get(place).or(after.last())?;
+    Some(taken.id.clone())
 }
 
 /// An entry of the graph's navigation stack, with the focus it had when a
@@ -1248,6 +1334,14 @@ impl Expect<'_> {
                 return self.with(stack, Entered::Return);
             }
             _ => {}
+        }
+        if let Some(under) = target.strip_prefix("pop-to:") {
+            while let Some(top) = stack.last()
+                && !under.split('|').any(|id| id == top.node)
+            {
+                stack.pop();
+            }
+            return self.with(stack, Entered::Return);
         }
         if edge.clears_stack {
             clear(&mut stack);
@@ -1552,33 +1646,42 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
     }
 }
 
+/// Where focus goes when the element that had it is gone.
+enum Gone {
+    /// To the fresh focus of the node.
+    Fresh,
+    /// To this element, by stable focus.
+    To(String),
+    NotWalked,
+}
+
 /// Whether focus follows the rule `rule` of `entry.return`, `stored` being
 /// the focus the node had when a node opened over it.
-/// `gone_fresh` tells that the node takes its fresh focus when that element is
-/// gone.
 fn check_return(
     rule: &str,
     fresh: &str,
     view: &View,
     stored: Option<&str>,
-    gone_fresh: bool,
+    gone: &Gone,
 ) -> Result<(), String> {
     match rule {
         "opener" | "stable-id" => {
             let focus = view.focus.as_ref().map(|focus| focus.id.as_str());
-            match stored {
-                Some(id) if view.elements.iter().any(|element| element.id == id) => {
-                    if focus == Some(id) {
-                        Ok(())
-                    } else {
-                        Err(format!(
-                            "return `{rule}`: focus on {focus:?}, expected {id}"
-                        ))
-                    }
+            let on = |id: &str| {
+                if focus == Some(id) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "return `{rule}`: focus on {focus:?}, expected {id}"
+                    ))
                 }
-                Some(_) if gone_fresh => check_fresh(fresh, view),
-                // Stable focus applies: not walked.
-                _ => Ok(()),
+            };
+            match (stored, gone) {
+                (Some(id), _) if view.elements.iter().any(|element| element.id == id) => on(id),
+                // The node gained its first focusable element.
+                (None, _) | (Some(_), Gone::Fresh) => check_fresh(fresh, view),
+                (Some(_), Gone::To(id)) => on(id),
+                (Some(_), Gone::NotWalked) => Ok(()),
             }
         }
         "fresh" => check_fresh(fresh, view),
@@ -1629,6 +1732,8 @@ struct World {
     drives: Option<Vec<WalkedDrive>>,
     /// The drive an import copies from.
     copying: Option<DriveId>,
+    /// The games the supervisor was asked to remove, and has not answered for.
+    removing: Vec<usize>,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -1752,6 +1857,7 @@ impl World {
                     };
                     self.configured = Some((*serial, configuration));
                 }
+                Effect::RemoveGame { game } => self.removing.push(*game),
                 Effect::ScanDrive { drive, .. } => {
                     for connected in self.drives.iter_mut().flatten() {
                         if connected.id == *drive {
@@ -1814,9 +1920,13 @@ enum Symbol {
     Scanned(Scanned),
     CopyDone,
     StorageFull,
+    /// The first removal asked for succeeds.
+    Removed,
+    /// The first removal asked for fails.
+    RemoveFailed,
 }
 
-const SYMBOLS: [Symbol; 32] = [
+const SYMBOLS: [Symbol; 34] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
@@ -1849,6 +1959,8 @@ const SYMBOLS: [Symbol; 32] = [
     Symbol::Scanned(Scanned::Unreadable),
     Symbol::CopyDone,
     Symbol::StorageFull,
+    Symbol::Removed,
+    Symbol::RemoveFailed,
 ];
 
 /// What a symbol is in the graph.
@@ -1928,9 +2040,12 @@ impl State {
             now_ms: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
+        library.rows().hash(&mut hasher);
         // The order of the games' last plays, not their times.
-        let mut played: Vec<_> = (0..library.len())
-            .filter_map(|index| Some((library.get(index)?.last_played?, index)))
+        let mut played: Vec<_> = library
+            .rows()
+            .iter()
+            .filter_map(|&index| Some((library.get(index)?.last_played?, index)))
             .collect();
         played.sort_unstable();
         for (_, index) in played {
@@ -2380,6 +2495,18 @@ impl State {
                     &["notice"]
                 }));
             }
+            Symbol::Removed | Symbol::RemoveFailed => {
+                if self.world.removing.is_empty() {
+                    return None;
+                }
+                let game = self.world.removing.remove(0);
+                self.handle(if symbol == Symbol::Removed {
+                    Input::GameRemoved
+                } else {
+                    Input::GameRemoveFailed(self.shell.library.get(game)?.id)
+                });
+                return Some(Happening::Unseen);
+            }
             Symbol::Wake => {
                 if !asleep {
                     return None;
@@ -2662,7 +2789,7 @@ fn step(
         ));
     }
     let mut outcome = expect.outcome(happening, symbol)?;
-    let later = if symbol == Symbol::Wake {
+    let mut later: Vec<_> = if symbol == Symbol::Wake {
         std::mem::take(&mut next.asleep)
     } else {
         // The result of a scan that has ended replaces Reading at once.
@@ -2680,6 +2807,13 @@ fn step(
             .into_iter()
             .collect()
     };
+    // The library closes with its tile.
+    if state.shell.recent().library_tile()
+        && !next.shell.recent().library_tile()
+        && outcome.stack.iter().any(|entry| entry.node == HOME_LIBRARY)
+    {
+        later.push(Happening::Event(&["opener-gone"]));
+    }
     for happening in later {
         let later = Expect {
             stack: &outcome.stack,
@@ -2707,9 +2841,19 @@ fn step(
                 before.node, after.node
             )
         })?;
+    let stored = match outcome.entered {
+        Entered::Same => before.focus.as_ref().map(|focus| focus.id.clone()),
+        _ => top.focus.clone(),
+    };
     // A HOME menu that loses its focused entry with the game shows as if
     // opened anew.
-    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
+    let gone = if matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu {
+        Gone::Fresh
+    } else {
+        let gone = stored.as_deref();
+        gone.and_then(|gone| stable_focus(after.node, &state.shell, &next.shell, gone))
+            .map_or(Gone::NotWalked, Gone::To)
+    };
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
         // A HOME menu left by sleep shows as if opened anew.
@@ -2717,19 +2861,12 @@ fn step(
             check_fresh(&node.fresh, &after)
         }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
-        Entered::Return => check_return(
-            &node.back_to,
-            &node.fresh,
-            &after,
-            top.focus.as_deref(),
-            gone_fresh,
-        ),
+        Entered::Return => {
+            check_return(&node.back_to, &node.fresh, &after, stored.as_deref(), &gone)
+        }
         Entered::Moved => check_moved(before, &after),
         Entered::Same if matches!(symbol, Symbol::Move(_)) => Ok(()),
-        Entered::Same => {
-            let stored = before.focus.as_ref().map(|focus| focus.id.as_str());
-            check_return("stable-id", &node.fresh, &after, stored, gone_fresh)
-        }
+        Entered::Same => check_return("stable-id", &node.fresh, &after, stored.as_deref(), &gone),
     }
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
     top.focus = after.focus.as_ref().map(|focus| focus.id.clone());

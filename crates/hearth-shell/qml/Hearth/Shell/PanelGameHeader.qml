@@ -10,7 +10,7 @@ Row {
 
     required property ShellController shell
     required property Metrics metrics
-    // A library row, or -1.
+    // The index of the game, or -1.
     required property int game
     required property var captions
     readonly property string name: game >= 0 ? shell.titleName(game) : ""
