@@ -12,12 +12,7 @@
 
 mod controls;
 mod games;
-#[path = "../../src/video/layout.rs"]
-#[allow(
-    dead_code,
-    reason = "the host's layout code, of which the test uses `fit`"
-)]
-mod layout;
+mod graphics;
 #[path = "../../src/libretro/mod.rs"]
 #[allow(
     dead_code,
@@ -26,6 +21,9 @@ mod layout;
 )]
 mod libretro;
 mod machine;
+mod n3ds;
+#[path = "../../src/retropad.rs"]
+mod retropad;
 mod saves;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
@@ -33,12 +31,15 @@ mod input {
     //! The host's controller code, without the evdev devices.
     #![allow(
         dead_code,
-        reason = "the tests feed events and read buttons, not sticks"
+        reason = "the host also starts from a controller's own state"
     )]
     #[path = "../../src/input/layout.rs"]
     pub mod layout;
     #[path = "../../src/input/pad.rs"]
     pub mod pad;
+
+    pub use self::layout::Position;
+    pub use self::pad::{Pad, Stick};
 }
 #[path = "../support/mod.rs"]
 #[allow(
@@ -46,6 +47,23 @@ mod input {
     reason = "the level 2 target uses all of the harness, this one its game, picture and save parts"
 )]
 mod support;
+#[path = "../../src/touch.rs"]
+#[allow(
+    dead_code,
+    reason = "the host's touch screen, whose stylus the test does not draw"
+)]
+mod touch;
+#[path = "../../src/video"]
+#[allow(
+    dead_code,
+    reason = "what the host does with a core's picture, but its windows"
+)]
+mod video {
+    pub mod hardware;
+    pub mod headless;
+    pub mod layout;
+    pub mod split;
+}
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -56,6 +74,7 @@ use rustix::process::Signal;
 
 use crate::games::{BLACK, Game, Rgb};
 use crate::support::harness::{self, Frame, Game as Running, Launch, Session, wait_until};
+use crate::video::layout;
 
 /// One core at a time: they share a few CPU cores with software rendering
 /// and real-time audio.
@@ -147,6 +166,25 @@ fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
         .collect())
 }
 
+/// The arguments the core's engine manifest gives the game host for its options,
+/// the player's controller and the console's screens.
+fn manifest_arguments(name: &str) -> anyhow::Result<Vec<String>> {
+    let mut arguments = Vec::new();
+    for flag in [
+        "--option",
+        "--button",
+        "--stick-moves-dpad",
+        "--screen",
+        "--stylus",
+        "--stylus-shares-stick",
+    ] {
+        for value in manifest_values(name, flag)? {
+            arguments.extend([flag.to_owned(), value]);
+        }
+    }
+    Ok(arguments)
+}
+
 /// Where the picture is on the output, and the bars around it. The expected
 /// rectangle is the host's own `layout::fit`: `fit` is tested by its unit
 /// tests, and here only that the host applies it to the core's picture.
@@ -214,12 +252,7 @@ impl Picture {
 fn run(core: &Core) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let library = core_library(core.name)?;
-    let mut arguments = Vec::new();
-    for flag in ["--option", "--button", "--stick-moves-dpad"] {
-        for value in manifest_values(core.name, flag)? {
-            arguments.extend([flag.to_owned(), value]);
-        }
-    }
+    let arguments = manifest_arguments(core.name)?;
     let game = (core.game)();
     let picture = Picture::on_output(core.display_aspect());
     let session = Session::start()?;
@@ -352,6 +385,117 @@ fn mgba_runs_a_gba_game() -> anyhow::Result<()> {
 #[test]
 fn blastem_runs_a_mega_drive_game() -> anyhow::Result<()> {
     run(&BLASTEM)
+}
+
+/// A second output, and its size.
+const EXTERNAL: &str = "HDMI-A-1";
+const EXTERNAL_SIZE: (u32, u32) = (1920, 960);
+
+/// Whether a screen of `size` pixels, `colour` at each, is fitted in the part
+/// of the output that starts at `left` and is `width` x `height`.
+fn shows_screen(
+    frame: &Frame,
+    (left, width, height): (u32, u32, u32),
+    size: (u32, u32),
+    colour: impl Fn(u32, u32) -> Rgb,
+) -> bool {
+    let rect = layout::fit(width, height, size.0 as f32 / size.1 as f32);
+    // The centre of every cell of 10 pixels, which no scaling mixes with
+    // another colour.
+    (0..size.1).step_by(10).all(|y| {
+        (0..size.0).step_by(10).all(|x| {
+            let (x, y) = (x + 5, y + 5);
+            frame.pixel(
+                left + rect.x + x * rect.width / size.0,
+                rect.y + y * rect.height / size.1,
+            ) == colour(x, y)
+        })
+    })
+}
+
+/// Whether the only output shows the two screens of the 3DS side by side.
+fn shows_n3ds(frame: &Frame, picture: n3ds::Picture) -> bool {
+    let (width, height) = harness::OUTPUT_SIZE;
+    let half = width / 2;
+    shows_screen(frame, (0, half, height), n3ds::UPPER, |x, y| {
+        picture.upper(x, y)
+    }) && shows_screen(frame, (half, half, height), n3ds::LOWER, |x, y| {
+        picture.lower(x, y)
+    })
+}
+
+#[test]
+fn azahar_runs_a_3ds_game() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let library = core_library("azahar")?;
+    let arguments = manifest_arguments("azahar")?;
+    let session = Session::start()?;
+    let saves = session.save_dir()?;
+    let is_saved = || {
+        std::fs::read(saves.join("core").join(n3ds::SAVE_FILE))
+            .is_ok_and(|file| n3ds::is_saved(&file))
+    };
+    let launch = Launch {
+        core: &library,
+        system: "3ds",
+        file_name: n3ds::FILE_NAME,
+        content: &n3ds::cxi(),
+        options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
+        cache: None,
+    };
+    let wait_for = |game: &Running, saved| {
+        let picture = n3ds::Picture {
+            saved,
+            buttons: 0,
+            touched: None,
+        };
+        session
+            .capture_until(|frame| shows_n3ds(frame, picture))
+            .map(drop)
+            .with_context(|| format!("log:\n{}", game.log()))
+    };
+
+    let mut first = session.start_game(&launch)?;
+    let client = first.connect()?;
+    wait_for(&first, false)?;
+    wait_until(is_saved, "the save file")?;
+    client.pause()?;
+    ensure!(client.state()? == "paused");
+    client.resume()?;
+    wait_for(&first, false)?;
+    first.signal(Signal::TERM)?;
+    ensure!(first.exit_code()? == 0, "log:\n{}", first.log());
+
+    let mut second = session.start_game(&launch)?;
+    second.connect()?;
+    wait_for(&second, true)?;
+    let (width, height) = EXTERNAL_SIZE;
+    session.control(&format!("connect {EXTERNAL}:{width}x{height}"))?;
+    second.spread_over(harness::OUTPUT, EXTERNAL)?;
+    let picture = n3ds::Picture {
+        saved: true,
+        buttons: 0,
+        touched: None,
+    };
+    session.capture_until(|frame| {
+        let (width, height) = harness::OUTPUT_SIZE;
+        shows_screen(frame, (0, width, height), n3ds::UPPER, |x, y| {
+            picture.upper(x, y)
+        })
+    })?;
+    session.capture_output_until(EXTERNAL, |frame| {
+        shows_screen(frame, (0, width, height), n3ds::LOWER, |x, y| {
+            picture.lower(x, y)
+        })
+    })?;
+    second.signal(Signal::TERM)?;
+    ensure!(second.exit_code()? == 0, "log:\n{}", second.log());
+
+    for game in [&first, &second] {
+        let warnings = environment_warnings(game);
+        ensure!(warnings.is_empty(), "{}", warnings.join("\n"));
+    }
+    Ok(())
 }
 
 #[test]

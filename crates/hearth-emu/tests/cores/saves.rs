@@ -22,7 +22,7 @@ const SAVED: u8 = RESTORED + 1;
 /// core exposes.
 fn check(core: &Core, file_name: &str, rom: Vec<u8>, offsets: &[usize]) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let mut machine = Machine::load(core, file_name, rom, Vec::new())?;
+    let mut machine = Machine::load(core.name, file_name, rom)?;
     let memory = machine
         .core
         .memory_mut(Memory::SaveRam)
@@ -32,7 +32,7 @@ fn check(core: &Core, file_name: &str, rom: Vec<u8>, offsets: &[usize]) -> anyho
             .get_mut(offset)
             .with_context(|| format!("no byte {offset:#x}"))? = RESTORED;
     }
-    machine.run(FRAMES);
+    machine.run(FRAMES)?;
     let memory = machine
         .core
         .memory(Memory::SaveRam)

@@ -1,17 +1,22 @@
-//! What a player holds and hears: each core run in this process with the
-//! buttons of its engine manifest, and a game that plays a tone and writes the
-//! controllers it reads into its battery RAM. The controller is a sequence of
-//! evdev events through the host's own mapping, so the tests need no device.
+//! What a player holds, touches and hears: each core run in this process with
+//! the buttons of its engine manifest, and a game that plays a tone and writes
+//! the controllers it reads into its battery RAM. That of the Nintendo 3DS
+//! plays nothing and shows what it reads on its screens. The controller is a
+//! sequence of evdev events through the host's own mapping, so the tests need
+//! no device.
 
 use anyhow::{Context as _, ensure};
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 
 use crate::games::{self, Region};
-use crate::input::layout::{Button, Layout};
+use crate::input::layout::{Button, Layout, Position};
 use crate::input::pad::Mapper;
 use crate::libretro::Memory;
 use crate::machine::Machine;
-use crate::{BLASTEM, Core, MESEN, MESEN_S, MGBA, SERIAL, manifest_values};
+use crate::touch::{Stylus, TouchScreen};
+use crate::video::layout::Rect;
+use crate::video::split::Split;
+use crate::{BLASTEM, MESEN, MESEN_S, MGBA, SERIAL, manifest_values, n3ds};
 
 /// Frames for the game to start, its sound included.
 const START_FRAMES: usize = 60;
@@ -25,15 +30,25 @@ const TRIGGER_MAX: i32 = 255;
 
 /// A console, as the game written for it sees its controllers.
 struct Console {
-    core: &'static Core,
+    /// Name of the core.
+    core: &'static str,
     file_name: &'static str,
     rom: fn(Region) -> Vec<u8>,
-    /// The buttons the game reads for player `port`, from its battery RAM.
-    buttons: fn(ram: &[u8], port: usize) -> u32,
+    /// Where the buttons the game reads are.
+    buttons: Buttons,
     players: usize,
-    /// Every control of the player's controller but the right stick, and the
-    /// buttons it presses.
+    /// Every control of the player's controller, and the buttons it presses.
+    /// The right stick is left out for the consoles that have none.
     controls: &'static [(Control, u32)],
+}
+
+/// Where the game tells the buttons it reads.
+#[derive(Clone, Copy)]
+enum Buttons {
+    /// In its battery RAM, for each player.
+    BatteryRam(fn(ram: &[u8], port: usize) -> u32),
+    /// On the screens of a Nintendo 3DS, for its one player.
+    N3dsScreens,
 }
 
 /// A control of the player's controller.
@@ -77,14 +92,18 @@ const STICK_UP: Control = Control::Axis(AbsoluteAxisCode::ABS_Y, -PUSHED);
 const STICK_DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_Y, PUSHED);
 const STICK_LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_X, -PUSHED);
 const STICK_RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_X, PUSHED);
+const RIGHT_STICK_UP: Control = Control::Axis(AbsoluteAxisCode::ABS_RY, -PUSHED);
+const RIGHT_STICK_DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_RY, PUSHED);
+const RIGHT_STICK_LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_RX, -PUSHED);
+const RIGHT_STICK_RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_RX, PUSHED);
 
 /// The game shifts the controller's bits in as they come: A, B, Select, Start,
 /// up, down, left, right.
 const NES: Console = Console {
-    core: &MESEN,
+    core: MESEN.name,
     file_name: "game.nes",
     rom: nes,
-    buttons: |ram, port| ram[port].into(),
+    buttons: Buttons::BatteryRam(|ram, port| ram[port].into()),
     players: 2,
     controls: &[
         (EAST, 0x80),
@@ -120,10 +139,12 @@ const NES_FOUR_PLAYERS: Console = Console {
 /// As the NES, with two bytes: B, Y, Select, Start, up, down, left, right, then
 /// A, X, L, R and the controller's four identification bits, all 0.
 const SNES: Console = Console {
-    core: &MESEN_S,
+    core: MESEN_S.name,
     file_name: "game.sfc",
     rom: snes,
-    buttons: |ram, port| u16::from_be_bytes([ram[2 * port], ram[2 * port + 1]]).into(),
+    buttons: Buttons::BatteryRam(|ram, port| {
+        u16::from_be_bytes([ram[2 * port], ram[2 * port + 1]]).into()
+    }),
     players: 2,
     controls: &[
         (SOUTH, 0x8000),
@@ -152,10 +173,10 @@ const SNES: Console = Console {
 /// The bits of the `KEYINPUT` register, inverted: A, B, Select, Start, right,
 /// left, up, down, R, L from bit 0.
 const GBA: Console = Console {
-    core: &MGBA,
+    core: MGBA.name,
     file_name: "game.gba",
     rom: |_| gba(),
-    buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]])) & 0x3FF,
+    buttons: Buttons::BatteryRam(|ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]])) & 0x3FF),
     players: 1,
     controls: &[
         (EAST, 0x001),
@@ -185,13 +206,13 @@ const GBA: Console = Console {
 /// right, left, down, up from bit 5; Start, A in bits 5 and 4; Mode, X, Y, Z
 /// from bit 3.
 const MD: Console = Console {
-    core: &BLASTEM,
+    core: BLASTEM.name,
     file_name: "game.md",
     rom: md,
-    buttons: |ram, port| {
+    buttons: Buttons::BatteryRam(|ram, port| {
         let read = |i: usize, mask: u8| u32::from(!ram[2 * (3 * port + i) + 1] & mask);
         read(0, 0x3F) << 16 | read(1, 0x30) << 8 | read(2, 0x0F)
-    },
+    }),
     players: 2,
     controls: &[
         (WEST, 0x00_10_00),
@@ -217,6 +238,42 @@ const MD: Console = Console {
     ],
 };
 
+/// The bits of [`n3ds::Picture::buttons`]. L3 comes last: it takes out the
+/// stylus, which has the right stick from then on.
+const N3DS: Console = Console {
+    core: "azahar",
+    file_name: n3ds::FILE_NAME,
+    rom: |_| n3ds::cxi(),
+    buttons: Buttons::N3dsScreens,
+    players: 1,
+    controls: &[
+        (EAST, 0x001),
+        (SOUTH, 0x002),
+        (SELECT, 0x004),
+        (START, 0x008),
+        (RIGHT, 0x010),
+        (LEFT, 0x020),
+        (UP, 0x040),
+        (DOWN, 0x080),
+        (R1, 0x100),
+        (L1, 0x200),
+        (NORTH, 0x400),
+        (WEST, 0x800),
+        (L2, 0x4000),
+        (R2, 0x8000),
+        (RIGHT_STICK_RIGHT, 0x0100_0000),
+        (RIGHT_STICK_LEFT, 0x0200_0000),
+        (RIGHT_STICK_UP, 0x0400_0000),
+        (RIGHT_STICK_DOWN, 0x0800_0000),
+        (STICK_RIGHT, 0x1000_0000),
+        (STICK_LEFT, 0x2000_0000),
+        (STICK_UP, 0x4000_0000),
+        (STICK_DOWN, 0x8000_0000),
+        (R3, 0),
+        (L3, 0),
+    ],
+};
+
 /// The console running its game.
 struct Running {
     console: &'static Console,
@@ -225,33 +282,98 @@ struct Running {
 
 impl Running {
     fn start(console: &'static Console, region: Region) -> anyhow::Result<Running> {
-        let pads = vec![controller(console.core.name)?; console.players];
-        let mut machine =
-            Machine::load(console.core, console.file_name, (console.rom)(region), pads)?;
-        machine.run(START_FRAMES);
+        let stylus = stylus_button(console.core)?;
+        let mut machine = Machine::load(console.core, console.file_name, (console.rom)(region))?;
+        machine.player.pads = vec![controller(console.core, stylus)?; console.players];
+        machine.player.touch = touch_screen(console.core, stylus)?;
+        machine.run(START_FRAMES)?;
         Ok(Running { console, machine })
     }
 
     /// The buttons the game sees held by each player.
     fn buttons(&self) -> anyhow::Result<Vec<u32>> {
-        let ram = self
+        match self.console.buttons {
+            Buttons::BatteryRam(read) => {
+                let ram = self
+                    .machine
+                    .core
+                    .memory(Memory::SaveRam)
+                    .context("the game has no battery RAM")?;
+                Ok((0..self.console.players)
+                    .map(|port| read(ram, port))
+                    .collect())
+            }
+            Buttons::N3dsScreens => Ok(vec![self.n3ds_picture()?.buttons]),
+        }
+    }
+
+    /// What the game of the Nintendo 3DS shows.
+    fn n3ds_picture(&self) -> anyhow::Result<n3ds::Picture> {
+        let (width, pixels) = self.machine.picture()?;
+        let (_, split) = self
             .machine
-            .core
-            .memory(Memory::SaveRam)
-            .context("the game has no battery RAM")?;
-        Ok((0..self.console.players)
-            .map(|port| (self.console.buttons)(ram, port))
-            .collect())
+            .player
+            .touch
+            .as_ref()
+            .context("the engine manifest names no screens")?;
+        let [upper, lower] = split.regions((width, pixels.len() as u32 / width))?;
+        let screen = |at: Rect| {
+            let pixels = &pixels;
+            move |x: u32, y: u32| pixels[((at.y + y) * width + at.x + x) as usize]
+        };
+        n3ds::Picture::read(screen(upper), screen(lower))
+    }
+
+    fn touch_screen(&mut self) -> anyhow::Result<&mut TouchScreen> {
+        let touch = self.machine.player.touch.as_mut();
+        touch
+            .map(|(screen, _)| screen)
+            .context("the console has no touch screen")
+    }
+
+    /// Holds or releases `control` of the first player, and lets the game see
+    /// it.
+    fn set(&mut self, control: Control, pressed: bool) -> anyhow::Result<()> {
+        self.machine.player.pads[0].apply(control.event(pressed));
+        self.machine.run(REACTION_FRAMES)
     }
 }
 
+/// The button that touches with the stylus, if the engine manifest names one.
+fn stylus_button(name: &str) -> anyhow::Result<Option<Position>> {
+    manifest_values(name, "--stylus")?
+        .first()
+        .map(|position| position.parse())
+        .transpose()
+        .map_err(anyhow::Error::msg)
+}
+
+/// The touch screen the engine manifest describes, if the console has one.
+fn touch_screen(
+    name: &str,
+    stylus: Option<Position>,
+) -> anyhow::Result<Option<(TouchScreen, Split)>> {
+    let screens = manifest_values(name, "--screen")?
+        .iter()
+        .map(|screen| screen.parse::<Rect>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(anyhow::Error::msg)?;
+    let shares_stick = manifest_values(name, "--stylus-shares-stick")? == ["true"];
+    Ok(Split::new(&screens)?.map(|split| {
+        let stylus =
+            stylus.map(|button| Stylus::new(button, shares_stick, split.touch_screen().aspect));
+        (TouchScreen::new(stylus), split)
+    }))
+}
+
 /// A controller with the layout of the core's engine manifest.
-fn controller(name: &str) -> anyhow::Result<Mapper> {
-    let buttons = manifest_values(name, "--button")?
+fn controller(name: &str, stylus: Option<Position>) -> anyhow::Result<Mapper> {
+    let mut buttons = manifest_values(name, "--button")?
         .iter()
         .map(|button| button.parse::<Button>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
+    buttons.extend(stylus.map(Button::unused));
     let stick = manifest_values(name, "--stick-moves-dpad")? == ["true"];
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     Ok(Mapper::from_snapshot(
@@ -260,6 +382,8 @@ fn controller(name: &str) -> anyhow::Result<Mapper> {
         &[
             axis(AbsoluteAxisCode::ABS_X, -PUSHED - 1, PUSHED),
             axis(AbsoluteAxisCode::ABS_Y, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_RX, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_RY, -PUSHED - 1, PUSHED),
             axis(AbsoluteAxisCode::ABS_Z, 0, TRIGGER_MAX),
             axis(AbsoluteAxisCode::ABS_RZ, 0, TRIGGER_MAX),
         ],
@@ -278,7 +402,7 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
     for port in 0..console.players {
         for &(control, pressed) in console.controls {
             game.machine.player.pads[port].apply(control.event(true));
-            game.machine.run(REACTION_FRAMES);
+            game.machine.run(REACTION_FRAMES)?;
             let mut expected = released.clone();
             expected[port] = pressed;
             let seen = game.buttons()?;
@@ -288,7 +412,7 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
                 port + 1
             );
             game.machine.player.pads[port].apply(control.event(false));
-            game.machine.run(REACTION_FRAMES);
+            game.machine.run(REACTION_FRAMES)?;
             ensure!(game.buttons()? == released, "{control:?} is stuck");
         }
     }
@@ -312,7 +436,7 @@ fn check_speed_and_sound(
         timing.fps
     );
     game.machine.player.sound.clear();
-    game.machine.run(FRAMES);
+    game.machine.run(FRAMES)?;
     let sound = &game.machine.player.sound;
     let expected = timing.sample_rate * FRAMES as f64 / timing.fps;
     let played = (sound.len() / 2) as f64;
@@ -350,6 +474,74 @@ fn snes_controls() -> anyhow::Result<()> {
 #[test]
 fn gba_controls() -> anyhow::Result<()> {
     check_controls(&GBA)
+}
+
+#[test]
+fn nintendo_3ds_controls() -> anyhow::Result<()> {
+    check_controls(&N3DS)
+}
+
+/// The cell of the touch screen that the game shows touched, and that it sees
+/// no button.
+fn touched_cell(game: &Running) -> anyhow::Result<Option<(u32, u32)>> {
+    let picture = game.n3ds_picture()?;
+    ensure!(picture.buttons == 0, "the game sees {:x}", picture.buttons);
+    Ok(picture.touched.map(n3ds::cell))
+}
+
+#[test]
+fn a_finger_touches_the_nintendo_3ds_where_it_lands() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut game = Running::start(&N3DS, Region::America)?;
+    ensure!(touched_cell(&game)?.is_none());
+    let (width, height) = n3ds::LOWER;
+    for (x, y) in [(0, 0), (319, 0), (0, 239), (319, 239), (170, 100)] {
+        let at = (
+            (f64::from(x) + 0.5) / f64::from(width),
+            (f64::from(y) + 0.5) / f64::from(height),
+        );
+        game.touch_screen()?.down(0, at);
+        game.machine.run(REACTION_FRAMES)?;
+        let seen = touched_cell(&game)?;
+        ensure!(
+            seen == Some(n3ds::cell((x, y))),
+            "a finger at {x}, {y} touches cell {seen:?}"
+        );
+        game.touch_screen()?.up(0);
+        game.machine.run(REACTION_FRAMES)?;
+        ensure!(touched_cell(&game)?.is_none(), "the touch is stuck");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_left_stick_button_touches_the_nintendo_3ds_with_the_stylus() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut game = Running::start(&N3DS, Region::America)?;
+    // The first press takes the stylus out, in the middle of the screen, and
+    // the second touches.
+    let middle = n3ds::cell((n3ds::LOWER.0 / 2, n3ds::LOWER.1 / 2));
+    for touched in [None, Some(middle)] {
+        game.set(L3, true)?;
+        ensure!(touched_cell(&game)? == touched, "not {touched:?} at {L3:?}");
+        game.set(L3, false)?;
+        ensure!(touched_cell(&game)?.is_none(), "the touch is stuck");
+    }
+    // The right stick moves it, and is not the C-stick while it is out.
+    game.set(RIGHT_STICK_RIGHT, true)?;
+    ensure!(touched_cell(&game)?.is_none());
+    game.set(L3, true)?;
+    game.set(RIGHT_STICK_RIGHT, false)?;
+    let moved = touched_cell(&game)?;
+    // Released before anything can fail: the core keeps a touch for the next
+    // game of the process, which only a test starts.
+    game.set(L3, false)?;
+    ensure!(touched_cell(&game)?.is_none(), "the touch is stuck");
+    ensure!(
+        moved.is_some_and(|(x, y)| x > middle.0 && y == middle.1),
+        "the stylus moved from cell {middle:?} to {moved:?}"
+    );
+    Ok(())
 }
 
 #[test]
