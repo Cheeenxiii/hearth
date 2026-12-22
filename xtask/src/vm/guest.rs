@@ -8,7 +8,8 @@ use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
 use super::scenario::{
-    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
+    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_UNIT, Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT,
+    Scenario,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -44,20 +45,35 @@ RemainAfterExit=yes
 ExecStop=-/usr/bin/cp --recursive --no-preserve=ownership /var/lib/systemd/coredump /run/hearthvm/
 ";
 
-/// User unit of the crash scenario: aborts the compositor from outside once the session
-/// is up, the shell ready on it.
+/// User unit of the scenarios that break the compositor from outside.
 const CRASH_SERVICE: &str = "hearth-vm-crash.service";
 
-const CRASH_SERVICE_UNIT: &str = "\
+/// The compositor is aborted, or stopped so that it misses its watchdog, once the shell is
+/// ready on it; in the early crash scenario, as soon as the compositor itself is ready,
+/// while the shell starts.
+fn crash_unit(scenario: Scenario) -> String {
+    let units = match scenario {
+        Scenario::EarlyCrash => "hearth-compositor.service",
+        _ => "hearth-compositor.service hearth-shell.service",
+    };
+    let signal = match scenario {
+        Scenario::Hang => "SIGSTOP",
+        _ => "SIGABRT",
+    };
+    format!(
+        "\
 [Unit]
-Description=Abort the compositor once the session is up (VM crash scenario)
-After=hearth-compositor.service hearth-shell.service
-Requisite=hearth-compositor.service hearth-shell.service
+Description=Break the compositor (VM {} scenario)
+After={units}
+Requisite={units}
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal=SIGABRT hearth-compositor.service
-";
+ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal={signal} hearth-compositor.service
+",
+        scenario.name()
+    )
+}
 
 /// System unit of the boot failure scenarios: a boot step that fails, in the initrd
 /// or after it, and starts emergency mode as a failed file system does.
@@ -120,6 +136,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
+        | Scenario::EarlyCrash
+        | Scenario::Hang
         | Scenario::InitrdFailure
         | Scenario::SystemFailure
         | Scenario::Rescue => &[],
@@ -192,7 +210,12 @@ ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
 /// dummy host controller once InputPlumber runs, and replays a recording through it or
 /// drives the console with it. Play lasts minutes, so the start has no time limit.
-fn gamepad_unit(scenario: Scenario) -> String {
+fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
+    let options = if machine.controllers > 0 {
+        "--handheld "
+    } else {
+        ""
+    };
     let mode = match scenario {
         Scenario::Play => format!("play /run/payload/{PLAY_RECORDING} --seconds {PLAY_SECONDS}"),
         Scenario::RoundTrips => {
@@ -214,7 +237,7 @@ After=inputplumber.service
 Type=oneshot
 TimeoutStartSec=infinity
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
-ExecStart=/run/payload/{GAMEPAD_BINARY} {mode}
+ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
         scenario.name()
     )
@@ -309,7 +332,7 @@ fn panel_rules(outputs: &[Output]) -> Option<Credential> {
 
 /// All credentials needed to run `scenario` on `outputs`, with the journal forwarded to the host
 /// on vsock port `journal_port`.
-pub fn credentials(scenario: Scenario, outputs: &[Output], journal_port: u32) -> Vec<Credential> {
+pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) -> Vec<Credential> {
     let mut credentials = vec![
         Credential::new(
             "journal.forward_to_socket",
@@ -321,7 +344,7 @@ pub fn credentials(scenario: Scenario, outputs: &[Output], journal_port: u32) ->
             RESULTS_SERVICE_UNIT,
         ),
     ];
-    credentials.extend(panel_rules(outputs));
+    credentials.extend(panel_rules(machine.outputs));
     match scenario {
         Scenario::Boot | Scenario::Rescue => {}
         Scenario::Services => credentials.push(Credential::new(
@@ -332,7 +355,7 @@ pub fn credentials(scenario: Scenario, outputs: &[Output], journal_port: u32) ->
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
-                gamepad_unit(scenario),
+                gamepad_unit(scenario, machine),
             ),
         ]),
         Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => credentials.extend([
@@ -347,17 +370,17 @@ pub fn credentials(scenario: Scenario, outputs: &[Output], journal_port: u32) ->
             ),
             Credential::new(
                 format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
-                gamepad_unit(scenario),
+                gamepad_unit(scenario, machine),
             ),
         ]),
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
         )),
-        Scenario::Crash => {
+        Scenario::Crash | Scenario::EarlyCrash | Scenario::Hang => {
             credentials.push(Credential::new(
                 "tmpfiles.extra",
-                session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT),
+                session_unit_tmpfiles(CRASH_SERVICE, &crash_unit(scenario)),
             ));
         }
         Scenario::Games => {
@@ -408,7 +431,11 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Boot | Scenario::Crash | Scenario::Services => {}
+        Scenario::Boot
+        | Scenario::Crash
+        | Scenario::EarlyCrash
+        | Scenario::Hang
+        | Scenario::Services => {}
     }
     if outputs.iter().any(|output| output.built_in) {
         let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");
@@ -458,6 +485,13 @@ mod tests {
         String::from_utf8(bytes).unwrap_or_default()
     }
 
+    fn machine(outputs: &[Output], controllers: u32) -> Machine<'_> {
+        Machine {
+            outputs,
+            controllers,
+        }
+    }
+
     #[test]
     fn smbios_value_is_base64_encoded() {
         let credential = Credential::new("tmpfiles.extra", "a,b\n");
@@ -498,7 +532,7 @@ mod tests {
             "udev.rules.90-hearth-vm-panels",
             "SUBSYSTEM==\"drm\", KERNEL==\"card*-Virtual-1\", ENV{HEARTH_BUILT_IN}=\"1\"\n",
         );
-        assert!(credentials(Scenario::Boot, &outputs, 1024).contains(&rules));
+        assert!(credentials(Scenario::Boot, machine(&outputs, 0), 1024).contains(&rules));
         assert!(kernel_cmdline(Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE));
     }
 
@@ -539,14 +573,15 @@ mod tests {
 
     #[test]
     fn crash_tmpfiles_install_and_enable_the_crash_unit() {
-        let tmpfiles = session_unit_tmpfiles(CRASH_SERVICE, CRASH_SERVICE_UNIT);
+        let crash_unit = crash_unit(Scenario::Crash);
+        let tmpfiles = session_unit_tmpfiles(CRASH_SERVICE, &crash_unit);
         let lines: Vec<&str> = tmpfiles.lines().collect();
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0], "d /run/systemd/user 0755 root root -");
         let unit = lines[1]
             .strip_prefix("f~ /run/systemd/user/hearth-vm-crash.service 0644 root root - ")
             .unwrap_or_default();
-        assert_eq!(decode(unit), CRASH_SERVICE_UNIT);
+        assert_eq!(decode(unit), crash_unit);
         assert_eq!(
             lines[2],
             "d /run/systemd/user/hearth-session.target.wants 0755 root root -"
@@ -561,7 +596,7 @@ mod tests {
     #[test]
     fn credentials_carry_units_and_crash_tmpfiles() {
         let names = |scenario| -> Vec<String> {
-            credentials(scenario, &[], 1024)
+            credentials(scenario, machine(&[], 0), 1024)
                 .into_iter()
                 .map(|credential| credential.name)
                 .collect()
@@ -589,11 +624,13 @@ mod tests {
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
         assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
         assert!(services_unit().contains("\nWants=dev-disk-by\\x2dlabel-HEARTHUSB.device\n"));
-        assert!(gamepad_unit(Scenario::Controller).contains(&format!(
-            "ExecStart=/run/payload/{GAMEPAD_BINARY} replay /run/payload/{GAMEPAD_RECORDING}\n"
-        )));
-        assert!(gamepad_unit(Scenario::RoundTrips).contains(&format!(
-            "ExecStart=/run/payload/{GAMEPAD_BINARY} round-trips /run/payload/{PLAY_RECORDING} \
+        assert!(
+            gamepad_unit(Scenario::Controller, machine(&[], 0)).contains(&format!(
+                "ExecStart=/run/payload/{GAMEPAD_BINARY} replay /run/payload/{GAMEPAD_RECORDING}\n"
+            ))
+        );
+        assert!(gamepad_unit(Scenario::RoundTrips, machine(&[], 1)).contains(&format!(
+            "ExecStart=/run/payload/{GAMEPAD_BINARY} --handheld round-trips /run/payload/{PLAY_RECORDING} \
              --count {ROUND_TRIPS}\n"
         )));
         assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
@@ -608,7 +645,7 @@ mod tests {
 
     #[test]
     fn journal_is_forwarded_to_the_host_over_vsock() {
-        let credentials = credentials(Scenario::Boot, &[], 1024);
+        let credentials = credentials(Scenario::Boot, machine(&[], 0), 1024);
         assert_eq!(
             credentials.first(),
             Some(&Credential::new(

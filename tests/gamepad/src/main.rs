@@ -27,6 +27,9 @@ use crate::recording::Recording;
 
 #[derive(Parser)]
 struct Args {
+    /// The machine has a controller of its own.
+    #[arg(long)]
+    handheld: bool,
     #[command(subcommand)]
     command: Mode,
 }
@@ -58,19 +61,20 @@ enum Mode {
 }
 
 fn main() -> Result<()> {
-    match Args::parse().command {
+    let Args { handheld, command } = Args::parse();
+    match command {
         Mode::Replay { recording } => {
             Controller::connect()?.replay(&read(&recording)?)?;
         }
         Mode::Play { recording, seconds } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start()?;
+            let mut driver = Driver::start(handheld)?;
             driver.launch_first_game()?;
             driver.play(&recording, seconds)?;
         }
         Mode::RoundTrips { recording, count } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start()?;
+            let mut driver = Driver::start(handheld)?;
             driver.launch_first_game()?;
             driver.round_trip_with_pictures()?;
             for _ in 1..count {
@@ -81,7 +85,7 @@ fn main() -> Result<()> {
         }
         Mode::KillShell { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start()?;
+            let mut driver = Driver::start(handheld)?;
             driver.launch_first_game()?;
             driver.replay(&recording)?;
             driver.kill_shell()?;
