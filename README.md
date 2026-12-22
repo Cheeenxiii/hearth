@@ -15,7 +15,7 @@ No desktop, no keyboard, no account, no network needed.
 
 Hearth turns a PC into a games console. It replaces the whole system, from the first picture on the screen to power off, with one interface made for a television or a handheld and driven entirely by a controller.
 
-Classic games are its first library. They start from the home screen, pause when you press HOME and keep their saves, as games made for the machine would. Hearth never asks you to configure an emulator, or to know that there is one.
+Classic games are its first library. They start from the home screen, wait for you when you go back to it, and keep their saves, as games made for the machine would. Hearth never asks you to configure an emulator, or to know that there is one.
 
 > [!IMPORTANT]
 > Hearth is in development and **cannot be installed yet**. So far it has only run in virtual machines, never on a real PC or handheld.
@@ -24,25 +24,26 @@ Classic games are its first library. They start from the home screen, pause when
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/game.png" alt="A game running full screen"></td>
-<td width="50%"><img src="docs/images/home-menu.png" alt="The HOME menu open beside a paused game, with Resume, Home, Close game, volume and Power"></td>
+<td width="50%"><img src="docs/images/library.png" alt="The library, a grid of sixteen game covers"></td>
+<td width="50%"><img src="docs/images/import.png" alt="The import screen, listing the four new games found on a USB drive"></td>
 </tr>
 <tr>
-<td valign="top"><b>Just the game.</b> It fills the screen, sharp, smoothed, or as its original screen showed it.</td>
-<td valign="top"><b>HOME always answers.</b> One press pauses the game. Resume it, go back home, or close it.</td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/images/library.png" alt="The library, a grid of game covers"></td>
-<td width="50%"><img src="docs/images/import.png" alt="The import screen, listing the new games found on a USB drive"></td>
-</tr>
-<tr>
-<td valign="top"><b>Your games, with their art.</b> One library for every system, with the picture you put beside each game.</td>
+<td valign="top"><b>All your games in one place.</b> One library for every system, with the picture you put beside each game.</td>
 <td valign="top"><b>Add games from a USB drive.</b> Plug it in, choose the games, and they are copied to the console.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/first-boot.png" alt="The date and time step of the first boot, the third of five"></td>
+<td width="50%"><img src="docs/images/settings.png" alt="The settings, open on Display, with Controllers, Language and region, and System below it"></td>
+</tr>
+<tr>
+<td valign="top"><b>Ready in five steps.</b> Language, controller, clock, interface size, games: the first boot takes you to the home screen.</td>
+<td valign="top"><b>Settings in plain words.</b> The picture, the controllers, the language and the clock, without a technical menu.</td>
 </tr>
 </table>
 
 - **Six systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color and Game Boy Advance.
 - **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
+- **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
 - **Offline by design.** Everything works without a network. Going online will only ever be an extra.
 - **Hard to break.** The system is read-only and verified at startup, and a game that crashes does not take the console down with it.
 - **English and French,** with more languages to come.
