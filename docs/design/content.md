@@ -56,7 +56,7 @@ Hints: B Close, A Choose. Back: B closes the panel. HOME: the HOME menu over the
 
 T3 List without a navigation column. Status bar title: "Game details". Opened from game options. M3.
 
-Two columns. The left column runs from `marginX` to the horizontal centre and holds, top to bottom, a header block (the title in title type, laid out in its own direction, the text starting at the same x as the row text, `marginX` + `rowPadding`), the information rows (read-only, not focusable), then the manage rows. All rows are `rowHeight` high. On the right, the game's art is shown large in its own aspect ratio, radius `radiusLarge`, against the right margin, its top at `contentTop`, as large as fits from x = W / 2 + `space5` to W − `marginX` and down to `contentBottom`; a game without art gets the flat key-colour tile of [GameTile](design-system.md#components) at the same size. There is no Play row: Play is in [game options](#game-options).
+Two columns. The left column runs from `marginX` to the horizontal centre and holds, top to bottom, a header block (the title in title type, laid out in its own direction, the text starting at the same x as the row text, `marginX` + `rowPadding`), the information rows (read-only, not focusable), then the manage rows. Each row is as high as its text asks ([Room for text](design-system.md#room-for-text)). On the right, the game's art is shown large in its own aspect ratio, radius `radiusLarge`, against the right margin, its top at `contentTop`, as large as fits from x = W / 2 + `space5` to W − `marginX` and down to `contentBottom`; a game without art gets the flat key-colour tile of [GameTile](design-system.md#components) at the same size. There is no Play row: Play is in [game options](#game-options).
 
 **Information** rows:
 
@@ -152,10 +152,10 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 
 ### Import help
 
-T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from Settings > Games and from first boot. The only screen that names file types. Control group: three numbered rows of body text.
+T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from Settings > Games and from first boot. The only screen that names file types. Body "To show a cover, put a PNG or JPEG image with the same name next to a game." Control group: three numbered rows of body text.
 
 1. "On a computer, format the drive as exFAT or FAT32." (unverified: the list depends on the filesystems the image's udisks2 and kernel mount; NTFS and ext4 likely.)
-2. "Copy your games anywhere on the drive: .hearth packages, or game files (<extension list>). To show a cover, put a PNG or JPEG image with the same name next to a game." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with each milestone that adds a system.
+2. "Copy your games anywhere on the drive: .hearth packages, or game files (<extension list>)." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with each milestone that adds a system.
 3. "Plug the drive into the console and choose Import."
 
 Hints: B Back.
