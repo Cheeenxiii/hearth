@@ -27,6 +27,10 @@ use wayland_client::{
 use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1, wp_security_context_v1,
 };
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
+use wayland_protocols::xdg::decoration::zv1::client::{
+    zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
+};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use crate::harness::{SOCKET_NAME, TIMEOUT};
@@ -117,6 +121,8 @@ pub struct ToplevelInfo {
     pub configured: bool,
     pub size: (i32, i32),
     pub states: Vec<xdg_toplevel::State>,
+    /// Who draws the decoration, once the last decoration object was told.
+    pub decoration: Option<zxdg_toplevel_decoration_v1::Mode>,
     /// Configure sequences received.
     pub configures: u32,
     /// Frame callbacks requested with `Client::request_frame` that have
@@ -250,6 +256,8 @@ pub struct WindowSpec<'a> {
     pub output: Option<&'a str>,
     /// The `hearth_game_v1` screen, for a game's windows.
     pub screen: Option<u32>,
+    /// The size of a window that is not fullscreen.
+    pub windowed: Option<(i32, i32)>,
 }
 
 impl<'a> WindowSpec<'a> {
@@ -260,6 +268,7 @@ impl<'a> WindowSpec<'a> {
             dim: 0.0,
             output: None,
             screen: None,
+            windowed: None,
         }
     }
 
@@ -284,6 +293,11 @@ impl<'a> WindowSpec<'a> {
 
     pub fn screen(mut self, screen: u32) -> WindowSpec<'a> {
         self.screen = Some(screen);
+        self
+    }
+
+    pub fn windowed(mut self, width: i32, height: i32) -> WindowSpec<'a> {
+        self.windowed = Some((width, height));
         self
     }
 }
@@ -693,7 +707,7 @@ impl Client {
         })
     }
 
-    /// Creates a toplevel without committing it.
+    /// Creates a toplevel that asks to be fullscreen, without committing it.
     pub fn create_window(&mut self) -> Window {
         let qh = self.queue.handle();
         let index = self.state.toplevels.len();
@@ -701,12 +715,39 @@ impl Client {
         let surface = self.globals.compositor.create_surface(&qh, ());
         let xdg_surface = self.globals.wm_base.get_xdg_surface(&surface, &qh, index);
         let toplevel = xdg_surface.get_toplevel(&qh, index);
+        toplevel.set_fullscreen(None);
         Window {
             index,
             surface,
             toplevel,
             xdg_surface,
         }
+    }
+
+    /// Asks to draw the decoration of the toplevel itself.
+    pub fn request_client_side_decoration(
+        &mut self,
+        window: &Window,
+    ) -> anyhow::Result<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1> {
+        self.state.toplevels[window.index].decoration = None;
+        let qh = self.queue.handle();
+        let manager: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1 =
+            self.globals_list.bind(&qh, 2..=2, ())?;
+        let decoration = manager.get_toplevel_decoration(&window.toplevel, &qh, window.index);
+        decoration.set_mode(zxdg_toplevel_decoration_v1::Mode::ClientSide);
+        manager.destroy();
+        Ok(decoration)
+    }
+
+    /// Shows the content of `window` at `width` by `height`, whatever the
+    /// size of its buffer.
+    pub fn set_viewport(&mut self, window: &Window, width: i32, height: i32) -> anyhow::Result<()> {
+        let qh = self.queue.handle();
+        let viewporter: wp_viewporter::WpViewporter = self.globals_list.bind(&qh, 1..=1, ())?;
+        let viewport = viewporter.get_viewport(&window.surface, &qh, ());
+        viewport.set_destination(width, height);
+        window.surface.commit();
+        self.roundtrip()
     }
 
     /// Assigns the toplevel to a `hearth_game_v1` screen. Sent before the
@@ -733,18 +774,39 @@ impl Client {
             let output = self.output_named(name)?.clone();
             window.toplevel.set_fullscreen(Some(&output));
         }
-        self.map(&window, spec.fill)?;
+        self.show_window(&window, spec)?;
         Ok(window)
+    }
+
+    /// Creates and maps a window of its own size that belongs to `owner`.
+    pub fn show_dialog(&mut self, owner: &Window, spec: WindowSpec) -> anyhow::Result<Window> {
+        let window = self.create_window();
+        window.toplevel.set_parent(Some(&owner.toplevel));
+        self.show_window(&window, spec)?;
+        Ok(window)
+    }
+
+    fn show_window(&mut self, window: &Window, spec: WindowSpec) -> anyhow::Result<()> {
+        let Some((width, height)) = spec.windowed else {
+            return self.map(window, spec.fill);
+        };
+        window.toplevel.unset_fullscreen();
+        self.configure(window)?;
+        self.draw_sized(window, (width, height), spec.fill)
     }
 
     /// Commits the toplevel, waits for its initial configure and attaches a
     /// buffer of the configured size.
     pub fn map(&mut self, window: &Window, fill: Fill) -> anyhow::Result<()> {
+        self.configure(window)?;
+        self.draw(window, fill)
+    }
+
+    fn configure(&mut self, window: &Window) -> anyhow::Result<()> {
         window.surface.commit();
         self.wait_for("the initial configure", |state| {
             state.toplevels[window.index].configured
-        })?;
-        self.draw(window, fill)
+        })
     }
 
     /// Attaches a new buffer of the size the compositor last configured, for
@@ -755,6 +817,15 @@ impl Client {
             width > 0 && height > 0,
             "configured with size {width}x{height}"
         );
+        self.draw_sized(window, (width, height), fill)
+    }
+
+    fn draw_sized(
+        &mut self,
+        window: &Window,
+        (width, height): (i32, i32),
+        fill: Fill,
+    ) -> anyhow::Result<()> {
         let buffer = self.buffer(width, height, fill)?;
         window.surface.attach(Some(&buffer), 0, 0);
         window.surface.damage_buffer(0, 0, width, height);
@@ -1379,6 +1450,23 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientState {
     }
 }
 
+impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, usize> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
+        event: zxdg_toplevel_decoration_v1::Event,
+        index: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = event
+            && let Some(info) = state.toplevels.get_mut(*index)
+        {
+            info.decoration = mode.into_result().ok();
+        }
+    }
+}
+
 impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
     fn event(
         state: &mut Self,
@@ -1602,5 +1690,8 @@ ignore_events!(
     wl_buffer::WlBuffer,
     hearth_game_v1::HearthGameV1,
     wp_security_context_manager_v1::WpSecurityContextManagerV1,
+    zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+    wp_viewporter::WpViewporter,
+    wp_viewport::WpViewport,
     wp_security_context_v1::WpSecurityContextV1,
 );

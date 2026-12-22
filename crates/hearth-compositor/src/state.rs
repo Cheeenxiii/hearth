@@ -24,10 +24,12 @@ use smithay::wayland::security_context::SecurityContextState;
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::socket::ListeningSocketSource;
+use smithay::wayland::viewporter::ViewporterState;
 
 use crate::accept::Resilient;
 use crate::backend::{Backend, RenderOutcome};
 use crate::controller_protocol::InputStream;
+use crate::decoration_protocol;
 use crate::displays::{DisplayId, Displays};
 use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
@@ -222,6 +224,8 @@ impl Hearth {
         let display_handle = display.handle();
         let compositor_state = CompositorState::new::<State>(&display_handle);
         let xdg_shell_state = XdgShellState::new::<State>(&display_handle);
+        decoration_protocol::create_global(&display_handle);
+        ViewporterState::new::<State>(&display_handle);
         let shm_state = ShmState::new::<State>(&display_handle, Vec::new());
         OutputManagerState::new_with_xdg_output::<State>(&display_handle);
         let mut seat_state = SeatState::new();

@@ -226,6 +226,40 @@ fn touches_follow_the_foreground_and_the_overlay() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_dialog_takes_the_touches_on_its_picture() -> anyhow::Result<()> {
+    let (compositor, mut shell) = start()?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.bind_touch()?;
+    let window = game
+        .client
+        .show(WindowSpec::opaque(GAME_A).windowed(960, 540))?;
+    foreground_game(&mut shell, "game-a")?;
+
+    // The window is drawn twice as large, and so is its dialog, from 760 to
+    // 1160 across and from 440 to 640 down.
+    touch(&compositor, "down 0 0.5 0.5")?;
+    let dialog = game
+        .client
+        .show_dialog(&window, WindowSpec::opaque(HOME).windowed(200, 100))?;
+    touch(&compositor, "up 0")?;
+    touch(&compositor, "down 0 0.5 0.5")?;
+    touch(&compositor, "down 1 0.25 0.5")?;
+    ensure_touches(
+        &mut game.client,
+        &[
+            down(&window.surface, 0, (480.0, 270.0)),
+            TouchEvent::Frame,
+            TouchEvent::Cancel,
+            down(&dialog.surface, 0, (100.0, 50.0)),
+            TouchEvent::Frame,
+            down(&window.surface, 1, (240.0, 270.0)),
+            TouchEvent::Frame,
+        ],
+    )
+}
+
+#[test]
 fn an_overlay_cancels_the_touches_of_the_game_under_it() -> anyhow::Result<()> {
     let (compositor, mut shell) = start()?;
     show_home(&mut shell)?;
