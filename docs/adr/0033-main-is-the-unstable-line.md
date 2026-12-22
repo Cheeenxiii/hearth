@@ -11,7 +11,7 @@ Projects of this kind share one answer. [openSUSE Tumbleweed](https://news.opens
 
 ## Decision
 - **`main` is the unstable line.** A PR merges on its review, its fast checks and, unless it only changes documentation or tools, the shell captures.
-- **A PR waits for the image and its first seven scenarios only if it changes how the image is built, started, installed, updated or tested,** or how the compositor drives real displays. `image.yml` lists the paths. A PR based on another one always waits, because its files leave out those of its base.
+- **A PR waits for the image and its first eight scenarios only if it changes how the image is built, started, installed, updated or tested,** or how the compositor drives real displays. `image.yml` lists the paths. A PR based on another one always waits, because its files leave out those of its base.
 - **A snapshot of `main` gets every scenario,** one run at a time, over everything merged since the last one. A PR that repairs a failed snapshot first runs every scenario by hand on its branch.
 - **Only a snapshot that passes is published,** as a test build. A stable release is one of those builds, promoted under a version number and not built again. There is no long-lived stable branch.
 - **While a snapshot fails, only its fix or a revert is merged.** An issue opened by the run says so.
