@@ -114,6 +114,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
+        // Only the directory of the headers: cxx-qt-build watches it for changes, and
+        // writes `.qmlls.ini` at the root, so the second build would start over.
+        .crate_include_root(Some("cpp".to_owned()))
         .qt_module("Quick")
         .qt_module("WaylandClient")
         .files([
@@ -149,7 +152,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
-    println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=qml");
     println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
