@@ -298,7 +298,8 @@ Item {
                 }
 
                 PillButton {
-                    width: root.metrics.buttonStackWidth
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     //: Goes on to the next step.
                     text: qsTr("Next")
@@ -333,6 +334,11 @@ Item {
             body: qsTr("Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.")
 
             Column {
+                id: buttons
+
+                // As wide as the longest label asks.
+                readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
+
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: root.metrics.space3
 
@@ -343,7 +349,8 @@ Item {
                         required property int index
                         required property var modelData
 
-                        width: root.metrics.buttonStackWidth
+                        minWidth: root.metrics.buttonStackWidth
+                        width: buttons.buttonWidth
                         metrics: root.metrics
                         text: modelData.text
                         focused: root.shell.firstBootStep === Shell.GamesStep && root.shell.firstBootFocus === index && root.showsFocus
@@ -435,7 +442,7 @@ Item {
         property bool focused: false
         property bool editing: false
 
-        height: metrics.rowHeight
+        height: (edited.visible ? edited : atRest).implicitHeight
 
         MenuRow {
             id: atRest

@@ -87,7 +87,8 @@ Item {
                 }
 
                 UiText {
-                    anchors.verticalCenter: lineCount > 1 ? undefined : warningIcon.verticalCenter
+                    // Its first line is level with the icon.
+                    topPadding: (warningIcon.height - root.metrics.bodyLine) / 2
                     width: parent.width - warningIcon.width - parent.spacing
                     metrics: root.metrics
                     color: Tokens.warning
@@ -105,14 +106,15 @@ Item {
 
             Item {
                 visible: root.action !== ""
-                width: button.width
+                width: parent.width
                 height: root.metrics.space6 - parent.spacing + button.height
 
                 PillButton {
                     id: button
 
                     anchors.bottom: parent.bottom
-                    width: Math.max(root.metrics.buttonStackWidth, implicitWidth)
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     focused: root.actionFocused
                     text: root.action

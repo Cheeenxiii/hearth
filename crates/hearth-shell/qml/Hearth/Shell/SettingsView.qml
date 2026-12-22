@@ -262,29 +262,17 @@ Item {
                 id: rows
 
                 // A header's own height, and the space under it.
-                readonly property real headerHeight: root.metrics.captionLine + root.metrics.space2
+                readonly property real headerRoom: root.metrics.captionLine + root.metrics.space2
 
                 anchors.left: parent.left
                 anchors.right: parent.right
                 // The first row is level with the first section, its header
                 // above.
-                y: root.metrics.contentTop - headerHeight
+                y: root.metrics.contentTop - headerRoom
                 height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
                 metrics: root.metrics
                 shell: root.shell
                 focusIndex: root.shell.settingsFocus
-                places: {
-                    let y = headerHeight;
-                    return root.shell.settingsRows.map((row, i) => {
-                        const headed = root.header(row) !== "";
-                        if (i > 0)
-                            y += metrics.rowHeight + (headed ? metrics.space4 + headerHeight : 0);
-                        return {
-                            top: y,
-                            stop: i === 0 || headed ? y - headerHeight : y
-                        };
-                    });
-                }
 
                 Repeater {
                     model: root.shell.settingsRows
@@ -294,7 +282,10 @@ Item {
 
                         required property int index
                         required property int modelData
+                        readonly property bool headed: root.header(modelData) !== ""
 
+                        gapAbove: index > 0 && headed ? root.metrics.space4 : 0
+                        headerHeight: index === 0 || headed ? rows.headerRoom : 0
                         y: rows.places[index]?.top ?? 0
                         width: rows.width
                         metrics: root.metrics
@@ -307,7 +298,7 @@ Item {
 
                         UiText {
                             x: root.metrics.rowPadding
-                            y: -rows.headerHeight
+                            y: -rows.headerRoom
                             metrics: root.metrics
                             textStyle: UiText.Caption
                             color: Tokens.textTertiary

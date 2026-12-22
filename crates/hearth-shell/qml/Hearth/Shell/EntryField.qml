@@ -18,7 +18,7 @@ Rectangle {
         push.play(Shell.InPlace);
     }
 
-    height: metrics.textFieldHeight
+    implicitHeight: Math.max(metrics.textFieldHeight, line.implicitHeight + 2 * metrics.space3)
     radius: metrics.radiusMedium
     color: Tokens.bgRaised
     border.color: Tokens.strokeStrong

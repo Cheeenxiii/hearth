@@ -260,7 +260,11 @@ Item {
 
                 Item {
                     width: parent.width
-                    height: progress.height
+                    // The time left goes under the progress when they do not
+                    // fit side by side.
+                    height: progress.height + (besideProgress ? 0 : left.height)
+
+                    readonly property bool besideProgress: progress.width + root.metrics.space4 + left.width <= width
 
                     UiText {
                         id: progress
@@ -276,7 +280,10 @@ Item {
                     }
 
                     UiText {
+                        id: left
+
                         anchors.right: parent.right
+                        anchors.bottom: parent.bottom
                         visible: root.shell.importRemainingSeconds >= 0
                         metrics: root.metrics
                         textStyle: UiText.Label
@@ -294,7 +301,8 @@ Item {
                         id: stop
 
                         anchors.bottom: parent.bottom
-                        width: root.metrics.buttonStackWidth
+                        minWidth: root.metrics.buttonStackWidth
+                        width: Math.min(implicitWidth, parent.width)
                         metrics: root.metrics
                         focused: root.showsFocus
                         text: qsTr("Stop importing")
@@ -313,10 +321,34 @@ Item {
             readonly property int failures: root.shell.importFailures
             readonly property real aboveList: home.height + root.metrics.space4 + (already.visible ? already.height : 0) + (failures > 0 ? heading.height + root.metrics.space4 + root.metrics.space2 : 0)
             // Whole rows only.
-            readonly property int lines: Math.max(1, Math.floor((height - aboveList) / root.metrics.rowHeight))
+            readonly property int lines: Math.max(1, Math.floor((height - aboveList) / ruler.implicitHeight))
 
             onLinesChanged: root.shell.setImportLines(lines)
             Component.onCompleted: root.shell.setImportLines(lines)
+
+            // What a row shows of a file that was not imported.
+            function entry(index) {
+                const inside = root.shell.failureEntry(index);
+                const file = root.shell.failureName(index);
+                return {
+                    //: A file inside another: %1 is its name, %2 the archive's.
+                    text: inside !== "" ? qsTr("%1 in %2").arg(inside).arg(file) : file,
+                    value: Strings.importFailure(root.shell.failureReason(index))
+                };
+            }
+
+            MenuRuler {
+                id: ruler
+
+                width: parent.width
+                metrics: root.metrics
+                cycles: false
+                count: summary.failures
+
+                function entry(index: int): var {
+                    return summary.entry(index);
+                }
+            }
 
             Item {
                 anchors.verticalCenter: parent.verticalCenter
@@ -326,7 +358,8 @@ Item {
                 PillButton {
                     id: home
 
-                    width: root.metrics.buttonStackWidth
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     focused: root.showsFocus
                     text: qsTr("Go to home")
@@ -361,23 +394,22 @@ Item {
 
                     y: summary.aboveList
                     width: parent.width
-                    height: Math.min(summary.failures, summary.lines) * root.metrics.rowHeight
+                    height: Math.min(summary.failures, summary.lines) * ruler.implicitHeight
                     clip: true
                     interactive: false
                     model: summary.failures
-                    contentY: root.shell.importFirstLine * root.metrics.rowHeight
+                    contentY: root.shell.importFirstLine * ruler.implicitHeight
 
                     delegate: MenuRow {
                         required property int index
-                        readonly property string entry: root.shell.failureEntry(index)
-                        readonly property string file: root.shell.failureName(index)
+                        readonly property var entry: summary.entry(index)
 
                         width: list.width
+                        height: ruler.implicitHeight
                         metrics: root.metrics
-                        //: A file inside another: %1 is its name, %2 the archive's.
-                        text: entry !== "" ? qsTr("%1 in %2").arg(entry).arg(file) : file
+                        text: entry.text
                         textElide: Text.ElideMiddle
-                        value: Strings.importFailure(root.shell.failureReason(index))
+                        value: entry.value
                         cycles: false
                     }
                 }

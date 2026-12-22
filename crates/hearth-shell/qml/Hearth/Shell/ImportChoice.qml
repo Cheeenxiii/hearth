@@ -16,7 +16,29 @@ Item {
 
     readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is turned on") : shell.importFits ? "" : qsTr("Not enough space")
     readonly property real headerHeight: list.headerItem?.height ?? 0
-    readonly property real contentLength: headerHeight + shell.importFound * metrics.rowHeight
+    readonly property real contentLength: headerHeight + shell.importFound * ruler.implicitHeight
+
+    // What a row shows of a game found by a scan.
+    function entry(scan, index) {
+        return {
+            text: scan > 0 ? shell.foundTitle(index) : "",
+            value: scan <= 0 ? "" : shell.foundOnConsole(index) ? qsTr("Already on the console") : Strings.size(shell.foundBytes(index))
+        };
+    }
+
+    MenuRuler {
+        id: ruler
+
+        width: parent.width
+        metrics: root.metrics
+        leadingWidth: root.metrics.rowArt
+        toggles: true
+        count: root.shell.importFound
+
+        function entry(index: int): var {
+            return root.entry(root.shell.importScan, index);
+        }
+    }
 
     ListView {
         id: list
@@ -27,7 +49,7 @@ Item {
 
         function followFocus() {
             const focus = root.shell.importFocus;
-            const row = root.metrics.rowHeight;
+            const row = ruler.implicitHeight;
             const top = focus <= 0 ? 0 : root.headerHeight + (focus - 1) * row;
             const bottom = focus < 0 ? 0 : Math.min(root.contentLength, root.headerHeight + (focus + 2) * row);
             target = Math.max(0, Math.min(Math.max(target, bottom - height), top, root.contentLength - height));
@@ -50,7 +72,8 @@ Item {
             PillButton {
                 id: button
 
-                width: root.metrics.buttonStackWidth
+                minWidth: root.metrics.buttonStackWidth
+                width: Math.min(implicitWidth, parent.width)
                 metrics: root.metrics
                 held: root.refusal !== ""
                 focused: root.showsFocus && root.shell.importFocus < 0
@@ -98,13 +121,14 @@ Item {
             required property int index
             // Read again when another scan replaces this one.
             readonly property int scan: root.shell.importScan
-            readonly property bool onConsole: scan > 0 && root.shell.foundOnConsole(index)
+            readonly property var entry: root.entry(scan, index)
 
             width: list.width
+            height: ruler.implicitHeight
             metrics: root.metrics
             leadingWidth: root.metrics.rowArt
-            text: scan > 0 ? root.shell.foundTitle(index) : ""
-            value: onConsole ? qsTr("Already on the console") : scan > 0 ? Strings.size(root.shell.foundBytes(index)) : ""
+            text: entry.text
+            value: entry.value
             toggles: true
             on: root.shell.importIncluded[index] ?? false
             focused: root.showsFocus && index === root.shell.importFocus
