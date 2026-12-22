@@ -33,7 +33,7 @@ Language models converge on the most frequent choices in their training data, so
 
 ### Icons, decoration and motion
 
-17. Is there a decorative icon? Icons belong only on navigation entries and device rows, in the round action buttons and the status bar, at Home's bottom left (controllers and display mode), in the HOME menu's bottom row (display mode), and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a heading, body text or a value row outside the HOME menu.
+17. Is there a decorative icon? Icons belong only on navigation entries, device rows and network rows, in the round action buttons and the status bar, at Home's bottom left (controllers and display mode), in the HOME menu's bottom row (display mode), and as status markers in notices; each comes from the [icon table](design-system.md#icons), and none sits on a heading, body text or a value row outside the HOME menu.
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
 20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
@@ -44,7 +44,7 @@ Language models converge on the most frequent choices in their training data, so
 22. Is there filler or encouragement with no information ("Pick up where you left off", "Let's get started")?
 23. Is there marketing vocabulary (elevate, unleash, seamless, supercharge), "not X, it's Y", or a vague button label ("Continue" where "Close game" is meant)?
 24. Is there a made-up number or state (a status that never changes, an estimate with no source)?
-25. Are the unhappy states designed: empty, loading, error, offline, full storage?
+25. Are the unhappy states designed: empty, loading, error, full storage? Having no network is not one: does anything outside Settings > Network tell the player about it ([feedback.md](feedback.md#network))? That is a defect.
 
 ## Hearth rules
 
