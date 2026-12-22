@@ -11,6 +11,7 @@
 //! tests, since a core that is not run is a core that is not accepted.
 
 mod controls;
+mod game_boy;
 mod games;
 #[path = "../../src/video/layout.rs"]
 #[allow(
@@ -120,6 +121,20 @@ const BLASTEM: Core = Core {
     game: games::md,
     visible: (320, 224),
     pixel_aspect: (32, 35),
+};
+
+const SAMEBOY: Core = Core {
+    name: "sameboy",
+    system: "gb",
+    game: games::game_boy,
+    visible: (160, 144),
+    pixel_aspect: (1, 1),
+};
+
+const SAMEBOY_COLOR: Core = Core {
+    system: "gbc",
+    game: games::game_boy_color,
+    ..SAMEBOY
 };
 
 fn core_library(name: &str) -> anyhow::Result<PathBuf> {
@@ -352,6 +367,16 @@ fn mgba_runs_a_gba_game() -> anyhow::Result<()> {
 #[test]
 fn blastem_runs_a_mega_drive_game() -> anyhow::Result<()> {
     run(&BLASTEM)
+}
+
+#[test]
+fn sameboy_runs_a_game_boy_game() -> anyhow::Result<()> {
+    run(&SAMEBOY)
+}
+
+#[test]
+fn sameboy_runs_a_game_boy_color_game() -> anyhow::Result<()> {
+    run(&SAMEBOY_COLOR)
 }
 
 #[test]

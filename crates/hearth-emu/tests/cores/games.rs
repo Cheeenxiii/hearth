@@ -398,3 +398,139 @@ pub fn md() -> Game {
         signature_at: |i| 2 * i + 1,
     }
 }
+
+/// The board of a Game Boy cartridge with a battery, as its header names it.
+#[derive(Clone, Copy, Debug)]
+pub enum GameBoyBoard {
+    /// MBC5: battery RAM alone.
+    Mbc5 = 0x1B,
+    /// MBC3 with its clock.
+    Mbc3Clock = 0x10,
+    /// HuC3, whose clock is of another kind.
+    Huc3 = 0xFE,
+}
+
+/// The console a Game Boy cartridge is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameBoy {
+    Original,
+    Color,
+}
+
+/// A 32 KiB cartridge whose program is at $0150, with 8 KiB of battery-backed
+/// RAM at $a000. The place of the logo is left blank: SameBoy's boot ROMs do
+/// not check it.
+pub fn game_boy_rom(program: &[u8], console: GameBoy, board: GameBoyBoard) -> Vec<u8> {
+    let mut rom = vec![0; 0x8000];
+    rom[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]); // nop; jp $0150
+    rom[0x134..0x13F].copy_from_slice(b"HEARTH TEST");
+    rom[0x143] = match console {
+        GameBoy::Original => 0x00,
+        GameBoy::Color => 0xC0,
+    };
+    rom[0x147] = board as u8;
+    rom[0x149] = 0x02; // 8 KiB of RAM
+    rom[0x14D] = rom[0x134..0x14D]
+        .iter()
+        .fold(0u8, |sum, &byte| sum.wrapping_sub(byte).wrapping_sub(1));
+    rom[0x150..0x150 + program.len()].copy_from_slice(program);
+    rom
+}
+
+/// A Game Boy game that shows `first` or `again` as the colour of its blank
+/// background, set by `paint` from the registers b and c.
+fn game_boy_program(first: u16, again: u16, paint: &[u8]) -> Vec<u8> {
+    // Address in the program, which starts at $0150.
+    const SIGNATURE_AT: u16 = 0x0153;
+    let [sig_lo, sig_hi] = SIGNATURE_AT.to_le_bytes();
+    let [first_lo, first_hi] = first.to_le_bytes();
+    let [again_lo, again_hi] = again.to_le_bytes();
+    #[rustfmt::skip]
+    let program = [
+        &[0xC3, 0x57, 0x01][..],     // 150 jp start
+        SIGNATURE,                   // 153 signature
+        &[0xF3],                     // 157 start: di
+        &[0x3E, 0x0A],               // 158 ld a, $0a
+        &[0xEA, 0x00, 0x00],         // 15a ld [$0000], a  ; the battery RAM on
+        &[0x21, 0x00, 0xA0],         // 15d ld hl, $a000
+        &[0x11, sig_lo, sig_hi],     // 160 ld de, signature
+        &[0x06, 0x04],               // 163 ld b, 4
+        &[0x1A],                     // 165 check: ld a, [de]
+        &[0xBE],                     // 166 cp [hl]
+        &[0x20, 0x0A],               // 167 jr nz, fresh
+        &[0x13],                     // 169 inc de
+        &[0x23],                     // 16a inc hl
+        &[0x05],                     // 16b dec b
+        &[0x20, 0xF7],               // 16c jr nz, check
+        &[0x01, again_lo, again_hi], // 16e ld bc, again   ; saved: colour B
+        &[0x18, 0x10],               // 171 jr paint
+        &[0x21, 0x00, 0xA0],         // 173 fresh: ld hl, $a000
+        &[0x11, sig_lo, sig_hi],     // 176 ld de, signature
+        &[0x06, 0x04],               // 179 ld b, 4
+        &[0x1A],                     // 17b write: ld a, [de]
+        &[0x22],                     // 17c ld [hl+], a
+        &[0x13],                     // 17d inc de
+        &[0x05],                     // 17e dec b
+        &[0x20, 0xFA],               // 17f jr nz, write
+        &[0x01, first_lo, first_hi], // 181 ld bc, first   ; first run: colour A
+        &[0xF0, 0x44],               // 184 paint: ldh a, [$ff44]
+        &[0xFE, 0x90],               // 186 cp 144
+        &[0x20, 0xFA],               // 188 jr nz, paint   ; the screen goes off between frames
+        &[0xAF],                     // 18a xor a
+        &[0xE0, 0x40],               // 18b ldh [$ff40], a ; screen off
+        paint,
+        &[0x3E, 0x99],               // ld a, $99
+        &[0xE0, 0x40],               // ldh [$ff40], a ; screen on, the map at $9c00, all of tile 0
+        &[0x18, 0xFE],               // spin: jr spin
+    ]
+    .concat();
+    program
+}
+
+/// A Game Boy game, in two of the four shades of the console: SameBoy shows
+/// them as greys.
+pub fn game_boy() -> Game {
+    const DARK: u16 = 2;
+    const LIGHT: u16 = 1;
+    let paint = [
+        0x79, // ld a, c
+        0xE0, 0x47, // ldh [$ff47], a ; the shade of colour 0
+    ];
+    Game {
+        file_name: "game.gb",
+        rom: game_boy_rom(
+            &game_boy_program(DARK, LIGHT, &paint),
+            GameBoy::Original,
+            GameBoyBoard::Mbc5,
+        ),
+        first: [0x55, 0x55, 0x55],
+        again: [0xAA, 0xAA, 0xAA],
+        signature_at: |i| i,
+    }
+}
+
+/// A Game Boy Color game. The colours are 15-bit BGR values, which SameBoy
+/// shows as the console's screen did rather than as they are written.
+pub fn game_boy_color() -> Game {
+    const RED: u16 = 0x001F;
+    const BLUE: u16 = 0x7C00;
+    let paint = [
+        0x3E, 0x80, // ld a, $80
+        0xE0, 0x68, // ldh [$ff68], a ; background palette 0, colour 0
+        0x79, // ld a, c
+        0xE0, 0x69, // ldh [$ff69], a
+        0x78, // ld a, b
+        0xE0, 0x69, // ldh [$ff69], a
+    ];
+    Game {
+        file_name: "game.gbc",
+        rom: game_boy_rom(
+            &game_boy_program(RED, BLUE, &paint),
+            GameBoy::Color,
+            GameBoyBoard::Mbc5,
+        ),
+        first: [0xFF, 0x00, 0x00],
+        again: [0x00, 0x6B, 0xFF],
+        signature_at: |i| i,
+    }
+}
