@@ -2,7 +2,7 @@
 //! ([ADR 0022](../../../../docs/adr/0022-libretro-cores.md), "Acceptance"),
 //! with games written here. The scenarios of this file run the core in the real
 //! game host on the real headless compositor, with the games of [`games`];
-//! [`controls`] runs it in this process, with games of its own.
+//! [`controls`] and [`saves`] run it in this process, with games of their own.
 //!
 //! The cores are the ones `cargo xtask cores build` makes: the directory
 //! named by `HEARTH_CORES_DIR` holds `<core>_libretro.so` for each. This
@@ -25,6 +25,8 @@ mod layout;
     reason = "the host's libretro code, of which the controls tests run a core"
 )]
 mod libretro;
+mod machine;
+mod saves;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
 mod input {

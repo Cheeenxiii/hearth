@@ -56,8 +56,9 @@ impl Settled {
 /// when a level cannot be built, at the next one down: the lightest is the
 /// end of the ladder. A GPU that cannot be timed gets the fast level, and
 /// one without targets of floats the lightest. The level is remembered, and
-/// taken without measuring, until the GPU, its driver, the output, the
-/// game's picture or the game host's rendering sources change; a level that cannot be built is forgotten and measured
+/// taken without measuring, until the GPU, its driver, the output, the number
+/// of scanlines, the size of the drawn picture or the game host's rendering
+/// sources change; a level that cannot be built is forgotten and measured
 /// again.
 ///
 /// The vertex array that draws a triangle from `gl_VertexID` must be bound.
