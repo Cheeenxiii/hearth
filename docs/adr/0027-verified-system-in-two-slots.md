@@ -39,7 +39,7 @@ Records 0001 and 0019 settle that `/usr` is a read-only erofs image checked by d
 - An update that the firmware refuses, because it was built with another key, uses up its attempts like one that fails to start, and the previous version is back (the return is unverified). A version already confirmed that the firmware refuses leaves the player in the firmware's own menu. The level 3 scenario `altered-kernel` changes one digit of the kernel command line and checks that nothing starts.
 - A version that already started once and can no longer be mounted restarts forever. The screen for a console that cannot start ([lifecycle.md](../design/lifecycle.md#unrecoverable-failure)) does not cover it, since nothing can be read to draw one.
 - systemd-repart recognises a slot by its partition type, which systemd-sysupdate changes while it writes. After an interrupted update repart finds no slot B and no room for one: a boot goes on without it, but a factory reset would add a third slot in the space of the state partition, or, on a disk too small for one, erase the state partition and not create it again. [0028](0028-updates-and-installation-by-systemd.md) closes this before updates ship.
-- The slots' creation was checked by hand on a virtual machine; the update scenarios of [0028](0028-updates-and-installation-by-systemd.md) will prove it at level 3.
+- The update scenarios of [0028](0028-updates-and-installation-by-systemd.md) prove the slots' creation at level 3: an update is written to the second slot and starts from it.
 
 ## What would change it
 A `/usr` near 6 GiB, or a kernel image near 450 MB, before the first release would call for larger partitions. After it, the sizes are fixed.

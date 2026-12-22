@@ -284,8 +284,8 @@ mod tests {
         Ok(())
     }
 
-    /// The speed is measured at every displayed frame, so it is never quite the
-    /// same twice.
+    /// Harsher than a game that moves between displays, whose speed changes
+    /// once at each move.
     #[test]
     fn a_speed_that_changes_at_every_frame_leaves_no_gap() -> Result<()> {
         let (mut producer, mut consumer) = setup(32_768.0)?;

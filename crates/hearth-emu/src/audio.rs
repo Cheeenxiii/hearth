@@ -178,8 +178,7 @@ impl Audio {
     }
 
     /// The game runs `speed` times as fast as its own rate, to follow the
-    /// display. Called for every displayed frame: the speed is measured, so it
-    /// changes a little each time.
+    /// display. It changes when the display's rate or the game's does.
     pub fn set_speed(&mut self, speed: f64) {
         self.producer.set_speed(speed);
     }
