@@ -2,6 +2,7 @@
 
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -12,6 +13,7 @@ use super::guest::{Credential, PAYLOAD_MOUNT_TAG, RESULTS_MOUNT_TAG};
 use super::output::Output;
 use super::sound;
 use super::twin::Dmi;
+use crate::run_command;
 
 pub const QEMU: &str = "qemu-system-x86_64";
 
@@ -50,18 +52,21 @@ pub struct Firmware {
     pub vars: PathBuf,
 }
 
-/// Known OVMF locations: Arch Linux, Debian/Ubuntu, Fedora.
+/// Names who added a key to the firmware's variables; any identifier will do.
+const KEY_OWNER: &str = "35ed268f-e666-4cca-a57d-c572a709f18d";
+
+/// Known locations of OVMF built with Secure Boot: Arch Linux, Debian/Ubuntu, Fedora.
 const FIRMWARE_CANDIDATES: [(&str, &str); 3] = [
     (
-        "/usr/share/edk2/x64/OVMF_CODE.4m.fd",
+        "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd",
         "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
     ),
     (
-        "/usr/share/OVMF/OVMF_CODE_4M.fd",
+        "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
         "/usr/share/OVMF/OVMF_VARS_4M.fd",
     ),
     (
-        "/usr/share/edk2/ovmf/OVMF_CODE.fd",
+        "/usr/share/edk2/ovmf/OVMF_CODE.secboot.fd",
         "/usr/share/edk2/ovmf/OVMF_VARS.fd",
     ),
 ];
@@ -92,6 +97,21 @@ impl Firmware {
             _ => bail!("HEARTH_OVMF_CODE and HEARTH_OVMF_VARS must be set together"),
         }
     }
+
+    /// Writes to `vars` a variable store with which the firmware starts only what
+    /// `certificate` signed.
+    pub fn trust(&self, certificate: &Path, vars: &Path) -> Result<()> {
+        let mut command = Command::new("virt-fw-vars");
+        command
+            .args(["--loglevel", "warning", "--secure-boot", "--input"])
+            .arg(&self.vars)
+            .arg("--output")
+            .arg(vars);
+        for variable in ["--set-pk", "--add-kek", "--add-db"] {
+            command.args([variable, KEY_OWNER]).arg(certificate);
+        }
+        run_command(&mut command)
+    }
 }
 
 /// Everything that varies between VM runs.
@@ -107,6 +127,8 @@ pub struct Config<'a> {
     pub payload: Option<&'a Path>,
     /// Disk image plugged in as a removable USB drive.
     pub usb_drive: Option<&'a Path>,
+    /// Socket of an emulated Bluetooth adapter, plugged into the second serial port.
+    pub bluetooth: Option<&'a Path>,
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
@@ -126,7 +148,7 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     };
     let mut args: Vec<String> = [
         "-machine",
-        "q35",
+        "q35,smm=on",
         "-accel",
         config.accel.name(),
         "-cpu",
@@ -150,6 +172,13 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         args.push(option.to_owned());
         args.push(value);
     };
+    // Only the firmware may write its variables, which hold the keys it trusts. OVMF needs
+    // the machine's sleep to RAM off for that.
+    push(
+        "-global",
+        "driver=cfi.pflash01,property=secure,value=on".to_owned(),
+    );
+    push("-global", "ICH9-LPC.disable_s3=1".to_owned());
     push("-m", config.memory_mib.to_string());
     push("-smp", config.cpus.to_string());
     push(
@@ -208,6 +237,16 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         ),
     );
     push("-serial", "chardev:serial0".to_owned());
+    if let Some(adapter) = config.bluetooth {
+        push(
+            "-chardev",
+            format!(
+                "socket,id=bluetooth,path={}",
+                escape(&adapter.display().to_string())
+            ),
+        );
+        push("-serial", "chardev:bluetooth".to_owned());
+    }
     push(
         "-qmp",
         format!(
@@ -349,6 +388,7 @@ mod tests {
             results: &results,
             payload: Some(Path::new("/out/payload")),
             usb_drive: None,
+            bluetooth: None,
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
@@ -361,7 +401,7 @@ mod tests {
             args[..7],
             [
                 "-machine",
-                "q35",
+                "q35,smm=on",
                 "-accel",
                 "kvm",
                 "-cpu",
@@ -439,6 +479,7 @@ mod tests {
             results: &results,
             payload: None,
             usb_drive: None,
+            bluetooth: None,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],
@@ -448,7 +489,7 @@ mod tests {
         });
         assert_eq!(
             args[..6],
-            ["-machine", "q35", "-accel", "tcg", "-cpu", "max"]
+            ["-machine", "q35,smm=on", "-accel", "tcg", "-cpu", "max"]
         );
         assert!(!args.iter().any(|arg| arg == "-no-reboot"));
         assert_eq!(option_values(&args, "-d"), ["cpu_reset"]);

@@ -1,6 +1,6 @@
 # 0028: systemd-sysupdate and systemd-repart write the disk, the shell drives them
 
-Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md). In the image, updates and the factory reset from Settings; the installer's screens and the signature of the kernel image are not built yet.
+Status: accepted (2026-12-21), amends [0001](0001-mkosi-on-pinned-arch.md), settles two choices of [0008](0008-no-in-house-privileged-code.md). In the image, updates and the factory reset from Settings; the installer's screens are not built yet.
 
 ## Context
 Milestone 2 brings updates from a USB drive with automatic rollback, and installation to the internal disk ([lifecycle.md](../design/lifecycle.md#update)). Record 0008 allows no privileged code of our own and left the choice between systemd's services and template units around its tools. Record 0001 noted that systemd-sysupdate verifies a signature only on a downloaded source. The pinned snapshot has systemd 262.
@@ -40,7 +40,7 @@ A power cut in the half minute or so after an update can still lose it: systemd-
 - The installer writes no boot entry in the firmware: an installed disk starts through the default path `EFI/BOOT`, which a firmware that prefers another system's entry may pass over.
 - The image needs `dosfstools` and `mtools`, which systemd-repart runs to fill the boot partition.
 - The milestone is judged by updates interrupted at 100 random instants: the machine always starts again with its data ([ARCHITECTURE.md](../../ARCHITECTURE.md)). Each tested snapshot of `main` ([0033](0033-main-is-the-unstable-line.md)) goes through ten, and the `image` workflow started by hand through a hundred. The tests reset the machine, which keeps what the system had written: what a drive's own cache loses in a power cut is not simulated. The data they check is a file written before the update.
-- The level 3 scenario `factory-reset` requests a reset while an update is being written, on a disk too small for a third slot: the same version starts again, without the player's data. Not tested (2026-12-22): a reset with no update under way, a reset after an update that a power cut interrupted, and a reset requested before the installation medium starts.
+- The level 3 scenario `factory-reset` requests a reset while an update is being written, on a disk too small for a third slot: the same version starts again, without the player's data and with the first boot. Not tested (2026-12-22): a reset with no update under way, a reset after an update that a power cut interrupted, and a reset requested before the installation medium starts.
 
 ## What would change it
 systemd-sysinstall able to install the kernel image where systemd-sysupdate looks for it: the shell could call it without a unit of ours. A snapshot whose systemd no longer has `org.freedesktop.sysupdate1`, and whose Varlink interface cannot install a version yet: a template unit running the command-line tool, as record 0008 foresaw. The end of `file://` sources: RAUC.

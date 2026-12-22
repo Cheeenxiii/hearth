@@ -7,7 +7,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | **Power and lifecycle** | | | |
 | Power on to the first screen (firmware's picture or dark, then flat `bgBase`, then the boot scene) | Boot scene | [lifecycle.md](lifecycle.md#boot) | M0 |
 | Boot after an update, boot of the previous version after a failed update | Boot scene, notice | [lifecycle.md](lifecycle.md#boot) | M2 |
-| First boot: language, controller, date and time, display, first games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M8 |
+| First boot: language, controller, date and time, interface size, games | T4 Stage | [lifecycle.md](lifecycle.md#first-boot) | M8 |
 | Sleep (power key, menu, idle timer) and wake | Black, then the place that was there | [lifecycle.md](lifecycle.md#sleep-and-wake) | M1 |
 | Screen dimming and screen off when idle | Dimmed screen | [lifecycle.md](lifecycle.md#idle) | M1 |
 | Power menu (Sleep, Restart, Power off) | T6 Dialog | [lifecycle.md](lifecycle.md#power-menu) | M1 |

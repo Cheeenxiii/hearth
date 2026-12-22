@@ -24,6 +24,8 @@ pub struct Paths {
     pub settings: PathBuf,
     /// The update of the system applied last.
     pub update: PathBuf,
+    /// The record of the first boot.
+    pub first_boot: PathBuf,
 }
 
 impl Paths {
@@ -38,6 +40,7 @@ impl Paths {
             saves: data.join("saves"),
             settings: data.join("settings.toml"),
             update: data.join("update.toml"),
+            first_boot: data.join("first-boot.toml"),
         }
     }
 

@@ -3,7 +3,8 @@
 //! the `Hearth.Shell` QML module.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
-//! ICU, which formats the time and date, through pkg-config.
+//! ICU, which formats the time and date and knows the time zones, through
+//! pkg-config.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -19,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 53] = [
+const QML_FILES: [&str; 59] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -32,6 +33,8 @@ const QML_FILES: [&str; 53] = [
     "qml/Hearth/Shell/SettingsView.qml",
     "qml/Hearth/Shell/AboutPage.qml",
     "qml/Hearth/Shell/FactoryResetStage.qml",
+    "qml/Hearth/Shell/FirstBootView.qml",
+    "qml/Hearth/Shell/ZonePage.qml",
     "qml/Hearth/Shell/ImportView.qml",
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
@@ -40,6 +43,7 @@ const QML_FILES: [&str; 53] = [
     "qml/Hearth/Shell/UpdateStage.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
+    "qml/Hearth/Shell/Wordmark.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
@@ -68,6 +72,9 @@ const QML_FILES: [&str; 53] = [
     "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/LevelRow.qml",
+    "qml/Hearth/Shell/ChoiceRow.qml",
+    "qml/Hearth/Shell/ChoiceList.qml",
+    "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/RowList.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/PillButton.qml",
@@ -141,15 +148,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qt_module("Quick")
         .qt_module("WaylandClient")
         .files([
+            "src/bridge/clock.rs",
             "src/bridge/input.rs",
+            "src/bridge/language.rs",
             "src/bridge/controller.rs",
             "src/bridge/text_entry.rs",
             "src/bridge/host.rs",
         ])
         .cpp_file("cpp/drive_covers.h")
         .cpp_file("cpp/drive_covers.cpp")
+        .cpp_file("cpp/language.h")
+        .cpp_file("cpp/language.cpp")
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
+        .cpp_file("cpp/time_zone.h")
+        .cpp_file("cpp/time_zone.cpp")
         .cpp_file("cpp/wall_clock.h")
         .cpp_file("cpp/wall_clock.cpp");
     // SAFETY: only a source file and include directories are added; cxx-qt's own

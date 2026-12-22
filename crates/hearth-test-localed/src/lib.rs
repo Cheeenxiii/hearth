@@ -6,6 +6,8 @@
 
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
+use zbus::fdo;
+use zbus::object_server::SignalEmitter;
 
 const BUS_NAME: &str = "org.freedesktop.locale1";
 const PATH: &str = "/org/freedesktop/locale1";
@@ -19,6 +21,17 @@ impl Localed {
     #[zbus(property)]
     fn locale(&self) -> Vec<String> {
         self.locale.clone()
+    }
+
+    async fn set_locale(
+        &mut self,
+        locale: Vec<String>,
+        _interactive: bool,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        self.locale = locale;
+        self.locale_changed(&emitter).await?;
+        Ok(())
     }
 }
 
@@ -38,7 +51,7 @@ impl FakeLocaled {
         Ok(Self { connection })
     }
 
-    /// Changes `LANG`, as `SetLocale` does.
+    /// Changes `LANG`, as another client than the shell does.
     pub fn set_locale(&self, lang: &str) -> zbus::Result<()> {
         let localed = self
             .connection

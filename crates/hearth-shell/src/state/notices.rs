@@ -60,6 +60,10 @@ pub enum NoticeKind {
     PowerOffFailed,
     /// The factory reset could not be requested; nothing is erased.
     ResetFailed,
+    /// The clock or its time zone could not be set.
+    ClockFailed,
+    /// The language could not be set.
+    LanguageFailed,
     /// The picture moved to another display.
     NowShowing(DisplayName),
     /// The compositor could not apply a choice of screens.
@@ -135,6 +139,8 @@ impl NoticeKind {
             | Self::RestartFailed
             | Self::PowerOffFailed
             | Self::ResetFailed
+            | Self::ClockFailed
+            | Self::LanguageFailed
             | Self::SwitchFailed
             | Self::UpdateStopped => Class::Failure,
         }

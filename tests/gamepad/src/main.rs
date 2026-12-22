@@ -25,6 +25,9 @@ use crate::controller::Controller;
 use crate::drive::Driver;
 use crate::recording::Recording;
 
+/// Made by systemd in the boot that carried out a factory reset.
+const RESET_COMPLETE: &str = "/run/systemd/factory-reset-complete";
+
 #[derive(Parser)]
 struct Args {
     /// The machine has a controller of its own.
@@ -67,8 +70,12 @@ enum Mode {
         #[arg(long)]
         pictured: bool,
     },
-    /// Has the console erase everything from Settings, while it writes an update.
-    EraseEverything,
+    /// Goes through the first boot, has the console erase everything from Settings while it
+    /// writes an update, then goes through the first boot of the console made new again.
+    FactoryReset,
+    /// Starts the first game, kills InputPlumber during play, plays on once it is
+    /// back, and goes to home and back.
+    KillInputPlumber { recording: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -103,11 +110,13 @@ fn main() -> Result<()> {
             driver.replay(&recording)?;
             driver.round_trip()?;
         }
-        Mode::EraseEverything => {
+        Mode::FactoryReset => {
             let mut driver = Driver::start_with_update(handheld)?;
-            driver.open_reset_dialog()?;
-            driver.write_update()?;
-            driver.erase()?;
+            if !Path::new(RESET_COMPLETE).exists() {
+                driver.open_reset_dialog()?;
+                driver.write_update()?;
+                driver.erase()?;
+            }
         }
         Mode::Import { recording } => {
             let recording = read(&recording)?;
@@ -120,6 +129,15 @@ fn main() -> Result<()> {
             let mut driver = Driver::start_with_update(handheld)?;
             driver.apply_update()?;
             driver.restart_updated(pictured)?;
+        }
+        Mode::KillInputPlumber { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.launch_first_game()?;
+            driver.replay(&recording)?;
+            driver.kill_input_plumber()?;
+            driver.replay(&recording)?;
+            driver.round_trip()?;
         }
     }
     println!("done");

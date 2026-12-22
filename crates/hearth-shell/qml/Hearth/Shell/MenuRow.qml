@@ -3,7 +3,8 @@ import Hearth.Design
 
 // A row of a list: a label, then what it holds, if anything: a value, which
 // left and right cycle unless told otherwise, a toggle, or the caret of the
-// page it opens. A value too long to stand beside its label goes under it,
+// page it opens, which may follow a value. A value too long to stand beside
+// its label goes under it,
 // smaller, in the same height.
 RowFrame {
     id: root
@@ -13,17 +14,17 @@ RowFrame {
     // Empty for a row without a value.
     property string value: ""
     property real valueMaxWidth: Infinity
-    // Whether left and right change the value.
-    property bool cycles: value !== "" && !toggles
     property bool toggles: false
     // Whether the toggle is on.
     property bool on: false
     property bool opensPage: false
+    // Whether left and right change the value.
+    property bool cycles: value !== "" && !toggles && !opensPage
     readonly property real chevronsWidth: 2 * (metrics.chevronSize + choice.spacing) - metrics.chevronOffset
     readonly property real toggleRoom: toggles ? metrics.toggleWidth + choice.spacing : 0
     // What the label and the value share, the chevrons counted focused or
     // not, so that focus moves nothing.
-    readonly property real room: width - contentX - metrics.rowPadding - (cycles ? chevronsWidth : 0) - toggleRoom
+    readonly property real room: width - contentX - metrics.rowPadding - (cycles ? chevronsWidth : 0) - (opensPage ? metrics.chevronSize + choice.spacing : 0) - toggleRoom
     readonly property bool stacked: value !== "" && label.implicitWidth + metrics.rowPadding + Math.min(valueSize.advanceWidth, valueMaxWidth) > room
 
     TextMetrics {
@@ -51,7 +52,7 @@ RowFrame {
     Row {
         id: choice
 
-        readonly property bool cycles: root.cycles && root.focused && !root.held
+        readonly property bool showsChevrons: root.cycles && root.focused && !root.held
         readonly property real valueOffset: root.stacked ? root.metrics.bodyLine / 2 : 0
         readonly property color tint: root.focused || root.held ? root.tint : Tokens.textSecondary
 
@@ -59,11 +60,11 @@ RowFrame {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         // The stroke of the last chevron ends where the values end.
-        anchors.rightMargin: root.metrics.rowPadding - (cycles || root.opensPage ? root.metrics.chevronOffset : 0)
+        anchors.rightMargin: root.metrics.rowPadding - (showsChevrons || root.opensPage ? root.metrics.chevronOffset : 0)
         spacing: root.toggles ? root.metrics.space3 : root.metrics.space2
 
         Icon {
-            visible: choice.cycles
+            visible: choice.showsChevrons
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: choice.valueOffset
             size: root.metrics.chevronSize
@@ -91,7 +92,7 @@ RowFrame {
         }
 
         Icon {
-            visible: choice.cycles || root.opensPage
+            visible: choice.showsChevrons || root.opensPage
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: choice.valueOffset
             size: root.metrics.chevronSize

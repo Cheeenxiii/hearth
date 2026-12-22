@@ -20,6 +20,7 @@ use std::time::Instant;
 use anyhow::Context;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::drm::compositor::FrameFlags;
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
@@ -29,29 +30,29 @@ use smithay::backend::input::{
     AbsolutePositionEvent, Event, InputEvent, KeyState, KeyboardKeyEvent, TouchSlot,
 };
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
-use smithay::backend::renderer::{Color32F, ImportDma};
-use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::session::libseat::LibSeatSession;
-use smithay::backend::session::{Event as SessionEvent, Session};
-use smithay::backend::udev::{self, UdevBackend, UdevEvent};
-use smithay::input::keyboard::FilterResult;
-use smithay::output::{Mode, Output, PhysicalProperties, Scale};
-use smithay::reexports::calloop::RegistrationToken;
-use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, connector as kms, crtc};
-use smithay::reexports::input::event::touch::TouchEventSlot;
-use smithay::reexports::input::{DeviceCapability, Libinput};
-use smithay::reexports::rustix::fs::OFlags;
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{DeviceFd, Logical, Point, Raw, SERIAL_COUNTER};
-use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
 use smithay::backend::renderer::element::{
     RenderElementStates, default_primary_scanout_output_compare,
 };
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::{Color32F, ImportDma};
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{self, UdevBackend, UdevEvent};
 use smithay::desktop::utils::{
     surface_primary_scanout_output, update_surface_primary_scanout_output,
 };
-use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags;
+use smithay::input::keyboard::FilterResult;
+use smithay::output::{Mode, Output, PhysicalProperties, Scale};
+use smithay::reexports::calloop::RegistrationToken;
+use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags};
+use smithay::reexports::drm::control::{connector as kms, crtc};
+use smithay::reexports::input::event::touch::TouchEventSlot;
+use smithay::reexports::input::{DeviceCapability, Libinput};
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{DeviceFd, Logical, Point, Raw, SERIAL_COUNTER};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
 
 use crate::backend::{Backend, RenderOutcome};
@@ -589,7 +590,11 @@ impl Gpu {
             .build()
             .context("cannot describe the render formats")?;
         let scanout = builder
-            .add_preference_tranche(scanout_device, Some(TrancheFlags::Scanout), plane_formats)
+            .add_preference_tranche(
+                scanout_device,
+                Some(linux_dmabuf::zwp_linux_dmabuf_feedback_v1::TrancheFlags::Scanout),
+                plane_formats,
+            )
             .build()
             .context("cannot describe the scan-out formats")?;
         Ok(SurfaceFeedback { render, scanout })

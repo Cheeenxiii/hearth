@@ -9,8 +9,9 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT, Machine, ROUND_TRIPS,
-    SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
+    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT,
+    Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
+    WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -72,7 +73,7 @@ Requisite={units}
 Type=oneshot
 ExecStart=/usr/bin/systemctl --user kill --kill-whom=main --signal={signal} hearth-compositor.service
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -96,7 +97,7 @@ OnFailureJobMode=replace-irreversibly
 Type=oneshot
 ExecStart=/usr/bin/false
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -125,6 +126,13 @@ const TEST_ROM: &str = "games/hearth-test.gba";
 /// Folder of the payload that holds the games to import.
 pub const PAYLOAD_GAMES: &str = "games";
 
+/// Files the wireless scenario expects in the payload besides the access point's tools and
+/// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
+/// the library it runs on.
+const RADIOS_BINARY: &str = "radios/hearth-test-radios";
+pub const RADIOS_GAMEPAD: &str = "radios/gamepad.py";
+pub const RADIOS_BUMBLE: &str = "radios/bumble.whl";
+
 /// Seconds of play in the play scenario.
 pub const PLAY_SECONDS: u32 = 600;
 
@@ -137,7 +145,21 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Update | Scenario::Rollback | Scenario::PowerCuts | Scenario::FactoryReset => {
             &[GAMEPAD_BINARY]
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Wireless => &[
+            RADIOS_BINARY,
+            RADIOS_GAMEPAD,
+            RADIOS_BUMBLE,
+            "radios/hostapd.conf",
+            "radios/udhcpd.conf",
+            "radios/hostapd",
+            "radios/iw",
+            "radios/busybox",
+            "radios/btattach",
+        ],
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
@@ -150,6 +172,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::SystemFailure
         | Scenario::Rescue
         | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
         | Scenario::Install => &[],
     }
 }
@@ -166,11 +189,16 @@ Type=9p
 Options=ro,trans=virtio,version=9p2000.L,msize=262144
 ";
 
-/// Guest unit that installs the checks outside `/run` and the player's data, both of which
-/// game units see empty, before the session starts.
+/// Where the guest runs the checks from, on its root partition: the checks start themselves
+/// as the engine of game units, which see `/run`, where the payload is, and `/var` empty.
+const GAMES_CHECK_PATH: &str = "/srv/hearth-vm/hearth-games-systemd";
+
+/// Guest unit that installs the checks at [`GAMES_CHECK_PATH`] before the session starts.
 const PAYLOAD_SERVICE: &str = "hearth-vm-payload.service";
 
-const PAYLOAD_SERVICE_UNIT: &str = "\
+fn payload_service_unit() -> String {
+    format!(
+        "\
 [Unit]
 Description=Install the game unit checks from the VM test payload
 ConditionPathExists=!/etc/initrd-release
@@ -179,8 +207,10 @@ Before=hearth-session.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
-";
+ExecStart=/usr/bin/install -D --mode=0755 /run/payload/{GAMES_CHECK_BINARY} {GAMES_CHECK_PATH}
+"
+    )
+}
 
 /// System unit that imports the payload's games into the player's library, as the
 /// player, before the session starts.
@@ -238,24 +268,28 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),
-        Scenario::FactoryReset => "erase-everything".to_owned(),
+        Scenario::FactoryReset => "factory-reset".to_owned(),
+        Scenario::InputPlumberKilled => {
+            format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
+        }
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
     };
-    let (done, before) = match scenario {
-        Scenario::Update | Scenario::PowerCuts => (ON_TRIAL, String::new()),
+    let (condition, before) = match scenario {
+        Scenario::Update | Scenario::PowerCuts => {
+            (format!("ConditionPathExists=!{ON_TRIAL}\n"), String::new())
+        }
         Scenario::Rollback => (
-            UPDATE_APPLIED,
+            format!("ConditionPathExists=!{UPDATE_APPLIED}\n"),
             format!("ExecStartPre=/usr/bin/touch {UPDATE_APPLIED}\n"),
         ),
-        _ => ("/run/systemd/factory-reset-complete", String::new()),
+        _ => (String::new(), String::new()),
     };
     format!(
         "\
 [Unit]
 Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
-ConditionPathExists=!{done}
-RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
+{condition}RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
 Wants=inputplumber.service
 After=inputplumber.service
 
@@ -266,7 +300,7 @@ SuccessExitStatus=SIGTERM
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
 {before}ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
-        scenario.name()
+        scenario
     )
 }
 
@@ -350,6 +384,76 @@ ConditionKernelCommandLine=!hearth.installer
 Type=oneshot
 ExecStart=/usr/bin/test -O /var/lib/hearth/{INSTALLED_FILE}
 ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/slaves/vda3
+"
+    )
+}
+
+/// System unit of the wireless scenario: an access point on the second of two simulated
+/// Wi-Fi radios, in a network namespace of its own, so that the console reaches it only
+/// over the air.
+const ACCESS_POINT_SERVICE: &str = "hearth-vm-access-point.service";
+
+const ACCESS_POINT_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Wi-Fi networks in range (VM wireless scenario)
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/modprobe mac80211_hwsim radios=2
+ExecStart=/usr/bin/ip netns add hearth-vm-air
+ExecStart=/run/payload/radios/iw phy phy1 set netns name hearth-vm-air
+ExecStart=/usr/bin/ip -n hearth-vm-air link add br0 type bridge
+ExecStart=/usr/bin/ip -n hearth-vm-air address add 10.90.0.1/24 dev br0
+ExecStart=/usr/bin/ip -n hearth-vm-air link set br0 up
+# hostapd derives the addresses of its three networks from this one, which NetworkManager
+# may have changed.
+ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
+# NetworkManager turns every radio of the machine off with the Wi-Fi, this one too.
+ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.service && [ \"$$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled)\" = \"b true\" ]; do sleep 0.2; done'
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
+";
+
+/// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
+/// which `gamepad.py` emulates on the host.
+const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
+
+const ADAPTER_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Bluetooth adapter on a serial port (VM wireless scenario)
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+
+[Service]
+Type=exec
+ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 115200
+";
+
+/// Drop-in of the network services in the wireless scenario: they start only once the
+/// compositor listens, so a session that waited for one of them would never start.
+/// The drop-ins also apply in the initrd, which must not start them either.
+const LATE_NETWORK_DROPIN: &str = "\
+[Service]
+ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
+";
+
+/// User unit of the wireless scenario: pairs the gamepad and joins the networks as the
+/// shell does.
+fn wireless_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Use the radios as the player's session (VM wireless scenario)
+After=hearth-compositor.service
+Requisite=hearth-compositor.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=/run/payload/{RADIOS_BINARY}
 "
     )
 }
@@ -469,7 +573,9 @@ ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nEnvironment=__EGL_VENDOR_LIBRARY_
 
 /// User unit of the games scenario: runs the checks against the compositor once it is
 /// ready, with the player's data directory as the one game units must not see.
-const GAMES_CHECK_UNIT_FILE: &str = "\
+fn games_check_unit() -> String {
+    format!(
+        "\
 [Unit]
 Description=Check game units against the compositor (VM games scenario)
 After=hearth-compositor.service
@@ -477,9 +583,11 @@ Requisite=hearth-compositor.service
 
 [Service]
 Type=oneshot
-SyslogIdentifier=hearth-games-check
-ExecStart=/var/lib/hearth-vm/hearth-games-systemd run /var/lib/hearth
-";
+SyslogIdentifier={GAMES_CHECK_IDENTIFIER}
+ExecStart={GAMES_CHECK_PATH} run /var/lib/hearth
+"
+    )
+}
 
 /// Directory of runtime user units, searched by every user service manager.
 const RUNTIME_USER_UNITS: &str = "/run/systemd/user";
@@ -544,7 +652,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem => {}
+        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
         Scenario::Services => credentials.push(Credential::new(
             "tmpfiles.extra",
             session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
@@ -606,6 +714,29 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             ]
             .concat(),
         )),
+        Scenario::Wireless => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{ACCESS_POINT_SERVICE}"),
+                ACCESS_POINT_SERVICE_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{ADAPTER_SERVICE}"),
+                ADAPTER_SERVICE_UNIT,
+            ),
+            Credential::new(
+                "systemd.unit-dropin.NetworkManager.service",
+                LATE_NETWORK_DROPIN,
+            ),
+            Credential::new(
+                "systemd.unit-dropin.systemd-resolved.service",
+                LATE_NETWORK_DROPIN,
+            ),
+            Credential::new(
+                "tmpfiles.extra",
+                session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
+            ),
+        ]),
         Scenario::Controller => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -613,7 +744,10 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => credentials.extend([
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
@@ -654,14 +788,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
                     format!("systemd.extra-unit.{PAYLOAD_SERVICE}"),
-                    PAYLOAD_SERVICE_UNIT,
+                    payload_service_unit(),
                 ),
                 // The checks drive game units as the shell does, so the shell, which
                 // would take over the units they start, is masked.
                 Credential::new(
                     "tmpfiles.extra",
                     [
-                        session_unit_tmpfiles(GAMES_CHECK_UNIT, GAMES_CHECK_UNIT_FILE),
+                        session_unit_tmpfiles(GAMES_CHECK_UNIT, &games_check_unit()),
                         format!("L {RUNTIME_USER_UNITS}/{SHELL_UNIT} - - - - /dev/null\n"),
                     ]
                     .concat(),
@@ -710,7 +844,16 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Controller => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Wireless => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={ACCESS_POINT_SERVICE} systemd.wants={ADAPTER_SERVICE}"
+            );
+        }
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
@@ -728,6 +871,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::EarlyCrash
         | Scenario::Hang
         | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
         | Scenario::Services
         | Scenario::Install => {}
     }
@@ -779,7 +923,6 @@ fn file(path: &str, content: &str) -> String {
 mod tests {
     use super::*;
     use crate::vm::output::parse;
-    use crate::vm::scenario::GAMES_CHECK_IDENTIFIER;
 
     fn decode(encoded: &str) -> String {
         let bytes = BASE64.decode(encoded).unwrap_or_default();
@@ -923,7 +1066,6 @@ mod tests {
             ]
         );
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
-        assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
         assert!(services_unit().contains("\nWants=dev-disk-by\\x2dlabel-HEARTHUSB.device\n"));
         assert!(
             gamepad_unit(Scenario::Controller, machine(&[], 0)).contains(&format!(
@@ -944,10 +1086,16 @@ mod tests {
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
         )));
         assert!(TEST_ROM.starts_with("games/"));
-        assert!(
-            GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
-        );
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
+    }
+
+    #[test]
+    fn the_games_check_runs_from_where_game_units_can_start_it() {
+        assert!(payload_service_unit().contains(&format!(" {GAMES_CHECK_PATH}\n")));
+        assert!(games_check_unit().contains(&format!("\nExecStart={GAMES_CHECK_PATH} run ")));
+        for replaced in ["/home/", "/tmp/", "/var/", "/run/"] {
+            assert!(!GAMES_CHECK_PATH.starts_with(replaced), "{replaced}");
+        }
     }
 
     #[test]
