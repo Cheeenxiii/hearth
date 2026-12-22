@@ -261,6 +261,12 @@ impl Displays {
         self.has_choice().then(|| self.enabled_mode())
     }
 
+    /// Whether the console's own panel is on.
+    pub fn panel_enabled(&self) -> bool {
+        self.built_in()
+            .is_some_and(|panel| self.configuration.enabled.contains(&panel.id))
+    }
+
     /// When [`Displays::tick`] has something to do.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         self.resting.map(|(_, at)| at)

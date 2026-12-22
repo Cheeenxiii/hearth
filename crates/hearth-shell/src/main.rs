@@ -16,14 +16,14 @@ use cxx_qt_lib::QGuiApplication;
 use futures_util::future::{self, Either};
 use hearth_games::{Engines, Games};
 use hearth_shell::bridge::host::Host;
-use hearth_shell::controller::ShellController;
+use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::library::Library;
-use hearth_shell::logind;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
 use hearth_shell::service;
 use hearth_shell::settings::Settings;
-use hearth_shell::state::Shell;
+use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
+use hearth_shell::{audio, backlight, logind};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -92,6 +92,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     // The supervisor thread opens the library and connects to systemd, then
     // waits for the Qt side before it recovers a game and serves commands.
     let (commands, receiver) = async_channel::unbounded::<Command>();
+    let (volume, volumes) = audio::channel();
+    let (brightness, brightnesses) = async_channel::unbounded();
     let (ready, opened) = mpsc::sync_channel(1);
     let supervised = settings.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
@@ -122,19 +124,26 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         warn!("a report arrived after the shell closed");
                     }
                 };
-                let follow_logind = future::join(
-                    logind::watch_sleep(report.clone()),
+                let volume_report = report.clone();
+                let audio =
+                    audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
+                if let Err(error) = audio {
+                    error!(%error, "cannot follow the volume");
+                }
+                let follow_system = future::join3(
+                    logind::watch_power(report.clone()),
                     logind::watch_lid(report.clone()),
+                    backlight::serve(brightnesses, report.clone()),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
-                // logind is followed for as long as the supervisor serves.
+                // logind and the backlight are followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
                     supervisor.recover(&library).await;
                     supervisor.run(receiver).await;
                 });
                 if let Either::Right((_, served)) =
-                    future::select(served, Box::pin(follow_logind)).await
+                    future::select(served, Box::pin(follow_system)).await
                 {
                     served.await;
                 }
@@ -150,7 +159,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let mut app = QGuiApplication::new();
     let ui_scale = settings.ui_scale;
     let shell = Shell::new(library, settings.displays);
-    let controller = ShellController::create(shell, commands, ui_scale);
+    let services = Services {
+        supervisor: commands,
+        volume,
+        brightness,
+    };
+    let controller = ShellController::create(shell, services, ui_scale);
     let mut host = Host::bind(controller)?;
     let qt_thread = host
         .qt_thread()

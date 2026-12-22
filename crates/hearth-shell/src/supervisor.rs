@@ -5,7 +5,8 @@
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
 //! state machine issued them, so a sleep follows the pause issued before
 //! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
-//! by the game's exit if the game ended instead, otherwise, like a resume,
+//! after the length of its session, by the game's exit if the game ended
+//! instead, otherwise, like a resume,
 //! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
 //! A kill is answered by the game's exit alone.
 //! A stop that finds no game is not answered: the game already ended by
@@ -24,10 +25,10 @@ use hearth_games::{Engines, Exit, Game, GameId, Games, Launch, PausedSave, Recov
 use tracing::{error, info, warn};
 
 use crate::library::Library;
-use crate::logind;
+use crate::logind::{self, Answer};
 use crate::paths::Paths;
 use crate::settings::Settings;
-use crate::state::{Input, Memory, RecoveredGame};
+use crate::state::{Input, Memory, PowerRequest, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -39,12 +40,12 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
-    /// logind `Suspend`, where logind can suspend.
-    Suspend,
-    /// Releases the sleep inhibitor: the system may suspend.
-    AllowSleep,
-    /// Takes the sleep inhibitor again.
-    DelaySleep,
+    /// Asks logind for a sleep, a restart or a power off.
+    Request(PowerRequest),
+    /// Releases the inhibitor of sleep and shutdown: the system may go on.
+    ReleaseInhibitor,
+    /// Takes the inhibitor again.
+    TakeInhibitor,
     /// Stores the mode of each external display.
     StoreDisplays(Memory),
 }
@@ -110,8 +111,9 @@ pub struct Supervisor<R> {
     settings: Settings,
     current: Option<Game>,
     session: Option<Session>,
-    /// logind's delay inhibitor for sleep, held while the console is awake.
-    sleep_delay: Option<zbus::OwnedFd>,
+    /// logind's delay inhibitor for sleep and shutdown, held while the console
+    /// is awake.
+    inhibitor: Option<zbus::OwnedFd>,
     report: R,
 }
 
@@ -132,7 +134,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             settings,
             current: None,
             session: None,
-            sleep_delay: None,
+            inhibitor: None,
             report,
         }
     }
@@ -198,7 +200,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// Serves commands until the channel closes, and reports a game that
     /// ends by itself.
     pub async fn run(mut self, commands: async_channel::Receiver<Command>) {
-        self.delay_sleep().await;
+        self.take_inhibitor().await;
         let mut ended = self.watch();
         loop {
             match future::select(Box::pin(commands.recv()), ended).await {
@@ -267,28 +269,16 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.resume().await;
                 false
             }
-            Command::Suspend => {
-                match logind::suspend().await {
-                    Ok(logind::Suspend::Started) => {}
-                    Ok(logind::Suspend::Unavailable(answer)) => {
-                        info!(answer, "the console cannot sleep");
-                    }
-                    Ok(logind::Suspend::UnderWay) => {
-                        info!("a sleep or power off is already under way");
-                    }
-                    Err(error) => {
-                        error!(%error, "cannot put the console to sleep");
-                        (self.report)(Input::SleepFailed);
-                    }
-                }
+            Command::Request(request) => {
+                self.request(request).await;
                 false
             }
-            Command::AllowSleep => {
-                self.sleep_delay = None;
+            Command::ReleaseInhibitor => {
+                self.inhibitor = None;
                 false
             }
-            Command::DelaySleep => {
-                self.delay_sleep().await;
+            Command::TakeInhibitor => {
+                self.take_inhibitor().await;
                 false
             }
             Command::StoreDisplays(displays) => {
@@ -359,13 +349,35 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    async fn delay_sleep(&mut self) {
-        if self.sleep_delay.is_some() {
+    /// Asks logind for `request`. What it accepts, it announces; the rest is
+    /// reported here.
+    async fn request(&self, request: PowerRequest) {
+        match logind::request(request).await {
+            Ok(Answer::Accepted) => {}
+            Ok(Answer::Unavailable) => {
+                (self.report)(Input::SleepAvailable(false));
+                (self.report)(Input::RequestRefused(request));
+            }
+            Ok(Answer::UnderWay) => {
+                info!(?request, "a sleep or power off is already under way");
+                (self.report)(Input::RequestDropped);
+            }
+            Err(error) => {
+                error!(?request, %error, "logind refused");
+                (self.report)(Input::RequestRefused(request));
+            }
+        }
+    }
+
+    async fn take_inhibitor(&mut self) {
+        if self.inhibitor.is_some() {
             return;
         }
-        match logind::delay_sleep().await {
-            Ok(fd) => self.sleep_delay = Some(fd),
-            Err(error) => error!(%error, "cannot delay sleep: games are not paused before it"),
+        match logind::inhibit().await {
+            Ok(fd) => self.inhibitor = Some(fd),
+            Err(error) => {
+                error!(%error, "cannot delay sleep and shutdown: games are not saved before them")
+            }
         }
     }
 
@@ -396,6 +408,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         let Some(game) = &self.current else {
             return false;
         };
+        if let Some(session) = &self.session {
+            (self.report)(Input::SessionLength(session.length()));
+        }
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);

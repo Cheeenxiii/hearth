@@ -11,6 +11,7 @@
 //! no state of its own.
 
 use std::pin::Pin;
+use std::time::Duration;
 
 use async_channel::Sender;
 use cxx::UniquePtr;
@@ -21,6 +22,7 @@ use cxx_qt_lib::{
 };
 use tracing::{debug, error, info};
 
+use crate::audio::VolumeSender;
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
 use hearth_library::Game;
 
@@ -29,7 +31,7 @@ use crate::settings::UiScale;
 use crate::state::{
     self, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display, DisplayEvent,
     DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone, Mode, Notice,
-    NoticeKind, Screen, Shell, Subject,
+    NoticeKind, PowerRequest, Screen, Shell, Subject,
 };
 use crate::supervisor::Command;
 
@@ -39,11 +41,20 @@ use crate::bridge::controller::ffi;
 /// Roles of the title list model, from `Qt::UserRole`.
 const ROLES: [&str; 3] = ["name", "hue", "cover"];
 
+/// What runs the effects outside the interface.
+pub struct Services {
+    /// Games, logind and the settings.
+    pub supervisor: Sender<Command>,
+    pub volume: VolumeSender,
+    /// In percent.
+    pub brightness: Sender<u8>,
+}
+
 pub struct ShellControllerRust {
     shell: Shell,
     /// What the properties show, as last published.
     view: View,
-    commands: Sender<Command>,
+    services: Services,
     /// Presentation only, so not part of the state machine.
     button_labels: ffi::ButtonLabels,
     /// The "Interface size" setting's factor.
@@ -71,12 +82,12 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    pub fn create(shell: Shell, commands: Sender<Command>, ui_scale: UiScale) -> UniquePtr<Self> {
+    pub fn create(shell: Shell, services: Services, ui_scale: UiScale) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
                 shell,
-                commands,
+                services,
                 button_labels: ffi::ButtonLabels::Position,
                 ui_scale: ui_scale.factor(),
             }),
@@ -105,7 +116,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 22] = [
+        let changes: [(bool, Notify); 30] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -176,6 +187,32 @@ impl ShellController {
                 Self::menu_focus_changed,
             ),
             (
+                before.request_pending != after.request_pending,
+                Self::request_pending_changed,
+            ),
+            (
+                before.power_rows != after.power_rows,
+                Self::power_rows_changed,
+            ),
+            (
+                before.power_focus != after.power_focus,
+                Self::power_focus_changed,
+            ),
+            (before.volume != after.volume, Self::volume_changed),
+            (before.muted != after.muted, Self::muted_changed),
+            (
+                before.brightness != after.brightness,
+                Self::brightness_changed,
+            ),
+            (
+                before.session_minutes != after.session_minutes,
+                Self::session_minutes_changed,
+            ),
+            (
+                before.played_minutes != after.played_minutes,
+                Self::played_minutes_changed,
+            ),
+            (
                 before.screen_choice != after.screen_choice,
                 Self::screen_choice_changed,
             ),
@@ -207,9 +244,21 @@ impl ShellController {
             Effect::StopGame => Command::Stop,
             Effect::KillGame => Command::Kill,
             Effect::GameShown => Command::Shown,
-            Effect::Suspend => Command::Suspend,
-            Effect::AllowSleep => Command::AllowSleep,
-            Effect::DelaySleep => Command::DelaySleep,
+            Effect::Request(request) => Command::Request(request),
+            Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
+            Effect::TakeInhibitor => Command::TakeInhibitor,
+            Effect::SetVolume(volume) => {
+                if self.services.volume.send(volume).is_err() {
+                    error!("nothing changes the volume any more");
+                }
+                return;
+            }
+            Effect::SetBrightness(percent) => {
+                if self.services.brightness.try_send(percent).is_err() {
+                    error!("nothing changes the brightness any more");
+                }
+                return;
+            }
             Effect::StoreDisplays => Command::StoreDisplays(self.shell.display_memory().clone()),
             Effect::ConfigureDisplays {
                 serial,
@@ -227,7 +276,7 @@ impl ShellController {
             Effect::Boundary(direction) => return self.boundary_reached(ffi_direction(direction)),
             Effect::Milestone(milestone) => return self.log_milestone(milestone),
         };
-        if let Err(error) = self.commands.try_send(command) {
+        if let Err(error) = self.services.supervisor.try_send(command) {
             error!(command = ?error.into_inner(), "the game supervisor is gone");
         }
     }
@@ -466,6 +515,42 @@ impl ShellController {
         self.view.menu_focus
     }
 
+    pub(crate) fn request_pending(&self) -> bool {
+        self.view.request_pending
+    }
+
+    pub(crate) fn power_rows(&self) -> QList<i32> {
+        let mut rows = QList::default();
+        for &row in &self.view.power_rows {
+            rows.append(row.repr);
+        }
+        rows
+    }
+
+    pub(crate) fn power_focus(&self) -> i32 {
+        self.view.power_focus
+    }
+
+    pub(crate) fn volume(&self) -> i32 {
+        self.view.volume
+    }
+
+    pub(crate) fn muted(&self) -> bool {
+        self.view.muted
+    }
+
+    pub(crate) fn brightness(&self) -> i32 {
+        self.view.brightness
+    }
+
+    pub(crate) fn session_minutes(&self) -> i32 {
+        self.view.session_minutes
+    }
+
+    pub(crate) fn played_minutes(&self) -> i32 {
+        self.view.played_minutes
+    }
+
     pub(crate) fn screen_choice(&self) -> ffi::DisplayMode {
         self.view.screen_choice
     }
@@ -551,6 +636,14 @@ struct View {
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
+    request_pending: bool,
+    power_rows: Vec<ffi::PowerRow>,
+    power_focus: i32,
+    volume: i32,
+    muted: bool,
+    brightness: i32,
+    session_minutes: i32,
+    played_minutes: i32,
     screen_choice: ffi::DisplayMode,
     display_mode: ffi::DisplayMode,
     notices: Vec<NoticeView>,
@@ -600,17 +693,25 @@ impl View {
                 over: MenuOver::Game | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
-            Screen::Launching { .. } | Screen::Playing => (None, None),
+            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => (None, None),
         };
         let home = shell.home();
         let recent = shell.recent();
         let menu_entries = shell.menu_entries();
+        let power_rows = shell.power_rows();
+        let volume = shell.volume();
+        let session = shell.session_length();
+        let played = shell
+            .session_game()
+            .and_then(|game| shell.library().get(game))
+            .map_or(session, |game| game.play_time + session);
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Launching { .. } => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
+                Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
             library_open: home.view == HomeView::Library,
             recent_games: recent.games().iter().copied().map(index).collect(),
@@ -642,6 +743,18 @@ impl View {
                     .and_then(|focused| menu_entries.iter().position(|&entry| entry == focused)),
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
+            request_pending: shell.request_pending(),
+            power_focus: optional_index(
+                shell
+                    .power_menu()
+                    .and_then(|focused| power_rows.iter().position(|&row| row == focused)),
+            ),
+            power_rows: power_rows.into_iter().map(power_row).collect(),
+            volume: volume.map_or(-1, |volume| i32::from(volume.percent)),
+            muted: volume.is_some_and(|volume| volume.muted),
+            brightness: shell.brightness().map_or(-1, i32::from),
+            session_minutes: minutes(session),
+            played_minutes: minutes(played),
             screen_choice: display_mode(shell.screen_choice()),
             display_mode: display_mode(shell.display_mode()),
             notices: shell
@@ -709,8 +822,24 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Resume => ffi::MenuEntry::Resume,
         MenuEntry::Home => ffi::MenuEntry::ReturnHome,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
+        MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
+        MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
+        MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
+        MenuEntry::Power => ffi::MenuEntry::PowerEntry,
     }
+}
+
+fn power_row(row: PowerRequest) -> ffi::PowerRow {
+    match row {
+        PowerRequest::Sleep => ffi::PowerRow::Sleep,
+        PowerRequest::Restart => ffi::PowerRow::Restart,
+        PowerRequest::PowerOff => ffi::PowerRow::PowerOff,
+    }
+}
+
+fn minutes(duration: Duration) -> i32 {
+    i32::try_from(duration.as_secs() / 60).unwrap_or(i32::MAX)
 }
 
 fn display_mode(mode: Option<Mode>) -> ffi::DisplayMode {
@@ -733,6 +862,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
+        NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
+        NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
@@ -825,6 +956,8 @@ mod tests {
                     ffi::MenuEntry::Resume,
                     ffi::MenuEntry::ReturnHome,
                     ffi::MenuEntry::CloseGame,
+                    ffi::MenuEntry::VolumeRow,
+                    ffi::MenuEntry::PowerEntry,
                 ]
         );
         assert_eq!((menu.menu_focus, menu.session_game), (2, 6));
@@ -859,7 +992,7 @@ mod tests {
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
         assert!(!menu.menu_over_game);
-        assert_eq!((menu.menu_entries.len(), menu.menu_focus), (0, -1));
+        assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
 
         press(&mut shell, Action::Back);
         press(&mut shell, Action::Left);
@@ -878,7 +1011,8 @@ mod tests {
         shell.handle(0, Input::Foreground(None));
         press(&mut shell, Action::Guide);
         assert!(
-            View::of(&shell).menu_entries == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame],
+            View::of(&shell).menu_entries[..2]
+                == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame],
             "no Home entry over the recent row"
         );
         press(&mut shell, Action::Back);
@@ -891,7 +1025,7 @@ mod tests {
         assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
         assert_eq!((menu.home_dialog_focus, menu.dialog_target), (1, 1));
         assert!(menu.menu_dialog == ffi::Dialog::NoDialog);
-        assert!(menu.menu_entries == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame]);
+        assert!(menu.menu_entries[..2] == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame]);
         assert_eq!(menu.menu_focus, 0);
         Ok(())
     }
@@ -907,7 +1041,7 @@ mod tests {
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Guide);
         let menu = View::of(&shell);
-        assert!(menu.menu_entries == [ffi::MenuEntry::ReturnHome]);
+        assert!(menu.menu_entries[0] == ffi::MenuEntry::ReturnHome);
         press(&mut shell, Action::Accept);
         let closed = View::of(&shell).after(&menu);
         assert!(closed.screen == ffi::Screen::Home);
@@ -916,7 +1050,7 @@ mod tests {
 
         press(&mut shell, Action::Guide);
         let reopened = View::of(&shell).after(&closed);
-        assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (0, -1));
+        assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
         Ok(())
     }
 

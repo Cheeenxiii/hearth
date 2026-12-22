@@ -36,7 +36,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 9] = [
+const IMPLEMENTED: [&str; 11] = [
     "Asleep",
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
@@ -46,17 +46,15 @@ const IMPLEMENTED: [&str; 9] = [
     LAUNCHING,
     LAUNCHING_SPINNER,
     "Playing",
+    POWER_MENU,
+    SHUTTING_DOWN,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 7] = [
+const GAPS: [(&str, &str); 3] = [
     (HOME_RECENT, "button:Import"),
     (HOME_RECENT, "button:Settings"),
-    ("HOME menu", "entry:Sleep"),
-    ("HOME menu", "entry:Power"),
-    ("HOME menu", "row:Volume"),
-    ("HOME menu", "row:Brightness"),
     ("HOME menu", "row:Layout"),
 ];
 
@@ -81,16 +79,18 @@ struct Plan {
     /// Whether the console has a panel of its own and an external display
     /// comes and goes.
     displays: bool,
+    can_sleep: bool,
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 3] = [
+const PLANS: [Plan; 4] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
         depth: 11,
         displays: false,
+        can_sleep: true,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -114,6 +114,7 @@ const PLANS: [Plan; 3] = [
         ],
         depth: 5,
         displays: false,
+        can_sleep: true,
     },
     Plan {
         games: 1,
@@ -127,6 +128,22 @@ const PLANS: [Plan; 3] = [
         ],
         depth: 6,
         displays: true,
+        can_sleep: true,
+    },
+    // The power key opens the power menu instead.
+    Plan {
+        games: 1,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: false,
     },
 ];
 /// A display of the walk.
@@ -200,12 +217,20 @@ const LIBRARY_SUSPENDED: [Symbol; SUSPENDED.len() + LIBRARY.len()] = {
     path
 };
 
+const VOLUME: Volume = Volume {
+    percent: 50,
+    muted: false,
+};
+const BRIGHTNESS: u8 = 50;
+
 const HOME_RECENT: &str = "Home Recent";
 const HOME_LIBRARY: &str = "Home Library";
 const LAUNCHING: &str = "Launching";
 const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
+const POWER_MENU: &str = "Power menu";
+const SHUTTING_DOWN: &str = "Shutting down";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -237,6 +262,8 @@ struct Edge {
     target: Option<String>,
     clears_stack: bool,
     closes_layers: bool,
+    /// Whether it asks something of logind.
+    request: bool,
 }
 
 /// One condition of a `when`.
@@ -337,6 +364,7 @@ impl Graph {
                         target: string(action, "target"),
                         clears_stack: flag(action, "clears_stack"),
                         closes_layers: flag(action, "closes_layers"),
+                        request: action.contains_key("request"),
                     })
                 })
                 .collect::<Result<_, Error>>()?;
@@ -465,7 +493,24 @@ fn view(shell: &Shell) -> View {
             focus: Some(focus),
         }
     };
+    if shell.power_menu().is_some() {
+        let row = |row| match row {
+            PowerRequest::Sleep => Element::named("row", "Sleep"),
+            PowerRequest::Restart => Element::named("row", "Restart"),
+            PowerRequest::PowerOff => Element::named("row", "Power off"),
+        };
+        return View {
+            node: POWER_MENU,
+            elements: shell.power_rows().into_iter().map(row).collect(),
+            focus: shell.power_menu().map(row),
+        };
+    }
     match &shell.screen {
+        Screen::ShuttingDown => View {
+            node: SHUTTING_DOWN,
+            elements: Vec::new(),
+            focus: None,
+        },
         Screen::Home {
             dialog: Some(shown),
         }
@@ -502,7 +547,11 @@ fn view(shell: &Shell) -> View {
                 MenuEntry::Resume => Element::named("entry", "Resume"),
                 MenuEntry::Home => Element::named("entry", "Home"),
                 MenuEntry::CloseGame => Element::named("entry", "Close game"),
+                MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
+                MenuEntry::Brightness => Element::named("row", "Brightness"),
+                MenuEntry::Sleep => Element::named("entry", "Sleep"),
+                MenuEntry::Power => Element::named("entry", "Power"),
             };
             View {
                 node: "HOME menu",
@@ -601,6 +650,11 @@ struct Expect<'a> {
     games: usize,
     /// Whether an external display is connected beside the console's panel.
     external: bool,
+    /// Whether the console's own panel is on, which has a backlight.
+    panel: bool,
+    can_sleep: bool,
+    /// Whether a choice asked something of logind, which has not answered.
+    pending: bool,
 }
 
 impl Expect<'_> {
@@ -644,10 +698,11 @@ impl Expect<'_> {
                 .is_some_and(|focus| focus.id == Element::game(game).id)
         };
         Ok(match name {
-            // The shell has no such phase, writes nothing, and has no entry
-            // that sends a power request, yet.
-            "first-boot" | "installer" | "write-in-progress" | "request-pending" => false,
-            "sleep-available" => true,
+            // The shell has no such phase and writes nothing, yet.
+            "first-boot" | "installer" | "write-in-progress" => false,
+            "request-pending" => self.pending,
+            "sleep-available" => self.can_sleep,
+            "backlight" => self.panel,
             "home-recent" => self
                 .stack
                 .iter()
@@ -671,8 +726,12 @@ impl Expect<'_> {
 
     /// Whether `view`, the node on top, shows the elements the graph names:
     /// each named element of its actions while one of them holds, and no
-    /// other.
+    /// other. A pending request holds the choices, which still show.
     fn check_elements(&self, view: &View) -> Result<(), String> {
+        let shown = Expect {
+            pending: false,
+            ..*self
+        };
         let node = self.graph.node(view.node)?;
         let mut named = BTreeMap::new();
         for edge in &node.actions {
@@ -681,7 +740,7 @@ impl Expect<'_> {
             };
             let shows = named.entry(on).or_insert(false);
             if !GAPS.contains(&(view.node, on)) {
-                *shows |= self.holds(&edge.when)?;
+                *shows |= shown.holds(&edge.when)?;
             }
         }
         for (on, expected) in &named {
@@ -789,6 +848,9 @@ impl Expect<'_> {
 
     fn back(&self) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
+        if self.waits(node) {
+            return Ok(self.same());
+        }
         match node.back.as_str() {
             "pop" => {
                 let mut stack = self.stack.to_vec();
@@ -800,7 +862,16 @@ impl Expect<'_> {
         }
     }
 
+    /// Whether the node on top waits for logind's answer: B and HOME do
+    /// nothing meanwhile.
+    fn waits(&self, node: &Node) -> bool {
+        self.pending && node.actions.iter().any(|edge| edge.request)
+    }
+
     fn home(&self) -> Result<Outcome, String> {
+        if self.waits(self.graph.node(self.top())?) {
+            return Ok(self.same());
+        }
         self.home_on(self.stack.to_vec(), false)
     }
 
@@ -834,10 +905,17 @@ impl Expect<'_> {
                     Err(format!("`{top}` closes all without the HOME menu under it"))
                 }
             }
-            "deferred" if !after_event => Ok(Outcome {
-                home_pending: !self.home_pending,
-                ..self.same()
-            }),
+            "deferred" if !after_event => {
+                let entered = if stack.len() == self.stack.len() {
+                    Entered::Same
+                } else {
+                    Entered::Return
+                };
+                Ok(Outcome {
+                    home_pending: !self.home_pending,
+                    ..self.with(stack, entered)
+                })
+            }
             "deferred" | "none" => Ok(self.with(stack, Entered::Same)),
             other => Err(format!("`home = {other}` is not walked yet")),
         }
@@ -959,6 +1037,14 @@ impl Expect<'_> {
             }
         };
         if !kept.is_empty() {
+            // A game that maps under a layer pauses, under the HOME menu.
+            if stack
+                .last()
+                .is_some_and(|top| top.node == self.graph.playing)
+                && kept[0].node != self.graph.home_menu
+            {
+                stack.push(Entry::new(&self.graph.home_menu));
+            }
             stack.extend(kept);
             return Ok(Outcome {
                 stack,
@@ -1056,6 +1142,11 @@ struct World {
     /// The configuration of the displays the shell asked for, and the
     /// compositor has not answered yet.
     configured: Option<(u32, Configuration)>,
+    /// Whether the console's own panel is on.
+    panel: bool,
+    can_sleep: bool,
+    /// What the shell asked of logind last, until it answers.
+    request: Option<PowerRequest>,
 }
 
 #[derive(Debug, Clone, Hash)]
@@ -1125,6 +1216,7 @@ impl World {
                         unit.controlled = true;
                     }
                 }
+                Effect::Request(request) => self.request = Some(*request),
                 Effect::ShowHome => self.requested = Some(None),
                 Effect::ShowGame { instance } => self.requested = Some(Some(instance.clone())),
                 Effect::ConfigureDisplays {
@@ -1175,13 +1267,16 @@ enum Symbol {
     /// The stop asked for fails.
     StopFailed,
     PowerKey,
+    /// logind refuses what a choice asked.
+    Refused,
     Sleep,
     Wake,
+    Shutdown,
     /// The external display connects, or disconnects.
     Display,
 }
 
-const SYMBOLS: [Symbol; 21] = [
+const SYMBOLS: [Symbol; 23] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
@@ -1200,8 +1295,10 @@ const SYMBOLS: [Symbol; 21] = [
     Symbol::ControlFailed,
     Symbol::StopFailed,
     Symbol::PowerKey,
+    Symbol::Refused,
     Symbol::Sleep,
     Symbol::Wake,
+    Symbol::Shutdown,
     Symbol::Display,
 ];
 
@@ -1245,6 +1342,12 @@ impl State {
             home,
             screen,
             menu_entry,
+            power_menu,
+            request_pending,
+            // The same all along a walk.
+            sleep_available: _,
+            volume: _,
+            brightness: _,
             session,
             mapped,
             foreground,
@@ -1302,7 +1405,7 @@ impl State {
         (foreground, recovering, recovered, awaited).hash(&mut hasher);
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
-        (guide_pressed, power_pressed).hash(&mut hasher);
+        (guide_pressed, power_pressed, power_menu, request_pending).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
@@ -1324,12 +1427,18 @@ impl State {
             open: self.world.open(),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
+            panel: self.world.panel,
+            can_sleep: self.world.can_sleep,
+            pending: self.shell.request_pending(),
         }
     }
 
     /// Hands `input` to the shell; the compositor reports at once the
     /// foreground and the displays the shell asks for.
     fn handle(&mut self, input: Input) {
+        if let Input::Display(DisplayEvent::Configured { configuration, .. }) = &input {
+            self.world.panel = configuration.enabled.contains(&PANEL.id);
+        }
         let effects = self.shell.handle(self.now, input);
         self.world.apply(&effects);
         if let Some(foreground) = self.world.requested.take() {
@@ -1443,6 +1552,12 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
+        // Once the console shuts down, only a press may still come.
+        if self.shell.screen == Screen::ShuttingDown
+            && !matches!(symbol, Symbol::A | Symbol::B | Symbol::Home)
+        {
+            return None;
+        }
         match symbol {
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
@@ -1477,6 +1592,10 @@ impl State {
             Symbol::PowerKey => {
                 self.handle(Input::PowerKey { pressed: true });
                 self.handle(Input::PowerKey { pressed: false });
+                // Only a choice waits for the answer.
+                if !self.shell.request_pending() {
+                    self.world.request = None;
+                }
                 // Any input only wakes the console.
                 return Some(if asleep {
                     Happening::Unseen
@@ -1488,8 +1607,22 @@ impl State {
                 if asleep {
                     return None;
                 }
+                self.world.request = None;
                 self.handle(Input::GoingToSleep);
                 return Some(Happening::Event(&["prepare-for-sleep"]));
+            }
+            Symbol::Refused => {
+                let request = self.world.request.take()?;
+                self.handle(Input::RequestRefused(request));
+                return Some(Happening::Event(&["request-refused"]));
+            }
+            Symbol::Shutdown => {
+                if asleep {
+                    return None;
+                }
+                self.world.request = None;
+                self.handle(Input::ShuttingDown);
+                return Some(Happening::Event(&["prepare-for-shutdown"]));
             }
             Symbol::Display => {
                 let connected = self.world.external?;
@@ -1622,7 +1755,10 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
+    shell.handle(0, Input::SleepAvailable(plan.can_sleep));
+    shell.handle(0, Input::Volume(Some(VOLUME)));
     if plan.displays {
+        shell.handle(0, Input::Brightness(Some(BRIGHTNESS)));
         shell.handle(0, Input::Display(DisplayEvent::LidClosed(false)));
         shell.handle(0, Input::Display(DisplayEvent::Connected(PANEL.display())));
         shell.handle(0, Input::Display(PANEL.enabled_alone()));
@@ -1634,6 +1770,8 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
         sessions: 0,
         world: World {
             external: plan.displays.then_some(false),
+            panel: plan.displays,
+            can_sleep: plan.can_sleep,
             ..World::default()
         },
         home_pending: false,
