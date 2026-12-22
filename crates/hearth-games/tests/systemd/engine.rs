@@ -4,7 +4,7 @@
 //! serves `org.hearth.Game1` on `$RUNTIME_DIRECTORY/game.sock` like a real engine.
 
 use std::fs::{self, File};
-use std::io::Write as _;
+use std::io::{ErrorKind, Write as _};
 use std::net::UdpSocket;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -49,6 +49,9 @@ pub struct Options {
     /// A file the sandbox must hide.
     #[arg(long)]
     forbid_file: Vec<PathBuf>,
+    /// A file the sandbox must not let the engine write.
+    #[arg(long)]
+    forbid_write: Vec<PathBuf>,
     /// The directory `$CACHE_DIRECTORY` must name.
     #[arg(long)]
     cache_dir: PathBuf,
@@ -135,6 +138,29 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
             hidden(File::open(file).map(drop)),
         );
     }
+    for file in &options.forbid_write {
+        check(
+            format!("read-only:{}", file.display()),
+            hidden(File::options().write(true).open(file).map(drop)),
+        );
+    }
+    let own_cgroup = own_cgroup()?.join("cgroup.procs");
+    check(
+        "own-cgroup-read-only".to_owned(),
+        match File::options().write(true).open(own_cgroup) {
+            Err(error) if error.kind() == ErrorKind::ReadOnlyFilesystem => Ok(()),
+            other => Err(format!("{other:?}")),
+        },
+    );
+    // In a cgroup namespace of its own a game could mount its cgroup again, writable.
+    check(
+        "no-cgroup-namespace".to_owned(),
+        hidden(unshare(&["--user", "--cgroup"])),
+    );
+    check(
+        "container-namespaces".to_owned(),
+        reachable(unshare(&["--user", "--mount", "--pid", "--fork"])),
+    );
     check(
         "no-ipv4".to_owned(),
         hidden(UdpSocket::bind("127.0.0.1:0").map(drop)),
@@ -191,6 +217,30 @@ fn write_report(options: &Options) -> anyhow::Result<()> {
     }
     report.sync_all()?;
     Ok(())
+}
+
+/// Directory of the unit's cgroup.
+fn own_cgroup() -> anyhow::Result<PathBuf> {
+    let cgroups = fs::read_to_string("/proc/self/cgroup")?;
+    let path = cgroups
+        .lines()
+        .find_map(|line| line.strip_prefix("0::/"))
+        .ok_or_else(|| anyhow::anyhow!("no cgroup in {cgroups:?}"))?;
+    Ok(Path::new("/sys/fs/cgroup").join(path))
+}
+
+/// Runs `true` in new namespaces, given as options of `unshare(1)`.
+fn unshare(namespaces: &[&str]) -> std::io::Result<()> {
+    let output = Command::new("unshare")
+        .args(namespaces)
+        .arg("true")
+        .output()?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        Err(std::io::Error::other(detail))
+    }
 }
 
 /// The probe's game state, shared by every control connection: the shell may pause the

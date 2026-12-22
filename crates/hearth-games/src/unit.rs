@@ -28,6 +28,12 @@ const STOP_TIMEOUT_USEC: u64 = 5_000_000;
 /// `MS_REC`: bind mounts in the sandbox are recursive, like systemd's own `BindPaths=`.
 const MS_REC: u64 = 1 << 14;
 
+/// The `CLONE_NEW*` flags of the namespaces a game may create, which the container tools of
+/// Wine and Proton need: time, mount, UTS, IPC, user, PID and network. It may not create a
+/// cgroup namespace, in which it could mount its own cgroup again, writable.
+const ALLOWED_NAMESPACES: u64 =
+    0x80 | 0x0002_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
+
 /// Name of a game unit, `hearth-game-<uuid>.service`. It is also the instance id of the
 /// game's Wayland security context.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -223,6 +229,8 @@ impl UnitPlan<'_> {
             ("ProtectHome", Variant::from("tmpfs")),
             ("PrivateDevices", Variant::from(true)),
             ("PrivateNetwork", Variant::from(true)),
+            ("ProtectControlGroups", Variant::from(true)),
+            ("RestrictNamespaces", Variant::from(ALLOWED_NAMESPACES)),
             (
                 "RestrictAddressFamilies",
                 Variant::from((true, vec!["AF_UNIX".to_owned()])),
@@ -476,6 +484,8 @@ mod tests {
             ("ProtectHome", "s"),
             ("PrivateDevices", "b"),
             ("PrivateNetwork", "b"),
+            ("ProtectControlGroups", "b"),
+            ("RestrictNamespaces", "t"),
             ("RestrictAddressFamilies", "(bas)"),
             ("TemporaryFileSystem", "a(ss)"),
             ("BindReadOnlyPaths", "a(ssbt)"),
@@ -588,6 +598,21 @@ mod tests {
             find(&properties, "RuntimeDirectory")?,
             &Variant::from(vec![fixture.unit.to_string()])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn cgroups_are_read_only_and_cannot_be_mounted_again() -> TestResult {
+        const CLONE_NEWCGROUP: u64 = 0x0200_0000;
+        let properties = Fixture::new().properties()?;
+        assert_eq!(
+            find(&properties, "ProtectControlGroups")?,
+            &Variant::from(true)
+        );
+        let Variant::U64(allowed) = find(&properties, "RestrictNamespaces")? else {
+            return Err("RestrictNamespaces is not a u64".into());
+        };
+        assert_eq!(allowed & CLONE_NEWCGROUP, 0);
         Ok(())
     }
 

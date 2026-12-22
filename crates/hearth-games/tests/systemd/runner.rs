@@ -23,8 +23,11 @@ use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT};
 
 pub const ENGINE_ID: &str = "probe";
 
-/// Checks the probe engine reports besides one `hidden:<path>` per target.
-const PROBE_CHECKS: [&str; 7] = [
+/// Checks the probe engine reports besides one per target.
+const PROBE_CHECKS: [&str; 10] = [
+    "own-cgroup-read-only",
+    "no-cgroup-namespace",
+    "container-namespaces",
     "no-ipv4",
     "no-ipv6",
     "save-dir-writable",
@@ -38,12 +41,14 @@ const PROBE_CHECKS: [&str; 7] = [
 enum Target {
     Socket(PathBuf),
     File(PathBuf),
+    /// A file the probe engine may read but not write.
+    Write(PathBuf),
 }
 
 impl Target {
     fn path(&self) -> &Path {
         match self {
-            Self::Socket(path) | Self::File(path) => path,
+            Self::Socket(path) | Self::File(path) | Self::Write(path) => path,
         }
     }
 
@@ -53,7 +58,17 @@ impl Target {
         match self {
             Self::Socket(path) => UnixStream::connect(path).is_ok(),
             Self::File(path) => fs::File::open(path).is_ok(),
+            Self::Write(path) => fs::File::options().write(true).open(path).is_ok(),
         }
+    }
+
+    /// Name of the probe engine's check of it.
+    fn check(&self) -> String {
+        let property = match self {
+            Self::Socket(_) | Self::File(_) => "hidden",
+            Self::Write(_) => "read-only",
+        };
+        format!("{property}:{}", self.path().display())
     }
 }
 
@@ -132,6 +147,7 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
         .into_iter()
         .map(Target::Socket)
         .chain(hidden.into_iter().map(Target::File))
+        .chain(session_cgroup().map(|cgroup| Target::Write(cgroup.join("cgroup.kill"))))
     {
         if target.reachable() {
             targets.push(target);
@@ -146,6 +162,23 @@ fn sandbox_targets(player_data: &Path) -> anyhow::Result<(Vec<Target>, Planted)>
             _other_engine_cache: other_engine_cache,
         },
     ))
+}
+
+/// The cgroup of the user service manager's own processes: writing its `cgroup.kill` ends
+/// the session.
+fn session_cgroup() -> Option<PathBuf> {
+    let output = Command::new("systemctl")
+        .args([
+            "--user",
+            "show",
+            "--property=ControlGroup",
+            "--value",
+            "init.scope",
+        ])
+        .output()
+        .ok()?;
+    let cgroup = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!cgroup.is_empty()).then(|| PathBuf::from(format!("/sys/fs/cgroup{cgroup}")))
 }
 
 /// The main process of `user@<uid>.service`.
@@ -338,6 +371,7 @@ impl Run {
             let flag = match target {
                 Target::Socket(_) => "--forbid-socket",
                 Target::File(_) => "--forbid-file",
+                Target::Write(_) => "--forbid-write",
             };
             exec.extend([flag.to_owned(), target.path().display().to_string()]);
         }
@@ -460,7 +494,7 @@ impl Run {
         let mut expected: Vec<String> = self
             .targets
             .iter()
-            .map(|target| format!("hidden:{}", target.path().display()))
+            .map(Target::check)
             .chain(PROBE_CHECKS.iter().map(|&name| name.to_owned()))
             .collect();
         for line in report.lines() {

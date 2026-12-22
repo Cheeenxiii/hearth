@@ -188,7 +188,8 @@ exits with status 6.
 
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
-through `/proc`, or any user file but its content and saves. The
+through `/proc`, or any user file but its content and saves, and it cannot
+write to any cgroup. The
 `hearth-games` systemd checks verify this in CI, against a stock systemd user
 manager and, in the VM `games` scenario, on Hearth's image against its
 compositor. A missing GPU, input directory or sound server
@@ -205,6 +206,8 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/tmp`, `/var/tmp` | private (`PrivateTmp=yes`) |
 | System V IPC, POSIX message queues | private (`PrivateIPC=yes`) |
 | `/run` | empty (`TemporaryFileSystem=`), which hides the session and system buses and every system socket; only the entries listed under `$XDG_RUNTIME_DIR` and, if present, `/run/systemd/journal/socket` are bound back in. Through the journal socket the engine logs structured entries. A game can write entries there with any field, but journald itself sets the fields that start with `_`, so `_SYSTEMD_USER_UNIT` still tells which unit wrote an entry |
+| `/sys/fs/cgroup` | read-only (`ProtectControlGroups=yes`): a game cannot freeze, kill or thaw a unit, nor leave its own cgroup |
+| New namespaces | all but the cgroup namespace (`RestrictNamespaces=~cgroup`), in which a game could mount its cgroup again, writable. The others are allowed for the container tools of player engines, such as Proton's |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
