@@ -20,7 +20,7 @@ Players may also want to bring an engine (a runner) that Hearth does not ship. T
 
 The project's legal review of what Hearth may provide (2026-12-21, kept outside the repository) sets the frame. As that review summarises it:
 - Running a program the player installed is lawful.
-- Providing, naming or promoting a means to circumvent a technical protection is an offence (French CPI art. L335-3-1). Console keys and encryption are such protections (CJEU C-355/12).
+- Providing, naming or promoting a means to circumvent a technical protection is an offence under the law that protects such measures. Console keys and encryption are such protections (CJEU C-355/12).
 - A libretro core loaded into `hearth-emu` forms one program with it under GPL-3.0-or-later. A runner in its own process has no licence constraint towards Hearth.
 
 The game unit sandbox makes the file system read-only (`ProtectSystem=strict`) but leaves it readable. A game can therefore read `/var/lib/hearth/`: the library database and every other game's saves. This was acceptable while every engine was shipped and reviewed. It is not acceptable once a player can run code nobody reviewed.
