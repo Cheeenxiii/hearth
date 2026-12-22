@@ -119,7 +119,8 @@ Item {
                 name: row.text
                 hue: -1
                 cover: row.scan > 0 && root.shell.foundHasCover(row.index) ? `image://drive/${row.scan}/${row.index}` : ""
-                coverSize: Qt.size(width, height)
+                // A cover on a drive is read to fill this size, not to fit in it.
+                coverSize: width
                 showsTitle: false
             }
         }
