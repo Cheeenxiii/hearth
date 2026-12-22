@@ -20,6 +20,9 @@
  * at frame DOUBLED_FRAME, as Super NES games do in play: each pixel is sent
  * twice in both directions, and the top-right quadrant turns blue.
  *
+ * A game whose content ends with SLOW_SUFFIX takes SLOW_SECONDS to load: long
+ * enough for the shell to show its spinner, within the time a launch has.
+ *
  * Save: SAVE_SIZE bytes. The body, all but the last STAMP_SIZE bytes, is
  * written as save_byte(i) from frame SAVE_FRAME on, one quarter per frame.
  * From then on the stamp, the last STAMP_SIZE bytes, holds the number of
@@ -38,6 +41,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #define RETRO_API_VERSION 1
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
@@ -59,6 +63,8 @@
 #define TALL_SUFFIX "TALL"
 #define DOUBLED_SUFFIX "DOUBLED"
 #define DOUBLED_FRAME 120
+#define SLOW_SUFFIX "SLOW"
+#define SLOW_SECONDS 8
 #define FPS 60.0
 #define SAMPLE_RATE 32768.0
 #define TONE_HZ 1000.0
@@ -252,6 +258,8 @@ bool retro_load_game(const struct retro_game_info *game)
         memcmp(game->data, magic, sizeof(magic) - 1) != 0)
         return false;
     const char *save_directory = NULL;
+    if (ends_with(game, SLOW_SUFFIX))
+        sleep(SLOW_SECONDS);
     if (ends_with(game, TALL_SUFFIX))
         height = TALL_HEIGHT;
     doubles = ends_with(game, DOUBLED_SUFFIX);

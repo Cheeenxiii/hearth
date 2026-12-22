@@ -2558,6 +2558,38 @@ fn back_on_the_recent_row_answers_in_place() -> TestResult {
 }
 
 #[test]
+fn a_launch_is_cancellable_by_its_own_spinner_only() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.focus_in_library(1);
+    console.press(Action::Accept);
+    console.wait(SPINNER_AFTER_MS);
+    assert!(console.shell.launch_cancellable());
+    console.press(Action::Back);
+    assert!(!console.shell.launch_cancellable());
+
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert!(matches!(
+        console.screen(),
+        Screen::Launching {
+            game: 2,
+            spinner: Spinner::Waiting { .. },
+            ..
+        }
+    ));
+    assert_eq!(console.shell.spinner_game(), Some(1), "still shown");
+    assert!(!console.shell.launch_cancellable());
+    assert_eq!(console.press(Action::Back), []);
+    assert!(matches!(console.screen(), Screen::Launching { .. }));
+
+    console.wait(SPINNER_AFTER_MS);
+    assert!(console.shell.launch_cancellable());
+    console.press(Action::Guide);
+    assert!(!console.shell.launch_cancellable(), "under the HOME menu");
+    Ok(())
+}
+
+#[test]
 fn the_spinner_stays_its_minimum_once_shown() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(1);
