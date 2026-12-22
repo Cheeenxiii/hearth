@@ -174,6 +174,16 @@ impl SettingsScreen {
             .copied()
     }
 
+    /// Forgets a focused row that does not show any more, so that it does not
+    /// take the focus back when it does again.
+    pub(super) fn settle_row(&mut self, screen_choice: bool) {
+        if let Some(row) = self.row(screen_choice)
+            && let Some(focused) = self.focused.get_mut(&self.section)
+        {
+            *focused = row;
+        }
+    }
+
     /// Moves up or down the navigation column; false at an end.
     pub(super) fn move_section(&mut self, direction: Direction) -> bool {
         step_in(&Section::ALL, Some(self.section), direction)
@@ -250,6 +260,9 @@ mod tests {
         let mut screen = SettingsScreen::default();
         while screen.move_row(Direction::Down, true) {}
         assert_eq!(screen.row(true), Some(SettingsRow::Screen));
+        screen.settle_row(false);
         assert_eq!(screen.row(false), Some(SettingsRow::FillScreen));
+        screen.settle_row(true);
+        assert_eq!(screen.row(true), Some(SettingsRow::FillScreen));
     }
 }

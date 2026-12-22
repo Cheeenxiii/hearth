@@ -580,6 +580,21 @@ impl UnitHandle {
     async fn frozen(&self) -> Result<bool> {
         Ok(is_frozen(&self.unit.freezer_state().await?))
     }
+
+    async fn freeze(&self) -> Result<()> {
+        match self.manager.freeze_unit(self.name.as_str()).await {
+            Ok(()) => Ok(()),
+            Err(error) => Err(self.refused(error).await?),
+        }
+    }
+
+    /// Why systemd refused to freeze or thaw the unit: its end, when it has just ended.
+    async fn refused(&self, error: zbus::Error) -> Result<Error> {
+        Ok(match self.unit.active_state().await?.as_str() {
+            "inactive" | "failed" => Error::Ended(self.exit().await?),
+            _ => error.into(),
+        })
+    }
 }
 
 /// Freezer states that mean the unit's processes do not run, including the
@@ -777,16 +792,7 @@ impl Game {
             }
             Either::Right((exit, _)) => return Err(Error::Ended(exit?)),
         };
-        if let Err(error) = unit.manager.freeze_unit(unit.name.as_str()).await {
-            // The engine ended just after the budget: report that, not the refused freeze.
-            if matches!(
-                unit.unit.active_state().await?.as_str(),
-                "inactive" | "failed"
-            ) {
-                return Err(Error::Ended(unit.exit().await?));
-            }
-            return Err(error.into());
-        }
+        unit.freeze().await?;
         Ok(save)
     }
 
@@ -801,14 +807,16 @@ impl Game {
         Ok(())
     }
 
-    /// Gives the open game the shell's settings within 2 s. A frozen unit is thawed for
-    /// that time: its engine stays paused, and draws the picture the game comes back with.
-    pub async fn configure(&self, picture: PictureSettings, vibration: bool) -> Result<()> {
+    /// Gives the open game the shell's settings within 2 s, and returns whether its engine
+    /// took them. A frozen unit is thawed for that time: a paused engine stays paused, and
+    /// draws the picture the game comes back with. [`Error::Ended`] if the game ended
+    /// instead.
+    pub async fn configure(&self, picture: PictureSettings, vibration: bool) -> Result<bool> {
         let _operation = self.0.operation.lock().await;
         let unit = &self.0.unit;
         let frozen = unit.frozen().await?;
-        if frozen {
-            unit.manager.thaw_unit(unit.name.as_str()).await?;
+        if frozen && let Err(error) = unit.manager.thaw_unit(unit.name.as_str()).await {
+            return Err(unit.refused(error).await?);
         }
         let control = &self.0.control;
         let writes = async {
@@ -817,11 +825,11 @@ impl Game {
             control.set_fill_screen(picture.fill_screen).await?;
             control.set_vibration(vibration).await
         };
-        cooperate("Setting the properties", unit, writes).await;
+        let taken = cooperate("Setting the properties", unit, writes).await;
         if frozen {
-            unit.manager.freeze_unit(unit.name.as_str()).await?;
+            unit.freeze().await?;
         }
-        Ok(())
+        Ok(taken)
     }
 
     /// Stops the unit and waits until it has ended. The engine gets SIGTERM and 5 s to
@@ -955,16 +963,23 @@ impl Game {
     }
 }
 
-/// Calls the engine within the cooperation budget; a late or failed answer is logged.
-async fn cooperate(method: &str, unit: &UnitHandle, call: impl Future<Output = zbus::Result<()>>) {
+/// Calls the engine within the cooperation budget, and returns whether it obeyed; a late
+/// or failed answer is logged.
+async fn cooperate(
+    method: &str,
+    unit: &UnitHandle,
+    call: impl Future<Output = zbus::Result<()>>,
+) -> bool {
     let budget = async_io::Timer::after(COOPERATION_BUDGET);
     match future::select(pin!(call), budget).await {
-        Either::Left((Ok(()), _)) => {}
+        Either::Left((Ok(()), _)) => true,
         Either::Left((Err(error), _)) => {
             tracing::warn!(unit = %unit.name, "{method} failed: {error}");
+            false
         }
         Either::Right(_) => {
             tracing::warn!(unit = %unit.name, "{method} not acknowledged within {COOPERATION_BUDGET:?}");
+            false
         }
     }
 }

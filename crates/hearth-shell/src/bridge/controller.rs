@@ -339,8 +339,7 @@ pub mod ffi {
         /// How long the open game has been played in all, this session
         /// included.
         fn played_seconds(self: &ShellController) -> i32;
-        /// The mode the Screen rows show, before it
-        /// applies.
+        /// The mode the Screen rows show, before it applies.
         fn screen_choice(self: &ShellController) -> DisplayMode;
         /// The mode the screens are in.
         fn display_mode(self: &ShellController) -> DisplayMode;

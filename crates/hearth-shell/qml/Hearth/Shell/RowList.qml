@@ -2,41 +2,43 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The rows of a list, placed by the caller at `tops`. When they do not fit
-// they scroll by whole rows, the focused one with one row of context on each
-// side.
+// The rows of a list, placed by the caller at the `top` of each place. When
+// they do not fit they scroll by whole rows, the focused one with one row of
+// context on each side. The scroll stops for each row at the `stop` of its
+// place: its top, or that of the header above it.
 Flickable {
     id: root
 
     required property Metrics metrics
     required property ShellController shell
-    // Where each row starts.
-    required property list<real> tops
-    // Where the scroll may stop for each row: above it, at its header, if it
-    // has one.
-    property list<real> stops: tops
+    // A `{ top, stop }` for each row.
+    required property var places
     required property int focusIndex
     // Under the last row.
     property real endRoom: 0
     property real scroll: 0
 
+    function listEnd() {
+        return places.length > 0 ? places[places.length - 1].top + metrics.rowHeight + endRoom : 0;
+    }
+
     function followFocus() {
-        const last = tops.length - 1;
+        const last = places.length - 1;
         if (focusIndex < 0 || focusIndex > last)
             return;
-        const stopFor = bottom => stops.find(stop => stop >= bottom - height) ?? stops[last];
-        const below = focusIndex < last ? tops[focusIndex + 1] + metrics.rowHeight : contentHeight;
-        const above = stops[Math.max(0, focusIndex - 1)];
-        scroll = Math.min(Math.max(scroll, stopFor(below)), stopFor(contentHeight), above);
+        const stopFor = end => (places.find(place => place.stop >= end - height) ?? places[last]).stop;
+        const below = focusIndex < last ? places[focusIndex + 1].top + metrics.rowHeight : listEnd();
+        const above = places[Math.max(0, focusIndex - 1)].stop;
+        scroll = Math.min(Math.max(scroll, stopFor(below)), stopFor(listEnd()), above);
     }
 
     onFocusIndexChanged: followFocus()
-    onTopsChanged: followFocus()
+    onPlacesChanged: followFocus()
     onHeightChanged: followFocus()
 
     clip: true
     interactive: false
-    contentHeight: tops.length > 0 ? tops[tops.length - 1] + metrics.rowHeight + endRoom : 0
+    contentHeight: listEnd()
     contentY: scroll
 
     Behavior on scroll {

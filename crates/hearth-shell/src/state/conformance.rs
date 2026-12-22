@@ -318,7 +318,6 @@ struct Edge {
     button: String,
     on: Option<String>,
     when: Vec<Condition>,
-    effect: Option<String>,
     target: Option<String>,
     clears_stack: bool,
     closes_layers: bool,
@@ -421,7 +420,6 @@ impl Graph {
                         button: required(action, "button")?,
                         on: string(action, "on"),
                         when: conditions(action),
-                        effect: string(action, "effect"),
                         target: string(action, "target"),
                         clears_stack: flag(action, "clears_stack"),
                         closes_layers: flag(action, "closes_layers"),
@@ -1001,10 +999,10 @@ impl Expect<'_> {
         let Some(edge) = self.acting(edges)? else {
             return Ok(self.same());
         };
-        Ok(match (edge.target.as_deref(), edge.effect.as_deref()) {
-            (Some(target), _) => self.open(edge, target),
-            (None, Some("enter the content column, as right does")) => self.moved(),
-            (None, _) => self.same(),
+        Ok(match edge.target.as_deref() {
+            Some(target) => self.open(edge, target),
+            None if edge.on.as_deref() == Some("row:section") => self.moved(),
+            None => self.same(),
         })
     }
 

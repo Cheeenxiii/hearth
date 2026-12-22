@@ -621,7 +621,9 @@ impl Run {
                 surround: Surround::Blurred,
                 fill_screen: true,
             };
-            game.configure(picture, true).await.map_err(fail)?;
+            if !game.configure(picture, true).await.map_err(fail)? {
+                return Err("the engine did not take the settings".to_owned());
+            }
             let received = fs::read_to_string(save_dir.join(SETTINGS_RECEIVED)).map_err(fail)?;
             if received != "soft blurred true true" {
                 return Err(format!("the engine received `{received}`"));
@@ -639,7 +641,7 @@ impl Run {
             Ok(game) => game,
             Err(error) => {
                 self.record("pause-forced", Err(fail(error)));
-                self.block(&["stop-frozen"]);
+                self.block(&["configure-unanswered", "stop-frozen"]);
                 return self.clean_up();
             }
         };
@@ -654,6 +656,18 @@ impl Run {
         }
         .await;
         self.record("pause-forced", forced);
+        let refused = async {
+            let taken = game
+                .configure(PictureSettings::default(), true)
+                .await
+                .map_err(fail)?;
+            if taken {
+                return Err("an engine that does not answer took the settings".to_owned());
+            }
+            self.expect_state(&game, GameState::Frozen).await
+        }
+        .await;
+        self.record("configure-unanswered", refused);
         let stopped = self.stop_normally(&game).await;
         self.record("stop-frozen", stopped);
         self.clean_up();

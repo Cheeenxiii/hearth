@@ -243,15 +243,18 @@ Item {
                 metrics: root.metrics
                 shell: root.shell
                 focusIndex: root.shell.settingsFocus
-                tops: {
+                places: {
                     let y = headerHeight;
                     return root.shell.settingsRows.map((row, i) => {
+                        const headed = root.header(row) !== "";
                         if (i > 0)
-                            y += metrics.rowHeight + (root.header(row) !== "" ? metrics.space4 + headerHeight : 0);
-                        return y;
+                            y += metrics.rowHeight + (headed ? metrics.space4 + headerHeight : 0);
+                        return {
+                            top: y,
+                            stop: i === 0 || headed ? y - headerHeight : y
+                        };
                     });
                 }
-                stops: root.shell.settingsRows.map((row, i) => i === 0 || root.header(row) !== "" ? tops[i] - headerHeight : tops[i])
 
                 Repeater {
                     model: root.shell.settingsRows
@@ -262,7 +265,7 @@ Item {
                         required property int index
                         required property int modelData
 
-                        y: rows.tops[index] ?? 0
+                        y: rows.places[index]?.top ?? 0
                         width: rows.width
                         metrics: root.metrics
                         text: root.label(modelData)

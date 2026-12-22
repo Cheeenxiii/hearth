@@ -162,13 +162,16 @@ Item {
             shell: root.shell
             focusIndex: root.shell.menuFocus
             // The groups apart.
-            tops: {
+            places: {
                 const list = root.shell.menuEntries;
                 let y = 0;
                 return list.map((entry, i) => {
                     if (i > 0)
                         y += metrics.rowHeight + (root.group(entry) !== root.group(list[i - 1]) ? metrics.space4 : 0);
-                    return y;
+                    return {
+                        top: y,
+                        stop: y
+                    };
                 });
             }
             // The last entry stays clear of the hints.
@@ -190,7 +193,7 @@ Item {
                     readonly property bool isLevel: root.isLevel(modelData)
                     readonly property bool focused: index === root.shell.menuFocus && root.showsFocus
 
-                    y: entries.tops[index] ?? 0
+                    y: entries.places[index]?.top ?? 0
                     width: entries.width
                     height: metrics.rowHeight
 

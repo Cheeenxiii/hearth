@@ -389,10 +389,9 @@ impl Session<'_> {
         let rows = capture(
             "settings-rows",
             STILL,
-            &|frame| layout.shows_settings(frame),
+            &|frame| layout.check_sections(frame, 0, false).is_empty(),
             "the rows of Display",
         )?;
-        failures.extend(layout.check_sections(&rows, 0, false));
         failures.extend(layout.check_display_rows(&rows, Some(0)));
         // The largest interface size, at which the rows may scroll.
         press(plumber, "ui_left")?;
@@ -427,13 +426,16 @@ impl Session<'_> {
         for _ in 1..SETTINGS_SECTIONS {
             press(plumber, "ui_down")?;
         }
-        let system = capture(
+        capture(
             "settings-system",
             STILL,
-            &|frame| layout.shows_settings(frame),
+            &|frame| {
+                layout
+                    .check_sections(frame, SETTINGS_SECTIONS - 1, true)
+                    .is_empty()
+            },
             "the System section",
         )?;
-        failures.extend(layout.check_sections(&system, SETTINGS_SECTIONS - 1, true));
         press(plumber, "ui_right")?;
         press(plumber, "ui_down")?;
         press(plumber, "ui_accept")?;

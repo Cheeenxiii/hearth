@@ -1037,6 +1037,12 @@ impl Shell {
         self.home
             .clamp(self.recent().elements(), self.library.len());
         self.menu_entry = self.menu_entry();
+        // Under a layer or asleep, the return gives focus back to a row that
+        // shows again.
+        if self.screen == Screen::Settings && self.sleep != Sleep::Asleep {
+            self.settings_screen
+                .settle_row(self.displays.mode().is_some());
+        }
         effects
     }
 

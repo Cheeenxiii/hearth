@@ -135,6 +135,8 @@ pub struct Supervisor<R> {
     engines: Engines,
     paths: Paths,
     settings: Settings,
+    /// Whether the open game may not have the settings yet.
+    settings_owed: bool,
     current: Option<Game>,
     session: Option<Session>,
     /// logind's delay inhibitor for sleep and shutdown, held while the console
@@ -158,6 +160,7 @@ impl<R: Fn(Input)> Supervisor<R> {
             engines,
             paths,
             settings,
+            settings_owed: false,
             current: None,
             session: None,
             inhibitor: None,
@@ -220,6 +223,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         self.session = Some(Session::new(game.id(), !paused));
         self.current = Some(game);
+        self.settings_owed = true;
         Some(recovered)
     }
 
@@ -270,6 +274,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     Ok(game) => {
                         let instance = game.unit().to_string();
                         self.session = Some(Session::new(game.id(), true));
+                        self.settings_owed = false;
                         self.current = Some(game);
                         Input::GameStarted { instance }
                     }
@@ -291,10 +296,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::Pause => self.pause().await,
-            Command::Resume => {
-                self.resume().await;
-                false
-            }
+            Command::Resume => self.resume().await,
             Command::ReleaseInhibitor => {
                 self.inhibitor = None;
                 false
@@ -303,10 +305,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.take_inhibitor().await;
                 false
             }
-            Command::StoreSettings(settings) => {
-                self.store(settings).await;
-                false
-            }
+            Command::StoreSettings(settings) => self.store(settings).await,
             Command::Kill => {
                 self.kill().await;
                 false
@@ -330,22 +329,49 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    async fn store(&mut self, settings: Settings) {
+    /// Stores the settings and gives the open game its own; returns whether it
+    /// ended instead. An engine that did not take the last ones is asked again
+    /// only once the game resumes, so that it holds up nothing meanwhile.
+    async fn store(&mut self, settings: Settings) -> bool {
+        let stored = settings.clone();
+        let file = self.paths.settings.clone();
+        if let Err(error) = blocking::unblock(move || stored.store(&file)).await {
+            error!(%error, "cannot store the settings");
+        }
         let before = std::mem::replace(&mut self.settings, settings).preferences;
+        let now = self.settings.preferences;
+        let changed = (now.picture, now.vibration) != (before.picture, before.vibration);
+        changed && !self.settings_owed && self.configure().await
+    }
+
+    /// Gives the open game the settings; returns whether it ended instead.
+    async fn configure(&mut self) -> bool {
+        let Some(game) = &self.current else {
+            return false;
+        };
         let Preferences {
             picture, vibration, ..
         } = self.settings.preferences;
-        if let Some(game) = &self.current
-            && (picture, vibration) != (before.picture, before.vibration)
-            && let Err(error) = game.configure(picture, vibration).await
-        {
-            error!(unit = %game.unit(), %error, "cannot give the game its settings");
+        match game.configure(picture, vibration).await {
+            Ok(taken) => {
+                self.settings_owed = !taken;
+                false
+            }
+            Err(error) => self.out_of_control(error).await,
         }
-        let settings = self.settings.clone();
-        let file = self.paths.settings.clone();
-        if let Err(error) = blocking::unblock(move || settings.store(&file)).await {
-            error!(%error, "cannot store the settings");
+    }
+
+    /// The current game could not be paused or changed; returns whether it is
+    /// because it ended, which is then reported like any other end.
+    async fn out_of_control(&mut self, error: hearth_games::Error) -> bool {
+        if let hearth_games::Error::Ended(exit) = error {
+            info!(?exit, "the game ended instead of answering");
+            self.ended(Input::GameExited(exit)).await;
+            return true;
         }
+        error!(%error, "cannot control the game");
+        (self.report)(Input::GameEffectFailed);
+        false
     }
 
     /// Has systemd kill the game's unit, whose end is then reported like any
@@ -448,22 +474,18 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.record_play().await;
                 false
             }
-            Err(hearth_games::Error::Ended(exit)) => {
-                info!(unit = %game.unit(), ?exit, "the game ended instead of pausing");
-                self.ended(Input::GameExited(exit)).await;
-                true
-            }
-            Err(error) => {
-                error!(unit = %game.unit(), %error, "cannot pause the game");
-                (self.report)(Input::GameEffectFailed);
-                false
-            }
+            Err(error) => self.out_of_control(error).await,
         }
     }
 
-    async fn resume(&mut self) {
+    /// Resumes the current game, with the settings it has yet to take; returns
+    /// whether it ended instead.
+    async fn resume(&mut self) -> bool {
+        if self.settings_owed && self.configure().await {
+            return true;
+        }
         let Some(game) = &self.current else {
-            return;
+            return false;
         };
         match game.resume().await {
             Ok(()) => {
@@ -476,6 +498,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 (self.report)(Input::GameEffectFailed);
             }
         }
+        false
     }
 
     async fn start(&self, title: &hearth_library::Game) -> Result<Game, StartError> {

@@ -20,15 +20,14 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
+use hearth_games::{Picture, Surround};
+use hearth_library::Game;
 use tracing::{debug, error, info};
 
+use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::input::{self, DisplayInfo, Key, ShellAction, SystemKey};
-use hearth_games::{Picture, Surround};
-use hearth_library::Game;
-
-use crate::about::About;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::settings::UiScale;
