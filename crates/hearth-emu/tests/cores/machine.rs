@@ -44,6 +44,8 @@ impl Frontend for Player {
     fn set_rumble(&mut self, _: c_uint, _: RumbleEffect, _: u16) -> bool {
         false
     }
+
+    fn powered_off(&mut self) {}
 }
 
 /// A core running a game.

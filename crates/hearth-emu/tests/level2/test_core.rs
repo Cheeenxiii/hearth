@@ -14,6 +14,10 @@ pub const CONTENT: &[u8] = b"HEARTH-TEST content";
 /// Contents the test core takes for a picture twice as tall, 240x320.
 pub const TALL_CONTENT: &[u8] = b"HEARTH-TEST content TALL";
 
+/// Contents of a game that turns the console off at frame [`OFF_FRAME`].
+pub const OFF_CONTENT: &[u8] = b"HEARTH-TEST content OFF";
+pub const OFF_FRAME: u32 = 150;
+
 /// Launches games with the test core, by default as a game of the Game Boy
 /// Advance.
 pub trait TestGames {

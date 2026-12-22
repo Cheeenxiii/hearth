@@ -23,6 +23,9 @@
  * games that use their battery RAM as work memory, and a committed save
  * tells which frame it was taken after.
  *
+ * When the game's content ends with OFF_SUFFIX, the game turns the console off
+ * at frame OFF_FRAME, by a request to the frontend.
+ *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
  * the frontend gives it, as cores that keep their own files do.
  */
@@ -35,6 +38,7 @@
 #include <string.h>
 
 #define RETRO_API_VERSION 1
+#define RETRO_ENVIRONMENT_SHUTDOWN 7
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
@@ -50,6 +54,8 @@
 #define HEIGHT 160
 #define TALL_HEIGHT 320
 #define TALL_SUFFIX "TALL"
+#define OFF_SUFFIX "OFF"
+#define OFF_FRAME 150
 #define FPS 60.0
 #define SAMPLE_RATE 32768.0
 #define TONE_HZ 1000.0
@@ -113,6 +119,7 @@ static retro_input_state_t input_state;
 
 static uint16_t picture[WIDTH * TALL_HEIGHT];
 static unsigned height = HEIGHT;
+static bool turns_off;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
 static uint32_t frames;
@@ -166,6 +173,13 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     info->timing = (struct retro_system_timing){FPS, SAMPLE_RATE};
 }
 
+static bool ends_with(const struct retro_game_info *game, const char *suffix)
+{
+    size_t length = strlen(suffix);
+    return game->size >= length &&
+           memcmp((const char *)game->data + game->size - length, suffix, length) == 0;
+}
+
 bool retro_load_game(const struct retro_game_info *game)
 {
     static const char magic[] = "HEARTH-TEST";
@@ -174,10 +188,9 @@ bool retro_load_game(const struct retro_game_info *game)
         memcmp(game->data, magic, sizeof(magic) - 1) != 0)
         return false;
     const char *save_directory = NULL;
-    size_t suffix = sizeof(TALL_SUFFIX) - 1;
-    if (game->size >= suffix && memcmp((const char *)game->data + game->size - suffix,
-                                       TALL_SUFFIX, suffix) == 0)
+    if (ends_with(game, TALL_SUFFIX))
         height = TALL_HEIGHT;
+    turns_off = ends_with(game, OFF_SUFFIX);
     if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
         return false;
     if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
@@ -259,6 +272,8 @@ void retro_run(void)
         phase = fmod(phase + 2.0 * M_PI * TONE_HZ / SAMPLE_RATE, 2.0 * M_PI);
     }
     audio_batch(audio, count);
+    if (turns_off && frames == OFF_FRAME)
+        environment(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
     frames++;
 }
 

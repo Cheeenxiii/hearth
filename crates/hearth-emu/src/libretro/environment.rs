@@ -193,6 +193,15 @@ impl Environment {
                 }
                 true
             }
+            // Only a running game ends the host: a core that cannot load one
+            // says so from `retro_load_game`.
+            ffi::ENVIRONMENT_SHUTDOWN => match frontend {
+                Some(frontend) => {
+                    frontend.powered_off();
+                    true
+                }
+                None => false,
+            },
             // Accepted and not needed: the host maps controllers by
             // position, and keeps no performance or memory-map policy.
             ffi::ENVIRONMENT_SET_PERFORMANCE_LEVEL
@@ -483,6 +492,15 @@ mod tests {
         };
         assert!(answered);
         assert_eq!(version, 0);
+    }
+
+    #[test]
+    fn a_core_without_a_running_game_turns_nothing_off() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        // SAFETY: the command takes no data.
+        let answered =
+            unsafe { environment.handle(ffi::ENVIRONMENT_SHUTDOWN, std::ptr::null_mut(), None) };
+        assert!(!answered);
     }
 
     #[test]

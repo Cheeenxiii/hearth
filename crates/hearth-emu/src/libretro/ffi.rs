@@ -26,6 +26,7 @@ pub const ENVIRONMENT_EXPERIMENTAL: c_uint = 0x10000;
 
 pub const ENVIRONMENT_GET_CAN_DUPE: c_uint = 3;
 pub const ENVIRONMENT_SET_MESSAGE: c_uint = 6;
+pub const ENVIRONMENT_SHUTDOWN: c_uint = 7;
 pub const ENVIRONMENT_SET_PERFORMANCE_LEVEL: c_uint = 8;
 pub const ENVIRONMENT_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const ENVIRONMENT_SET_PIXEL_FORMAT: c_uint = 10;
