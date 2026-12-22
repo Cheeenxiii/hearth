@@ -2,6 +2,63 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_GB" sourcelanguage="en">
 <context>
+    <name>ImportChoice</name>
+    <message numerus="yes">
+        <source>Import %Ln games · %1</source>
+        <extracomment>%1 is the size of the games, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>
+            <numerusform>Import %Ln game · %1</numerusform>
+            <numerusform>Import %Ln games · %1</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ImportView</name>
+    <message numerus="yes">
+        <source>%L1 of %Ln games were imported.</source>
+        <extracomment>%L1 is how many of the %Ln games are on the console.</extracomment>
+        <translation>
+            <numerusform>%L1 of %Ln game was imported.</numerusform>
+            <numerusform>%L1 of %Ln games were imported.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Import %Ln game</numerusform>
+            <numerusform>Import %Ln games</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln new games</source>
+        <translation>
+            <numerusform>%Ln new game</numerusform>
+            <numerusform>%Ln new games</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported</source>
+        <translation>
+            <numerusform>%Ln game imported</numerusform>
+            <numerusform>%Ln games imported</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln files checked</source>
+        <translation>
+            <numerusform>%Ln file checked</numerusform>
+            <numerusform>%Ln files checked</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>They are at the front of home. You can unplug the drive.</source>
+        <translation>
+            <numerusform>It is at the front of home. You can unplug the drive.</numerusform>
+            <numerusform>They are at the front of home. You can unplug the drive.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>Strings</name>
     <message numerus="yes">
         <source>%Ln games</source>
@@ -15,6 +72,43 @@
         <translation>
             <numerusform>At least %Ln character</numerusform>
             <numerusform>At least %Ln characters</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>USB drive connected · %Ln games to import</source>
+        <translation>
+            <numerusform>USB drive connected · %Ln game to import</numerusform>
+            <numerusform>USB drive connected · %Ln games to import</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>USB drive removed · %L1 of %Ln games imported</source>
+        <extracomment>%L1 is how many of the %Ln games are on the console.</extracomment>
+        <translation>
+            <numerusform>USB drive removed · %L1 of %Ln game imported</numerusform>
+            <numerusform>USB drive removed · %L1 of %Ln games imported</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported</source>
+        <translation>
+            <numerusform>%Ln game imported</numerusform>
+            <numerusform>%Ln games imported</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games not imported</source>
+        <translation>
+            <numerusform>%Ln game not imported</numerusform>
+            <numerusform>%Ln games not imported</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported · %L1 not imported</source>
+        <extracomment>%Ln games are on the console; %L1 others are not.</extracomment>
+        <translation>
+            <numerusform>%Ln game imported · %L1 not imported</numerusform>
+            <numerusform>%Ln games imported · %L1 not imported</numerusform>
         </translation>
     </message>
 </context>

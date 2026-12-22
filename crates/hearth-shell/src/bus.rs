@@ -1,4 +1,4 @@
-//! Connections to the system bus.
+//! The system bus, as the shell's D-Bus clients reach it.
 
 use std::io;
 use std::pin::pin;
@@ -10,20 +10,26 @@ use zbus::Connection;
 use zbus::connection::Builder;
 
 /// The longest wait for the bus, and for the answer to a call.
-const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Between two attempts to follow a service.
-pub const RECONNECT_AFTER: Duration = Duration::from_secs(1);
+pub(crate) const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 
-pub async fn system() -> zbus::Result<Connection> {
+/// A connection whose calls wait at most [`CALL_TIMEOUT`] for their answer.
+pub(crate) async fn system() -> zbus::Result<Connection> {
+    system_waiting(CALL_TIMEOUT).await
+}
+
+/// A connection whose calls wait at most `method_timeout` for their answer.
+pub(crate) async fn system_waiting(method_timeout: Duration) -> zbus::Result<Connection> {
     within(
         CALL_TIMEOUT,
-        Builder::system().method_timeout(CALL_TIMEOUT).build(),
+        Builder::system().method_timeout(method_timeout).build(),
     )
     .await
 }
 
 /// Gives up `work` after `limit`.
-pub async fn within<T>(
+pub(crate) async fn within<T>(
     limit: Duration,
     work: impl Future<Output = zbus::Result<T>>,
 ) -> zbus::Result<T> {

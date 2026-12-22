@@ -447,6 +447,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
         Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
+        Some(drive) if args.scenario == Scenario::Import => {
+            let games = payload
+                .as_ref()
+                .map(|payload| payload.join(guest::PAYLOAD_GAMES));
+            make_usb_drive(drive, games.as_deref())?;
+        }
         Some(drive) => make_usb_drive(drive, args.update.as_deref())?,
         None => {}
     }

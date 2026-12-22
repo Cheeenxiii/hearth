@@ -31,14 +31,16 @@ QtObject {
 
     // "1.4 GB", "384 KB": decimal units, one decimal under 100 unless it is
     // zero.
-    function dataSize(bytes) {
+    function size(bytes) {
         const units = [
             //: A size in kilobytes, of 1000 bytes: "384 KB".
             qsTr("%1 KB"),
             //: A size in megabytes: "36 MB".
             qsTr("%1 MB"),
             //: A size in gigabytes: "1.4 GB".
-            qsTr("%1 GB")
+            qsTr("%1 GB"),
+            //: A size in terabytes: "1.8 TB".
+            qsTr("%1 TB")
         ];
         let unit = 0;
         let value = Math.max(0.1, bytes / 1000);
@@ -48,6 +50,23 @@ QtObject {
         }
         const decimals = value < 99.95 && Math.round(value * 10) % 10 !== 0 ? 1 : 0;
         return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
+    }
+
+    function importFailure(reason) {
+        switch (reason) {
+        case Shell.DamagedFile:
+            return qsTr("Damaged file");
+        case Shell.NeedsNewerHearth:
+            return qsTr("Needs a newer Hearth");
+        case Shell.UnreadableFile:
+            return qsTr("Couldn't be read");
+        case Shell.NoSpace:
+            return qsTr("Not enough space");
+        case Shell.NotCopied:
+            return qsTr("Couldn't be copied");
+        default:
+            return qsTr("Not a recognised game");
+        }
     }
 
     // The product's own name, which some regions change.
@@ -219,9 +238,34 @@ QtObject {
         }
     }
 
-    // `name` is the game's title or the display's name.
-    function notice(kind, name) {
+    // `name` is the game's title or the display's name; `count` and `others`
+    // are games.
+    function notice(kind, name, count, others) {
         switch (kind) {
+        case Shell.GamesToImport:
+            return count > 0 ? qsTr("USB drive connected · %Ln games to import", "", count) : qsTr("USB drive connected · no new games");
+        case Shell.NoGamesFound:
+            return qsTr("USB drive connected · no games found");
+        case Shell.DriveUnreadable:
+            return qsTr("This USB drive can't be read");
+        case Shell.DriveRemoved:
+            return qsTr("USB drive removed");
+        case Shell.RemovedDuringImport:
+            //: %L1 is how many of the %Ln games are on the console.
+            return qsTr("USB drive removed · %L1 of %Ln games imported", "", others).arg(count);
+        case Shell.ImportFinished:
+            if (others === 0)
+                return count > 0 ? qsTr("%Ln games imported", "", count) : qsTr("No games imported");
+            if (count === 0)
+                return qsTr("%Ln games not imported", "", others);
+            //: %Ln games are on the console; %L1 others are not.
+            return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
+        case Shell.NotEnoughSpace:
+            return qsTr("Not enough space on the console");
+        case Shell.NothingSelected:
+            return qsTr("Turn on a game to import it");
+        case Shell.WaitForImport:
+            return qsTr("Wait until the import finishes");
         case Shell.Crashed:
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);

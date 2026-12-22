@@ -210,6 +210,9 @@ pub enum Scenario {
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.
     ShellKilled,
+    /// From home on a console without games, with a gamepad alone, the games of a USB drive
+    /// are imported; then the first one starts, is played and writes its save as in `play`.
+    Import,
 }
 
 impl Scenario {
@@ -234,12 +237,16 @@ impl Scenario {
             Self::Play => "play",
             Self::RoundTrips => "round-trips",
             Self::ShellKilled => "shell-killed",
+            Self::Import => "import",
         }
     }
 
     /// Whether the scenario plays a game until the console powers off.
     pub fn plays(self) -> bool {
-        matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
+        matches!(
+            self,
+            Self::Play | Self::RoundTrips | Self::ShellKilled | Self::Import
+        )
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.
@@ -252,7 +259,7 @@ impl Scenario {
 
     /// Whether a USB drive is plugged in.
     pub fn uses_usb_drive(self) -> bool {
-        self.updates() || matches!(self, Self::Services | Self::Install)
+        self.updates() || matches!(self, Self::Services | Self::Install | Self::Import)
     }
 
     /// Whether the guest restarts by itself.
@@ -767,7 +774,7 @@ pub enum Verdict {
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, round trips and shell killed pass once the session is up, one game was launched
+/// - Play, round trips, shell killed and import pass once the session is up, one game was launched
 ///   in one game host process, the gamepad's drive is done and the game was resumed as
 ///   often as the scenario goes home; the shell starts twice in shell killed. They fail if
 ///   the drive or a game unit fails, or the game host exits during play.
@@ -873,7 +880,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 other => other,
             }
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled | Scenario::Import => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }

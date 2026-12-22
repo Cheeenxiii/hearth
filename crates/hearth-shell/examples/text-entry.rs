@@ -9,6 +9,7 @@ use cxx_qt_lib::QGuiApplication;
 use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::importer::Finds;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
@@ -80,17 +81,19 @@ fn main() -> anyhow::Result<()> {
     let (power, _power_commands) = async_channel::unbounded();
     let (volume, _volumes) = audio::channel();
     let (brightness, _brightnesses) = async_channel::unbounded();
+    let (importer, _imports) = async_channel::unbounded();
     let services = Services {
         supervisor,
         power,
         volume,
         brightness,
+        importer,
     };
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services);
-    let mut host = Host::bind(controller)?;
+    let controller = ShellController::create(shell, services, Vec::new());
+    let mut host = Host::bind(controller, Finds::default())?;
     host.load()?;
     match app
         .as_mut()

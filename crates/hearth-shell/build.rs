@@ -19,7 +19,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 40] = [
+const QML_FILES: [&str; 48] = [
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -31,6 +31,14 @@ const QML_FILES: [&str; 40] = [
     "qml/Hearth/Shell/LibraryView.qml",
     "qml/Hearth/Shell/SettingsView.qml",
     "qml/Hearth/Shell/AboutPage.qml",
+    "qml/Hearth/Shell/ImportView.qml",
+    "qml/Hearth/Shell/ImportChoice.qml",
+    "qml/Hearth/Shell/ImportHelp.qml",
+    "qml/Hearth/Shell/StopImportDialog.qml",
+    "qml/Hearth/Shell/StageTemplate.qml",
+    "qml/Hearth/Shell/StepDots.qml",
+    "qml/Hearth/Shell/ProgressBar.qml",
+    "qml/Hearth/Shell/ScrollIndicator.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
@@ -133,6 +141,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "src/bridge/text_entry.rs",
             "src/bridge/host.rs",
         ])
+        .cpp_file("cpp/drive_covers.h")
+        .cpp_file("cpp/drive_covers.cpp")
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
         .cpp_file("cpp/wall_clock.h")

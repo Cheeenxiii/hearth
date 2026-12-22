@@ -33,16 +33,20 @@ Item {
                 shown.insert(i, {
                     subject: notice.subject,
                     kind: notice.kind,
-                    failure: notice.failure,
-                    name: notice.name
+                    noticeClass: notice.noticeClass,
+                    name: notice.name,
+                    count: notice.count,
+                    others: notice.others
                 });
                 return;
             }
             if (at !== i)
                 shown.move(at, i, 1);
             shown.setProperty(i, "kind", notice.kind);
-            shown.setProperty(i, "failure", notice.failure);
+            shown.setProperty(i, "noticeClass", notice.noticeClass);
             shown.setProperty(i, "name", notice.name);
+            shown.setProperty(i, "count", notice.count);
+            shown.setProperty(i, "others", notice.others);
         });
     }
 
@@ -131,8 +135,10 @@ Item {
             id: slot
 
             required property int kind
-            required property bool failure
+            required property int noticeClass
             required property string name
+            required property int count
+            required property int others
 
             readonly property string iconName: {
                 switch (kind) {
@@ -143,8 +149,17 @@ Item {
                     return "monitor";
                 case Shell.NotSavedStorageFull:
                     return "hard-drive";
+                case Shell.GamesToImport:
+                case Shell.NoGamesFound:
+                case Shell.DriveRemoved:
+                case Shell.RemovedDuringImport:
+                case Shell.ImportFinished:
+                case Shell.NotEnoughSpace:
+                case Shell.NothingSelected:
+                case Shell.WaitForImport:
+                    return "download-simple";
                 default:
-                    return "warning-circle";
+                    return noticeClass === Shell.WarningNotice ? "warning" : "warning-circle";
                 }
             }
 
@@ -174,7 +189,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         size: metrics.iconSize
                         name: slot.iconName
-                        color: slot.failure ? Tokens.danger : Tokens.textPrimary
+                        color: slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
                     }
 
                     UiText {
@@ -187,7 +202,7 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        text: Strings.notice(slot.kind, slot.name)
+                        text: Strings.notice(slot.kind, slot.name, slot.count, slot.others)
                     }
                 }
             }
