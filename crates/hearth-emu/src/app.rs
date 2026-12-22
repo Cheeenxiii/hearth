@@ -484,6 +484,8 @@ impl App {
 
     /// Runs the frames due.
     fn emulate(&mut self) {
+        self.pacing
+            .set_refresh_rate(self.wayland.events.refresh_rate());
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.core.run(&mut self.host);
             self.host.window.frame_passed();

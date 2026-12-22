@@ -16,7 +16,7 @@ use calloop::{Interest, LoopHandle, Mode, PostAction};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_callback, wl_compositor, wl_output, wl_registry, wl_surface};
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 use self::outputs::Outputs;
@@ -65,6 +65,11 @@ impl Events {
     /// the compositor has not said, the only one there is.
     pub fn screen(&self) -> Screen {
         self.outputs.screen()
+    }
+
+    /// The refreshes per second of the output the game is shown on, if known.
+    pub fn refresh_rate(&self) -> Option<f64> {
+        self.outputs.refresh_rate()
     }
 
     fn screen_changed(&mut self, changed: bool) {
@@ -420,6 +425,17 @@ impl Dispatch<wl_output::WlOutput, u32> for Events {
         _: &Connection,
         _: &QueueHandle<Events>,
     ) {
+        if let wl_output::Event::Mode {
+            flags: WEnum::Value(flags),
+            refresh,
+            ..
+        } = event
+        {
+            if flags.contains(wl_output::Mode::Current) {
+                events.outputs.set_refresh(*name, refresh);
+            }
+            return;
+        }
         let Some(output) = events.outputs.geometry_mut(*name) else {
             return;
         };

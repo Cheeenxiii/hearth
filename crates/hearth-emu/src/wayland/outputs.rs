@@ -23,6 +23,8 @@ pub struct Outputs<P> {
 struct Output<P> {
     proxy: P,
     geometry: OutputGeometry,
+    /// Refreshes per second of the current mode, if it has a fixed rate.
+    refresh_rate: Option<f64>,
 }
 
 impl<P> Default for Outputs<P> {
@@ -39,13 +41,21 @@ impl<P> Outputs<P> {
     /// The output the game is shown on: the one its surface entered or, when
     /// the compositor has not said, the only one there is.
     pub fn screen(&self) -> Screen {
-        let output = match (self.entered, self.only()) {
-            (Some(name), _) => self.outputs.get(&name),
-            (None, only) => only,
-        };
-        output.map_or(Screen::UNKNOWN, |output| {
+        self.shown_on().map_or(Screen::UNKNOWN, |output| {
             Screen::from_output(&output.geometry)
         })
+    }
+
+    /// The refreshes per second of the output the game is shown on.
+    pub fn refresh_rate(&self) -> Option<f64> {
+        self.shown_on()?.refresh_rate
+    }
+
+    fn shown_on(&self) -> Option<&Output<P>> {
+        match self.entered {
+            Some(name) => self.outputs.get(&name),
+            None => self.only(),
+        }
     }
 
     fn only(&self) -> Option<&Output<P>> {
@@ -65,6 +75,7 @@ impl<P> Outputs<P> {
             Output {
                 proxy,
                 geometry: OutputGeometry::default(),
+                refresh_rate: None,
             },
         );
     }
@@ -73,6 +84,14 @@ impl<P> Outputs<P> {
         self.outputs
             .get_mut(&name)
             .map(|output| &mut output.geometry)
+    }
+
+    /// The current mode of an output refreshes at `millihertz`; zero is no
+    /// fixed rate.
+    pub fn set_refresh(&mut self, name: u32, millihertz: i32) {
+        if let Some(output) = self.outputs.get_mut(&name) {
+            output.refresh_rate = (millihertz > 0).then(|| f64::from(millihertz) / 1000.0);
+        }
     }
 
     /// The surface entered `output`, which is `None` when it is not one this
@@ -221,5 +240,21 @@ mod tests {
         }
         assert!(outputs.changed());
         assert!(!outputs.changed());
+    }
+
+    #[test]
+    fn the_refresh_rate_is_that_of_the_output_the_game_is_on() {
+        let mut outputs = two_outputs();
+        outputs.enter(Some(BUILT_IN));
+        assert_eq!(outputs.refresh_rate(), None);
+        outputs.set_refresh(BUILT_IN, 90_000);
+        outputs.set_refresh(EXTERNAL, 59_940);
+        assert_eq!(outputs.refresh_rate(), Some(90.0));
+        outputs.enter(Some(EXTERNAL));
+        assert_eq!(outputs.refresh_rate(), Some(59.94));
+        outputs.set_refresh(EXTERNAL, 119_880);
+        assert_eq!(outputs.refresh_rate(), Some(119.88));
+        outputs.set_refresh(EXTERNAL, 0);
+        assert_eq!(outputs.refresh_rate(), None);
     }
 }
