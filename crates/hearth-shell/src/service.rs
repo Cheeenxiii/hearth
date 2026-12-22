@@ -1,9 +1,9 @@
 //! Integration with the systemd service manager.
 //!
 //! The shell runs as `hearth-shell.service` (`Type=notify`). It reports
-//! readiness once the first frame of home is committed, and pings the
-//! watchdog from a timer of the Qt event loop, so a hung event loop gets
-//! the shell restarted.
+//! readiness once the first frame that shows the first screen is committed,
+//! and pings the watchdog from a timer of the Qt event loop, so a hung event
+//! loop gets the shell restarted.
 
 use std::time::Duration;
 
@@ -22,7 +22,7 @@ fn ping_interval_ms(timeout: Duration) -> i32 {
         .max(1)
 }
 
-/// Called by the host on the first frame of home.
+/// Called by the host on the first frame of the first screen.
 pub fn notify_ready() {
     notify(NotifyState::Ready);
     tracing::info!("ready");

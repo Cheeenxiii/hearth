@@ -21,6 +21,8 @@ const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
 const QML_FILES: [&str; 70] = [
+    "qml/Hearth/Shell/ShellWindow.qml",
+    "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
@@ -46,7 +48,6 @@ const QML_FILES: [&str; 70] = [
     "qml/Hearth/Shell/StopImportDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
-    "qml/Hearth/Shell/Wordmark.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
@@ -54,7 +55,6 @@ const QML_FILES: [&str; 70] = [
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
-    "qml/Hearth/Shell/ShutdownScene.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/EntryField.qml",
     "qml/Hearth/Shell/Keyboard.qml",
@@ -169,6 +169,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ])
         .cpp_file("cpp/drive_covers.h")
         .cpp_file("cpp/drive_covers.cpp")
+        .cpp_file("cpp/home_window.h")
+        .cpp_file("cpp/home_window.cpp")
         .cpp_file("cpp/language.h")
         .cpp_file("cpp/language.cpp")
         .cpp_file("cpp/shell_host.h")

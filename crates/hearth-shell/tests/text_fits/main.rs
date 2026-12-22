@@ -32,7 +32,7 @@ use hearth_shell::state::{
     Action, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
 };
 
-use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, first_boot, found};
+use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, found};
 
 const CHECK: &str = include_str!("check.qml");
 /// Which of `UiScale::ALL` a process checks.
@@ -475,7 +475,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
 }
 
 fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
-    let at = |step| Console::prepared(0, scale, first_boot(step));
+    let at = |step| Console::first_boot(step, scale);
 
     check.home(
         &mut at(Step::Language)?,

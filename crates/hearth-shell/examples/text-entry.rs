@@ -13,11 +13,12 @@ use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::Finds;
+use hearth_shell::input::now_ms;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
-use hearth_shell::state::{Shell, TextSubject};
+use hearth_shell::state::{Input, Shell, TextSubject};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
@@ -67,11 +68,18 @@ fn main() -> anyhow::Result<()> {
         )
     };
     let library = Library::new(ProfileId::generate(), Vec::new(), HashMap::new());
-    let mut shell = Shell::new(library, Settings::default());
+    let mut shell = Shell::new(Settings::default());
     let language = Language::all()
         .find(|language| language.locale() == cli.language)
         .with_context(|| format!("no translation for {}", cli.language))?;
-    shell.set_language(language);
+    // Text entry opens over a home that shows already.
+    for input in [
+        Input::Language(language),
+        Input::LibraryOpened(library),
+        Input::ScreenReady,
+    ] {
+        shell.handle(now_ms(), input);
+    }
     shell.ask_text(subject, request, |_, text| {
         match text {
             Some(text) => println!("entered {text}"),
@@ -102,9 +110,15 @@ fn main() -> anyhow::Result<()> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services, Vec::new());
+    let controller = ShellController::create(shell, services);
     let mut host = Host::bind(controller, Finds::default())?;
     host.load()?;
+    // The state is past its first screen already: only the views are left to
+    // load.
+    host.qt_thread()
+        .context("the shell controller is gone")?
+        .queue(ShellController::library_opened)
+        .context("the shell closed")?;
     match app
         .as_mut()
         .context("the Qt application could not be created")?
