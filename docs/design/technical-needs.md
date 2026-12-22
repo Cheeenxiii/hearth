@@ -46,7 +46,7 @@ Each controller shows its buttons to games as the chosen layout wants them, and 
 
 ### Mute and brightness keys
 
-`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); InputPlumber delivers `ui_volume_mute`; a brightness event name is not known (unverified). The shell acts on all of them and shows the level indicator, tested in its state; `cargo xtask shell-screens` presses a volume key over home and over a game.
+`system_key` values `mute`, `brightness_up` and `brightness_down`, for devices that have such keys ([feedback.md](feedback.md#volume-and-brightness)). State: `system_key` has `mute`, `brightness_up` and `brightness_down` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)); those of a device InputPlumber manages arrive through its virtual keyboard (unverified on a real device). The shell acts on all of them and shows the level indicator, tested in its state; `cargo xtask shell-screens` presses a volume key over home and over a game.
 
 ### Output configuration
 

@@ -60,6 +60,10 @@ Item {
     }
 
     Component.onCompleted: sync()
+    onStateChanged: {
+        if (state !== "level")
+            nudgeOwed = -1;
+    }
 
     Connections {
         target: root.shell
@@ -69,6 +73,9 @@ Item {
         }
 
         function onLevelBoundaryReached(direction) {
+            // The HOME menu nudges its own row.
+            if (!root.shell.indicatorShown)
+                return;
             if (indicator.opacity < 1)
                 root.nudgeOwed = direction;
             else

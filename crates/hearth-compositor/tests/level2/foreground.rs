@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure};
 
-use crate::client::{ButtonLabels, Client, Fill, Role, ShellEvent, SystemKey, WindowSpec};
+use crate::client::{
+    ButtonLabels, Client, Fill, KeyboardEvent, Role, ShellEvent, SystemKey, WindowSpec,
+};
 use crate::expected::{dimmed, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -360,6 +362,10 @@ fn a_volume_key_goes_to_the_shell_while_a_game_has_the_focus() -> anyhow::Result
     foreground_game(&mut shell, "game-a")?;
     game.client.bind_keyboard()?;
     let focused = game.client.state.keyboard_events.clone();
+    ensure!(
+        matches!(focused[..], [.., KeyboardEvent::Enter(_)]),
+        "the game has no keyboard focus: {focused:?}"
+    );
 
     for (action, pressed) in [("down", true), ("up", false)] {
         compositor.control_ok(&format!("key {KEY_VOLUMEDOWN} {action}"))?;
