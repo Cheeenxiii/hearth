@@ -3,8 +3,8 @@
 use hearth_design::sounds::Sound;
 
 use super::{
-    Accepts, Act, Effect, Home, MenuEntry, MenuOver, Mode, PowerRequest, RowKind, Screen,
-    SettingsScreen, Shell,
+    Accepts, Act, CriticalDialog, Effect, Home, MenuEntry, MenuOver, Mode, PowerRequest, RowKind,
+    Screen, SettingsScreen, Shell,
 };
 
 /// The focus or a value moves with one sound at most in this long while a
@@ -18,6 +18,7 @@ pub(super) struct Scene {
     settings: SettingsScreen,
     menu_entry: Option<MenuEntry>,
     power_menu: Option<PowerRequest>,
+    critical_dialog: Option<CriticalDialog>,
     screen_choice: Option<Mode>,
     accepts: Accepts,
 }
@@ -45,6 +46,7 @@ impl Scene {
             || self.settings != before.settings
             || self.menu_entry != before.menu_entry
             || self.power_menu != before.power_menu
+            || self.critical_dialog != before.critical_dialog
     }
 }
 
@@ -62,6 +64,7 @@ impl Shell {
             settings: self.settings_screen.clone(),
             menu_entry: self.menu_entry(),
             power_menu: self.power_menu,
+            critical_dialog: self.critical_dialog,
             screen_choice: self.displays.mode(),
             accepts: self.accepts(),
         }

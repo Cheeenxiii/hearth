@@ -1,7 +1,11 @@
-//! The console's battery, and the notices it calls for
+//! The console's battery, and the notices and the dialog it calls for
 //! (`docs/design/feedback.md`, "Battery").
 
+use super::PowerRequest;
 use super::notices::NoticeKind;
+
+/// How long the dialog of a critical battery waits for the player.
+pub(super) const CRITICAL_COUNT_MS: u64 = 60_000;
 
 /// The battery, as UPower reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,8 +47,9 @@ pub(super) enum Change {
 pub(super) struct BatteryStatus {
     current: Option<Battery>,
     warned: Warning,
-    /// The percentage in the last critical notice.
-    critical_percent: Option<u8>,
+    /// The percentage when the player closed the critical dialog, or in the
+    /// last notice since; none until they do.
+    dismissed_at: Option<u8>,
     /// Whether the battery was full since the charger was connected.
     charged: bool,
 }
@@ -54,16 +59,27 @@ impl BatteryStatus {
         self.current
     }
 
+    /// Whether the battery is critical and the player has not answered yet.
+    pub fn is_unanswered(&self) -> bool {
+        self.dismissed_at.is_none()
+            && self.current.is_some_and(|battery| {
+                battery.charge == Charge::Discharging && battery.warning == Warning::Critical
+            })
+    }
+
+    /// The player closed the dialog: notices take over until the charger
+    /// is connected.
+    pub fn dismiss(&mut self) {
+        self.dismissed_at = self.current.map(|battery| battery.percent);
+    }
+
     /// Takes in what UPower reports; none without a battery.
     pub fn update(&mut self, reported: Option<Battery>) -> Option<Change> {
         let before = std::mem::replace(&mut self.current, reported);
-        let Some(battery) = reported else {
-            *self = Self::default();
-            return None;
-        };
+        let battery = reported?;
         if battery.charge != Charge::Discharging {
             self.warned = Warning::None;
-            self.critical_percent = None;
+            self.dismissed_at = None;
             let charged = self.charged;
             self.charged |= battery.charge == Charge::Full;
             let before = before?.charge;
@@ -79,12 +95,8 @@ impl BatteryStatus {
         let warned = self.warned;
         self.warned = warned.max(battery.warning);
         match battery.warning {
-            Warning::Critical
-                if self
-                    .critical_percent
-                    .is_none_or(|told| battery.percent < told) =>
-            {
-                self.critical_percent = Some(battery.percent);
+            Warning::Critical if self.dismissed_at.is_some_and(|told| battery.percent < told) => {
+                self.dismissed_at = Some(battery.percent);
                 Some(Change::Warn(NoticeKind::BatteryAlmostEmpty(
                     battery.percent,
                 )))
@@ -96,6 +108,57 @@ impl BatteryStatus {
             }
             _ => None,
         }
+    }
+}
+
+/// The dialog of a critical battery, over whatever shows: at the end of its
+/// count, the console sleeps, or powers off when it cannot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CriticalDialog {
+    pub focus: CriticalButton,
+    count_ends_ms: u64,
+    /// Whether it opened over the power menu; one that opens later is over
+    /// it.
+    pub(super) over_power_menu: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CriticalButton {
+    /// Sleeps, or powers off.
+    Power,
+    /// Closes the dialog; a game paused under it resumes.
+    Dismiss,
+}
+
+impl CriticalDialog {
+    pub(super) fn new(request: PowerRequest, over_power_menu: bool, now_ms: u64) -> Self {
+        Self {
+            focus: match request {
+                PowerRequest::Sleep => CriticalButton::Power,
+                PowerRequest::Restart | PowerRequest::PowerOff => CriticalButton::Dismiss,
+            },
+            count_ends_ms: now_ms + CRITICAL_COUNT_MS,
+            over_power_menu,
+        }
+    }
+
+    /// The seconds left, rounded up.
+    pub(super) fn seconds(&self, now_ms: u64) -> u64 {
+        self.count_ends_ms.saturating_sub(now_ms).div_ceil(1000)
+    }
+
+    /// When the seconds left change.
+    pub(super) fn next_second_ms(&self, now_ms: u64) -> u64 {
+        let left = self.seconds(now_ms).saturating_sub(1);
+        self.count_ends_ms - left * 1000
+    }
+
+    pub(super) fn is_over(&self, now_ms: u64) -> bool {
+        now_ms >= self.count_ends_ms
+    }
+
+    pub(super) fn count_again(&mut self, now_ms: u64) {
+        self.count_ends_ms = now_ms + CRITICAL_COUNT_MS;
     }
 }
 
@@ -120,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn each_warning_shows_once_per_discharge_then_each_percent_of_the_last() {
+    fn each_warning_shows_once_per_discharge_then_each_percent_after_the_dialog() {
         let mut status = BatteryStatus::default();
         for _ in 0..2 {
             assert_eq!(status.update(on_battery(16, Warning::None)), None);
@@ -130,15 +193,23 @@ mod tests {
             );
             assert_eq!(status.update(on_battery(14, Warning::Low)), None);
             for percent in [5, 4] {
-                let critical = on_battery(percent, Warning::Critical);
-                assert_eq!(
-                    status.update(critical),
-                    Some(Change::Warn(NoticeKind::BatteryAlmostEmpty(percent)))
-                );
-                assert_eq!(status.update(critical), None);
+                assert_eq!(status.update(on_battery(percent, Warning::Critical)), None);
+                assert!(status.is_unanswered());
             }
+            status.dismiss();
+            assert!(!status.is_unanswered());
+            assert_eq!(status.update(on_battery(4, Warning::Critical)), None);
+            let critical = on_battery(3, Warning::Critical);
             assert_eq!(
-                status.update(on_battery(5, Warning::Critical)),
+                status.update(critical),
+                Some(Change::Warn(NoticeKind::BatteryAlmostEmpty(3)))
+            );
+            assert_eq!(status.update(critical), None);
+            assert_eq!(status.update(None), None, "UPower goes away");
+            assert_eq!(status.update(critical), None);
+            assert!(!status.is_unanswered());
+            assert_eq!(
+                status.update(on_battery(4, Warning::Critical)),
                 None,
                 "an estimate that goes back up"
             );
@@ -164,18 +235,19 @@ mod tests {
     }
 
     #[test]
-    fn the_first_report_tells_only_of_an_almost_empty_battery() {
+    fn the_first_report_asks_only_about_a_critical_battery() {
         for silent in [
             None,
             on_battery(12, Warning::Low),
             plugged_in(50, Charge::Charging),
             plugged_in(100, Charge::Full),
         ] {
-            assert_eq!(BatteryStatus::default().update(silent), None, "{silent:?}");
+            let mut status = BatteryStatus::default();
+            assert_eq!(status.update(silent), None, "{silent:?}");
+            assert!(!status.is_unanswered(), "{silent:?}");
         }
-        assert_eq!(
-            BatteryStatus::default().update(on_battery(4, Warning::Critical)),
-            Some(Change::Warn(NoticeKind::BatteryAlmostEmpty(4)))
-        );
+        let mut status = BatteryStatus::default();
+        assert_eq!(status.update(on_battery(4, Warning::Critical)), None);
+        assert!(status.is_unanswered());
     }
 }

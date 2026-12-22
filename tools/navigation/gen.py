@@ -146,9 +146,12 @@ def language_jump():
 
 
 EVENTS = [
-    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
-    GlobalEvent("power-key-short", SETUP, target="Power menu", when="not sleep-available, not write-in-progress",
-                over=MENU_IF_PLAYING),
+    GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
+                effect=REQUEST_SLEEP),
+    GlobalEvent("power-key-short", SETUP, target="Power menu",
+                when="not sleep-available, not write-in-progress, not request-pending", over=MENU_IF_PLAYING),
+    GlobalEvent("power-key-short", SETUP, when="request-pending, not write-in-progress",
+                effect="nothing: logind is about to answer"),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
     GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress", over=MENU_IF_PLAYING,
@@ -170,6 +173,7 @@ EVENTS = [
                 effect="a suspended game that the player closed is still open: nothing moves, it is suspended again; "
                        "notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical", over=MENU_IF_PLAYING),
+    GlobalEvent("request-refused", SETUP, effect="the matching notice; no node that asked is on the stack"),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
                        "action instead"),

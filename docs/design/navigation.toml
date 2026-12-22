@@ -14,15 +14,21 @@ sections = ["Display", "Sound", "Controllers", "Games", "Storage", "Language and
 [[global_event]]
 event = "power-key-short"
 phases = ["shell"]
-when = "sleep-available, not write-in-progress"
+when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind"
 
 [[global_event]]
 event = "power-key-short"
 phases = ["shell", "first-boot", "installer"]
-when = "not sleep-available, not write-in-progress"
+when = "not sleep-available, not write-in-progress, not request-pending"
 target = "Power menu"
 over = "home-menu-if-playing"
+
+[[global_event]]
+event = "power-key-short"
+phases = ["shell", "first-boot", "installer"]
+when = "request-pending, not write-in-progress"
+effect = "nothing: logind is about to answer"
 
 [[global_event]]
 event = "power-key-short"
@@ -87,6 +93,11 @@ event = "battery-critical"
 phases = ["shell", "first-boot", "installer"]
 target = "Battery critical"
 over = "home-menu-if-playing"
+
+[[global_event]]
+event = "request-refused"
+phases = ["shell", "first-boot", "installer"]
+effect = "the matching notice; no node that asked is on the stack"
 
 [[global_event]]
 event = "drive-removed"

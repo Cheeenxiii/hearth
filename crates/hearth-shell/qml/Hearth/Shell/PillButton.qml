@@ -10,11 +10,13 @@ Rectangle {
     required property Metrics metrics
     property alias text: label.text
     property bool focused: false
+    // Greyed while the answer to a choice is awaited.
+    property bool held: false
 
     implicitWidth: Math.max(metrics.buttonMinWidth, label.implicitWidth + 2 * metrics.buttonPadding)
     height: metrics.buttonHeight
     radius: height / 2
-    color: focused ? Tokens.focusFill : Tokens.stroke
+    color: focused && !held ? Tokens.focusFill : Tokens.stroke
 
     UiText {
         id: label
@@ -26,6 +28,6 @@ Rectangle {
         textStyle: UiText.Label
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
-        color: root.focused ? Tokens.textOnFocus : Tokens.textPrimary
+        color: root.held ? Tokens.textTertiary : root.focused ? Tokens.textOnFocus : Tokens.textPrimary
     }
 }

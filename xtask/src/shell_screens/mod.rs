@@ -90,6 +90,12 @@ const CHARGING_BATTERY: DisplayDevice = DisplayDevice {
     warning_level: 1,
     ..LOW_BATTERY
 };
+/// The battery at UPower's critical level.
+const CRITICAL_BATTERY: DisplayDevice = DisplayDevice {
+    percentage: 5.0,
+    warning_level: 4,
+    ..BATTERY
+};
 /// Time between a press and its release.
 const PRESS: Duration = Duration::from_millis(60);
 
@@ -212,9 +218,9 @@ struct Session<'a> {
 impl Session<'_> {
     /// Captures home, home, the HOME menu's choice of screens and the
     /// companion while a display is connected, the HOME menu over home, the
-    /// system row and Settings, the notices of the battery, the recent row
-    /// scrolled to its end, then, past the row's slots, the library and the
-    /// HOME menu over it, and from `PLAYED_LIBRARY` a game played,
+    /// system row and Settings, the notices and the dialog of the battery, the
+    /// recent row scrolled to its end, then, past the row's slots, the library
+    /// and the HOME menu over it, and from `PLAYED_LIBRARY` a game played,
     /// moved to the display and back, and closed; returns what the checks
     /// found.
     fn capture_all(
@@ -524,6 +530,14 @@ impl Session<'_> {
             "the status bar after the notices",
         )?;
         failures.extend(layout.check_status(&charging));
+        upower.set(CRITICAL_BATTERY)?;
+        capture(
+            "battery-critical",
+            MOVING,
+            &|frame| layout.shows_dialog(frame),
+            "the dialog of a critical battery",
+        )?;
+        press(plumber, "ui_back")?;
         upower.set(BATTERY)?;
 
         for _ in 1..tiles {

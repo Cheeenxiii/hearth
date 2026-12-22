@@ -272,6 +272,11 @@ pub mod ffi {
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
+        #[qproperty(i32, critical_focus, READ = critical_focus, NOTIFY = critical_focus_changed)]
+        #[qproperty(bool, critical_in_front, READ = critical_in_front, NOTIFY = critical_in_front_changed)]
+        #[qproperty(i32, critical_seconds, READ = critical_seconds, NOTIFY = critical_seconds_changed)]
+        #[qproperty(bool, critical_sleeps, READ = critical_sleeps, NOTIFY = critical_sleeps_changed)]
+        #[qproperty(bool, critical_over_game, READ = critical_over_game, NOTIFY = critical_over_game_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
         #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
@@ -348,6 +353,18 @@ pub mod ffi {
         fn power_rows(self: &ShellController) -> QList_i32;
         /// The focused row of `powerRows`; -1 while the power menu is closed.
         fn power_focus(self: &ShellController) -> i32;
+        /// The focused button of the critical battery dialog, 0 for the one
+        /// that sleeps or powers off and 1 for the other; -1 while it is
+        /// closed.
+        fn critical_focus(self: &ShellController) -> i32;
+        /// Whether that dialog is the topmost layer.
+        fn critical_in_front(self: &ShellController) -> bool;
+        /// The seconds before the console sleeps or powers off.
+        fn critical_seconds(self: &ShellController) -> i32;
+        /// Whether it sleeps then; it powers off otherwise.
+        fn critical_sleeps(self: &ShellController) -> bool;
+        /// Whether a game is paused under that dialog.
+        fn critical_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
         fn muted(self: &ShellController) -> bool;
@@ -457,6 +474,16 @@ pub mod ffi {
         fn power_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn power_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_in_front_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_seconds_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_sleeps_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn volume_changed(self: Pin<&mut ShellController>);
         #[qsignal]

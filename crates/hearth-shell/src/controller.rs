@@ -33,10 +33,10 @@ use crate::logind::PowerCommand;
 use crate::settings::UiScale;
 use crate::sounds::SoundSender;
 use crate::state::{
-    self, Battery, Charge, Configuration, Confirm, ControllerEvent, Dialog, DialogButton, Display,
-    DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry, MenuOver, Milestone,
-    Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section, SettingsRow, Shell,
-    Subject, SystemButton, Tone, Warning,
+    self, Battery, Charge, Configuration, Confirm, ControllerEvent, CriticalButton, Dialog,
+    DialogButton, Display, DisplayEvent, DisplayName, Effect, HomeView, Identity, Input, MenuEntry,
+    MenuOver, Milestone, Mode, Notice, NoticeKind, Page, Place, PowerRequest, Screen, Section,
+    SettingsRow, Shell, Subject, SystemButton, Tone, Warning,
 };
 use crate::supervisor::Command;
 
@@ -127,7 +127,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 45] = [
+        let changes: [(bool, Notify); 50] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -208,6 +208,26 @@ impl ShellController {
             (
                 before.power_focus != after.power_focus,
                 Self::power_focus_changed,
+            ),
+            (
+                before.critical_focus != after.critical_focus,
+                Self::critical_focus_changed,
+            ),
+            (
+                before.critical_in_front != after.critical_in_front,
+                Self::critical_in_front_changed,
+            ),
+            (
+                before.critical_seconds != after.critical_seconds,
+                Self::critical_seconds_changed,
+            ),
+            (
+                before.critical_sleeps != after.critical_sleeps,
+                Self::critical_sleeps_changed,
+            ),
+            (
+                before.critical_over_game != after.critical_over_game,
+                Self::critical_over_game_changed,
             ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
@@ -607,6 +627,26 @@ impl ShellController {
         self.view.power_focus
     }
 
+    pub(crate) fn critical_focus(&self) -> i32 {
+        self.view.critical_focus
+    }
+
+    pub(crate) fn critical_in_front(&self) -> bool {
+        self.view.critical_in_front
+    }
+
+    pub(crate) fn critical_seconds(&self) -> i32 {
+        self.view.critical_seconds
+    }
+
+    pub(crate) fn critical_sleeps(&self) -> bool {
+        self.view.critical_sleeps
+    }
+
+    pub(crate) fn critical_over_game(&self) -> bool {
+        self.view.critical_over_game
+    }
+
     pub(crate) fn volume(&self) -> i32 {
         self.view.volume
     }
@@ -827,6 +867,11 @@ struct View {
     request_pending: bool,
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
+    critical_focus: i32,
+    critical_in_front: bool,
+    critical_seconds: i32,
+    critical_sleeps: bool,
+    critical_over_game: bool,
     volume: i32,
     muted: bool,
     battery: Option<Battery>,
@@ -964,6 +1009,17 @@ impl View {
                     .and_then(|focused| power_rows.iter().position(|&row| row == focused)),
             ),
             power_rows: power_rows.into_iter().map(power_row).collect(),
+            critical_focus: match shell.critical_dialog().map(|dialog| dialog.focus) {
+                None => -1,
+                Some(CriticalButton::Power) => 0,
+                Some(CriticalButton::Dismiss) => 1,
+            },
+            critical_in_front: shell.critical_dialog_in_front(),
+            critical_seconds: shell
+                .critical_seconds()
+                .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
+            critical_sleeps: shell.critical_request() == PowerRequest::Sleep,
+            critical_over_game: shell.game_under_menu(),
             volume: volume.map_or(-1, |volume| i32::from(volume.percent)),
             muted: volume.is_some_and(|volume| volume.muted),
             battery: shell.battery(),
@@ -1004,11 +1060,17 @@ impl View {
     }
 
     /// This view as it follows `before`: the entries of a menu that closes
-    /// stand until the next one opens, since its panel is still fading out.
+    /// stand until the next one opens, since its panel is still fading out,
+    /// and so does the text of the critical battery dialog.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if self.critical_focus < 0 {
+            self.critical_seconds = before.critical_seconds;
+            self.critical_sleeps = before.critical_sleeps;
+            self.critical_over_game = before.critical_over_game;
         }
         self
     }

@@ -22,8 +22,8 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 pub const SUCCESS: [u8; 3] = [0x5f, 0xd3, 0x8d];
 /// `warning`.
 pub const WARNING: [u8; 3] = [0xf2, 0xc1, 0x4e];
-/// `bgElevated`: a system button, the selected section of Settings, and a
-/// focused row inside its frame.
+/// `bgElevated`: a system button, the selected section of Settings, a dialog,
+/// and a focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 /// `focusFill`, a focused system button.
@@ -53,6 +53,8 @@ const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
 /// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
+/// `dialogWidth`.
+const DIALOG_WIDTH: f64 = 800.0;
 /// `libraryTile`, the least width of a tile of the library, and
 /// `libraryGapX`.
 const LIBRARY_TILE: f64 = 228.0;
@@ -793,6 +795,13 @@ impl Home {
     pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
         self.panel_colour(frame)
             == Some(BG_RAISED.map(|channel| (f64::from(channel) * 0.4).round() as u8))
+    }
+
+    /// Whether a dialog shows over a screen: its card, seen in its left
+    /// padding, is centred.
+    pub fn shows_dialog(&self, frame: &Frame) -> bool {
+        let x = self.width / 2.0 - self.px((DIALOG_WIDTH - SPACE6) / 2.0);
+        frame.is(x, self.height / 2.0, BG_ELEVATED) == Some(true)
     }
 
     /// Whether the test core's game shows, its picture centred.

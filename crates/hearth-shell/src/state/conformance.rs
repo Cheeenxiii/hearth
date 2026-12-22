@@ -21,7 +21,8 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, and home's system row with the Settings screen
-//! it opens, each have a walk of their own.
+//! it opens, each have a walk of their own, and a critical battery has two,
+//! with and without a sleep.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -37,9 +38,10 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 13] = [
+const IMPLEMENTED: [&str; 14] = [
     ABOUT,
     "Asleep",
+    BATTERY_CRITICAL,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
     "HOME menu",
@@ -102,11 +104,13 @@ struct Plan {
     can_sleep: bool,
     /// Whether the walk goes to home's system row, and to Settings from it.
     settings: bool,
+    /// Whether the battery becomes critical and the charger is connected.
+    battery: bool,
 }
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 5] = [
+const PLANS: [Plan; 7] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
@@ -114,6 +118,7 @@ const PLANS: [Plan; 5] = [
         displays: false,
         can_sleep: true,
         settings: false,
+        battery: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -139,6 +144,7 @@ const PLANS: [Plan; 5] = [
         displays: false,
         can_sleep: true,
         settings: false,
+        battery: false,
     },
     Plan {
         games: 1,
@@ -154,6 +160,7 @@ const PLANS: [Plan; 5] = [
         displays: true,
         can_sleep: true,
         settings: false,
+        battery: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -170,6 +177,7 @@ const PLANS: [Plan; 5] = [
         displays: false,
         can_sleep: false,
         settings: false,
+        battery: false,
     },
     Plan {
         games: 1,
@@ -189,6 +197,40 @@ const PLANS: [Plan; 5] = [
         displays: true,
         can_sleep: true,
         settings: true,
+        battery: false,
+    },
+    // A critical battery.
+    Plan {
+        games: 1,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        settings: false,
+        battery: true,
+    },
+    Plan {
+        games: 1,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: false,
+        settings: false,
+        battery: true,
     },
 ];
 
@@ -285,6 +327,7 @@ const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
+const BATTERY_CRITICAL: &str = "Battery critical";
 const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
 const ABOUT: &str = "About";
@@ -603,6 +646,35 @@ fn view(shell: &Shell) -> View {
             focus: Some(focus),
         }
     };
+    if let Some(dialog) = shell
+        .critical_dialog()
+        .filter(|_| shell.critical_dialog_in_front())
+    {
+        let elements = vec![
+            Element::named(
+                "button",
+                match shell.critical_request() {
+                    PowerRequest::Sleep => "Sleep",
+                    PowerRequest::Restart => "Restart",
+                    PowerRequest::PowerOff => "Power off",
+                },
+            ),
+            Element::named(
+                "button",
+                if shell.game_under_menu() {
+                    "Keep playing"
+                } else {
+                    "Close"
+                },
+            ),
+        ];
+        let focus = elements[usize::from(dialog.focus == CriticalButton::Dismiss)].clone();
+        return View {
+            node: BATTERY_CRITICAL,
+            elements,
+            focus: Some(focus),
+        };
+    }
     if shell.power_menu().is_some() {
         let row = |row| match row {
             PowerRequest::Sleep => Element::named("row", "Sleep"),
@@ -745,8 +817,8 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
 struct Entry {
     node: String,
     focus: Option<String>,
-    /// Shown again after the stack was cleared to it: its fresh rule
-    /// applies.
+    /// Shown again after the stack was cleared to it, or a HOME menu that
+    /// sleep left: its fresh rule applies.
     cleared: bool,
 }
 
@@ -1233,12 +1305,23 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
     } else if rule == "first" {
         view.elements.first().map(|first| first.id.as_str())
     } else if rule == "safe-choice" {
+        let offers_sleep = view
+            .elements
+            .iter()
+            .any(|element| element.name == Some("Sleep"));
         return match &view.focus {
             Some(Element {
                 kind: "button",
-                name: Some("Cancel" | "Keep"),
+                name: Some(name),
                 ..
-            }) => Ok(()),
+            }) if match *name {
+                "Sleep" => true,
+                "Cancel" | "Keep" | "Close" | "Keep playing" => !offers_sleep,
+                _ => false,
+            } =>
+            {
+                Ok(())
+            }
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
         };
     } else if let Some(alternatives) = rule.strip_prefix("fixed:") {
@@ -1340,6 +1423,11 @@ struct World {
     can_sleep: bool,
     /// Whether the walk goes to home's system row, and to Settings from it.
     settings: bool,
+    /// Whether the battery is critical; none on a console whose battery the
+    /// walk leaves alone.
+    battery_critical: Option<bool>,
+    /// Whether the player closed the dialog of this critical battery.
+    battery_answered: bool,
     /// What the shell asked of logind last, until it answers.
     request: Option<PowerRequest>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -1478,9 +1566,11 @@ enum Symbol {
     ShutdownCancelled,
     /// The external display connects, or disconnects.
     Display,
+    /// The battery becomes critical, or the charger is connected.
+    Battery,
 }
 
-const SYMBOLS: [Symbol; 24] = [
+const SYMBOLS: [Symbol; 25] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
@@ -1505,6 +1595,7 @@ const SYMBOLS: [Symbol; 24] = [
     Symbol::Shutdown,
     Symbol::ShutdownCancelled,
     Symbol::Display,
+    Symbol::Battery,
 ];
 
 /// What a symbol is in the graph.
@@ -1532,7 +1623,8 @@ struct State {
     world: World,
     stack: Vec<Entry>,
     home_pending: bool,
-    /// What happened to the game while asleep: it acts on waking.
+    /// What happened to the game while asleep, which acts on waking, and what
+    /// else a return to the shell leads to.
     asleep: Vec<Happening>,
 }
 
@@ -1551,13 +1643,14 @@ impl State {
             preferences: _,
             menu_entry,
             power_menu,
+            critical_dialog,
             pending,
             release_due,
             // The same all along a walk.
             sleep_available: _,
             volume: _,
             brightness: _,
-            battery: _,
+            battery,
             session,
             mapped,
             foreground,
@@ -1626,6 +1719,8 @@ impl State {
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
+        let critical = critical_dialog.map(|dialog| (dialog.focus, dialog.over_power_menu));
+        (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         displays.next_deadline_ms().is_some().hash(&mut hasher);
@@ -1803,32 +1898,24 @@ impl State {
                 Direction::Right => Action::Right,
             }),
             Symbol::Tick => {
-                self.now = self.now.max(self.shell.next_deadline_ms()?);
-                let unanswered = self
-                    .shell
-                    .pending
-                    .is_some_and(|pending| pending.until_ms <= self.now);
-                let spinner_due = matches!(
-                    self.shell.screen,
-                    Screen::Launching {
-                        spinner: Spinner::Waiting { at },
-                        ..
-                    } if at <= self.now
-                );
-                let wait_over = self.shell.session.as_ref().is_some_and(|session| {
-                    matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
-                });
+                let mut now = self.shell.next_deadline_ms()?;
+                // The seconds of the critical battery dialog lead nowhere
+                // before the last.
+                while self.due(now).is_none()
+                    && let Some(dialog) = self.shell.critical_dialog
+                    && dialog.next_second_ms(self.now) == now
+                {
+                    self.now = now;
+                    self.handle(Input::Tick);
+                    now = self.shell.next_deadline_ms()?;
+                }
+                self.now = self.now.max(now);
+                let due = self.due(self.now);
                 self.handle(Input::Tick);
-                return Some(if unanswered {
+                if due == Some(&["request-refused"]) {
                     self.world.request = None;
-                    Happening::Event(&["request-refused"])
-                } else if spinner_due {
-                    Happening::Event(&["one-second"])
-                } else if wait_over {
-                    Happening::Event(&["game-failed"])
-                } else {
-                    Happening::Unseen
-                });
+                }
+                return Some(due.map_or(Happening::Unseen, Happening::Event));
             }
             Symbol::PowerKey => {
                 self.handle(Input::PowerKey { pressed: true });
@@ -1872,6 +1959,7 @@ impl State {
                     return None;
                 }
                 self.handle(Input::ShutdownCancelled);
+                self.asks_again();
                 return Some(Happening::Event(&["shutdown-cancelled"]));
             }
             Symbol::Display => {
@@ -1884,9 +1972,29 @@ impl State {
                     return None;
                 }
                 self.handle(Input::Woke);
+                self.asks_again();
                 // The press that woke the console is past.
                 self.now += WAKE_SWALLOW_MS;
                 return Some(Happening::Event(&["wake"]));
+            }
+            Symbol::Battery => {
+                let critical = !self.world.battery_critical?;
+                self.world.battery_critical = Some(critical);
+                self.world.battery_answered = false;
+                self.handle(Input::Battery(Some(battery(critical))));
+                let asked = self
+                    .stack
+                    .iter()
+                    .any(|entry| entry.node == BATTERY_CRITICAL);
+                return Some(
+                    if critical && !asleep && self.shell.screen != Screen::ShuttingDown {
+                        Happening::Event(&["battery-critical"])
+                    } else if asked {
+                        Happening::Event(&["charger-connected"])
+                    } else {
+                        Happening::Unseen
+                    },
+                );
             }
             _ => {
                 let happening = self.feed_unit(symbol)?;
@@ -1899,6 +2007,44 @@ impl State {
             }
         }
         Some(Happening::Press)
+    }
+
+    /// The event that a deadline at `now_ms` is, if it is one.
+    fn due(&self, now_ms: u64) -> Option<&'static [&'static str]> {
+        let shell = &self.shell;
+        if let Some(pending) = shell.pending {
+            if pending.until_ms <= now_ms {
+                return Some(&["request-refused"]);
+            }
+        } else if shell
+            .critical_dialog
+            .is_some_and(|dialog| dialog.is_over(now_ms))
+        {
+            return Some(&["countdown-end"]);
+        }
+        if let Screen::Launching {
+            spinner: Spinner::Waiting { at },
+            ..
+        } = shell.screen
+            && at <= now_ms
+        {
+            return Some(&["one-second"]);
+        }
+        shell
+            .session
+            .as_ref()
+            .is_some_and(|session| {
+                matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= now_ms)
+            })
+            .then_some(&["game-failed"])
+    }
+
+    /// A battery still critical opens its dialog again after what `Asleep` or
+    /// `Shutting down` led to.
+    fn asks_again(&mut self) {
+        if self.world.battery_critical == Some(true) && !self.world.battery_answered {
+            self.asleep.push(Happening::Event(&["battery-critical"]));
+        }
     }
 
     /// As [`State::take`], for what happens to the game unit.
@@ -1979,6 +2125,23 @@ impl State {
     }
 }
 
+/// The console's battery, critical or on its charger.
+fn battery(critical: bool) -> Battery {
+    if critical {
+        Battery {
+            percent: 5,
+            charge: Charge::Discharging,
+            warning: Warning::Critical,
+        }
+    } else {
+        Battery {
+            percent: 5,
+            charge: Charge::Charging,
+            warning: Warning::None,
+        }
+    }
+}
+
 /// The result of a walk.
 struct Walk {
     states: usize,
@@ -2024,6 +2187,7 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
             panel: plan.displays,
             can_sleep: plan.can_sleep,
             settings: plan.settings,
+            battery_critical: plan.battery.then_some(false),
             ..World::default()
         },
         home_pending: false,
@@ -2149,7 +2313,15 @@ fn step(
         ));
     }
     let mut outcome = expect.outcome(happening, symbol)?;
-    if symbol == Symbol::Wake {
+    if symbol == Symbol::Wake
+        && let Some(menu) = outcome
+            .stack
+            .last_mut()
+            .filter(|top| top.node == graph.home_menu)
+    {
+        menu.cleared = true;
+    }
+    if matches!(symbol, Symbol::Wake | Symbol::ShutdownCancelled) {
         for happening in next.asleep.drain(..) {
             let later = Expect {
                 stack: &outcome.stack,
@@ -2183,10 +2355,6 @@ fn step(
     let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
-        // A HOME menu left by sleep shows as if opened anew.
-        Entered::Return if symbol == Symbol::Wake && after.node == graph.home_menu => {
-            check_fresh(&node.fresh, &after)
-        }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
         Entered::Return => check_return(
             &node.back_to,
@@ -2205,6 +2373,10 @@ fn step(
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
     top.focus = after.focus.as_ref().map(|focus| focus.id.clone());
     top.cleared = false;
+    let asks = |stack: &[Entry]| stack.iter().any(|entry| entry.node == BATTERY_CRITICAL);
+    if matches!(happening, Happening::Press) && asks(&state.stack) && !asks(&stack) {
+        next.world.battery_answered = true;
+    }
     next.stack = stack;
     next.home_pending = outcome.home_pending;
     next.expect(graph, &after)
