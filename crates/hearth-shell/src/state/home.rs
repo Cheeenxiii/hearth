@@ -14,6 +14,12 @@ pub enum HomeView {
     Library,
 }
 
+/// A button of the system row, under the recent row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SystemButton {
+    Settings,
+}
+
 /// An element of the recent row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -71,8 +77,10 @@ impl RecentRow {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Home {
     pub view: HomeView,
-    /// A position in the recent row.
+    /// A position in the recent row, kept while the system row has the focus.
     pub recent_focus: usize,
+    /// The focused button of the system row, while the focus is there.
+    pub system_focus: Option<SystemButton>,
     /// A position in the library.
     pub library_focus: usize,
     /// Columns of the library grid, as the view lays it out.
@@ -83,6 +91,7 @@ impl Home {
     /// Shows the recent row with `focus` focused.
     pub fn show_recent(&mut self, focus: usize) {
         self.view = HomeView::Recent;
+        self.system_focus = None;
         self.recent_focus = focus;
     }
 
@@ -93,8 +102,21 @@ impl Home {
         self.library_focus = 0;
     }
 
-    /// Moves along the recent row of `len` elements; false at an edge.
+    /// Moves along the recent row of `len` elements, down to the system row
+    /// and back; false at an edge.
     pub fn move_recent(&mut self, direction: Direction, len: usize) -> bool {
+        match (self.system_focus, direction) {
+            (Some(_), Direction::Up) => {
+                self.system_focus = None;
+                return true;
+            }
+            (Some(_), _) => return false,
+            (None, Direction::Down) => {
+                self.system_focus = Some(SystemButton::Settings);
+                return true;
+            }
+            (None, _) => {}
+        }
         let next = match direction {
             Direction::Left => self.recent_focus.checked_sub(1),
             Direction::Right => Some(self.recent_focus + 1).filter(|&next| next < len),
@@ -178,12 +200,26 @@ mod tests {
         let mut home = Home::default();
         assert!(!home.move_recent(Direction::Left, ROW_SLOTS));
         assert!(!home.move_recent(Direction::Up, ROW_SLOTS));
-        assert!(!home.move_recent(Direction::Down, ROW_SLOTS));
         for _ in 1..ROW_SLOTS {
             assert!(home.move_recent(Direction::Right, ROW_SLOTS));
         }
         assert_eq!(home.recent_focus, ROW_SLOTS - 1);
         assert!(!home.move_recent(Direction::Right, ROW_SLOTS));
+    }
+
+    #[test]
+    fn the_system_row_is_under_the_recent_row_which_keeps_its_place() {
+        let mut home = Home {
+            recent_focus: 3,
+            ..Home::default()
+        };
+        assert!(home.move_recent(Direction::Down, ROW_SLOTS));
+        assert_eq!(home.system_focus, Some(SystemButton::Settings));
+        for direction in [Direction::Down, Direction::Left, Direction::Right] {
+            assert!(!home.move_recent(direction, ROW_SLOTS));
+        }
+        assert!(home.move_recent(Direction::Up, ROW_SLOTS));
+        assert_eq!((home.system_focus, home.recent_focus), (None, 3));
     }
 
     #[test]
