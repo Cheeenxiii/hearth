@@ -13,7 +13,7 @@ Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is
 
 **Off by default, in the image's configuration.** Wi-Fi starts disabled. No wired connection is created by itself: the wired toggle creates and removes the one profile that Hearth owns. NetworkManager's connectivity check, which the distribution points at its own server, is off. systemd-resolved answers nothing on the local network.
 
-**Started by the shell, not by the boot.** No boot target wants the network services: the shell asks the bus for NetworkManager, which asks for systemd-resolved. Both are ordered before `network.target`, for which logins wait, so a service that hangs at boot would hold the first screen.
+**Started by the shell, not by the boot.** No boot target wants the network services: the shell asks the bus for NetworkManager, which asks for systemd-resolved. The packages start neither this way: the image adds the bus activation file of NetworkManager and the alias that systemd-resolved's names. Both are ordered before `network.target`, for which logins wait, so a service that hangs at boot would hold the first screen.
 
 **The services hold the state.** Saved networks, their passwords and whether Wi-Fi is on belong to NetworkManager, on the state partition, in files that only root reads; a factory reset erases them. The polkit rule covers these connections, so the processes of the player's session can read a password through NetworkManager; games cannot, as their sandbox does not reach the system bus. The shell stores none of it.
 

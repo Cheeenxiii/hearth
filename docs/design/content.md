@@ -351,7 +351,7 @@ A typed password is kept in memory until the join ends and is never logged.
 
 T6 Dialog over the section or the network's page, opened by A on a new open network, by the end of the text entry and by "Connect". One button, "Cancel" (focused).
 
-The strongest access point of a network tells how it is joined. If it takes only WPA3, the network is joined over WPA3 and never over WPA2 afterwards, a new password included, until the player forgets it; a weaker access point that offers only WPA2 changes nothing.
+The strongest access point of a network tells how it is joined. If it takes only WPA3, the network is joined over WPA3 and never over WPA2 afterwards, a new password included, until the player forgets it; a weaker access point that offers only WPA2 changes nothing. With only WPA2 in range, the join fails as Less protected.
 
 | State | Title | Body |
 |---|---|---|
@@ -369,6 +369,7 @@ The strongest access point of a network tells how it is joined. If it takes only
 |---|---|
 | Out of range | "The network is out of range or turned off." |
 | The name typed is not found | "No network with this name was found. Check the name and that the network is turned on." Try again opens the text entry on the name |
+| Less protected | "Only a less protected network with this name is in range. If the router was replaced, forget this network, then connect again." |
 | No address | "The network accepted the console, then didn't answer. Restarting the router may help." |
 | Other | "The network refused the connection or stopped answering." |
 

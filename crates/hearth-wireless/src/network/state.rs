@@ -63,6 +63,8 @@ pub enum Refusal {
     Unsupported,
     /// The network is neither known, nor in range, nor found by name.
     OutOfRange,
+    /// The console joined the network over WPA3, and only WPA2 is in range under its name.
+    LessProtected,
     /// NetworkManager answered with an error, or not in time.
     Failed,
 }

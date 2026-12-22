@@ -811,6 +811,13 @@ impl Model {
         let (device, _) = self.device(Kind::Wifi).ok_or(Refusal::Unavailable)?;
         let device = device.clone();
         let known = self.known(network);
+        let found = self.hidden.get(network);
+        // What was joined or found over WPA3 is not joined over WPA2 without a word.
+        let wpa3 = found == Some(&true) || known.as_ref().is_some_and(|known| known.wpa3);
+        let access_point = self.access_point(network, wpa3);
+        if access_point.is_none() && self.access_point(network, false).is_some() {
+            return Err(Refusal::LessProtected);
+        }
         let call = if let (Some(known), None) = (&known, passphrase) {
             Call::Activate {
                 profile: known.profile.clone(),
@@ -825,11 +832,7 @@ impl Model {
                     return Err(Refusal::Unsupported);
                 }
             };
-            let found = self.hidden.get(network);
             let hidden = found.is_some() || known.as_ref().is_some_and(|known| known.hidden);
-            // What was joined or found over WPA3 is not joined over WPA2 without a word.
-            let wpa3 = found == Some(&true) || known.as_ref().is_some_and(|known| known.wpa3);
-            let access_point = self.access_point(network, wpa3);
             let wpa3 = wpa3 || access_point.is_some_and(|(_, it)| it.is_wpa3_only());
             let access_point = access_point.map(|(path, _)| path.clone());
             if access_point.is_none() && known.is_none() && !hidden {
