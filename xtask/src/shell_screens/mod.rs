@@ -366,6 +366,7 @@ impl Session<'_> {
         failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
         failures.extend(layout.check_system_row(&home, None));
         failures.extend(layout.check_controllers(&home));
+        failures.extend(layout.check_time(&home, true));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
         failures.extend(contract.check());
@@ -494,6 +495,7 @@ impl Session<'_> {
         )?;
         failures.extend(layout.check_sections(&sections, 0, true));
         failures.extend(layout.check_display_rows(&sections, None));
+        failures.extend(layout.check_time(&sections, false));
         press(plumber, "ui_accept")?;
         let rows = capture(
             "settings-rows",
@@ -700,12 +702,13 @@ impl Session<'_> {
 
         if library_tile {
             press(plumber, "ui_accept")?;
-            capture(
+            let library = capture(
                 "library",
                 STILL,
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
+            failures.extend(layout.check_time(&library, false));
             press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
@@ -714,6 +717,7 @@ impl Session<'_> {
                 "the HOME menu",
             )?;
             failures.extend(layout.check_library_unfocused(&menu));
+            failures.extend(layout.check_menu_time(&menu));
             press(plumber, "ui_quick")?;
             capture(
                 "library-again",
@@ -830,6 +834,7 @@ impl Session<'_> {
                 &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the game",
             )?;
+            failures.extend(layout.check_menu_time(&menu));
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             capture(
                 "game-menu-later",
@@ -852,12 +857,13 @@ impl Session<'_> {
             press(plumber, "ui_option")?;
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
-            capture(
+            let details = capture(
                 "details",
                 STILL,
                 &|frame| layout.shows_details(frame),
                 "the details of the paused game",
             )?;
+            failures.extend(layout.check_time(&details, false));
             press(plumber, "ui_back")?;
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;

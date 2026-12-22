@@ -243,15 +243,14 @@ impl Frame {
             .and_then(|pixel| pixel.try_into().ok())
     }
 
-    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1, but
-    /// for the clock, which may have moved on.
+    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1.
     pub fn is_at_level(&self, lit: &Self, level: f64) -> bool {
-        let pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
-        let differing = pixels.filter(|(shown, lit)| {
-            (shown.iter().zip(*lit).take(3))
-                .any(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() > 2.0)
-        });
-        self.pixels.len() == lit.pixels.len() && differing.count() * 400 < self.pixels.len()
+        let mut pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
+        self.pixels.len() == lit.pixels.len()
+            && pixels.all(|(shown, lit)| {
+                (shown.iter().zip(lit).take(3))
+                    .all(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() <= 2.0)
+            })
     }
 
     /// Whether the pixel at `(x, y)` is `colour`; `None` outside the frame.
@@ -1013,6 +1012,40 @@ impl Home {
             }
         }
         failures
+    }
+
+    /// Whether the place of the time, at the right of the status bar, has
+    /// anything but `background`.
+    fn draws_time(&self, frame: &Frame, background: [u8; 3]) -> bool {
+        let top = self.px(MARGIN_TOP);
+        frame.differs_in(
+            self.width - self.px(OVERLAY_PANEL_WIDTH / 2.0),
+            top,
+            self.width,
+            top + self.px(STATUS_BAR_HEIGHT),
+            background,
+        )
+    }
+
+    /// The status bar shows the time on home, and nothing at its place on any
+    /// other screen.
+    pub fn check_time(&self, frame: &Frame, on_home: bool) -> Vec<String> {
+        match (on_home, self.draws_time(frame, BG_BASE)) {
+            (true, false) => vec!["no time in the status bar of home".to_owned()],
+            (false, true) => {
+                vec!["the right of a status bar other than home's draws something".to_owned()]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The HOME menu shows the time where home does.
+    pub fn check_menu_time(&self, frame: &Frame) -> Vec<String> {
+        if self.draws_time(frame, BG_RAISED) {
+            Vec::new()
+        } else {
+            vec!["no time in the HOME menu".to_owned()]
+        }
     }
 
     /// Whether the library is open: its grid's first cell is drawn under

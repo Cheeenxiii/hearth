@@ -226,6 +226,7 @@ Rectangle {
     StatusBar {
         metrics: metrics
         shell: root.shell
+        showsTime: root.recentOpen
 
         ControllerStatus {
             visible: (root.stageOpen || root.shell.importOpen || root.shell.firstBootOpen) && root.shell.players.length > 0
