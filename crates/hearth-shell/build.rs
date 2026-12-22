@@ -86,6 +86,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    compile_translations(Path::new(&query(&qmake, "QT_HOST_BINS")?))?;
+
     // QtWaylandClient's window and screen classes are private API; their
     // headers include those of QtGui, QtCore and QtWaylandGlobal.
     let private_includes: Vec<PathBuf> = ["QtCore", "QtGui", "QtWaylandGlobal", "QtWaylandClient"]
@@ -140,7 +142,27 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={PROTOCOL}");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=qml");
+    println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
+    Ok(())
+}
+
+/// Compiles each `translations/<name>.ts` into `translations/<name>.qm` of
+/// the build directory, which `src/language.rs` includes.
+fn compile_translations(host_bins: &Path) -> Result<(), Box<dyn Error>> {
+    let compiled = PathBuf::from(env::var("OUT_DIR")?).join("translations");
+    std::fs::create_dir_all(&compiled)?;
+    for entry in std::fs::read_dir("translations")? {
+        let source = entry?.path();
+        let name = source.file_stem().ok_or("a translation without a name")?;
+        let mut lrelease = Command::new(host_bins.join("lrelease"));
+        lrelease
+            .args(["-silent", "-nounfinished"])
+            .arg(&source)
+            .arg("-qm")
+            .arg(compiled.join(name).with_extension("qm"));
+        run(&mut lrelease)?;
+    }
     Ok(())
 }
 

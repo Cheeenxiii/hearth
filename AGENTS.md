@@ -24,6 +24,7 @@ Working rules for agents and humans.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
+- A new or changed string of the interface comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, one active milestone.
 - `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
@@ -41,6 +42,7 @@ HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date

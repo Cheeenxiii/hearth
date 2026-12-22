@@ -50,6 +50,13 @@ for system in gba nes snes md; do
 done
 install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro-database/LICENSE"
 
+# The locales of the interface's languages (crates/hearth-shell/src/language.rs):
+# localed sets only an installed one.
+mkdir -p "$DESTDIR/usr/lib/locale"
+for locale in en_GB fr_FR; do
+    localedef --prefix="$DESTDIR" --no-archive --inputfile="$locale" --charmap=UTF-8 "$locale.UTF-8"
+done
+
 # The interface typeface (docs/design/assets.md).
 "$SRCDIR/image/fetch-typeface.sh" "$BUILDDIR/fonts"
 install -D --mode=0644 "$BUILDDIR/fonts/Manrope.ttf" "$DESTDIR/usr/share/fonts/manrope/Manrope.ttf"

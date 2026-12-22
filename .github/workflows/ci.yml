@@ -81,6 +81,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo xtask cores check
+      - run: cargo xtask translations check
 
   shell-screens:
     name: Shell captures at four output sizes

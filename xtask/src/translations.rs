@@ -1,0 +1,203 @@
+//! `cargo xtask translations`: extracts the strings of the interface into its
+//! translation files with Qt's lupdate, and checks that every language has
+//! every string (ADR 0029).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use clap::Subcommand;
+
+use crate::{repo_root, run_command};
+
+/// Relative to the shell's directory, as are the sources.
+const TRANSLATIONS: &str = "translations";
+const SOURCES: [&str; 2] = ["qml", "cpp"];
+/// The language of the source text: its translation holds plural forms only.
+const SOURCE_LANGUAGE: &str = "hearth_en";
+
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    task: Task,
+}
+
+#[derive(Subcommand)]
+enum Task {
+    /// Add the new strings to the translation files, to translate by hand,
+    /// and drop those the interface no longer has.
+    Update,
+    /// Check that the files hold the strings of the interface, all translated.
+    Check,
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let shell = repo_root().join("crates/hearth-shell");
+    let files = translation_files(&shell.join(TRANSLATIONS))?;
+    match args.task {
+        Task::Update => files.iter().try_for_each(|file| extract(&shell, file)),
+        Task::Check => check(&shell, &files),
+    }
+}
+
+fn translation_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = fs::read_dir(dir)
+        .with_context(|| format!("cannot read {}", dir.display()))?
+        .map(|entry| Ok(entry?.path()))
+        .collect::<Result<Vec<_>>>()?;
+    files.sort();
+    Ok(files)
+}
+
+fn check(shell: &Path, files: &[PathBuf]) -> Result<()> {
+    let work = tempfile::tempdir()?;
+    let mut failures = Vec::new();
+    for file in files {
+        let name = file.file_name().context("a translation without a name")?;
+        let extracted = work.path().join(name);
+        fs::copy(file, &extracted)?;
+        extract(shell, &extracted)?;
+        let text = fs::read_to_string(&extracted)?;
+        let name = name.to_string_lossy();
+        if text != fs::read_to_string(file)? {
+            failures.push(format!(
+                "{name} is out of date: run `cargo xtask translations update`"
+            ));
+        }
+        failures.extend(
+            incomplete(&text)
+                .with_context(|| format!("cannot read {name}"))?
+                .iter()
+                .map(|failure| format!("{name}: {failure}")),
+        );
+    }
+    if !failures.is_empty() {
+        bail!("{}", failures.join("\n"));
+    }
+    Ok(())
+}
+
+/// Brings `file` up to date with the strings of the sources.
+fn extract(shell: &Path, file: &Path) -> Result<()> {
+    let mut lupdate = Command::new(host_tool("lupdate")?);
+    lupdate
+        .current_dir(shell)
+        .args(["-silent", "-no-obsolete", "-locations", "none"])
+        .args(["-source-language", "en"])
+        // The headers are included from the crate's parent directory.
+        .args(["-I", ".."])
+        .args(SOURCES);
+    if file.file_stem().is_some_and(|name| name == SOURCE_LANGUAGE) {
+        lupdate.arg("-pluralonly");
+    }
+    run_command(lupdate.arg("-ts").arg(file))
+}
+
+/// A tool of the Qt the shell is built with: `QMAKE`'s, or `qmake6`'s on
+/// `PATH`.
+fn host_tool(name: &str) -> Result<PathBuf> {
+    let qmake = std::env::var_os("QMAKE").unwrap_or_else(|| "qmake6".into());
+    let output = Command::new(&qmake)
+        .args(["-query", "QT_HOST_BINS"])
+        .output()
+        .with_context(|| format!("cannot run {}", qmake.display()))?;
+    if !output.status.success() {
+        bail!("{} failed with {}", qmake.display(), output.status);
+    }
+    Ok(Path::new(String::from_utf8(output.stdout)?.trim()).join(name))
+}
+
+/// The strings of a translation file that are not translated, or whose
+/// translation does not show the same values.
+fn incomplete(text: &str) -> Result<Vec<String>> {
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let document = roxmltree::Document::parse_with_options(text, options)?;
+    let mut failures = Vec::new();
+    for message in document
+        .descendants()
+        .filter(|node| node.has_tag_name("message"))
+    {
+        let child = |name| message.children().find(|node| node.has_tag_name(name));
+        let source = child("source")
+            .and_then(|node| node.text())
+            .unwrap_or_default();
+        let translation = child("translation").context("a message has no translation element")?;
+        let mut forms: Vec<_> = translation
+            .children()
+            .filter(|node| node.has_tag_name("numerusform"))
+            .collect();
+        if forms.is_empty() {
+            forms.push(translation);
+        }
+        let forms: Vec<&str> = forms
+            .iter()
+            .map(|form| form.text().unwrap_or_default().trim())
+            .collect();
+        if translation.has_attribute("type") || forms.contains(&"") {
+            failures.push(format!("not translated: \"{source}\""));
+        } else if forms.iter().any(|form| markers(form) != markers(source)) {
+            failures.push(format!("other values than in \"{source}\": {forms:?}"));
+        }
+    }
+    Ok(failures)
+}
+
+/// The places of values in a string: `%1` to `%9`, and `%n`.
+fn markers(text: &str) -> BTreeSet<char> {
+    text.split('%')
+        .skip(1)
+        .filter_map(|rest| rest.chars().next())
+        .filter(|&marker| marker == 'n' || marker.is_ascii_digit())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(messages: &str) -> String {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n\
+             <TS version=\"2.1\" language=\"fr_FR\"><context><name>Home</name>{messages}</context></TS>"
+        )
+    }
+
+    #[test]
+    fn translated_strings_pass() -> Result<()> {
+        let text = file(
+            "<message><source>Close %1?</source><translation>Fermer %1 ?</translation></message>\
+             <message numerus=\"yes\"><source>%n games</source><translation>\
+             <numerusform>%n jeu</numerusform><numerusform>%n jeux</numerusform>\
+             </translation></message>",
+        );
+        assert_eq!(incomplete(&text)?, [""; 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_translations_and_values_are_found() -> Result<()> {
+        let text = file(
+            "<message><source>Play</source><translation type=\"unfinished\">Jouer</translation></message>\
+             <message><source>Back</source><translation></translation></message>\
+             <message numerus=\"yes\"><source>%n games</source><translation>\
+             <numerusform>%n jeu</numerusform><numerusform></numerusform>\
+             </translation></message>\
+             <message><source>Close %1?</source><translation>Fermer ?</translation></message>",
+        );
+        assert_eq!(
+            incomplete(&text)?,
+            [
+                "not translated: \"Play\"",
+                "not translated: \"Back\"",
+                "not translated: \"%n games\"",
+                "other values than in \"Close %1?\": [\"Fermer ?\"]",
+            ]
+        );
+        Ok(())
+    }
+}

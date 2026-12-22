@@ -8,7 +8,7 @@ QtObject {
     readonly property string muted: qsTr("Muted")
 
     function gameCount(count) {
-        return count === 1 ? qsTr("1 game") : qsTr("%1 games").arg(count);
+        return qsTr("%n games", "", count);
     }
 
     // Hours and minutes: "12 h 40 min", "1 h 02 min", "47 min".

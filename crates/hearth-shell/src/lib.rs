@@ -3,8 +3,10 @@
 pub mod audio;
 pub mod backlight;
 pub mod bridge;
+mod bus;
 pub mod controller;
 pub mod input;
+pub mod language;
 pub mod library;
 pub mod logind;
 pub mod paths;
