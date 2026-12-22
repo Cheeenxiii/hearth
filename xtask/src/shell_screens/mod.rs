@@ -99,8 +99,8 @@ pub struct Args {
     /// Directory for the captures and the logs.
     #[arg(long, default_value = "target/shell-screens")]
     out: PathBuf,
-    /// An existing directory that game units can reach, writable by the
-    /// user: outside `/home`, `/tmp`, `/var/tmp` and `/run`, which their
+    /// An existing directory that game units can run an engine from, writable
+    /// by the user: outside `/home`, `/tmp`, `/var` and `/run`, which their
     /// sandbox replaces.
     #[arg(long)]
     games_dir: PathBuf,
