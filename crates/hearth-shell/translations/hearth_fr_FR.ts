@@ -361,6 +361,14 @@
         <source>The console goes to sleep when it isn&apos;t used. A paused game stays paused.</source>
         <translation>La console se met en veille quand elle n’est pas utilisée. Un jeu en pause reste en pause.</translation>
     </message>
+    <message>
+        <source>Buttons in games</source>
+        <translation>Boutons dans les jeux</translation>
+    </message>
+    <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
 </context>
 <context>
     <name>Strings</name>
@@ -555,6 +563,14 @@
         <source>%1 stopped unexpectedly, and its latest progress couldn&apos;t be saved</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>%1 s’est arrêté de façon inattendue, et les derniers progrès n’ont pas pu être sauvegardés</translation>
+    </message>
+    <message>
+        <source>Matching labels</source>
+        <translation>Lettres de la manette</translation>
+    </message>
+    <message>
+        <source>Original layout</source>
+        <translation>Disposition d’origine</translation>
     </message>
 </context>
 <context>

@@ -148,18 +148,22 @@ fn core_library(name: &str) -> anyhow::Result<PathBuf> {
 /// The values the core's engine manifest, `cores/<name>/engine.toml`, gives for
 /// `flag`: the ones the shell passes to the game host.
 fn manifest_values(name: &str, flag: &str) -> anyhow::Result<Vec<String>> {
+    Ok(manifest(name)?
+        .flag_values(flag)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The engine manifest of the core `name`.
+fn manifest(name: &str) -> anyhow::Result<Engine> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../cores")
         .join(name)
         .join("engine.toml");
     let manifest = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let engine = Engine::parse(name, &manifest).with_context(|| path.display().to_string())?;
-    Ok(engine
-        .flag_values(flag)
-        .into_iter()
-        .map(str::to_owned)
-        .collect())
+    Engine::parse(name, &manifest).with_context(|| path.display().to_string())
 }
 
 /// Where the picture is on the output, and the bars around it. The expected
