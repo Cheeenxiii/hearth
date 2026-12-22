@@ -27,11 +27,6 @@ const TESTED_MODE: u32 = 1;
 /// before the compositor has attached that target.
 const REPORT_RETRY: Duration = Duration::from_millis(50);
 
-/// After this time, the compositor has asked again for a listing that failed
-/// and still awaits it: it does so one second after the failure, and waits
-/// two. The fake answers one call at a time, so it cannot tell.
-const LISTING_RETRY: Duration = Duration::from_secs(2);
-
 /// A compositor on a private system bus with a fake InputPlumber.
 struct Rig {
     compositor: Compositor,
@@ -736,7 +731,7 @@ fn signals_sent_before_the_device_listing_do_not_announce_the_controllers_again(
     let writes = rig.plumber.mode_writes(0).len();
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.reannounce_device(0)?;
     rig.plumber.reannounce_device(1)?;
     rig.plumber.release_listing();
@@ -755,7 +750,7 @@ fn a_controller_announced_after_the_listing_was_computed_is_announced() -> anyho
     wait_players(&mut shell, &[(0, 1)])?;
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.announce_device_missing_from_listing()?;
     rig.plumber.release_listing();
 
@@ -1139,7 +1134,7 @@ fn a_controller_replugged_before_the_listing_is_answered_is_announced() -> anyho
     wait_players(&mut shell, &[(0, 1)])?;
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.announce_replug(0)?;
     rig.plumber.release_listing();
 
@@ -1189,13 +1184,13 @@ fn a_controller_announced_while_a_failed_listing_is_made_again_is_found() -> any
     wait_players(&mut shell, &[(0, 1)])?;
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.announce_replug(0)?;
     rig.compositor
         .wait_log("cannot list InputPlumber devices")?;
     wait_players(&mut shell, &[(1, 1)])?;
 
-    std::thread::sleep(LISTING_RETRY);
+    rig.plumber.wait_listings_held(2)?;
     rig.plumber.announce_device_missing_from_listing()?;
     rig.plumber.release_listing();
     wait_players(&mut shell, &[(1, 1), (2, 2)])
