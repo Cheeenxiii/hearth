@@ -1,6 +1,6 @@
 # 0011: Input focus policy lives in the compositor
 
-Status: accepted (2026-12-21). Amends [0009](0009-inputplumber-and-standard-hardware-knowledge.md).
+Status: accepted (2026-12-21), extended by [0023](0023-controllers-in-the-shell-protocol.md). Amends [0009](0009-inputplumber-and-standard-hardware-knowledge.md).
 
 ## Context
 ADR 0009 makes InputPlumber the single owner of controllers and leaves focus routing to "an input broker" without naming the process that runs it. Three facts decide where it belongs:

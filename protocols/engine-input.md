@@ -6,8 +6,8 @@ use `wl_keyboard`.
 
 - **Devices**: InputPlumber takes the physical controllers and hides them;
   each composite device presents one virtual gamepad as an evdev node. The
-  target type is set by Hearth's InputPlumber profiles to an Xbox-layout
-  gamepad (the exact InputPlumber target id is chosen and checked in M1).
+  target type is the one InputPlumber's own device definitions name; Hearth
+  sets none.
 - **Codes**: engines rely only on the Linux gamepad specification
   (`Documentation/input/gamepad.rst` in the kernel tree): `BTN_SOUTH`,
   `BTN_EAST`, `BTN_NORTH`, `BTN_WEST`, `BTN_TL`, `BTN_TR`, `BTN_SELECT`,

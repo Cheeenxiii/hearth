@@ -26,7 +26,7 @@ Working rules for agents and humans.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
-- `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
+- `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
 ## Verification
@@ -37,6 +37,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
 cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targets` skips it
+cargo clippy -p hearth-games --test systemd --locked -- -D warnings   # skipped too; the checks themselves run in CI
 HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
