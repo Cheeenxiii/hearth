@@ -12,8 +12,7 @@ It ran without a network, on the headless compositor with a software Vulkan driv
 | Wine 11.23 and its Wayland driver, the compositor before this record | No window: the driver requires `wp_viewporter` |
 | The same with `wp_viewporter` | Fullscreen games are right; a dialog is stretched over the whole screen |
 | The same with the decision below | Windowed games, splash screens, dialogs and popups are right, with two patches to Wine |
-| Proton-CachyOS without a patch, the compositor with the decision below | Dialogs and splash screens are right; the title bar shows, and a popup does not appear |
-| The same, accepting version 1 of `xdg-decoration` | The title bar is gone |
+| Proton-CachyOS as released, the compositor with the decision below | Windowed games, splash screens and dialogs are right; a popup does not appear |
 | Xwayland, one X screen for the whole game | A small window is not enlarged, a 4:3 display mode is stretched to 16:9, typed text is wrong |
 | gamescope | Stops at start on a software Vulkan driver, so not evaluated |
 
@@ -22,21 +21,20 @@ Proton is Wine with patches and libraries for commercial games, and fixes for si
 | Build | Outside Steam | Wayland driver | Used by |
 |---|---|---|---|
 | Valve's | Not its purpose; built for the Steam Linux Runtime | [Not included](https://github.com/CachyOS/proton-cachyos) | Steam |
-| [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) | Supported through umu-launcher only, which [downloads the Steam Linux Runtime](https://github.com/Open-Wine-Components/umu-launcher) | Included, optional | [Lutris](https://github.com/lutris/lutris/releases), by default |
-| [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos) | A `native` variant uses the libraries of the system | Included, optional | [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Linux-Quick-Start-Guide), by default |
+| [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) | Supported through umu-launcher only by its author, which [downloads the Steam Linux Runtime](https://github.com/Open-Wine-Components/umu-launcher) | Included, optional | [Lutris](https://github.com/lutris/lutris/releases), by default |
+| [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos) | Meant for umu-launcher; a [`native` variant](https://github.com/CachyOS/CachyOS-PKGBUILDS/blob/master/proton-cachyos-native/PKGBUILD) uses the libraries of the system | Included, optional | [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Linux-Quick-Start-Guide), by default, with umu-launcher |
 
-The `native` variant of Proton-CachyOS (11.0-20261204) ran the test program and OpenTTD through its own `proton` script, without a network, umu, Steam or its runtime. Its 466 fix files, 75 of them for GOG, are inside it. A fix that needs a download is skipped, and the game starts without it. The test program also started under the sandbox options of the game unit, in a virtual machine.
+The `native` variant of Proton-CachyOS (11.0-20261204) ran the test program and OpenTTD through its own `proton` script, without a network, umu, Steam or its runtime. Its fixes for some 460 games, 74 of them from GOG, are inside it. A fix that needs a download is skipped, and the game starts without it. The test program also started under the sandbox options of the game unit, in a virtual machine. That it runs without umu-launcher rests on this prototype: neither its authors nor Heroic promise it.
 
 ## Decision
-- **The image ships Proton-CachyOS in its `native` variant**, pinned, without umu-launcher, Steam or its runtime.
+- **The image ships Proton-CachyOS in its `native` variant**, pinned and unmodified, without umu-launcher, Steam or its runtime.
 - **It draws on the compositor through its Wayland driver**, with no X server and no second compositor.
 - **The client says what a window is; the compositor never guesses.** For the windows of games:
   - A window that asks for fullscreen has the size of its place, as before.
   - One that does not keeps its own size. The compositor enlarges or reduces it to its place, its shape kept, with the filter it already uses for a frame of another size.
-  - A window with a parent (`xdg_toplevel.set_parent`) is a dialog: centred over its main window, at that window's scale, and above it. A window without one is a main window, whatever the order in which windows appear.
+  - A window with a parent (`xdg_toplevel.set_parent`) is a dialog: centred over its main window, at that window's scale or smaller if it would not fit, and above it. A window without one is a main window, whatever the order in which windows appear.
   - Whatever a game leaves uncovered or transparent is black.
-- **Every window is told that the compositor decorates it** (`xdg-decoration`, always server-side), and Hearth draws no decoration.
-- **One patch to its Wayland driver.** The driver takes up `xdg-decoration` from version 2 only, and Smithay 0.7.1 offers version 1. The patch accepts version 1: it has the same requests, and version 2 only lifts an error that Smithay does not raise. It is dropped when Smithay offers version 2.
+- **Every window is told that the compositor decorates it** (`xdg-decoration`, always server-side), and Hearth draws no decoration. Proton takes up version 2 of the protocol only and draws a title bar without it. Smithay 0.7.1 offers version 1, so the compositor creates the global itself, until a release of Smithay offers version 2.
 - **`hearth-emu` is unchanged.** It is fullscreen, and draws its bars itself. "Picture", "Around the picture" and "Fill the screen" do not apply to PC games.
 
 ### What the engine's own record decides
@@ -62,15 +60,16 @@ Vulkan drivers and the libraries of Proton that the image lacks come on top; tho
 - **Xwayland.** With one X screen for the whole game, the compositor cannot tell a small game from its dialog. With one window per X window, it would have to be an X11 window manager, which 0006 excludes.
 - **gamescope**: excluded by 0006 for its single output. It is a second compositor, and starts Xwayland itself.
 - **Plain Wine**: smaller, and with the same picture, but without the patches for commercial games, their videos and their launchers, nor the fixes for single games. Heroic and Lutris have both left builds of Wine for builds of Proton.
-- **GE-Proton**: more frequent versions, but its author supports it outside Steam through umu-launcher only, whose runtime is a download and a second set of system libraries in the image.
+- **GE-Proton**: more frequent versions, but it has no variant for the libraries of the system: it needs the Steam Linux Runtime, a download and a second set of system libraries in the image.
 - **umu-launcher**: it brings the runtime and finds the fixes of a game. The first is not needed, and the second is in Proton itself.
+- **Patching Proton to accept version 1 of `xdg-decoration`**: Hearth would build and carry a modified Proton for what the compositor can offer itself.
 - **Every window fullscreen**, as before this record: dialogs and splash screens are stretched.
 - **Taking a window opened over another for a dialog**: a game that opens while its splash screen is still there would be shown tiny. The prototype did this first.
 - **Asking the engine to draw its own black around the picture**, as 0016 does: Wine draws windows, not screens.
 - **Wine's virtual desktop**: it does not contain the windows with the Wayland driver.
 
 ## Consequences
-- Hearth follows the versions of Proton-CachyOS and carries the patch across them. A new version comes with a system update, and is tested before it ships.
+- Hearth follows the versions of Proton-CachyOS and does not patch it. A new version comes with a system update, and is tested before it ships.
 - Proton-CachyOS calls its Wayland driver experimental, and Hearth depends on it.
 - The compositor dismisses popups, which Proton uses for menus, lists and tooltips. It must show those of games before the engine ships.
 - A window that is not fullscreen is composed instead of being handed to a display plane, unless the plane can scale it. A fullscreen game can still use one.
@@ -80,4 +79,4 @@ Vulkan drivers and the libraries of Proton that the image lacks come on top; tho
 - Unverified: any real GPU, so speed, tearing and direct scan-out; `xdg_toplevel.set_maximized` from a game; Direct3D 12, never run; commercial games, so what Proton's fixes bring is taken from its sources; Direct3D under Proton in the sandbox, whose first frame was not waited for; a change of output during a PC game.
 
 ## What would change it
-The `native` variant ending, or failing on a game that the same version runs in Steam's runtime; its Wayland driver failing on real hardware where the X11 driver does not.
+The `native` variant ending, needing umu-launcher, or failing on a game that the same version runs in Steam's runtime; its Wayland driver failing on real hardware where the X11 driver does not.

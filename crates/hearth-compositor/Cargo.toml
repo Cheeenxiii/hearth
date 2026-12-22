@@ -25,6 +25,7 @@ libdisplay-info = "0.4"
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 png = "0.18"
 wayland-backend = "0.3"
+wayland-protocols = { version = "0.32.13", features = ["server", "unstable"] }
 wayland-scanner = "0.31"
 wayland-server = "0.31"
 

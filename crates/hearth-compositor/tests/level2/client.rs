@@ -691,7 +691,7 @@ impl Client {
     ) -> anyhow::Result<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1> {
         let qh = self.queue.handle();
         let manager: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1 =
-            self.globals_list.bind(&qh, 1..=1, ())?;
+            self.globals_list.bind(&qh, 2..=2, ())?;
         let decoration = manager.get_toplevel_decoration(&window.toplevel, &qh, window.index);
         decoration.set_mode(zxdg_toplevel_decoration_v1::Mode::ClientSide);
         manager.destroy();
