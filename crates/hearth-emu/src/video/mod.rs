@@ -168,11 +168,11 @@ impl Window {
     /// screen and its level for the game's picture, as drawn on it. A call
     /// whose inputs are those it settled on changes nothing; with others,
     /// which come when the game moves to another output, or its output, its
-    /// picture or its frame changes, the chain is built again, and a level
-    /// that is known for them is taken without measuring. The GPU measures
-    /// itself with the latest frame, so the core must have drawn one. A game
-    /// whose system has no screen of its own draws as "Soft", and so does one
-    /// whose screen cannot be built.
+    /// picture or the lines of its frame change, the chain is built again, and
+    /// a level that is known for them is taken without measuring. The GPU
+    /// measures itself with the latest frame, so the core must have drawn one.
+    /// A game whose system has no screen of its own draws as "Soft", and so does
+    /// one whose screen cannot be built.
     pub fn settle(&mut self, screen: Screen) {
         let Some(kind) = self.game.kind else {
             return;
@@ -220,12 +220,12 @@ impl Window {
     }
 
     fn inputs(&self, screen: Screen, picture: layout::Rect) -> Inputs {
-        Inputs {
-            kind: self.game.kind,
-            frame: (self.geometry.width, self.geometry.height),
-            picture: (picture.width, picture.height),
+        Inputs::new(
+            self.game.kind,
+            (self.geometry.width, self.geometry.height),
+            (picture.width, picture.height),
             screen,
-        }
+        )
     }
 
     /// What the picture is drawn as, now that it is settled.

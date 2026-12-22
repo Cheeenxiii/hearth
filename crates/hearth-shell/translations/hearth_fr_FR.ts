@@ -93,24 +93,6 @@
     </message>
 </context>
 <context>
-    <name>HintBar</name>
-    <message>
-        <source>D-pad</source>
-        <extracomment>The four direction buttons of a controller.</extracomment>
-        <translation>Touches directionnelles</translation>
-    </message>
-    <message>
-        <source>Cross</source>
-        <extracomment>The button of a PlayStation controller with a cross on it.</extracomment>
-        <translation>Croix</translation>
-    </message>
-    <message>
-        <source>Circle</source>
-        <extracomment>The button of a PlayStation controller with a circle on it.</extracomment>
-        <translation>Rond</translation>
-    </message>
-</context>
-<context>
     <name>HomeMenu</name>
     <message>
         <source>Resume</source>
@@ -367,6 +349,22 @@
         <extracomment>The header of what concerns the system itself.</extracomment>
         <translation>Logiciel</translation>
     </message>
+    <message>
+        <source>Screen off after</source>
+        <translation>Éteindre l’écran après</translation>
+    </message>
+    <message>
+        <source>Sleep after</source>
+        <translation>Mise en veille après</translation>
+    </message>
+    <message>
+        <source>The screen dims, then turns off when the console isn&apos;t used. Any button wakes it.</source>
+        <translation>L’écran s’assombrit, puis s’éteint quand la console n’est pas utilisée. N’importe quel bouton le rallume.</translation>
+    </message>
+    <message>
+        <source>The console goes to sleep when it isn&apos;t used. A paused game stays paused.</source>
+        <translation>La console se met en veille quand elle n’est pas utilisée. Un jeu en pause reste en pause.</translation>
+    </message>
 </context>
 <context>
     <name>Strings</name>
@@ -389,7 +387,7 @@
     </message>
     <message>
         <source>%1 min</source>
-        <extracomment>A length of play under an hour, in minutes: &quot;47 min&quot;.</extracomment>
+        <extracomment>A length of time under an hour, in minutes: &quot;47 min&quot;.</extracomment>
         <translation>%1&#xa0;min</translation>
     </message>
     <message>
@@ -513,6 +511,15 @@
     <message>
         <source>Black bars</source>
         <translation>Bandes noires</translation>
+    </message>
+    <message>
+        <source>Never</source>
+        <translation>Jamais</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <extracomment>A length of time in hours: &quot;2 h&quot;.</extracomment>
+        <translation>%1 h</translation>
     </message>
 </context>
 <context>

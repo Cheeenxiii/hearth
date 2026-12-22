@@ -17,7 +17,7 @@ QtObject {
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor(seconds / 60) % 60;
         if (hours === 0) {
-            //: A length of play under an hour, in minutes: "47 min".
+            //: A length of time under an hour, in minutes: "47 min".
             return qsTr("%1 min").arg(minutes);
         }
         //: A length of play: %1 hours and %2 minutes, always two digits, "12 h 05 min".
@@ -53,6 +53,17 @@ QtObject {
             //: The usual size of the interface, below Large.
             return qsTr("Standard");
         }
+    }
+
+    // Of a delay before the console acts by itself; 0 is never.
+    function delay(minutes) {
+        if (minutes === 0)
+            return qsTr("Never");
+        if (minutes < 60)
+            //: A length of time under an hour, in minutes: "47 min".
+            return qsTr("%1 min").arg(minutes);
+        //: A length of time in hours: "2 h".
+        return qsTr("%1 h").arg(minutes / 60);
     }
 
     function picture(picture) {

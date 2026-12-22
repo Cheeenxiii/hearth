@@ -109,7 +109,7 @@ Rectangle {
             text: qsTr("Now playing: %1").arg(title)
         }
 
-        // Until the button glyphs are vendored, a button is named in text.
+        // In text: Kenney Input Prompts has a HOME glyph for single brands only.
         UiText {
             metrics: metrics
             textStyle: UiText.Label
