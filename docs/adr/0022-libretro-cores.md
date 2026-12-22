@@ -1,6 +1,6 @@
 # 0022: One libretro core per system, built by Hearth from pinned sources
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended (2026-12-22: the consoles of M10)
 
 ## Context
 `hearth-emu` loads one libretro core into its own process ([ARCHITECTURE.md](../../ARCHITECTURE.md)). A core loaded this way forms one program with the host, so what Hearth distributes is `hearth-emu` and the core together, under the terms of both licences. Hearth is GPL-3.0-or-later. Running cores in a separate process does not change this: a core that exchanges frames, sound and memory with the host continuously is still part of one program as the FSF reads the GPL.
@@ -10,7 +10,7 @@ The project's review of what Hearth may provide (2026-12-21, kept outside the re
 Several popular cores do not meet it:
 - Snes9x, Genesis Plus GX and PicoDrive forbid commercial use; DuckStation has been CC-BY-NC-ND since September 2024. A non-commercial clause is an additional restriction the GPL forbids.
 - Gambatte is GPL-2.0-only, which cannot be combined with GPL-3.0 code, and relicensing `hearth-emu` as GPL-2.0-or-later would not help: its Apache-2.0 dependencies are incompatible with GPL-2.0.
-- Mupen64Plus-Next builds GLideN64 by default, whose notice says "GPL version 2" without "or later".
+- Mupen64Plus-Next builds GLideN64 by default, whose notice says "GPL version 2" without "or later", and Angrylion, whose upstream is under MAME's former non-commercial licence.
 
 A distribution's libretro packages are built with the distribution's choice of options: Arch's Mupen64Plus-Next includes GLideN64. They follow the distribution's schedule, exist for some cores only, and differ between the image (Arch) and the CI runners (Ubuntu), so level 2 would test other binaries than the ones shipped.
 
@@ -31,6 +31,7 @@ Later systems, each added with its system id, library rows and tests:
 
 | System | Core | Licence | Firmware |
 |---|---|---|---|
+| Master System, Game Gear | BlastEm | GPL-3.0-only | none |
 | Nintendo DS | melonDS DS | GPL-3.0-or-later | none: free BIOS replacements and a generated firmware; DSi mode excluded |
 | PlayStation | SwanStation | GPL-3.0-only | the player's BIOS; the PCSX-Redux OpenBIOS (MIT) once it passes the system's tests |
 | PlayStation 2 | LRPS2 | GPL-3.0-only | the player's BIOS, always |
@@ -38,10 +39,17 @@ Later systems, each added with its system id, library rows and tests:
 | Dreamcast | Flycast | GPL-2.0-or-later | none: its own BIOS replacement |
 | Mega-CD | clownmdemu | AGPL-3.0-or-later | the player's BIOS |
 | Nintendo 3DS | Azahar | GPL-2.0-or-later | games the player has already decrypted |
-| Nintendo 64 | Mupen64Plus-Next with ParaLLEl-RDP | GPL-2.0-or-later, MIT | none; built without GLideN64, after a check of every remaining file's licence header |
-| GameCube, Wii | Dolphin | GPL-2.0-or-later | none |
+| Nintendo 64 | Mupen64Plus-Next with ParaLLEl-RDP | GPL-2.0-or-later, MIT | none; built without GLideN64 and Angrylion, after a check of every remaining file's licence header |
+| GameCube, Wii | Dolphin | GPL-2.0-or-later | none; some GameCube games need the player's BIOS, according to the core's documentation |
+| Wii U | Cemu | MPL-2.0 | games the player has already decrypted, as `.wua` files |
 
-Dolphin's source carries the Wii common key, a constant it needs to read Wii discs; every distribution that packages Dolphin ships it, and Hearth would ship it the same way, as the one exception to the rule on keys below, when the GameCube and Wii are added. The Wii U (Cemu, MPL-2.0, which has no libretro core) would be an engine of its own outside `hearth-emu`, playing the player's games with the player's keys. Switch emulation is excluded.
+Dolphin's source carries the Wii common key, a constant it needs to read Wii discs; every distribution that packages Dolphin ships it, and Hearth would ship it the same way, as the one exception to the rule on keys below, when the GameCube and Wii are added.
+
+The Wii U runs on Cemu's libretro core, inside `hearth-emu` like the others, rather than on Cemu's own program, which has desktop windows and menus to hide and none of the host's pause and save handling. Its libretro port draws the television and the GamePad into one picture, which the host crops into two screens. Side by side, the port gives the GamePad a fifth of the picture's width, so a patch must give both screens their full size. Encrypted disc images, which need a key per game, are not imported. Cemu's source also carries the Wii U common key and keys for amiibo, NFC and SpotPass. The rule on keys below allows none of them, so a patch removes them; that `.wua` files are read without them is unverified. Its replacement fonts declare the SIL Open Font License 1.1, which the licence rule must admit for fonts before the Wii U is added.
+
+BlastEm neither exposes nor writes the battery RAM of Master System and Game Gear cartridges: a patch exposes it as save memory. Dolphin, Cemu, Flycast and LRPS2 expose no save memory and write their save files themselves (Flycast and LRPS2: unverified). [Acceptance](#acceptance) refuses such cores today; it is amended with the first system that needs it. Dolphin also needs its own `Sys` data files, which the image must install and the host give it in the system directory.
+
+The milestones in [ARCHITECTURE.md](../../ARCHITECTURE.md#milestones) give the order of the systems that are scheduled. Switch emulation is excluded.
 
 Alternatives that meet the licence rule, kept as second choices: FCEUmm and Nestopia UE (NES, GPL-2.0-or-later), bsnes (SNES, GPL-3.0-only, once its libretro port exposes its save memory), DeSmuME (DS, GPL-2.0-or-later). A core replaces another only through a record that says why.
 

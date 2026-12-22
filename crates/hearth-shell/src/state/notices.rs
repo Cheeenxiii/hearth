@@ -3,13 +3,15 @@
 
 use std::collections::VecDeque;
 
-use hearth_games::Exit;
+use hearth_games::{Exit, SaveError};
 
 use super::displays::DisplayName;
 
 /// How long a notice shows, by its class.
 pub const INFO_MS: u64 = 3000;
 pub const FAILURE_MS: u64 = 6000;
+/// How often the notice of a game whose saves keep failing shows at most.
+pub const SAVE_ERROR_EVERY_MS: u64 = 5 * 60 * 1000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
@@ -38,6 +40,14 @@ pub enum NoticeKind {
     DisplayLost,
     /// The game ended because its save could not be written.
     SaveFailed,
+    /// The game's save could not be written; the game goes on.
+    NotSaved(SaveError),
+    /// The game the player closed could not write its save.
+    ClosedUnsaved,
+    /// The game ended unexpectedly while its saves were failing.
+    CrashedUnsaved,
+    /// The game ended unexpectedly while no shell ran.
+    CrashedUnwatched,
     /// The game's content cannot be read.
     ContentUnreadable,
     /// The game could not set up its picture.
@@ -67,6 +77,10 @@ impl NoticeKind {
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
+            | Self::NotSaved(_)
+            | Self::ClosedUnsaved
+            | Self::CrashedUnsaved
+            | Self::CrashedUnwatched
             | Self::ContentUnreadable
             | Self::DisplayFailed
             | Self::StartFailed
