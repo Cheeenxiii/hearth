@@ -109,9 +109,9 @@ Rectangle {
                 const game = root.shell.libraryFocus < root.shell.rowCount() ? root.shell.libraryFocus : -1;
                 return game < 0 ? [back] : [back, root.playHint(game)];
             }
-            if (root.shell.systemRowFocused)
-                return [back, open];
-            return [recent.focusedGame < 0 ? open : root.playHint(recent.focusedGame)];
+            if (recent.focusedGame >= 0)
+                return [root.playHint(recent.focusedGame)];
+            return recent.libraryFocused ? [open] : [];
         }
     }
 

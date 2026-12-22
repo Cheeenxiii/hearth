@@ -10,8 +10,8 @@ Item {
     required property real size
     property color color
 
-    width: size
-    height: size
+    implicitWidth: size
+    implicitHeight: size
 
     // The icons' view box has its top at -viewBoxSize: the shape's origin
     // sits at the bottom left so that the path lands inside the item.

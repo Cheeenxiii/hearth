@@ -27,6 +27,9 @@ use crate::{Engine, Exit, GameId, PictureSettings, SystemId};
 /// Time a cooperative engine has to acknowledge `Pause` or `Resume`.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
 
+/// `SIGKILL`, as `KillUnit` takes it.
+const KILL_SIGNAL: i32 = 9;
+
 /// D-Bus error systemd returns for a unit that is not loaded.
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 
@@ -808,6 +811,18 @@ impl Game {
         }
         ignore_unloaded(unit.manager.stop_unit(unit.name.as_str(), "replace").await)?;
         unit.ended().await
+    }
+
+    /// Has systemd kill every process of the unit, without the time [`Game::stop`] gives the
+    /// engine; [`Game::ended`] then tells when it has ended.
+    pub async fn kill(&self) -> Result<()> {
+        let unit = &self.0.unit;
+        ignore_unloaded(
+            unit.manager
+                .kill_unit(unit.name.as_str(), "all", KILL_SIGNAL)
+                .await,
+        )?;
+        Ok(())
     }
 
     /// Waits until the unit ends by itself.

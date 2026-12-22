@@ -14,6 +14,12 @@ use anyhow::{Context, Result, ensure};
 
 /// `bgBase`, the screen background: design-system.md, "Colour".
 const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
+/// `bgRaised`, an empty slot and the Library tile.
+const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
+/// `focusRing`.
+const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
+/// `focusFill`, the focused entry of the HOME menu.
+const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
 // Sizes in design units, from design-system.md, "Sizes", except where noted.
 /// `marginX`.
@@ -32,13 +38,21 @@ const HOME_ROW_GAP: f64 = 74.0;
 const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`.
 const SYSTEM_BUTTON: f64 = 88.0;
+/// `systemButtonGap`.
+const SYSTEM_BUTTON_GAP: f64 = 40.0;
+/// `focusGap`, `focusRingWidth`.
+const FOCUS_GAP: f64 = 4.0;
+const FOCUS_RING_WIDTH: f64 = 5.0;
+/// Slots of the recent row: experience.md, "Home".
+pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps of the controllers in the status bar, which the
 /// design leaves to `ControllerStatus.qml`.
 const SPACE2: f64 = 8.0;
-/// `space4`: the label under a focused system button (design-system.md,
-/// "Components", SystemButton, places the label beneath it; the gap is
-/// `SystemButton.qml`'s).
+/// `space4`: from a system button to the label under it (design-system.md,
+/// "Components", SystemButton).
 const SPACE4: f64 = 24.0;
+/// `space5`: from the header of the HOME menu to its entries.
+const SPACE5: f64 = 32.0;
 /// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
 /// gap until the T2 header of templates.md, "Templates", is built.
 const SPACE6: f64 = 48.0;
@@ -54,6 +68,27 @@ const RADIUS_LARGE: f64 = 22.0;
 const OVERLAY_PANEL_WIDTH: f64 = 480.0;
 /// `panelPaddingX`.
 const PANEL_PADDING_X: f64 = 32.0;
+/// `panelPaddingY`.
+const PANEL_PADDING_Y: f64 = 40.0;
+/// `panelArt`, the height of the HOME menu's header over a game.
+const PANEL_ART: f64 = 96.0;
+/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
+/// HOME menu.
+const ROW_HEIGHT: f64 = 80.0;
+const ROW_PADDING: f64 = 28.0;
+const ICON_ROW: f64 = 32.0;
+const RADIUS_MEDIUM: f64 = 16.0;
+
+/// The entries of the HOME menu over a game: Resume, Home and Close game.
+pub const MENU_ENTRIES: usize = 3;
+/// The picture of hearth-emu's test core, by quarter: top left, top right,
+/// bottom left, bottom right.
+const GAME_QUARTERS: [[u8; 3]; 4] = [
+    [0xff, 0x00, 0x00],
+    [0x00, 0xff, 0x00],
+    [0x00, 0x00, 0xff],
+    [0xff, 0xff, 0xff],
+];
 
 /// The stand-in controllers, each a player dot in the status bar.
 const CONTROLLERS: usize = 2;
@@ -90,25 +125,31 @@ impl Frame {
         })
     }
 
-    /// Whether the pixel at `(x, y)`, rounded down, is `bgBase`; `None`
+    /// Whether the pixel at `(x, y)`, rounded down, is `colour`; `None`
     /// outside the frame.
-    fn is_background(&self, x: f64, y: f64) -> Option<bool> {
+    fn is(&self, x: f64, y: f64, colour: [u8; 3]) -> Option<bool> {
         if x < 0.0 || y < 0.0 || x >= f64::from(self.width) || y >= f64::from(self.height) {
             return None;
         }
         let index = (y as usize * self.width as usize + x as usize) * 4;
         self.pixels
             .get(index..index + 3)
-            .map(|pixel| pixel == BG_BASE)
+            .map(|pixel| pixel == colour)
     }
 
-    /// Whether any pixel of the rectangle is not `bgBase`.
-    fn draws_in(&self, left: f64, top: f64, right: f64, bottom: f64) -> bool {
+    /// Whether the pixel at `(x, y)` is `bgBase`; `None` outside the frame.
+    fn is_background(&self, x: f64, y: f64) -> Option<bool> {
+        self.is(x, y, BG_BASE)
+    }
+
+    /// Whether any pixel of the rectangle, inside the frame, is not
+    /// `colour`.
+    fn differs_in(&self, left: f64, top: f64, right: f64, bottom: f64, colour: [u8; 3]) -> bool {
         let mut y = top.max(0.0);
         while y < bottom {
             let mut x = left.max(0.0);
             while x < right {
-                if self.is_background(x, y) == Some(false) {
+                if self.is(x, y, colour) == Some(false) {
                     return true;
                 }
                 x += 1.0;
@@ -116,6 +157,11 @@ impl Frame {
             y += 1.0;
         }
         false
+    }
+
+    /// Whether any pixel of the rectangle is not `bgBase`.
+    fn draws_in(&self, left: f64, top: f64, right: f64, bottom: f64) -> bool {
+        self.differs_in(left, top, right, bottom, BG_BASE)
     }
 }
 
@@ -162,21 +208,46 @@ impl Home {
         self.height - self.px(SYSTEM_ROW_BOTTOM + SYSTEM_BUTTON)
     }
 
-    /// The recent row of `tiles` tiles, focus moved right from the first
+    /// The first tile at `marginX` once focus moved right from the first
     /// tile to `focus`: the row scrolls by whole tiles, as little as keeps
-    /// the focused tile between the margins, so a tile starts at `marginX`
-    /// and the tile before it, if any, shows its edge in the margin.
-    pub fn check_row(&self, frame: &Frame, focus: usize, tiles: usize) -> Vec<String> {
+    /// the focused tile between the margins.
+    fn first(&self, focus: usize, tiles: usize) -> usize {
         let fit = self.fit();
-        let first = (focus + 1)
+        (focus + 1)
             .saturating_sub(fit)
-            .min(tiles.saturating_sub(fit));
+            .min(tiles.saturating_sub(fit))
+    }
+
+    /// The left edge of tile `tile`.
+    fn tile_left(&self, tile: usize, first: usize) -> f64 {
+        let offset = tile as f64 - first as f64;
+        self.px(MARGIN_X) + offset * self.px(HOME_TILE + HOME_TILE_GAP)
+    }
+
+    /// Whether the focus ring is drawn at the left of a tile that starts at
+    /// `left`, on a line `y` that crosses it: whether `focusRing` shows
+    /// anywhere across the ring's width, wherever its edges round to; `None`
+    /// when that is not wholly in the frame.
+    fn ringed(&self, frame: &Frame, left: f64, y: f64) -> Option<bool> {
+        let mut x = left - self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+        let mut ringed = false;
+        while x < left - self.px(FOCUS_GAP) {
+            ringed |= frame.is(x, y, FOCUS_RING)?;
+            x += 1.0;
+        }
+        Some(ringed)
+    }
+
+    /// The recent row of `tiles` elements, focus on `focus`: a tile starts
+    /// at `marginX` and the tile before it, if any, shows its edge in the
+    /// margin; nothing follows the last tile; only the focused tile has the
+    /// focus ring.
+    pub fn check_row(&self, frame: &Frame, focus: usize, tiles: usize) -> Vec<String> {
+        let first = self.first(focus, tiles);
         let y = self.row_middle();
-        let step = self.px(HOME_TILE + HOME_TILE_GAP);
         let mut failures = Vec::new();
         for tile in 0..tiles {
-            let offset = tile as f64 - first as f64;
-            let left = self.px(MARGIN_X) + offset * step;
+            let left = self.tile_left(tile, first);
             if frame.is_background(left + INSET, y) == Some(true) {
                 failures.push(format!("tile {tile} does not start at x = {left:.0}"));
             }
@@ -186,21 +257,69 @@ impl Home {
                     "the gap before tile {tile} at x = {gap:.0} is drawn"
                 ));
             }
+            let ringed = self.ringed(frame, left, y);
+            match (tile == focus, ringed) {
+                (true, Some(false)) => failures.push(format!("tile {tile} has no focus ring")),
+                (false, Some(true)) => {
+                    failures.push(format!("tile {tile} has a focus ring, unfocused"))
+                }
+                _ => {}
+            }
+        }
+        let after = self.tile_left(tiles, first);
+        if frame.is_background(after + INSET, y) == Some(false) {
+            failures.push(format!("a tile follows the last one, at x = {after:.0}"));
         }
         failures
     }
 
-    /// The focused system button's label, centred beneath it, shows only
-    /// while the system row has the focus.
-    pub fn check_system_label(&self, frame: &Frame, focused: bool) -> Vec<String> {
-        let top = self.system_row_top() + self.px(SYSTEM_BUTTON + SPACE4);
-        let half = self.px(SYSTEM_BUTTON);
+    /// The tiles from `from` on, with focus on `focus` of `tiles`: empty
+    /// slots, flat `bgRaised` with nothing drawn in them, then the Library
+    /// tile when `library_tile`, which shows its name and the game count.
+    pub fn check_slots(
+        &self,
+        frame: &Frame,
+        focus: usize,
+        tiles: usize,
+        from: usize,
+        library_tile: bool,
+    ) -> Vec<String> {
+        let first = self.first(focus, tiles);
+        let top = self.row_middle() - self.px(HOME_TILE / 2.0);
+        // Inside the rounded corners.
+        let inset = self.px(RADIUS_LARGE);
+        let mut failures = Vec::new();
+        for tile in from..tiles {
+            let left = self.tile_left(tile, first);
+            let (inner_left, inner_right) = (left + inset, left + self.px(HOME_TILE) - inset);
+            let (inner_top, inner_bottom) = (top + inset, top + self.px(HOME_TILE) - inset);
+            if inner_left < 0.0 || inner_right > f64::from(frame.width) {
+                continue;
+            }
+            let drawn =
+                frame.differs_in(inner_left, inner_top, inner_right, inner_bottom, BG_RAISED);
+            if library_tile && tile + 1 == tiles {
+                if !drawn {
+                    failures.push(format!("the Library tile {tile} shows no text"));
+                }
+            } else if drawn || frame.is(inner_left, inner_top, BG_RAISED) != Some(true) {
+                failures.push(format!("the empty slot {tile} is not flat bgRaised"));
+            }
+        }
+        failures
+    }
+
+    /// The system row has no button until Import and Settings have their
+    /// screens: nothing is drawn where its buttons and their labels go.
+    pub fn check_system_row_empty(&self, frame: &Frame) -> Vec<String> {
+        let top = self.system_row_top();
+        let half = self.px(SYSTEM_BUTTON * 1.5 + SYSTEM_BUTTON_GAP);
         let centre = self.width / 2.0;
-        let drawn = frame.draws_in(centre - half, top, centre + half, top + self.px(LABEL_LINE));
-        match (focused, drawn) {
-            (true, false) => vec!["the focused system button has no label".to_owned()],
-            (false, true) => vec!["a label shows under an unfocused system button".to_owned()],
-            _ => Vec::new(),
+        let bottom = top + self.px(SYSTEM_BUTTON + SPACE4 + LABEL_LINE);
+        if frame.draws_in(centre - half, top, centre + half, bottom) {
+            vec!["the system row draws something".to_owned()]
+        } else {
+            Vec::new()
         }
     }
 
@@ -245,5 +364,53 @@ impl Home {
     pub fn shows_menu(&self, frame: &Frame) -> bool {
         let x = self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X / 2.0);
         frame.is_background(x, self.height / 2.0) == Some(false)
+    }
+
+    /// Whether the test core's game shows, its picture centred.
+    pub fn shows_the_game(&self, frame: &Frame) -> bool {
+        let (x, y) = (self.width / 2.0, self.height / 2.0);
+        let away = self.height / 8.0;
+        [(-away, -away), (away, -away), (-away, away), (away, away)]
+            .into_iter()
+            .zip(GAME_QUARTERS)
+            .all(|((dx, dy), colour)| frame.is(x + dx, y + dy, colour) == Some(true))
+    }
+
+    /// The HOME menu over a game: its entries follow the header, each with
+    /// its icon, only the entry `focused` filled, and nothing follows the
+    /// last one.
+    pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
+        let left = self.px(PANEL_PADDING_X);
+        let icon = left + self.px(ROW_PADDING);
+        let mut failures = Vec::new();
+        for entry in 0..=MENU_ENTRIES {
+            let top = self.px(PANEL_PADDING_Y + PANEL_ART + SPACE5 + entry as f64 * ROW_HEIGHT);
+            let bottom = top + self.px(ROW_HEIGHT);
+            let fill = if entry == focused {
+                FOCUS_FILL
+            } else {
+                BG_RAISED
+            };
+            // Between the entry's edge, past its corner, and its icon.
+            if frame.is(left + self.px(RADIUS_MEDIUM), (top + bottom) / 2.0, fill) != Some(true) {
+                failures.push(format!(
+                    "the HOME menu's entry {entry} is not as focus on {focused} fills it"
+                ));
+            }
+            let drawn = frame.differs_in(
+                icon,
+                top + INSET,
+                icon + self.px(ICON_ROW),
+                bottom - INSET,
+                fill,
+            );
+            if drawn != (entry < MENU_ENTRIES) {
+                failures.push(format!(
+                    "the HOME menu has {} entry {entry}",
+                    if drawn { "an" } else { "no" }
+                ));
+            }
+        }
+        failures
     }
 }

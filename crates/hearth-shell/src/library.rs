@@ -1,5 +1,5 @@
 //! The games the shell shows: the games of `hearth-library` that an
-//! installed engine runs, in title order.
+//! installed engine runs, in title order, then by id.
 //!
 //! The state refers to a game by its position here. Positions stay valid
 //! while the shell runs: the set of games only changes with an import,
@@ -17,7 +17,7 @@ pub struct Library {
 
 impl Library {
     pub fn new(mut games: Vec<Game>) -> Self {
-        games.sort_by_cached_key(|game| game.title.to_lowercase());
+        games.sort_by_cached_key(|game| (game.title.to_lowercase(), game.id));
         Self { games }
     }
 
@@ -51,13 +51,16 @@ impl Library {
         }
     }
 
-    /// The games played at least once, most recently played first.
-    pub fn by_last_play(&self) -> Vec<usize> {
-        let mut played: Vec<usize> = (0..self.games.len())
-            .filter(|&index| self.games[index].last_played.is_some())
-            .collect();
-        played.sort_by_key(|&index| Reverse(self.games[index].last_played));
-        played
+    /// Every game, most recent activity first: its last play, or for a
+    /// game never played the time it was added. Equal times keep the
+    /// library's order.
+    pub fn by_activity(&self) -> Vec<usize> {
+        let mut games: Vec<usize> = (0..self.games.len()).collect();
+        games.sort_by_key(|&index| {
+            let game = &self.games[index];
+            Reverse(game.last_played.unwrap_or(game.added))
+        });
+        games
     }
 }
 
@@ -106,14 +109,16 @@ pub(crate) mod tests {
         })
     }
 
+    /// Game `index`, with another title.
+    fn titled(index: usize, title: &str) -> Result<Game, InvalidGameId> {
+        Ok(Game {
+            title: title.into(),
+            ..game(index)?
+        })
+    }
+
     #[test]
     fn games_sort_by_title_whatever_the_case() -> Result<(), InvalidGameId> {
-        let titled = |index, title: &str| -> Result<Game, InvalidGameId> {
-            Ok(Game {
-                title: title.into(),
-                ..game(index)?
-            })
-        };
         let library = Library::new(vec![
             titled(0, "zelda")?,
             titled(1, "Advance Wars")?,
@@ -144,14 +149,50 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    /// Game `index`, never played, added `seconds` after the epoch.
+    fn added(index: usize, seconds: u64) -> Result<Game, InvalidGameId> {
+        Ok(Game {
+            added: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
+            ..game(index)?
+        })
+    }
+
     #[test]
-    fn played_games_come_most_recent_first_and_updates_keep_positions() -> Result<(), InvalidGameId>
-    {
-        let mut library = Library::new(vec![played(0, 20)?, game(1)?, played(2, 30)?]);
-        assert_eq!(library.by_last_play(), [2, 0]);
+    fn games_come_by_last_play_or_by_date_added_and_updates_keep_positions()
+    -> Result<(), InvalidGameId> {
+        let mut library = Library::new(vec![
+            played(0, 20)?,
+            added(1, 10)?,
+            played(2, 30)?,
+            added(3, 25)?,
+        ]);
+        assert_eq!(
+            library.by_activity(),
+            [2, 3, 0, 1],
+            "a game never played counts from the time it was added"
+        );
         library.update(played(1, 40)?);
         assert_eq!(library.get(1), Some(&played(1, 40)?));
-        assert_eq!(library.by_last_play(), [1, 2, 0]);
+        assert_eq!(library.by_activity(), [1, 2, 3, 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn games_with_the_same_activity_keep_title_order() -> Result<(), InvalidGameId> {
+        assert_eq!(library(3)?.by_activity(), [0, 1, 2]);
+
+        let games = [titled(1, "METROID")?, titled(2, "Metroid")?];
+        let mut reversed = games.clone();
+        reversed.reverse();
+        for listed in [games.clone(), reversed] {
+            let library = Library::new(listed.into());
+            assert_eq!(library.by_activity(), [0, 1]);
+            assert_eq!(
+                [library.get(0), library.get(1)],
+                [Some(&games[0]), Some(&games[1])],
+                "titles that differ only in case go by id, however listed"
+            );
+        }
         Ok(())
     }
 

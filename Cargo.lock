@@ -1306,6 +1306,7 @@ dependencies = [
  "sd-notify",
  "tempfile",
  "thiserror 2.0.21",
+ "toml",
  "tracing",
  "tracing-journald",
  "tracing-subscriber",

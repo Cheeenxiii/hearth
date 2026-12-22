@@ -41,7 +41,7 @@ HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
-cargo xtask shell-screens   # captures of the shell under the headless compositor; needs a systemd user manager on the session bus
+cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```

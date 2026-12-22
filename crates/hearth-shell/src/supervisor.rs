@@ -7,11 +7,12 @@
 //! it. A start is answered by `GameStarted` or `GameStartFailed`; a pause
 //! by the game's exit if the game ended instead, otherwise, like a resume,
 //! only when it fails; a stop by the game's exit, or by `GameStopFailed`.
+//! A kill is answered by the game's exit alone.
 //! A stop that finds no game is not answered: the game already ended by
 //! itself, and that exit was reported. A game whose end can no longer be
-//! watched is stopped if it can be, then reported as `GameLost`. A game's
-//! end is preceded by `Played`, its record in the library, once its session
-//! is recorded.
+//! watched is stopped, or killed if it cannot be, then reported as
+//! `GameLost`. A game's end is preceded by `Played`, its record in the
+//! library, once its session is recorded.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -34,6 +35,8 @@ pub enum Command {
     Pause,
     Resume,
     Stop,
+    /// Kills the unit of a game whose stop failed.
+    Kill,
     /// The game came to the front: its session counts as play.
     Shown,
     /// logind `Suspend`, where logind can suspend.
@@ -210,7 +213,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                         Ok(exit) => Input::GameExited(exit),
                         Err(error) => {
                             error!(%error, "lost track of the game unit");
-                            self.stop_lost().await;
+                            self.end_lost().await;
                             Input::GameLost
                         }
                     };
@@ -286,6 +289,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.delay_sleep().await;
                 false
             }
+            Command::Kill => {
+                self.kill().await;
+                false
+            }
             Command::Stop => {
                 let Some(game) = &self.current else {
                     return false;
@@ -305,15 +312,39 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// Stops the game whose end can no longer be watched, so that it does
-    /// not run on unseen once forgotten.
-    async fn stop_lost(&self) {
+    /// Has systemd kill the game's unit, whose end is then reported like any
+    /// other.
+    async fn kill(&self) {
         let Some(game) = &self.current else {
             return;
         };
-        match game.stop().await {
-            Ok(exit) => info!(unit = %game.unit(), ?exit, "stopped the game lost track of"),
-            Err(error) => error!(unit = %game.unit(), %error, "cannot stop the game lost track of"),
+        if let Err(error) = game.kill().await {
+            error!(unit = %game.unit(), %error, "cannot kill the game");
+        }
+    }
+
+    /// Ends the game whose end can no longer be watched, so that it does not
+    /// run on unseen once forgotten: a unit that cannot be stopped is killed.
+    async fn end_lost(&self) {
+        let Some(game) = &self.current else {
+            return;
+        };
+        let unit = game.unit();
+        let ended = match game.stop().await {
+            Ok(exit) => Ok(exit),
+            Err(error) => {
+                error!(%unit, %error, "cannot stop the game lost track of");
+                match game.kill().await {
+                    Ok(()) => game.ended().await,
+                    Err(error) => Err(error),
+                }
+            }
+        };
+        match ended {
+            Ok(exit) => info!(%unit, ?exit, "ended the game lost track of"),
+            Err(error) => {
+                error!(%unit, %error, "cannot tell whether the game lost track of has ended")
+            }
         }
     }
 
@@ -352,7 +383,6 @@ impl<R: Fn(Input)> Supervisor<R> {
     /// that cannot write its save does. That end is reported like any other.
     async fn pause(&mut self) -> bool {
         let Some(game) = &self.current else {
-            (self.report)(Input::GameEffectFailed);
             return false;
         };
         match game.pause().await {
@@ -378,7 +408,6 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     async fn resume(&mut self) {
         let Some(game) = &self.current else {
-            (self.report)(Input::GameEffectFailed);
             return;
         };
         match game.resume().await {
