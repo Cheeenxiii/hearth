@@ -58,7 +58,7 @@ enum Mode {
     /// Starts the first game, kills the shell during play, plays on, and goes
     /// to home and back through the new shell.
     KillShell { recording: PathBuf },
-    /// Starts an update, then has the console erase everything from Settings.
+    /// Has the console erase everything from Settings, while it writes an update.
     EraseEverything,
 }
 
@@ -96,8 +96,9 @@ fn main() -> Result<()> {
         }
         Mode::EraseEverything => {
             let mut driver = Driver::start(handheld)?;
+            driver.open_reset_dialog()?;
             driver.write_update()?;
-            driver.erase_everything()?;
+            driver.erase()?;
         }
     }
     println!("done");

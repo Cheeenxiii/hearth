@@ -169,14 +169,19 @@ impl Driver {
         self.wait(&[UPDATE_BEING_WRITTEN])
     }
 
-    /// From home: Settings, the last section, its last row, Factory reset, then the button
-    /// that erases, and once more in the dialog.
-    pub fn erase_everything(&mut self) -> Result<()> {
+    /// From home: Settings, the last section, its last row, Factory reset, the button that
+    /// erases, then the same one in the dialog, which takes the focus.
+    pub fn open_reset_dialog(&mut self) -> Result<()> {
         self.press_all(&[Press::Down, Press::A])?;
         self.press_all(&[Press::Down; LIST_END])?;
         self.controller.press(Press::Right)?;
         self.press_all(&[Press::Down; LIST_END])?;
-        self.press_all(&[Press::A, Press::Down, Press::A, Press::Right, Press::A])
+        self.press_all(&[Press::A, Press::Down, Press::A, Press::Right])
+    }
+
+    /// A on the button of the dialog that erases.
+    pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
     }
 
     fn press_all(&mut self, presses: &[Press]) -> Result<()> {

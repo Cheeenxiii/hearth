@@ -130,9 +130,9 @@ def text_page_keys(**kw):
 
 
 def request(on, hint, kind, when=None, effect=None):
-    """A power request to logind (`sleep`, `power-off`, `restart` or `reset`): logind's prepare-for-sleep or
-    prepare-for-shutdown event shows the result. The node that sends it holds B and HOME until logind answers,
-    and lists its choices in `held`."""
+    """A power request, to logind (`sleep`, `power-off` or `restart`) or to systemd (`reset`): the
+    prepare-for-sleep or prepare-for-shutdown event shows the result. The node that sends it holds B and HOME
+    until the answer, and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
