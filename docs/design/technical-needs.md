@@ -172,7 +172,7 @@ Before copying, a candidate whose name and size match a game imported earlier is
 
 ### Player profiles
 
-The library lists the profiles, oldest first, with the current one, adds, renames and removes them, changes their picture, makes one current, and gives a game's history and saves by profile ([content.md](content.md#profiles)). State: decided by [ADR 0029](../adr/0029-player-profiles.md). To implement.
+The library lists the profiles, oldest first, with the current one, adds, renames and removes them, changes their picture, makes one current, and gives a game's history and saves by profile ([content.md](content.md#profiles)). State: implemented in `hearth-library` ([ADR 0029](../adr/0029-player-profiles.md)); the shell does not rename a profile yet.
 
 ### Package format
 

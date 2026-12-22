@@ -17,8 +17,8 @@ pub struct Library {
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
-    /// What the current profile did with each game it played or marked, listed or
-    /// not: a game added later has its history here.
+    /// What the current profile did with each game it played or marked,
+    /// listed or not: a game added later has its history here.
     history: HashMap<GameId, Play>,
 }
 

@@ -1,6 +1,6 @@
-//! Runs game effects, changes the profiles, holds the inhibitor of sleep and
-//! shutdown, and stores the settings, one at a time, and reports their outcome
-//! as [`Input`]s.
+//! Runs game effects, changes the profiles, holds the inhibitor of sleep
+//! and shutdown, and stores the settings, one at a time, and reports their
+//! outcome as [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
@@ -204,9 +204,10 @@ impl<R: Fn(Input)> Supervisor<R> {
 
     /// Adopts the game a previous shell left running, if `games` lists it and
     /// `player`, the current profile, plays it; others are stopped, since
-    /// nothing could show them. A unit that cannot be read is logged and left to the next recovery. Reports the
-    /// games that ended meanwhile, then `Recovered` once, whatever the
-    /// outcome. Sleep and shutdown wait for the shell from here on.
+    /// nothing could show them. A unit that cannot be read is logged and left
+    /// to the next recovery. Reports the games that ended meanwhile, then
+    /// `Recovered` once, whatever the outcome. Sleep and shutdown wait for the
+    /// shell from here on.
     pub async fn recover(&mut self, games: &Library, player: ProfileId) {
         self.take_inhibitor().await;
         let mut adopted = None;
