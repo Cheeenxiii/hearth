@@ -133,7 +133,7 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 The save directory's content belongs to the engine; the shell creates the
