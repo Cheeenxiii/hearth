@@ -80,6 +80,16 @@
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
     </message>
+    <message>
+        <source>Close and switch</source>
+        <extracomment>A button: closes the open game, for another profile to play.</extracomment>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>To switch to %1</source>
+        <extracomment>Why the open game must close: %1 is the name of the profile that plays from now on.</extracomment>
+        <translation>Pour passer à %1</translation>
+    </message>
 </context>
 <context>
     <name>GameTile</name>
@@ -465,6 +475,60 @@
     </message>
 </context>
 <context>
+    <name>ProfilePage</name>
+    <message>
+        <source>Remove profile</source>
+        <translation>Supprimer le profil</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <extracomment>The picture that stands for a player.</extracomment>
+        <translation>Image</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileTiles</name>
+    <message>
+        <source>Add a profile</source>
+        <translation>Ajouter un profil</translation>
+    </message>
+</context>
+<context>
+    <name>ProfilesView</name>
+    <message>
+        <source>Profile</source>
+        <extracomment>The page of one player of the console.</extracomment>
+        <translation>Profil</translation>
+    </message>
+    <message>
+        <source>Choose a picture</source>
+        <extracomment>The title of the pictures that can stand for a player.</extracomment>
+        <translation>Choisissez une image</translation>
+    </message>
+    <message>
+        <source>Profiles</source>
+        <extracomment>The players of the console.</extracomment>
+        <translation>Profils</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>What a button does: opens the page of a profile, to change it.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+</context>
+<context>
     <name>RecentView</name>
     <message>
         <source>Library</source>
@@ -477,6 +541,27 @@
     <message>
         <source>Import</source>
         <translation>Importer</translation>
+    </message>
+</context>
+<context>
+    <name>RemoveProfileDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <extracomment>A button: deletes the profile.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <extracomment>%1 is the name of a profile.</extracomment>
+        <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Its saves and play history will be deleted. This can&apos;t be undone.</source>
+        <translation>Ses sauvegardes et son historique de jeu seront supprimés. Cette action est irréversible.</translation>
     </message>
 </context>
 <context>
@@ -940,6 +1025,33 @@
     <message>
         <source>Wait until the import finishes</source>
         <translation>Attendez la fin de l’importation</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be added</source>
+        <translation>Le profil n’a pas pu être ajouté</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be changed</source>
+        <translation>Le profil n’a pas pu être modifié</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be removed</source>
+        <translation>Le profil n’a pas pu être supprimé</translation>
+    </message>
+</context>
+<context>
+    <name>WhoPlaysDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Who&apos;s playing?</source>
+        <translation>Qui joue&#xa0;?</translation>
     </message>
 </context>
 <context>
