@@ -12,6 +12,10 @@ use std::str::FromStr;
 use super::core::{c_str, set_rumble_state};
 use super::{Frontend, Geometry, PixelFormat, Timing, ffi};
 
+/// The name a console's own settings hold for its owner, for the cores whose
+/// console has such a setting: games greet the player by it.
+const PLAYER_NAME: &CStr = c"Player";
+
 /// A value for one of the core's options, in place of the core's default:
 /// `--option <key>=<value>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +143,12 @@ impl Environment {
                 unsafe { write(data.cast::<bool>(), false) };
                 true
             }
+            ffi::ENVIRONMENT_GET_USERNAME => {
+                // SAFETY: the command takes `const char **`; the string is
+                // static.
+                unsafe { write(data.cast::<*const c_char>(), PLAYER_NAME.as_ptr()) };
+                true
+            }
             ffi::ENVIRONMENT_GET_LANGUAGE => {
                 // SAFETY: the command takes `unsigned *`.
                 unsafe { write(data.cast::<c_uint>(), ffi::LANGUAGE_ENGLISH) };
@@ -155,9 +165,11 @@ impl Environment {
                 }
                 true
             }
+            // Version 0: messages are logged, never shown, so a core has no
+            // on-screen status to keep up to date at every frame.
             ffi::ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION => {
                 // SAFETY: the command takes `unsigned *`.
-                unsafe { write(data.cast::<c_uint>(), 1) };
+                unsafe { write(data.cast::<c_uint>(), 0) };
                 true
             }
             ffi::ENVIRONMENT_SET_GEOMETRY => {
@@ -442,6 +454,35 @@ mod tests {
         assert!("mode=".parse::<OptionOverride>().is_ok());
         assert!("mode".parse::<OptionOverride>().is_err());
         assert!("=b".parse::<OptionOverride>().is_err());
+    }
+
+    #[test]
+    fn the_player_has_a_name() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let mut name: *const c_char = std::ptr::null();
+        // SAFETY: the command takes a `const char **`.
+        let answered = unsafe {
+            environment.handle(ffi::ENVIRONMENT_GET_USERNAME, (&raw mut name).cast(), None)
+        };
+        assert!(answered);
+        // SAFETY: the answer is null or a static NUL-terminated string.
+        assert_eq!(unsafe { c_str(name) }, Some(PLAYER_NAME));
+    }
+
+    #[test]
+    fn cores_are_told_that_messages_are_not_shown() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let mut version: c_uint = 1;
+        // SAFETY: the command takes an `unsigned *`.
+        let answered = unsafe {
+            environment.handle(
+                ffi::ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION,
+                (&raw mut version).cast(),
+                None,
+            )
+        };
+        assert!(answered);
+        assert_eq!(version, 0);
     }
 
     #[test]
