@@ -1,5 +1,0 @@
-description = "PC connected to a 720p TV"
-
-[[outputs]]
-connector = "Virtual-1"
-mode = "1280x720"

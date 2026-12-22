@@ -1,0 +1,42 @@
+name: Install from the image's Arch snapshot
+description: Installs packages from the Arch Linux Archive at the date image/mkosi.conf pins.
+
+inputs:
+  packages:
+    description: Packages to install
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: sh -e {0}
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        snapshot=$(sed -n 's/^Snapshot=//p' image/mkosi.conf)
+        echo "snapshot=$snapshot" >> "$GITHUB_ENV"
+        echo "packages=$(echo "$PACKAGES" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+    # The archive is slow and refuses downloads at times.
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: /var/cache/pacman/pkg
+        key: pacman-${{ env.snapshot }}-${{ steps.key.outputs.packages }}
+
+    - shell: sh -e {0}
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        echo "Server = https://archive.archlinux.org/repos/$snapshot/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+        pacman-key --init
+        pacman-key --populate archlinux
+        pacman -Syy --noconfirm archlinux-keyring
+        pacman -Suu --noconfirm --needed $PACKAGES
+
+    - if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: /var/cache/pacman/pkg
+        key: ${{ steps.cache.outputs.cache-primary-key }}

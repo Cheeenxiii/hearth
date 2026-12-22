@@ -1,6 +1,6 @@
 # Real-hardware log
 
-One entry per session on a real machine (test level 4, see [ADR 0005](adr/0005-four-level-cloud-validation.md)). No milestone depends on a session. When a session shows something the cloud did not, the difference is fed back into a hardware twin under `tests/twins/` (M0) or a recording replayed in CI.
+One entry per session on a real machine (test level 4, see [ADR 0005](adr/0005-four-level-cloud-validation.md)), or on a rented machine with a real GPU for what [ARCHITECTURE.md](../ARCHITECTURE.md#unproven-until-real-hardware) assigns to one. No milestone depends on a session. When a session shows something the cloud did not, the difference is fed back into a hardware twin under `tests/twins/` (M0) or a recording replayed in CI.
 
 ## Entry format
 
