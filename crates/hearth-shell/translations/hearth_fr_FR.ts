@@ -322,7 +322,7 @@
     <message>
         <source>The choice of Buttons in games, in Settings.</source>
         <extracomment>&quot;Buttons in games&quot; is the name of a setting.</extracomment>
-        <translation>Le choix fait dans Paramètres, à « Boutons dans les jeux ».</translation>
+        <translation>Le choix fait dans Paramètres, à «&#xa0;Boutons dans les jeux&#xa0;».</translation>
     </message>
 </context>
 <context>
@@ -963,7 +963,7 @@
     </message>
     <message>
         <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
-        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
+        <translation>«&#xa0;Disposition d’origine&#xa0;» laisse chaque bouton où la manette du jeu l’avait. «&#xa0;Lettres de la manette&#xa0;» met A sur le bouton marqué A, si votre manette en a un.</translation>
     </message>
 </context>
 <context>
