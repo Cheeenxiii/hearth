@@ -33,6 +33,7 @@ Item {
                 shown.insert(i, {
                     subject: notice.subject,
                     kind: notice.kind,
+                    failure: notice.failure,
                     name: notice.name
                 });
                 return;
@@ -40,6 +41,7 @@ Item {
             if (at !== i)
                 shown.move(at, i, 1);
             shown.setProperty(i, "kind", notice.kind);
+            shown.setProperty(i, "failure", notice.failure);
             shown.setProperty(i, "name", notice.name);
         });
     }
@@ -126,10 +128,10 @@ Item {
             id: slot
 
             required property int kind
+            required property bool failure
             required property string name
 
             readonly property bool aboutScreens: [Shell.NowOnThisScreen, Shell.NowOnExternalScreen, Shell.NowOnDisplay, Shell.SwitchFailed].includes(kind)
-            readonly property bool failure: !aboutScreens || kind === Shell.SwitchFailed
 
             readonly property real natural: Math.min(metrics.noticeMaxWidth, sentence.implicitWidth + icon.width + row.spacing + 2 * metrics.space4)
 

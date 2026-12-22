@@ -129,6 +129,7 @@ const PLANS: [Plan; 3] = [
         displays: true,
     },
 ];
+
 /// A display of the walk.
 struct TestDisplay {
     id: u32,
