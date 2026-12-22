@@ -1,0 +1,319 @@
+From 549416e640e13de1f0c3d9e1c98aec0f32555382 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 06:13:26 +0000
+Subject: [PATCH] Libretro: expose every battery-backed memory of the cartridge
+
+retro_get_memory_data returned the mapper's save RAM only. The internal RAM
+of the Namco 163 is part of the .sav file, which BatteryManager does not
+write in the libretro build, so a save there was lost when the game closed.
+The EEPROM of Bandai boards and battery-backed CHR RAM were written to files
+of their own, but only when the game closed.
+
+Give the frontend one block that holds all of them, copied from the
+cartridge after each frame and to it before the next one, and stop writing
+the files.
+---
+ Core/BandaiFcg.h        | 12 ++++++++++++
+ Core/BaseEeprom24C0X.h  |  2 ++
+ Core/BaseMapper.cpp     | 14 ++++++++++++++
+ Core/BaseMapper.h       |  3 +++
+ Core/BatteryManager.cpp |  4 ++--
+ Core/Eeprom24C01.h      |  5 +++++
+ Core/Eeprom24C02.h      |  5 +++++
+ Core/IBattery.h         |  7 +++++++
+ Core/Mapper330.h        |  9 +++++++++
+ Core/Namco163.h         |  9 +++++++++
+ Libretro/libretro.cpp   | 36 +++++++++++++++++++++++++++++++-----
+ 11 files changed, 99 insertions(+), 7 deletions(-)
+
+diff --git a/Core/BandaiFcg.h b/Core/BandaiFcg.h
+index 0c62d1f..308125b 100644
+--- a/Core/BandaiFcg.h
++++ b/Core/BandaiFcg.h
+@@ -124,6 +124,18 @@ protected:
+ 		}
+ 	}
+ 
++	vector<BatteryRegion> GetBatteryRegions() override
++	{
++		vector<BatteryRegion> regions = BaseMapper::GetBatteryRegions();
++		if(_standardEeprom) {
++			regions.push_back(_standardEeprom->GetBatteryRegion());
++		}
++		if(_extraEeprom) {
++			regions.push_back(_extraEeprom->GetBatteryRegion());
++		}
++		return regions;
++	}
++
+ 	void ProcessCpuClock() override
+ 	{
+ 		if(_irqEnabled) {
+diff --git a/Core/BaseEeprom24C0X.h b/Core/BaseEeprom24C0X.h
+index 3b7cef0..5b90034 100644
+--- a/Core/BaseEeprom24C0X.h
++++ b/Core/BaseEeprom24C0X.h
+@@ -2,6 +2,7 @@
+ #include "stdafx.h"
+ #include <memory>
+ #include "Snapshotable.h"
++#include "IBattery.h"
+ 
+ class BaseEeprom24C0X : public Snapshotable
+ {
+@@ -39,6 +40,7 @@ protected:
+ public:
+ 	virtual void Write(uint8_t scl, uint8_t sda) = 0;
+ 	virtual void SaveBattery() = 0;
++	virtual BatteryRegion GetBatteryRegion() = 0;
+ 	
+ 	uint8_t Read()
+ 	{
+diff --git a/Core/BaseMapper.cpp b/Core/BaseMapper.cpp
+index 3040752..5473ff0 100644
+--- a/Core/BaseMapper.cpp
++++ b/Core/BaseMapper.cpp
+@@ -378,6 +378,20 @@ void BaseMapper::SaveBattery()
+ 	}
+ }
+ 
++vector<BatteryRegion> BaseMapper::GetBatteryRegions()
++{
++	vector<BatteryRegion> regions;
++	if(_saveRamSize > 0) {
++		//Whether or not the header has the battery flag: TaitoX1017 has save RAM without it
++		regions.push_back({ _saveRam, _saveRamSize });
++	}
++
++	if(_hasChrBattery && _chrRamSize > 0) {
++		regions.push_back({ _chrRam, _chrRamSize });
++	}
++	return regions;
++}
++
+ uint32_t BaseMapper::GetPRGPageCount()
+ {
+ 	uint16_t pageSize = InternalGetPrgPageSize();
+diff --git a/Core/BaseMapper.h b/Core/BaseMapper.h
+index 96b488c..21bb9c5 100644
+--- a/Core/BaseMapper.h
++++ b/Core/BaseMapper.h
+@@ -170,6 +170,9 @@ public:
+ 	
+ 	virtual void SaveBattery() override;
+ 
++	//The battery-backed memory of the cartridge, but for the flash of UnRom512 and Cheapocabra and the disk of FDS
++	virtual vector<BatteryRegion> GetBatteryRegions();
++
+ 	void SetConsole(std::shared_ptr<Console> console);
+ 
+ 	std::shared_ptr<BaseControlDevice> GetMapperControlDevice();
+diff --git a/Core/BatteryManager.cpp b/Core/BatteryManager.cpp
+index e646bdd..df015da 100644
+--- a/Core/BatteryManager.cpp
++++ b/Core/BatteryManager.cpp
+@@ -34,8 +34,8 @@ void BatteryManager::SaveBattery(string extension, uint8_t* data, uint32_t lengt
+ 	if(!_saveEnabled)
+ 		return;
+ 
+-	//Disable .sav files for libretro
+-	if(extension == ".sav")
++	//Disable the files of BaseMapper::GetBatteryRegions for libretro, let the frontend handle that memory
++	if(extension == ".sav" || extension == ".sav.chr" || extension == ".eeprom128" || extension == ".eeprom256")
+ 		return;
+ 
+ 	ofstream out(GetBasePath() + extension, ios::binary);
+diff --git a/Core/Eeprom24C01.h b/Core/Eeprom24C01.h
+index fb25bec..731ea7e 100644
+--- a/Core/Eeprom24C01.h
++++ b/Core/Eeprom24C01.h
+@@ -42,6 +42,11 @@ public:
+ 		_console->GetBatteryManager()->SaveBattery(".eeprom128", _romData, 128);
+ 	}
+ 
++	BatteryRegion GetBatteryRegion() override
++	{
++		return { _romData, 128 };
++	}
++
+ 	void Write(uint8_t scl, uint8_t sda) override
+ 	{
+ 		if(_prevScl && scl && sda < _prevSda) {
+diff --git a/Core/Eeprom24C02.h b/Core/Eeprom24C02.h
+index 4e7036b..e7b013f 100644
+--- a/Core/Eeprom24C02.h
++++ b/Core/Eeprom24C02.h
+@@ -42,6 +42,11 @@ public:
+ 		_console->GetBatteryManager()->SaveBattery(".eeprom256", _romData, 256);
+ 	}
+ 
++	BatteryRegion GetBatteryRegion() override
++	{
++		return { _romData, 256 };
++	}
++
+ 	void Write(uint8_t scl, uint8_t sda) override
+ 	{
+ 		if(_prevScl && scl && sda < _prevSda) {
+diff --git a/Core/IBattery.h b/Core/IBattery.h
+index c79cb13..e233fcb 100644
+--- a/Core/IBattery.h
++++ b/Core/IBattery.h
+@@ -1,4 +1,11 @@
+ #pragma once
++#include "stdafx.h"
++
++struct BatteryRegion
++{
++	uint8_t* Data;
++	uint32_t Size;
++};
+ 
+ class IBattery
+ {
+diff --git a/Core/Mapper330.h b/Core/Mapper330.h
+index 19d21d9..632a88e 100644
+--- a/Core/Mapper330.h
++++ b/Core/Mapper330.h
+@@ -59,6 +59,15 @@ protected:
+ 		}
+ 	}
+ 
++	vector<BatteryRegion> GetBatteryRegions() override
++	{
++		vector<BatteryRegion> regions = BaseMapper::GetBatteryRegions();
++		if(HasBattery()) {
++			regions.push_back({ _audio->GetInternalRam(), Namco163Audio::AudioRamSize });
++		}
++		return regions;
++	}
++
+ 	void ProcessCpuClock() override
+ 	{
+ 		if(_irqCounter & 0x8000 && (_irqCounter & 0x7FFF) != 0x7FFF) {
+diff --git a/Core/Namco163.h b/Core/Namco163.h
+index 1388680..d0073b6 100644
+--- a/Core/Namco163.h
++++ b/Core/Namco163.h
+@@ -134,6 +134,15 @@ protected:
+ 		}
+ 	}
+ 
++	vector<BatteryRegion> GetBatteryRegions() override
++	{
++		vector<BatteryRegion> regions = BaseMapper::GetBatteryRegions();
++		if(HasBattery()) {
++			regions.push_back({ _audio->GetInternalRam(), Namco163Audio::AudioRamSize });
++		}
++		return regions;
++	}
++
+ 	void ProcessCpuClock() override
+ 	{
+ 		if(_irqCounter & 0x8000 && (_irqCounter & 0x7FFF) != 0x7FFF) {
+diff --git a/Libretro/libretro.cpp b/Libretro/libretro.cpp
+index 51f579c..745e764 100644
+--- a/Libretro/libretro.cpp
++++ b/Libretro/libretro.cpp
+@@ -50,6 +50,7 @@ static string _mesenVersion = "";
+ static int32_t _saveStateSize = -1;
+ static bool _shiftButtonsClockwise = false;
+ static int32_t _audioSampleRate = 48000;
++static vector<uint8_t> _saveRam;
+ 
+ //Include game database as a byte array (representing the MesenDB.txt file)
+ #include "MesenDB.inc"
+@@ -279,6 +280,25 @@ extern "C" {
+ 		_keyManager->SetGetInputState(getInputState);
+ 	}
+ 
++	//A cartridge can have several battery-backed memories, and libretro has one: _saveRam holds them all in a row
++	void read_save_ram()
++	{
++		_saveRam.clear();
++		for(BatteryRegion region : _console->GetMapper()->GetBatteryRegions()) {
++			_saveRam.insert(_saveRam.end(), region.Data, region.Data + region.Size);
++		}
++	}
++
++	//Before the cartridge is used: the frontend may have written to _saveRam
++	void write_save_ram()
++	{
++		const uint8_t* source = _saveRam.data();
++		for(BatteryRegion region : _console->GetMapper()->GetBatteryRegions()) {
++			memcpy(region.Data, source, region.Size);
++			source += region.Size;
++		}
++	}
++
+ 	RETRO_API void retro_reset()
+ 	{
+ 		_console->Reset(true);
+@@ -676,6 +696,8 @@ extern "C" {
+ 
+ 	RETRO_API void retro_run()
+ 	{
++		write_save_ram();
++
+ 		if(_console->GetSettings()->CheckFlag(EmulationFlags::ForceMaxSpeed)) {
+ 			//Skip frames to speed up emulation while still outputting at 50/60 fps (needed for FDS fast forward while loading)
+ 			_console->GetVideoRenderer()->SetSkipMode(true);
+@@ -710,6 +732,7 @@ extern "C" {
+ 		}
+ 
+ 		_console->GetSoundMixer()->UploadAudioSamples();
++		read_save_ram();
+ 	}
+ 
+ 	RETRO_API size_t retro_serialize_size()
+@@ -719,6 +742,8 @@ extern "C" {
+ 
+ 	RETRO_API bool retro_serialize(void *data, size_t size)
+ 	{
++		write_save_ram();
++
+ 		std::stringstream ss;
+ 		_console->GetSaveStateManager()->SaveState(ss);
+ 		
+@@ -735,8 +760,10 @@ extern "C" {
+ 		ss.write((char*)data, size);
+ 
+ 		bool result = _console->GetSaveStateManager()->LoadState(ss, false);
+-		if(result)
++		if(result) {
+ 			_console->GetSettings()->SetSampleRate(_audioSampleRate);
++			read_save_ram();
++		}
+ 		return result;
+ 	}
+ 
+@@ -1165,6 +1192,7 @@ extern "C" {
+ 			//Round up to the next 1kb multiple
+ 			_saveStateSize = ((ss.str().size() * 2) + 0x400) & ~0x3FF;
+ 			retro_set_memory_maps();
++			read_save_ram();
+ 		}
+ 
+ 		return result;
+@@ -1224,9 +1252,8 @@ extern "C" {
+ 
+ 	RETRO_API void *retro_get_memory_data(unsigned id)
+ 	{
+-		BaseMapper* mapper = _console->GetMapper();
+ 		switch(id) {
+-			case RETRO_MEMORY_SAVE_RAM: return mapper->GetSaveRam();
++			case RETRO_MEMORY_SAVE_RAM: return _saveRam.data();
+ 			case RETRO_MEMORY_SYSTEM_RAM: return _console->GetMemoryManager()->GetInternalRAM();
+ 		}
+ 		return nullptr;
+@@ -1234,9 +1261,8 @@ extern "C" {
+ 
+ 	RETRO_API size_t retro_get_memory_size(unsigned id)
+ 	{
+-		BaseMapper* mapper = _console->GetMapper();
+ 		switch(id) {
+-			case RETRO_MEMORY_SAVE_RAM: return mapper->GetMemorySize(DebugMemoryType::SaveRam);
++			case RETRO_MEMORY_SAVE_RAM: return _saveRam.size();
+ 			case RETRO_MEMORY_SYSTEM_RAM: return MemoryManager::InternalRAMSize;
+ 		}
+ 		return 0;
