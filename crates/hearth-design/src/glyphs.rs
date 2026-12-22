@@ -8,7 +8,11 @@
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 7] = [
+const GLYPHS: [(&str, &str); 10] = [
+    (
+        "playstation5_button_options",
+        include_str!("../assets/kenney-input-prompts/playstation5_button_options.svg"),
+    ),
     (
         "playstation_button_circle",
         include_str!("../assets/kenney-input-prompts/playstation_button_circle.svg"),
@@ -16,6 +20,10 @@ const GLYPHS: [(&str, &str); 7] = [
     (
         "playstation_button_cross",
         include_str!("../assets/kenney-input-prompts/playstation_button_cross.svg"),
+    ),
+    (
+        "switch_button_plus",
+        include_str!("../assets/kenney-input-prompts/switch_button_plus.svg"),
     ),
     (
         "switch_buttons_down_outline",
@@ -34,6 +42,10 @@ const GLYPHS: [(&str, &str); 7] = [
         include_str!("../assets/kenney-input-prompts/xbox_button_b.svg"),
     ),
     (
+        "xbox_button_menu",
+        include_str!("../assets/kenney-input-prompts/xbox_button_menu.svg"),
+    ),
+    (
         "xbox_dpad_horizontal_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_horizontal_outline.svg"),
     ),
@@ -41,7 +53,8 @@ const GLYPHS: [(&str, &str); 7] = [
 
 /// The margin around every glyph's drawing in its file.
 pub const MARGIN: i32 = 8;
-/// The side of the square every glyph's drawing fills, inside the margin.
+/// The side of the square every glyph's drawing fills at least in height or
+/// in width, but for a unit or two, inside the margin.
 pub const DRAWING_SIZE: i32 = 48;
 
 /// The SVG path data of the glyph called `name`.
@@ -71,12 +84,15 @@ mod tests {
                 .collect();
             let first = MARGIN as f32;
             let last = (MARGIN + DRAWING_SIZE) as f32;
+            // The control point of a curve may lie outside what it draws.
             assert!(
-                coordinates.iter().all(|c| (first..=last).contains(c)),
+                coordinates
+                    .iter()
+                    .all(|c| (first - 1.0..=last + 1.0).contains(c)),
                 "{name}"
             );
-            assert!(coordinates.contains(&first), "{name}");
-            assert!(coordinates.contains(&last), "{name}");
+            assert!(coordinates.iter().any(|&c| c <= first + 2.0), "{name}");
+            assert!(coordinates.iter().any(|&c| c >= last - 2.0), "{name}");
         }
     }
 

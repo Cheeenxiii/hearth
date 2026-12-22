@@ -101,10 +101,10 @@ impl Compositor {
         };
         let child = command.spawn().context("cannot start hearth-compositor")?;
         let compositor = Compositor { child, dir, notify };
-        compositor.wait_until(
-            || compositor.dir.path().join("control").exists(),
-            "the control socket",
-        )?;
+        for socket in ["control", SOCKET_NAME] {
+            let path = compositor.dir.path().join(socket);
+            compositor.wait_until(|| path.exists(), &format!("the socket {socket}"))?;
+        }
         Ok(compositor)
     }
 

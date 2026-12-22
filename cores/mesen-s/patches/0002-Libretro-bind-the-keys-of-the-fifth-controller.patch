@@ -1,0 +1,22 @@
+From 536825ed68ce5d8d6019f793dc4af9a28fdca712 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:45:42 +0000
+Subject: [PATCH] Libretro: bind the keys of the fifth controller
+
+The multitap reads it, but no key was ever pressed on it.
+---
+ Libretro/libretro.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Libretro/libretro.cpp b/Libretro/libretro.cpp
+index ea4d1fc..3c17ac2 100644
+--- a/Libretro/libretro.cpp
++++ b/Libretro/libretro.cpp
+@@ -449,6 +449,7 @@ extern "C" {
+ 		input.Controllers[1].Keys = getKeyBindings(1);
+ 		input.Controllers[2].Keys = getKeyBindings(2);
+ 		input.Controllers[3].Keys = getKeyBindings(3);
++		input.Controllers[4].Keys = getKeyBindings(4);
+ 
+ 		settings->SetVideoConfig(video);
+ 		settings->SetEmulationConfig(emulation);

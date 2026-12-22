@@ -924,7 +924,7 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
     type Damage<'a> = (&'a dyn Fn(&Path) -> TestResult, &'a [&'a str]);
     let mut console = Console::new()?;
     console.put("a.gba", b"a")?;
-    let damages: [Damage<'_>; 9] = [
+    let damages: [Damage<'_>; 11] = [
         (
             &|root| Ok(fs::write(root.join("library.sqlite"), [0xa5; 8192])?),
             &[],
@@ -956,6 +956,23 @@ fn a_damaged_database_is_set_aside_and_its_readable_rows_kept() -> TestResult {
             &|root| {
                 Ok(database(root)?
                     .execute_batch("ALTER TABLE sources RENAME COLUMN size TO sizf")?)
+            },
+            &["a"],
+        ),
+        (
+            &|root| {
+                Ok(database(root)?.execute_batch(
+                    "PRAGMA foreign_keys = OFF;
+                     INSERT INTO sources (name, size, game) VALUES ('b.gba', 1, 'none');",
+                )?)
+            },
+            &["a"],
+        ),
+        // What an interrupted replacement leaves.
+        (
+            &|root| {
+                fs::write(root.join("library.sqlite.partial"), [0xa5; 8192])?;
+                damage(root, "sources")
             },
             &["a"],
         ),
@@ -1025,6 +1042,65 @@ fn damaged_pages_cost_only_their_rows() -> TestResult {
         console.import_all()?;
         assert_eq!(console.titles()?.len(), 200);
     }
+    Ok(())
+}
+
+/// The number of bytes of the SQLite integer at the start of `bytes`.
+fn varint_length(bytes: &[u8]) -> usize {
+    1 + bytes.iter().take_while(|&&byte| byte >= 0x80).count()
+}
+
+#[test]
+fn a_damaged_rowid_does_not_hide_the_rows_after_a_damaged_page() -> TestResult {
+    let mut lost = 0;
+    let console = console_with_games(200)?.reopen_after(|root| {
+        let leaves = games_leaves(root)?;
+        let [.., (before, cells), (damaged, rows), _] = leaves[..] else {
+            return Err("too few leaves".into());
+        };
+        lost = rows;
+        overwrite(root, u64::from(damaged - 1) * 4096, &[0xa5; 4096])?;
+
+        // The rowid follows the length of the row; the last row gets the
+        // highest that two bytes hold.
+        let page = u64::from(before - 1) * 4096;
+        let bytes = fs::read(root.join("library.sqlite"))?;
+        let leaf = &bytes[page as usize..][..4096];
+        let pointer = 8 + 2 * (cells - 1);
+        let row = usize::from(u16::from_be_bytes([leaf[pointer], leaf[pointer + 1]]));
+        let rowid = row + varint_length(&leaf[row..]);
+        assert_eq!(varint_length(&leaf[rowid..]), 2);
+        overwrite(root, page + rowid as u64, &[0xff, 0x7f])
+    })?;
+    assert_eq!(console.titles()?.len(), 200 - lost);
+    Ok(())
+}
+
+/// SQLite reports a row that declares a text longer than it reads as a value
+/// that is too big, not as damage.
+#[test]
+fn a_row_of_an_impossible_length_costs_only_its_page() -> TestResult {
+    let mut lost = 0;
+    let console = console_with_games(200)?.reopen_after(|root| {
+        // 1,198,956,489 bytes, of which this page holds 489.
+        const ROW_LENGTH: [u8; 5] = [0x84, 0xbb, 0xda, 0xbf, 0x49];
+        const ROWID: u8 = 1;
+        // One column of text, which takes the rest.
+        const HEADER: [u8; 6] = [0x06, 0x88, 0xf7, 0xb4, 0xff, 0x13];
+        const AT: u16 = 3000;
+        let (number, rows) = games_leaves(root)?[0];
+        lost = rows;
+        let mut page = [0; 4096];
+        // A leaf of a table, with one row.
+        page[0] = 0x0d;
+        page[4] = 1;
+        page[5..7].copy_from_slice(&AT.to_be_bytes());
+        page[8..10].copy_from_slice(&AT.to_be_bytes());
+        let row = [&ROW_LENGTH[..], &[ROWID], &HEADER].concat();
+        page[usize::from(AT)..][..row.len()].copy_from_slice(&row);
+        overwrite(root, u64::from(number - 1) * 4096, &page)
+    })?;
+    assert_eq!(console.titles()?.len(), 200 - lost);
     Ok(())
 }
 
@@ -1237,12 +1313,18 @@ fn damage_anywhere_never_keeps_the_library_from_opening() -> TestResult {
     };
     for round in 0..300 {
         let mut bytes = healthy.clone();
+        // Not the schema version: a newer one is another test's.
+        let version = 60..64;
         for _ in 0..=random(8) {
             // Half of the damage hits the first page: the header and the schema.
             let end = if random(2) == 0 { 4096 } else { bytes.len() };
             let at = random(end);
-            // Not the schema version: a newer one is another test's.
-            if !(60..64).contains(&at) {
+            if random(4) == 0 {
+                let sector = at / 512 * 512;
+                for at in (sector..sector + 512).filter(|at| !version.contains(at)) {
+                    bytes[at] = random(256) as u8;
+                }
+            } else if !version.contains(&at) {
                 bytes[at] ^= 1 << random(8);
             }
         }

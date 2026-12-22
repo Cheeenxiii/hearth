@@ -4,9 +4,8 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use rusqlite::backup::Backup;
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{
     Connection, ErrorCode, MAIN_DB, OptionalExtension, Rows, Statement, ffi, params_from_iter,
 };
@@ -63,6 +62,9 @@ const TABLES: &[Table] = &[
 /// How many rowids are tried in the damaged parts of a table: far more than a page of it
 /// holds, few enough to take well under a second.
 const ROWIDS_TRIED: u32 = 100_000;
+
+/// What `sqlite3_backup_step` takes for all the pages at once.
+const ALL_PAGES: std::ffi::c_int = -1;
 
 /// Opens the library database at `path`, creating it if needed. A damaged database is
 /// replaced by a new one that holds the rows SQLite can still reach, and is set aside,
@@ -173,15 +175,16 @@ fn create_tables(db: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Whether `error`, from the constant SQL of this module, shows damage: SQLite refuses that
-/// SQL, and names in the schema do not decode, only when the schema in the file is damaged. SQLite also
-/// reports as damage a page a statement could not read; [`copy_pages`] tells them apart.
+/// SQL, and names in the schema do not decode, only when the schema in the file is damaged,
+/// and a value is too big only when the header of its record is. SQLite also reports as
+/// damage a page a statement could not read; [`copy_pages`] tells them apart.
 fn is_damage(error: &rusqlite::Error) -> bool {
     match error {
         rusqlite::Error::SqlInputError { .. } | rusqlite::Error::Utf8Error(..) => true,
         rusqlite::Error::SqliteFailure(error, _) => {
             matches!(
                 error.code,
-                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase | ErrorCode::TooBig
             ) || error.extended_code.get() & 0xff == ffi::SQLITE_ERROR
         }
         _ => false,
@@ -205,7 +208,13 @@ fn copy_pages(damaged: &Connection) -> rusqlite::Result<Connection> {
 }
 
 fn write_pages(from: &Connection, to: &mut Connection) -> rusqlite::Result<()> {
-    Backup::new(from, to)?.run_to_completion(i32::MAX, Duration::ZERO, None)
+    match Backup::new(from, to)?.step(ALL_PAGES)? {
+        StepResult::Done => Ok(()),
+        _ => Err(rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_BUSY),
+            None,
+        )),
+    }
 }
 
 /// A new database, in memory, with the rows that can be read from `damaged`.
