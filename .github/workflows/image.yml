@@ -157,6 +157,11 @@ jobs:
           key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/**', 'xtask/src/cores/**') }}
           restore-keys: mkosi-${{ env.snapshot }}-
 
+      # Cargo rebuilds what is newer than its output. A cache that main saved
+      # after this job's checkout would pass for a build of these sources.
+      - name: Date the sources after the restored build
+        run: find . \( -path ./.git -o -path ./out \) -prune -o -type f -exec touch {} +
+
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 

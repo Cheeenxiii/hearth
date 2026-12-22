@@ -9,6 +9,8 @@
 #   gamepad.
 # - 0002: a repeated release of a button sets its bit in the unified gamepad
 #   report instead of clearing it.
+# - 0003: the triggers of controllers that only have them as buttons, such as the
+#   Switch Pro Controller, reach the virtual gamepad as its trigger axes.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.
