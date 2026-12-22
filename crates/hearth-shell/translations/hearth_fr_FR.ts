@@ -419,6 +419,10 @@
         <translation>Paramètres</translation>
     </message>
     <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
         <source>Game details</source>
         <translation>Détails du jeu</translation>
     </message>
