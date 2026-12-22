@@ -451,6 +451,14 @@ pub mod ffi {
         Bluetooth,
     }
 
+    /// What the level indicator shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum Level {
+        VolumeLevel,
+        BrightnessLevel,
+    }
+
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
     /// buttons of the controller last used. The C++ side asserts that the
     /// values match the protocol's.
@@ -538,6 +546,10 @@ pub mod ffi {
         #[qproperty(DisplayMode, screen_choice, READ = screen_choice, NOTIFY = screen_choice_changed)]
         #[qproperty(DisplayMode, display_mode, READ = display_mode, NOTIFY = display_mode_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
+        #[qproperty(Level, indicator_level, READ = indicator_level, NOTIFY = indicator_level_changed)]
+        #[qproperty(i32, indicator_percent, READ = indicator_percent, NOTIFY = indicator_percent_changed)]
+        #[qproperty(bool, indicator_muted, READ = indicator_muted, NOTIFY = indicator_muted_changed)]
+        #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
@@ -705,6 +717,14 @@ pub mod ffi {
         /// something that failed, `subject` identifies the notice, and `name`
         /// is the game's title or the display's name, empty without one.
         fn notices(self: &ShellController) -> QList_QVariant;
+        /// The level of the indicator, or the one it last showed.
+        fn indicator_level(self: &ShellController) -> Level;
+        /// The value of that level, negative while there is none.
+        fn indicator_percent(self: &ShellController) -> i32;
+        /// Whether the indicator shows the volume muted.
+        fn indicator_muted(self: &ShellController) -> bool;
+        /// Whether the level indicator shows, in the place of the notices.
+        fn indicator_shown(self: &ShellController) -> bool;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
         fn button_labels(self: &ShellController) -> ButtonLabels;
@@ -913,6 +933,14 @@ pub mod ffi {
         #[qsignal]
         fn notices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn indicator_level_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_percent_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_muted_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_shown_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
@@ -988,6 +1016,9 @@ pub mod ffi {
         /// `Effect::Boundary`.
         #[qsignal]
         fn boundary_reached(self: Pin<&mut ShellController>, direction: Direction);
+        /// `Effect::LevelBoundary`.
+        #[qsignal]
+        fn level_boundary_reached(self: Pin<&mut ShellController>, direction: Direction);
         /// `Effect::ShowHome`.
         #[qsignal]
         fn home_requested(self: Pin<&mut ShellController>);

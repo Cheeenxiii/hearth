@@ -1,5 +1,5 @@
 //! Control socket of the headless backend: plugs, unplugs, touches and
-//! captures virtual displays.
+//! captures virtual displays, and presses the keys of a virtual keyboard.
 //!
 //! One command per line, one reply per command:
 //!
@@ -14,6 +14,8 @@
 //! touch NAME motion ID X Y
 //! touch NAME up ID
 //! touch NAME cancel
+//! key CODE down
+//! key CODE up
 //! ```
 //!
 //! The reply is `ok` or `error MESSAGE`. A display connected without make,
@@ -31,13 +33,17 @@
 //! one finger, among those of every touch screen, from its `down` to its `up`.
 //! `cancel` takes back every touch of the touch screen, whose fingers are then
 //! up. Each `touch` command is one frame of the touch screen.
+//!
+//! CODE is that of the kernel's `input-event-codes.h`: 114 is
+//! `KEY_VOLUMEDOWN`.
 
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 use anyhow::Context;
-use smithay::backend::input::TouchSlot;
+use smithay::backend::input::{KeyState, TouchSlot};
+use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use smithay::utils::{Point, Raw};
@@ -60,6 +66,7 @@ pub enum Command {
     AttachTouchScreen(String),
     DetachTouchScreen(String),
     Touch { output: String, action: TouchAction },
+    Key(Keycode, KeyState),
 }
 
 /// What happens on a touch screen. A finger is named by its id; its point is
@@ -95,6 +102,9 @@ impl Command {
                 output: name.to_owned(),
                 action: parse_touch(action, &mut words)?,
             },
+            (Some("key"), Some(code), Some(action)) => {
+                Command::Key(parse_key(code)?, parse_key_state(action)?)
+            }
             _ => anyhow::bail!("unknown command `{line}`"),
         };
         anyhow::ensure!(words.next().is_none(), "unexpected arguments in `{line}`");
@@ -111,6 +121,22 @@ fn parse_identity(identity: &str) -> anyhow::Result<Identity> {
             serial,
         }),
         _ => anyhow::bail!("expected MAKE/MODEL/SERIAL, got `{identity}`"),
+    }
+}
+
+/// XKB numbers the keys from 8 above the kernel's codes.
+fn parse_key(code: &str) -> anyhow::Result<Keycode> {
+    let code: u16 = code
+        .parse()
+        .with_context(|| format!("expected a key code from 0 to 65535, got `{code}`"))?;
+    Ok(Keycode::new(u32::from(code) + 8))
+}
+
+fn parse_key_state(action: &str) -> anyhow::Result<KeyState> {
+    match action {
+        "down" => Ok(KeyState::Pressed),
+        "up" => Ok(KeyState::Released),
+        _ => anyhow::bail!("expected down or up, got `{action}`"),
     }
 }
 
@@ -274,6 +300,10 @@ fn execute(state: &mut State, line: &str) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Touch { output, action } => touch(state, &output, action),
+        Command::Key(keycode, key_state) => {
+            state.keyboard_key(keycode, key_state, monotonic_ms());
+            Ok(())
+        }
     }
 }
 
@@ -359,6 +389,15 @@ mod tests {
             let output = "eDP-1".to_owned();
             assert_eq!(Command::parse(line)?, Command::Touch { output, action });
         }
+        let volume_down = Keycode::new(122);
+        assert_eq!(
+            Command::parse("key 114 down")?,
+            Command::Key(volume_down, KeyState::Pressed)
+        );
+        assert_eq!(
+            Command::parse("key 114 up")?,
+            Command::Key(volume_down, KeyState::Released)
+        );
         Ok(())
     }
 
@@ -378,6 +417,9 @@ mod tests {
             "touchscreen",
             "touchscreen eDP-1 extra",
             "no-touchscreen",
+            "key 114",
+            "key volume down",
+            "key 114 press",
             "touch eDP-1",
             "touch eDP-1 press 0",
             "touch eDP-1 down 0 0.5",

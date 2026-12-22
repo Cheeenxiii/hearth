@@ -100,6 +100,20 @@ jobs:
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           systemctl --user daemon-reload
+          # The runner has no sound card: the volume shown is this sink's.
+          mkdir -p ~/.config/pipewire/pipewire.conf.d
+          cat > ~/.config/pipewire/pipewire.conf.d/sink.conf <<'EOF'
+          context.objects = [
+            { factory = adapter
+              args = {
+                factory.name = support.null-audio-sink
+                node.name = "hearth-screens-sink"
+                media.class = Audio/Sink
+                audio.position = [ FL FR ]
+              }
+            }
+          ]
+          EOF
           systemctl --user start pipewire.service wireplumber.service
           # Game units see /home, /tmp, /var and /run replaced.
           sudo install -d --owner="$USER" /srv/hearth-shell-screens

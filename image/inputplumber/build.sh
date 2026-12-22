@@ -3,7 +3,7 @@
 # Hearth's patches applied, and installs it into the image. Called by
 # third-party.sh.
 #
-# Patches. 0006 is Hearth's own; the others are dropped once an upstream
+# Patches. 0006 and 0008 are Hearth's own; the others are dropped once an upstream
 # release includes them:
 # - 0001: a target device stopped over D-Bus stays in its composite device, so
 #   the next suspend or GamepadOrder write leaves the device without a virtual
@@ -23,6 +23,9 @@
 # - 0007: a D-pad reported as a hat axis that goes straight from one direction
 #   to the opposite one never releases the first, whose next press is then
 #   dropped.
+# - 0008: a Guide press in intercept mode 1 switches the device to mode 3, not 2,
+#   so that keyboard events stay on the virtual keyboard: a volume key held
+#   meanwhile has its press and its release on the same path (ADR 0011).
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.

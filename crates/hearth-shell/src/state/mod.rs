@@ -15,7 +15,7 @@
 //! event naming the requested foreground. Whether the HOME menu is mapped
 //! follows from the screen: it is mapped on the `HomeMenu` screen, and after
 //! leaving it for another foreground until that foreground is in front.
-//! The notice layer is mapped while notices show.
+//! The notice layer is mapped while notices or the level indicator show.
 
 mod clock;
 #[cfg(test)]
@@ -53,6 +53,7 @@ use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
+use levels::Indicator;
 use options::GameConditions;
 use settings::Conditions;
 use text_entry::{Arrangement, Reply, Request, TextEntry};
@@ -66,7 +67,7 @@ pub use first_boot::{FirstBoot, GamesButton, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
-pub use levels::Volume;
+pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
 pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
     Subject,
@@ -99,7 +100,7 @@ pub const HOME_HOLD_MS: u64 = 500;
 /// asked: longer than the calls to logind may take.
 pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 
-/// A held direction repeats after `REPEAT_DELAY_MS`, then every
+/// A held direction or level key repeats after `REPEAT_DELAY_MS`, then every
 /// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
 /// `REPEAT_FAST_AFTER_MS`.
 pub const REPEAT_DELAY_MS: u64 = 400;
@@ -188,9 +189,14 @@ pub enum Input {
     PowerKey {
         pressed: bool,
     },
+    /// `hearth_shell_v1.system_key` for a volume, mute or brightness key.
+    LevelKey {
+        key: LevelKey,
+        pressed: bool,
+    },
     /// The time given to [`Shell::handle`] has come; drives key repeat,
-    /// the launch spinner, the waits for a game that ends, notice expiry and
-    /// the idle timers.
+    /// the launch spinner, the waits for a game that ends, the expiry of
+    /// notices and of the level indicator, and the idle timers.
     Tick,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
@@ -414,11 +420,14 @@ pub enum Effect {
     UnmapMenu,
     /// Maps the notice layer, a `notice` toplevel.
     MapNotices,
-    /// The notice layer leaves once its last notice has faded out.
+    /// The notice layer leaves once what it shows has faded out.
     UnmapNotices,
     /// Focus cannot move this way, or the press has nothing to do: the
     /// focused element nudges, in the direction pressed if any.
     Boundary(Option<Direction>),
+    /// A level key found its level at the limit: the level indicator nudges,
+    /// or the HOME menu's rows while it is open.
+    LevelBoundary(Direction),
     /// A transition the level 3 scenarios wait for in the journal.
     Milestone(Milestone),
 }
@@ -848,11 +857,25 @@ impl Repeat {
     }
 }
 
-/// A held direction, until it is released or reaches an edge.
+/// A held direction or level key, until it is released or reaches an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Held {
-    direction: Direction,
+struct Held<T> {
+    what: T,
     repeat: Repeat,
+}
+
+impl<T: Copy> Held<T> {
+    fn new(what: T, now_ms: u64) -> Self {
+        Self {
+            what,
+            repeat: Repeat::pressed(now_ms),
+        }
+    }
+
+    /// What repeats now, if its time has come.
+    fn due(&mut self, now_ms: u64) -> Option<T> {
+        self.repeat.due(now_ms).then_some(self.what)
+    }
 }
 
 /// The element of `list` after `focused`, or before it; none at the end.
@@ -909,6 +932,7 @@ pub struct Shell {
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
+    indicator: Option<Indicator>,
     language: Language,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
@@ -934,7 +958,9 @@ pub struct Shell {
     saves: Saves,
     controllers: Controllers,
     displays: Displays,
-    held: Option<Held>,
+    held: Option<Held<Direction>>,
+    /// The level key that repeats; it does so whatever has the focus.
+    held_level_key: Option<Held<LevelKey>>,
     /// The first A before this time is swallowed.
     accept_from_ms: Option<u64>,
     /// When HOME was pressed, until it acts: on its release, or once held for
@@ -977,6 +1003,7 @@ impl Shell {
             sleep_available: false,
             volume: None,
             brightness: None,
+            indicator: None,
             language: Language::default(),
             session: None,
             mapped: BTreeSet::new(),
@@ -993,6 +1020,7 @@ impl Shell {
             controllers: Controllers::default(),
             displays: Displays::new(settings.displays),
             held: None,
+            held_level_key: None,
             accept_from_ms: None,
             guide_pressed_ms: None,
             power_pressed: false,
@@ -1402,6 +1430,19 @@ impl Shell {
         self.brightness.filter(|_| self.displays.panel_enabled())
     }
 
+    /// The level the indicator shows; none while it is hidden.
+    pub fn level_indicator(&self) -> Option<Level> {
+        self.indicator.map(|indicator| indicator.level)
+    }
+
+    /// Whether there is anything to adjust.
+    fn has_level(&self, level: Level) -> bool {
+        match level {
+            Level::Volume => self.volume.is_some(),
+            Level::Brightness => self.brightness().is_some(),
+        }
+    }
+
     /// Whether a Screen row, of the HOME menu or of Settings, has the focus.
     fn screen_row_focused(&self) -> bool {
         self.power_menu.is_none()
@@ -1575,6 +1616,8 @@ impl Shell {
             self.pending.and_then(|pending| pending.until_ms),
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
             self.held.map(|held| held.repeat.next_ms),
+            self.held_level_key.map(|held| held.repeat.next_ms),
+            self.indicator.map(|indicator| indicator.until_ms),
             self.buttons_page()
                 .and_then(|page| Some(page.question?.until_ms)),
             self.spinner_shown
@@ -1685,12 +1728,16 @@ impl Shell {
         if !self.is_typing() || self.sleep == Sleep::Asleep {
             effects.extend(self.type_text(text_entry::Input::ReleaseAll));
         }
-        // Notices that arrive while asleep wait for the wake, and show for
-        // their full time from then.
-        if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
-            self.notices.show_waiting(self.now_ms);
-        }
-        let notices_wanted = !self.notices.as_slice().is_empty();
+        let overlays_show = self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown;
+        // The rows of the HOME menu show the levels in its place.
+        let indicator_shows = overlays_show && !matches!(self.screen, Screen::HomeMenu { .. });
+        self.indicator = self
+            .indicator
+            .filter(|indicator| indicator_shows && self.has_level(indicator.level));
+        let hidden = !overlays_show || self.indicator.is_some();
+        self.notices.set_hidden(hidden, self.now_ms);
+        self.notices.show_waiting(self.now_ms);
+        let notices_wanted = !self.notices.as_slice().is_empty() || self.indicator.is_some();
         if notices_wanted != self.notices_mapped {
             self.notices_mapped = notices_wanted;
             effects.push(if notices_wanted {
@@ -1796,6 +1843,7 @@ impl Shell {
             Input::Released(action) => self.released(action),
             Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
+            Input::LevelKey { key, pressed } => self.level_key(key, pressed),
             Input::Tick => self.tick(),
             Input::LibraryColumns(columns) => {
                 self.home.columns = columns.max(1);
@@ -1816,7 +1864,7 @@ impl Shell {
                     kind => kind,
                 };
                 if let Some(kind) = kind {
-                    self.notices.push(kind, Subject::Game(game), self.now_ms);
+                    self.notify(kind, Subject::Game(game));
                 }
                 Vec::new()
             }
@@ -1962,6 +2010,10 @@ impl Shell {
         self.display_effects(effects)
     }
 
+    fn notify(&mut self, kind: NoticeKind, subject: Subject) {
+        self.notices.push(kind, subject, self.now_ms);
+    }
+
     /// Runs what the display policy decided: its notices here, the rest by
     /// the main loop.
     fn display_effects(&mut self, decided: Vec<DisplayEffect>) -> Vec<Effect> {
@@ -1978,13 +2030,11 @@ impl Shell {
                     primary,
                 }),
                 DisplayEffect::Moved(name) => {
-                    self.notices
-                        .push(NoticeKind::NowShowing(name), Subject::Displays, self.now_ms);
+                    self.notify(NoticeKind::NowShowing(name), Subject::Displays);
                 }
                 DisplayEffect::Returned => self.notices.remove(Subject::Displays),
                 DisplayEffect::Refused => {
-                    self.notices
-                        .push(NoticeKind::SwitchFailed, Subject::Displays, self.now_ms);
+                    self.notify(NoticeKind::SwitchFailed, Subject::Displays);
                 }
                 DisplayEffect::Remember => effects.push(Effect::StoreSettings),
             }
@@ -2032,10 +2082,7 @@ impl Shell {
             return self.choose_button(action);
         }
         if let Some(direction) = action.direction() {
-            self.held = Some(Held {
-                direction,
-                repeat: Repeat::pressed(self.now_ms),
-            });
+            self.held = Some(Held::new(direction, self.now_ms));
         }
         match action.act() {
             Some(act) => self.act(act, false),
@@ -2064,7 +2111,7 @@ impl Shell {
         }
         if self
             .held
-            .is_some_and(|held| Some(held.direction) == action.direction())
+            .is_some_and(|held| Some(held.what) == action.direction())
         {
             self.held = None;
         }
@@ -2203,10 +2250,73 @@ impl Shell {
         }
     }
 
+    /// A level key acts on every screen, a game in front included, and over
+    /// every layer.
+    fn level_key(&mut self, key: LevelKey, pressed: bool) -> Vec<Effect> {
+        if self.swallowed() || self.screen == Screen::ShuttingDown {
+            return Vec::new();
+        }
+        let was_idle = self.idle.activity(self.now_ms);
+        if !pressed {
+            self.held_level_key.take_if(|held| held.what == key);
+        }
+        if !pressed || was_idle {
+            return Vec::new();
+        }
+        self.held_level_key = match key {
+            LevelKey::Step { .. } => Some(Held::new(key, self.now_ms)),
+            LevelKey::Mute => None,
+        };
+        self.act_level_key(key, false)
+    }
+
+    /// Asks for the change and shows the indicator. At the limit, a press
+    /// nudges it, and a key that is held stops there.
+    fn act_level_key(&mut self, key: LevelKey, repeat: bool) -> Vec<Effect> {
+        let (level, change) = match key {
+            LevelKey::Step { level, up } => (level, self.step_level(level, up)),
+            LevelKey::Mute => (
+                Level::Volume,
+                self.volume
+                    .map(|volume| Effect::SetVolume(volume.toggle_mute())),
+            ),
+        };
+        if change.is_none() {
+            self.held_level_key = None;
+        }
+        if !self.has_level(level) || (repeat && change.is_none()) {
+            return Vec::new();
+        }
+        self.indicator = Some(Indicator {
+            level,
+            until_ms: self.now_ms + INDICATOR_MS,
+        });
+        let up = matches!(key, LevelKey::Step { up: true, .. });
+        vec![change.unwrap_or(Effect::LevelBoundary(if up {
+            Direction::Right
+        } else {
+            Direction::Left
+        }))]
+    }
+
+    /// The change a step of a level asks for; none at the limit, and without
+    /// anything to adjust.
+    fn step_level(&self, level: Level, up: bool) -> Option<Effect> {
+        match level {
+            Level::Volume => self
+                .volume
+                .and_then(|volume| volume.step(up))
+                .map(Effect::SetVolume),
+            Level::Brightness => self
+                .brightness()
+                .and_then(|percent| levels::step_brightness(percent, up))
+                .map(Effect::SetBrightness),
+        }
+    }
+
     /// The notice that tells to wait for the end of a write.
     fn ask_to_wait(&mut self) -> Vec<Effect> {
-        self.notices
-            .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
+        self.notify(NoticeKind::WaitForImport, Subject::Import);
         Vec::new()
     }
 
@@ -2253,7 +2363,7 @@ impl Shell {
             Asked::Power(PowerRequest::PowerOff) => NoticeKind::PowerOffFailed,
             Asked::Reset => NoticeKind::ResetFailed,
         };
-        self.notices.push(kind, Subject::Console, self.now_ms);
+        self.notify(kind, Subject::Console);
     }
 
     /// logind is about to suspend, whatever asked for it. A game in front
@@ -2350,6 +2460,7 @@ impl Shell {
         self.editor = None;
         self.pending = None;
         self.held = None;
+        self.held_level_key = None;
         self.guide_pressed_ms = None;
         self.power_pressed = false;
     }
@@ -2415,7 +2526,6 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
-        self.notices.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
@@ -2428,6 +2538,8 @@ impl Shell {
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
+        self.indicator
+            .take_if(|indicator| now_ms >= indicator.until_ms);
         if let Some(unanswered) = self
             .pending
             .take_if(|pending| pending.until_ms.is_some_and(|until| now_ms >= until))
@@ -2502,8 +2614,7 @@ impl Shell {
             && now_ms >= by
         {
             session.stopping = Some(AfterStop::Home);
-            self.notices
-                .push(NoticeKind::StartFailed, Subject::Game(game), now_ms);
+            self.notify(NoticeKind::StartFailed, Subject::Game(game));
             self.leave_launch();
             self.swallow_accept();
         }
@@ -2514,16 +2625,21 @@ impl Shell {
         }
     }
 
-    /// Repeats a held direction.
+    /// Repeats a held direction and a held level key.
     fn repeat(&mut self) -> Vec<Effect> {
-        let Some(held) = &mut self.held else {
-            return Vec::new();
-        };
-        if !held.repeat.due(self.now_ms) {
-            return Vec::new();
+        let now_ms = self.now_ms;
+        let mut effects = Vec::new();
+        if let Some(direction) = self.held.as_mut().and_then(|held| held.due(now_ms)) {
+            effects.extend(self.act(Act::Move(direction), true));
         }
-        let direction = held.direction;
-        self.act(Act::Move(direction), true)
+        if let Some(key) = self
+            .held_level_key
+            .as_mut()
+            .and_then(|held| held.due(now_ms))
+        {
+            effects.extend(self.act_level_key(key, true));
+        }
+        effects
     }
 
     /// Acts on a press, or on a repeat of a held direction.
@@ -3036,8 +3152,7 @@ impl Shell {
             }
         }
         if !taken {
-            self.notices
-                .push(NoticeKind::ClockFailed, Subject::Console, self.now_ms);
+            self.notify(NoticeKind::ClockFailed, Subject::Console);
         }
     }
 
@@ -3046,8 +3161,7 @@ impl Shell {
         if taken {
             self.language = language;
         } else {
-            self.notices
-                .push(NoticeKind::LanguageFailed, Subject::Console, self.now_ms);
+            self.notify(NoticeKind::LanguageFailed, Subject::Console);
         }
     }
 
@@ -3585,14 +3699,8 @@ impl Shell {
     ) -> Vec<Effect> {
         let up = direction == Direction::Right;
         let change = match entry {
-            Some(MenuEntry::Volume) => self
-                .volume
-                .and_then(|volume| volume.step(up))
-                .map(Effect::SetVolume),
-            Some(MenuEntry::Brightness) => self
-                .brightness()
-                .and_then(|percent| levels::step_brightness(percent, up))
-                .map(Effect::SetBrightness),
+            Some(MenuEntry::Volume) => self.step_level(Level::Volume, up),
+            Some(MenuEntry::Brightness) => self.step_level(Level::Brightness, up),
             Some(MenuEntry::Screen) if !self.request_pending() => {
                 self.displays.step(up, self.now_ms);
                 self.stop_repeat();
@@ -4025,11 +4133,7 @@ impl Shell {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) => Vec::new(),
             None => {
-                self.notices.push(
-                    NoticeKind::of_start(exit),
-                    Subject::Game(session.game),
-                    self.now_ms,
-                );
+                self.notify(NoticeKind::of_start(exit), Subject::Game(session.game));
                 if self.is_launching(session.game) {
                     self.leave_launch();
                 }
@@ -4083,8 +4187,7 @@ impl Shell {
             },
         };
         if let Some(kind) = notice {
-            self.notices
-                .push(kind, Subject::Game(session.game), self.now_ms);
+            self.notify(kind, Subject::Game(session.game));
         }
         self.leave_game(launching);
         match session.stopping {
@@ -4096,16 +4199,12 @@ impl Shell {
     /// Tells the player that the open game could not save, unless they were
     /// told less than [`SAVE_ERROR_EVERY_MS`] ago.
     fn tell_save_error(&mut self) {
-        if let Some(session) = &self.session
+        if let Some(game) = self.session.as_ref().map(|session| session.game)
             && let Some(error) = self.saves.error
             && self.saves.due_ms().is_some_and(|due| due <= self.now_ms)
         {
             self.saves.told_ms = Some(self.now_ms);
-            self.notices.push(
-                NoticeKind::NotSaved(error),
-                Subject::Game(session.game),
-                self.now_ms,
-            );
+            self.notify(NoticeKind::NotSaved(error), Subject::Game(game));
         }
     }
 
@@ -4148,8 +4247,7 @@ impl Shell {
         }
         let game = session.game;
         let after = session.stopping.take();
-        self.notices
-            .push(NoticeKind::CloseFailed, Subject::Game(game), self.now_ms);
+        self.notify(NoticeKind::CloseFailed, Subject::Game(game));
         if matches!(after, Some(AfterStop::Start { .. })) {
             self.leave_launch();
         }

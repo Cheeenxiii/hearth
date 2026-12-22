@@ -48,10 +48,10 @@
 //! - `0`, in which a device starts: nothing is intercepted; a debug target
 //!   receives the device's reports;
 //! - `1`: only a Guide press is intercepted, and switches the device to mode
-//!   `2` without any signal; a debug target receives the device's reports;
+//!   `3` without any signal; a debug target receives the device's reports;
 //! - `2`: every event is intercepted;
 //! - `3`: every gamepad event is intercepted. The volume keys are keyboard
-//!   events, so they are not.
+//!   events, which go to a virtual keyboard this fake does not have.
 //!
 //! Quick reaches the D-Bus target in every mode and changes none while the
 //! device's profile maps the quick button to a D-Bus event, as the image's
@@ -170,8 +170,6 @@ const GUIDE: &str = "ui_guide";
 const QUICK: &str = "ui_quick";
 /// The target of a profile's mapping that makes Quick a D-Bus event.
 const QUICK_TARGET: &str = "- dbus: ui_quick";
-/// The events of keyboard keys, which mode `3` does not intercept.
-const KEYBOARD_EVENTS: [&str; 2] = ["ui_volume_up", "ui_volume_down"];
 
 /// The intercept mode of a device and every mode written to it.
 #[derive(Default)]
@@ -190,11 +188,10 @@ impl ModeState {
         let intercepted = match self.current {
             _ if event == QUICK && profile.contains(QUICK_TARGET) => true,
             1 if event == GUIDE && pressed => {
-                self.current = 2;
+                self.current = 3;
                 true
             }
-            2 => true,
-            3 => !KEYBOARD_EVENTS.contains(&event),
+            2 | 3 => true,
             _ => false,
         };
         intercepted && self.reported.insert(event.to_owned(), pressed) != Some(pressed)
