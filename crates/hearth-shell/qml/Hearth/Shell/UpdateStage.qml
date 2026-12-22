@@ -34,7 +34,7 @@ StageTemplate {
             label: labels.length === 0 ? qsTr("Back") : labels[labels.length - 1]
         };
         // A on the last button reads the same as B.
-        return shell.stageFocus !== 0 || labels.length < 2 ? [back] : [back,
+        return shell.settingsPageFocus !== 0 || labels.length < 2 ? [back] : [back,
             {
                 button: HintBar.Accept,
                 label: labels[0]
@@ -119,7 +119,7 @@ StageTemplate {
 
                 width: root.metrics.buttonStackWidth
                 metrics: root.metrics
-                focused: root.showsFocus && index === root.shell.stageFocus
+                focused: root.showsFocus && index === root.shell.settingsPageFocus
                 held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
                 text: modelData
             }

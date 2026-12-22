@@ -3,15 +3,18 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row, the library,
-// Settings, the first boot, Import or the details of a game, and the panel
-// and dialogs over them. A launch stays on home: the chosen tile keeps its place.
+// Settings, the first boot, Import or a page of the options of a game, and the
+// panel and dialogs over them. A launch stays on home: the chosen tile keeps
+// its place.
 Rectangle {
     id: root
 
     required property ShellController shell
     readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.FirstBoot, Shell.ImportScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !shell.detailsOpen
-    readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !gamePageOpen
+    readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
+    // Whether a page of the options panel is open over home.
+    readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
     // The stages of Settings take its place.
     readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
     readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
@@ -203,6 +206,24 @@ Rectangle {
         }
     }
 
+    GameButtons {
+        id: gameButtons
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.buttonsOpen && !root.shell.choosingButton && !root.layered && !root.shell.textEntry.open
+        opacity: root.shell.buttonsOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
     StatusBar {
         metrics: metrics
         trailingHidden: root.shell.notices.length > 0
@@ -220,6 +241,9 @@ Rectangle {
             text: {
                 if (root.shell.detailsOpen)
                     return qsTr("Game details");
+                if (root.shell.buttonsOpen)
+                    //: Where the buttons of a game are on the controller.
+                    return qsTr("Buttons");
                 return root.shell.settingsOpen ? qsTr("Settings") : qsTr("Library");
             }
         }
@@ -257,7 +281,7 @@ Rectangle {
     HintBar {
         id: hintBar
 
-        visible: root.takesFocus || details.active
+        visible: root.takesFocus || details.active || gameButtons.active || root.shell.launchCancellable
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
         metrics: metrics
@@ -280,6 +304,15 @@ Rectangle {
             };
             if (root.shell.detailsOpen)
                 return [back];
+            if (root.shell.buttonsOpen)
+                return gameButtons.hints;
+            if (root.shell.launchCancellable)
+                return [
+                    {
+                        button: HintBar.Back,
+                        label: qsTr("Cancel")
+                    }
+                ];
             if (root.stageOpen)
                 return root.updateOpen ? updateStage.hints : resetStage.hints;
             if (root.settingsOpen)
@@ -302,7 +335,7 @@ Rectangle {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        open: root.shell.optionsOpen && !root.shell.detailsOpen
+        open: root.shell.optionsOpen && !root.gamePageOpen
         showsFocus: !root.layered && !root.shell.textEntry.open
         visible: opacity > 0 && !textEntry.covers
     }
@@ -336,6 +369,12 @@ Rectangle {
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
         panelWidth: metrics.overlayPanelWidth
         panelAtLeft: true
+    }
+
+    ChooseButtonDialog {
+        shell: root.shell
+        metrics: metrics
+        active: !root.layered
     }
 
     StopImportDialog {

@@ -17,7 +17,11 @@ Item {
     property bool active: false
 
     readonly property bool inSections: shell.settingsPlace === Shell.AtSections
-    readonly property bool inRows: shell.settingsPlace === Shell.AtRows
+    // The lists of the time zones open over the row that asked for them.
+    readonly property bool inZones: shell.zoneRegion >= 0
+    readonly property bool inRows: shell.settingsPlace === Shell.AtRows && !inZones
+    readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
+    readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
     readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
@@ -31,7 +35,9 @@ Item {
             button: HintBar.Back,
             label: qsTr("Back")
         };
-        if (inSections || opensPage(focusedRow) || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
+        if (inClock)
+            return Strings.clockHints(shell.editedField !== Shell.NoField);
+        if (inSections || inZones || inLanguages || opensPage(focusedRow) || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -62,6 +68,8 @@ Item {
             return "monitor";
         case Shell.ControllersSection:
             return "game-controller";
+        case Shell.RegionSection:
+            return "globe";
         default:
             return "gear-six";
         }
@@ -74,6 +82,8 @@ Item {
             return qsTr("Display");
         case Shell.ControllersSection:
             return qsTr("Controllers");
+        case Shell.RegionSection:
+            return qsTr("Language and region");
         default:
             return qsTr("System");
         }
@@ -101,6 +111,14 @@ Item {
             return qsTr("Buttons in games");
         case Shell.VibrationRow:
             return qsTr("Vibration");
+        case Shell.LanguageRow:
+            return qsTr("Language");
+        case Shell.ZoneRow:
+            return qsTr("Time zone");
+        case Shell.DateAndTimeRow:
+            return qsTr("Date and time");
+        case Shell.HourCycleRow:
+            return qsTr("Time format");
         case Shell.ReducedMotionRow:
             return qsTr("Reduced motion");
         case Shell.SystemUpdateRow:
@@ -133,7 +151,7 @@ Item {
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
         case Shell.ButtonsInGamesRow:
-            return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
+            return Strings.buttonLayouts;
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
         case Shell.ReducedMotionRow:
@@ -183,6 +201,12 @@ Item {
             return Strings.displayMode(shell.screenChoice);
         case Shell.ButtonsInGamesRow:
             return Strings.buttonLayout(shell.buttonsInGames);
+        case Shell.LanguageRow:
+            return shell.languages[shell.languageIndex] ?? "";
+        case Shell.ZoneRow:
+            return Strings.timeZone(shell, WallClock.today);
+        case Shell.HourCycleRow:
+            return Strings.hourCycle(shell.twelveHour);
         default:
             return "";
         }
@@ -206,7 +230,8 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow,
+            Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -354,6 +379,74 @@ Item {
             CrossFade on opacity {}
         }
 
+        Loader {
+            y: root.metrics.contentTop
+            width: parent.width
+            height: root.contentBottom - y
+            // Only the screen that shows builds the lists.
+            active: root.visible
+
+            sourceComponent: TimeZonePages {
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+            }
+        }
+
+        ChoicePage {
+            y: root.metrics.contentTop
+            width: parent.width
+            height: root.contentBottom - y
+            shell: root.shell
+            metrics: root.metrics
+            title: qsTr("Language")
+            rows: root.shell.languages.map((name, i) => ({
+                        text: name,
+                        checked: i === root.shell.languageIndex
+                    }))
+            focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
+            showsFocus: root.showsFocus
+            opacity: root.inLanguages ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+        }
+
+        Item {
+            y: root.metrics.contentTop
+            width: parent.width
+            opacity: root.inClock ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+
+            UiText {
+                x: root.metrics.rowPadding
+                metrics: root.metrics
+                textStyle: UiText.Heading
+                text: qsTr("Date and time")
+            }
+
+            Column {
+                y: root.metrics.headingLine + root.metrics.space4
+                width: parent.width
+
+                DateRow {
+                    width: parent.width
+                    shell: root.shell
+                    metrics: root.metrics
+                    focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
+                }
+
+                TimeRow {
+                    width: parent.width
+                    shell: root.shell
+                    metrics: root.metrics
+                    focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
+                }
+            }
+        }
+
         AboutPage {
             y: root.metrics.contentTop
             width: parent.width
@@ -363,13 +456,6 @@ Item {
             visible: opacity > 0
 
             CrossFade on opacity {}
-        }
-    }
-
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
         }
     }
 

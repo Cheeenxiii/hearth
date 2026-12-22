@@ -10,8 +10,8 @@ use crate::state::{Action, Input};
 
 pub use crate::bridge::input::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 
-/// The shell's action for a compositor action; `None` for the one the shell
-/// does not use yet, and for values the protocol does not define.
+/// The shell's action for a compositor action; `None` for values the protocol
+/// does not define.
 pub fn from_action(action: ShellAction) -> Option<Action> {
     match action {
         ShellAction::Accept => Some(Action::Accept),
@@ -29,6 +29,9 @@ pub fn from_action(action: ShellAction) -> Option<Action> {
         ShellAction::R1 => Some(Action::R1),
         ShellAction::L2 => Some(Action::L2),
         ShellAction::R2 => Some(Action::R2),
+        ShellAction::L3 => Some(Action::L3),
+        ShellAction::R3 => Some(Action::R3),
+        ShellAction::Select => Some(Action::Select),
         _ => None,
     }
 }
@@ -148,6 +151,8 @@ mod tests {
             ("r2", ShellAction::R2),
             ("guide", ShellAction::Guide),
             ("quick", ShellAction::Quick),
+            ("l3", ShellAction::L3),
+            ("r3", ShellAction::R3),
         ];
         let actual = protocol_enum("action");
         assert_eq!(actual.len(), expected.len());
@@ -194,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn every_action_but_select_maps() {
+    fn every_action_maps() {
         assert_eq!(from_action(ShellAction::Accept), Some(Action::Accept));
         assert_eq!(from_action(ShellAction::Back), Some(Action::Back));
         assert_eq!(from_action(ShellAction::Up), Some(Action::Up));
@@ -210,7 +215,9 @@ mod tests {
         assert_eq!(from_action(ShellAction::R1), Some(Action::R1));
         assert_eq!(from_action(ShellAction::L2), Some(Action::L2));
         assert_eq!(from_action(ShellAction::R2), Some(Action::R2));
-        assert_eq!(from_action(ShellAction::Select), None);
+        assert_eq!(from_action(ShellAction::L3), Some(Action::L3));
+        assert_eq!(from_action(ShellAction::R3), Some(Action::R3));
+        assert_eq!(from_action(ShellAction::Select), Some(Action::Select));
         assert_eq!(from_action(ShellAction { repr: 99 }), None);
     }
 

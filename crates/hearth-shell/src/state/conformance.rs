@@ -40,12 +40,13 @@ use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
 };
 
+use super::settings::CLOCK_ROWS;
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
-use crate::library::tests::library;
+use crate::library::tests::{library, library_with_buttons};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 use crate::updates::{self, Failure, Update};
 
@@ -54,9 +55,12 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 43] = [
+const IMPLEMENTED: [&str; 47] = [
     ABOUT,
+    LANGUAGE,
+    DATE_AND_TIME,
     "Asleep",
+    CHOOSE_BUTTON,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
     RESET,
@@ -67,6 +71,7 @@ const IMPLEMENTED: [&str; 43] = [
     FIRST_BOOT_CLOCK,
     FIRST_BOOT_SIZE,
     FIRST_BOOT_GAMES,
+    GAME_BUTTONS,
     GAME_DETAILS,
     GAME_OPTIONS,
     "HOME menu",
@@ -102,7 +107,7 @@ const IMPLEMENTED: [&str; 43] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 24] = [
+const GAPS: [(&str, &str); 21] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
@@ -115,9 +120,6 @@ const GAPS: [(&str, &str); 24] = [
     (SETTINGS, "row:audio-device"),
     (SETTINGS, "row:Screen arrangement"),
     (SETTINGS, "row:How to prepare a USB drive"),
-    (SETTINGS, "row:Language"),
-    (SETTINGS, "row:Time zone"),
-    (SETTINGS, "row:Date and time"),
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
@@ -129,7 +131,9 @@ const GAPS: [(&str, &str); 24] = [
     (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
-const BUTTON_GAPS: [(&str, &str); 11] = [
+const BUTTON_GAPS: [(&str, &str); 13] = [
+    (LANGUAGE, "L2"),
+    (LANGUAGE, "R2"),
     (HOME_LIBRARY, "Y"),
     (HOME_LIBRARY, "L1"),
     (HOME_LIBRARY, "R1"),
@@ -172,7 +176,7 @@ struct Plan {
     system_row: bool,
     /// Whether USB drives come and go.
     drives: bool,
-    /// Whether the walk presses ≡.
+    /// Whether the walk presses ≡; its games have buttons to place then.
     options: bool,
     /// Whether each drive holds an update, and what it holds is not scanned
     /// for games.
@@ -183,7 +187,7 @@ struct Plan {
 
 /// 3 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 14] = [
+const PLANS: [Plan; 15] = [
     Plan {
         games: 3,
         first_boot: None,
@@ -285,6 +289,23 @@ const PLANS: [Plan; 14] = [
         ],
         depth: 5,
         displays: true,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        updates: false,
+        timers: ATTENDED,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[Start {
+            path: &SETTINGS_REGION,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 6,
+        displays: false,
         can_sleep: true,
         system_row: true,
         drives: false,
@@ -567,6 +588,15 @@ const SETTINGS_OPEN: [Symbol; 3] = [
     Symbol::Move(Direction::Right),
     Symbol::A,
 ];
+/// Its rows of Language and region.
+const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 3] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
 /// Import, opened from the system row.
@@ -584,9 +614,10 @@ const COPY: [Symbol; 6] = [
     Symbol::A,
 ];
 /// The page of the update that a drive holds.
-const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 6] = then(
+const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 7] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::A,
@@ -667,10 +698,14 @@ const SHUTTING_DOWN: &str = "Shutting down";
 const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
+const GAME_BUTTONS: &str = "Game buttons";
+const CHOOSE_BUTTON: &str = "Choose a button";
 const IDLE: &str = "Idle";
 const ABOUT: &str = "About";
 const RESET: &str = "Factory reset (explain)";
 const CONFIRM_RESET: &str = "Factory reset (confirm)";
+const LANGUAGE: &str = "Language page";
+const DATE_AND_TIME: &str = "Date and time page";
 const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
 const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
 const FIRST_BOOT_CLOCK: &str = "First boot: Date and time";
@@ -718,6 +753,7 @@ struct Node {
     ends_with_game: bool,
     /// Whether an event that opens a node over it closes it first.
     ended_by_events: bool,
+    any_button: bool,
     /// The flow it is a state of, and the step it shows there.
     flow: Option<String>,
     step: Option<i64>,
@@ -850,6 +886,7 @@ impl Graph {
                     home_else: string(node, "home_else"),
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
+                    any_button: flag(node, "any_button"),
                     flow: string(node, "flow"),
                     step: node.get("step").and_then(toml::Value::as_integer),
                     fresh: required(entry, "fresh")?,
@@ -982,6 +1019,32 @@ impl Element {
         Self::listed("controller", id, false)
     }
 
+    fn language(shell: &Shell, language: Language) -> Self {
+        let current = language == shell.language();
+        Self::listed("language", language.locale(), current)
+    }
+
+    fn edited(edited: Edited) -> Self {
+        let name = match edited {
+            Edited::Date => "Date",
+            Edited::Time => "Time",
+        };
+        Self {
+            class: Some("field"),
+            ..Self::named("row", name)
+        }
+    }
+
+    fn clock_row(row: ClockRow) -> Self {
+        match row {
+            ClockRow::TimeZone => Self::named("row", "Time zone"),
+            ClockRow::Date => Self::edited(Edited::Date),
+            ClockRow::Time => Self::edited(Edited::Time),
+            ClockRow::TimeFormat => Self::named("row", "Time format"),
+            ClockRow::Next => Self::named("button", "Next"),
+        }
+    }
+
     fn named(kind: &'static str, name: &'static str) -> Self {
         Self {
             name: Some(name),
@@ -998,6 +1061,7 @@ impl Element {
                 match section {
                     Section::Display => "Display",
                     Section::Controllers => "Controllers",
+                    Section::Region => "Language and region",
                     Section::System => "System",
                 },
             )
@@ -1009,7 +1073,7 @@ impl Element {
             class: match row.kind() {
                 RowKind::Value => Some("value"),
                 RowKind::Toggle => Some("toggle"),
-                RowKind::Page(_) => None,
+                RowKind::Page(_) | RowKind::TimeZones => None,
             },
             inner: true,
             ..Self::named(
@@ -1024,6 +1088,10 @@ impl Element {
                     SettingsRow::Screen => "Screen",
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::Language => "Language",
+                    SettingsRow::TimeZone => "Time zone",
+                    SettingsRow::DateAndTime => "Date and time",
+                    SettingsRow::TimeFormat => "Time format",
                     SettingsRow::ReducedMotion => "Reduced motion",
                     SettingsRow::SystemUpdate => "System update",
                     SettingsRow::About => "About",
@@ -1172,20 +1240,44 @@ fn view(shell: &Shell) -> View {
     }
 }
 
-/// The options panel, or the details page over it.
+/// The options panel, or a page over it.
 fn options_view(shell: &Shell, options: &Options) -> View {
-    if options.details {
-        return View {
-            node: GAME_DETAILS,
-            elements: Vec::new(),
-            focus: None,
-        };
+    let without_focus = |node| View {
+        node,
+        elements: Vec::new(),
+        focus: None,
+    };
+    match options.page {
+        Some(GamePage::Details) => return without_focus(GAME_DETAILS),
+        Some(GamePage::Buttons(page)) if page.choosing().is_some() => {
+            return without_focus(CHOOSE_BUTTON);
+        }
+        Some(GamePage::Buttons(page)) => {
+            let row = |row| match row {
+                ButtonsRow::Layout => Element {
+                    class: Some("value"),
+                    ..Element::named("row", "Button layout")
+                },
+                ButtonsRow::Button(button) => Element::listed("game-button", button, false),
+            };
+            return View {
+                node: GAME_BUTTONS,
+                elements: shell
+                    .button_rows()
+                    .into_iter()
+                    .map(|(it, _)| row(it))
+                    .collect(),
+                focus: Some(row(page.focus)),
+            };
+        }
+        None => {}
     }
     let entry = |entry| {
         let name = match entry {
             GameOption::Play if shell.suspended_game() == Some(options.game) => "Resume",
             GameOption::Play => "Play",
             GameOption::Details => "Game details",
+            GameOption::Buttons => "Buttons",
             GameOption::Close => "Close game",
         };
         Element::named("entry", name)
@@ -1200,8 +1292,26 @@ fn options_view(shell: &Shell, options: &Options) -> View {
 /// The Settings screen, with the rows of every section: the screen shows
 /// those of one at a time.
 fn settings_view(shell: &Shell) -> View {
+    if let Some(view) = clock_view(shell) {
+        return view;
+    }
     let screen = shell.settings_screen();
     let focus = match screen.place() {
+        Place::Language(focused) => {
+            let row = |language| Element::language(shell, language);
+            return View {
+                node: LANGUAGE,
+                elements: Language::all().map(row).collect(),
+                focus: Some(row(focused)),
+            };
+        }
+        Place::DateAndTime(focused) => {
+            return View {
+                node: DATE_AND_TIME,
+                elements: CLOCK_ROWS.map(Element::edited).into(),
+                focus: Some(Element::edited(focused)),
+            };
+        }
         Place::About => {
             return View {
                 node: ABOUT,
@@ -1281,23 +1391,29 @@ fn settings_view(shell: &Shell) -> View {
     }
 }
 
-/// The first boot, its step or what is open over it; none of its nodes once
-/// it is done.
-fn first_boot_view(shell: &Shell) -> View {
+/// What the first boot and Settings open over the clock's rows: the editor
+/// of a date or a time, or the lists of the time zones.
+fn clock_view(shell: &Shell) -> Option<View> {
     if let Some(editor) = shell.editor() {
         let fields: &[Field] = match editor.edited {
             Edited::Date => &[Field::Day, Field::Month, Field::Year],
             Edited::Time => &[Field::Hour, Field::Minute],
         };
         let field = |field| Element::unnamed("field", field);
-        return View {
+        return Some(View {
             node: EDITING,
             elements: fields.iter().map(field).collect(),
             focus: Some(field(&editor.field)),
-        };
+        });
     }
-    if let Some(lists) = shell.zone_lists() {
-        return zones_view(shell, lists);
+    shell.zone_lists().map(|lists| zones_view(shell, lists))
+}
+
+/// The first boot, its step or what is open over it; none of its nodes once
+/// it is done.
+fn first_boot_view(shell: &Shell) -> View {
+    if let Some(view) = clock_view(shell) {
+        return view;
     }
     let Some(first_boot) = shell.first_boot() else {
         return View {
@@ -1315,10 +1431,7 @@ fn first_boot_view(shell: &Shell) -> View {
     }
     let (node, elements, focus) = match first_boot.step() {
         Step::Language => {
-            let row = |language: Language| {
-                let current = language == shell.language();
-                Element::listed("language", language.locale(), current)
-            };
+            let row = |language| Element::language(shell, language);
             (
                 FIRST_BOOT_LANGUAGE,
                 Language::all().map(row).collect(),
@@ -1337,24 +1450,11 @@ fn first_boot_view(shell: &Shell) -> View {
                 first_boot.controller(controllers).map(Element::controller),
             )
         }
-        Step::DateAndTime => {
-            let field = |name| Element {
-                class: Some("field"),
-                ..Element::named("row", name)
-            };
-            let row = |row| match row {
-                ClockRow::TimeZone => Element::named("row", "Time zone"),
-                ClockRow::Date => field("Date"),
-                ClockRow::Time => field("Time"),
-                ClockRow::TimeFormat => Element::named("row", "Time format"),
-                ClockRow::Next => Element::named("button", "Next"),
-            };
-            (
-                FIRST_BOOT_CLOCK,
-                ClockRow::ALL.map(row).into(),
-                Some(row(first_boot.clock_row())),
-            )
-        }
+        Step::DateAndTime => (
+            FIRST_BOOT_CLOCK,
+            ClockRow::ALL.map(Element::clock_row).into(),
+            Some(Element::clock_row(first_boot.clock_row())),
+        ),
         Step::InterfaceSize => {
             let row = |scale: UiScale| {
                 Element::listed("size", scale, scale == shell.preferences().ui_scale)
@@ -1588,6 +1688,8 @@ struct Expect<'a> {
     open: Option<usize>,
     /// Whether the unit of `game` runs and is closing.
     closing: bool,
+    /// Whether the buttons of `game` can be moved.
+    buttons_placed: bool,
     /// The games of the library.
     games: usize,
     /// Whether an external display is connected beside the console's panel.
@@ -1718,6 +1820,7 @@ impl Expect<'_> {
             "game-suspended" => self.open.is_some() && self.open == self.game,
             "other-game-suspended" => self.open.is_some() && self.open != self.game,
             "game-closing" => self.closing,
+            "buttons-placed" => self.buttons_placed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
@@ -1725,6 +1828,8 @@ impl Expect<'_> {
             "presser-focused" => self
                 .focus
                 .is_some_and(|focus| focus.id == Element::controller(self.presser).id),
+            // The network does not set the clock.
+            "network-time" => false,
             // The shell has no toggle of a radio.
             "switch-blocked" => false,
             // Settings shows no section without one.
@@ -1848,6 +1953,9 @@ impl Expect<'_> {
     /// A button that acts on the focused element, or on the whole node.
     fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
+        if node.any_button {
+            return self.back();
+        }
         let edges = node.actions.iter().filter(|edge| {
             edge.button == button
                 && match &edge.on {
@@ -2593,6 +2701,9 @@ impl State {
             chosen_zone,
             chosen_language,
             import,
+            // They tell where buttons are in games, not where anything leads.
+            game_layouts: _,
+            marks: _,
             // The world tells what of it the screens show.
             update: _,
             // They tell when the idle timers fire, and where the buttons of the
@@ -2607,7 +2718,6 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
-            // Only the first boot changes it.
             language,
             session,
             mapped,
@@ -2651,6 +2761,17 @@ impl State {
         {
             *at = 0;
         }
+        if let Screen::Home {
+            options: Some(options),
+            ..
+        } = &mut screen
+            && let Some(GamePage::Buttons(page)) = &mut options.page
+        {
+            page.question = page.question.map(|question| ButtonQuestion {
+                until_ms: 0,
+                ..question
+            });
+        }
         let mut session = session.clone();
         if let Some(session) = &mut session {
             session.stop_at = session.stop_at.map(|_| 0);
@@ -2677,10 +2798,12 @@ impl State {
             preferences.ui_scale,
             (time_zone, chosen_zone),
         );
-        first_boot
-            .as_ref()
-            .map(|first_boot| (first_boot, choices))
-            .hash(&mut hasher);
+        // They tell which element of a list is the current one.
+        let choosing = matches!(settings_screen.place(), Place::Language(_))
+            || first_boot.is_some()
+            || zone_lists.is_some();
+        choosing.then_some(choices).hash(&mut hasher);
+        first_boot.hash(&mut hasher);
         zone_lists
             .as_ref()
             .map(|lists| (lists.region(), lists.city()))
@@ -2737,6 +2860,7 @@ impl State {
                 .unit
                 .as_ref()
                 .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
+            buttons_placed: game.is_some_and(|game| self.shell.library.buttons(game).is_some()),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -3081,6 +3205,7 @@ impl State {
                 let wait_over = self.shell.session.as_ref().is_some_and(|session| {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
                 });
+                let choosing = self.shell.choosing_for().is_some();
                 self.handle(Input::Tick);
                 let requested = self.world.request;
                 if !self.shell.request_pending() {
@@ -3093,6 +3218,8 @@ impl State {
                 } else if unanswered {
                     self.world.request = None;
                     Happening::Event(&["request-refused"])
+                } else if choosing && self.shell.choosing_for().is_none() {
+                    Happening::Event(&["wait-over"])
                 } else if spinner_due {
                     Happening::Event(&["one-second"])
                 } else if wait_over {
@@ -3388,13 +3515,18 @@ fn walk(
         settings.preferences.screen_off,
         settings.preferences.sleep_after,
     ) = plan.timers;
-    let library = library(plan.games).map_err(|error| error.to_string())?;
+    let library = if plan.options {
+        library_with_buttons(plan.games).map_err(|error| error.to_string())?
+    } else {
+        library(plan.games).map_err(|error| error.to_string())?
+    };
     let mut shell = Shell::new(library, settings);
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));
     shell.handle(0, Input::Volume(Some(VOLUME)));
+    shell.handle(0, Input::TimeZone(TIME_ZONE.into()));
     if plan.displays {
         shell.handle(0, Input::Brightness(Some(BRIGHTNESS)));
         shell.handle(0, Input::Display(DisplayEvent::LidClosed(false)));
@@ -3407,7 +3539,6 @@ fn walk(
     let free = Report::FreeSpace(STORAGE_RESERVE + needed - 1);
     shell.handle(0, Input::Import(free));
     if let Some(step) = plan.first_boot {
-        shell.handle(0, Input::TimeZone(TIME_ZONE.into()));
         for id in CONTROLLERS {
             shell.handle(0, Input::Controller(ControllerEvent::Connected { id }));
             let player = ControllerEvent::Player { id, number: id };
@@ -3621,8 +3752,9 @@ fn step(
             check_fresh(&node.fresh, &after)
         }
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
-        // Nothing changes underneath Idle.
-        Entered::Return if before.node == IDLE => check_return(
+        // Idle and a sleep give the focus back as it was, whatever the
+        // node says of a return.
+        Entered::Return if before.node == IDLE || symbol == Symbol::Wake => check_return(
             "stable-id",
             &node.fresh,
             &after,
