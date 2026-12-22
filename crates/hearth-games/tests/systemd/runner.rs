@@ -20,7 +20,7 @@ use hearth_games::{
 };
 use zbus::{Connection, proxy};
 
-use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED, open_device};
+use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED, TRACK, open_device};
 
 pub const ENGINE_ID: &str = "probe";
 
@@ -28,7 +28,7 @@ pub const ENGINE_ID: &str = "probe";
 const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
 
 /// Checks the probe engine reports besides one per target and one per render node.
-const PROBE_CHECKS: [&str; 10] = [
+const PROBE_CHECKS: [&str; 12] = [
     "own-cgroup-read-only",
     "no-cgroup-namespace",
     "container-namespaces",
@@ -38,6 +38,8 @@ const PROBE_CHECKS: [&str; 10] = [
     "cache-directory",
     "cache-writable",
     "content-readable",
+    "content-files-readable",
+    "content-read-only",
     "display-reachable",
 ];
 
@@ -349,8 +351,12 @@ impl Run {
         let games = Games::connect(&player_data).await?;
         let bus = Connection::session().await?;
         let exe = env::current_exe()?;
-        let content = root.join("game.gba");
+        let content_dir = root.join("content");
+        let content = content_dir.join("game.gba");
+        let track = content_dir.join(TRACK);
         if !content.exists() {
+            fs::create_dir_all(track.parent().unwrap_or(&content_dir))?;
+            fs::write(&track, b"probe track")?;
             fs::write(&content, b"probe content")?;
         }
         let game = GameId::of_file(&content)?;
@@ -452,6 +458,7 @@ impl Run {
             game: self.game,
             profile: self.profile,
             content: &self.content,
+            content_dir: self.content.parent(),
             save_dir: &save_dir,
             picture: PictureSettings::default(),
             vibration: true,

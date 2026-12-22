@@ -20,6 +20,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::language::{self, Language};
 use hearth_shell::library::Library;
+use hearth_shell::logind::Inhibit;
 use hearth_shell::paths::{CATALOG_DIR, Paths};
 use hearth_shell::profiles;
 use hearth_shell::service;
@@ -155,6 +156,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     imported_systems,
                     importer_finds,
                     report.clone(),
+                    || {
+                        async_io::block_on(logind::inhibit(Inhibit::Sleep)).inspect_err(
+                            |error| warn!(%error, "the console may sleep during an import"),
+                        )
+                    },
                 );
                 let language_report = report.clone();
                 let language_answer = report.clone();

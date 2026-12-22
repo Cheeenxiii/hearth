@@ -24,9 +24,9 @@ VERSION = 15
 GLOBAL = {"event", "phases", "when", "target", "over", "closes_layers", "effect"}
 GLOBAL_REQUIRED = {"event", "phases"}
 NODE = {"id", "kind", "template", "phase", "flow", "step", "trigger", "event", "spec", "entry", "back",
-        "back_reason", "back_hint", "back_inner", "home", "home_else", "home_reason", "home_hint", "editing",
+        "back_reason", "back_hint", "back_inner", "home", "menu", "menu_else", "home_reason", "menu_hint", "editing",
         "ended_by_events", "any_button", "slots", "ends_with_game", "admits", "action"}
-NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "home"}
+NODE_REQUIRED = {"id", "kind", "spec", "entry", "back", "menu"}  # and `home` in the shell phase: invariant 6
 OVERLAY = {"id", "kind", "template", "phase", "trigger", "event", "spec", "entry", "action"}
 OVERLAY_REQUIRED = {"id", "kind", "spec", "entry", "trigger", "event"}
 ENTRY = {"fresh", "return"}
@@ -41,8 +41,9 @@ EVENT_PHASES = {"shell", "first-boot", "installer"}
 TRIGGER = {"action", "event"}
 FLOW_RETURN = {"opener", "current-value"}
 REQUEST = {"sleep", "power-off", "restart", "reset"}
-HOME = {"menu", "close", "close-all", "replace", "deferred", "none"}
-HOME_ELSE = {"menu"}
+HOME = {"clear", "launch", "none"}
+MENU = {"open", "close", "close-all", "replace", "none"}
+MENU_ELSE = {"open"}
 BUTTONS = {"A", "Y", "option", "L1", "R1", "L2", "R2", "left-right", "up-down"}
 ON_KINDS = {"game", "tile", "slot", "button", "entry", "row"}
 NAMELESS = {"game", "slot"}
@@ -55,7 +56,7 @@ FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
 HINT_IN = {"header"}
 OVER = {"current", "home-menu-if-playing"}
-GAME_OPEN = {"game-open", "game-paused", "game-suspended", "other-game-suspended", "playing"}
+GAME_OPEN = {"game-open", "game-in-front", "game-suspended", "other-game-suspended", "playing"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}, "wifi-on": {"wifi-adapter"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -150,7 +151,7 @@ def is_return_time(a):
 
 
 def holds_input(n):
-    """The node sends a power request, so B and HOME do nothing while it is pending."""
+    """The node sends a power request, so B, HOME and the quick menu do nothing while it is pending."""
     return any("request" in a for a in n.get("action", []))
 
 
@@ -160,10 +161,15 @@ def back_exceptions(nodes):
 
 
 def home_exceptions(nodes):
-    """The nodes where HOME does not simply open the HOME menu: it does nothing, acts later, closes the node
-    first, or is held (navigation.md#exceptions-to-home)."""
-    return {i for i, n in nodes.items()
-            if n.get("home") in ("none", "deferred", "close-all", "replace") or holds_input(n)}
+    """The nodes of the shell phase where a press of HOME does not simply go home: it tells a
+    launch to stay behind home, does nothing, or is held (navigation.md#exceptions-to-home)."""
+    return {i for i, n in nodes.items() if "home" in n and (n["home"] != "clear" or holds_input(n))}
+
+
+def menu_exceptions(nodes):
+    """The nodes where a hold of HOME, or `quick`, does not simply open or close the quick menu: it does
+    nothing, closes the node too, or is held (navigation.md#exceptions-to-the-quick-menu)."""
+    return {i for i, n in nodes.items() if n.get("menu") in ("none", "close-all", "replace") or holds_input(n)}
 
 
 # ---- schema: keys, required keys and values (invariants 9 and 13)
@@ -262,13 +268,14 @@ def check_node_schema(err, n, words):
     check_keys(err, f"{i} entry", entry, ENTRY, ENTRY)
     if check_types(err, f"{i} entry", entry):
         fresh = entry.get("fresh", "")
-        fixed = fresh.startswith(FIXED) and all(map(valid_on, fresh[len(FIXED):].split("|")))
+        fixed = fresh.startswith(FIXED) and valid_on(fresh[len(FIXED):])
         if fresh not in words["fresh"] and not fixed:
             err.add(i, f"undocumented value entry.fresh = {fresh!r}")
         check_enum(err, i, "entry.return", entry.get("return"), words["return"])
     check_enum(err, i, "back", n.get("back"), words["back"])
     check_enum(err, i, "home", n.get("home"), HOME)
-    check_enum(err, i, "home_else", n.get("home_else"), HOME_ELSE)
+    check_enum(err, i, "menu", n.get("menu"), MENU)
+    check_enum(err, i, "menu_else", n.get("menu_else"), MENU_ELSE)
     if n.get("step", 1) < 1:
         err.add(i, "step is a number from 1")
     for a in n.get("action", []):
@@ -359,7 +366,7 @@ class Graph:
 
     def can_menu(self, i):
         n = self.nodes[i]
-        return n.get("home") in ("menu", "replace") or n.get("home_else") == "menu"
+        return n.get("menu") in ("open", "replace") or n.get("menu_else") == "open"
 
     def facts(self, i, phase):
         """What the node and the phase decide about the conditions of navigation.md#schema."""
@@ -397,7 +404,7 @@ class Graph:
         return False
 
     def system_layers(self):
-        """The nodes that HOME or a global event opens over the place: they stay on top when a node's own
+        """The nodes that a hold of HOME or a global event opens over the place: they stay on top when a node's own
         event fires under them."""
         return {self.home_menu} | {t for t in self.event_targets if not is_overlay(self.nodes[t])}
 
@@ -422,13 +429,13 @@ class Graph:
         return set()
 
     def placement(self, i, opener, g=None):
-        """The nodes over which HOME (no g) or the global event g at i opens its node: none for an overlay,
+        """The nodes over which a hold of HOME (no g) or the global event g at i opens its node: none for an overlay,
         which is never on the stack and ends nothing; the HOME menu for an event over Playing whose `over` is
-        home-menu-if-playing; when i closes first (HOME at a node whose `home` is `replace`, an event at a
+        home-menu-if-playing; when i closes first (a hold of HOME at a node whose `menu` is `replace`, an event at a
         node `ended_by_events`), the openers of i, those the event applies to; otherwise i."""
         n = self.nodes[i]
         if g is None:
-            return opener[i] if n.get("home") == "replace" else {i}
+            return opener[i] if n.get("menu") == "replace" else {i}
         if is_overlay(self.nodes[g["target"]]):
             return set()
         if g.get("over") == "home-menu-if-playing" and i == self.playing:
@@ -451,9 +458,9 @@ class Graph:
 def check_nodes(gr, err, opener):
     """Invariants 2, 3, 6, 7, 8, 9 and 11."""
     N = gr.nodes
-    hinted = sorted(i for i, n in N.items() if "home_hint" in n)
+    hinted = sorted(i for i, n in N.items() if "menu_hint" in n)
     if len(hinted) > 1:
-        err.add("home_hint", f"on {len(hinted)} nodes, at most one: {hinted}")
+        err.add("menu_hint", f"on {len(hinted)} nodes, at most one: {hinted}")
     check_overlay_targets(gr, err)
     covered = gr.covered(opener)
     opening = {g["event"] for g in gr.events if g.get("target") in gr.system_layers()}
@@ -478,19 +485,23 @@ def check_nodes(gr, err, opener):
         if is_overlay(n):
             check_overlay(gr, err, i)
             continue
-        b, h = n["back"], n["home"]
+        b, h, m = n["back"], n.get("home"), n["menu"]
         if b == "none" and not n.get("back_reason"):
             err.add(i, "back = none without back_reason")
         if b in ("flow-opener", "previous-step") and not n.get("flow"):
             err.add(i, f"back = {b} outside a flow")
-        if h in ("none", "deferred") and not n.get("home_reason"):
-            err.add(i, f"home = {h} without home_reason")
-        if "home_else" in n and h != "close-all":
-            err.add(i, "home_else on a node whose home is not close-all")
-        if (h == "close") != (i == gr.home_menu):
-            err.add(i, "home = close belongs to the HOME menu, and only to it")
-        if "home_hint" in n and not n.get("home_reason"):
-            err.add(i, "home_hint without home_reason")
+        if (h is not None) != gr.in_shell(i):
+            err.add(i, "`home` belongs to the nodes of the shell phase, and to all of them")
+        if (h == "launch") != any(is_event(a) and a.get("target") == gr.playing for a in gr.actions(i)):
+            err.add(i, "home = launch belongs to the nodes that a game leaves for Playing, and only to them")
+        if (m == "close") != (i == gr.home_menu):
+            err.add(i, "menu = close belongs to the quick menu, and only to it")
+        if "menu_else" in n and m != "close-all":
+            err.add(i, "menu_else on a node whose menu is not close-all")
+        for key, needed in (("home = none", h == "none"), ("menu = none", m == "none"),
+                            ("menu_hint", "menu_hint" in n)):
+            if needed and not n.get("home_reason"):
+                err.add(i, f"{key} without home_reason")
         if b == "previous-step" and gr.in_shell(i):
             err.add(i, "previous-step in the shell")
         if n.get("editing"):
@@ -676,8 +687,8 @@ def check_hint_count(gr, err, i):
     fixed = set()
     if (n["back"] != "none" or "back_inner" in n) and not n.get("any_button"):
         fixed.add(n.get("back_hint", "Back"))
-    if "home_hint" in n:
-        fixed.add(n["home_hint"])
+    if "menu_hint" in n:
+        fixed.add(n["menu_hint"])
     acts = [a for a in gr.actions(i) if a["hint"] and a.get("hint_in") != "header" and not is_event(a)]
     for element in {a.get("on") for a in acts} | {None}:
         hinted = [a for a in acts if accepts(a.get("on"), element)]
@@ -731,30 +742,21 @@ def openers(gr):
     opener = {i: set(o) for i, o in gr.direct.items()}
     events = [(i, a) for i in N for a in gr.actions(i) if is_event(a)]
 
-    def keeps_menu(t):
-        """Closing layers may stop at the HOME menu when the target is not Playing."""
-        return t != playing
-
-    def under(i, keep_menu, seen=()):
-        """What closing the layers from i down leaves: the screens under them, and the HOME menu where the
-        closing stops at it (keep_menu, and Playing is under it); Playing itself is left out when it stops."""
+    def under(i, seen=()):
+        """What closing the layers from i down leaves: the screens under them."""
         if N[i]["kind"] != "layer":
             return {i}
-        stops = keep_menu and i == hm
-        kept = {i} if stops and playing in opener[hm] else set()
-        below = opener[i] - ({playing} if stops else set())
-        return kept.union(*(under(o, keep_menu, seen + (i,)) for o in below if o not in seen))
+        return set().union(*(under(o, seen + (i,)) for o in opener[i] if o not in seen))
 
-    def home_else(i, seen=()):
-        """Where the HOME menu opens when HOME closes the dialog i that is not over it: HOME acts on the node
-        under the dialog, which closes first when it is such a dialog too."""
+    def menu_else(i, seen=()):
+        """Where the HOME menu opens when a hold of HOME closes the dialog i that is not over it: the hold acts
+        on the node under the dialog, which closes first when it is such a dialog too."""
         out = set()
         for o in opener[i] - {hm} - set(seen):
-            h = N[o].get("home")
-            if h in ("menu", "replace"):
+            if N[o].get("menu") in ("open", "replace"):
                 out |= gr.placement(o, opener)
-            elif N[o].get("home_else") == "menu":
-                out |= home_else(o, seen + (i,))
+            elif N[o].get("menu_else") == "open":
+                out |= menu_else(o, seen + (i,))
         return out
 
     def mine(i):
@@ -779,8 +781,10 @@ def openers(gr):
 
     def stay(i, a, flow_opener):
         """The layers that i did not open stay on top, over the node its event leaves; a game that maps
-        under them pauses under the HOME menu."""
+        under them shows under the HOME menu, or behind Home when HOME was pressed during the launch."""
         opened, land = mine(i), landing(i, a, flow_opener)
+        if N[i].get("home") == "launch" and playing in land:
+            land = land | {gr.root}
         for x in (x for x in system if opener[x] & opened):
             here = land - {x}
             if playing in here and x != hm:
@@ -798,23 +802,23 @@ def openers(gr):
                 if t in N and gr.applies(g, i):
                     place = gr.placement(i, opener, g)
                     if g.get("closes_layers"):
-                        place = set().union(*(under(x, keeps_menu(t)) for x in place))
+                        place = set().union(*(under(x) for x in place))
                     opener[t] |= place
         for i, n in N.items():
-            if i != hm and n.get("home") in ("menu", "replace"):
+            if n.get("menu") in ("open", "replace"):
                 opener[hm] |= gr.placement(i, opener)
-            if n.get("home_else") == "menu":
-                opener[hm] |= home_else(i)
+            if n.get("menu_else") == "open":
+                opener[hm] |= menu_else(i)
             for a in gr.actions(i):
                 t = a.get("target")
                 if a.get("closes_layers") and t in N and not is_event(a):
-                    opener[t] |= under(i, keeps_menu(t))
+                    opener[t] |= under(i)
         flow_opener = flow_openers(gr, opener)
         for i, a in events:
             targets = gr.resolve(a.get("target")) - {gr.start}  # a restart leaves nothing under the start
             if a.get("closes_layers"):  # the layers above and under the node close, as for sleep
                 for t in targets:
-                    opener[t] |= set().union(*(under(o, keeps_menu(t)) for o in opener[i]))
+                    opener[t] |= set().union(*(under(o) for o in opener[i]))
                 continue
             if not a.get("clears_stack"):  # the target replaces the node on the stack
                 for t in targets:
@@ -927,11 +931,11 @@ def check_back_chains(gr, err, opener, flow_opener):
             err.add(i, "back loops without reaching the root or an exception")
         return ends
 
-    def left_by_menu_or_own_rule(x):
+    def left_by_home_or_own_rule(x):
         if N[x]["back"] != "none":
             return False
-        return not gr.in_shell(x) or gr.can_menu(x) or leaves(gr, x)
-    counts = {"B": 0, "menu": 0, "events": 0}
+        return not gr.in_shell(x) or N[x]["home"] == "clear" or leaves(gr, x)
+    counts = {"B": 0, "HOME": 0, "events": 0}
     for i, n in N.items():
         if is_overlay(n):
             continue
@@ -939,18 +943,18 @@ def check_back_chains(gr, err, opener, flow_opener):
         if not gr.in_shell(i):
             if any(N[x]["back"] != "none" for x in ends):
                 err.add(i, f"back chain ends outside the exceptions: {sorted(ends)}")
-        elif n["home"] in ("none", "deferred"):
+        elif n["home"] in ("none", "launch"):
             if not leaves(gr, i):
                 err.add(i, f"home = {n['home']} and no event leaves it")
             counts["events"] += 1
         elif ends == {gr.root}:
             counts["B"] += 1
-        elif all(x == gr.root or left_by_menu_or_own_rule(x) for x in ends):
-            counts["menu"] += 1
+        elif all(x == gr.root or left_by_home_or_own_rule(x) for x in ends):
+            counts["HOME"] += 1
         else:
             err.add(i, f"cannot return to Home, back chain ends in {sorted(ends)}")
-    if not any(a.get("target") == gr.root and a.get("clears_stack") for a in gr.actions(gr.home_menu)):
-        err.add(gr.home_menu, "no Home action that clears the stack")
+    if N[gr.home_menu]["home"] != "clear":
+        err.add(gr.home_menu, "HOME does not clear the stack")
     return counts
 
 
@@ -968,7 +972,8 @@ def check_families(gr, err, md):
 def check_exception_tables(gr, err, md):
     """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph, each once."""
     N = gr.nodes
-    wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N)}
+    wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N),
+              "Exceptions to the quick menu": menu_exceptions(N)}
     for title, want in wanted.items():
         section = re.search(r"^### " + re.escape(title) + r"\n(.*?)(?=^#)", md, re.S | re.M)
         if not section:
@@ -1025,9 +1030,10 @@ def main():
         counts = check_back_chains(gr, err, opener, flow_opener)
         check_exception_tables(gr, err, md)
         print(f"{len(gr.nodes)} nodes, {len(gr.events)} global events; "
-              f"{len(back_exceptions(gr.nodes))} exceptions to B, {len(home_exceptions(gr.nodes))} to HOME")
-        print(f"return to Home: by B {counts['B']}, by B then HOME menu > Home, their own events or the flow's rule "
-              f"{counts['menu']}, by their own events {counts['events']}")
+              f"{len(back_exceptions(gr.nodes))} exceptions to B, {len(home_exceptions(gr.nodes))} to HOME, "
+              f"{len(menu_exceptions(gr.nodes))} to the quick menu")
+        print(f"return to Home: by B {counts['B']}, by B then HOME, their own events or the flow's rule "
+              f"{counts['HOME']}, by their own events {counts['events']}")
     for e in err:
         print("  " + e)
     print("ERRORS" if err else "OK")

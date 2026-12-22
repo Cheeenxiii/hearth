@@ -35,7 +35,7 @@ there, one per core, and the image installs each as
 
 | Placeholder | Value |
 |---|---|
-| `{content}` | Absolute path of the game file. |
+| `{content}` | Absolute path of the game file; for a game of several files, of the one to open, in the directory that holds them all. |
 | `{system}` | System id, from the table below. |
 | `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
@@ -260,8 +260,10 @@ writes is durable once the core closes it. Both are durable before
 
 ## Game ids
 
-A game id is the SHA-256 of the content file, in lowercase hexadecimal. The
-library keys games by it and computes it while it copies the file.
+A game id is the SHA-256 of the content file, in lowercase hexadecimal, or, for
+a game of several files, a digest over its data files
+([ADR 0031](../docs/adr/0031-games-of-several-files.md)). The library keys games
+by it.
 
 ## Profile ids
 
@@ -358,7 +360,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
-| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file and `{save_dir}` are bound back in ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
+| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 
 ## After a shell restart
 
