@@ -1724,7 +1724,6 @@ impl Shell {
             wait,
             self.pending.and_then(|pending| pending.until_ms),
             self.critical_dialog
-                .filter(|_| self.pending.is_none())
                 .and_then(|dialog| dialog.next_second_ms(self.now_ms)),
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
             self.held.map(|held| held.repeat.next_ms),
@@ -2157,6 +2156,8 @@ impl Shell {
             self.pending.take_if(|pending| pending.by_critical_dialog);
             if self.layers_over_game() {
                 self.screen = Screen::MENU_OVER_GAME;
+            } else if self.playing() {
+                self.forget_held_home();
             }
         }
         let notice = match self.battery.update(battery) {
@@ -2181,25 +2182,26 @@ impl Shell {
                 // act again.
                 self.swallow_accept();
             }
-            return;
-        }
-        if !self.battery.is_unanswered()
-            || self.recovering
-            || self.sleep == Sleep::Asleep
-            || self.screen == Screen::ShuttingDown
+        } else if self.battery.is_unanswered()
+            && !self.recovering
+            && self.sleep != Sleep::Asleep
+            && self.screen != Screen::ShuttingDown
         {
-            return;
+            self.notices.remove(Subject::Battery);
+            self.idle.activity(self.now_ms);
+            self.guide_pressed_ms = None;
+            self.close_choice();
+            self.sound = Some(Sound::Error);
+            self.critical_dialog = Some(CriticalDialog::new(
+                request,
+                self.power_menu.is_some(),
+                self.now_ms,
+            ));
         }
-        self.notices.remove(Subject::Battery);
-        self.idle.activity(self.now_ms);
-        self.guide_pressed_ms = None;
-        self.close_choice();
-        self.sound = Some(Sound::Error);
-        self.critical_dialog = Some(CriticalDialog::new(
-            request,
-            self.power_menu.is_some(),
-            self.now_ms,
-        ));
+        let is_pending = self.request_pending();
+        if let Some(dialog) = &mut self.critical_dialog {
+            dialog.follow_request(is_pending, self.now_ms);
+        }
     }
 
     /// The critical battery dialog pauses the game in front, under the HOME
@@ -2627,21 +2629,7 @@ impl Shell {
     /// power key asks without waiting: its answer may come while a choice
     /// waits for another.
     fn answered(&mut self, asked: Asked) {
-        if self
-            .pending
-            .take_if(|pending| pending.asked == asked)
-            .is_some()
-        {
-            self.count_again();
-        }
-    }
-
-    /// The console neither sleeps nor powers off: the count of the critical
-    /// battery dialog, which stood still meanwhile, starts again.
-    fn count_again(&mut self) {
-        if let Some(dialog) = &mut self.critical_dialog {
-            dialog.count_again(self.now_ms);
-        }
+        self.pending.take_if(|pending| pending.asked == asked);
     }
 
     fn request_failed(&mut self, asked: Asked) {
@@ -2834,7 +2822,6 @@ impl Shell {
             .take_if(|pending| pending.until_ms.is_some_and(|until| now_ms >= until))
         {
             self.request_failed(unanswered.asked);
-            self.count_again();
         }
         if let Some(launch) = self.current_launch_mut()
             && let Spinner::Waiting { at } = launch.spinner
@@ -2861,8 +2848,7 @@ impl Shell {
             self.close_choice();
         }
         let mut effects = self.closing_deadlines();
-        if self.pending.is_none()
-            && let Some(dialog) = self.critical_dialog
+        if let Some(dialog) = self.critical_dialog
             && let Some(request) = dialog.due(now_ms)
         {
             effects.extend(self.request_critical(request));

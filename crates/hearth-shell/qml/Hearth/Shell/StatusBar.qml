@@ -8,8 +8,8 @@ import Hearth.Shell
 Item {
     id: root
 
-    required property ShellController shell
     required property Metrics metrics
+    required property ShellController shell
     property bool showsTime
     default property alias leading: leadingRow.data
 

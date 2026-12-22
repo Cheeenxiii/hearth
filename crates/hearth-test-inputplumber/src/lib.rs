@@ -3,9 +3,9 @@
 //! `cargo xtask shell-screens`. Test support only: no product binary depends
 //! on it.
 //!
-//! The fake InputPlumber implements the part of InputPlumber's D-Bus API the compositor
-//! uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1 behaves, except
-//! for one pinned fix:
+//! The fake InputPlumber implements the part of InputPlumber's D-Bus API the
+//! compositor uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1
+//! behaves, except for one pinned fix:
 //!
 //! - its bus name, an object manager, and composite devices with a writable
 //!   `InterceptMode` and the `TargetDevices` they list, which InputPlumber

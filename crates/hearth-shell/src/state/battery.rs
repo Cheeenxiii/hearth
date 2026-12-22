@@ -119,10 +119,26 @@ pub struct CriticalDialog {
     pub focus: CriticalButton,
     /// What it leads to; none during a write.
     pub request: Option<PowerRequest>,
-    count_ends_ms: u64,
+    count: Count,
     /// Whether it opened over the power menu; one that opens later is over
     /// it.
     pub(super) over_power_menu: bool,
+}
+
+/// The seconds of the dialog, which stand still while logind has a request to
+/// answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Count {
+    Until { ends_ms: u64 },
+    Stopped { seconds: u64 },
+}
+
+impl Count {
+    fn starting(now_ms: u64) -> Self {
+        Self::Until {
+            ends_ms: now_ms + CRITICAL_COUNT_MS,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,7 +156,7 @@ impl CriticalDialog {
                 _ => CriticalButton::Dismiss,
             },
             request,
-            count_ends_ms: now_ms + CRITICAL_COUNT_MS,
+            count: Count::starting(now_ms),
             over_power_menu,
         }
     }
@@ -157,22 +173,36 @@ impl CriticalDialog {
     /// The seconds left, rounded up; none without a count.
     pub(super) fn seconds(&self, now_ms: u64) -> Option<u64> {
         self.request?;
-        Some(self.count_ends_ms.saturating_sub(now_ms).div_ceil(1000))
+        Some(match self.count {
+            Count::Until { ends_ms } => ends_ms.saturating_sub(now_ms).div_ceil(1000),
+            Count::Stopped { seconds } => seconds,
+        })
     }
 
-    /// When the seconds left change.
+    /// When the seconds left change; none while they stand still.
     pub(super) fn next_second_ms(&self, now_ms: u64) -> Option<u64> {
         let left = self.seconds(now_ms)?.saturating_sub(1);
-        Some(self.count_ends_ms - left * 1000)
+        match self.count {
+            Count::Until { ends_ms } => Some(ends_ms - left * 1000),
+            Count::Stopped { .. } => None,
+        }
     }
 
     /// What to ask of logind, once the count is over.
     pub(super) fn due(&self, now_ms: u64) -> Option<PowerRequest> {
-        self.request.filter(|_| now_ms >= self.count_ends_ms)
+        self.request
+            .filter(|_| matches!(self.count, Count::Until { ends_ms } if now_ms >= ends_ms))
     }
 
-    pub(super) fn count_again(&mut self, now_ms: u64) {
-        self.count_ends_ms = now_ms + CRITICAL_COUNT_MS;
+    /// The count stands still while a request `is_pending`, then starts again.
+    pub(super) fn follow_request(&mut self, is_pending: bool, now_ms: u64) {
+        self.count = match self.count {
+            Count::Until { ends_ms } if is_pending => Count::Stopped {
+                seconds: ends_ms.saturating_sub(now_ms).div_ceil(1000),
+            },
+            Count::Stopped { .. } if !is_pending => Count::starting(now_ms),
+            count => count,
+        };
     }
 }
 

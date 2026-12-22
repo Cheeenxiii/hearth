@@ -736,16 +736,16 @@ pub mod ffi {
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
         fn muted(self: &ShellController) -> bool;
-        /// In percent; -1 while no panel with a backlight is on.
-        fn brightness(self: &ShellController) -> i32;
-        /// How long the open game has been played since it started, as
-        /// read when the HOME menu last opened over it or it last paused.
-        fn session_seconds(self: &ShellController) -> i32;
         /// The charge of the console's battery; -1 on a console without one.
         fn battery_percent(self: &ShellController) -> i32;
         fn battery_charging(self: &ShellController) -> bool;
         /// Warns of a low battery, then of one almost empty.
         fn battery_tone(self: &ShellController) -> Tone;
+        /// In percent; -1 while no panel with a backlight is on.
+        fn brightness(self: &ShellController) -> i32;
+        /// How long the open game has been played since it started, as
+        /// read when the HOME menu last opened over it or it last paused.
+        fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.
         fn played_seconds(self: &ShellController) -> i32;

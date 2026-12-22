@@ -47,14 +47,14 @@ DialogTemplate {
             button: HintBar.Back,
             label: qsTr("Close")
         };
-        // A on Close or OK does the same as B.
-        const dismisses = shell.criticalFocus === buttons.length - 1;
-        if (dismisses && (writes || !shell.criticalOverGame))
+        const accept = buttons[shell.criticalFocus] ?? "";
+        // A on Close does the same as B.
+        if (accept === close.label)
             return [close];
         return [close,
             {
                 button: HintBar.Accept,
-                label: buttons[shell.criticalFocus] ?? ""
+                label: accept
             }
         ];
     }

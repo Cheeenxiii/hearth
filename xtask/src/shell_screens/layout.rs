@@ -62,8 +62,6 @@ const TILE_FOCUS_SCALE: f64 = 1.04;
 const BUTTON_FOCUS_SCALE: f64 = 1.08;
 /// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
-/// `dialogWidth`.
-const DIALOG_WIDTH: f64 = 800.0;
 /// `libraryTile`, the least width of a tile of the library, and
 /// `libraryGapX`.
 const LIBRARY_TILE: f64 = 228.0;
@@ -113,6 +111,8 @@ const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
+/// `dialogWidth`.
+const DIALOG_WIDTH: f64 = 800.0;
 /// `panelArt`.
 const PANEL_ART: f64 = 96.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.

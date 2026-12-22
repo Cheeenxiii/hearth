@@ -404,6 +404,8 @@ Rectangle {
     }
 
     ShutdownScene {
+        // Over the critical battery dialog, which rises while it closes too.
+        z: 2
         shell: root.shell
     }
 }

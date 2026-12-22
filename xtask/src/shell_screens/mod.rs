@@ -354,13 +354,14 @@ impl Session<'_> {
     /// Captures home, the HOME menu's choice of screens and the companion
     /// while a display is connected, the HOME menu over home, a game with a
     /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
-    /// and off, the notices and the dialog of the battery, the recent row scrolled to its end, then, past the row's
-    /// slots, the library and the HOME menu over it, and from
-    /// `PLAYED_LIBRARY` the level indicator, over home then over a game
-    /// played, moved to the display and back, and closed, with its options
-    /// before it is played and while it is paused, and a slow launch
-    /// cancelled, or into `IMPORT_LIBRARY` an import from a USB drive; returns
-    /// what the checks found.
+    /// and off, the notices and the dialog of the battery, the recent row
+    /// scrolled to its end, then, past the row's slots, the library and the
+    /// HOME menu over it, and from `PLAYED_LIBRARY` the level indicator, over
+    /// home then over a game played, moved to the display and back, and
+    /// closed, with its options before it is played and while it is paused,
+    /// the dialog of the battery over it, and a slow launch cancelled, or
+    /// into `IMPORT_LIBRARY` an import from a USB drive; returns what the
+    /// checks found.
     fn capture_all(
         &self,
         &StandIns {
@@ -736,6 +737,14 @@ impl Session<'_> {
             &|frame| layout.shows_notice(frame, WARNING),
             "the notice of a low battery",
         )?;
+        upower.set(CRITICAL_BATTERY)?;
+        capture(
+            "battery-critical",
+            MOVING,
+            &|frame| layout.shows_dialog(frame),
+            "the dialog of a critical battery",
+        )?;
+        press(plumber, "ui_back")?;
         upower.set(CHARGING_BATTERY)?;
         capture(
             "battery-charging",
@@ -750,14 +759,6 @@ impl Session<'_> {
             "the status bar after the notices",
         )?;
         failures.extend(layout.check_status(&charging));
-        upower.set(CRITICAL_BATTERY)?;
-        capture(
-            "battery-critical",
-            MOVING,
-            &|frame| layout.shows_dialog(frame),
-            "the dialog of a critical battery",
-        )?;
-        press(plumber, "ui_back")?;
         upower.set(BATTERY)?;
 
         for _ in 1..tiles {
@@ -883,10 +884,7 @@ impl Session<'_> {
                 "the level indicator over the game",
             )?;
             self.wait_volume(VOLUME - 2 * VOLUME_STEP)?;
-            // A charger connected in between lets the dialog open again.
-            for battery in [CHARGING_BATTERY, CRITICAL_BATTERY] {
-                upower.set(battery)?;
-            }
+            upower.set(CRITICAL_BATTERY)?;
             capture(
                 "game-battery-critical",
                 MOVING,

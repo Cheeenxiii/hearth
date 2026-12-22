@@ -5954,6 +5954,19 @@ fn a_game_that_comes_to_the_front_drops_a_held_home() -> TestResult {
 }
 
 #[test]
+fn a_game_that_the_charger_gives_back_drops_a_held_home() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.input(Input::Pressed(Action::Guide));
+    console.input(battery(5, Charge::Charging, Warning::None));
+    console.wait(HOME_HOLD_MS);
+    console.input(Input::Released(Action::Guide));
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
 fn a_game_that_starts_under_the_menu_keeps_a_held_home() -> TestResult {
     let pressed_under_the_menu = || -> Result<Console, InvalidGameId> {
         let mut console = launching(2)?;
@@ -7528,6 +7541,21 @@ fn a_critical_battery_cuts_no_import_short() -> ImportResult {
     assert_eq!(console.wait(2 * CRITICAL_COUNT_MS), []);
     console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
     assert_eq!(request(&console), Some(Some(PowerRequest::Sleep)));
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    Ok(())
+}
+
+#[test]
+fn the_count_of_the_critical_dialog_stands_still_until_logind_answers() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(10_000);
+    console.press(Action::Accept);
+    console.wait(5000);
+    console.input(Input::Brightness(Some(50)));
+    assert_eq!(console.shell.critical_seconds(), Some(50));
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
     assert_eq!(console.shell.critical_seconds(), Some(60));
     Ok(())
 }
