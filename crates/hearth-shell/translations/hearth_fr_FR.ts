@@ -561,7 +561,7 @@
     </message>
     <message>
         <source>Its saves and play history will be deleted. This can&apos;t be undone.</source>
-        <translation>Ses sauvegardes et son historique de jeu seront supprimés. Cette action est irréversible.</translation>
+        <translation>Ses sauvegardes et son historique de jeu seront supprimés. C’est irréversible.</translation>
     </message>
 </context>
 <context>
