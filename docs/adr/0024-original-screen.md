@@ -102,3 +102,4 @@ Level 2 captures the game's output on the headless engine for each value and eac
 
 ## Amended (2026-12-22)
 - The slow pixels of a handheld move with the game's frames, not with the display's refreshes, so that flicker blurs alike at 60 and at 240 Hz. A paused game that is drawn again is drawn settled.
+- The rendering sources in the key of a remembered level include the rule that chooses it: the budget and the comparison. An update that changes the rule measures again.
