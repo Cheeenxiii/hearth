@@ -2,7 +2,6 @@
 //! context it creates, and are shown when it makes them the foreground
 //! (`protocols/wayland/hearth-shell-v1.xml`).
 
-use std::collections::BTreeMap;
 use std::os::fd::AsFd as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -12,8 +11,8 @@ use anyhow::{Context, ensure};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_output, wl_registry};
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle};
+use wayland_client::protocol::wl_registry;
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
 use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1, wp_security_context_v1,
 };
@@ -39,56 +38,30 @@ mod protocol {
     wayland_scanner::generate_client_code!("../../protocols/wayland/hearth-shell-v1.xml");
 }
 
-use self::protocol::hearth_shell_v1;
+use self::protocol::{hearth_controller_v1, hearth_display_v1, hearth_shell_v1};
 
 /// The sandbox engine of game security contexts.
 const SANDBOX_ENGINE: &str = "org.hearth";
-
-/// The newest `wl_output` the shell binds: version 4 names the connector.
-const OUTPUT_VERSION: u32 = 4;
 
 #[derive(Default)]
 struct State {
     /// The instance id of the last foreground event; empty for home.
     foreground: Option<String>,
-    /// The outputs the compositor has, by registry name.
-    outputs: BTreeMap<u32, Output>,
+    displays: Vec<Display>,
 }
 
-struct Output {
-    proxy: wl_output::WlOutput,
+struct Display {
+    proxy: hearth_display_v1::HearthDisplayV1,
+    id: u32,
     /// The connector, once the compositor said.
     connector: Option<String>,
 }
 
 impl State {
-    fn bind_output(
-        &mut self,
-        registry: &wl_registry::WlRegistry,
-        name: u32,
-        version: u32,
-        handle: &QueueHandle<State>,
-    ) {
-        let proxy = registry.bind::<wl_output::WlOutput, _, _>(
-            name,
-            version.min(OUTPUT_VERSION),
-            handle,
-            name,
-        );
-        self.outputs.insert(
-            name,
-            Output {
-                proxy,
-                connector: None,
-            },
-        );
-    }
-
-    fn output(&self, connector: &str) -> Option<&wl_output::WlOutput> {
-        self.outputs
-            .values()
-            .find(|output| output.connector.as_deref() == Some(connector))
-            .map(|output| &output.proxy)
+    fn display_on(&self, connector: &str) -> Option<&Display> {
+        self.displays
+            .iter()
+            .find(|display| display.connector.as_deref() == Some(connector))
     }
 }
 
@@ -121,24 +94,14 @@ impl Shell {
             .with_context(|| format!("cannot connect to {}", socket.display()))?;
         let connection = Connection::from_socket(stream)?;
         let (globals, queue) = registry_queue_init::<State>(&connection)?;
-        // Events of the shell global name outputs, which must be known first.
-        let outputs: Vec<(u32, u32)> = globals.contents().with_list(|list| {
-            list.iter()
-                .filter(|global| global.interface == wl_output::WlOutput::interface().name)
-                .map(|global| (global.name, global.version))
-                .collect()
-        });
-        let mut state = State::default();
-        for (name, version) in outputs {
-            state.bind_output(globals.registry(), name, version, &queue.handle());
-        }
-        let shell = globals.bind(&queue.handle(), 1..=1, ())?;
+        let shell: hearth_shell_v1::HearthShellV1 = globals.bind(&queue.handle(), 1..=1, ())?;
+        shell.take_output_policy();
         let mut shell = Shell {
             connection,
             queue,
             globals,
             shell,
-            state,
+            state: State::default(),
         };
         shell.wait("the first foreground event", |state| {
             state.foreground.is_some()
@@ -179,13 +142,25 @@ impl Shell {
         })
     }
 
-    /// Makes the output with this connector name the primary one, which is
-    /// where the compositor places the game's screen 0, once it is known.
+    /// Makes the display on this connector the primary output, which is
+    /// where the compositor places the game's screen 0, once it is known. The
+    /// others stay enabled.
     pub fn set_primary_output(&mut self, connector: &str) -> anyhow::Result<()> {
-        self.wait(&format!("the output {connector}"), |state| {
-            state.output(connector).is_some()
+        self.wait(&format!("the display on {connector}"), |state| {
+            state.display_on(connector).is_some()
         })?;
-        self.shell.set_primary_output(self.state.output(connector));
+        let primary = self
+            .state
+            .display_on(connector)
+            .context("the display is gone")?
+            .id;
+        let enabled = self
+            .state
+            .displays
+            .iter()
+            .flat_map(|display| display.id.to_ne_bytes())
+            .collect();
+        self.shell.configure_outputs(1, enabled, primary);
         self.connection.flush()?;
         Ok(())
     }
@@ -232,51 +207,70 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
-        if let hearth_shell_v1::Event::Foreground { instance_id } = event {
-            state.foreground = Some(instance_id);
+        match event {
+            hearth_shell_v1::Event::Foreground { instance_id } => {
+                state.foreground = Some(instance_id);
+            }
+            hearth_shell_v1::Event::Display { display, id } => state.displays.push(Display {
+                proxy: display,
+                id,
+                connector: None,
+            }),
+            _ => {}
         }
     }
+
+    wayland_client::event_created_child!(State, hearth_shell_v1::HearthShellV1, [
+        hearth_shell_v1::EVT_DISPLAY_OPCODE => (hearth_display_v1::HearthDisplayV1, ()),
+        hearth_shell_v1::EVT_CONTROLLER_OPCODE => (hearth_controller_v1::HearthControllerV1, ()),
+    ]);
 }
 
-impl Dispatch<wl_output::WlOutput, u32> for State {
+impl Dispatch<hearth_controller_v1::HearthControllerV1, ()> for State {
     fn event(
-        state: &mut State,
-        _: &wl_output::WlOutput,
-        event: wl_output::Event,
-        name: &u32,
+        _: &mut State,
+        _: &hearth_controller_v1::HearthControllerV1,
+        _: hearth_controller_v1::Event,
+        _: &(),
         _: &Connection,
         _: &QueueHandle<State>,
     ) {
-        if let wl_output::Event::Name { name: connector } = event
-            && let Some(output) = state.outputs.get_mut(name)
-        {
-            output.connector = Some(connector);
+    }
+}
+
+impl Dispatch<hearth_display_v1::HearthDisplayV1, ()> for State {
+    fn event(
+        state: &mut State,
+        object: &hearth_display_v1::HearthDisplayV1,
+        event: hearth_display_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        match event {
+            hearth_display_v1::Event::Connector { name, .. } => {
+                if let Some(display) = state.displays.iter_mut().find(|d| d.proxy == *object) {
+                    display.connector = Some(name);
+                }
+            }
+            hearth_display_v1::Event::Identity { .. } => {}
+            hearth_display_v1::Event::Removed => {
+                state.displays.retain(|display| display.proxy != *object);
+                object.destroy();
+            }
         }
     }
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(
-        state: &mut State,
-        registry: &wl_registry::WlRegistry,
-        event: wl_registry::Event,
+        _: &mut State,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
         _: &GlobalListContents,
         _: &Connection,
-        handle: &QueueHandle<State>,
+        _: &QueueHandle<State>,
     ) {
-        match event {
-            wl_registry::Event::Global {
-                name,
-                interface,
-                version,
-            } if interface == wl_output::WlOutput::interface().name => {
-                state.bind_output(registry, name, version, handle);
-            }
-            wl_registry::Event::GlobalRemove { name } => {
-                state.outputs.remove(&name);
-            }
-            _ => {}
-        }
     }
 }
 

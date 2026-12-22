@@ -22,7 +22,7 @@ pub enum ControllerEvent {
     Done,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Controllers {
     /// Each connected controller's player number, by id, as the events
     /// received so far give it; `None` until its first `Player`.

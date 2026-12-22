@@ -8,8 +8,8 @@ Rectangle {
     required property Metrics metrics
     required property int player
 
-    width: metrics.playerDot
-    height: metrics.playerDot
+    implicitWidth: metrics.playerDot
+    implicitHeight: metrics.playerDot
     radius: width / 2
     color: Tokens.accent
 

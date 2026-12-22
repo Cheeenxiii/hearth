@@ -56,7 +56,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
             libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
             libegl-mesa0 libgl1-mesa-dri \
@@ -85,7 +85,8 @@ jobs:
   shell-screens:
     name: Shell captures at four output sizes
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
+    # Its game unit has PrivatePIDs=, which needs systemd 257 or later.
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -95,11 +96,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
             libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
             libegl-mesa0 libgl1-mesa-dri \
-            libwayland-egl1 dbus dbus-daemon dbus-user-session fontconfig
+            libwayland-egl1 dbus dbus-daemon dbus-user-session fontconfig \
+            pipewire pipewire-bin wireplumber
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -119,18 +121,31 @@ jobs:
             "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext%5Bwght%5D.ttf"
           echo "5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745  $HOME/.local/share/fonts/AtkinsonHyperlegibleNext.ttf" | sha256sum --check
           fc-cache --force
-      # The shell connects to the systemd user manager, as in the image.
+      # The shell starts a game on the systemd user manager, as in the image.
       - name: Start a user service manager
         run: |
+          # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           sudo loginctl enable-linger "$USER"
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemctl --user daemon-reload
+          systemctl --user start pipewire.service wireplumber.service
+          # Game units see /home, /tmp and /run replaced.
+          sudo install -d --owner="$USER" /var/lib/hearth-shell-screens
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Capture the shell
         run: |
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
-          cargo xtask shell-screens --out target/shell-screens
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens
+      - name: Show the journal of the game units
+        if: failure()
+        run: |
+          systemctl --version
+          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
       - name: Upload the captures
         if: always()
         uses: actions/upload-artifact@v4
@@ -150,7 +165,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            pkg-config libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
+            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
             libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
             libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev \
             libegl-mesa0 libgl1-mesa-dri \

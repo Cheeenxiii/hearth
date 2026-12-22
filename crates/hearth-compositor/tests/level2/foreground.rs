@@ -159,6 +159,11 @@ fn a_restarted_shell_recovers_the_game_in_the_foreground() -> anyhow::Result<()>
     ensure!(
         shell.state.shell_events
             == [
+                ShellEvent::OutputConfiguration {
+                    serial: 0,
+                    enabled: vec![OUTPUT.to_owned()],
+                    primary: Some(OUTPUT.to_owned()),
+                },
                 ShellEvent::PrimaryOutput(OUTPUT.to_owned()),
                 ShellEvent::ButtonLabels(ButtonLabels::Position),
                 ShellEvent::ControllersDone,

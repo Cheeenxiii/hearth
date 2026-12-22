@@ -24,7 +24,7 @@ const QML_FILES: [&str; 20] = [
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/GameTile.qml",
     "qml/Hearth/Shell/LibraryTile.qml",
-    "qml/Hearth/Shell/SystemButton.qml",
+    "qml/Hearth/Shell/EmptySlot.qml",
     "qml/Hearth/Shell/FocusRing.qml",
     "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/HintBar.qml",

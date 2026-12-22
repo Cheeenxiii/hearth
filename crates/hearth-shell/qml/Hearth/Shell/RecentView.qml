@@ -4,9 +4,10 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Home's recent view, laid out from the bottom: the system row, the recent
-// row (the suspended game first, the Library tile last) and, above it, the
-// focused game's title.
+// Home's recent view, laid out from the bottom: the place of the system
+// row, whose buttons come with their screens, the recent row (the
+// suspended game first, then the other games, then empty slots or the
+// Library tile) and, above it, the hero of the focused element.
 Item {
     id: root
 
@@ -15,9 +16,10 @@ Item {
     // Whether the view has the focus, and its edges answer.
     property bool active: false
 
-    readonly property int tiles: shell.recentGames.length + 1
+    readonly property int tiles: shell.recentSlots
     readonly property int focusIndex: shell.recentFocus
     readonly property int focusedGame: focusIndex < shell.recentGames.length ? shell.recentGames[focusIndex] : -1
+    readonly property bool libraryFocused: shell.libraryTile && focusIndex === tiles - 1
     readonly property real systemRowTop: height - metrics.systemRowBottom - metrics.systemButton
     readonly property real rowTop: systemRowTop - metrics.homeRowGap - metrics.homeTile
     readonly property real step: metrics.homeTile + metrics.homeTileGap
@@ -39,24 +41,6 @@ Item {
         first = Math.max(0, Math.min(target, tiles - fit));
     }
 
-    function label(button) {
-        switch (button) {
-        case Shell.LibraryButton:
-            return qsTr("Library");
-        default:
-            return "";
-        }
-    }
-
-    function icon(button) {
-        switch (button) {
-        case Shell.LibraryButton:
-            return "grid_view";
-        default:
-            return "";
-        }
-    }
-
     onFocusIndexChanged: followFocus()
     onFitChanged: followFocus()
     onTilesChanged: followFocus()
@@ -67,7 +51,9 @@ Item {
         }
     }
 
+    // Empty on an empty slot.
     Column {
+        visible: root.focusedGame >= 0 || root.libraryFocused
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: root.metrics.marginX
@@ -84,7 +70,7 @@ Item {
 
         UiText {
             width: parent.width
-            visible: root.focusedGame < 0
+            visible: root.libraryFocused
             metrics: root.metrics
             textStyle: UiText.Label
             color: Tokens.textSecondary
@@ -109,8 +95,9 @@ Item {
                 id: slot
 
                 required property int index
-                readonly property bool focused: index === root.focusIndex && !root.shell.systemRowFocused
+                readonly property bool focused: index === root.focusIndex
                 readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
+                readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
 
                 width: root.metrics.homeTile
                 height: root.metrics.homeTile
@@ -129,36 +116,18 @@ Item {
 
                 LibraryTile {
                     anchors.fill: parent
-                    visible: slot.game < 0
+                    visible: slot.library
                     metrics: root.metrics
                     count: root.shell.rowCount()
                     focused: slot.focused
                 }
-            }
-        }
-    }
 
-    Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: root.systemRowTop
-        spacing: root.metrics.systemButtonGap
-        transform: Nudge {
-            id: systemNudge
-
-            metrics: root.metrics
-        }
-
-        Repeater {
-            model: root.shell.systemButtons
-
-            delegate: SystemButton {
-                required property int index
-                required property int modelData
-
-                metrics: root.metrics
-                icon: root.icon(modelData)
-                label: root.label(modelData)
-                focused: root.shell.systemRowFocused && index === root.shell.systemFocus
+                EmptySlot {
+                    anchors.fill: parent
+                    visible: slot.game < 0 && !slot.library
+                    metrics: root.metrics
+                    focused: slot.focused
+                }
             }
         }
     }
@@ -168,7 +137,7 @@ Item {
         enabled: root.active
 
         function onBoundaryReached(direction) {
-            (root.shell.systemRowFocused ? systemNudge : rowNudge).play(direction);
+            rowNudge.play(direction);
         }
     }
 }

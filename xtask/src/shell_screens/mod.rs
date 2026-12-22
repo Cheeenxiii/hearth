@@ -2,16 +2,24 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! For each size, a fresh compositor drives one virtual output and a fresh
-//! shell runs on it, against a library imported by `hearth-library` and two
-//! controllers of a fake InputPlumber on a private system bus, through
-//! which the buttons are pressed. The shell connects to the systemd user
-//! manager of the session bus, as it does in the image: the session bus
-//! must have one. It also gets a notification socket, on which it must
-//! report readiness once, as `hearth-shell.service` (`Type=notify`)
-//! expects, and its log must hold the journal lines of the shell contract
-//! (`ARCHITECTURE.md`).
+//! For each library (no game, 3 games, and more than the recent row holds)
+//! and each size, a fresh compositor drives one virtual output, beside which
+//! a display is connected for a while, and a fresh shell runs on it, against
+//! the library imported by `hearth-library` and two controllers of a fake
+//! InputPlumber on a private system bus, through which the buttons are
+//! pressed. It also gets a notification socket, on which it must report
+//! readiness once, as `hearth-shell.service` (`Type=notify`) expects, and
+//! its log must hold the journal lines of the shell contract
+//! (`ARCHITECTURE.md`) and no warning of the QML engine.
+//!
+//! With 3 games, the shell then plays one, so that the HOME menu and its
+//! close dialog show over a real game: `hearth-emu` with the test core of
+//! its level 2 scenarios, in a game unit that `hearth-games` starts on the
+//! systemd user manager of the session bus, as in the image. The manager
+//! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
+//! namespaces and run a PipeWire server.
 
+mod engine;
 mod fixture;
 mod layout;
 
@@ -28,25 +36,34 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
 
-use crate::shell_screens::layout::{Frame, Home};
+use crate::shell_screens::engine::Engine;
+use crate::shell_screens::layout::{Frame, Home, MENU_ENTRIES, ROW_SLOTS};
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
 const SIZES: [(u32, u32); 4] = [(1280, 800), (1920, 1080), (2560, 1080), (1024, 768)];
-const OUTPUT: &str = "HDMI-A-1";
+const OUTPUT: &str = "eDP-1";
+/// The display connected while home shows, which home moves to and back.
+const DISPLAY: &str = "HDMI-A-1";
+const DISPLAY_SIZE: &str = "1920x1080";
 /// The Wayland socket the compositor creates in `XDG_RUNTIME_DIR`.
 const SOCKET_NAME: &str = "wayland-hearth";
 /// The interface language of the captures; its date is the design's.
 const LOCALE: &str = "en_GB.UTF-8";
-/// Engine manifest of the fixture's games.
-const ENGINE: &str = "cores/mgba/engine.toml";
-/// Games in the recent row; the Library tile follows them.
-const RECENT_GAMES: usize = 11;
+/// The libraries captured, by their number of games: empty slots only, a
+/// few games then empty slots, and the Library tile.
+const LIBRARIES: [usize; 3] = [0, 3, fixture::TITLES.len()];
+/// The library a game is played from.
+const PLAYED_LIBRARY: usize = 3;
+/// What a line of the shell's log holds when the QML engine warns.
+const QML_WARNINGS: [&str; 4] = ["qrc:/", "TypeError", "ReferenceError", "Binding loop"];
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(200);
 /// Identical captures in a row that make a still frame.
 const STILL: usize = 3;
+/// A frame of something that moves: any one capture.
+const MOVING: usize = 1;
 /// The controller that presses the buttons, of the fake's two.
 const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
@@ -60,6 +77,11 @@ pub struct Args {
     /// Directory for the captures and the logs.
     #[arg(long, default_value = "target/shell-screens")]
     out: PathBuf,
+    /// An existing directory that game units can reach, writable by the
+    /// user: outside `/home`, `/tmp`, `/var/tmp` and `/run`, which their
+    /// sandbox replaces.
+    #[arg(long)]
+    games_dir: PathBuf,
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -71,6 +93,8 @@ pub fn run(args: &Args) -> Result<()> {
         "hearth-compositor",
         "-p",
         "hearth-shell",
+        "-p",
+        "hearth-emu",
     ]))?;
     let bin = std::env::var_os("CARGO_TARGET_DIR")
         .map_or_else(|| root.join("target"), PathBuf::from)
@@ -79,36 +103,43 @@ pub fn run(args: &Args) -> Result<()> {
     recreate_dir(&out)?;
 
     let work = tempfile::tempdir()?;
-    let data = work.path().join("data");
-    let catalog = work.path().join("catalog");
-    let engines = work.path().join("engines");
-    fixture::create(&data, &catalog)?;
-    fs::create_dir_all(&engines)?;
-    fs::copy(root.join(ENGINE), engines.join("mgba.toml"))?;
+    let games_dir = tempfile::tempdir_in(&args.games_dir)
+        .with_context(|| format!("cannot create a directory in {}", args.games_dir.display()))?;
+    let engine = Engine::install(&root, &bin, games_dir.path())?;
 
     let bus = SystemBus::start(work.path())?;
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
-    let tiles = fixture::PLAYED.min(RECENT_GAMES) + 1;
 
     let mut failures = Vec::new();
-    for (width, height) in SIZES {
-        let name = format!("{width}x{height}");
-        let runtime = work.path().join(format!("run-{name}"));
-        fs::create_dir(&runtime)?;
-        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
-        let session = Session {
-            bin: &bin,
-            runtime: &runtime,
-            out: &out,
-            name: &name,
-            bus: &bus,
-        };
-        let mut found = session
-            .capture_all(&plumber, &data, &catalog, &engines, tiles)
-            .with_context(|| format!("at {name}"))?;
-        failures.extend(found.drain(..).map(|failure| format!("{name}: {failure}")));
+    for games in LIBRARIES {
+        let library = format!("{games}-games");
+        let data = games_dir.path().join(&library).join("data");
+        let catalog = games_dir.path().join(&library).join("catalog");
+        fixture::create(&data, &catalog, games)?;
+        fs::create_dir_all(out.join(&library))?;
+        for (width, height) in SIZES {
+            let size = format!("{width}x{height}");
+            let runtime = work.path().join(format!("run-{library}-{size}"));
+            fs::create_dir(&runtime)?;
+            fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
+            let session = Session {
+                bin: &bin,
+                runtime: &runtime,
+                out: &out.join(&library),
+                name: &size,
+                bus: &bus,
+            };
+            let mut found = session
+                .capture_all(&plumber, &data, &catalog, engine.manifests(), games)
+                .with_context(|| format!("{library} at {size}"))?;
+            failures.extend(
+                found
+                    .drain(..)
+                    .map(|failure| format!("{library} at {size}: {failure}")),
+            );
+        }
     }
     println!("captures in {}", out.display());
     if !failures.is_empty() {
@@ -120,6 +151,7 @@ pub fn run(args: &Args) -> Result<()> {
 /// One output size: its compositor, its shell and their files.
 struct Session<'a> {
     bin: &'a Path,
+    /// The session's own sockets: control and notifications.
     runtime: &'a Path,
     out: &'a Path,
     name: &'a str,
@@ -127,18 +159,27 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    /// Captures home, the scrolled recent row, the system row, the library
-    /// and the HOME menu, and returns what the layout checks found.
+    /// Captures home, home on a display while one is connected, and the
+    /// recent row scrolled to its end, then, past the row's slots, the
+    /// library and the HOME menu over it, and from `PLAYED_LIBRARY` a game
+    /// played and closed; returns what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
         data: &Path,
         catalog: &Path,
         engines: &Path,
-        tiles: usize,
+        games: usize,
     ) -> Result<Vec<String>> {
+        let library_tile = games > ROW_SLOTS;
+        let tiles = ROW_SLOTS + usize::from(library_tile);
+        let in_row = games.min(ROW_SLOTS);
         let (width, height) = self.name.split_once('x').context("size name")?;
         let control = self.runtime.join("control");
+        // The user manager's: game units reach the compositor's sockets and
+        // the manager's own there.
+        let user_runtime =
+            std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
         let mut compositor = Guard(
             Command::new(self.bin.join("hearth-compositor"))
                 .arg("--headless")
@@ -146,7 +187,7 @@ impl Session<'_> {
                 .arg(format!("{OUTPUT}:{width}x{height}"))
                 .arg("--control")
                 .arg(&control)
-                .env("XDG_RUNTIME_DIR", self.runtime)
+                .env("XDG_RUNTIME_DIR", &user_runtime)
                 .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
                 .env("RUST_LOG", "info")
                 .env_remove("WAYLAND_DISPLAY")
@@ -180,11 +221,13 @@ impl Session<'_> {
                 .arg(catalog)
                 .arg("--engines")
                 .arg(engines)
-                .env("XDG_RUNTIME_DIR", self.runtime)
+                .env("XDG_RUNTIME_DIR", &user_runtime)
                 .env("WAYLAND_DISPLAY", SOCKET_NAME)
                 .env("QT_QPA_PLATFORM", "wayland")
                 .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
                 .env("NOTIFY_SOCKET", &notify_path)
+                // Qt may log to the journal when its output is not a terminal.
+                .env("QT_FORCE_STDERR_LOGGING", "1")
                 .env("LC_ALL", LOCALE)
                 .env("LANG", LOCALE)
                 .env_remove("JOURNAL_STREAM")
@@ -199,29 +242,48 @@ impl Session<'_> {
 
         let mut last: Option<Frame> = None;
         let mut capture =
-            |screen: &str, shows: &dyn Fn(&Frame) -> bool, what: &str| -> Result<Frame> {
+            |screen: &str, still: usize, shows: &dyn Fn(&Frame) -> bool, what: &str| {
                 if let Some(status) = shell.0.try_wait()? {
                     bail!("the shell exited with {status}; see its log");
                 }
                 let path = self.out.join(format!("{}-{screen}.png", self.name));
                 let before = last.take();
                 let ready = |frame: &Frame| before.as_ref() != Some(frame) && shows(frame);
-                let frame = still_capture(&control, &path, &ready)
+                let frame = await_capture(&control, OUTPUT, &path, still, &ready)
                     .with_context(|| format!("waiting for {what}"))?;
                 last = Some(frame.clone());
                 Ok(frame)
             };
         let mut failures = Vec::new();
 
-        let home = capture("home", &|frame| Home::new(frame).shows_home(frame), "home")?;
+        let home = capture(
+            "home",
+            STILL,
+            &|frame| Home::new(frame).shows_home(frame),
+            "home",
+        )?;
         let layout = Home::new(&home);
         failures.extend(layout.check_row(&home, 0, tiles));
-        failures.extend(layout.check_system_label(&home, false));
+        failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
+        failures.extend(layout.check_system_row_empty(&home));
         failures.extend(layout.check_controllers(&home));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
         failures.extend(contract.check());
         let at_home = contract;
+
+        command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
+        let path = self.out.join(format!("{}-home-display.png", self.name));
+        let shows_home = |frame: &Frame| {
+            let layout = Home::new(frame);
+            layout.shows_home(frame) && layout.check_row(frame, 0, tiles).is_empty()
+        };
+        await_capture(&control, DISPLAY, &path, STILL, &shows_home)
+            .context("waiting for home on the display")?;
+        command(&control, &format!("disconnect {DISPLAY}"))?;
+        let path = self.out.join(format!("{}-home-back.png", self.name));
+        await_capture(&control, OUTPUT, &path, STILL, &shows_home)
+            .context("waiting for home back on the panel")?;
 
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
         for _ in 1..tiles {
@@ -229,39 +291,98 @@ impl Session<'_> {
         }
         let scrolled = capture(
             "home-scrolled",
+            STILL,
             &|frame| layout.check_row(frame, tiles - 1, tiles).is_empty(),
             "the recent row scrolled to its last tile",
         )?;
         failures.extend(layout.check_row(&scrolled, tiles - 1, tiles));
+        failures.extend(layout.check_slots(&scrolled, tiles - 1, tiles, in_row, library_tile));
 
-        press(plumber, "ui_down")?;
-        let system = capture(
-            "home-system",
-            &|frame| layout.check_system_label(frame, true).is_empty(),
-            "the label of the focused system button",
-        )?;
-        failures.extend(layout.check_system_label(&system, true));
-
-        press(plumber, "ui_accept")?;
-        capture(
-            "library",
-            &|frame| layout.shows_library(frame),
-            "the library grid",
-        )?;
-        press(plumber, "ui_guide")?;
-        capture("menu", &|frame| layout.shows_menu(frame), "the HOME menu")?;
-
-        if let Some(status) = shell.0.try_wait()? {
-            bail!("the shell exited with {status}; see its log");
+        if library_tile {
+            press(plumber, "ui_accept")?;
+            capture(
+                "library",
+                STILL,
+                &|frame| layout.shows_library(frame),
+                "the library grid",
+            )?;
+            press(plumber, "ui_guide")?;
+            capture(
+                "menu",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "the HOME menu",
+            )?;
         }
+
         contract.read(&notify, &shell_log)?;
         if contract != at_home {
             failures.push(format!(
                 "the shell reported readiness or home again after home showed: {contract:?}"
             ));
         }
+
+        if games == PLAYED_LIBRARY {
+            for _ in 1..tiles {
+                press(plumber, "ui_left")?;
+            }
+            press(plumber, "ui_accept")?;
+            capture(
+                "game",
+                MOVING,
+                &|frame| layout.shows_the_game(frame),
+                "the game",
+            )?;
+            press(plumber, "ui_guide")?;
+            let menu = capture(
+                "game-menu",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "the HOME menu over the game",
+            )?;
+            failures.extend(layout.check_menu_entries(&menu, 0));
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            for _ in 1..MENU_ENTRIES {
+                press(plumber, "ui_down")?;
+            }
+            let last = capture(
+                "game-menu-last",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "the last entry of the HOME menu",
+            )?;
+            failures.extend(layout.check_menu_entries(&last, MENU_ENTRIES - 1));
+            press(plumber, "ui_accept")?;
+            capture(
+                "game-close",
+                STILL,
+                &|frame| layout.shows_menu(frame),
+                "the close dialog",
+            )?;
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "game-closed",
+                STILL,
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home after the game",
+            )?;
+            wait_until(
+                || {
+                    Ok(read_log(&shell_log)?
+                        .lines()
+                        .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
+                },
+                "the end of the game's unit",
+            )?;
+        }
+
+        if let Some(status) = shell.0.try_wait()? {
+            bail!("the shell exited with {status}; see its log");
+        }
         drop(shell);
         drop(compositor);
+        failures.extend(qml_warnings(&read_log(&shell_log)?));
         Ok(failures)
     }
 
@@ -309,8 +430,7 @@ impl ServiceContract {
                 Err(error) => return Err(error).context("cannot read the notification socket"),
             }
         }
-        let log =
-            fs::read_to_string(log).with_context(|| format!("cannot read {}", log.display()))?;
+        let log = read_log(log)?;
         self.ready_lines = logged(&log, "ready");
         self.home_shown_lines = logged(&log, "home shown");
         Ok(())
@@ -337,6 +457,22 @@ fn logged(log: &str, message: &str) -> usize {
         .count()
 }
 
+/// The lines in which the QML engine warns, each once.
+fn qml_warnings(log: &str) -> Vec<String> {
+    let mut warnings: Vec<String> = log
+        .lines()
+        .filter(|line| QML_WARNINGS.iter().any(|warning| line.contains(warning)))
+        .map(|line| format!("the shell logged: {line}"))
+        .collect();
+    warnings.sort();
+    warnings.dedup();
+    warnings
+}
+
+fn read_log(path: &Path) -> Result<String> {
+    fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))
+}
+
 fn create(path: &Path) -> Result<File> {
     File::create(path).with_context(|| format!("cannot create {}", path.display()))
 }
@@ -351,23 +487,30 @@ impl Drop for Guard {
     }
 }
 
-/// Captures the output into `path` until `ready` holds and the frame stays
-/// the same for `STILL` captures in a row, so that animations have ended.
-fn still_capture(control: &Path, path: &Path, ready: &dyn Fn(&Frame) -> bool) -> Result<Frame> {
+/// Captures `output` into `path` until `ready` holds and the frame stays
+/// the same for `still` captures in a row: `STILL` once animations have
+/// ended.
+fn await_capture(
+    control: &Path,
+    output: &str,
+    path: &Path,
+    still: usize,
+    ready: &dyn Fn(&Frame) -> bool,
+) -> Result<Frame> {
     let deadline = Instant::now() + TIMEOUT;
     let mut previous: Option<Frame> = None;
     let mut same = 0;
     loop {
         thread::sleep(POLL);
-        command(control, &format!("capture {OUTPUT} {}", path.display()))?;
+        command(control, &format!("capture {output} {}", path.display()))?;
         let frame = Frame::read(path)?;
-        if ready(&frame) && previous.as_ref() == Some(&frame) {
-            same += 1;
-            if same + 1 >= STILL {
-                return Ok(frame);
-            }
-        } else {
-            same = 0;
+        same = match (ready(&frame), previous.as_ref() == Some(&frame)) {
+            (true, true) => same + 1,
+            (true, false) => 1,
+            (false, _) => 0,
+        };
+        if same >= still {
+            return Ok(frame);
         }
         previous = Some(frame);
         if Instant::now() > deadline {
@@ -399,4 +542,27 @@ fn wait_until(mut condition: impl FnMut() -> Result<bool>, what: &str) -> Result
         thread::sleep(POLL);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warnings_of_the_qml_engine_are_found_once_each() {
+        let log = "\
+2026-12-21T20:00:00Z  INFO hearth_shell: ready
+qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null
+qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null
+2026-12-21T20:00:01Z  WARN hearth_shell: a warning of another kind
+QML Row: Binding loop detected for property \"width\"
+";
+        assert_eq!(
+            qml_warnings(log),
+            [
+                "the shell logged: QML Row: Binding loop detected for property \"width\"",
+                "the shell logged: qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null",
+            ]
+        );
+    }
 }

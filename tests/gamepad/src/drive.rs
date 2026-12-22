@@ -89,10 +89,8 @@ impl Driver {
         Ok(driver)
     }
 
-    /// Starts the first game of the library from an empty recent row: A on the
-    /// Library tile, then A on the first game.
+    /// A on the first game of home's row, which has the focus when home first shows.
     pub fn launch_first_game(&mut self) -> Result<()> {
-        self.controller.press(Press::A)?;
         self.controller.press(Press::A)?;
         self.wait(&[GAME_LAUNCHED, INPUT_TO_GAME])?;
         println!("game launched");
