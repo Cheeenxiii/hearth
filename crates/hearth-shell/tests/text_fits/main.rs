@@ -11,15 +11,15 @@ use std::path::Path;
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
 
+use cxx::UniquePtr;
 use cxx_qt::QObject;
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{
     QGuiApplication, QMap, QMapPair_QString_QVariant, QObjectMutPtr, QQmlApplicationEngine,
-    QQmlEngine, QString, QStringList, QUrl, QVariant,
+    QString, QStringList, QUrl, QVariant,
 };
-use hearth_games::{Exit, SaveError};
+use hearth_games::{Exit, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
@@ -82,7 +82,6 @@ fn texts_fit_their_frames() -> Result<()> {
 fn at_this_scale() -> Result<()> {
     let scale = UiScale::ALL[std::env::var(SCALE)?.parse::<usize>()?];
     hearth_shell::bridge::init();
-    let _app = QGuiApplication::new();
     let dir = tempfile::tempdir()?;
     let mut check = Check::new(dir.path())?;
     home(&mut check, scale)?;
@@ -98,6 +97,7 @@ fn at_this_scale() -> Result<()> {
 }
 
 struct Check {
+    app: UniquePtr<QGuiApplication>,
     page: QUrl,
     faults: i32,
 }
@@ -116,13 +116,15 @@ impl Check {
         )?;
         let page = page.to_str().ok_or("the directory is not UTF-8")?;
         Ok(Self {
+            app: QGuiApplication::new(),
             page: QUrl::from_local_file(&page.into()),
             faults: 0,
         })
     }
 
-    /// Lays out one view of the console as it is now.
-    fn view(&mut self, console: &mut Console, view: &str, scene: &str) {
+    /// Lays out one view of the console as it is now, in which `shows`, a component,
+    /// is to show.
+    fn view(&mut self, console: &mut Console, view: &str, shows: &str, scene: &str) {
         let list = |texts: &[&str]| {
             let texts: Vec<_> = texts.iter().map(|&text| QString::from(text)).collect();
             QVariant::from(&QStringList::from(&cxx_qt_lib::QList::from(texts)))
@@ -134,37 +136,34 @@ impl Check {
                 QVariant::from(&object(console.controller.pin_mut())),
             ),
             ("view", QVariant::from(&QString::from(view))),
+            ("shows", QVariant::from(&QString::from(shows))),
             ("scene", QVariant::from(&QString::from(scene))),
             ("sizes", list(&SIZES)),
             ("names", list(&NAMES)),
         ] {
             properties.insert(name.into(), value);
         }
-        // It stays negative when the page does not load.
-        let ended = Arc::new(AtomicI32::new(-1));
-        let faults = Arc::clone(&ended);
         let mut engine = QQmlApplicationEngine::new();
         let mut engine = engine.pin_mut();
         engine.as_mut().set_initial_properties(&properties);
-        let base: Pin<&mut QQmlEngine> = engine.as_mut().upcast_pin();
-        base.on_exit(move |_, code| faults.store(code, Ordering::Relaxed))
+        engine
+            .as_mut()
+            .on_object_creation_failed(|_, url| panic!("{url} did not load"))
             .release();
         engine.load(&self.page);
-        let ended = ended.load(Ordering::Relaxed);
-        assert!(ended >= 0, "{scene}: the page did not load");
-        self.faults += ended;
+        self.faults += self.app.pin_mut().exec();
     }
 
-    fn home(&mut self, console: &mut Console, scene: &str) {
-        self.view(console, "HomeScreen", scene);
+    fn home(&mut self, console: &mut Console, shows: &str, scene: &str) {
+        self.view(console, "HomeScreen", shows, scene);
     }
 
-    fn menu(&mut self, console: &mut Console, scene: &str) {
-        self.view(console, "HomeMenu", scene);
+    fn menu(&mut self, console: &mut Console, shows: &str, scene: &str) {
+        self.view(console, "HomeMenu", shows, scene);
     }
 
     fn companion(&mut self, console: &mut Console, scene: &str) {
-        self.view(console, "Companion", scene);
+        self.view(console, "Companion", "Companion", scene);
     }
 }
 
@@ -183,33 +182,41 @@ fn object(controller: Pin<&mut ShellController>) -> QObjectMutPtr {
 
 fn home(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(0, scale)?;
-    check.home(&mut console, "home without a game");
+    check.home(&mut console, "RecentView", "home without a game");
     check.companion(&mut console, "companion with the clock");
 
     let mut console = Console::new(3, scale)?;
-    check.home(&mut console, "home");
+    check.home(&mut console, "RecentView", "home");
     check.companion(&mut console, "companion with a game played");
     console.presses(&[Action::Right; 2]);
     check.companion(&mut console, "companion with a game never played");
     console.press(Action::Down);
-    check.home(&mut console, "home on Import");
+    check.home(&mut console, "RecentView", "home on Import");
     console.press(Action::Right);
-    check.home(&mut console, "home on Settings");
+    check.home(&mut console, "RecentView", "home on Settings");
 
     let mut console = Console::new(ROW_SLOTS + 3, scale)?;
     console.presses(&[Action::Right; ROW_SLOTS]);
-    check.home(&mut console, "home on the Library tile");
+    check.home(&mut console, "RecentView", "home on the Library tile");
     console.press(Action::Accept);
-    check.home(&mut console, "library");
+    check.home(&mut console, "LibraryView", "library");
 
+    let mut console = Console::new(3, scale)?;
+    console.press(Action::Accept);
+    console.input(Input::Tick);
+    check.home(&mut console, "Spinner", "a launch that B cancels");
     let mut console = Console::new(3, scale)?;
     console.play();
     check.companion(&mut console, "companion during a game");
     let mut console = Console::new(3, scale)?;
     console.suspend();
-    check.home(&mut console, "home with a paused game");
+    check.home(&mut console, "RecentView", "home with a paused game");
     console.presses(&[Action::Right, Action::Accept]);
-    check.home(&mut console, "closing a game to play another");
+    check.home(
+        &mut console,
+        "ConfirmDialog",
+        "closing a game to play another",
+    );
     Ok(())
 }
 
@@ -224,10 +231,18 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
         ("System", 2),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
-        check.home(&mut console, &format!("settings, {section}"));
+        check.home(
+            &mut console,
+            "SettingsView",
+            &format!("settings, {section}"),
+        );
         console.press(Action::Right);
         for row in 0..rows {
-            check.home(&mut console, &format!("settings, {section}, row {row}"));
+            check.home(
+                &mut console,
+                "SettingsView",
+                &format!("settings, {section}, row {row}"),
+            );
             // On the last row of all, the page it opens.
             console.press(Action::Down);
         }
@@ -236,7 +251,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
         }
     }
     console.press(Action::Accept);
-    check.home(&mut console, "settings, About");
+    check.home(&mut console, "AboutPage", "settings, About");
     region(check, scale)
 }
 
@@ -245,18 +260,30 @@ fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
-    check.home(&mut console, "settings, languages");
+    check.home(&mut console, "ChoicePage", "settings, languages");
     console.presses(&[Action::Back, Action::Down, Action::Accept]);
     console.read_clock()?;
-    check.home(&mut console, "settings, regions of the time zones");
+    check.home(
+        &mut console,
+        "TimeZonePages",
+        "settings, regions of the time zones",
+    );
     console.press(Action::Accept);
-    check.home(&mut console, "settings, cities");
+    check.home(&mut console, "TimeZonePages", "settings, cities");
     console.presses(&[Action::Back, Action::Back, Action::Down, Action::Accept]);
     for row in ["date", "time"] {
-        check.home(&mut console, &format!("settings, clock on the {row}"));
+        check.home(
+            &mut console,
+            "SettingsView",
+            &format!("settings, clock on the {row}"),
+        );
         console.press(Action::Accept);
         console.read_clock()?;
-        check.home(&mut console, &format!("settings, editing the {row}"));
+        check.home(
+            &mut console,
+            "SettingsView",
+            &format!("settings, editing the {row}"),
+        );
         console.presses(&[Action::Back, Action::Down]);
     }
     Ok(())
@@ -266,29 +293,45 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.suspend();
     console.press(Action::Option);
-    check.home(&mut console, "options of a game");
+    check.home(&mut console, "GameOptions", "options of a game");
     console.presses(&[Action::Down, Action::Accept]);
-    check.home(&mut console, "game details");
+    check.home(&mut console, "GameDetails", "game details");
     console.presses(&[Action::Back, Action::Down, Action::Accept]);
     for layout in ["the console's", "original", "matching"] {
-        check.home(&mut console, &format!("buttons, {layout} layout"));
+        check.home(
+            &mut console,
+            "GameButtons",
+            &format!("buttons, {layout} layout"),
+        );
         console.press(Action::Right);
     }
     for button in 0..PLAYSTATION_BUTTONS {
         console.press(Action::Down);
-        check.home(&mut console, &format!("buttons, button {button}"));
+        check.home(
+            &mut console,
+            "GameButtons",
+            &format!("buttons, button {button}"),
+        );
     }
     console.press(Action::Accept);
-    check.home(&mut console, "choosing a button");
+    check.home(&mut console, "ChooseButtonDialog", "choosing a button");
 
     let mut console = Console::new(3, scale)?;
     console.suspend();
     console.presses(&[Action::Option, Action::Down, Action::Down, Action::Down]);
     console.press(Action::Accept);
-    check.home(&mut console, "closing a game from its options");
+    check.home(
+        &mut console,
+        "ConfirmDialog",
+        "closing a game from its options",
+    );
     let mut console = Console::new(3, scale)?;
     console.presses(&[Action::Right, Action::Right, Action::Option]);
-    check.home(&mut console, "options of a game never played");
+    check.home(
+        &mut console,
+        "GameOptions",
+        "options of a game never played",
+    );
     Ok(())
 }
 
@@ -298,18 +341,30 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
     console.play();
     console.press(Action::Guide);
     for entry in 0..MENU_ENTRIES {
-        check.menu(&mut console, &format!("HOME menu, entry {entry}"));
+        check.menu(
+            &mut console,
+            "RowList",
+            &format!("HOME menu, entry {entry}"),
+        );
         console.press(Action::Right);
-        check.menu(&mut console, &format!("HOME menu, entry {entry} changed"));
+        check.menu(
+            &mut console,
+            "RowList",
+            &format!("HOME menu, entry {entry} changed"),
+        );
         console.press(Action::Down);
     }
     console.press(Action::Accept);
-    check.menu(&mut console, "power menu");
+    check.menu(&mut console, "PowerMenu", "power menu");
     console.press(Action::Back);
     console.input(Input::SaveError(Some(SaveError::NoSpace)));
     console.presses(&[Action::Up; 9]);
     console.presses(&[Action::Down, Action::Down, Action::Accept]);
-    check.menu(&mut console, "closing a game that cannot save");
+    check.menu(
+        &mut console,
+        "ConfirmDialog",
+        "closing a game that cannot save",
+    );
     Ok(())
 }
 
@@ -324,12 +379,12 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     let scanned = |found| Report::Scanned { drive, scan, found };
 
     let mut console = open(1)?;
-    check.home(&mut console, "import without a drive");
+    check.home(&mut console, "ImportView", "import without a drive");
     console.press(Action::Accept);
-    check.home(&mut console, "import help");
+    check.home(&mut console, "ImportHelp", "import help");
     console.press(Action::Back);
     console.plug(3);
-    check.home(&mut console, "import with several drives");
+    check.home(&mut console, "ImportView", "import with several drives");
 
     let mut console = open(1)?;
     console.plug(1);
@@ -338,21 +393,29 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         scan,
         files: 123_456,
     });
-    check.home(&mut console, "import reading the drive");
+    check.home(&mut console, "ImportView", "import reading the drive");
     console.import(scanned(None));
-    check.home(&mut console, "import with an unreadable drive");
+    check.home(
+        &mut console,
+        "ImportView",
+        "import with an unreadable drive",
+    );
 
     let mut console = open(1)?;
     console.plug(1);
     console.import(Report::FreeSpace(STORAGE_RESERVE + 1_234_567_890));
     console.import(scanned(Some(Arc::clone(&found))));
-    check.home(&mut console, "import choosing games");
+    check.home(&mut console, "ImportChoice", "import choosing games");
     for row in 0..found.contents.games.len() {
         console.press(Action::Down);
-        check.home(&mut console, &format!("import on game {row}"));
+        check.home(
+            &mut console,
+            "ImportChoice",
+            &format!("import on game {row}"),
+        );
     }
     console.import(Report::FreeSpace(STORAGE_RESERVE));
-    check.home(&mut console, "import without room");
+    check.home(&mut console, "ImportChoice", "import without room");
 
     // Every game, as the scan chose them, then what became of them.
     let copy = || -> Result<Console> {
@@ -371,9 +434,9 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         Ok(console)
     };
     let mut console = copy()?;
-    check.home(&mut console, "import copying");
+    check.home(&mut console, "ImportView", "import copying");
     console.press(Action::Accept);
-    check.home(&mut console, "import stopping");
+    check.home(&mut console, "StopImportDialog", "import stopping");
     let refused: Vec<NotImported> = found.contents.refused.clone();
     for (scene, end, not_imported) in [
         ("import done", ImportEnd::Completed, refused),
@@ -396,7 +459,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
             already_on_console: not_imported.len(),
             not_imported,
         }));
-        check.home(&mut console, scene);
+        check.home(&mut console, "ImportView", scene);
     }
     Ok(())
 }
@@ -404,43 +467,67 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
 fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
     let at = |step| Console::prepared(0, scale, first_boot(step));
 
-    check.home(&mut at(Step::Language)?, "first boot, language");
+    check.home(
+        &mut at(Step::Language)?,
+        "FirstBootView",
+        "first boot, language",
+    );
     let mut console = at(Step::Controller)?;
-    check.home(&mut console, "first boot, controllers");
+    check.home(&mut console, "FirstBootView", "first boot, controllers");
     console.input(Input::Controller(ControllerEvent::Active { id: 1 }));
     console.press(Action::Accept);
-    check.home(&mut console, "first boot, a controller that responds");
+    check.home(
+        &mut console,
+        "FirstBootView",
+        "first boot, a controller that responds",
+    );
     check.companion(&mut console, "companion during the first boot");
 
     let mut console = at(Step::DateAndTime)?;
     for row in ["time zone", "date", "time", "time format", "next"] {
-        check.home(&mut console, &format!("first boot, clock on the {row}"));
+        check.home(
+            &mut console,
+            "FirstBootView",
+            &format!("first boot, clock on the {row}"),
+        );
         console.press(Action::Down);
     }
     let mut console = at(Step::DateAndTime)?;
     console.press(Action::Accept);
     console.read_clock()?;
-    check.home(&mut console, "first boot, regions of the time zones");
+    check.home(
+        &mut console,
+        "FirstBootView",
+        "first boot, regions of the time zones",
+    );
     console.press(Action::Accept);
-    check.home(&mut console, "first boot, cities");
+    check.home(&mut console, "FirstBootView", "first boot, cities");
     console.presses(&[Action::Back, Action::Back]);
     for row in ["date", "time"] {
         console.presses(&[Action::Down, Action::Accept]);
         console.read_clock()?;
-        check.home(&mut console, &format!("first boot, editing the {row}"));
+        check.home(
+            &mut console,
+            "FirstBootView",
+            &format!("first boot, editing the {row}"),
+        );
         console.press(Action::Back);
     }
 
-    check.home(&mut at(Step::InterfaceSize)?, "first boot, interface size");
+    check.home(
+        &mut at(Step::InterfaceSize)?,
+        "FirstBootView",
+        "first boot, interface size",
+    );
     let mut console = at(Step::Games)?;
-    check.home(&mut console, "first boot, games");
+    check.home(&mut console, "FirstBootView", "first boot, games");
     console.plug(1);
     console.import(Report::Scanned {
         drive: DriveId(1),
         scan: ScanId(1),
         found: Some(found(ScanId(1))?),
     });
-    check.home(&mut console, "first boot, games to import");
+    check.home(&mut console, "FirstBootView", "first boot, games to import");
     Ok(())
 }
 
@@ -460,32 +547,103 @@ fn text(check: &mut Check, scale: UiScale) -> Result<()> {
             };
             shell.ask_text(subject, request, |_, _| Vec::new());
         })?;
-        check.home(&mut console, &format!("text entry, {subject:?}"));
+        check.home(
+            &mut console,
+            "Keyboard",
+            &format!("text entry, {subject:?}"),
+        );
         console.press(Action::R2);
-        check.home(&mut console, &format!("text entry, {subject:?}, symbols"));
-        for phase in [Phase::Down, Phase::Up] {
-            console.input(Input::Typing(text_entry::Input::Touch {
+        check.home(
+            &mut console,
+            "Keyboard",
+            &format!("text entry, {subject:?}, symbols"),
+        );
+        let touch = |phase| {
+            Input::Typing(text_entry::Input::Touch {
                 finger: 0,
                 phase,
-                x: 0.5,
-                y: 0.5,
-            }));
-        }
-        check.home(&mut console, &format!("text entry, {subject:?}, by touch"));
+                x: 0.25,
+                y: 0.3,
+            })
+        };
+        console.press(Action::R2);
+        console.input(touch(Phase::Down));
+        console.input(Input::Tick);
+        check.home(
+            &mut console,
+            "Keyboard",
+            &format!("text entry, {subject:?}, forms of a letter"),
+        );
+        console.input(touch(Phase::Up));
+        check.home(
+            &mut console,
+            "Keyboard",
+            &format!("text entry, {subject:?}, by touch"),
+        );
     }
     Ok(())
 }
 
 fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
-    let mut console = Console::new(3, scale)?;
-    console.input(Input::EndedUnwatched {
-        game: 0,
-        exit: Exit::SaveFailed,
-    });
-    console.input(Input::RequestRefused(PowerRequest::PowerOff));
-    check.view(&mut console, "NoticeLayer", "notices of failures");
-    console.press(Action::Guide);
-    check.view(&mut console, "NoticeLayer", "notices beside the HOME menu");
+    let mut notice = |console: &mut Console, scene: &str| {
+        check.view(console, "NoticeLayer", "NoticeLayer", scene);
+    };
+    for exit in [
+        Exit::ContentUnreadable,
+        Exit::GpuFailed,
+        Exit::DisplayLost,
+        Exit::SaveFailed,
+        Exit::Crashed(Termination::Unknown),
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.input(Input::EndedUnwatched { game: 0, exit });
+        notice(&mut console, &format!("notice of an unwatched {exit:?}"));
+        console.press(Action::Guide);
+        notice(
+            &mut console,
+            &format!("the same beside the HOME menu, {exit:?}"),
+        );
+        let mut console = Console::new(3, scale)?;
+        console.play();
+        console.input(Input::SaveError(Some(SaveError::Failed)));
+        console.input(Input::GameExited(exit));
+        notice(
+            &mut console,
+            &format!("notice of {exit:?} while saves fail"),
+        );
+    }
+    for (scene, input) in [
+        ("a game that did not start", Input::GameStartFailed(None)),
+        ("a game that does not respond", Input::GameEffectFailed),
+        ("a full storage", Input::SaveError(Some(SaveError::NoSpace))),
+        (
+            "a save that failed",
+            Input::SaveError(Some(SaveError::Failed)),
+        ),
+    ] {
+        let mut console = Console::new(3, scale)?;
+        if matches!(input, Input::GameStartFailed(_)) {
+            console.press(Action::Accept);
+        } else {
+            console.play();
+        }
+        // One that does not respond is stopped first.
+        let stopped = matches!(input, Input::GameEffectFailed);
+        console.input(input);
+        if stopped {
+            console.input(Input::GameExited(Exit::Normal));
+        }
+        notice(&mut console, &format!("notice of {scene}"));
+    }
+    for request in [
+        PowerRequest::Sleep,
+        PowerRequest::Restart,
+        PowerRequest::PowerOff,
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.input(Input::RequestRefused(request));
+        notice(&mut console, &format!("notice of a refused {request:?}"));
+    }
 
     let mut console = Console::new(3, scale)?;
     console.connect_display();
@@ -495,10 +653,6 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         scan: ScanId(1),
         found: Some(found(ScanId(1))?),
     });
-    check.view(
-        &mut console,
-        "NoticeLayer",
-        "notices of a display and a drive",
-    );
+    notice(&mut console, "notices of a display and a drive");
     Ok(())
 }

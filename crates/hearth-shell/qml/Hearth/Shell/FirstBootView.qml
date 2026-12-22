@@ -168,7 +168,7 @@ Item {
                             player: controller.player,
                             //: %1 is the number of a player, from 1.
                             text: qsTr("Controller %L1").arg(controller.player),
-                            detail: [controller.name, root.connectionName(controller.connection)].filter(part => part !== "").join(" · "),
+                            detail: [root.connectionName(controller.connection), controller.name].filter(part => part !== "").join(" · "),
                             //: The controller works: its button was pressed.
                             value: controller.responds ? qsTr("Responds") : "",
                             checked: controller.responds

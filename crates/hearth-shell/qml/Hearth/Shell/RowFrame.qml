@@ -25,11 +25,7 @@ Rectangle {
     // Where the content starts, past what leads it.
     readonly property real contentX: metrics.rowPadding + (leadingWidth > 0 ? leadingWidth + metrics.iconGap : 0)
 
-    function heightFor(text: real): real {
-        return Math.max(metrics.rowHeight, text + 2 * metrics.space3);
-    }
-
-    implicitHeight: heightFor(textHeight)
+    implicitHeight: Math.max(metrics.rowHeight, textHeight + 2 * metrics.space3)
     radius: metrics.radiusMedium
     color: focused || selected ? Tokens.bgElevated : "transparent"
     border.color: Tokens.focusRing

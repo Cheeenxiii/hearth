@@ -31,7 +31,7 @@ pub const OTHER_GAME: &str =
 pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wireless Controller";
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
-pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice";
+pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
 
 /// Every engine manifest of `cores/`.
 fn engines() -> Result<Engines, Box<dyn Error>> {
@@ -89,7 +89,7 @@ pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
         fs::write(drive[0].join(format!("{title}.gba")), title)?;
     }
     for index in 0..9 {
-        let name = format!("{ARCHIVE} {index}.hearth");
+        let name = format!("{index} {ARCHIVE}");
         fs::write(drive[0].join(name), "not a package")?;
     }
     Ok(Arc::new(Found {
@@ -118,6 +118,8 @@ impl Console {
         let games = (0..games).map(game).collect::<Result<_, _>>()?;
         let mut settings = Settings::default();
         settings.preferences.ui_scale = scale;
+        // Lists are at their place at once.
+        settings.preferences.reduced_motion = true;
         let mut shell = Shell::new(Library::playable(games, &engines()?), settings);
         shell.set_language(language());
         prepare(&mut shell);

@@ -6,7 +6,7 @@ MenuRow {
     id: root
 
     required property int count
-    readonly property var longest: {
+    readonly property var tallest: {
         let longest = {
             text: "",
             value: ""
@@ -28,6 +28,6 @@ MenuRow {
     }
 
     visible: false
-    text: longest.text
-    value: longest.value
+    text: tallest.text
+    value: tallest.value
 }

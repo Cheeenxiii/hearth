@@ -1,6 +1,7 @@
 import QtQml
 import QtQuick
 import QtQuick.Layouts
+import Hearth.Design
 import Hearth.Shell
 
 // Lays a view of the shell out at each size of a screen, and reports the text
@@ -9,8 +10,10 @@ Item {
     id: root
 
     required property ShellController shell
-    // The component, and what it shows, for the report.
+    // The component, the one in it that tells the scene from the others, and the
+    // name of the scene, for the report.
     required property string view
+    required property string shows
     required property string scene
     // The sizes of the screens, as "1280x800".
     required property list<string> sizes
@@ -18,6 +21,9 @@ Item {
     required property list<string> names
 
     property list<string> faults
+    // The view at each size.
+    property list<Item> laid
+    property Item checked
 
     // Positioners and lists place their items before a frame is drawn, and none
     // is here.
@@ -33,6 +39,11 @@ Item {
             item.width = item.implicitWidth + 1;
             item.width = undefined;
         }
+    }
+
+    function settle(view) {
+        for (let pass = 0; pass < 3; ++pass)
+            lay(view);
     }
 
     function box(item, x, y, width, height) {
@@ -70,14 +81,24 @@ Item {
         return box(frame, edge, edge, frame.width - 2 * edge, frame.height - 2 * edge);
     }
 
+    // The items of a type of the shell that show under `item`.
+    function shown(item, type) {
+        if (!item.visible || item.opacity === 0)
+            return [];
+        const found = String(item).startsWith(`${type}_`) ? [item] : [];
+        return found.concat(...Array.from(item.children).map(child => shown(child, type)));
+    }
+
     // The texts that show under `item`, each with the frames around it, the
     // nearest first, and what a list leaves of it.
     function texts(item, frames, clip) {
         if (!item.visible || item.opacity === 0)
             return [];
+        if (clip.scrolls && item.focused === true && !holds(clip, box(item, 0, 0, item.width, item.height)))
+            fault(`the focus, on ${item}, is out of sight`);
         if (item instanceof Text) {
             const at = lines(item);
-            if (item.text === "" || !meet(at, clip))
+            if (item.text === "" || (clip.scrolls && !meet(at, clip)))
                 return [];
             return [
                 {
@@ -108,19 +129,35 @@ Item {
         return found;
     }
 
-    function check(view, size) {
-        const report = (text, fault) => faults.push(`${scene}, ${size}, x${shell.uiScale.toFixed(2)}: “${text.item.text}” ${fault}`);
+    // Whether what an elided text loses is of a name: no word follows it.
+    function cutsName(text) {
+        return names.some(name => text.includes(name) && !/\p{L}/u.test(text.split(name).pop()));
+    }
+
+    function fault(what) {
+        faults.push(`${scene}, ${checked.width}x${checked.height}, x${shell.uiScale.toFixed(2)}: ${what}`);
+    }
+
+    function check(view) {
+        checked = view;
+        const report = (text, what) => fault(`“${text.item.text}” ${what}`);
+        if (shown(view, shows).length === 0)
+            fault(`${shows} does not show`);
         const all = texts(view, [], {
             left: 0,
             top: 0,
             right: view.width,
             bottom: view.height
         });
+        if (all.length === 0)
+            fault("no text shows");
         for (const text of all) {
             // A text beside a frame, as the label under a round button, is not in it.
             text.around = text.frames.filter(frame => frame !== view && meet(box(frame, 0, 0, frame.width, frame.height), text.at));
-            if (text.item.truncated && !names.some(name => text.item.text.includes(name)))
+            if (text.item.truncated && !cutsName(text.item.text))
                 report(text, "is cut short");
+            if (text.item.elide === Text.ElideNone && text.item.contentWidth > text.item.width + 0.5)
+                report(text, "is wider than its place");
             const clipped = text.clip.scrolls ? {
                 left: text.clip.left,
                 right: text.clip.right,
@@ -128,7 +165,7 @@ Item {
                 bottom: text.at.bottom
             } : text.clip;
             // The rows and the grid of tiles run past the edge of the screen.
-            if (!(text.around[0] instanceof GameTile) && !holds(clipped, text.at))
+            if (!text.frames.some(frame => frame instanceof GameTile) && !holds(clipped, text.at))
                 report(text, "is clipped, or off the screen");
             if (text.around.some(frame => !holds(inside(frame), text.at)))
                 report(text, "overflows its frame");
@@ -149,26 +186,47 @@ Item {
     }
 
     Component.onCompleted: {
-        const component = Qt.createComponent("Hearth.Shell", view);
-        const item = component.createObject(root, {
-            shell: shell
-        });
-        if (item === null) {
-            console.error(component.errorString());
+        if (!Qt.fontFamilies().includes(Tokens.fontFamily)) {
+            console.error(`${Tokens.fontFamily} is not installed: see image/fetch-typeface.sh`);
             Qt.exit(1);
             return;
         }
-        // The host opens the panel of the HOME menu once its window shows.
-        if ("mapped" in item)
-            item.mapped = true;
+        const component = Qt.createComponent("Hearth.Shell", view);
         for (const size of sizes) {
-            [item.width, item.height] = size.split("x").map(Number);
-            for (let pass = 0; pass < 3; ++pass)
-                lay(item);
-            check(item, size);
+            const [width, height] = size.split("x").map(Number);
+            const properties = {
+                shell: shell,
+                width: width,
+                height: height
+            };
+            // As once its window shows.
+            if (view === "HomeMenu")
+                properties.mapped = true;
+            const item = component.createObject(root, properties);
+            if (item === null) {
+                console.error(component.errorString());
+                Qt.exit(1);
+                return;
+            }
+            settle(item);
+            laid.push(item);
         }
-        for (const fault of faults)
-            console.error(fault);
-        Qt.exit(faults.length);
+        entered.start();
+    }
+
+    // Lists follow their focus at the next turn, and notices fade in.
+    Timer {
+        id: entered
+
+        interval: root.view === "NoticeLayer" ? 2 * Tokens.durationBase : 0
+        onTriggered: {
+            for (const item of root.laid) {
+                root.settle(item);
+                root.check(item);
+            }
+            for (const fault of root.faults)
+                console.error(fault);
+            Qt.exit(root.faults.length);
+        }
     }
 }
