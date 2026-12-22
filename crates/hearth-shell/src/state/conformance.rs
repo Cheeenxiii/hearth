@@ -1628,6 +1628,7 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
+            language: _,
             session,
             mapped,
             foreground,

@@ -20,6 +20,7 @@ mod roles;
 mod scenario;
 mod screens;
 mod surface_outputs;
+mod touch;
 
 use std::os::unix::process::ExitStatusExt;
 use std::time::Duration;

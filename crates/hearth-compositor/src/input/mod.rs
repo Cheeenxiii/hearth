@@ -1,6 +1,7 @@
 //! Input focus (ADR 0011): where keyboard keys and controller actions go.
 //!
-//! Keyboards are read through libinput by the DRM engine. Controllers belong
+//! Keyboards and touch screens are read through libinput by the DRM engine;
+//! `touch` sends the touches to what is under them. Controllers belong
 //! to InputPlumber: the compositor sets each composite device's intercept
 //! mode from what is on screen and receives the intercepted actions.
 
@@ -10,6 +11,7 @@ pub mod controllers;
 pub mod inputplumber;
 pub mod raw;
 pub mod sources;
+pub mod touch;
 
 use smithay::input::keyboard::Keysym;
 use smithay::reexports::rustix::time::{ClockId, clock_gettime};

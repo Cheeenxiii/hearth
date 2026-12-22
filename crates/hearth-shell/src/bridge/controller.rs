@@ -435,6 +435,9 @@ pub mod ffi {
 
         #[qsignal]
         fn screen_changed(self: Pin<&mut ShellController>);
+        /// `locale` and `translation` changed.
+        #[qsignal]
+        fn language_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn library_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -590,6 +593,11 @@ pub mod ffi {
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+
+        /// The locale of the interface's language, such as "en_GB".
+        fn locale(self: &ShellController) -> QString;
+        /// The translation into it, which lives as long as the process.
+        fn translation(self: &ShellController) -> &[u8];
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);

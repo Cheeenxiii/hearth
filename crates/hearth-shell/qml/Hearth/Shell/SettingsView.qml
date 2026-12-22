@@ -21,6 +21,10 @@ Item {
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
+    //: What a button does to a setting that is on.
+    readonly property string turnOff: qsTr("Turn off")
+    //: What a button does to a setting that is off.
+    readonly property string turnOn: qsTr("Turn on")
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -37,13 +41,14 @@ Item {
             return [back,
                 {
                     button: HintBar.Accept,
-                    label: isOn(focusedRow) ? qsTr("Turn off") : qsTr("Turn on")
+                    label: isOn(focusedRow) ? turnOff : turnOn
                 }
             ];
         if (value(focusedRow) !== "")
             return [back,
                 {
                     button: HintBar.LeftRight,
+                    //: What left and right do on a setting: they go through its choices.
                     label: qsTr("Adjust")
                 }
             ];
@@ -64,6 +69,7 @@ Item {
     function sectionLabel(section) {
         switch (section) {
         case Shell.DisplaySection:
+            //: The section of the settings of the picture and the screens.
             return qsTr("Display");
         case Shell.ControllersSection:
             return qsTr("Controllers");
@@ -81,12 +87,14 @@ Item {
         case Shell.SleepAfterRow:
             return qsTr("Sleep after");
         case Shell.PictureRow:
+            //: The look of the picture of games.
             return qsTr("Picture");
         case Shell.SurroundRow:
             return qsTr("Around the picture");
         case Shell.FillScreenRow:
             return qsTr("Fill the screen");
         case Shell.DisplayModeRow:
+            //: Which screens are on.
             return qsTr("Screen");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
@@ -110,6 +118,8 @@ Item {
         case Shell.SleepAfterRow:
             return qsTr("The console goes to sleep when it isn't used. A paused game stays paused.");
         case Shell.PictureRow:
+            //: The choices of the picture are named as in their own strings:
+            //: Sharp, Soft and Original screen.
             return qsTr("Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen.");
         case Shell.SurroundRow:
             return qsTr("What fills the screen around the picture when its shape differs from the screen's.");
@@ -134,10 +144,12 @@ Item {
         case Shell.PictureRow:
             return qsTr("Game picture");
         case Shell.DisplayModeRow:
+            //: The header of the settings of the console's and external displays.
             return qsTr("Screens");
         case Shell.ReducedMotionRow:
             return qsTr("Accessibility");
         case Shell.AboutRow:
+            //: The header of what concerns the system itself.
             return qsTr("Software");
         default:
             return "";
