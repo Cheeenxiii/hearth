@@ -14,11 +14,27 @@ polkit.addRule(function (action, subject) {
     }
 });
 
-// The shell frees the slot that is not running before it applies an update
-// (ADR 0028); the update itself is allowed by systemd's own policy.
+// The shell frees the slot that is not running before it applies an update, and
+// requests a factory reset (ADR 0028); the update itself is allowed by systemd's
+// own policy.
+polkit.addRule(function (action, subject) {
+    var units = [
+        "hearth-update-prepare.service",
+        "systemd-factory-reset-request.service",
+    ];
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        units.indexOf(action.lookup("unit")) >= 0 &&
+        action.lookup("verb") === "start" &&
+        subject.user === "hearth" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+
+// The installer writes the disk the player chose. The unit refuses to
+// start outside the installer, or on the disk it runs from (ADR 0028).
 polkit.addRule(function (action, subject) {
     if (action.id === "org.freedesktop.systemd1.manage-units" &&
-        action.lookup("unit") === "hearth-update-prepare.service" &&
+        /^hearth-install@[a-z0-9]+\.service$/.test(action.lookup("unit")) &&
         action.lookup("verb") === "start" &&
         subject.user === "hearth" && subject.local && subject.active) {
         return polkit.Result.YES;

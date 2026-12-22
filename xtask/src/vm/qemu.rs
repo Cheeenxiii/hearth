@@ -161,9 +161,14 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push(
         "-drive",
         format!(
-            "if=virtio,id={DISK_ID},format=qcow2,file={}",
+            "if=none,id={DISK_ID},format=qcow2,file={}",
             escape(&results.disk().display().to_string())
         ),
+    );
+    // The firmware starts the internal disk, and a USB drive only if the disk cannot start.
+    push(
+        "-device",
+        format!("virtio-blk-pci,drive={DISK_ID},bootindex=0"),
     );
     push("-vga", "none".to_owned());
     push("-device", gpu_device(config.outputs));
@@ -229,7 +234,7 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         );
         push(
             "-device",
-            "usb-storage,bus=usb.0,drive=usb-drive,removable=on".to_owned(),
+            "usb-storage,bus=usb.0,drive=usb-drive,removable=on,bootindex=1".to_owned(),
         );
     }
     if let Some(dmi) = config.dmi {
@@ -363,12 +368,13 @@ mod tests {
             [
                 "if=pflash,format=raw,unit=0,readonly=on,file=/fw/OVMF_CODE.fd",
                 "if=pflash,format=raw,unit=1,file=/out/vm/boot/OVMF_VARS.fd",
-                "if=virtio,id=disk0,format=qcow2,file=/out/vm/boot/disk.qcow2",
+                "if=none,id=disk0,format=qcow2,file=/out/vm/boot/disk.qcow2",
             ]
         );
         assert_eq!(
             option_values(&args, "-device"),
             [
+                "virtio-blk-pci,drive=disk0,bootindex=0",
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":2,"outputs":[{"name":"hearth-1","xres":800,"yres":1280},{"name":"hearth-2","xres":1920,"yres":1080}]}"#,
                 "qemu-xhci,id=usb",
                 "usb-audio,bus=usb.0,audiodev=audio0",
@@ -440,6 +446,7 @@ mod tests {
         assert_eq!(
             option_values(&args, "-device"),
             [
+                "virtio-blk-pci,drive=disk0,bootindex=0",
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
                 "qemu-xhci,id=usb",
                 "usb-audio,bus=usb.0,audiodev=audio0",
