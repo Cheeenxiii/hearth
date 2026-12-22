@@ -1,0 +1,22 @@
+name: Install from the image's Arch snapshot
+description: Installs packages from the Arch Linux Archive at the date image/mkosi.conf pins.
+
+inputs:
+  packages:
+    description: Packages to install
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: sh -e {0}
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        snapshot=$(sed -n 's/^Snapshot=//p' image/mkosi.conf)
+        echo "Server = https://archive.archlinux.org/repos/$snapshot/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+        pacman-key --init
+        pacman-key --populate archlinux
+        pacman -Syy --noconfirm archlinux-keyring
+        pacman -Suu --noconfirm --needed $PACKAGES
+        echo "snapshot=$snapshot" >> "$GITHUB_ENV"
