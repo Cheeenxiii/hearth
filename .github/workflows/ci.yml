@@ -116,7 +116,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/workspace
         with:
-          packages: g++ make cmake git python3
+          packages: g++ make cmake git python3 bsdextrautils
           qt: false
       # A core is built by the runner image's toolchain. `ImageOS` and
       # `ImageVersion` are in the runner's environment, not in the `env` context.
