@@ -118,6 +118,11 @@ pub const ROUND_TRIPS: u32 = 50;
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when it learns a controller's button labels, the journal field
+/// that holds them, and the labels of the virtual gamepad, an Xbox 360 controller.
+const CONTROLLER_LABELS: &str = "controller labels";
+const LABELS_FIELD: &str = "F_LABELS";
+const GAMEPAD_LABELS: &str = "Xbox";
 
 /// System unit that installs the system on the internal disk, as the guest names it.
 pub const INSTALLER_UNIT: &str = "hearth-install@vda.service";
@@ -161,11 +166,14 @@ pub enum Scenario {
     /// dm-verity can tell; every boot enters emergency mode and restarts the machine,
     /// without a session.
     DamagedSystem,
-    /// The player's session applies the update on a USB drive and restarts; the new version
-    /// shows the first screen, which ends its trial.
+    /// The player's session applies the update on a USB drive and restarts. The boot loader
+    /// finds an unusable kernel image, as after a power cut right after the update: the
+    /// installed version is back and applies the update again. The new version then shows the
+    /// first screen, which ends its trial.
     Update,
-    /// As `update`, but the shell cannot start in a version on trial; after three attempts
-    /// the previous version is back, with its session.
+    /// The player's session applies the update on a USB drive and restarts, but the shell
+    /// cannot start in a version on trial; after three attempts the previous version is back,
+    /// with its session.
     Rollback,
     /// As `update`, but the power is cut at a random instant of the update, again and again;
     /// the installed version is back each time with the player's data and starts the update
@@ -323,6 +331,8 @@ pub struct Observations {
     pub games: GameChecks,
     /// Controllers the compositor saw connected.
     pub controllers_connected: u32,
+    /// The compositor learnt that a controller has the virtual gamepad's button labels.
+    pub gamepad_labels: bool,
     /// Times the compositor could not set a controller's intercept mode.
     pub intercept_mode_refusals: u32,
     pub gamepad: GamepadReplay,
@@ -631,6 +641,8 @@ impl Observations {
                 self.controllers_connected += 1;
             } else if message == INTERCEPT_MODE_REFUSED {
                 self.intercept_mode_refusals += 1;
+            } else if message == CONTROLLER_LABELS {
+                self.gamepad_labels |= entry.text(LABELS_FIELD) == Some(GAMEPAD_LABELS);
             }
         } else if let Some(event) = gamepad_event(entry) {
             match event {
@@ -762,7 +774,8 @@ fn boot_and_unit(
 ///   player's data, and the second boot passes as Boot does. It fails if the reset cannot be
 ///   requested.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
-///   the compositor saw a controller connected; it fails if the replay fails or the
+///   the compositor saw a controller connected and one with the gamepad's button labels,
+///   which the image's udev hwdb gives it; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
 /// - Wireless passes as Services does, once the compositor also saw the gamepad connected.
@@ -806,7 +819,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
             match evaluate(Scenario::Boot, machine, observations) {
                 Verdict::Passed
-                    if observations.gamepad.done && observations.controllers_connected > 0 =>
+                    if observations.gamepad.done
+                        && observations.controllers_connected > 0
+                        && observations.gamepad_labels =>
                 {
                     Verdict::Passed
                 }
@@ -984,25 +999,31 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
     }
 }
 
-/// Decides the boots of the update scenarios: the installed version, then the new one, once
-/// with its trial ended or, in rollback, as often as its trial allows, before the installed
-/// version is back.
+/// Decides the boots of the update scenarios. In update: the installed version twice, as the
+/// first update is lost, then the new one with its trial ended. In rollback: the installed
+/// version, then the new one as often as its trial allows, before the installed one is back.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let versions: Vec<&str> = boots
         .iter()
         .filter_map(|boot| boot.version.as_deref())
         .collect();
-    let (Some(&installed), Some(&new)) = (versions.first(), versions.get(1)) else {
+    let Some(&installed) = versions.first() else {
         return Verdict::Pending;
     };
-    let mut expected = vec![installed];
-    if scenario == Scenario::Rollback {
-        expected.extend([new; TRIAL_BOOTS]);
-        expected.push(installed);
+    let lost = if scenario == Scenario::Rollback { 0 } else { 1 };
+    let Some(&new) = versions.iter().find(|&&version| version != installed) else {
+        return if versions.len() > lost + 1 {
+            Verdict::Failed("the update never starts".to_owned())
+        } else {
+            Verdict::Pending
+        };
+    };
+    let expected = if scenario == Scenario::Rollback {
+        [&[installed][..], &[new; TRIAL_BOOTS], &[installed]].concat()
     } else {
-        expected.push(new);
-    }
-    if installed == new || !expected.starts_with(&versions) {
+        vec![installed, installed, new]
+    };
+    if !expected.starts_with(&versions) {
         return Verdict::Failed(format!("the guest booted the versions {versions:?}"));
     }
     let confirmed = boots.iter().any(|boot| boot.confirmed);
@@ -2016,10 +2037,31 @@ mod tests {
             entries
         };
         let connected = || compositor(P1, CONTROLLER_CONNECTED);
+        let labels = |labels| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+                ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+                ("_PID", P1),
+                ("MESSAGE", CONTROLLER_LABELS),
+                (LABELS_FIELD, labels),
+            ])
+        };
         assert_eq!(controller(&booted(vec![])), Verdict::Pending);
         assert_eq!(controller(&booted(vec![gamepad_done()])), Verdict::Pending);
         assert_eq!(
             controller(&booted(vec![connected(), gamepad_done()])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![
+                connected(),
+                labels("Nintendo"),
+                gamepad_done()
+            ])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![connected(), labels("Xbox"), gamepad_done()])),
             Verdict::Passed
         );
         assert!(matches!(
@@ -2336,22 +2378,32 @@ mod tests {
         let installed = [vec![version("a", "1")], up()].concat();
         let new = |boot_id: &str| vec![version(boot_id, "2")];
 
-        let update = |last: Vec<Entry>| decide(Scenario::Update, vec![installed.clone(), last]);
+        let update = |last: Vec<Entry>| {
+            let again = [vec![version("b", "1")], up()].concat();
+            decide(Scenario::Update, vec![installed.clone(), again, last])
+        };
         assert_eq!(update(vec![]), Verdict::Pending);
-        assert_eq!(update([new("b"), up()].concat()), Verdict::Pending);
+        assert_eq!(update([new("c"), up()].concat()), Verdict::Pending);
         assert_eq!(
-            update([new("b"), vec![confirmed("b")]].concat()),
+            update([new("c"), vec![confirmed("c")]].concat()),
             Verdict::Pending,
-            "the first boot's session does not count for the second"
+            "the sessions of other boots do not count for the last"
         );
         assert_eq!(
-            update([new("b"), up(), vec![confirmed("b")]].concat()),
+            update([new("c"), up(), vec![confirmed("c")]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
-            update(vec![version("b", "1")]),
-            Verdict::Failed(reason) if reason.contains("booted the versions")
+            update(vec![version("c", "1")]),
+            Verdict::Failed(reason) if reason.contains("never starts")
         ));
+        assert!(
+            matches!(
+                decide(Scenario::Update, vec![installed.clone(), new("b")]),
+                Verdict::Failed(reason) if reason.contains("booted the versions")
+            ),
+            "the first update was not lost"
+        );
 
         let refused = |boot_id: &str| {
             [
@@ -2374,7 +2426,14 @@ mod tests {
         let back = [vec![version("e", "1")], up()].concat();
         assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
         assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
-        assert!(matches!(rollback(&["b", "c"], back), Verdict::Failed(_)));
+        assert!(matches!(
+            rollback(&["b", "c"], back.clone()),
+            Verdict::Failed(_)
+        ));
+        assert!(matches!(
+            rollback(&[], back),
+            Verdict::Failed(reason) if reason.contains("never starts")
+        ));
         assert!(matches!(
             rollback(&["b"], vec![confirmed("b")]),
             Verdict::Failed(reason) if reason.contains("without a shell")

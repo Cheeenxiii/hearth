@@ -14,7 +14,7 @@ After the shell's client disconnects, the compositor keeps showing, on each outp
 
 ### Output power and dimming
 
-A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims an output without a backlight it controls to `idleDimLevel`; for internal panels it lowers the backlight itself ([lifecycle.md](lifecycle.md#idle), [Backlight](#backlight)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
+A request that fades an output's picture to a level from 1 (normal) to 0 (black) in a given duration, and an event once the fade has ended. The compositor turns the output off (DPMS off) at the end of a fade to 0, and turns it on before a fade to any higher level. The shell dims every output to `idleDimLevel` ([lifecycle.md](lifecycle.md#idle)). Sleep fades to 0 and wake fades back to 1 ([lifecycle.md](lifecycle.md#sleep-and-wake)). State: `hearth_shell_v1.set_output_level(output, level, duration)` and `output_level` ([ADR 0017](../adr/0017-shell-restart-and-output-power.md)).
 
 ### Overlay dim level
 
@@ -34,7 +34,7 @@ A request through which the shell sets the order of the players after the player
 
 ### Controller family
 
-The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); the udev lookup is unverified until level 3).
+The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)). The controller scenario checks it with a wired Xbox 360 controller; the other controllers are unverified. To check among them: a controller that InputPlumber reads through hidraw, whose udev record InputPlumber removes and adds again while it takes the controller, so that a lookup in between would find no labels.
 
 ### Raw input of one controller
 
@@ -106,7 +106,7 @@ The shell is a `Type=notify` unit with a watchdog, tied to the compositor's unit
 
 ### Backlight
 
-The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness), [lifecycle.md](lifecycle.md#idle)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
+The shell writes the enabled built-in panel's brightness, set from the HOME menu's Brightness row, through logind `Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat, and `systemd-backlight@.service` restores it at boot ([feedback.md](feedback.md#brightness)). State: [ADR 0008](../adr/0008-no-in-house-privileged-code.md) covers logind for power actions only; the brightness call is a new use of it, implemented in the shell. The shell takes the backlight of sysfs the kernel ranks first (firmware, then platform, then raw) for that of the built-in panel; the match on a machine with several backlights, and the curve on real panels, are unverified.
 
 ### Audio levels and output kinds
 
@@ -132,7 +132,7 @@ The interface language is the system locale: the shell sets it through localed (
 
 ### Bluetooth
 
-BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). While the no-controller state shows, gamepads in pairing mode are paired without a question, one at a time ([feedback.md](feedback.md#pairing-without-a-controller)). The shell matches a BlueZ device to the controller the compositor reports, to know that it works and which one was pressed: by the Bluetooth address, which the kernel gives as `HID_UNIQ` of the input device under the reported `device` path (unverified through InputPlumber). A paired gamepad seen in pairing mode and still not connected 5 s later has lost its pairing: it is removed and paired again. State: BlueZ is in the image and starts when an adapter appears; `hearth-wireless` is the client; the level 3 wireless scenario pairs an emulated low-energy gamepad with it, which InputPlumber hands to the compositor; the shell does not use it yet. Unverified: real adapters and controllers, and controllers that do not use low energy.
+BlueZ runs on the system bus; the shell registers one agent and drives discovery and pairing ([feedback.md](feedback.md#bluetooth-pairing)). While the no-controller state shows, gamepads in pairing mode are paired without a question, one at a time ([feedback.md](feedback.md#pairing-without-a-controller)). The shell matches a BlueZ device to the controller the compositor reports, to know that it works and which one was pressed: by the Bluetooth address, which the kernel gives as `HID_UNIQ` of the input device under the reported `device` path (unverified through InputPlumber). A paired gamepad seen in pairing mode for 20 s and still not connected has lost its pairing: it is removed and paired again. The log names a device by the last two bytes of its address only. State: BlueZ is in the image and starts when an adapter appears; `hearth-wireless` is the client; the level 3 wireless scenario pairs an emulated low-energy gamepad with it, which InputPlumber hands to the compositor; the shell does not use it yet. Unverified: real adapters and controllers, and controllers that do not use low energy.
 
 ### Network
 
@@ -142,19 +142,19 @@ NetworkManager with wpa_supplicant, on the system bus, driven by the shell over 
 - **No connectivity check.** `[connectivity] enabled=false`: the distribution's package turns on a periodic request to its own server.
 - **No listening service.** systemd-resolved's LLMNR and multicast DNS are off, under the rule of [ADR 0020](../adr/0020-offline-first-and-player-engines.md) that nothing of the console listens.
 - **polkit.** For the session user, without a prompt: `org.freedesktop.NetworkManager.enable-disable-wifi`, `network-control`, `wifi.scan` and `settings.modify.system`.
-- **Saved networks** are system connections, readable by root only, on the state partition; a factory reset deletes them with it. They are not encrypted.
+- **Saved networks** are system connections, in files that only root reads, on the state partition; a factory reset deletes them with it. They are not encrypted, and the polkit rule lets the processes of the player's session read them, passwords included, through NetworkManager; a game's sandbox does not reach the system bus. The log holds no network name.
 - **No secret agent.** The shell registers none, so that a password NetworkManager wants outside a join fails silently. A join passes the password with the connection.
 - **Joining.** A new connection is added in memory and saved only once it is active, so that a failed or cancelled one leaves nothing; a new password for a saved network replaces the old one only then. A hidden network is first searched by its name (`RequestScan` with `ssids`), which tells whether it asks for a password; the search ends after two scans or 60 s, and the profile is marked hidden. Each step of the address configuration has a limit of 20 s, and the whole join 60 s.
-- **Failures** come from the device's `StateReason`: no secrets, or the supplicant's disconnection during authentication (wrong password), `SSID_NOT_FOUND` (out of range), the IP configuration and DHCP reasons (no address), anything else (other). A wrong password is recognised with WPA2 and WPA3 on the simulated radio; unverified on real drivers.
+- **Failures** come from the device's `StateReason`: no secrets (wrong password), `SSID_NOT_FOUND` (out of range), the IP configuration and DHCP reasons (no address), anything else (other). A wrong password is recognised with WPA2 and WPA3 on the simulated radio; unverified on real drivers.
 - **Disconnect** turns off the profile's `autoconnect` and deactivates the connection, so that another known network may still be joined; Connect turns it on again.
-- **Reading.** Names are bytes, not text: the shell keeps the bytes and shows a cleaned form (invalid UTF-8, control and direction characters replaced).
+- **Reading.** Names are bytes, not text: the shell keeps the bytes and shows a cleaned form (invalid UTF-8 replaced; control, invisible and direction characters removed).
 - **Radio rules.** Without a country, some channels are searched passively or not used, so a network may be missing. How the console learns its country is open.
 
 Unverified: that NetworkManager's own searches while disconnected do not disturb a game.
 
 ### Update source
 
-systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
+systemd-sysupdate transfer definitions for the `/usr` image, its verity data and the unified kernel image, with the source on the USB drive that udisks2 mounted. The shell drives them through `org.freedesktop.sysupdate1` and its `Job.Progress` ([lifecycle.md](lifecycle.md#update)). State: decided by [ADR 0028](../adr/0028-updates-and-installation-by-systemd.md). In the image: the transfer definitions, which read `/run/hearth/update`, a link that the player's session makes to the drive udisks2 mounted; level 3 proves an update from a USB drive that the player's session starts. `hearth-update-prepare.service` frees the slot of an interrupted or failed update; level 3 cuts the power at random instants of an update and proves that the console starts with the player's data and that a later attempt succeeds. `hearth-update-discard.service` removes at start an update whose kernel image a power cut left unusable; level 3 empties the kernel image of a first update and proves that a second one succeeds. An attempt after a rollback is not covered yet. To implement: the shell's side.
 
 ### Update authenticity
 

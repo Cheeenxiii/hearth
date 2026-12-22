@@ -16,6 +16,7 @@ use self::fake::{EAP, Fake, Outcome, PSK, Result, SAE};
 use super::client::serve_through;
 use super::model::Limits;
 use super::*;
+use crate::test_log::Log;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Longer than the client gathers changes.
@@ -26,6 +27,7 @@ struct Shell {
     commands: Sender<Command>,
     events: Receiver<Event>,
     bus: SystemBus,
+    log: Log,
     _dir: TempDir,
 }
 
@@ -35,11 +37,13 @@ const LIMITS: Limits = Limits {
 };
 
 /// Runs a client on a thread of its own, until the sender is dropped.
-fn client(address: &str, limits: Limits) -> (Sender<Command>, Receiver<Event>) {
+fn client(address: &str, limits: Limits, log: &Log) -> (Sender<Command>, Receiver<Event>) {
     let (commands, receiver) = async_channel::unbounded();
     let (sender, events) = mpsc::channel();
     let address = address.to_owned();
+    let log = log.clone();
     thread::spawn(move || {
+        let _guard = log.record();
         async_io::block_on(serve_through(
             async || Builder::address(address.as_str()).build().await,
             Duration::from_millis(50),
@@ -62,18 +66,20 @@ impl Shell {
     fn start_with(limits: Limits) -> Result<Shell> {
         let dir = tempfile::tempdir()?;
         let bus = SystemBus::start(dir.path())?;
-        let (commands, events) = client(bus.address(), limits);
+        let log = Log::default();
+        let (commands, events) = client(bus.address(), limits, &log);
         Ok(Shell {
             commands,
             events,
             bus,
+            log,
             _dir: dir,
         })
     }
 
     /// Ends the client and starts another one.
     fn restart(&mut self) {
-        (self.commands, self.events) = client(self.bus.address(), LIMITS);
+        (self.commands, self.events) = client(self.bus.address(), LIMITS, &self.log);
     }
 
     /// Starts a client and a NetworkManager with these networks in range.
@@ -632,4 +638,133 @@ fn a_crowd_of_networks_is_reported_without_a_flood() -> Result {
         }
     }
     shell.stays_quiet()
+}
+
+#[test]
+fn a_weak_access_point_does_not_lower_the_protection_of_a_network() -> Result {
+    let password = Some("a password");
+    let home = network("Home", Security::Passphrase)?;
+    // Each access point with its strength.
+    for (access_points, expected) in [
+        ([(60, SAE), (30, PSK)], "sae"),
+        ([(60, SAE), (60, PSK)], "sae"),
+        ([(60, SAE), (30, PSK | SAE)], "sae"),
+        ([(30, SAE), (60, PSK | SAE)], "wpa-psk"),
+        ([(30, SAE), (60, PSK)], "wpa-psk"),
+    ] {
+        let (shell, manager) = Shell::with(&[])?;
+        for (strength, security) in access_points {
+            manager.access_point("Home", strength, security)?;
+        }
+        manager.set_outcome("Home", Outcome::Works(password));
+        shell.until_wifi(|wifi| {
+            let signal = wifi.networks.first().and_then(|it| it.signal);
+            signal == Some(Signal::Fair)
+        })?;
+        shell.join(&home, password)?;
+        shell.until_connected(&home)?;
+        let written: Option<String> = manager.setting("802-11-wireless-security", "key-mgmt");
+        assert_eq!(written.as_deref(), Some(expected), "{access_points:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_network_joined_over_wpa3_stays_so_with_another_password() -> Result {
+    let password = |text| Outcome::Works(Some(text));
+    let (shell, manager) = Shell::with(&[("Home", SAE, password("old password"))])?;
+    let home = network("Home", Security::Passphrase)?;
+    shell.join(&home, Some("old password"))?;
+    shell.until_connected(&home)?;
+
+    // In range of an access point for WPA2 only, of one for both, then of none.
+    let key_management = || manager.setting::<String>("802-11-wireless-security", "key-mgmt");
+    for (new, security) in [
+        ("password 1", Some(PSK)),
+        ("password 2", Some(PSK | SAE)),
+        ("password 3", None),
+    ] {
+        manager.clear_access_points()?;
+        shell.until_wifi(|wifi| wifi.networks.iter().all(|it| it.signal.is_none()))?;
+        if let Some(security) = security {
+            manager.access_point("Home", 60, security)?;
+            shell.until_wifi(|wifi| wifi.networks.iter().any(|it| it.signal.is_some()))?;
+        }
+        manager.set_outcome("Home", password(new));
+        shell.join(&home, Some(new))?;
+        let saved = [(Some(new.to_owned()), true)];
+        eventually(|| manager.profiles() == saved)?;
+        assert_eq!(key_management().as_deref(), Some("sae"), "{new}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hidden_network_found_over_wpa3_is_joined_so_once_out_of_sight() -> Result {
+    let (shell, manager) = Shell::with(&[])?;
+    manager.hide("Secret", SAE);
+    manager.set_outcome("Secret", Outcome::Works(Some("a password")));
+    shell.ask(Command::Find(Ssid::new("Secret")?))?;
+    let secret = shell.until_found()?.ok_or("not found")?;
+    manager.clear_access_points()?;
+    shell.until_wifi(|wifi| wifi.networks.is_empty())?;
+    shell.join(&secret, Some("a password"))?;
+    shell.until_connected(&secret)?;
+    let written: Option<String> = manager.setting("802-11-wireless-security", "key-mgmt");
+    assert_eq!(written.as_deref(), Some("sae"));
+    Ok(())
+}
+
+/// A console that knows "Home" by many profiles, and is not connected to it.
+fn with_copies() -> Result<(Shell, Fake, NetworkId, Vec<zbus::OwnedObjectPath>)> {
+    let (shell, manager, home) = at_home()?;
+    shell.ask(Command::Disconnect)?;
+    shell.until_wifi(|wifi| wifi.connection.is_none())?;
+    let copies = manager.copy_profile(8)?;
+    // The time to read them.
+    while shell.events.recv_timeout(QUIET).is_ok() {}
+    Ok((shell, manager, home, copies))
+}
+
+#[test]
+fn a_profile_already_gone_does_not_keep_a_network_known() -> Result {
+    let (shell, manager, home, copies) = with_copies()?;
+    for gone in &copies[..4] {
+        manager.lose_profile(gone);
+    }
+    shell.ask(Command::Forget(home.clone()))?;
+    shell.until_wifi(|wifi| !is_known(wifi, &home))?;
+    assert_eq!(manager.profiles(), []);
+    // It is no failure either.
+    shell.stays_quiet()
+}
+
+#[test]
+fn a_profile_that_stays_is_a_failure_which_spares_no_other() -> Result {
+    let (shell, manager, home, copies) = with_copies()?;
+    manager.lock_profile(&copies[0]);
+    shell.ask(Command::Forget(home))?;
+    assert_eq!(shell.until_refused()?, Refusal::Denied);
+    assert_eq!(manager.profiles().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_log_holds_neither_names_nor_passwords() -> Result {
+    let (shell, manager, home) = at_home()?;
+    shell.join(&home, Some("wrong password"))?;
+    shell.until_failure()?;
+    shell.ask(Command::Find(Ssid::new("Nowhere")?))?;
+    shell.until_found()?;
+    manager.deny("AddAndActivateConnection2");
+    shell.join(&home, Some("right password"))?;
+    shell.until_refused()?;
+    let log = shell.log.text();
+    assert!(log.contains("NetworkManager refused"), "{log}");
+    for personal in ["Home", "Nowhere", "password"] {
+        assert!(!log.contains(personal), "{log}");
+    }
+    let bytes = format!("{:?}", "Home".as_bytes());
+    assert!(!log.contains(&bytes), "{log}");
+    Ok(())
 }

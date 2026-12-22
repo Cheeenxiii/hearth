@@ -13,12 +13,13 @@ use futures_util::future::{self, Either};
 use serde::Serialize;
 use tracing::{debug, info, warn};
 use zbus::connection::Builder;
-use zbus::fdo::{self, ManagedObjects};
+use zbus::fdo::ManagedObjects;
 use zbus::names::OwnedUniqueName;
 use zbus::{Connection, DynamicType, Message, ObjectPath, Variant};
 
-use super::objects::{ADAPTER, DEVICE};
+use super::objects::{ADAPTER, DEVICE, short};
 use super::{Failure, agent};
+use crate::errors::is_gone;
 
 pub const DESTINATION: &str = "org.bluez";
 const AGENT_MANAGER: &str = "org.bluez.AgentManager1";
@@ -30,8 +31,6 @@ const CAPABILITY: &str = "DisplayYesNo";
 /// The longest wait for the bus, and for the answer to an ordinary call. Turning an adapter on
 /// and disconnecting a device take seconds.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often a device just paired is connected before the pairing is given up.
-const CONNECT_ATTEMPTS: u32 = 3;
 
 pub async fn system() -> zbus::Result<Connection> {
     within(CALL_TIMEOUT, Builder::system().build()).await
@@ -75,19 +74,15 @@ pub fn failure(error: &zbus::Error) -> Failure {
         zbus::Error::InputOutput(error) if error.kind() == io::ErrorKind::TimedOut => {
             Failure::NoAnswer
         }
-        // The object of the device is gone.
-        zbus::Error::FDO(error)
-            if matches!(
-                **error,
-                fdo::Error::UnknownObject(_)
-                    | fdo::Error::UnknownMethod(_)
-                    | fdo::Error::UnknownInterface(_)
-            ) =>
-        {
-            Failure::NoAnswer
-        }
+        // The object is that of the device.
+        error if is_gone(error) => Failure::NoAnswer,
         _ => Failure::Unavailable,
     }
+}
+
+/// Whether what failed may work later with nothing changed.
+fn may_pass(failure: Failure) -> bool {
+    !matches!(failure, Failure::Unavailable | Failure::Blocked)
 }
 
 /// How far a pairing went, which says how to undo it.
@@ -195,7 +190,12 @@ impl Bluez {
     pub async fn start_search(&self, adapter: &ObjectPath<'_>) -> Result<(), Failure> {
         let start = async {
             self.set(adapter, ADAPTER, "Powered", true).await?;
-            let filter = HashMap::from([("Transport", Variant::from("auto"))]);
+            // With duplicates, BlueZ tells of a device each time it is seen: otherwise only when
+            // its signal changes much, and one that stays in pairing mode falls silent.
+            let filter = HashMap::from([
+                ("Transport", Variant::from("auto")),
+                ("DuplicateData", Variant::from(true)),
+            ]);
             if let Err(error) = self
                 .call(adapter, ADAPTER, "SetDiscoveryFilter", &(filter,))
                 .await
@@ -233,8 +233,8 @@ impl Bluez {
         }
     }
 
-    /// Pairs, trusts and connects `device`, or leaves it unpaired. Closing `cancelled` gives
-    /// up.
+    /// Pairs, trusts and connects `device`, or leaves it unpaired. It tries to connect until
+    /// closing `cancelled` gives up.
     pub async fn pair(
         &self,
         device: &ObjectPath<'_>,
@@ -272,7 +272,7 @@ impl Bluez {
     ) -> Result<(), Failure> {
         match self.wait(device, DEVICE, "Pair", &()).await {
             Err(error) if error_name(&error) != Some("AlreadyExists") => {
-                info!(%error, %device, "not paired");
+                info!(%error, device = short(device), "not paired");
                 if error_name(&error).is_some() {
                     progress.set(Progress::Failed);
                 }
@@ -285,7 +285,7 @@ impl Bluez {
             self.connect(device).await
         };
         connected.await.map_err(|error| {
-            info!(%error, %device, "paired but not connected");
+            info!(%error, device = short(device), "paired but not connected");
             match failure(&error) {
                 Failure::Unavailable => Failure::Unavailable,
                 _ => Failure::NotConnected,
@@ -293,22 +293,28 @@ impl Bluez {
         })
     }
 
-    /// BlueZ may still be busy with the services of the device, or the device with its own
-    /// connection.
+    /// Connects `device`, however long it takes: BlueZ may still be busy with its services, or
+    /// the device with its own connection.
     async fn connect(&self, device: &ObjectPath<'_>) -> zbus::Result<()> {
-        let mut attempt = 1;
         loop {
-            match self.wait(device, DEVICE, "Connect", &()).await {
-                Err(error) if error_name(&error) != Some("AlreadyConnected") => {
-                    if attempt == CONNECT_ATTEMPTS {
-                        return Err(error);
-                    }
-                }
-                _ => return Ok(()),
+            match self.call(device, DEVICE, "Connect", &()).await {
+                Ok(_) => return Ok(()),
+                Err(error) if error_name(&error) == Some("AlreadyConnected") => return Ok(()),
+                Err(error) if is_gone(&error) || !may_pass(failure(&error)) => return Err(error),
+                Err(error) => debug!(%error, "not connected yet"),
             }
-            attempt += 1;
             Timer::after(self.connect_again_after).await;
+            if self.is_connected(device).await? {
+                return Ok(());
+            }
         }
+    }
+
+    async fn is_connected(&self, device: &ObjectPath<'_>) -> zbus::Result<bool> {
+        let property = (DEVICE, "Connected");
+        let reply = self.call(device, PROPERTIES, "Get", &property).await?;
+        let body = reply.body();
+        body.deserialize::<Variant<'_>>()?.try_into()
     }
 
     /// Removes `device` with its pairing. BlueZ does it only on an adapter that is on.
@@ -332,7 +338,7 @@ impl Bluez {
         };
         match result {
             Err(error) if error_name(&error) != Some("DoesNotExist") => {
-                warn!(%error, %device, "cannot forget the device");
+                warn!(%error, device = short(device), "cannot forget the device");
                 Err(failure(&error))
             }
             _ => Ok(()),

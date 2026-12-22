@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::names::clean;
+
 /// Something the player asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -194,7 +196,8 @@ pub enum WiredLink {
 }
 
 /// The name of a network: bytes that anyone nearby chooses. `Display` gives a text fit for the
-/// screen, which two different names may share.
+/// screen, which two different names may share. It is never blank: a name with nothing to see
+/// shows as its bytes in hexadecimal.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ssid(Vec<u8>);
 
@@ -219,15 +222,13 @@ impl Ssid {
 
 impl fmt::Display for Ssid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        /// Marks that reorder the text around them.
-        fn is_bidi_control(c: char) -> bool {
-            matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        let name = clean(&String::from_utf8_lossy(&self.0));
+        if name.is_empty() {
+            let bytes: Vec<String> = self.0.iter().map(|byte| format!("{byte:02X}")).collect();
+            f.pad(&bytes.join(" "))
+        } else {
+            f.pad(&name)
         }
-        let text: String = String::from_utf8_lossy(&self.0)
-            .chars()
-            .filter(|c| !c.is_control() && !is_bidi_control(*c))
-            .collect();
-        f.pad(&text)
     }
 }
 
@@ -308,11 +309,12 @@ mod tests {
     }
 
     #[test]
-    fn a_name_is_shown_without_its_control_characters() -> Result<(), InvalidSsid> {
+    fn a_name_is_shown_clean_and_never_blank() -> Result<(), InvalidSsid> {
         let shown = |bytes: &[u8]| Ssid::new(bytes).map(|ssid| ssid.to_string());
         assert_eq!(shown("Café 🎮".as_bytes())?, "Café 🎮");
-        assert_eq!(shown(b"a\x1b[31m\nb\0")?, "a[31mb");
+        assert_eq!(shown(b"a\x1b[31m\nb\0")?, "a[31m b");
         assert_eq!(shown("a\u{202e}b".as_bytes())?, "ab");
+        assert_eq!(shown("  \u{61c}".as_bytes())?, "20 20 D8 9C");
         assert_eq!(shown(b"\xffx")?, "\u{fffd}x");
         assert_ne!(Ssid::new(*b"\xff")?, Ssid::new(*b"\xfe")?);
         assert!(Ssid::new([0; 33]).is_err());

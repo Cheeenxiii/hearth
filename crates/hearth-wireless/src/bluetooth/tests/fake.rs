@@ -1,4 +1,4 @@
-//! A fake BlueZ on a private bus: one adapter, devices in range that a search finds, and a
+//! A fake BlueZ on a private bus: adapters, devices in range that a search finds, and a
 //! pairing that goes as each device's script says. It answers as BlueZ 5.88 does by its
 //! documentation and source, for the part that the client uses.
 
@@ -10,7 +10,7 @@ use async_channel::{Receiver, Sender};
 use async_io::{Timer, block_on};
 use serde::Serialize;
 use zbus::connection::Builder;
-use zbus::fdo::ObjectManager;
+use zbus::fdo::{self, ObjectManager};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, DynamicType, OwnedObjectPath, OwnedVariant};
@@ -19,6 +19,7 @@ use super::super::bluez::DESTINATION;
 use super::{TIMEOUT, TestResult};
 
 pub const ADAPTER: &str = "/org/bluez/hci0";
+pub const OTHER_ADAPTER: &str = "/org/bluez/hci1";
 /// How long a removed device that is still in range takes to be found again.
 const REDISCOVERY: Duration = Duration::from_millis(20);
 
@@ -38,6 +39,9 @@ pub enum Script {
     Hangs,
     /// It pairs, then refuses every connection.
     DoesNotConnect,
+    /// It pairs, then BlueZ is busy connecting it whenever it is asked to, and succeeds after
+    /// this many times.
+    ConnectsLate(u32),
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -71,11 +75,17 @@ struct Remote {
     connected: bool,
 }
 
-#[derive(Default)]
-struct World {
+struct Radio {
+    /// Whether it can be turned on.
+    works: bool,
     powered: bool,
     pairable: bool,
     discovering: bool,
+}
+
+#[derive(Default)]
+struct World {
+    adapters: HashMap<&'static str, Radio>,
     /// The searches to refuse before one starts.
     refused_searches: u32,
     /// Those in range, in the order they are found.
@@ -98,6 +108,23 @@ impl Shared {
 
     fn call(&self, method: &str, subject: &str) {
         self.world().calls.push(format!("{method} {subject}"));
+    }
+
+    /// Reads or changes an adapter, if it is there.
+    fn radio<T: Default>(&self, path: &str, use_it: impl FnOnce(&mut Radio) -> T) -> T {
+        let mut world = self.world();
+        world.adapters.get_mut(path).map(use_it).unwrap_or_default()
+    }
+
+    /// Adds an adapter, which the agent that registers makes pairable.
+    fn add_radio(&self, path: &'static str, works: bool) {
+        let radio = Radio {
+            works,
+            powered: false,
+            pairable: true,
+            discovering: false,
+        };
+        self.world().adapters.insert(path, radio);
     }
 
     fn change<T>(&self, id: &str, change: impl FnOnce(&mut Remote) -> T) -> Result<T, Error> {
@@ -127,7 +154,11 @@ impl Shared {
 }
 
 pub fn path(id: &str) -> zbus::Result<OwnedObjectPath> {
-    OwnedObjectPath::try_from(format!("{ADAPTER}/{id}"))
+    path_on(ADAPTER, id)
+}
+
+fn path_on(adapter: &str, id: &str) -> zbus::Result<OwnedObjectPath> {
+    OwnedObjectPath::try_from(format!("{adapter}/{id}"))
 }
 
 struct Manager(Shared);
@@ -160,38 +191,48 @@ impl Manager {
     }
 }
 
-struct Adapter(Shared);
+struct Adapter {
+    path: &'static str,
+    shared: Shared,
+}
 
 #[zbus::interface(name = "org.bluez.Adapter1")]
 impl Adapter {
     #[zbus(property)]
     fn powered(&self) -> bool {
-        self.0.world().powered
+        self.shared.radio(self.path, |radio| radio.powered)
     }
 
     #[zbus(property)]
-    fn set_powered(&self, powered: bool) {
-        self.0.world().powered = powered;
+    fn set_powered(&self, powered: bool) -> zbus::Result<()> {
+        self.shared.call("Powered", self.path);
+        self.shared
+            .radio(self.path, |radio| radio.powered = powered && radio.works);
+        match self.powered() == powered {
+            true => Ok(()),
+            false => Err(fdo::Error::Failed(text()).into()),
+        }
     }
 
     #[zbus(property)]
     fn pairable(&self) -> bool {
-        self.0.world().pairable
+        self.shared.radio(self.path, |radio| radio.pairable)
     }
 
     #[zbus(property)]
     fn set_pairable(&self, pairable: bool) {
-        self.0.call("Pairable", &pairable.to_string());
-        self.0.world().pairable = pairable;
+        self.shared.call("Pairable", &pairable.to_string());
+        self.shared
+            .radio(self.path, |radio| radio.pairable = pairable);
     }
 
     #[zbus(property)]
     fn discovering(&self) -> bool {
-        self.0.world().discovering
+        self.shared.radio(self.path, |radio| radio.discovering)
     }
 
     fn set_discovery_filter(&self, _filter: HashMap<String, OwnedVariant>) -> Result<(), Error> {
-        if self.0.world().powered {
+        if self.powered() {
             Ok(())
         } else {
             Err(Error::NotReady(text()))
@@ -203,24 +244,25 @@ impl Adapter {
         #[zbus(connection)] bus: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), Error> {
-        self.0.call("StartDiscovery", "");
+        self.shared.call("StartDiscovery", "");
+        if !self.powered() {
+            return Err(Error::NotReady(text()));
+        }
         let range: Vec<&'static str> = {
-            let mut world = self.0.world();
-            if !world.powered {
-                return Err(Error::NotReady(text()));
-            }
+            let mut world = self.shared.world();
             if world.refused_searches > 0 {
                 world.refused_searches -= 1;
                 return Err(Error::Failed(text()));
             }
-            if std::mem::replace(&mut world.discovering, true) {
-                return Err(Error::InProgress(text()));
-            }
             world.range.iter().map(|(id, _)| *id).collect()
         };
+        let searches = |radio: &mut Radio| std::mem::replace(&mut radio.discovering, true);
+        if self.shared.radio(self.path, searches) {
+            return Err(Error::InProgress(text()));
+        }
         self.discovering_changed(&emitter).await?;
         for id in range {
-            find(&self.0, bus, id).await?;
+            find(&self.shared, bus, self.path, id).await?;
         }
         Ok(())
     }
@@ -229,8 +271,9 @@ impl Adapter {
         &self,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), Error> {
-        self.0.call("StopDiscovery", "");
-        self.0.world().discovering = false;
+        self.shared.call("StopDiscovery", "");
+        self.shared
+            .radio(self.path, |radio| radio.discovering = false);
         Ok(self.discovering_changed(&emitter).await?)
     }
 
@@ -240,30 +283,30 @@ impl Adapter {
         device: OwnedObjectPath,
     ) -> Result<(), Error> {
         let id = device.rsplit_once('/').map_or("", |(_, id)| id).to_owned();
-        self.0.call("RemoveDevice", &id);
+        self.shared.call("RemoveDevice", &id);
         if !bus.object_server().remove::<Device, _>(&device).await? {
             return Err(Error::DoesNotExist(text()));
         }
         let known = self
-            .0
+            .shared
             .world()
             .range
             .iter()
             .map(|(known, _)| *known)
             .find(|known| *known == id);
         if let Some(known) = known {
-            self.0.change(known, |remote| {
+            self.shared.change(known, |remote| {
                 remote.paired = false;
                 remote.trusted = false;
                 remote.connected = false;
             })?;
-            let (shared, bus) = (self.0.clone(), bus.clone());
+            let (shared, bus, adapter) = (self.shared.clone(), bus.clone(), self.path);
             std::thread::spawn(move || {
                 block_on(async {
                     Timer::after(REDISCOVERY).await;
-                    if shared.world().discovering {
+                    if shared.radio(adapter, |radio| radio.discovering) {
                         // The test may have ended.
-                        let _ = find(&shared, &bus, known).await;
+                        let _ = find(&shared, &bus, adapter, known).await;
                     }
                 });
             });
@@ -273,16 +316,24 @@ impl Adapter {
 }
 
 /// Publishes a device in range, unless it is there.
-async fn find(shared: &Shared, bus: &Connection, id: &'static str) -> zbus::Result<()> {
+async fn find(
+    shared: &Shared,
+    bus: &Connection,
+    adapter: &'static str,
+    id: &'static str,
+) -> zbus::Result<()> {
     let device = Device {
+        path: path_on(adapter, id)?,
         id,
         shared: shared.clone(),
     };
-    bus.object_server().at(path(id)?, device).await?;
+    let path = device.path.clone();
+    bus.object_server().at(path, device).await?;
     Ok(())
 }
 
 struct Device {
+    path: OwnedObjectPath,
     id: &'static str,
     shared: Shared,
 }
@@ -306,13 +357,13 @@ impl Device {
         bus: &Connection,
         typed: &Receiver<bool>,
     ) -> Result<(), Error> {
-        let device = path(self.id)?;
+        let device = &self.path;
         let refused = |_| Error::AuthenticationFailed(text());
         match script {
-            Script::JustWorks | Script::DoesNotConnect => Ok(()),
+            Script::JustWorks | Script::DoesNotConnect | Script::ConnectsLate(_) => Ok(()),
             Script::Confirm(passkey) => {
                 self.shared
-                    .ask(bus, "RequestConfirmation", &(&device, passkey))
+                    .ask(bus, "RequestConfirmation", &(device, passkey))
                     .await
                     .map_err(refused)?;
                 Ok(())
@@ -320,7 +371,7 @@ impl Device {
             Script::Type(passkey) => {
                 for entered in 0..2_u16 {
                     self.shared
-                        .ask(bus, "DisplayPasskey", &(&device, passkey, entered))
+                        .ask(bus, "DisplayPasskey", &(device, passkey, entered))
                         .await
                         .map_err(refused)?;
                 }
@@ -329,7 +380,7 @@ impl Device {
             Script::PinCode => {
                 let reply = self
                     .shared
-                    .ask(bus, "RequestPinCode", &(&device,))
+                    .ask(bus, "RequestPinCode", &(device,))
                     .await
                     .map_err(refused)?;
                 match reply.body().deserialize::<String>()?.as_str() {
@@ -428,14 +479,25 @@ impl Device {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), Error> {
         self.shared.call("Connect", self.id);
-        let connects = self.read(|remote| {
-            remote.connected = remote.current != Script::DoesNotConnect;
-            remote.connected
-        });
-        if !connects {
-            return Err(Error::Failed(text()));
+        let result = self.shared.change(self.id, |remote| {
+            let result = match &mut remote.current {
+                Script::DoesNotConnect => return Err(Error::Failed(text())),
+                Script::ConnectsLate(times) => {
+                    *times = times.saturating_sub(1);
+                    match *times {
+                        0 => Err(Error::InProgress(text())),
+                        _ => return Err(Error::InProgress(text())),
+                    }
+                }
+                _ => Ok(()),
+            };
+            remote.connected = true;
+            result
+        })?;
+        if self.connected() {
+            self.connected_changed(&emitter).await?;
         }
-        Ok(self.connected_changed(&emitter).await?)
+        result
     }
 }
 
@@ -447,13 +509,16 @@ pub struct FakeBluez {
 impl FakeBluez {
     pub fn start(address: &str) -> zbus::Result<FakeBluez> {
         let shared = Shared::default();
-        // The agent that registers makes the adapter pairable.
-        shared.world().pairable = true;
+        shared.add_radio(ADAPTER, true);
+        let adapter = Adapter {
+            path: ADAPTER,
+            shared: shared.clone(),
+        };
         let bus = block_on(
             Builder::address(address)
                 .serve_at("/", ObjectManager)
                 .serve_at("/org/bluez", Manager(shared.clone()))
-                .serve_at(ADAPTER, Adapter(shared.clone()))
+                .serve_at(ADAPTER, adapter)
                 .name(DESTINATION)
                 .build(),
         )?;
@@ -482,8 +547,10 @@ impl FakeBluez {
             connected: false,
         };
         self.shared.world().range.push((id, remote));
-        if self.shared.world().discovering {
-            block_on(find(&self.shared, &self.bus, id))?;
+        for adapter in [ADAPTER, OTHER_ADAPTER] {
+            if self.shared.radio(adapter, |radio| radio.discovering) {
+                block_on(find(&self.shared, &self.bus, adapter, id))?;
+            }
         }
         Ok(())
     }
@@ -496,7 +563,20 @@ impl FakeBluez {
             remote.trusted = true;
         });
         paired.map_err(|_| zbus::Error::InvalidReply)?;
-        block_on(find(&self.shared, &self.bus, id))
+        block_on(find(&self.shared, &self.bus, ADAPTER, id))
+    }
+
+    /// The search sees a device again.
+    pub fn sight(&self, id: &str) -> zbus::Result<()> {
+        block_on(async {
+            let server = self.bus.object_server();
+            let device = server.interface::<_, Device>(path(id)?).await?;
+            device
+                .get()
+                .await
+                .r_s_s_i_changed(device.signal_emitter())
+                .await
+        })
     }
 
     pub fn refuse_searches(&self, count: u32) {
@@ -512,18 +592,21 @@ impl FakeBluez {
 
     pub fn remove_adapter(&self) -> zbus::Result<()> {
         block_on(self.bus.object_server().remove::<Adapter, _>(ADAPTER))?;
-        self.shared.world().discovering = false;
+        self.shared.world().adapters.remove(ADAPTER);
         Ok(())
     }
 
-    pub fn add_adapter(&self) -> zbus::Result<()> {
-        self.shared.world().powered = false;
-        block_on(
-            self.bus
-                .object_server()
-                .at(ADAPTER, Adapter(self.shared.clone())),
-        )?;
+    /// Plugs an adapter, which can be turned on if it `works`.
+    pub fn add_adapter(&self, path: &'static str, works: bool) -> zbus::Result<()> {
+        self.shared.add_radio(path, works);
+        let shared = self.shared.clone();
+        block_on(self.bus.object_server().at(path, Adapter { path, shared }))?;
         Ok(())
+    }
+
+    /// The adapter that was plugged can be turned on from now on, or not any more.
+    pub fn set_works(&self, path: &str, works: bool) {
+        self.shared.radio(path, |radio| radio.works = works);
     }
 
     /// Whether the agent accepts `method` with `body`.
@@ -547,9 +630,14 @@ impl FakeBluez {
         self.wait(|world| world.default_agent.then(|| world.capability.clone()))
     }
 
-    /// Waits until the adapter is as pairable as this.
-    pub fn wait_pairable(&self, pairable: bool) -> TestResult {
-        self.wait(|world| (world.pairable == pairable).then_some(()))
+    /// Waits until this adapter alone is pairable, or none.
+    pub fn wait_pairable(&self, only: Option<&str>) -> TestResult {
+        self.wait(|world| {
+            let mut adapters = world.adapters.iter();
+            adapters
+                .all(|(path, radio)| radio.pairable == (Some(*path) == only))
+                .then_some(())
+        })
     }
 
     pub fn wait_for_call(&self, method: &str, subject: &str) -> TestResult {

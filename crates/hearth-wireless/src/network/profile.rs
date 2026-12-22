@@ -1,14 +1,24 @@
 //! NetworkManager's connection profiles: the few settings Hearth writes and reads.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use zbus::{OwnedVariant, Variant};
 
 use super::state::{NetworkId, Passphrase, Security, Ssid};
 
-/// Settings, by section and key.
-pub type Settings = HashMap<&'static str, HashMap<&'static str, Variant<'static>>>;
-/// The same as NetworkManager gives them, without the secrets.
+type Section = HashMap<&'static str, Variant<'static>>;
+
+/// Settings to write, by section and key. They may hold a password, so they are never printed.
+pub struct Settings(pub HashMap<&'static str, Section>);
+
+impl fmt::Debug for Settings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Settings(redacted)")
+    }
+}
+
+/// Settings as NetworkManager gives them, without the secrets.
 pub type ReadSettings = HashMap<String, HashMap<String, OwnedVariant>>;
 
 pub const CONNECTION: &str = "connection";
@@ -17,6 +27,9 @@ pub const AUTOCONNECT: &str = "autoconnect";
 const WIFI: &str = "802-11-wireless";
 const WIFI_SECURITY: &str = "802-11-wireless-security";
 const WIRED: &str = "802-3-ethernet";
+/// The kinds of `key-mgmt` for a password. The first one, despite its name, takes WPA3 too.
+const WPA2_OR_WPA3: &str = "wpa-psk";
+const WPA3: &str = "sae";
 /// The longest wait for an address, in seconds.
 const ADDRESS_TIMEOUT: i32 = 20;
 /// The identity of the one wired profile, Hearth's.
@@ -32,6 +45,8 @@ pub enum Purpose {
         autoconnect: bool,
         /// The network is looked for by name.
         hidden: bool,
+        /// Only WPA3 will do.
+        wpa3: bool,
     },
     /// Hearth's wired profile.
     Wired,
@@ -61,7 +76,7 @@ impl Purpose {
         };
         let security = if settings.contains_key(WIFI_SECURITY) {
             match text(WIFI_SECURITY, "key-mgmt") {
-                Some("wpa-psk" | "sae") => Security::Passphrase,
+                Some(WPA2_OR_WPA3 | WPA3) => Security::Passphrase,
                 Some("owe") => Security::Open,
                 Some("wpa-eap" | "wpa-eap-suite-b-192") => Security::Enterprise,
                 _ => Security::Outdated,
@@ -78,14 +93,15 @@ impl Purpose {
             last_used,
             autoconnect: flag(CONNECTION, AUTOCONNECT).unwrap_or(true),
             hidden: flag(WIFI, "hidden").unwrap_or(false),
+            wpa3: text(WIFI_SECURITY, "key-mgmt") == Some(WPA3),
         }
     }
 }
 
-/// The profile of a network to join. In range, NetworkManager completes it from the access
-/// point, which tells WPA2 from WPA3. Otherwise the profile says it all: the network is looked
-/// for by name, as a `hidden` one always is, and `wpa-psk` stands for WPA2 and WPA3 alike.
-/// NetworkManager names the profile after the network.
+/// The profile of a network to join. With `wpa3`, it never connects through WPA2. In range,
+/// NetworkManager completes the profile from the access point. Otherwise the profile says it
+/// all, and the network is looked for by name, as a `hidden` one always is. NetworkManager names
+/// the profile after the network.
 ///
 /// One kind of address is enough (`may-fail`, which is the default).
 pub fn wifi(
@@ -93,6 +109,7 @@ pub fn wifi(
     passphrase: Option<&Passphrase>,
     in_range: bool,
     hidden: bool,
+    wpa3: bool,
 ) -> Settings {
     let mut wireless = HashMap::from([("ssid", Variant::from(ssid.as_bytes().to_vec()))]);
     if hidden || !in_range {
@@ -114,17 +131,19 @@ pub fn wifi(
     ]);
     if let Some(passphrase) = passphrase {
         let mut security = HashMap::from([("psk", Variant::from(passphrase.as_str().to_owned()))]);
-        if !in_range {
-            security.insert("key-mgmt", "wpa-psk".into());
+        if wpa3 {
+            security.insert("key-mgmt", WPA3.into());
+        } else if !in_range {
+            security.insert("key-mgmt", WPA2_OR_WPA3.into());
         }
         settings.insert(WIFI_SECURITY, security);
     }
-    settings
+    Settings(settings)
 }
 
 /// Hearth's wired profile: any port, connected as soon as a cable is.
 pub fn wired() -> Settings {
-    HashMap::from([
+    Settings(HashMap::from([
         (
             CONNECTION,
             HashMap::from([
@@ -134,5 +153,5 @@ pub fn wired() -> Settings {
             ]),
         ),
         (WIRED, HashMap::new()),
-    ])
+    ]))
 }

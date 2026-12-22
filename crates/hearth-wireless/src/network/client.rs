@@ -11,7 +11,7 @@ use async_io::Timer;
 use futures_util::future::Either;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt, StreamExt};
-use tracing::{debug, error, info};
+use tracing::{error, info};
 use zbus::connection::Builder;
 use zbus::fdo::{self, DBusProxy, NameOwnerChangedStream};
 use zbus::names::{BusName, OwnedUniqueName, WellKnownName};
@@ -283,7 +283,6 @@ impl<R: Fn(Event)> Client<R> {
                     scan_at = on.then(Instant::now);
                 }
                 Wake::Command(Some(command)) => {
-                    debug!(?command, "asked");
                     match model.plan(&command, Instant::now()) {
                         Ok(Some(call)) => {
                             self.performing = Some(command);

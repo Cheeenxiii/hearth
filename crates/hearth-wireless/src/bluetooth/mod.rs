@@ -62,12 +62,14 @@ pub struct Device {
     pub connected: bool,
 }
 
-/// The adapter in use: the one with the lowest number when there are several.
+/// Whether the console has Bluetooth. With several adapters, one is used at a time: a search
+/// that cannot start on one goes on with the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Adapter {
     /// There is none, or BlueZ is not running.
     Absent,
     Off,
+    /// One at least is on.
     On,
 }
 
@@ -105,21 +107,21 @@ pub enum Command {
     Confirm(DeviceId),
     /// Refuses a code, or gives up the pairing at any other point.
     CancelPairing(DeviceId),
-    /// Removes the pairing and the trust. Automatic pairing under way then leaves the device
-    /// alone for 30 s, and prefers any other gamepad to it.
+    /// Removes the pairing and the trust, on every adapter. Automatic pairing under way then
+    /// leaves the device alone for 30 s, and prefers any other gamepad to it.
     Forget(DeviceId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Adapter(Adapter),
-    /// Every paired device, by name.
+    /// Every paired device, on any adapter, by name.
     Paired(Vec<Device>),
     /// Every device found by the search, in order of discovery; empty when it ends. A device
     /// stays here until its pairing succeeds.
     Found(Vec<Device>),
-    /// A search cannot start. It is tried again until it is stopped; the failure is reported
-    /// again only when it changes.
+    /// A search cannot start on any adapter. It is tried again until it is stopped; the failure
+    /// is reported again only when it changes.
     SearchFailed(Failure),
     PairingStarted(DeviceId),
     /// To be answered by [`Command::Confirm`] or [`Command::CancelPairing`].
@@ -171,7 +173,8 @@ struct Delays {
     search: Duration,
     /// For a device to be found again, when BlueZ no longer knows it.
     rediscovery: Duration,
-    /// Before a paired gamepad seen in pairing mode is paired anew: it may be connecting.
+    /// How long a paired gamepad is seen in pairing mode before automatic pairing removes its
+    /// pairing to make a new one. Anyone can announce its address, and it may be connecting.
     repair: Duration,
     /// From the first gamepad found to the automatic pairing of the nearest.
     gather: Duration,
@@ -192,7 +195,7 @@ struct Delays {
 const DELAYS: Delays = Delays {
     search: Duration::from_secs(2),
     rediscovery: Duration::from_secs(15),
-    repair: Duration::from_secs(5),
+    repair: Duration::from_secs(20),
     gather: Duration::from_secs(2),
     attempt: Duration::from_secs(3),
     release: Duration::from_secs(30),

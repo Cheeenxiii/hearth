@@ -1,7 +1,7 @@
 //! What BlueZ publishes, as far as the console uses it.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tracing::warn;
 use zbus::fdo::ManagedObjects;
@@ -9,12 +9,11 @@ use zbus::names::{OwnedInterfaceName, OwnedUniqueName};
 use zbus::{Array, Message, OwnedObjectPath, OwnedVariant};
 
 use super::{Device, DeviceId, Kind};
+use crate::names::clean;
 
 pub const ADAPTER: &str = "org.bluez.Adapter1";
 pub const DEVICE: &str = "org.bluez.Device1";
 
-/// The longest name kept, in characters.
-const NAME_LIMIT: usize = 64;
 /// The bits of `AdvertisingFlags` a low energy device sets in pairing mode: limited and general
 /// discoverable.
 const DISCOVERABLE: u8 = 0b11;
@@ -113,6 +112,12 @@ pub struct DeviceObject {
     pub rssi: Option<i16>,
     /// When the search under way first saw it.
     pub seen: Option<Instant>,
+    /// When that search last saw it in pairing mode.
+    last_in_pairing_mode: Option<Instant>,
+    /// How long that search has seen it in pairing mode without a connection.
+    pub pairing_mode_for: Duration,
+    /// How often automatic pairing chose another device while this one waited.
+    pub passed_over: u32,
 }
 
 impl DeviceObject {
@@ -149,6 +154,25 @@ impl DeviceObject {
         }
     }
 
+    /// The search sees it `now`. Two sightings in pairing mode count for the time between them,
+    /// `longest_gap` at most.
+    fn sight(&mut self, now: Instant, longest_gap: Duration) {
+        self.seen.get_or_insert(now);
+        if self.in_pairing_mode() {
+            let last = self.last_in_pairing_mode.replace(now);
+            let gap = last.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
+            self.pairing_mode_for += gap.min(longest_gap);
+        }
+    }
+
+    /// Only a sighting from now on counts, or none but `seen`.
+    fn forget_sightings(&mut self, seen: Option<Instant>) {
+        self.seen = seen;
+        self.last_in_pairing_mode = None;
+        self.pairing_mode_for = Duration::ZERO;
+        self.passed_over = 0;
+    }
+
     /// Whether the search saw it in pairing mode. A classic device answers a search in no other
     /// mode; a low energy one says so.
     pub fn in_pairing_mode(&self) -> bool {
@@ -158,7 +182,7 @@ impl DeviceObject {
                 .is_none_or(|flags| flags & DISCOVERABLE != 0)
     }
 
-    /// Its name, or none while only its address is known.
+    /// Its name, or none while only its address is known or if there is nothing to see in it.
     pub fn name(&self) -> Option<&str> {
         (!self.alias.is_empty() && !is_address(&self.alias)).then_some(&self.alias)
     }
@@ -174,6 +198,12 @@ impl DeviceObject {
     }
 }
 
+/// The last two bytes of the address in the path of a device, for the log: the whole of it is
+/// personal data.
+pub fn short(path: &str) -> &str {
+    path.get(path.len().saturating_sub(5)..).unwrap_or_default()
+}
+
 impl DeviceId {
     /// The last part of the object path, which BlueZ makes from the address: `dev_` and six
     /// bytes. It keeps it when a device reveals another address by pairing.
@@ -187,15 +217,21 @@ impl DeviceId {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Objects {
     adapters: HashMap<OwnedObjectPath, AdapterObject>,
     devices: HashMap<OwnedObjectPath, DeviceObject>,
+    /// The longest time between two sightings of a device that counts as time in pairing mode.
+    longest_gap: Duration,
 }
 
 impl Objects {
-    pub fn new(objects: ManagedObjects) -> Objects {
-        let mut known = Objects::default();
+    pub fn new(objects: ManagedObjects, longest_gap: Duration) -> Objects {
+        let mut known = Objects {
+            adapters: HashMap::new(),
+            devices: HashMap::new(),
+            longest_gap,
+        };
         for (path, interfaces) in objects {
             known.add(path, interfaces);
         }
@@ -220,7 +256,7 @@ impl Objects {
         }
     }
 
-    /// Takes in `signal`; during a search, notes `now` as the time a device was first seen.
+    /// Takes in `signal`; during a search, notes that a device is seen `now`.
     pub fn apply(&mut self, signal: Signal, searching: bool, now: Instant) {
         let Signal { path, change, .. } = signal;
         let seen = match change {
@@ -259,28 +295,37 @@ impl Objects {
                 _ => false,
             },
         };
-        if seen
-            && searching
-            && let Some(device) = self.devices.get_mut(&path)
-        {
-            device.seen.get_or_insert(now);
+        if let Some(device) = self.devices.get_mut(&path) {
+            if seen && searching {
+                device.sight(now, self.longest_gap);
+            }
+            if device.connected {
+                device.last_in_pairing_mode = None;
+                device.pairing_mode_for = Duration::ZERO;
+            }
         }
     }
 
     /// Starts a search: only the devices in range now count as seen.
     pub fn forget_sightings(&mut self, now: Instant) {
         for device in self.devices.values_mut() {
-            device.seen = device.rssi.map(|_| now);
+            device.forget_sightings(device.rssi.map(|_| now));
         }
     }
 
-    /// The adapter in use. Numbers depend on the order the kernel finds adapters in, which is
-    /// the same at each boot, and not on which was there first.
-    pub fn adapter(&self) -> Option<(&OwnedObjectPath, &AdapterObject)> {
-        self.adapters.iter().min_by_key(|(path, _)| {
+    pub fn adapter(&self, path: &OwnedObjectPath) -> Option<&AdapterObject> {
+        self.adapters.get(path)
+    }
+
+    /// The adapters by number. The kernel numbers them as it finds them, so that an adapter may
+    /// have another number after a restart.
+    pub fn adapters(&self) -> Vec<(&OwnedObjectPath, &AdapterObject)> {
+        let mut adapters: Vec<_> = self.adapters.iter().collect();
+        adapters.sort_by_key(|(path, _)| {
             let digits = path.trim_start_matches(|c: char| !c.is_ascii_digit());
             (digits.parse().unwrap_or(u32::MAX), path.as_str())
-        })
+        });
+        adapters
     }
 
     /// Takes in what BlueZ was just asked and did: its signal may come after its answer.
@@ -293,16 +338,29 @@ impl Objects {
     /// The device just paired left its pairing mode: only a new sighting counts.
     pub fn forget_sighting(&mut self, device: &OwnedObjectPath) {
         if let Some(device) = self.devices.get_mut(device) {
-            device.seen = None;
+            device.forget_sightings(None);
         }
-    }
-
-    pub fn has_adapter(&self, path: &OwnedObjectPath) -> bool {
-        self.adapters.contains_key(path)
     }
 
     pub fn device(&self, path: &OwnedObjectPath) -> Option<&DeviceObject> {
         self.devices.get(path)
+    }
+
+    pub fn device_mut(&mut self, path: &OwnedObjectPath) -> Option<&mut DeviceObject> {
+        self.devices.get_mut(path)
+    }
+
+    /// Every pairing of a device that the console has a use for, by path: a device may have one
+    /// on each adapter.
+    pub fn paired(&self) -> Vec<(&OwnedObjectPath, DeviceId, Kind, &DeviceObject)> {
+        let mut paired: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|(_, device)| device.paired)
+            .filter_map(|(path, device)| Some((path, DeviceId::of(path), device.kind?, device)))
+            .collect();
+        paired.sort_by_key(|(path, ..)| path.as_str());
+        paired
     }
 
     /// The devices of `adapter` that the console has a use for.
@@ -334,24 +392,6 @@ fn kind(icon: &str) -> Option<Kind> {
     }
 }
 
-/// Characters that change how the text around them reads, or that nothing shows.
-fn is_invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-}
-
-/// A name from outside, on one line and of bounded length.
-pub fn clean(name: &str) -> String {
-    let spaced: String = name
-        .chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|c| !is_invisible(*c))
-        .collect();
-    let words = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = words.chars().take(NAME_LIMIT).collect();
-    short.trim_end().to_owned()
-}
-
 /// Whether `name` is an address and nothing else, as BlueZ names a device whose name it does
 /// not know.
 fn is_address(name: &str) -> bool {
@@ -366,14 +406,6 @@ fn is_address(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_are_one_clean_line_of_bounded_length() {
-        assert_eq!(clean("  8BitDo\tPro\n2 "), "8BitDo Pro 2");
-        assert_eq!(clean("Pad\u{0}\u{1b}[31m\u{202e}x"), "Pad[31mx");
-        assert_eq!(clean(&"é".repeat(300)).chars().count(), NAME_LIMIT);
-        assert_eq!(clean("\u{7}\n"), "");
-    }
 
     #[test]
     fn an_address_is_not_a_name() {
@@ -394,15 +426,24 @@ mod tests {
     }
 
     #[test]
-    fn the_adapter_in_use_has_the_lowest_number() -> zbus::Result<()> {
-        let mut objects = Objects::default();
-        assert!(objects.adapter().is_none());
+    fn adapters_are_sorted_by_number() -> zbus::Result<()> {
+        let mut objects = Objects::new(ManagedObjects::new(), Duration::ZERO);
         for path in ["/org/bluez/hci10", "/org/bluez/hci2"] {
             let path = OwnedObjectPath::try_from(path)?;
             objects.adapters.insert(path, AdapterObject::default());
         }
-        let (path, _) = objects.adapter().ok_or(zbus::Error::MissingField)?;
-        assert_eq!(path.as_str(), "/org/bluez/hci2");
+        let paths: Vec<&str> = objects.adapters().iter().map(|it| it.0.as_str()).collect();
+        assert_eq!(paths, ["/org/bluez/hci2", "/org/bluez/hci10"]);
         Ok(())
+    }
+
+    #[test]
+    fn a_name_with_nothing_to_see_is_no_name() {
+        let named = |alias: &str| DeviceObject {
+            alias: clean(alias),
+            ..DeviceObject::default()
+        };
+        assert_eq!(named("\u{61c} Pad\u{200b}").name(), Some("Pad"));
+        assert_eq!(named("\u{61c}\u{3164}").name(), None);
     }
 }

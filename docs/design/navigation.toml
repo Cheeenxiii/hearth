@@ -55,8 +55,14 @@ effect = "during play, deferred until HOME or the game's end; the recovery clien
 [[global_event]]
 event = "idle"
 phases = ["shell", "first-boot", "installer"]
-when = "not playing"
+when = "not playing, not launching"
 target = "Idle"
+
+[[global_event]]
+event = "sleep-timer"
+phases = ["shell"]
+when = "sleep-available, not playing, not launching, not write-in-progress"
+effect = "request sleep from logind"
 
 [[global_event]]
 event = "no-controller"
@@ -858,11 +864,6 @@ target = "pop"
 effect = "the no-controller state shows again and pairs it"
 hint = ""
 [[node.action]]
-button = "event:sleep-timer"
-when = "sleep-available, not write-in-progress"
-effect = "request sleep from logind"
-hint = ""
-[[node.action]]
 button = "event:prepare-for-sleep"
 target = "Asleep"
 effect = "Asleep replaces Idle, after the layers close as for any sleep"
@@ -1047,6 +1048,12 @@ on = "row:toggle"
 when = "switch-blocked, not toggled-on"
 effect = "greyed: notice Turned off by a switch on this device"
 hint = "Turn on"
+[[node.action]]
+button = "A"
+on = "row:toggle"
+when = "switch-blocked, toggled-on"
+effect = "greyed: notice Turned off by a switch on this device"
+hint = "Turn off"
 
 [[node]]
 id = "Controller page"

@@ -16,6 +16,7 @@ Wayland has no gamepad protocol, so every program opens `/dev/input` itself. Wit
 | Built-in controllers, special buttons | InputPlumber profiles |
 | Module options (`hid_steam lizard_mode=0`) | `modprobe.d`, shipped for all machines, no effect elsewhere |
 | Hearth-specific deviation on one machine | udev hwdb property, matched by DMI |
+| Labels printed on a controller's buttons ([0012](0012-shell-protocol-input-and-outputs.md)) | udev hwdb property, matched by the controller's interface, vendor or product |
 
 Adding a machine means contributing a hwdb entry or an InputPlumber profile, plus a hardware twin for tests.
 

@@ -162,7 +162,9 @@ EVENTS = [
     GlobalEvent("shell-start-limit", SETUP, target="Failure",
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
-    GlobalEvent("idle", SETUP, target="Idle", when="not playing"),
+    GlobalEvent("idle", SETUP, target="Idle", when="not playing, not launching"),
+    GlobalEvent("sleep-timer", [SHELL], when="sleep-available, not playing, not launching, not write-in-progress",
+                effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state", over=MENU_IF_PLAYING,
                 effect="never within 5 s of the shell's first frame or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="playing", over=MENU_IF_PLAYING),
@@ -376,7 +378,6 @@ HOME = [
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
                     event("gamepad-found", "pop", effect="the no-controller state shows again and pairs it"),
-                    event("sleep-timer", when="sleep-available, not write-in-progress", effect=REQUEST_SLEEP),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
@@ -427,7 +428,7 @@ SETTINGS = [
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
                     *NETWORK_ROWS,
                     *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
-                    accept("row:toggle", "Turn on", when="switch-blocked, not toggled-on", effect=SWITCHED_OFF)]),
+                    *toggle("Turn on", "Turn off", when="switch-blocked", effect=SWITCHED_OFF)]),
     page("Controller page", "content.md#controller-page",
          accept("row:Test buttons", "Choose", "Controller test", when="not game-open, not game-closing"),
          accept("row:Test buttons", "Choose", when="not game-open, game-closing", effect=CLOSING),
