@@ -1,4 +1,4 @@
-From 549416e640e13de1f0c3d9e1c98aec0f32555382 Mon Sep 17 00:00:00 2001
+From 1969d82dc9558e68e816038ff1e8c8132d90ced1 Mon Sep 17 00:00:00 2001
 From: Hearth contributors <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 06:13:26 +0000
 Subject: [PATCH] Libretro: expose every battery-backed memory of the cartridge
@@ -16,7 +16,7 @@ the files.
  Core/BandaiFcg.h        | 12 ++++++++++++
  Core/BaseEeprom24C0X.h  |  2 ++
  Core/BaseMapper.cpp     | 14 ++++++++++++++
- Core/BaseMapper.h       |  3 +++
+ Core/BaseMapper.h       |  4 ++++
  Core/BatteryManager.cpp |  4 ++--
  Core/Eeprom24C01.h      |  5 +++++
  Core/Eeprom24C02.h      |  5 +++++
@@ -24,7 +24,7 @@ the files.
  Core/Mapper330.h        |  9 +++++++++
  Core/Namco163.h         |  9 +++++++++
  Libretro/libretro.cpp   | 36 +++++++++++++++++++++++++++++++-----
- 11 files changed, 99 insertions(+), 7 deletions(-)
+ 11 files changed, 100 insertions(+), 7 deletions(-)
 
 diff --git a/Core/BandaiFcg.h b/Core/BandaiFcg.h
 index 0c62d1f..308125b 100644
@@ -95,14 +95,15 @@ index 3040752..5473ff0 100644
  {
  	uint16_t pageSize = InternalGetPrgPageSize();
 diff --git a/Core/BaseMapper.h b/Core/BaseMapper.h
-index 96b488c..21bb9c5 100644
+index 96b488c..420b60c 100644
 --- a/Core/BaseMapper.h
 +++ b/Core/BaseMapper.h
-@@ -170,6 +170,9 @@ public:
+@@ -170,6 +170,10 @@ public:
  	
  	virtual void SaveBattery() override;
  
-+	//The battery-backed memory of the cartridge, but for the flash of UnRom512 and Cheapocabra and the disk of FDS
++	//The battery-backed memory of the cartridge, but for the flash of UnRom512 and Cheapocabra and the disk of FDS.
++	//Saves keep the regions in this order: a new one goes after the others.
 +	virtual vector<BatteryRegion> GetBatteryRegions();
 +
  	void SetConsole(std::shared_ptr<Console> console);

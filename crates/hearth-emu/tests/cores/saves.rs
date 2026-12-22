@@ -63,6 +63,16 @@ fn a_game_saved_in_the_internal_ram_of_the_sa_1_is_saved() -> anyhow::Result<()>
     check(&MESEN_S, "game.sfc", rom, &[0])
 }
 
+/// Most SA-1 games save in the RAM of the cartridge, which the chip shares.
+#[test]
+fn a_game_saved_in_the_cartridge_ram_of_the_sa_1_is_saved() -> anyhow::Result<()> {
+    let mut rom = snes_rom(0x40_0000);
+    rom[0x7FD5] = 0x23; // SA-1 memory map
+    rom[0x7FD6] = 0x35; // ROM, SA-1, RAM and battery
+    rom[0x7FD8] = 0x03; // 8 KiB of RAM
+    check(&MESEN_S, "game.sfc", rom, &[0])
+}
+
 /// The board has battery RAM too, and the core's save memory has both, in the
 /// order Mesen keeps them in a file.
 #[test]
@@ -234,6 +244,7 @@ fn snes_rom(address: u32) -> Vec<u8> {
         &[0xFB],                  // xce           ; native mode, 8-bit registers
         &[0xA9, 0xFF],            // lda #$ff
         &[0x8D, 0x29, 0x22],      // sta $2229     ; the SA-1's internal RAM writable
+        &[0x8D, 0x26, 0x22],      // sta $2226     ; and the cartridge's RAM
         &[0xAF, low, high, bank], // lda address
         &[0x1A],                  // inc a
         &[0x8F, low, high, bank], // sta address

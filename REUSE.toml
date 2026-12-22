@@ -31,4 +31,4 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = ["cores/mesen/patches/**", "cores/mesen-s/patches/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2014-2019 M. Bibaud", "2026 The Hearth Authors"]
-SPDX-License-Identifier = "GPL-3.0-only"
+SPDX-License-Identifier = "GPL-3.0-or-later"
