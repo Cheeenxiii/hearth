@@ -1,120 +1,216 @@
 //! How many emulated frames each displayed frame shows.
 //!
-//! When the display refreshes within [`LOCK_TOLERANCE`] of the game's frame
-//! rate, every refresh shows exactly one new frame, as on the original
-//! hardware: motion is perfectly even, and the game runs at the display's
-//! rate, with audio resampled to match. Otherwise frames are emitted at the
-//! game's own rate on the wall clock, which repeats or skips a frame now and
-//! then, the best a fixed refresh rate allows.
+//! When a whole number of the display's refreshes lasts as long as one of the
+//! game's frames, within [`LOCK_TOLERANCE`], every frame is shown for exactly
+//! that many: motion is perfectly even, as on the original hardware, and the
+//! game runs at the display's rate, with audio resampled to match. Otherwise
+//! frames are emitted at the game's own rate on the wall clock, which holds
+//! some a refresh longer than others, the best a fixed refresh rate allows.
+//!
+//! The rate is the one the compositor reports for the display. It cannot be
+//! told from the callbacks: the compositor answers a frame that comes after a
+//! refresh at once, so their spacing depends on how long emulation takes. They
+//! only tell which refresh the display is at.
 
 use std::time::Instant;
 
-/// Largest relative difference between refresh and frame rate at which
-/// the game follows the display.
+/// Largest relative difference between the game's frame and a whole number of
+/// refreshes at which the game follows the display.
 pub const LOCK_TOLERANCE: f64 = 0.01;
-/// Frames the wall clock may owe before the debt is forgiven: after a
-/// stall, the game resumes instead of racing to catch up.
+/// Frames the clock may owe before the debt is forgiven: after a stall, the
+/// game resumes instead of racing to catch up.
 const MAX_CATCH_UP: u64 = 3;
-/// Weight of each new interval in the refresh estimate.
-const SMOOTHING: f64 = 0.05;
-/// Intervals in a row that disagree with the estimate before it is
-/// started over: the output's rate changed.
-const REJECTS_BEFORE_RESEED: u32 = 30;
+/// Callbacks over which the instant of the refreshes is averaged. It bounds
+/// how far a display off its reported rate is followed: by half a refresh in
+/// as many callbacks, 0.2 %, or 0.1 % at 120 Hz, where only every second one
+/// counts. The audio's own controller absorbs more. Further off, the game
+/// keeps to the reported rate.
+const AVERAGED: u32 = 256;
 
 #[derive(Debug)]
 pub struct Pacing {
     fps: f64,
-    /// Estimated display refresh interval, in seconds.
-    refresh: Option<f64>,
-    /// Intervals in a row outside the estimate's plausible range.
-    rejected: u32,
-    last_callback: Option<Instant>,
-    /// Wall-clock origin and frames emitted since, when not locked.
-    origin: Option<(Instant, u64)>,
+    /// The display's refreshes per second, if the compositor told them.
+    refresh_rate: Option<f64>,
+    /// When the latest new frame was due.
+    latest: Option<Instant>,
+    /// Counts from `latest` when it is made, and lasts until a rate changes.
+    clock: Option<Clock>,
+}
+
+/// What tells when the next frame is due.
+#[derive(Debug)]
+enum Clock {
+    Display(Refreshes),
+    Wall {
+        origin: Instant,
+        /// Frames emitted since `origin`, the one at it included.
+        emitted: u64,
+    },
+}
+
+/// The refreshes of a display that the game follows, numbered from the one at
+/// which the first frame was due.
+#[derive(Debug)]
+struct Refreshes {
+    /// Refreshes per second.
+    rate: f64,
+    /// Refreshes that each frame is shown for.
+    hold: u64,
+    origin: Instant,
+    /// When refresh 0 was, in refreshes after `origin`.
+    phase: f64,
+    /// Callbacks that `phase` averages, up to [`AVERAGED`].
+    averaged: u32,
+    /// `phase` as the last callback tells it, averaged once `current` is over.
+    observed: Option<f64>,
+    /// The refresh of the last callback.
+    current: u64,
+    /// The refresh at which the latest frame was due.
+    shown: u64,
+    /// Whether the last callback had no frame due.
+    idle: bool,
 }
 
 impl Pacing {
     pub fn new(fps: f64) -> Pacing {
         Pacing {
             fps,
-            refresh: None,
-            rejected: 0,
-            last_callback: None,
-            origin: None,
+            refresh_rate: None,
+            latest: None,
+            clock: None,
         }
     }
 
     pub fn set_fps(&mut self, fps: f64) {
         self.fps = fps;
-        self.origin = None;
+        self.clock = None;
+    }
+
+    /// Follows the display that the game is shown on, whose rate is `None`
+    /// when it is not known.
+    pub fn set_refresh_rate(&mut self, refresh_rate: Option<f64>) {
+        if self.refresh_rate != refresh_rate {
+            self.refresh_rate = refresh_rate;
+            self.clock = None;
+        }
     }
 
     /// Forgets timing across a pause.
     pub fn restart(&mut self) {
-        self.last_callback = None;
-        self.origin = None;
+        self.latest = None;
+        self.clock = None;
     }
 
-    /// The display's rate over the game's while they are locked together.
+    /// The display's rate, in game frames, over the game's while they are
+    /// locked together.
     pub fn speed(&self) -> f64 {
-        match self.locked_refresh() {
-            Some(interval) => 1.0 / (interval * self.fps),
-            None => 1.0,
-        }
+        self.lock()
+            .map_or(1.0, |(rate, hold)| rate / (hold as f64 * self.fps))
     }
 
     /// Frames to emulate for the display frame starting at `now`.
     pub fn frames_due(&mut self, now: Instant) -> u64 {
-        if let Some(last) = self.last_callback.replace(now) {
-            self.observe(now.duration_since(last).as_secs_f64());
-        }
-        if self.locked_refresh().is_some() {
-            self.origin = None;
-            return 1;
-        }
         if !(self.fps.is_finite() && self.fps > 0.0) {
             return 1;
         }
-        let (origin, emitted) = *self.origin.get_or_insert((now, 0));
-        let target = (now.duration_since(origin).as_secs_f64() * self.fps) as u64 + 1;
-        let due = target.saturating_sub(emitted);
-        if due > MAX_CATCH_UP {
-            self.origin = Some((now, 1));
-            return 1;
-        }
-        self.origin = Some((origin, emitted + due));
-        due
-    }
-
-    /// Updates the refresh estimate with one interval between callbacks.
-    fn observe(&mut self, interval: f64) {
-        if interval <= 0.0 {
-            return;
-        }
-        // A gap of several refreshes (the compositor withheld callbacks)
-        // says nothing about the rate; many in a row mean it changed.
-        let plausible = self
-            .refresh
-            .is_none_or(|r| (r * 0.5..r * 1.5).contains(&interval));
-        if plausible {
-            self.rejected = 0;
-            self.refresh = Some(
-                self.refresh
-                    .map_or(interval, |r| r + (interval - r) * SMOOTHING),
-            );
-        } else {
-            self.rejected += 1;
-            if self.rejected >= REJECTS_BEFORE_RESEED {
-                self.rejected = 0;
-                self.refresh = Some(interval);
+        let due = self.latest.map(|latest| {
+            let lock = self.lock();
+            let clock = self.clock.get_or_insert_with(|| match lock {
+                Some((rate, hold)) => Clock::Display(Refreshes::new(rate, hold, latest)),
+                None => Clock::Wall {
+                    origin: latest,
+                    emitted: 1,
+                },
+            });
+            match clock {
+                Clock::Display(refreshes) => refreshes.frames_due(now),
+                Clock::Wall { origin, emitted } => {
+                    let elapsed = now.duration_since(*origin).as_secs_f64();
+                    let due = ((elapsed * self.fps) as u64 + 1).saturating_sub(*emitted);
+                    *emitted += due;
+                    due
+                }
+            }
+        });
+        match due {
+            Some(due @ 0..=MAX_CATCH_UP) => {
+                if due > 0 {
+                    self.latest = Some(now);
+                }
+                due
+            }
+            None | Some(_) => {
+                self.latest = Some(now);
+                self.clock = None;
+                1
             }
         }
     }
 
-    fn locked_refresh(&self) -> Option<f64> {
-        let refresh = self.refresh?;
-        let ratio = refresh * self.fps;
-        ((ratio - 1.0).abs() <= LOCK_TOLERANCE).then_some(refresh)
+    /// The display's rate and the refreshes that each frame is shown for,
+    /// when the game can follow it.
+    fn lock(&self) -> Option<(f64, u64)> {
+        let rate = self.refresh_rate?;
+        let hold = (rate / self.fps).round().max(1.0);
+        let ratio = hold * self.fps / rate;
+        ((ratio - 1.0).abs() <= LOCK_TOLERANCE).then_some((rate, hold as u64))
+    }
+}
+
+impl Refreshes {
+    fn new(rate: f64, hold: u64, origin: Instant) -> Refreshes {
+        Refreshes {
+            rate,
+            hold,
+            origin,
+            phase: 0.0,
+            averaged: 0,
+            observed: None,
+            current: 0,
+            shown: 0,
+            idle: false,
+        }
+    }
+
+    /// Frames due at the callback at `now`.
+    fn frames_due(&mut self, now: Instant) -> u64 {
+        self.reach(now);
+        let due = (self.current - self.shown) / self.hold;
+        self.shown += due * self.hold;
+        self.idle = due == 0;
+        due
+    }
+
+    /// Finds the refresh of the callback at `now`.
+    fn reach(&mut self, now: Instant) {
+        let elapsed = now.duration_since(self.origin).as_secs_f64() * self.rate;
+        let position = (elapsed - self.phase).max(0.0);
+        let (begun, nearest) = (position as u64, position.round() as u64);
+        // The callback after one with nothing to emulate waited for its
+        // refresh. Another may come late, up to the next refresh, but each
+        // refresh has one: a second in the same is early for the next.
+        let refresh = if self.idle || begun <= self.current {
+            nearest
+        } else {
+            begun
+        };
+        if refresh <= self.current {
+            // The display does not wait for its refreshes, so the callbacks of
+            // this one do not tell when it was.
+            self.observed = None;
+            return;
+        }
+        self.current = refresh;
+        if let Some(phase) = self.observed.take() {
+            self.averaged = (self.averaged + 1).min(AVERAGED);
+            self.phase += (phase - self.phase) / f64::from(self.averaged);
+        }
+        // With a frame at every refresh no callback is idle, and those of a
+        // game that keeps up are all in time.
+        if self.idle || self.hold == 1 {
+            self.observed = Some(elapsed - position.round());
+        }
     }
 }
 
@@ -124,67 +220,300 @@ mod tests {
 
     use super::*;
 
-    fn refreshes(frames: u32, hz: f64) -> Duration {
-        Duration::from_secs_f64(f64::from(frames) / hz)
+    /// A display and the compositor's callbacks for it, as
+    /// `hearth-compositor` sends them: with each frame it renders, which it
+    /// does as soon as the game commits when the frame before is on the
+    /// display, and else once it is. A refresh with nothing new has none.
+    struct Display {
+        /// Refreshes per second.
+        hz: f64,
+        /// Longest time, in seconds, by which an event of a refresh is late.
+        jitter: f64,
+        random: u32,
+        /// The refresh that shows the frame rendered last.
+        showing: u64,
     }
 
-    fn simulate(fps: f64, hz: f64, refreshes_count: u32) -> (Vec<u64>, Pacing) {
+    impl Display {
+        fn new(hz: f64, jitter: f64) -> Display {
+            Display {
+                hz,
+                jitter,
+                random: 1,
+                showing: 0,
+            }
+        }
+
+        /// The instant of the callback for a frame committed at `commit`, in
+        /// seconds. [`Display::showing`] is then the refresh that shows it.
+        fn callback(&mut self, commit: f64) -> f64 {
+            self.random = self
+                .random
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            let late = self.jitter * f64::from(self.random >> 16) / f64::from(u16::MAX);
+            let shown = self.showing as f64 / self.hz + late;
+            if commit < shown {
+                self.showing += 1;
+                return shown;
+            }
+            self.showing = self.showing.max((commit * self.hz) as u64) + 1;
+            commit
+        }
+    }
+
+    /// Longest lateness of a refresh's event on a fast display, in seconds. At
+    /// 240 Hz, a frame that takes 1.9 refreshes to emulate still makes the
+    /// second one: later, the display itself would show it for longer.
+    const JITTER: f64 = 0.3e-3;
+
+    /// Time to draw and commit a frame, in seconds.
+    const DRAWING: f64 = 50e-6;
+
+    /// A game that plays on a display.
+    struct Play {
+        pacing: Pacing,
+        start: Instant,
+        /// Seconds since `start` of the next callback.
+        now: f64,
+        /// Seconds that emulating a frame takes.
+        emulation: f64,
+        /// Frames emulated.
+        frames: u64,
+    }
+
+    impl Play {
+        fn new(fps: f64, emulation: f64) -> Play {
+            Play {
+                pacing: Pacing::new(fps),
+                start: Instant::now(),
+                now: 0.0,
+                emulation,
+                frames: 0,
+            }
+        }
+
+        /// Plays for `seconds` on `display`, which reports `reported`
+        /// refreshes per second. Returns the refreshes at which a new frame
+        /// appears.
+        fn on(&mut self, display: &mut Display, reported: f64, seconds: f64) -> Vec<u64> {
+            let end = self.now + seconds;
+            let mut shown = vec![];
+            self.pacing.set_refresh_rate(Some(reported));
+            while self.now < end {
+                let due = self
+                    .pacing
+                    .frames_due(self.start + Duration::from_secs_f64(self.now));
+                self.frames += due;
+                let commit = self.now + due as f64 * self.emulation + DRAWING;
+                self.now = display.callback(commit);
+                if due > 0 {
+                    shown.push(display.showing);
+                }
+            }
+            shown
+        }
+    }
+
+    /// For how many refreshes each frame is shown.
+    fn holds(shown: &[u64]) -> Vec<u64> {
+        shown.windows(2).map(|pair| pair[1] - pair[0]).collect()
+    }
+
+    const RATES: [f64; 3] = [60.0, 59.7275, 60.0988];
+    /// How long emulating a frame takes, in refreshes.
+    const EMULATION: [f64; 5] = [0.5, 1.05, 1.2, 1.5, 1.9];
+
+    #[test]
+    fn a_display_at_a_multiple_of_the_game_s_rate_shows_every_frame_as_long() {
+        for (hz, jitter) in [
+            (60.0, 0.0),
+            (60.0, 3e-3),
+            (120.0, 0.0),
+            (120.0, JITTER),
+            (240.0, 0.0),
+            (240.0, JITTER),
+        ] {
+            for fps in RATES {
+                for emulation in EMULATION {
+                    let hold = (hz / 60.0) as u64;
+                    let mut play = Play::new(fps, emulation / hz);
+                    let shown = play.on(&mut Display::new(hz, jitter), hz, 60.0);
+                    let case = format!(
+                        "{fps} fps at {hz} Hz, {emulation} refreshes to emulate, {jitter} s late"
+                    );
+                    assert_eq!(play.pacing.speed(), hz / (hold as f64 * fps), "{case}");
+                    // A game that takes longer than its frames last cannot
+                    // show each for as long.
+                    if emulation < hold as f64 {
+                        let holds = holds(&shown[10..]);
+                        assert!(
+                            holds.len() > 3500 && holds.iter().all(|&h| h == hold),
+                            "{case}: {holds:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_display_at_no_multiple_of_the_game_s_rate_keeps_the_game_s_rate() {
+        for (fps, hz) in [
+            (50.0, 60.0),
+            (60.0, 75.0),
+            (60.0, 90.0),
+            (60.0, 144.0),
+            (59.7275, 144.0),
+            (60.0, 165.0),
+        ] {
+            let mut play = Play::new(fps, 1e-3);
+            let shown = play.on(&mut Display::new(hz, JITTER), hz, 60.0);
+            assert!(
+                (play.frames as f64 - 60.0 * fps).abs() <= 2.0,
+                "{fps} fps at {hz} Hz: {} frames",
+                play.frames
+            );
+            let (short, long) = ((hz / fps).floor() as u64, (hz / fps).ceil() as u64);
+            assert!(
+                holds(&shown[10..])
+                    .iter()
+                    .all(|h| (short..=long).contains(h)),
+                "{fps} fps at {hz} Hz: {shown:?}"
+            );
+            assert_eq!(play.pacing.speed(), 1.0, "{fps} fps at {hz} Hz");
+        }
+    }
+
+    #[test]
+    fn a_frame_that_takes_long_to_emulate_delays_no_other() {
+        for (hz, emulation) in [(60.0, 1.6), (120.0, 2.6), (240.0, 4.6)] {
+            let hold = (hz / 60.0) as u64;
+            let mut display = Display::new(hz, JITTER);
+            let mut play = Play::new(60.0, 0.3 / hz);
+            play.on(&mut display, hz, 1.0);
+            play.emulation = emulation / hz;
+            while play.on(&mut display, hz, 0.5 / hz).is_empty() {}
+            play.emulation = 0.3 / hz;
+            let holds = holds(&play.on(&mut display, hz, 1.0));
+            assert!(
+                holds[1..].iter().all(|&h| h == hold),
+                "at {hz} Hz: {holds:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_display_slightly_off_its_reported_rate_is_followed() {
+        for reported in [60.0, 120.0, 240.0] {
+            for error in [-1e-4, 1e-4] {
+                let hold = (reported / 60.0) as u64;
+                let hz = reported * (1.0 + error);
+                let mut play = Play::new(60.0, 0.5 / hz);
+                let shown = play.on(&mut Display::new(hz, JITTER), reported, 600.0);
+                assert!(
+                    holds(&shown[10..]).iter().all(|&h| h == hold),
+                    "{hz} Hz reported as {reported}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_display_far_from_its_reported_rate_keeps_the_game_s_rate() {
+        // A virtual display may be slower than it says, or not wait at all:
+        // a callback then comes as soon as the game commits.
+        for (hz, reported) in [
+            (56.0, 60.0),
+            (59.0, 60.0),
+            (75.0, 60.0),
+            (1000.0, 60.0),
+            (1000.0, 120.0),
+            (1e6, 60.0),
+            (1e6, 120.0),
+        ] {
+            for emulation in [0.1e-3, 4e-3, 8e-3, 12e-3] {
+                let mut play = Play::new(60.0, emulation);
+                play.on(&mut Display::new(hz, 0.0), reported, 60.0);
+                assert!(
+                    (play.frames as f64 - 3600.0).abs() <= 3600.0 * 0.5 / f64::from(AVERAGED),
+                    "{hz} Hz reported as {reported}, {emulation} s to emulate: {} frames",
+                    play.frames
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_that_changes_display_is_shown_evenly_within_half_a_second() {
+        for (from, to) in [
+            (60.0, 120.0),
+            (75.0, 60.0),
+            (90.0, 120.0),
+            (120.0, 240.0),
+            (120.0, 60.0),
+        ] {
+            for emulation in [0.5, 0.9, 1.9] {
+                let hold = (to / 60.0) as u64;
+                if emulation > hold as f64 {
+                    continue;
+                }
+                let mut play = Play::new(59.7275, emulation / to);
+                play.on(&mut Display::new(from, JITTER), from, 5.0);
+                let mut display = Display::new(to, JITTER);
+                display.showing = (play.now * to) as u64;
+                play.on(&mut display, to, 0.5);
+                assert_eq!(play.pacing.speed(), to / (hold as f64 * 59.7275));
+                let holds = holds(&play.on(&mut display, to, 10.0));
+                assert!(
+                    holds.iter().all(|&h| h == hold),
+                    "{from} to {to} Hz, {emulation} refreshes to emulate: {holds:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_on_a_display_of_unknown_rate_keeps_its_own() {
         let start = Instant::now();
-        let mut pacing = Pacing::new(fps);
-        let due = (0..refreshes_count)
-            .map(|i| pacing.frames_due(start + refreshes(i, hz)))
-            .collect();
-        (due, pacing)
-    }
-
-    #[test]
-    fn a_game_boy_advance_on_a_60_hz_display_shows_one_frame_per_refresh() {
-        let (due, pacing) = simulate(59.7275, 60.0, 600);
-        assert!(due.iter().skip(30).all(|&d| d == 1), "{due:?}");
-        assert!((pacing.speed() - 60.0 / 59.7275).abs() < 1e-3);
-    }
-
-    #[test]
-    fn a_60_fps_game_on_a_90_hz_display_keeps_its_own_rate() {
-        let (due, pacing) = simulate(60.0, 90.0, 900);
-        let emitted: u64 = due.iter().sum();
-        assert!((599..=601).contains(&emitted), "{emitted}");
-        assert!(due.iter().all(|&d| d <= 1));
+        let mut pacing = Pacing::new(50.0);
+        let frames: u64 = (0..600)
+            .map(|i| pacing.frames_due(start + Duration::from_secs_f64(f64::from(i) / 60.0)))
+            .sum();
+        assert!((499..=501).contains(&frames), "{frames} frames");
         assert_eq!(pacing.speed(), 1.0);
     }
 
     #[test]
-    fn a_50_fps_game_on_a_60_hz_display_skips_no_frame() {
-        let (due, _) = simulate(50.0, 60.0, 600);
-        assert!((499..=501).contains(&due.iter().sum::<u64>()));
+    fn a_game_that_stops_following_the_display_ends_its_latest_frame_first() {
+        let start = Instant::now();
+        let at = |i: u32| start + Duration::from_secs_f64(f64::from(i) / 120.0);
+        let mut pacing = Pacing::new(60.0);
+        pacing.set_refresh_rate(Some(120.0));
+        assert_eq!(pacing.frames_due(at(0)), 1);
+        pacing.set_fps(50.0);
+        assert_eq!([1, 2, 3].map(|i| pacing.frames_due(at(i))), [0, 0, 1]);
     }
 
     #[test]
-    fn a_change_of_refresh_rate_is_followed() {
+    fn a_resumed_game_shows_a_frame_at_once() {
         let start = Instant::now();
         let mut pacing = Pacing::new(60.0);
-        for i in 0..60 {
-            pacing.frames_due(start + refreshes(i, 120.0));
-        }
-        let later = start + refreshes(60, 120.0);
-        for i in 0..120 {
-            pacing.frames_due(later + refreshes(i, 60.0));
-        }
-        assert!(
-            (pacing.speed() - 1.0).abs() < 1e-3,
-            "not locked to 60 Hz: {}",
-            pacing.speed()
-        );
+        pacing.set_refresh_rate(Some(120.0));
+        assert_eq!(pacing.frames_due(start), 1);
+        pacing.restart();
+        assert_eq!(pacing.frames_due(start + Duration::from_millis(8)), 1);
     }
 
     #[test]
     fn a_stall_is_not_caught_up() {
-        let start = Instant::now();
-        let mut pacing = Pacing::new(50.0);
-        let hz = 75.0;
-        for i in 0..10 {
-            pacing.frames_due(start + refreshes(i, hz));
+        for refresh_rate in [None, Some(50.0), Some(75.0)] {
+            let start = Instant::now();
+            let mut pacing = Pacing::new(50.0);
+            pacing.set_refresh_rate(refresh_rate);
+            pacing.frames_due(start);
+            assert_eq!(pacing.frames_due(start + Duration::from_secs(2)), 1);
+            assert_eq!(pacing.frames_due(start + Duration::from_millis(2020)), 1);
         }
-        assert_eq!(pacing.frames_due(start + Duration::from_secs(2)), 1);
     }
 }

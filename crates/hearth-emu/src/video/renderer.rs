@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use super::fill::Fill;
 use super::original::{self, Cache, Original, Probe, Settled};
+use super::pass::Image;
 use super::rendering::{Inputs, Kind, Rendering, State};
 use crate::libretro::{Frame, PixelFormat};
 use crate::video::layout::{self, Rect};
@@ -107,7 +108,7 @@ struct Blit {
 impl Blit {
     /// # Safety
     /// The context is current.
-    unsafe fn draw(self, gl: &glow::Context, picture: original::Image, crop: (f32, f32)) {
+    unsafe fn draw(self, gl: &glow::Context, picture: Image, crop: (f32, f32)) {
         // SAFETY: guaranteed by the caller.
         unsafe {
             gl.use_program(Some(self.program));
@@ -177,7 +178,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(gl: &glow::Context, format: PixelFormat) -> anyhow::Result<Renderer> {
+    pub fn new(gl: &Rc<glow::Context>, format: PixelFormat) -> anyhow::Result<Renderer> {
         let fragment = format!(
             "#version 300 es\n{PRECISION}{}\n{FRAGMENT_SHADER}",
             texel_function(format)
@@ -272,10 +273,24 @@ impl Renderer {
         Ok(())
     }
 
+    /// The game's screen goes on for one frame of the game.
+    pub fn frame_passed(&mut self) {
+        if let Some(original) = &mut self.original {
+            original.frame_passed();
+        }
+    }
+
+    /// The game's screen stays on the latest frame.
+    pub fn frame_stays(&mut self) {
+        if let Some(original) = &mut self.original {
+            original.frame_stays();
+        }
+    }
+
     /// The core's texture and the size of the frame it holds.
-    fn latest(&self) -> Option<original::Image> {
+    fn latest(&self) -> Option<Image> {
         let (texture, size) = (self.texture.as_ref()?, self.frame?);
-        Some(original::Image {
+        Some(Image {
             texture: texture.texture,
             size,
         })
@@ -343,7 +358,7 @@ impl Renderer {
                     Picture::Original,
                     Rendering::Television(_) | Rendering::Lcd(_),
                 ) => {
-                    let frame = original::Image { texture, size };
+                    let frame = Image { texture, size };
                     let placement = original::Picture {
                         size: (picture.width, picture.height),
                         origin_x: picture.x,
@@ -360,7 +375,7 @@ impl Renderer {
                 && (picture.width < screen.0 || picture.height < screen.1)
             {
                 let crop = layout::cover(screen, picture);
-                self.fill.draw(gl, screen, || match original {
+                self.fill.draw(screen, || match original {
                     Some(image) => blit.draw(gl, image, crop),
                     None => scene.draw(gl, texture, size, SOFT, crop),
                 })?;
