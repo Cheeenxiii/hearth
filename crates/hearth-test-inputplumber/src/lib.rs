@@ -254,6 +254,23 @@ fn emit_input_event(
     )
 }
 
+/// Sends an event of the device where its mode routes it; returns whether
+/// that is its D-Bus target.
+fn send(
+    connection: &Connection,
+    index: u32,
+    mode: &mut ModeState,
+    event: &str,
+    value: f64,
+) -> anyhow::Result<bool> {
+    match mode.route(event, value) {
+        Route::Reported => emit_input_event(connection, index, event, value)?,
+        Route::AlreadyReported => {}
+        Route::Passed => return Ok(false),
+    }
+    Ok(true)
+}
+
 /// A debug target the manager created.
 struct DebugTarget {
     /// Tells it from the targets that had the same path before it.
@@ -1055,33 +1072,34 @@ impl FakeInputPlumber {
     /// it, and goes to the virtual gamepad otherwise, where nothing observes
     /// it.
     pub fn emit(&self, index: u32, event: &str, value: f64) -> anyhow::Result<()> {
-        self.send(index, event, value).map(drop)
+        let connection = self.connection()?;
+        let mut state = self.shared.lock();
+        let mode = state.modes.entry(index).or_default();
+        send(connection, index, mode, event, value).map(drop)
     }
 
     /// Like [`FakeInputPlumber::emit`], but fails unless the event reaches
     /// the D-Bus target, so that a scenario observes what the compositor
     /// does with it rather than what the fake's mode does.
     pub fn emit_intercepted(&self, index: u32, event: &str, value: f64) -> anyhow::Result<()> {
-        if !self.send(index, event, value)? {
-            bail!(
-                "controller {index} in mode {} does not intercept {event}",
-                self.mode(index)
-            );
-        }
-        Ok(())
+        self.emit_sequence(index, &[(event, value)]).map(drop)
     }
 
-    /// Sends `event` where the controller's mode routes it; returns whether
-    /// that is its D-Bus target.
-    fn send(&self, index: u32, event: &str, value: f64) -> anyhow::Result<bool> {
+    /// Like [`FakeInputPlumber::emit_intercepted`] for several events, with
+    /// no mode written between them; returns the mode they leave.
+    pub fn emit_sequence(&self, index: u32, events: &[(&str, f64)]) -> anyhow::Result<u32> {
         let connection = self.connection()?;
         let mut state = self.shared.lock();
-        match state.modes.entry(index).or_default().route(event, value) {
-            Route::Reported => emit_input_event(connection, index, event, value)?,
-            Route::AlreadyReported => {}
-            Route::Passed => return Ok(false),
+        let mode = state.modes.entry(index).or_default();
+        for &(event, value) in events {
+            if !send(connection, index, mode, event, value)? {
+                bail!(
+                    "controller {index} in mode {} does not intercept {event}",
+                    mode.current
+                );
+            }
         }
-        Ok(true)
+        Ok(mode.current)
     }
 
     /// The report of the controller's state, as its debug target emits it:

@@ -64,8 +64,13 @@ impl Rig {
 
     /// Presses and releases a button; both reach the compositor.
     fn press(&self, event: &str) -> anyhow::Result<()> {
-        self.emit(event, 1.0)?;
-        self.emit(event, 0.0)
+        self.send(&[(event, 1.0), (event, 0.0)]).map(drop)
+    }
+
+    /// Sends events that all reach the compositor, before any mode it writes
+    /// in answer to one of them; returns the mode they leave.
+    fn send(&self, events: &[(&str, f64)]) -> anyhow::Result<u32> {
+        self.plumber.emit_sequence(self.controller, events)
     }
 
     /// Presses and releases a button, which reaches the compositor only if
@@ -146,9 +151,14 @@ fn actions_reach_the_shell_only_while_it_has_focus() -> anyhow::Result<()> {
     // which must keep it from the shell. Events of one controller arrive
     // in order: once the second guide has reached the shell, the accept
     // press before it would have too.
-    rig.press("ui_guide")?;
-    rig.press("ui_accept")?;
-    rig.press("ui_guide")?;
+    rig.send(&[
+        ("ui_guide", 1.0),
+        ("ui_guide", 0.0),
+        ("ui_accept", 1.0),
+        ("ui_accept", 0.0),
+        ("ui_guide", 1.0),
+        ("ui_guide", 0.0),
+    ])?;
     shell.wait_for("two guides during the game", |state| {
         state
             .shell_events
@@ -225,12 +235,8 @@ fn guide_in_pass_mode_gets_the_game_mode_written_back() -> anyhow::Result<()> {
     let writes = rig.plumber.mode_writes(rig.controller).len();
 
     let pressed_at = Instant::now();
-    rig.press("ui_guide")?;
-    ensure!(
-        rig.plumber.mode(rig.controller) == CAPTURED_MODE,
-        "guide in pass mode left mode {}",
-        rig.plumber.mode(rig.controller)
-    );
+    let mode = rig.send(&[("ui_guide", 1.0), ("ui_guide", 0.0)])?;
+    ensure!(mode == CAPTURED_MODE, "guide in pass mode left mode {mode}");
     shell.wait_shell_event("guide during the game", |event| {
         *event == pressed(Action::Guide)
     })?;
@@ -290,10 +296,15 @@ fn a_press_held_across_a_game_does_not_swallow_the_next_one() -> anyhow::Result<
     // mode is written back: the accept release, and a new press, reach
     // the compositor during the game, which must keep them from the shell.
     // The second guide orders them before the check.
-    rig.press("ui_guide")?;
-    rig.emit("ui_accept", 0.0)?;
-    rig.press("ui_accept")?;
-    rig.press("ui_guide")?;
+    rig.send(&[
+        ("ui_guide", 1.0),
+        ("ui_guide", 0.0),
+        ("ui_accept", 0.0),
+        ("ui_accept", 1.0),
+        ("ui_accept", 0.0),
+        ("ui_guide", 1.0),
+        ("ui_guide", 0.0),
+    ])?;
     shell.wait_for("two guides during the game", |state| {
         state
             .shell_events
@@ -384,12 +395,8 @@ fn quick_during_a_game_reaches_the_shell_and_leaves_the_game_mode() -> anyhow::R
     foreground_game(&mut shell, "game-a")?;
     rig.wait_mode(GAME_MODE)?;
 
-    rig.press("ui_quick")?;
-    ensure!(
-        rig.plumber.mode(rig.controller) == GAME_MODE,
-        "quick in pass mode left mode {}",
-        rig.plumber.mode(rig.controller)
-    );
+    let mode = rig.send(&[("ui_quick", 1.0), ("ui_quick", 0.0)])?;
+    ensure!(mode == GAME_MODE, "quick in pass mode left mode {mode}");
     shell.wait_shell_event_after(
         "quick pressed and released during the game",
         |event| *event == pressed(Action::Quick),
