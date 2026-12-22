@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use super::import::Copying;
 use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Shell, Subject};
 use crate::drives::{Drive, DriveId};
 use crate::updates::{Failure, Report, Update};
@@ -95,6 +96,10 @@ struct Source {
     /// Whether what it holds is announced.
     announce: bool,
     held: Held,
+    /// How many looks have not answered yet: only the last one counts.
+    looks: usize,
+    /// Whether the stage closed over its offer, to look at it again.
+    withdrawn: bool,
 }
 
 impl Source {
@@ -163,6 +168,16 @@ impl SystemUpdate {
         }
     }
 
+    /// Whether the only update there is, on a drive, is damaged.
+    pub fn damaged(&self) -> bool {
+        self.progress == Progress::None
+            && self.offer().is_none()
+            && self
+                .sources
+                .iter()
+                .any(|source| source.held == Held::Untrusted)
+    }
+
     fn source_mut(&mut self, drive: DriveId) -> Option<&mut Source> {
         self.sources.iter_mut().find(|source| source.drive == drive)
     }
@@ -201,7 +216,6 @@ impl Shell {
 
     /// Looks for an update on each of `drives` that is new or changed.
     pub(super) fn follow_update_drives(&mut self, drives: &[Drive]) -> Vec<Effect> {
-        let offered = self.update.offer().map(|update| update.drive);
         let mut effects = Vec::new();
         let mut before = std::mem::take(&mut self.update.sources);
         for drive in drives {
@@ -210,6 +224,10 @@ impl Shell {
                 .position(|source| source.drive == drive.id && source.mounts == drive.mounts)
                 .map(|index| before.remove(index));
             let source = known.unwrap_or_else(|| {
+                let (mut looks, withdrawn) = before
+                    .iter()
+                    .find(|source| source.drive == drive.id)
+                    .map_or((0, false), |source| (source.looks, source.withdrawn));
                 let held = if drive.mounts.is_empty() {
                     Held::Nothing
                 } else {
@@ -217,6 +235,7 @@ impl Shell {
                         drive: drive.id,
                         mounts: drive.mounts.clone(),
                     });
+                    looks += 1;
                     Held::Unknown
                 };
                 Source {
@@ -224,19 +243,28 @@ impl Shell {
                     mounts: drive.mounts.clone(),
                     announce: drive.plugged_in,
                     held,
+                    looks,
+                    withdrawn,
                 }
             });
             self.update.sources.push(source);
         }
-        if let Some(gone) = offered
-            && self.update.source_mut(gone).is_none()
-        {
-            self.notices.remove(Subject::Update);
+        let lost = self.close_lost_offer();
+        if let Some(source) = lost.and_then(|drive| self.update.source_mut(drive)) {
+            source.withdrawn = true;
         }
-        if let Some(gone) = self.close_lost_offer()
-            && self.update.source_mut(gone).is_none()
-        {
-            self.tell_update(NoticeKind::DriveRemoved);
+        for gone in before {
+            let drive = gone.drive;
+            if self.update.source_mut(drive).is_some() {
+                continue;
+            }
+            self.notices.remove(Subject::UpdateOn(drive));
+            // The end of a copy from the drive tells of its removal.
+            if (gone.withdrawn || lost == Some(drive))
+                && self.import.copying().map(Copying::drive) != Some(drive)
+            {
+                self.tell_of_update_on(drive, NoticeKind::DriveRemoved);
+            }
         }
         if let Progress::Stopped {
             stop,
@@ -249,6 +277,14 @@ impl Shell {
             *stop = Stop::DriveRemoved;
         }
         effects
+    }
+
+    /// Withdraws what `drive` offers, once the end of a copy from it has told
+    /// that it is gone.
+    pub(super) fn forget_update_drive(&mut self, drive: DriveId) {
+        self.update.sources.retain(|source| source.drive != drive);
+        self.notices.remove(Subject::UpdateOn(drive));
+        self.close_lost_offer();
     }
 
     /// Closes the stage when its drive holds the update it offers no longer;
@@ -325,7 +361,12 @@ impl Shell {
         let Some(source) = self.update.source_mut(drive) else {
             return;
         };
+        source.looks = source.looks.saturating_sub(1);
+        if source.looks > 0 || source.mounts.is_empty() {
+            return;
+        }
         source.held = held;
+        source.withdrawn = false;
         self.close_lost_offer();
         let Some(source) = self.update.source_mut(drive) else {
             return;
@@ -333,27 +374,33 @@ impl Shell {
         if std::mem::take(&mut source.announce)
             && let Some(notice) = notice
         {
-            self.announce_update(notice);
+            self.announce_update(drive, notice);
         }
         self.announce_scan(drive);
     }
 
-    /// Tells of an update found, unless the screens of the update show it, or
-    /// one that waits for the restart takes its place.
-    fn announce_update(&mut self, kind: NoticeKind) {
+    /// Tells of the update that `drive` holds, unless the screens of the
+    /// update show it, or one that waits for the restart takes its place.
+    fn announce_update(&mut self, drive: DriveId, kind: NoticeKind) {
         let shown = self.settings_open()
-            && matches!(
-                self.settings_screen.place(),
-                Place::Update | Place::UpdateStage { .. }
-            );
+            && match self.settings_screen.place() {
+                Place::Update => kind != NoticeKind::UpdateDamaged || self.update.damaged(),
+                Place::UpdateStage { .. } => kind != NoticeKind::UpdateDamaged,
+                _ => false,
+            };
         if !shown
             && matches!(
                 self.update.progress,
                 Progress::None | Progress::Stopped { .. }
             )
         {
-            self.tell_update(kind);
+            self.tell_of_update_on(drive, kind);
         }
+    }
+
+    fn tell_of_update_on(&mut self, drive: DriveId, kind: NoticeKind) {
+        self.notices
+            .push(kind, Subject::UpdateOn(drive), self.now_ms);
     }
 
     fn tell_update(&mut self, kind: NoticeKind) {
@@ -437,6 +484,7 @@ impl Shell {
                     percent: 0,
                     drive: Some(update.drive),
                 };
+                self.notices.remove(Subject::UpdateOn(drive));
                 self.show_update_step(UpdateStep::Applying);
                 vec![Effect::ApplyUpdate(update)]
             }

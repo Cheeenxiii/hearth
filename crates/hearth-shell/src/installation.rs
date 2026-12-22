@@ -3,20 +3,28 @@
 //! "Installation", `docs/adr/0028-updates-and-installation-by-systemd.md`).
 
 use std::convert::Infallible;
-use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::time::{Duration, SystemTime};
+use std::{fs, io};
 
 use async_io::Timer;
 use futures_util::future::{self, Either};
 use serde::Deserialize;
+use tracing::{error, info};
 use zbus::Connection;
 
-use crate::system_units;
+use crate::{bus, logind, system_units};
 
-/// The progress that systemd-repart reports, one JSON text after another.
-pub const PROGRESS: &str = "/run/hearth-install/progress";
+/// What the installer shares with `hearth-install@.service`.
+pub const DIRECTORY: &str = "/run/hearth-install";
+pub const KERNEL_COMMAND_LINE: &str = "/proc/cmdline";
+/// In the directory: the progress that systemd-repart reports, one JSON text
+/// after another.
+const PROGRESS: &str = "progress";
+/// In the directory: what the installed system starts with, among which the
+/// record of the first boot.
+const FIRST_BOOT_RECORD: &str = "state/first-boot.toml";
 /// The start of a JSON text in a sequence of them (RFC 7464).
 const RECORD_SEPARATOR: u8 = 0x1E;
 /// The definition of the partition that takes nearly all of the time.
@@ -33,6 +41,32 @@ pub struct Disk {
     pub size: u64,
 }
 
+/// Whether the console started from the installation medium, which offers
+/// nothing but to install the system, as its `kernel_command_line` tells.
+pub fn is_offered(kernel_command_line: &Path) -> io::Result<bool> {
+    fs::read_to_string(kernel_command_line).map(|line| asks_to_install(&line))
+}
+
+/// Where to record the first boot for the installed system, in `directory`.
+pub fn first_boot_record(directory: &Path) -> PathBuf {
+    directory.join(FIRST_BOOT_RECORD)
+}
+
+fn asks_to_install(kernel_command_line: &str) -> bool {
+    kernel_command_line
+        .split_ascii_whitespace()
+        .any(|word| word == "hearth.installer")
+}
+
+/// How an installation goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// This much of the system is copied, in percent.
+    Progress(u8),
+    Installed,
+    Failed,
+}
+
 /// What systemd-repart tells of its work.
 #[derive(Deserialize)]
 struct Progress {
@@ -42,9 +76,39 @@ struct Progress {
     progress: Option<u8>,
 }
 
+/// Installs the system on each disk that `disks` brings, until their channel
+/// closes. `directory` is [`DIRECTORY`] but in tests.
+pub async fn serve(
+    directory: PathBuf,
+    disks: async_channel::Receiver<Disk>,
+    report: impl Fn(Report),
+) {
+    let progress = directory.join(PROGRESS);
+    while let Ok(disk) = disks.recv().await {
+        info!(disk = disk.name, "installing");
+        let installed = async {
+            // Writing takes as long as the disk does.
+            let bus = bus::system_waiting(None).await?;
+            let _awake = logind::stay_awake(&bus, "Install the system").await;
+            let copied = |percent| report(Report::Progress(percent));
+            install(&bus, &disk, &progress, copied).await
+        };
+        report(match installed.await {
+            Ok(()) => {
+                info!("installed");
+                Report::Installed
+            }
+            Err(error) => {
+                error!(%error, "cannot install");
+                Report::Failed
+            }
+        });
+    }
+}
+
 /// Erases `disk` and writes the system to it. Reports how far it is, in
 /// percent, as `progress` tells, but not the end.
-pub async fn install(
+async fn install(
     bus: &Connection,
     disk: &Disk,
     progress: &Path,
@@ -101,7 +165,6 @@ fn copied(texts: &[u8]) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::path::PathBuf;
 
     use async_io::block_on;
     use hearth_test_inputplumber::SystemBus;
@@ -206,6 +269,12 @@ mod tests {
             assert_eq!(*reports.borrow(), [30, 100]);
         }
         Ok(())
+    }
+
+    #[test]
+    fn only_its_medium_offers_the_installation() {
+        assert!(asks_to_install("quiet splash hearth.installer\n"));
+        assert!(!asks_to_install("quiet hearth.installer.log=1 splash\n"));
     }
 
     #[test]

@@ -156,7 +156,9 @@ impl Console {
                 | Subject::Displays
                 | Subject::Import
                 | Subject::Drive(_)
-                | Subject::Update => None,
+                | Subject::Update
+                | Subject::Installation
+                | Subject::UpdateOn(_) => None,
             })
             .collect()
     }
@@ -431,16 +433,16 @@ fn the_players_follow_the_controllers_once_each_change_is_done() -> TestResult {
     ] {
         assert_eq!(console.input(Input::Controller(event)), []);
     }
-    assert_eq!(console.shell.players(), [] as [u32; 0]);
+    assert_eq!(console.shell.controllers().players(), [] as [u32; 0]);
     console.input(Input::Controller(ControllerEvent::Done));
-    assert_eq!(console.shell.players(), [1, 2]);
+    assert_eq!(console.shell.controllers().players(), [1, 2]);
     console.input(Input::Controller(ControllerEvent::Removed { id: 1 }));
     console.input(Input::Controller(ControllerEvent::Player {
         id: 2,
         number: 1,
     }));
     console.input(Input::Controller(ControllerEvent::Done));
-    assert_eq!(console.shell.players(), [1]);
+    assert_eq!(console.shell.controllers().players(), [1]);
     Ok(())
 }
 
@@ -2169,6 +2171,21 @@ fn a_restarted_shell_watches_a_running_game_in_front() -> TestResult {
 }
 
 #[test]
+fn a_restarted_shell_that_finds_a_game_does_not_repeat_the_first_boot() -> TestResult {
+    let mut console = first_boot(Step::Language)?;
+    console.input(Input::Foreground(None));
+    console.input(Input::GameMapped(UNIT.into()));
+    console.input(Input::Recovered(Some(RecoveredGame {
+        game: 2,
+        instance: UNIT.into(),
+        paused: true,
+    })));
+    assert!(matches!(console.screen(), Screen::Home { .. }));
+    assert_eq!(console.first_boot_step(), None);
+    Ok(())
+}
+
+#[test]
 fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
     let mut shell = Shell::new(library(10)?, Settings::default());
     shell.handle(
@@ -2977,6 +2994,30 @@ fn a_display_that_takes_the_picture_during_sleep_is_told_at_the_wake() -> TestRe
 fn short_power_press(console: &mut Console) -> Vec<Effect> {
     console.input(Input::PowerKey { pressed: true });
     console.input(Input::PowerKey { pressed: false })
+}
+
+#[test]
+fn a_row_of_the_menu_that_goes_and_returns_under_the_power_menu_keeps_its_focus() -> TestResult {
+    let mut console = handheld(3)?;
+    console.input(Input::SleepAvailable(false));
+    console.input(Input::Brightness(Some(50)));
+    console.press(Action::Guide);
+    console.press(Action::Down);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Brightness));
+    short_power_press(&mut console);
+    console.connect_television();
+    console.configured(1, &[TELEVISION], TELEVISION);
+    assert!(
+        !console
+            .shell
+            .menu_entries()
+            .contains(&MenuEntry::Brightness)
+    );
+    console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
+    console.configured(0, &[PANEL], PANEL);
+    console.press(Action::Back);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Brightness));
+    Ok(())
 }
 
 /// Opens the power menu from the HOME menu, over home.
@@ -4315,6 +4356,696 @@ fn a_drive_there_before_the_removal_leaves_what_it_says() -> ImportResult {
     Ok(())
 }
 
+const NOON: Input = Input::Clock {
+    date: Date {
+        year: 2027,
+        month: 1,
+        day: 31,
+    },
+    time: Time {
+        hour: 12,
+        minute: 0,
+    },
+};
+
+/// The language the default is not.
+fn french() -> Language {
+    Language::all()
+        .find(|language| language.locale() == "fr_FR")
+        .unwrap_or_default()
+}
+
+/// A console whose first boot shows `step`, with the controllers 1 and 2.
+fn first_boot(step: Step) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(3)?;
+    for id in [1, 2] {
+        console.controller(ControllerEvent::Connected { id });
+        console.controller(ControllerEvent::Player { id, number: id });
+    }
+    console.controller(ControllerEvent::Done);
+    console.shell.begin_first_boot(step);
+    Ok(console)
+}
+
+impl Console {
+    fn controller(&mut self, event: ControllerEvent) {
+        assert_eq!(self.input(Input::Controller(event)), []);
+    }
+
+    /// A of the controller `id`.
+    fn accept_of(&mut self, id: u32) -> Vec<Effect> {
+        self.controller(ControllerEvent::Active { id });
+        self.press(Action::Accept)
+    }
+
+    fn first_boot_step(&self) -> Option<Step> {
+        self.shell.first_boot().map(FirstBoot::step)
+    }
+
+    /// The controller that has the focus, and whether it responds.
+    fn focused_controller(&self) -> Option<(u32, bool)> {
+        let first_boot = self.shell.first_boot()?;
+        let id = first_boot.controller(self.shell.controllers())?;
+        Some((id, first_boot.responds(id)))
+    }
+
+    fn clock_row(&self) -> Option<ClockRow> {
+        self.shell.first_boot().map(FirstBoot::clock_row)
+    }
+
+    /// Moves down the date and time step to `row`.
+    fn focus_clock_row(&mut self, row: ClockRow) {
+        while self.clock_row() != Some(row) {
+            assert_eq!(self.press(Action::Down), []);
+        }
+    }
+
+    /// Edits the date: its day is one more than the clock's.
+    fn edit_date(&mut self) {
+        self.focus_clock_row(ClockRow::Date);
+        assert_eq!(self.press(Action::Accept), [Effect::ReadClock]);
+        assert_eq!(self.input(NOON), []);
+        assert_eq!(self.press(Action::Up), []);
+        assert_eq!(self.shell.editor().map(|editor| editor.date.day), Some(1));
+    }
+}
+
+#[test]
+fn the_first_boot_goes_through_its_steps_to_home_and_records_each() -> TestResult {
+    let mut console = first_boot(Step::Language)?;
+    assert_eq!(*console.screen(), Screen::FirstBoot);
+    assert_eq!(console.first_boot_step(), Some(Step::Language));
+    assert_eq!(
+        console.accept_of(1),
+        [
+            Effect::SetLanguage(Language::default()),
+            Effect::RecordFirstBoot(Step::Language)
+        ]
+    );
+    assert_eq!(console.first_boot_step(), Some(Step::Controller));
+    assert_eq!(console.accept_of(1), [], "the first press only checks it");
+    assert_eq!(
+        console.accept_of(1),
+        [Effect::RecordFirstBoot(Step::Controller)]
+    );
+    assert_eq!(console.first_boot_step(), Some(Step::DateAndTime));
+    assert_eq!(console.clock_row(), Some(ClockRow::TimeZone));
+    console.focus_clock_row(ClockRow::Next);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    assert_eq!(
+        console.accept_of(1),
+        [Effect::RecordFirstBoot(Step::DateAndTime)]
+    );
+    assert_eq!(console.first_boot_step(), Some(Step::InterfaceSize));
+    assert_eq!(
+        console.accept_of(1),
+        [
+            Effect::StoreSettings,
+            Effect::RecordFirstBoot(Step::InterfaceSize)
+        ]
+    );
+    assert_eq!(console.first_boot_step(), Some(Step::Games));
+    assert_eq!(console.accept_of(1), [Effect::RecordFirstBoot(Step::Games)]);
+    assert_eq!(console.shell.first_boot(), None);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().recent_focus, 0);
+    Ok(())
+}
+
+#[test]
+fn the_first_boot_offers_to_import_the_games_of_a_drive() -> ImportResult {
+    let found = three_games()?;
+    let mut console = first_boot(Step::Games)?;
+    let button = |console: &Console| {
+        let games = console.shell.import().new_games();
+        let first_boot = console.shell.first_boot();
+        first_boot.map(|first_boot| (first_boot.games_button(games), games))
+    };
+    assert_eq!(button(&console), Some((GamesButton::Home, 0)));
+    console.drives(&[1]);
+    assert_eq!(button(&console), Some((GamesButton::Home, 0)));
+    console.scanned(1, Some(&found));
+    assert_eq!(button(&console), Some((GamesButton::Import, 2)));
+    assert_eq!(console.kinds(), [], "the button shows the games");
+    console.drives(&[]);
+    assert_eq!(button(&console), Some((GamesButton::Home, 0)));
+
+    console.press(Action::Up);
+    console.drives(&[2]);
+    console.scanned(2, Some(&found));
+    assert_eq!(
+        button(&console),
+        Some((GamesButton::PrepareDrive, 2)),
+        "the player had moved there"
+    );
+    console.presses(Action::Down, 2);
+    console.press(Action::Guide);
+    console.press(Action::Back);
+    assert_eq!(button(&console), Some((GamesButton::Home, 2)));
+    console.press(Action::Up);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::RecordFirstBoot(Step::Games), Effect::ReadFreeSpace]
+    );
+    assert_eq!(console.shell.first_boot(), None);
+    assert_eq!(console.step(), Some(ImportStep::Choose));
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    Ok(())
+}
+
+#[test]
+fn the_games_of_a_drive_are_announced_on_the_other_steps() -> ImportResult {
+    let mut console = first_boot(Step::InterfaceSize)?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&three_games()?));
+    assert_eq!(console.kinds(), [NoticeKind::GamesToImport(2)]);
+    Ok(())
+}
+
+#[test]
+fn the_help_on_drives_leads_back_to_the_last_step() -> TestResult {
+    let mut console = first_boot(Step::Games)?;
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    let help = |console: &Console| console.shell.first_boot().map(FirstBoot::help);
+    assert_eq!(help(&console), Some(true));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(help(&console), Some(false));
+    assert_eq!(console.first_boot_step(), Some(Step::Games));
+    assert_eq!(
+        console
+            .shell
+            .first_boot()
+            .map(|first_boot| first_boot.games_button(0)),
+        Some(GamesButton::PrepareDrive)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_does_not_go_on_into_the_next_step() -> TestResult {
+    let mut console = first_boot(Step::InterfaceSize)?;
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    let scale = |console: &Console| console.shell.first_boot().map(FirstBoot::ui_scale);
+    assert_eq!(scale(&console), Some(UiScale::Large));
+    console.wait(5_000);
+    assert_eq!(scale(&console), Some(UiScale::Large));
+    Ok(())
+}
+
+#[test]
+fn a_language_and_a_size_apply_only_once_chosen() -> TestResult {
+    let mut console = first_boot(Step::Language)?;
+    assert_eq!(console.press(Action::Down), []);
+    assert_eq!(
+        console.shell.first_boot().map(FirstBoot::language),
+        Some(french())
+    );
+    assert_eq!(console.shell.language(), Language::default());
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::SetLanguage(french()),
+            Effect::RecordFirstBoot(Step::Language)
+        ]
+    );
+    assert_eq!(console.shell.language(), french());
+
+    let mut console = first_boot(Step::InterfaceSize)?;
+    assert_eq!(console.press(Action::Down), []);
+    assert_eq!(console.shell.preferences().ui_scale, UiScale::Standard);
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::StoreSettings,
+            Effect::RecordFirstBoot(Step::InterfaceSize)
+        ]
+    );
+    assert_eq!(console.shell.preferences().ui_scale, UiScale::Large);
+    Ok(())
+}
+
+#[test]
+fn back_returns_to_what_led_on_or_to_the_current_value() -> TestResult {
+    let mut console = first_boot(Step::Language)?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.accept_of(2);
+    console.accept_of(2);
+    console.focus_clock_row(ClockRow::Next);
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.first_boot_step(), Some(Step::Games));
+
+    assert_eq!(console.press(Action::Back), []);
+    let scale = |console: &Console| console.shell.first_boot().map(FirstBoot::ui_scale);
+    assert_eq!(scale(&console), Some(UiScale::Larger));
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.first_boot_step(), Some(Step::DateAndTime));
+    assert_eq!(console.clock_row(), Some(ClockRow::Next));
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.first_boot_step(), Some(Step::Controller));
+    assert_eq!(console.focused_controller(), Some((2, true)));
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(
+        console.shell.first_boot().map(FirstBoot::language),
+        Some(french())
+    );
+    assert_eq!(console.press(Action::Back), [Effect::Boundary(None)]);
+    assert_eq!(console.first_boot_step(), Some(Step::Language));
+
+    console.press(Action::Accept);
+    assert_eq!(
+        console.focused_controller(),
+        Some((1, false)),
+        "a step left by B starts afresh"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_first_boot_resumes_at_a_step_and_back_shows_those_before() -> TestResult {
+    let mut console = first_boot(Step::InterfaceSize)?;
+    assert_eq!(console.first_boot_step(), Some(Step::InterfaceSize));
+    console.press(Action::Back);
+    assert_eq!(console.first_boot_step(), Some(Step::DateAndTime));
+    assert_eq!(
+        console.clock_row(),
+        Some(ClockRow::TimeZone),
+        "nothing led on from it in this boot"
+    );
+    console.press(Action::Back);
+    assert_eq!(console.focused_controller(), Some((1, false)));
+    console.press(Action::Back);
+    assert_eq!(console.first_boot_step(), Some(Step::Language));
+    Ok(())
+}
+
+#[test]
+fn a_controller_goes_on_once_it_is_focused_and_responds() -> TestResult {
+    let mut console = first_boot(Step::Controller)?;
+    assert_eq!(console.focused_controller(), Some((1, false)));
+    assert_eq!(console.accept_of(2), []);
+    assert_eq!(console.focused_controller(), Some((2, true)));
+    assert_eq!(console.accept_of(1), [], "the other one is focused");
+    assert_eq!(console.focused_controller(), Some((1, true)));
+    assert_eq!(
+        console.accept_of(2),
+        [],
+        "it has answered but lost the focus"
+    );
+    assert_eq!(console.focused_controller(), Some((2, true)));
+    assert_eq!(console.first_boot_step(), Some(Step::Controller));
+    console.press(Action::Up);
+    assert_eq!(console.focused_controller(), Some((1, true)));
+    assert_eq!(
+        console.accept_of(1),
+        [Effect::RecordFirstBoot(Step::Controller)]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_focus_leaves_a_controller_that_is_removed() -> TestResult {
+    let mut console = first_boot(Step::Controller)?;
+    console.accept_of(2);
+    console.controller(ControllerEvent::Removed { id: 2 });
+    console.controller(ControllerEvent::Done);
+    assert_eq!(console.focused_controller(), Some((1, false)));
+    assert_eq!(console.accept_of(1), []);
+    assert_eq!(
+        console.accept_of(1),
+        [Effect::RecordFirstBoot(Step::Controller)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_keyboard_alone_goes_on_without_a_controller() -> TestResult {
+    let mut console = Console::new(0)?;
+    console.shell.begin_first_boot(Step::Controller);
+    assert_eq!(console.focused_controller(), None);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::RecordFirstBoot(Step::Controller)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_date_and_a_time_are_kept_with_a_and_dropped_with_b() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.edit_date();
+    assert_eq!(
+        console.press(Action::Left),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.shell.editor(), None);
+    assert_eq!(console.clock_row(), Some(ClockRow::Date));
+
+    console.edit_date();
+    let kept = Date {
+        year: 2027,
+        month: 1,
+        day: 1,
+    };
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetDate(kept))]
+    );
+    assert_eq!(console.shell.editor(), None);
+    assert_eq!(console.clock_row(), Some(ClockRow::Date));
+
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), [Effect::ReadClock]);
+    console.input(NOON);
+    console.press(Action::Right);
+    console.press(Action::Down);
+    let kept = Time {
+        hour: 12,
+        minute: 59,
+    };
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTime(kept))]
+    );
+    Ok(())
+}
+
+#[test]
+fn whatever_opens_over_an_edited_field_drops_its_value() -> TestResult {
+    let dropped = |end: fn(&mut Console)| -> TestResult {
+        let mut console = first_boot(Step::DateAndTime)?;
+        console.edit_date();
+        end(&mut console);
+        assert_eq!(console.shell.editor(), None);
+        assert_eq!(*console.screen(), Screen::FirstBoot);
+        assert_eq!(console.shell.power_menu(), None);
+        assert_eq!(console.clock_row(), Some(ClockRow::Date));
+        Ok(())
+    };
+    dropped(|console| {
+        console.press(Action::Guide);
+        assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+        assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
+    })?;
+    dropped(|console| {
+        short_power_press(console);
+        assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+        console.press(Action::Back);
+    })?;
+    dropped(|console| {
+        console.input(Input::GoingToSleep);
+        console.input(Input::Woke);
+    })?;
+    dropped(|console| {
+        console.input(Input::ShuttingDown);
+        assert_eq!(*console.screen(), Screen::ShuttingDown);
+        assert_eq!(
+            console.input(Input::ShutdownCancelled),
+            [Effect::TakeInhibitor]
+        );
+    })
+}
+
+#[test]
+fn an_answer_that_comes_once_the_focus_has_left_its_row_opens_nothing() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.focus_clock_row(ClockRow::Date);
+    assert_eq!(console.press(Action::Accept), [Effect::ReadClock]);
+    console.press(Action::Guide);
+    console.input(NOON);
+    assert_eq!(console.shell.editor(), None);
+    console.press(Action::Back);
+    console.focus_clock_row(ClockRow::Next);
+    console.input(NOON);
+    assert_eq!(console.shell.editor(), None);
+    Ok(())
+}
+
+#[test]
+fn left_and_right_change_the_time_format_once_a_press() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    let of_language = Language::default().hour_cycle();
+    assert_eq!(console.shell.hour_cycle(), of_language);
+    console.focus_clock_row(ClockRow::TimeFormat);
+    assert_eq!(console.press(Action::Accept), []);
+    let mut effects = console.input(Input::Pressed(Action::Right));
+    effects.extend(console.wait(5_000));
+    effects.extend(console.input(Input::Released(Action::Right)));
+    assert_eq!(effects, [Effect::StoreSettings]);
+    assert_ne!(console.shell.hour_cycle(), of_language);
+    assert_eq!(console.press(Action::Left), [Effect::StoreSettings]);
+    assert_eq!(console.shell.hour_cycle(), of_language);
+    assert_eq!(
+        console.shell.settings().preferences.hour_cycle,
+        Some(of_language),
+        "a choice stays when the language changes"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_time_zone_applies_from_its_city_and_b_changes_nothing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let zones = crate::clock::time_zones(Language::default())?;
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(Input::TimeZone("Europe/Paris".into()));
+    let city = |console: &Console| {
+        let lists = console.shell.zone_lists()?;
+        Some(lists.cities().get(lists.city()?)?.id.clone())
+    };
+
+    assert_eq!(console.press(Action::Accept), [Effect::ReadTimeZones]);
+    console.input(Input::TimeZones(zones.clone()));
+    assert!(console.shell.zone_lists().is_some());
+    console.press(Action::Accept);
+    assert_eq!(city(&console).as_deref(), Some("Europe/Paris"));
+    console.press(Action::Back);
+    assert_eq!(city(&console), None);
+    assert!(console.shell.zone_lists().is_some(), "back to the regions");
+    assert_eq!(console.press(Action::Back), []);
+    assert!(console.shell.zone_lists().is_none());
+    assert_eq!(console.first_boot_step(), Some(Step::DateAndTime));
+    assert_eq!(console.clock_row(), Some(ClockRow::TimeZone));
+
+    console.press(Action::Accept);
+    console.input(Input::TimeZones(zones));
+    console.press(Action::Accept);
+    console.press(Action::Up);
+    let chosen = city(&console).ok_or("no city has the focus")?;
+    assert_ne!(chosen, "Europe/Paris");
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTimeZone(chosen.clone()))]
+    );
+    assert!(console.shell.zone_lists().is_none());
+    assert_eq!(console.clock_row(), Some(ClockRow::TimeZone));
+    assert_eq!(
+        console.shell.time_zone(),
+        chosen,
+        "the clock follows at once"
+    );
+    console.input(clock_answer(&chosen, false));
+    assert_eq!(console.shell.time_zone(), "Europe/Paris");
+    assert_eq!(kinds(&console), [&NoticeKind::ClockFailed]);
+    Ok(())
+}
+
+fn clock_answer(zone: &str, taken: bool) -> Input {
+    Input::ClockAnswered {
+        command: ClockCommand::SetTimeZone(zone.into()),
+        taken,
+    }
+}
+
+#[test]
+fn a_chosen_time_zone_waits_for_its_own_answer() -> ImportResult {
+    let zones = crate::clock::time_zones(Language::default())?;
+    let mut console = first_boot(Step::DateAndTime)?;
+    let mut choose = |down: usize| {
+        console.focus_clock_row(ClockRow::TimeZone);
+        console.press(Action::Accept);
+        console.input(Input::TimeZones(zones.clone()));
+        console.press(Action::Accept);
+        for _ in 0..down {
+            console.press(Action::Down);
+        }
+        console.press(Action::Accept);
+        console.shell.time_zone().to_owned()
+    };
+    let first = choose(0);
+    let second = choose(1);
+    assert_ne!(first, second);
+    console.input(Input::TimeZone("Europe/Paris".into()));
+    assert_eq!(console.shell.time_zone(), second, "not its answer");
+    console.input(clock_answer(&first, true));
+    assert_eq!(console.shell.time_zone(), second, "not its answer");
+    console.input(Input::ClockAnswered {
+        command: ClockCommand::SetTime(Time {
+            hour: 12,
+            minute: 0,
+        }),
+        taken: false,
+    });
+    assert_eq!(console.shell.time_zone(), second, "not its answer");
+    console.input(clock_answer(&second, false));
+    assert_eq!(console.shell.time_zone(), first, "the last one taken");
+    Ok(())
+}
+
+fn kinds(console: &Console) -> Vec<&NoticeKind> {
+    let notices = console.shell.notices();
+    notices.iter().map(|notice| &notice.kind).collect()
+}
+
+#[test]
+fn a_language_the_system_refuses_goes_back_to_its_own() -> TestResult {
+    let mut console = first_boot(Step::Language)?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.language(), french());
+    console.input(Input::LanguageAnswered {
+        language: french(),
+        taken: false,
+    });
+    assert_eq!(console.shell.language(), Language::default());
+    assert_eq!(kinds(&console), [&NoticeKind::LanguageFailed]);
+    assert_eq!(console.first_boot_step(), Some(Step::Controller));
+    Ok(())
+}
+
+#[test]
+fn a_step_done_again_does_not_undo_those_after_it() -> TestResult {
+    let mut console = first_boot(Step::InterfaceSize)?;
+    console.press(Action::Back);
+    assert_eq!(console.first_boot_step(), Some(Step::DateAndTime));
+    console.focus_clock_row(ClockRow::Next);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::StoreSettings,
+            Effect::RecordFirstBoot(Step::InterfaceSize)
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_stays_in_the_editor_it_changes() -> TestResult {
+    for close in [Action::Accept, Action::Back, Action::Guide] {
+        let mut console = first_boot(Step::DateAndTime)?;
+        console.focus_clock_row(ClockRow::Time);
+        console.press(Action::Accept);
+        console.input(NOON);
+        assert!(console.shell.editor().is_some());
+        console.input(Input::Pressed(Action::Down));
+        console.press(close);
+        console.wait(5_000);
+        assert_eq!(console.clock_row(), Some(ClockRow::Time), "{close:?}");
+        if close == Action::Guide {
+            assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Volume));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_does_not_enter_the_editor() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.focus_clock_row(ClockRow::TimeZone);
+    console.input(Input::Pressed(Action::Down));
+    assert_eq!(console.clock_row(), Some(ClockRow::Date));
+    console.press(Action::Accept);
+    console.input(NOON);
+    let opened = console.shell.editor().cloned();
+    assert!(opened.is_some());
+    console.wait(5_000);
+    assert_eq!(console.shell.editor(), opened.as_ref());
+    Ok(())
+}
+
+#[test]
+fn the_menus_over_the_first_boot_lead_neither_home_nor_to_sleep() -> TestResult {
+    let mut console = first_boot(Step::Controller)?;
+    console.accept_of(2);
+    console.press(Action::Guide);
+    assert_eq!(
+        console.shell.menu_entries(),
+        [MenuEntry::Volume, MenuEntry::Power]
+    );
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Volume));
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.shell.power_rows(),
+        [PowerRequest::Restart, PowerRequest::PowerOff]
+    );
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(console.press(Action::Guide), [Effect::UnmapMenu]);
+    assert_eq!(*console.screen(), Screen::FirstBoot);
+    assert_eq!(console.focused_controller(), Some((2, true)));
+
+    assert_eq!(
+        short_power_press(&mut console),
+        [Effect::ReadConsole],
+        "the power key asks for no sleep"
+    );
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Request(PowerRequest::Restart)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_menu_that_closes_over_a_list_of_choices_focuses_the_current_one() -> TestResult {
+    let mut console = first_boot(Step::Language)?;
+    let focused = |console: &Console| console.shell.first_boot().map(FirstBoot::language);
+    console.press(Action::Down);
+    console.press(Action::Guide);
+    assert_eq!(focused(&console), Some(french()), "it shows under the menu");
+    console.press(Action::Back);
+    assert_eq!(focused(&console), Some(Language::default()));
+    console.press(Action::Down);
+    short_power_press(&mut console);
+    console.press(Action::Back);
+    assert_eq!(focused(&console), Some(Language::default()));
+    Ok(())
+}
+
+#[test]
+fn the_console_sleeps_again_once_the_first_boot_is_done() -> TestResult {
+    let mut console = first_boot(Step::Games)?;
+    console.press(Action::Accept);
+    assert_eq!(
+        short_power_press(&mut console),
+        [Effect::Request(PowerRequest::Sleep)]
+    );
+    Ok(())
+}
+
 const MINUTE_MS: u64 = 60_000;
 
 /// A handheld whose screen turns off after 2 min, and that sleeps after 10.
@@ -4530,6 +5261,35 @@ fn a_confirmed_factory_reset_holds_the_dialog_until_the_console_restarts() -> Te
     }
     console.input(Input::ShuttingDown);
     assert_eq!(*console.screen(), Screen::ShuttingDown);
+    Ok(())
+}
+
+#[test]
+fn nothing_is_erased_while_an_import_copies() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.open_factory_reset();
+    assert_eq!(console.erase_everything(), [Effect::MapNotices]);
+    assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
+    assert_eq!(
+        console.reset_dialog().map(|dialog| dialog.confirm),
+        Some(Confirm::Erase)
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::RequestReset]);
+    Ok(())
+}
+
+#[test]
+fn a_direction_held_as_the_reset_dialog_opens_does_not_act_in_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_factory_reset();
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Accept);
+    assert_eq!(console.reset_dialog(), Some(Dialog::new(Confirm::Erase)));
+    assert_eq!(console.wait(2 * REPEAT_DELAY_MS), []);
     Ok(())
 }
 
@@ -4850,7 +5610,7 @@ fn text_entry_closes_with_the_screen_that_asked() -> TestResult {
 }
 
 #[test]
-fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> Result<(), Box<dyn std::error::Error>> {
+fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> ImportResult {
     let mut console = Console::new(0)?;
     console.shell.library = library_with_buttons(2)?;
     assert_eq!(console.shell.game_buttons(), None, "no game is open");
@@ -5096,6 +5856,98 @@ fn an_update_cut_short_names_the_removal_of_its_drive_reported_after() -> TestRe
 }
 
 #[test]
+fn the_removal_of_the_drive_leaves_the_notice_of_the_end() -> TestResult {
+    let ready = updates::Report::Ready {
+        version: NEXT.into(),
+    };
+    let stopped = updates::Report::Stopped(Failure::NotWritten);
+    for (end, told) in [
+        (ready, NoticeKind::UpdateReady),
+        (stopped, NoticeKind::UpdateStopped),
+    ] {
+        let mut console = Console::new(3)?;
+        console.apply_update();
+        console.press(Action::Back);
+        console.update(end);
+        console.drives(&[]);
+        assert_eq!(console.kinds(), [told]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_damaged_update_shows_on_its_page() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.drives(&[1]);
+    console.update(updates::Report::Untrusted(DriveId(1)));
+    assert!(console.shell.system_update().damaged());
+    assert_eq!(console.kinds(), [], "the page tells it");
+
+    console.drives(&[1, 2]);
+    console.update(updates::Report::Found(update_on(2)));
+    assert!(!console.shell.system_update().damaged());
+    console.drives(&[1, 2, 3]);
+    console.update(updates::Report::Untrusted(DriveId(3)));
+    assert_eq!(console.kinds(), [NoticeKind::UpdateDamaged]);
+    Ok(())
+}
+
+#[test]
+fn only_the_last_look_at_a_drive_counts() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    let mut drive = usb(1);
+    drive.mounts.push("/run/media/1/late".into());
+    console.input(Input::Drives(vec![drive]));
+    console.update(updates::Report::NotFound(DriveId(1)));
+    console.update(updates::Report::Found(update_on(1)));
+    assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
+    Ok(())
+}
+
+#[test]
+fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
+    let removed = ImportEnd::Interrupted(Interruption::DriveRemoved);
+    for removal_first in [true, false] {
+        let mut console = Console::new(3)?;
+        console.copy(&three_games()?);
+        console.update(updates::Report::Found(update_on(1)));
+        console.press(Action::Back);
+        console.open_update_page();
+        console.press(Action::Accept);
+        assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        if removal_first {
+            console.drives(&[]);
+        }
+        console.import(Report::Finished(report_of(removed, 1)?));
+        assert_eq!(console.place().1, Place::Update);
+        console.drives(&[]);
+        assert_eq!(
+            console.kinds(),
+            [NoticeKind::RemovedDuringImport {
+                imported: 1,
+                games: 2,
+            }]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_update_that_starts_withdraws_its_offer() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.offer_update(1);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
+    console.open_update_page();
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
 fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_update_page();
@@ -5126,6 +5978,8 @@ fn the_stage_closes_while_its_drive_is_looked_at_again() -> TestResult {
     assert_eq!(console.place().1, Place::Update);
     assert_eq!(console.kinds(), [], "the drive is still there");
     assert_eq!(console.update_row(), None);
+    console.drives(&[]);
+    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
     Ok(())
 }
 
@@ -5184,5 +6038,102 @@ fn a_drive_without_games_is_told_once_it_holds_no_update_either() -> ImportResul
         console.scanned(1, Some(&no_games));
         assert_eq!(console.kinds(), [told], "in the other order too");
     }
+    Ok(())
+}
+
+#[test]
+fn a_first_boot_left_alone_turns_the_screen_off_but_never_sleeps() -> TestResult {
+    let mut console = left_alone()?;
+    console.shell.begin_first_boot(Step::DateAndTime);
+    console.edit_date();
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    assert_eq!(console.shell.editor(), None, "the edit is dropped");
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    Ok(())
+}
+
+fn internal_disk(name: &str) -> Disk {
+    Disk {
+        name: name.into(),
+        model: None,
+        size: 512_000_000_000,
+    }
+}
+
+/// An installer that shows the choice among `disks`.
+fn installer(disks: &[Disk]) -> Result<Console, hearth_games::InvalidGameId> {
+    let mut console = Console::new(0)?;
+    console.shell.begin_installer();
+    console.input(Input::Disks(disks.to_vec()));
+    let effects = console.press(Action::Accept);
+    assert!(matches!(
+        effects[..],
+        [
+            Effect::SetLanguage(_),
+            Effect::RecordFirstBoot(Step::Language)
+        ]
+    ));
+    Ok(console)
+}
+
+#[test]
+fn the_installation_starts_once_confirmed() -> TestResult {
+    let disk = internal_disk("nvme0n1");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let install = [Effect::Install(disk)];
+    assert_eq!(console.press(Action::Accept), install);
+
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForInstallation]);
+    assert_eq!(console.shell.power_menu(), None);
+
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), install, "tried again");
+    console.input(Input::Installation(installation::Report::Installed));
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Request(PowerRequest::PowerOff)]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_dialog_closes_when_its_disk_goes() -> TestResult {
+    let (removable, internal) = (internal_disk("mmcblk0"), internal_disk("nvme0n1"));
+    let mut console = installer(&[removable, internal.clone()])?;
+    console.press(Action::Down);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    let asks = Screen::Installer {
+        dialog: Some(Dialog::new(Confirm::Install)),
+    };
+    assert_eq!(*console.screen(), asks);
+    console.input(Input::Disks(vec![internal]));
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    assert_eq!(console.press(Action::Accept), [], "the disk just changed");
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    Ok(())
+}
+
+#[test]
+fn the_installer_never_sleeps() -> TestResult {
+    let mut console = installer(&[])?;
+    console.input(Input::SleepAvailable(true));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(
+        console.shell.power_rows(),
+        [PowerRequest::Restart, PowerRequest::PowerOff]
+    );
     Ok(())
 }

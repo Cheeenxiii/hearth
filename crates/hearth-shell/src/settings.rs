@@ -37,6 +37,8 @@ pub struct Preferences {
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
+    /// None until the player chooses: the one of the language.
+    pub hour_cycle: Option<HourCycle>,
     /// Where the player put the letters of the on-screen keyboard; none
     /// follows the language.
     pub keyboard: Option<Arrangement>,
@@ -52,6 +54,7 @@ impl Default for Preferences {
             buttons_in_games: ButtonLayout::default(),
             vibration: true,
             reduced_motion: false,
+            hour_cycle: None,
             keyboard: None,
         }
     }
@@ -70,6 +73,8 @@ struct Stored {
     buttons_in_games: ButtonLayout,
     vibration: bool,
     reduced_motion: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_format: Option<HourCycle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     keyboard: Option<Arrangement>,
     displays: Vec<StoredDisplay>,
@@ -142,6 +147,7 @@ impl Settings {
             buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+            hour_cycle: reader.take("time-format", default.hour_cycle),
             keyboard: reader.take("keyboard", default.keyboard),
         };
         let displays = reader
@@ -166,6 +172,7 @@ impl Settings {
             buttons_in_games,
             vibration,
             reduced_motion,
+            hour_cycle,
             keyboard,
         } = self.preferences;
         let stored = Stored {
@@ -178,6 +185,7 @@ impl Settings {
             buttons_in_games,
             vibration,
             reduced_motion,
+            time_format: hour_cycle,
             keyboard,
             displays: self
                 .displays
@@ -192,9 +200,17 @@ impl Settings {
     }
 }
 
+/// How the hours of the day are counted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HourCycle {
+    TwentyFour,
+    Twelve,
+}
+
 /// The steps of "Interface size", each a factor on every size of the
 /// interface (`docs/design/design-system.md`, "Sizes").
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UiScale {
     Standard,
@@ -203,6 +219,8 @@ pub enum UiScale {
 }
 
 impl UiScale {
+    pub const ALL: [Self; 3] = [Self::Standard, Self::Large, Self::Larger];
+
     pub fn factor(self) -> f64 {
         match self {
             Self::Standard => 1.0,
@@ -302,6 +320,7 @@ mod tests {
             buttons_in_games: ButtonLayout::Matching,
             vibration: false,
             reduced_motion: true,
+            hour_cycle: Some(HourCycle::Twelve),
             keyboard: Some(Arrangement::Qwertz),
         };
         settings.displays = vec![
@@ -372,6 +391,7 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                 buttons_in_games: ButtonLayout::Matching,
                 vibration: false,
                 reduced_motion: true,
+                hour_cycle: None,
                 keyboard: Some(Arrangement::Azerty),
             }
         );

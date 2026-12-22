@@ -81,15 +81,21 @@ fn main() -> anyhow::Result<()> {
     let (power, _power_commands) = async_channel::unbounded();
     let (volume, _volumes) = audio::channel();
     let (brightness, _brightnesses) = async_channel::unbounded();
+    let (language, _languages) = async_channel::unbounded();
+    let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (updates, _update_commands) = async_channel::unbounded();
+    let (installer, _disks) = async_channel::unbounded();
     let services = Services {
         supervisor,
         power,
         volume,
         brightness,
+        language,
+        clock,
         importer,
         updates,
+        installer,
     };
 
     hearth_shell::bridge::init();

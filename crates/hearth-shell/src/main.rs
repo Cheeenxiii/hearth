@@ -25,7 +25,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, drives, logind, updates};
+use hearth_shell::{audio, backlight, clock, drives, first_boot, installation, logind, updates};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -49,6 +49,14 @@ struct Cli {
     /// USB drive that holds one.
     #[arg(long, value_name = "LINK", default_value = updates::SOURCE)]
     updates: PathBuf,
+
+    /// The kernel command line, which tells the installation medium.
+    #[arg(long, value_name = "FILE", default_value = installation::KERNEL_COMMAND_LINE)]
+    kernel_command_line: PathBuf,
+
+    /// What the installer shares with the unit that installs the system.
+    #[arg(long, value_name = "DIR", default_value = installation::DIRECTORY)]
+    installation: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -91,8 +99,14 @@ fn init_logging() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
+    let mut paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
+    let installs = installation::is_offered(&cli.kernel_command_line)
+        .context("cannot read the kernel command line")?;
+    if installs {
+        paths.first_boot = installation::first_boot_record(&cli.installation);
+    }
     let settings = Settings::load(&paths.settings);
+    let first_step = first_boot::first_step(&paths.first_boot);
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
 
@@ -102,8 +116,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (volume, volumes) = audio::channel();
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
+    let (language_choice, languages) = async_channel::unbounded();
+    let (clock, clock_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
+    let (installer, disks) = async_channel::unbounded();
     let systems: Vec<_> = SystemId::ALL
         .into_iter()
         .filter(|&system| engines.for_system(system).is_some())
@@ -169,17 +186,40 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     report.clone(),
                 );
                 let language_report = report.clone();
-                let follow_system = future::join(
-                    future::join5(
+                let language_answer = report.clone();
+                let clock_answer = report.clone();
+                let zone_report = report.clone();
+                let followed = if installs {
+                    drives::Kind::Installable
+                } else {
+                    drives::Kind::Usb
+                };
+                let install_report = report.clone();
+                let follow_system = future::join5(
+                    future::join3(
                         logind::serve(power_commands, report.clone()),
                         logind::watch_power(report.clone()),
                         logind::watch_lid(report.clone()),
-                        backlight::serve(brightnesses, report.clone()),
+                    ),
+                    backlight::serve(brightnesses, report.clone()),
+                    future::join(
+                        language::serve(languages, move |language, taken| {
+                            language_answer(Input::LanguageAnswered { language, taken });
+                        }),
                         language::watch(move |language| language_report(Input::Language(language))),
                     ),
                     future::join(
+                        clock::serve(clock_commands, move |command, taken| {
+                            clock_answer(Input::ClockAnswered { command, taken });
+                        }),
+                        clock::watch(move |zone| zone_report(Input::TimeZone(zone))),
+                    ),
+                    future::join3(
                         importer.serve(imports),
-                        drives::follow(drives::Kind::Usb, report.clone()),
+                        installation::serve(cli.installation, disks, move |report| {
+                            install_report(Input::Installation(report));
+                        }),
+                        drives::follow(followed, report.clone()),
                     ),
                 );
                 let mut supervisor =
@@ -206,13 +246,21 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let mut app = QGuiApplication::new();
     let mut shell = Shell::new(library, settings);
     shell.set_language(language);
+    if installs {
+        shell.begin_installer();
+    } else if let Some(step) = first_step {
+        shell.begin_first_boot(step);
+    }
     let services = Services {
         supervisor: commands,
         power,
         volume,
         brightness,
+        language: language_choice,
+        clock,
         importer,
         updates,
+        installer,
     };
     let controller = ShellController::create(shell, services, systems);
     let mut host = Host::bind(controller, finds)?;

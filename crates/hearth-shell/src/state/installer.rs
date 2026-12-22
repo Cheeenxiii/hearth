@@ -1,12 +1,16 @@
 //! The installer: the disk to install the system on, then the installation
 //! (`docs/design/lifecycle.md`, "Installation").
 
-use super::{Direction, step_in};
-use crate::installation::Disk;
+use super::{
+    Act, Confirm, Dialog, Direction, Effect, MenuOver, PowerRequest, Screen, Shell, step_in,
+};
+use crate::first_boot;
+use crate::installation::{Disk, Report};
+use crate::language::Language;
 
-/// A step after the language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
+    Language,
     /// Which disk to erase; without one large enough, only to power off.
     Disk,
     Installing {
@@ -19,6 +23,7 @@ pub enum Step {
 /// What can have the focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Element {
+    Language(Language),
     /// The row of a disk, by its place in the list.
     Disk(usize),
     Install,
@@ -36,15 +41,13 @@ pub struct Installer {
 }
 
 impl Installer {
-    pub(super) fn new(disks: Vec<Disk>) -> Self {
-        let mut installer = Self {
-            step: Step::Disk,
-            chosen: disks.first().cloned(),
-            disks,
-            focus: None,
-        };
-        installer.focus = installer.elements().first().copied();
-        installer
+    pub(super) fn new(language: Language) -> Self {
+        Self {
+            step: Step::Language,
+            disks: Vec::new(),
+            chosen: None,
+            focus: Some(Element::Language(language)),
+        }
     }
 
     pub fn step(&self) -> Step {
@@ -65,8 +68,9 @@ impl Installer {
 
     /// What the step holds, from top to bottom. A disk that is the only one
     /// is not a choice.
-    fn elements(&self) -> Vec<Element> {
+    pub fn elements(&self) -> Vec<Element> {
         match self.step {
+            Step::Language => Language::all().map(Element::Language).collect(),
             Step::Disk if self.disks.is_empty() => vec![Element::PowerOff],
             Step::Disk => {
                 let choices = if self.disks.len() > 1 {
@@ -87,7 +91,7 @@ impl Installer {
     /// their disk; an installation under way keeps its own.
     pub(super) fn set_disks(&mut self, disks: Vec<Disk>) {
         let before = std::mem::replace(&mut self.disks, disks);
-        if self.step != Step::Disk {
+        if !matches!(self.step, Step::Language | Step::Disk) {
             return;
         }
         let place = |disk: Option<&Disk>| self.disks.iter().position(|other| Some(other) == disk);
@@ -131,15 +135,25 @@ impl Installer {
         }
     }
 
-    pub(super) fn end(&mut self, installed: bool) {
-        self.enter(if installed { Step::Done } else { Step::Failed });
+    /// Focuses `language`, the current one, in the step that chooses it.
+    pub(super) fn focus_language(&mut self, language: Language) {
+        if self.step == Step::Language {
+            self.focus = Some(Element::Language(language));
+        }
     }
 
-    /// Back from a failure to the choice, with Install focused while there is
-    /// a disk; false where B does not lead to a step of these.
-    pub(super) fn back(&mut self) -> bool {
-        if self.step != Step::Failed {
-            return false;
+    /// Back from the choice of a disk to that of the language, on `language`,
+    /// or from a failure to the choice of a disk, with Install focused while
+    /// there is one; false where B does nothing.
+    pub(super) fn back(&mut self, language: Language) -> bool {
+        match self.step {
+            Step::Disk => {
+                self.step = Step::Language;
+                self.focus_language(language);
+                return true;
+            }
+            Step::Failed => {}
+            Step::Language | Step::Installing { .. } | Step::Done => return false,
         }
         let present = |chosen: &Disk| self.disks.contains(chosen);
         if !self.chosen.as_ref().is_some_and(present) {
@@ -150,9 +164,103 @@ impl Installer {
         true
     }
 
-    fn enter(&mut self, step: Step) {
+    pub(super) fn enter(&mut self, step: Step) {
         self.step = step;
         self.focus = self.elements().first().copied();
+    }
+}
+
+impl Shell {
+    pub(super) fn installing(&self) -> bool {
+        self.installer
+            .as_ref()
+            .is_some_and(|installer| matches!(installer.step, Step::Installing { .. }))
+    }
+
+    /// A dialog that asks to erase a disk that went closes, under the HOME
+    /// menu or not.
+    pub(super) fn disks_changed(&mut self, disks: Vec<Disk>) {
+        let Some(installer) = &mut self.installer else {
+            return;
+        };
+        let asked = installer.chosen.clone();
+        installer.set_disks(disks);
+        if installer.chosen != asked
+            && let Screen::Installer { dialog }
+            | Screen::HomeMenu {
+                over: MenuOver::Installer { dialog },
+                ..
+            } = &mut self.screen
+        {
+            *dialog = None;
+        }
+    }
+
+    pub(super) fn installation_reported(&mut self, report: Report) {
+        let Some(installer) = &mut self.installer else {
+            return;
+        };
+        match report {
+            Report::Progress(percent) => installer.progress(percent),
+            Report::Installed => installer.enter(Step::Done),
+            Report::Failed => installer.enter(Step::Failed),
+        }
+    }
+
+    /// Erases the disk chosen, which the player confirmed or tries again.
+    pub(super) fn install(&mut self) -> Vec<Effect> {
+        self.screen = Screen::INSTALLER;
+        self.stop_repeat();
+        let disk = self.installer.as_mut().and_then(Installer::begin);
+        disk.map(Effect::Install).into_iter().collect()
+    }
+
+    pub(super) fn act_installer(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.request_pending() && !matches!(action, Act::Move(_)) {
+            return Vec::new();
+        }
+        let language = self.language();
+        let Some(installer) = &mut self.installer else {
+            return Vec::new();
+        };
+        match action {
+            Act::Home => self.open_menu(),
+            Act::Move(direction @ (Direction::Up | Direction::Down))
+                if installer.move_focus(direction) =>
+            {
+                Vec::new()
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Back if installer.back(language) => {
+                self.stop_repeat();
+                Vec::new()
+            }
+            Act::Back => self.boundary(None, false),
+            Act::Accept => match installer.focus {
+                Some(Element::Language(language)) => {
+                    installer.enter(Step::Disk);
+                    self.chosen_language = Some(language);
+                    self.stop_repeat();
+                    vec![
+                        Effect::SetLanguage(language),
+                        Effect::RecordFirstBoot(first_boot::Step::Language),
+                    ]
+                }
+                Some(Element::Disk(index)) => {
+                    installer.choose(index);
+                    Vec::new()
+                }
+                Some(Element::Install) => {
+                    self.screen = Screen::Installer {
+                        dialog: Some(Dialog::new(Confirm::Install)),
+                    };
+                    Vec::new()
+                }
+                Some(Element::TryAgain) => self.install(),
+                Some(Element::PowerOff) => self.request(PowerRequest::PowerOff),
+                None => Vec::new(),
+            },
+        }
     }
 }
 
@@ -168,25 +276,36 @@ mod tests {
         }
     }
 
+    /// An installer that shows the choice of a disk among `disks`.
+    fn choosing(disks: &[Disk]) -> Installer {
+        let mut installer = Installer::new(Language::default());
+        installer.set_disks(disks.to_vec());
+        installer.enter(Step::Disk);
+        installer
+    }
+
     #[test]
     fn the_only_disk_is_chosen_without_a_row_to_focus() {
-        let mut installer = Installer::new(vec![disk("nvme0n1")]);
+        let mut installer = choosing(&[disk("nvme0n1")]);
         assert_eq!(installer.focus(), Some(Element::Install));
         assert!(!installer.move_focus(Direction::Up));
         assert_eq!(installer.begin(), Some(disk("nvme0n1")));
         installer.progress(40);
         assert_eq!(installer.step(), Step::Installing { percent: 40 });
         assert_eq!(installer.focus(), None);
-        assert!(!installer.back(), "a press never stops a write");
-        installer.end(true);
+        assert!(
+            !installer.back(Language::default()),
+            "a press never stops a write"
+        );
+        installer.enter(Step::Done);
         assert_eq!(installer.focus(), Some(Element::PowerOff));
-        assert!(!installer.back());
+        assert!(!installer.back(Language::default()));
     }
 
     #[test]
     fn the_choice_and_the_focus_follow_their_disk() {
         let (a, b, c) = (disk("nvme0n1"), disk("nvme1n1"), disk("sda"));
-        let mut installer = Installer::new(vec![a.clone(), c.clone()]);
+        let mut installer = choosing(&[a.clone(), c.clone()]);
         assert_eq!(installer.focus(), Some(Element::Disk(0)));
         assert!(installer.move_focus(Direction::Down));
         installer.choose(1);
@@ -208,15 +327,15 @@ mod tests {
     #[test]
     fn a_failure_can_be_tried_again_or_led_back_to_the_choice() {
         let (a, b) = (disk("nvme0n1"), disk("sda"));
-        let mut installer = Installer::new(vec![a.clone(), b.clone()]);
+        let mut installer = choosing(&[a.clone(), b.clone()]);
         installer.choose(1);
         assert_eq!(installer.begin(), Some(b.clone()));
         installer.set_disks(vec![a.clone()]);
-        installer.end(false);
+        installer.enter(Step::Failed);
         assert_eq!(installer.focus(), Some(Element::TryAgain));
         assert_eq!(installer.begin(), Some(b), "the disk may be back");
-        installer.end(false);
-        assert!(installer.back());
+        installer.enter(Step::Failed);
+        assert!(installer.back(Language::default()));
         assert_eq!(installer.chosen(), Some(&a));
         assert_eq!(installer.focus(), Some(Element::Install));
     }

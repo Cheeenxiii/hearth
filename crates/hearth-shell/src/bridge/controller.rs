@@ -29,6 +29,8 @@ pub mod ffi {
         type QList_bool = cxx_qt_lib::QList<bool>;
         type QList_u32 = cxx_qt_lib::QList<u32>;
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qmap.h");
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
     }
@@ -81,7 +83,9 @@ pub mod ffi {
         HomeMenu,
         ShuttingDown,
         SettingsScreen,
+        FirstBoot,
         ImportScreen,
+        InstallerScreen,
     }
 
     /// The buttons of home's system row.
@@ -229,8 +233,8 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over home, its options panel, Settings, Import or the
-    /// HOME menu.
+    /// A confirm dialog, over home, its options panel, Settings, Import, the
+    /// installer or the HOME menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -239,6 +243,7 @@ pub mod ffi {
         CloseDialog,
         StopImportDialog,
         EraseDialog,
+        InstallDialog,
     }
 
     /// What the Import screen shows.
@@ -318,6 +323,8 @@ pub mod ffi {
         /// It moved to the display named.
         NowOnDisplay,
         SwitchFailed,
+        ClockFailed,
+        LanguageFailed,
         GamesToImport,
         NoGamesFound,
         DriveUnreadable,
@@ -328,6 +335,7 @@ pub mod ffi {
         NothingSelected,
         WaitForImport,
         WaitForUpdate,
+        WaitForInstallation,
         UpdateFound,
         UpdateDamaged,
         UpdateReady,
@@ -365,6 +373,76 @@ pub mod ffi {
         UpdateDriveRemoved,
         UpdateFilesDamaged,
         UpdateNotWritten,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum FirstBootStep {
+        LanguageStep,
+        ControllerStep,
+        DateAndTimeStep,
+        InterfaceSizeStep,
+        GamesStep,
+    }
+
+    /// What the installer shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum InstallerStep {
+        InstallerLanguage,
+        InstallerDisk,
+        InstallerNoDisk,
+        InstallerWriting,
+        InstallerDone,
+        InstallerFailed,
+    }
+
+    /// The rows of the date and time step, and its button.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ClockRow {
+        TimeZoneRow,
+        DateRow,
+        TimeRow,
+        TimeFormatRow,
+        NextRow,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ClockField {
+        NoField,
+        DayField,
+        MonthField,
+        YearField,
+        HourField,
+        MinuteField,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ZoneRegion {
+        Africa,
+        America,
+        Antarctica,
+        Asia,
+        Atlantic,
+        Australia,
+        Europe,
+        Indian,
+        Pacific,
+        UtcRegion,
+    }
+
+    /// `hearth_controller_v1.connection`. The C++ side asserts that the values
+    /// match the protocol's.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ControllerConnection {
+        UnknownConnection,
+        BuiltIn,
+        Usb,
+        Bluetooth,
     }
 
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
@@ -437,6 +515,7 @@ pub mod ffi {
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
+        #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
@@ -450,14 +529,38 @@ pub mod ffi {
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
+        #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
+        #[qproperty(FirstBootStep, first_boot_step, READ = first_boot_step, NOTIFY = first_boot_step_changed)]
+        #[qproperty(i32, first_boot_focus, READ = first_boot_focus, NOTIFY = first_boot_focus_changed)]
+        #[qproperty(i32, first_boot_games, READ = first_boot_games, NOTIFY = first_boot_games_changed)]
+        #[qproperty(bool, first_boot_help, READ = first_boot_help, NOTIFY = first_boot_help_changed)]
+        #[qproperty(i32, first_boot_steps, READ = first_boot_steps, CONSTANT)]
+        #[qproperty(QList_i32, interface_sizes, READ = interface_sizes, CONSTANT)]
+        #[qproperty(bool, installer_open, READ = installer_open, NOTIFY = installer_changed)]
+        #[qproperty(InstallerStep, installer_step, READ = installer_step, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_focus, READ = installer_focus, NOTIFY = installer_changed)]
+        #[qproperty(QList_QVariant, installer_disks, READ = installer_disks, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_chosen, READ = installer_chosen, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_percent, READ = installer_percent, NOTIFY = installer_changed)]
+        #[qproperty(QStringList, languages, READ = languages, CONSTANT)]
+        #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
+        #[qproperty(QString, time_zone, READ = time_zone, NOTIFY = time_zone_changed)]
+        #[qproperty(bool, twelve_hour, READ = twelve_hour, NOTIFY = twelve_hour_changed)]
+        #[qproperty(QList_i32, zone_regions, READ = zone_regions, NOTIFY = zone_regions_changed)]
+        #[qproperty(i32, zone_region, READ = zone_region, NOTIFY = zone_region_changed)]
+        #[qproperty(QList_QVariant, zone_cities, READ = zone_cities, NOTIFY = zone_cities_changed)]
+        #[qproperty(i32, zone_city, READ = zone_city, NOTIFY = zone_city_changed)]
+        #[qproperty(i32, zone_current_city, READ = zone_current_city, NOTIFY = zone_current_city_changed)]
+        #[qproperty(ClockField, edited_field, READ = edited_field, NOTIFY = edited_field_changed)]
+        #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(i32, stage_focus, READ = stage_focus, NOTIFY = stage_focus_changed)]
-        #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(UpdateRow, update_row, READ = update_row, NOTIFY = update_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
+        #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
         #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
@@ -560,6 +663,8 @@ pub mod ffi {
         /// Whether the menu or the dialog that asked something of the system
         /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
+        /// Whether an import copies or an update is applied.
+        fn writing(self: &ShellController) -> bool;
         /// The rows of the power menu, as `PowerRow` values.
         fn power_rows(self: &ShellController) -> QList_i32;
         /// The focused row of `powerRows`; -1 while the power menu is closed.
@@ -589,6 +694,61 @@ pub mod ffi {
         /// The focused button of home's system row; `NoButton` while the focus is
         /// elsewhere.
         fn system_focus(self: &ShellController) -> SystemButton;
+        /// Whether the first boot shows, under the HOME menu or not.
+        fn first_boot_open(self: &ShellController) -> bool;
+        /// The step that shows, or showed last.
+        fn first_boot_step(self: &ShellController) -> FirstBootStep;
+        /// The focused element of the step, from the top. On the date and time step, a `ClockRow`.
+        fn first_boot_focus(self: &ShellController) -> i32;
+        /// How many new games the USB drives hold; the last step offers to import
+        /// them while there are any.
+        fn first_boot_games(self: &ShellController) -> i32;
+        /// Whether the help on preparing a drive shows over the last step.
+        fn first_boot_help(self: &ShellController) -> bool;
+        fn first_boot_steps(self: &ShellController) -> i32;
+        /// The sizes of the interface, as `InterfaceSize` values.
+        fn interface_sizes(self: &ShellController) -> QList_i32;
+        fn installer_open(self: &ShellController) -> bool;
+        fn installer_step(self: &ShellController) -> InstallerStep;
+        /// The focused row or button of the step, from top to bottom; -1
+        /// without one.
+        fn installer_focus(self: &ShellController) -> i32;
+        /// The disks to install on: `{ model, size }`, the model empty when it
+        /// is unknown and the size in bytes.
+        fn installer_disks(self: &ShellController) -> QList_QVariant;
+        /// The place in `installerDisks` of the disk to install on, or -1.
+        fn installer_chosen(self: &ShellController) -> i32;
+        /// How much of the system is copied, from 0 to 100.
+        fn installer_percent(self: &ShellController) -> i32;
+        /// The languages of the interface, each in itself.
+        fn languages(self: &ShellController) -> QStringList;
+        /// The connected controllers in the order of their players, each `{ player:
+        /// int, name: string, connection: ControllerConnection, responds: bool }`:
+        /// `responds` once it was checked in the first boot.
+        fn controllers(self: &ShellController) -> QList_QVariant;
+        /// The id of the time zone; empty until it is known.
+        fn time_zone(self: &ShellController) -> QString;
+        /// Whether the time shows in twelve hours.
+        fn twelve_hour(self: &ShellController) -> bool;
+        /// The regions of the time zones, as `ZoneRegion` values.
+        fn zone_regions(self: &ShellController) -> QList_i32;
+        /// The focused or open region of `zoneRegions`; -1 while they are closed.
+        fn zone_region(self: &ShellController) -> i32;
+        /// The cities of the open region, each `{ name: string, offset: int }`, in
+        /// minutes from UTC.
+        fn zone_cities(self: &ShellController) -> QList_QVariant;
+        /// The focused city of `zoneCities`; -1 while they are closed.
+        fn zone_city(self: &ShellController) -> i32;
+        /// The city of `zoneCities` whose time zone is in use; -1 for none.
+        fn zone_current_city(self: &ShellController) -> i32;
+        /// The part of the date or the time being edited.
+        fn edited_field(self: &ShellController) -> ClockField;
+        /// The day, month, year, hour and minute being edited.
+        fn edited_values(self: &ShellController) -> QList_i32;
+        /// The city of a time zone, `{ name: string, offset: int }`, the offset
+        /// that of a Julian day, in minutes from UTC.
+        #[qinvokable]
+        fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
         /// Whether the Settings screen shows, under the HOME menu or not.
         fn settings_open(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
@@ -620,14 +780,14 @@ pub mod ffi {
         fn settings_place(self: &ShellController) -> SettingsPlace;
         /// The focused button of a stage of Settings, from 0; -1 elsewhere.
         fn stage_focus(self: &ShellController) -> i32;
-        /// Whether an import copies or an update is applied.
-        fn writing(self: &ShellController) -> bool;
         fn update_row(self: &ShellController) -> UpdateRow;
         fn update_step(self: &ShellController) -> UpdateStep;
         /// The version offered, being applied or ready.
         fn update_version(self: &ShellController) -> QString;
         /// How far the update is; -1 unless it is being applied.
         fn update_percent(self: &ShellController) -> i32;
+        /// Whether the only update there is, on a drive, is damaged.
+        fn update_damaged(self: &ShellController) -> bool;
         fn update_end(self: &ShellController) -> UpdateEnd;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;
@@ -725,6 +885,8 @@ pub mod ffi {
         #[qsignal]
         fn request_pending_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn writing_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn power_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn power_focus_changed(self: Pin<&mut ShellController>);
@@ -751,6 +913,38 @@ pub mod ffi {
         #[qsignal]
         fn system_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn first_boot_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_step_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_games_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn first_boot_help_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn installer_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn controllers_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn time_zone_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn twelve_hour_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_regions_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_region_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_cities_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_city_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn zone_current_city_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn edited_field_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn edited_values_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn settings_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn import_changed(self: Pin<&mut ShellController>);
@@ -758,8 +952,6 @@ pub mod ffi {
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn stage_focus_changed(self: Pin<&mut ShellController>);
-        #[qsignal]
-        fn writing_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn update_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -915,6 +1107,16 @@ pub mod ffi {
         fn game_gone(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.controller`.
         fn controller_connected(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_controller_v1.name`.
+        fn controller_named(self: Pin<&mut ShellController>, id: u32, name: &QString);
+        /// `hearth_controller_v1.connection`.
+        fn controller_connection(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            connection: ControllerConnection,
+        );
+        /// `hearth_controller_v1.active`.
+        fn controller_active(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_controller_v1.player`.
         fn controller_player(self: Pin<&mut ShellController>, id: u32, number: u32);
         /// `hearth_controller_v1.removed`.

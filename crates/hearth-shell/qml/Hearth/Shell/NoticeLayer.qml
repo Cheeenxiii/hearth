@@ -160,6 +160,7 @@ Item {
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
                 case Shell.WaitForUpdate:
+                case Shell.WaitForInstallation:
                 case Shell.UpdateFound:
                 case Shell.UpdateReady:
                     return "download-simple";

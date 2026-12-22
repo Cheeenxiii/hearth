@@ -9,11 +9,13 @@ use std::time::Duration;
 use std::{fs, io, thread};
 
 use async_io::{Timer, block_on};
+use blocking::unblock;
 use futures_util::future::{self, Either};
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
-use zbus::{Connection, OwnedFd, OwnedObjectPath, proxy};
+use zbus::proxy::OwnerChangedStream;
+use zbus::{Connection, OwnedObjectPath, proxy};
 
 use crate::about::About;
 use crate::drives::DriveId;
@@ -261,11 +263,7 @@ impl<R: Fn(Report)> Updates<R> {
         while let Ok(command) = commands.recv().await {
             match command {
                 Command::Look { drive, mounts } => {
-                    let source = mounts.into_iter().find(|mount| is_source(mount));
-                    (self.report)(match source {
-                        Some(source) => self.found(&connect, drive, source).await,
-                        None => Report::NotFound(drive),
-                    });
+                    (self.report)(self.found(&connect, drive, mounts).await);
                 }
                 Command::Apply(update) => match self.apply(&connect, &update).await {
                     Ok(version) => self.ready(version),
@@ -280,22 +278,22 @@ impl<R: Fn(Report)> Updates<R> {
         }
     }
 
-    /// What `source`, on `drive`, holds for this console.
+    /// What `drive`, seen at `mounts`, holds for this console.
     async fn found(
         &self,
         connect: &impl AsyncFn() -> zbus::Result<Connection>,
         drive: DriveId,
-        source: PathBuf,
+        mounts: Vec<PathBuf>,
     ) -> Report {
         let seen = {
-            let look = pin!(self.look(connect, &source));
+            let look = pin!(self.look(connect, mounts));
             match future::select(look, Timer::after(LOOK_TIMEOUT)).await {
                 Either::Left((seen, _)) => seen,
                 Either::Right(_) => Err(Error::NoAnswer),
             }
         };
         match seen {
-            Ok(Some(version)) => {
+            Ok(Some((version, source))) => {
                 info!(version, "an update is on the USB drive");
                 Report::Found(Update {
                     drive,
@@ -318,16 +316,21 @@ impl<R: Fn(Report)> Updates<R> {
         }
     }
 
-    /// The version newer than the one that runs in `source`.
+    /// The version newer than the one that runs in the first of `mounts` that
+    /// holds updates, and that one.
     async fn look(
         &self,
         connect: &impl AsyncFn() -> zbus::Result<Connection>,
-        source: &Path,
-    ) -> Result<Option<String>, Error> {
+        mounts: Vec<PathBuf>,
+    ) -> Result<Option<(String, PathBuf)>, Error> {
+        let source = unblock(move || mounts.into_iter().find(|mount| is_source(mount)));
+        let Some(source) = source.await else {
+            return Ok(None);
+        };
         let bus = connect().await?;
-        self.prepare(&bus, source).await?;
+        self.prepare(&bus, &source).await?;
         let version = host(&bus).await?.check_new().await?;
-        Ok(Some(version).filter(|version| !version.is_empty()))
+        Ok((!version.is_empty()).then_some((version, source)))
     }
 
     /// Writes the update, then has it start at the next boot.
@@ -337,7 +340,7 @@ impl<R: Fn(Report)> Updates<R> {
         update: &Update,
     ) -> Result<String, Error> {
         let bus = connect().await?;
-        let _awake = stay_awake(&bus).await;
+        let _awake = logind::stay_awake(&bus, "Write the update").await;
         self.prepare(&bus, &update.source).await?;
         let mut record = Record {
             version: update.version.clone(),
@@ -434,7 +437,7 @@ impl<R: Fn(Report)> Updates<R> {
         record: &Record,
     ) -> Result<(), Error> {
         let bus = connect().await?;
-        let _awake = stay_awake(&bus).await;
+        let _awake = logind::stay_awake(&bus, "Write the update").await;
         self.applying(&record.version, 0);
         loop {
             let jobs = Jobs::follow(&bus).await?;
@@ -519,14 +522,6 @@ fn is_source(mount: &Path) -> bool {
         })
 }
 
-/// Keeps the console awake, or else lets a sleep delay the update.
-async fn stay_awake(bus: &Connection) -> Option<OwnedFd> {
-    logind::stay_awake(bus)
-        .await
-        .inspect_err(|error| warn!(%error, "cannot keep the console awake"))
-        .ok()
-}
-
 /// The target that updates the system.
 async fn host(bus: &Connection) -> Result<TargetProxy<'static>, Error> {
     let targets = ManagerProxy::new(bus).await?.list_targets().await?;
@@ -579,21 +574,24 @@ impl Description {
     }
 }
 
-/// The ends of sysupdate's jobs, from before one starts.
+/// The ends of sysupdate's jobs, and its own, from before one starts.
 struct Jobs {
     bus: Connection,
     manager: ManagerProxy<'static>,
     removed: JobRemovedStream,
+    owner: OwnerChangedStream<'static>,
 }
 
 impl Jobs {
     async fn follow(bus: &Connection) -> zbus::Result<Self> {
         let manager = ManagerProxy::new(bus).await?;
         let removed = manager.receive_job_removed().await?;
+        let owner = manager.inner().receive_owner_changed().await?;
         Ok(Self {
             bus: bus.clone(),
             manager,
             removed,
+            owner,
         })
     }
 
@@ -609,7 +607,6 @@ impl Jobs {
                 }
             }
         });
-        let owner = self.manager.inner().receive_owner_changed().await?;
         let ended = self.removed.filter_map(async |signal| {
             let ended = signal.args().ok()?;
             (ended.id == id).then_some(match ended.status {
@@ -617,7 +614,9 @@ impl Jobs {
                 status => Err(Error::Job(status)),
             })
         });
-        let gone = owner.filter_map(async |owner| owner.is_none().then_some(Err(Error::Lost)));
+        let gone = self
+            .owner
+            .filter_map(async |owner| owner.is_none().then_some(Err(Error::Lost)));
         let mut end = pin!(stream::select(ended, gone));
         let ended = match future::select(end.next(), reports).await {
             Either::Left((ended, _)) => ended,
@@ -784,6 +783,18 @@ mod tests {
             assert_eq!(reports.last(), Some(&Report::Stopped(failure)));
             assert_eq!(console.run(&[])?, []);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_service_that_leaves_ends_the_update() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            newer: Some("2"),
+            writing: Writing::Vanishes,
+            ..Default::default()
+        })?;
+        let reports = console.run(&[Command::Apply(console.update())])?;
+        assert_eq!(reports.last(), Some(&Report::Stopped(Failure::NotWritten)));
         Ok(())
     }
 

@@ -60,6 +60,10 @@ pub enum NoticeKind {
     PowerOffFailed,
     /// The factory reset could not be requested; nothing is erased.
     ResetFailed,
+    /// The clock or its time zone could not be set.
+    ClockFailed,
+    /// The language could not be set.
+    LanguageFailed,
     /// The picture moved to another display.
     NowShowing(DisplayName),
     /// The compositor could not apply a choice of screens.
@@ -89,6 +93,8 @@ pub enum NoticeKind {
     WaitForImport,
     /// Nor while an update is applied.
     WaitForUpdate,
+    /// Nor while the system is installed.
+    WaitForInstallation,
     /// A USB drive connected holds this newer version of the system.
     UpdateFound(String),
     /// A USB drive connected holds an update that its signature does not
@@ -115,6 +121,7 @@ impl NoticeKind {
             | Self::NothingSelected
             | Self::WaitForImport
             | Self::WaitForUpdate
+            | Self::WaitForInstallation
             | Self::UpdateFound(_)
             | Self::UpdateReady
             | Self::Updated(_) => Class::Info,
@@ -135,6 +142,8 @@ impl NoticeKind {
             | Self::RestartFailed
             | Self::PowerOffFailed
             | Self::ResetFailed
+            | Self::ClockFailed
+            | Self::LanguageFailed
             | Self::SwitchFailed
             | Self::UpdateStopped => Class::Failure,
         }
@@ -150,6 +159,7 @@ impl NoticeKind {
             | Self::NothingSelected
             | Self::WaitForImport
             | Self::WaitForUpdate
+            | Self::WaitForInstallation
             | Self::Updated(_) => INFO_MS,
             _ => FAILURE_MS,
         }
@@ -189,6 +199,10 @@ pub enum Subject {
     Import,
     /// The update of the system.
     Update,
+    /// The installation of the system.
+    Installation,
+    /// The update that a USB drive holds.
+    UpdateOn(DriveId),
     /// A USB drive.
     Drive(DriveId),
 }

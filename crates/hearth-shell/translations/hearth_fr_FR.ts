@@ -111,6 +111,152 @@
     </message>
 </context>
 <context>
+    <name>FirstBootView</name>
+    <message>
+        <source>How to prepare the drive</source>
+        <translation>Comment préparer la clé</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Go to home</source>
+        <translation>Aller à l’accueil</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <extracomment>Keeps the date or the time as edited.</extracomment>
+        <translation>Garder</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>Starts changing the date or the time.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <extracomment>Goes on to the next step.</extracomment>
+        <translation>Suivant</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <extracomment>Checks that a controller responds.</extracomment>
+        <translation>Vérifier</translation>
+    </message>
+    <message>
+        <source>Built in</source>
+        <extracomment>How a controller is connected: it is part of the console.</extracomment>
+        <translation>Intégrée</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Your controller</source>
+        <translation>Votre manette</translation>
+    </message>
+    <message>
+        <source>Press this button to check that it responds.</source>
+        <extracomment>A picture of the button shows under the text.</extracomment>
+        <translation>Appuyez sur ce bouton pour vérifier qu’elle répond.</translation>
+    </message>
+    <message>
+        <source>Controller %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1</translation>
+    </message>
+    <message>
+        <source>Responds</source>
+        <extracomment>The controller works: its button was pressed.</extracomment>
+        <translation>Répond</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date et heure</translation>
+    </message>
+    <message>
+        <source>Set the clock of the console.</source>
+        <translation>Réglez l’horloge de la console.</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>Heure</translation>
+    </message>
+    <message>
+        <source>Time format</source>
+        <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>12-hour</source>
+        <translation>12 heures</translation>
+    </message>
+    <message>
+        <source>24-hour</source>
+        <translation>24 heures</translation>
+    </message>
+    <message>
+        <source>Interface size</source>
+        <translation>Taille de l’interface</translation>
+    </message>
+    <message>
+        <source>You can change it later in Settings&#xa0;›&#xa0;Display.</source>
+        <translation>Vous pourrez la changer plus tard dans Paramètres&#xa0;›&#xa0;Affichage.</translation>
+    </message>
+    <message>
+        <source>Your games</source>
+        <translation>Vos jeux</translation>
+    </message>
+    <message>
+        <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
+        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
+    </message>
+</context>
+<context>
     <name>GameDetails</name>
     <message>
         <source>Original platform</source>
@@ -534,6 +680,103 @@
         <source>%1 in %2</source>
         <extracomment>A file inside another: %1 is its name, %2 the archive&apos;s.</extracomment>
         <translation>%1 dans %2</translation>
+    </message>
+</context>
+<context>
+    <name>InstallDialog</name>
+    <message>
+        <source>Erase and install</source>
+        <translation>Effacer et installer</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Erase %1?</source>
+        <extracomment>%1 is the name of an internal drive of the console.</extracomment>
+        <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Everything on it will be deleted. This can&apos;t be undone.</source>
+        <translation>Tout son contenu sera supprimé. Cette action est irréversible.</translation>
+    </message>
+</context>
+<context>
+    <name>InstallerView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <extracomment>The button that installs the system.</extracomment>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Internal storage</source>
+        <translation>Stockage interne</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Install Hearth</source>
+        <translation>Installer Hearth</translation>
+    </message>
+    <message>
+        <source>Hearth will be installed on this console&apos;s internal storage. Everything on it will be erased, including any other system.</source>
+        <translation>Hearth sera installé sur le stockage interne de cette console. Tout son contenu sera effacé, y compris tout autre système.</translation>
+    </message>
+    <message>
+        <source>No internal storage large enough was found. Hearth needs at least 32&#xa0;GB.</source>
+        <translation>Aucun stockage interne assez grand n&apos;a été trouvé. Hearth a besoin d&apos;au moins 32&#xa0;Go.</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected and the console turned on.</source>
+        <translation>Laissez la clé USB branchée et la console allumée.</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%L1 is how much of the system is written, from 0 to 100.</extracomment>
+        <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Installation complete</source>
+        <translation>Installation terminée</translation>
+    </message>
+    <message>
+        <source>Power off the console, remove the USB drive, then turn the console on.</source>
+        <translation>Éteignez la console, retirez la clé USB, puis rallumez la console.</translation>
+    </message>
+    <message>
+        <source>Installation failed</source>
+        <translation>L&apos;installation a échoué</translation>
+    </message>
+    <message>
+        <source>The internal storage couldn&apos;t be written.</source>
+        <translation>Impossible d&apos;écrire sur le stockage interne.</translation>
     </message>
 </context>
 <context>
@@ -1259,6 +1502,63 @@
         <translation>Pas assez d’espace sur la console</translation>
     </message>
     <message>
+        <source>%1 (%2)</source>
+        <extracomment>A time zone: %1 is a city and %2 its offset, &quot;Paris (UTC+01:00)&quot;.</extracomment>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Africa</source>
+        <translation>Afrique</translation>
+    </message>
+    <message>
+        <source>America</source>
+        <translation>Amérique</translation>
+    </message>
+    <message>
+        <source>Antarctica</source>
+        <translation>Antarctique</translation>
+    </message>
+    <message>
+        <source>Asia</source>
+        <translation>Asie</translation>
+    </message>
+    <message>
+        <source>Atlantic</source>
+        <extracomment>The islands of the Atlantic Ocean.</extracomment>
+        <translation>Atlantique</translation>
+    </message>
+    <message>
+        <source>Australia</source>
+        <translation>Australie</translation>
+    </message>
+    <message>
+        <source>Europe</source>
+        <translation>Europe</translation>
+    </message>
+    <message>
+        <source>Indian Ocean</source>
+        <extracomment>The islands of the Indian Ocean.</extracomment>
+        <translation>Océan Indien</translation>
+    </message>
+    <message>
+        <source>Pacific</source>
+        <extracomment>The islands of the Pacific Ocean.</extracomment>
+        <translation>Pacifique</translation>
+    </message>
+    <message>
+        <source>UTC</source>
+        <extracomment>Coordinated Universal Time, the time zone of no place.</extracomment>
+        <translation>UTC</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t set its clock</source>
+        <translation>La console n’a pas pu régler son horloge</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t change its language</source>
+        <translation>La console n’a pas pu changer de langue</translation>
+    </message>
+    <message>
         <source>The console couldn&apos;t be reset</source>
         <translation>La console n’a pas pu être réinitialisée</translation>
     </message>
@@ -1304,6 +1604,10 @@
         <source>The update to version %1 didn&apos;t start, so this console is back on the version before it</source>
         <extracomment>%1 is the version of the system that the update brings.</extracomment>
         <translation>La mise à jour vers la version %1 n’a pas démarré, la console est revenue à la version précédente</translation>
+    </message>
+    <message>
+        <source>Wait until the installation finishes</source>
+        <translation>Attendez la fin de l&apos;installation</translation>
     </message>
 </context>
 <context>

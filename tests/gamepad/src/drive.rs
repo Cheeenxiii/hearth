@@ -20,6 +20,8 @@ const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_READY: Event = shell("the update is ready");
+const INSTALLABLE_DISKS: Event = shell("drives");
+const INSTALLED: Event = shell("installed");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
@@ -29,6 +31,11 @@ const UPDATE_BEING_WRITTEN: Event = Event {
     fields: &[],
 };
 
+/// The options of systemctl that select the player's service manager.
+const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
+
+const INPUT_PLUMBER_GONE: Event =
+    compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
@@ -56,6 +63,13 @@ const fn shell(message: &'static str) -> Event {
     }
 }
 
+const fn first_boot_step(fields: &'static [(&'static str, &'static str)]) -> Event {
+    Event {
+        fields,
+        ..shell("first boot step")
+    }
+}
+
 const fn engine(message: &'static str) -> Event {
     Event {
         identifier: "hearth-emu",
@@ -75,12 +89,49 @@ const fn compositor(
     }
 }
 
+/// The steps of a new console's first boot, by the name the shell records each under once
+/// it is done, and what takes each on, from the focus it starts with: A on the language, A
+/// twice to check the controller and go on, down to Next under the clock's rows, A on the
+/// size, and A on Go to home, or on Import with games on a drive.
+const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
+    (
+        "language",
+        first_boot_step(&[("COMPLETED", "Language")]),
+        &[Press::A],
+    ),
+    (
+        "controller",
+        first_boot_step(&[("COMPLETED", "Controller")]),
+        &[Press::A, Press::A],
+    ),
+    (
+        "date-and-time",
+        first_boot_step(&[("COMPLETED", "DateAndTime")]),
+        &[Press::Down, Press::Down, Press::Down, Press::Down, Press::A],
+    ),
+    (
+        "interface-size",
+        first_boot_step(&[("COMPLETED", "InterfaceSize")]),
+        &[Press::A],
+    ),
+    (
+        "games",
+        first_boot_step(&[("COMPLETED", "Games")]),
+        &[Press::A],
+    ),
+];
+
+/// The shell's record of the first boot.
+const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
+
 /// Waits from power on, on an emulated machine without hardware acceleration.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits for a step the shell or the game host takes on a press.
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 /// Waits until an update is written to the disk.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Waits until the system is copied to a disk.
+const INSTALLATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
@@ -98,14 +149,15 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// Waits for home, then plugs the gamepad in and waits until the shell
-    /// can be driven with it. On a `handheld`, that is once the gamepad has become the first
-    /// player, before the built-in controller.
+    /// Waits for the shell, plugs the gamepad in and waits until the shell can be driven
+    /// with it, then goes through what is left of the first boot, to home. On a `handheld`,
+    /// the gamepad must first have become the first player, before the built-in controller.
     pub fn start(handheld: bool) -> Result<Self> {
         Self::start_after(&[HOME_SHOWN], handheld)
     }
 
-    /// As `start`, with a USB drive in the console, which the shell has read for games.
+    /// As `start`, with a USB drive in the console, which the shell has read for games: the
+    /// first boot leads to Import.
     pub fn start_with_drive(handheld: bool) -> Result<Self> {
         Self::start_after(&[HOME_SHOWN, DRIVE_READ], handheld)
     }
@@ -116,6 +168,18 @@ impl Driver {
     }
 
     fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
+        let mut driver = Self::plug_in_after(events, handheld)?;
+        driver.complete_first_boot()?;
+        Ok(driver)
+    }
+
+    /// As `start`, on the installation medium, up to its choice of the language, once the
+    /// shell has found the disk of the console.
+    pub fn start_installer(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
+    }
+
+    fn plug_in_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(events, BOOT_TIMEOUT)?;
         let mut driver = Self {
@@ -129,6 +193,48 @@ impl Driver {
         Ok(driver)
     }
 
+    fn complete_first_boot(&mut self) -> Result<()> {
+        let record = match fs::read_to_string(FIRST_BOOT_RECORD) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
+            record => record.with_context(|| format!("reading {FIRST_BOOT_RECORD}"))?,
+        };
+        let done = FIRST_BOOT
+            .iter()
+            .position(|(name, ..)| record.contains(&format!("\"{name}\"")))
+            .map_or(0, |last| last + 1);
+        for (_, step, presses) in FIRST_BOOT.into_iter().skip(done) {
+            for &press in presses {
+                self.controller.press(press)?;
+            }
+            self.wait(&[step])?;
+        }
+        Ok(())
+    }
+
+    /// From the choice of the language, installs the system in French on the only disk of the
+    /// console, with a picture of each screen on the way.
+    pub fn install(&mut self) -> Result<()> {
+        // The languages are in the order of their names: French is last.
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.capture("installer-language")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[first_boot_step(&[("COMPLETED", "Language")])])?;
+        self.capture("installer-disk")?;
+        // Install, which has the focus, then the button of the dialog that erases.
+        self.press_all(&[Press::A, Press::Right])?;
+        self.capture("installer-dialog")?;
+        self.controller.press(Press::A)?;
+        self.capture("installer-writing")?;
+        println!("waiting for: {}", INSTALLED.message);
+        self.journal.wait(&[INSTALLED], INSTALLATION_TIMEOUT)?;
+        self.capture("installer-done")
+    }
+
+    /// Restarts the console, as removing the medium and turning it on again would.
+    pub fn restart(&self) -> Result<()> {
+        systemctl(&[], &["reboot"])
+    }
+
     /// A on the first game of home's row, which has the focus when home first shows.
     pub fn launch_first_game(&mut self) -> Result<()> {
         self.controller.press(Press::A)?;
@@ -137,12 +243,10 @@ impl Driver {
         Ok(())
     }
 
-    /// From home, imports every game of the USB drive, with a picture of each screen on the
-    /// way, and goes back to home, where the first of them has the focus.
+    /// From Import, which the first boot opens when a USB drive holds games, imports every
+    /// one of them, with a picture of each screen on the way, and goes to home, where the
+    /// first of them has the focus.
     pub fn import_games(&mut self) -> Result<()> {
-        // Import is under the recent row.
-        self.controller.press(Press::Down)?;
-        self.controller.press(Press::A)?;
         self.capture("import")?;
         // Every new game is chosen, and the button that imports them has the focus.
         self.controller.press(Press::A)?;
@@ -201,7 +305,10 @@ impl Driver {
 
     /// Starts writing the update on the USB drive to the slot that is not running.
     pub fn write_update(&mut self) -> Result<()> {
-        user_unit(&["start", "--no-block", "hearth-vm-write-update.service"])?;
+        systemctl(
+            &PLAYER,
+            &["start", "--no-block", "hearth-vm-write-update.service"],
+        )?;
         self.wait(&[UPDATE_BEING_WRITTEN])
     }
 
@@ -289,16 +396,28 @@ impl Driver {
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        user_unit(&["kill", "--signal=SIGKILL", "hearth-shell.service"])?;
+        systemctl(
+            &PLAYER,
+            &["kill", "--signal=SIGKILL", "hearth-shell.service"],
+        )?;
         println!("shell killed");
         self.wait(&[SHELL_READY])
     }
+
+    /// Kills InputPlumber as a crash would, and waits until the game can be played with the
+    /// gamepad again.
+    pub fn kill_input_plumber(&mut self) -> Result<()> {
+        systemctl(&[], &["kill", "--signal=SIGKILL", "inputplumber.service"])?;
+        println!("InputPlumber killed");
+        self.wait(&[INPUT_PLUMBER_GONE])?;
+        self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
+    }
 }
 
-/// Has the player's service manager do `command`.
-fn user_unit(command: &[&str]) -> Result<()> {
+/// Has the service manager that `manager`, options of systemctl, selects do `command`.
+fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
     let status = Command::new("systemctl")
-        .args(["--user", "--machine=hearth@.host"])
+        .args(manager)
         .args(command)
         .status()
         .context("running systemctl")?;

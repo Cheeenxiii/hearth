@@ -17,7 +17,7 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{RECONNECT_AFTER, system, system_waiting, within};
+use crate::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
 use crate::system_units;
 
@@ -53,10 +53,14 @@ pub async fn inhibit() -> zbus::Result<OwnedFd> {
     take_inhibitor(&system().await?, "sleep:shutdown", why, "delay").await
 }
 
-/// Keeps the console from sleeping while an update is written, until the
+/// Keeps the console from sleeping during a write, told by `why`, until the
 /// descriptor is closed.
-pub(crate) async fn stay_awake(bus: &Connection) -> zbus::Result<OwnedFd> {
-    take_inhibitor(bus, "sleep", "Write the update", "block").await
+/// Without one, a sleep delays the write.
+pub(crate) async fn stay_awake(bus: &Connection, why: &str) -> Option<OwnedFd> {
+    take_inhibitor(bus, "sleep", why, "block")
+        .await
+        .inspect_err(|error| warn!(%error, "cannot keep the console awake"))
+        .ok()
 }
 
 async fn take_inhibitor(
@@ -120,12 +124,12 @@ async fn serve_through(
             match command {
                 PowerCommand::Request(asked) => {
                     let answer = within(REQUEST_TIMEOUT, async {
-                        request(&system().await?, asked).await
+                        request(&connect(Some(CALL_TIMEOUT)).await?, asked).await
                     });
                     report_answer(asked, answer.await, report);
                 }
                 PowerCommand::ReadSleepAvailable => {
-                    let answer = async { can_sleep(&system().await?).await };
+                    let answer = async { can_sleep(&connect(Some(CALL_TIMEOUT)).await?).await };
                     match answer.await {
                         Ok(available) => report(Input::SleepAvailable(available)),
                         Err(error) => debug!(%error, "cannot tell whether the console can sleep"),

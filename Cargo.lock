@@ -1312,6 +1312,7 @@ dependencies = [
  "hearth-test-localed",
  "hearth-test-pipewire",
  "hearth-test-sysupdate",
+ "hearth-test-timedated",
  "hearth-test-udisks",
  "libc",
  "pipewire",
@@ -1375,6 +1376,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-radios"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "futures-util",
+ "hearth-wireless",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "hearth-test-save"
 version = "0.0.0"
 
@@ -1384,6 +1397,13 @@ version = "0.0.0"
 dependencies = [
  "async-io",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-test-timedated"
+version = "0.0.0"
+dependencies = [
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -3445,7 +3465,9 @@ dependencies = [
  "hearth-test-localed",
  "hearth-test-save",
  "hearth-test-sysupdate",
+ "hearth-test-timedated",
  "hearth-test-udisks",
+ "memchr",
  "png",
  "roxmltree",
  "serde",

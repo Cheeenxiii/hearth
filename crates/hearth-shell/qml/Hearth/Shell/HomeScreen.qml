@@ -3,20 +3,21 @@ import Hearth.Design
 import Hearth.Shell
 
 // The home window of the primary output: the recent row, the library,
-// Settings, Import or the details of a game, and the panel and dialogs over
-// them. A launch stays on home: the chosen tile keeps its place.
+// Settings, the installer, the first boot, Import or the details of a game, and the panel
+// and dialogs over them. A launch stays on home: the chosen tile keeps its place.
 Rectangle {
     id: root
 
     required property ShellController shell
-    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.ImportScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.importOpen && !shell.detailsOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.ImportScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.importOpen && !shell.detailsOpen
     readonly property bool libraryOpen: shell.libraryOpen && !shell.detailsOpen
     // The stages of Settings take its place.
     readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
     readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
     readonly property bool stageOpen: resetOpen || updateOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
+    readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
@@ -133,6 +134,44 @@ Rectangle {
         }
     }
 
+    FirstBootView {
+        id: firstBoot
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.firstBootOpen
+        showsFocus: root.showsFocus
+        confirmGlyph: hintBar.glyph(HintBar.Accept)
+        opacity: root.shell.firstBootOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    InstallerView {
+        id: installer
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.installerOpen
+        showsFocus: root.showsFocus
+        opacity: root.shell.installerOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
     ImportView {
         id: importView
 
@@ -150,6 +189,19 @@ Rectangle {
                 easing.type: Tokens.easingMove
             }
         }
+    }
+
+    Binding {
+        target: WallClock
+        property: "timeZone"
+        value: root.shell.timeZone
+        when: root.shell.timeZone !== ""
+    }
+
+    Binding {
+        target: WallClock
+        property: "hourCycle"
+        value: root.shell.twelveHour ? WallClock.TwelveHour : WallClock.TwentyFourHour
     }
 
     GameDetails {
@@ -175,13 +227,13 @@ Rectangle {
         trailingHidden: root.shell.notices.length > 0
 
         ControllerStatus {
-            visible: (root.stageOpen || root.shell.importOpen) && root.shell.players.length > 0
+            visible: (root.stageOpen || root.shell.importOpen || root.setupOpen) && root.shell.players.length > 0
             metrics: metrics
             players: root.shell.players
         }
 
         UiText {
-            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen
+            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && !root.setupOpen
             metrics: metrics
             textStyle: UiText.Title
             text: {
@@ -222,6 +274,8 @@ Rectangle {
     }
 
     HintBar {
+        id: hintBar
+
         visible: root.takesFocus || details.active
         anchors.right: parent.right
         anchors.rightMargin: metrics.marginX
@@ -236,6 +290,10 @@ Rectangle {
                 button: HintBar.Back,
                 label: qsTr("Back")
             };
+            if (root.shell.firstBootOpen)
+                return firstBoot.hints;
+            if (root.shell.installerOpen)
+                return installer.hints;
             const options = {
                 button: HintBar.Menu,
                 //: What a button does: opens the options of the focused game.
@@ -313,6 +371,13 @@ Rectangle {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+    }
+
+    InstallDialog {
+        shell: root.shell
+        metrics: metrics
+        disk: installer.chosenDisk
+        active: root.shell.screen === Shell.InstallerScreen && root.shell.powerFocus < 0
     }
 
     PowerMenu {

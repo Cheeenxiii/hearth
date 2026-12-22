@@ -31,7 +31,7 @@ impl PanelOrientation {
     }
 
     /// Whether the panel is mounted sideways, so its logical size has width and height swapped.
-    fn is_sideways(self) -> bool {
+    pub fn is_sideways(self) -> bool {
         matches!(self, Self::LeftSideUp | Self::RightSideUp)
     }
 }
@@ -164,6 +164,13 @@ pub fn expected_primary(outputs: &[Output]) -> Option<&Output> {
     } else {
         outputs.first()
     }
+}
+
+/// Whether the shell leaves `output`, one of `outputs`, on: beside an external display it has
+/// never seen, it turns the built-in panel off (`docs/design/multi-screen.md`, "Display
+/// modes").
+pub fn lit_by_shell(outputs: &[Output], output: &Output) -> bool {
+    !output.built_in || outputs.iter().all(|output| output.built_in)
 }
 
 /// Checks that between one and [`MAX_OUTPUTS`] outputs are listed in guest connector order.

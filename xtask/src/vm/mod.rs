@@ -3,6 +3,7 @@
 mod guest;
 mod journal;
 mod output;
+mod picture;
 mod power;
 mod qemu;
 mod qmp;
@@ -14,18 +15,19 @@ mod sound;
 mod twin;
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::json;
 
 use self::output::Output;
+use self::picture::{Content, Picture};
 use self::power::PowerCuts;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
@@ -34,9 +36,12 @@ use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scena
 use self::sound::Sound;
 use self::twin::{TWINS_DIR, Twin};
 use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
-use crate::{installer, recreate_dir, repo_root, run_command, spawn_error};
+use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Longest wait for the emulated Bluetooth adapter to accept QEMU.
+const GAMEPAD_START_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// As `POLL_INTERVAL`, while an update is about to lose power.
 const POWER_CUT_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -66,9 +71,10 @@ const SERIAL_LOG: &str = "serial.log";
 const CONSOLE_TAIL_LINES: usize = 40;
 
 /// Virtual size of the disk overlay, in which systemd-repart lays out the console's disk at
-/// first boot (ADR 0027): some 17 GiB of system, then the root partition. A third slot must
-/// not fit, so that the factory reset scenario fails if the interrupted update's is not freed.
-const DISK_SIZE: &str = "24G";
+/// first boot (ADR 0027): some 17 GiB of system, then the root partition. The installer must
+/// offer it; and a third slot must not fit beside the smallest root partition, so that the
+/// factory reset scenario fails if the interrupted update's is not freed.
+const DISK_SIZE: &str = "28G";
 
 /// Free space in KiB of the USB drive that a scenario plugs in, a FAT file system.
 const USB_DRIVE_FREE_KIB: u64 = 65536;
@@ -78,6 +84,10 @@ pub struct Args {
     /// Disk image to boot [default: out/image/prod/hearth.raw]
     #[arg(long, value_name = "PATH")]
     image: Option<PathBuf>,
+    /// Certificate of the key that signed the image, the only one the machine trusts
+    /// [default: out/boot-key/certificate.pem]
+    #[arg(long, value_name = "PATH")]
+    certificate: Option<PathBuf>,
     /// Hardware twin to boot as, from tests/twins/<NAME>.toml.
     #[arg(long, value_name = "NAME", conflicts_with = "outputs")]
     twin: Option<String>,
@@ -179,6 +189,14 @@ impl ResultsDir {
         self.0.join("resets.log")
     }
 
+    fn bluetooth_socket(&self) -> PathBuf {
+        self.0.join("bluetooth.sock")
+    }
+
+    fn gamepad_log(&self) -> PathBuf {
+        self.0.join("gamepad.log")
+    }
+
     fn qmp_socket(&self) -> PathBuf {
         self.0.join("qmp.sock")
     }
@@ -253,6 +271,46 @@ impl ResultsDir {
 /// The QEMU process, killed when dropped.
 struct Vm(Child);
 
+/// The process that emulates a Bluetooth adapter and a gamepad within its range, stopped
+/// when dropped.
+struct BluetoothGamepad {
+    process: Child,
+    /// The socket that QEMU gives the guest as the adapter's serial port.
+    adapter: PathBuf,
+}
+
+impl BluetoothGamepad {
+    fn start(payload: &Path, results: &ResultsDir) -> Result<Self> {
+        let adapter = results.bluetooth_socket();
+        let log = File::create(results.gamepad_log())?;
+        let process = Command::new("python3")
+            .arg(payload.join(guest::RADIOS_GAMEPAD))
+            .arg(&adapter)
+            .env("PYTHONPATH", payload.join(guest::RADIOS_BUMBLE))
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log)
+            .spawn()
+            .map_err(|err| spawn_error("python3", err))?;
+        let mut gamepad = Self { process, adapter };
+        let deadline = Instant::now() + GAMEPAD_START_TIMEOUT;
+        while !gamepad.adapter.exists() {
+            if gamepad.process.try_wait()?.is_some() || Instant::now() >= deadline {
+                bail!("the Bluetooth gamepad did not start, see gamepad.log");
+            }
+            sleep(POLL_INTERVAL);
+        }
+        Ok(gamepad)
+    }
+}
+
+impl Drop for BluetoothGamepad {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
 impl Drop for Vm {
     fn drop(&mut self) {
         self.kill();
@@ -265,20 +323,16 @@ impl Vm {
         let _ = self.0.wait();
     }
 
-    fn is_running(&mut self) -> bool {
-        matches!(self.0.try_wait(), Ok(None))
-    }
-
-    /// Waits up to `timeout` for QEMU to exit and reports whether it did.
-    fn wait_exit(&mut self, timeout: Duration) -> bool {
+    /// Waits up to `timeout` for QEMU to exit and returns its status if it did.
+    fn wait_exit(&mut self, timeout: Duration) -> io::Result<Option<ExitStatus>> {
         let deadline = Instant::now() + timeout;
-        while self.is_running() {
-            if Instant::now() >= deadline {
-                return false;
+        loop {
+            let status = self.0.try_wait()?;
+            if status.is_some() || Instant::now() >= deadline {
+                return Ok(status);
             }
             sleep(POLL_INTERVAL);
         }
-        true
     }
 }
 
@@ -320,14 +374,15 @@ struct Plan<'a> {
     machine: Machine<'a>,
     timeout: Duration,
     qmp_socket: PathBuf,
+    serial_log: PathBuf,
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let label = args.label.as_deref().or(args.twin.as_deref());
     let results = args.results.clone().unwrap_or_else(|| {
+        let label = args.label.clone().or_else(|| args.twin.clone());
         repo_root()
             .join("out/vm")
-            .join(label.unwrap_or(args.scenario.name()))
+            .join(label.unwrap_or_else(|| args.scenario.to_string()))
     });
     let results = std::path::absolute(&results)
         .with_context(|| format!("invalid results path {}", results.display()))?;
@@ -391,10 +446,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let needed = guest::payload_files(args.scenario);
     match &payload {
         None if !needed.is_empty() => {
-            bail!("the {} scenario needs --payload", args.scenario.name());
+            bail!("the {} scenario needs --payload", args.scenario);
         }
         Some(_) if needed.is_empty() => {
-            bail!("the {} scenario takes no payload", args.scenario.name());
+            bail!("the {} scenario takes no payload", args.scenario);
         }
         Some(payload) => {
             for file in needed {
@@ -409,7 +464,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     if args.update.is_some() != args.scenario.updates() {
         bail!(
             "the {} scenario {} --update",
-            args.scenario.name(),
+            args.scenario,
             if args.scenario.updates() {
                 "needs"
             } else {
@@ -431,8 +486,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let timeout = Duration::from_secs(args.timeout.unwrap_or(default_timeout));
 
     let firmware = Firmware::find()?;
-    fs::copy(&firmware.vars, results.vars())
-        .with_context(|| format!("failed to copy {}", firmware.vars.display()))?;
+    let certificate = args
+        .certificate
+        .clone()
+        .unwrap_or_else(|| boot_key::certificate(&root));
+    if !certificate.is_file() {
+        bail!(
+            "{} not found; it comes with the image",
+            certificate.display()
+        );
+    }
+    firmware.trust(&certificate, &results.vars())?;
     let used_disk = results.used_disk();
     let disk_content = if args.scenario == Scenario::Install {
         make_used_disk(&image, &used_disk)?;
@@ -449,6 +513,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     )?;
     if args.scenario == Scenario::DamagedSystem {
         damage_system(&image, &results.disk())?;
+    }
+    if args.scenario == Scenario::AlteredKernel {
+        alter_kernel(&image, &results.disk())?;
     }
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
@@ -470,6 +537,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
     let credentials = guest::credentials(args.scenario, machine, journal.port());
+    let gamepad = match &payload {
+        Some(payload) if args.scenario == Scenario::Wireless => {
+            Some(BluetoothGamepad::start(payload, results)?)
+        }
+        _ => None,
+    };
     let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
     let qemu_args = qemu::args(&qemu::Config {
         accel,
@@ -480,6 +553,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         results,
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
+        bluetooth: gamepad.as_ref().map(|gamepad| gamepad.adapter.as_path()),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,
@@ -526,6 +600,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             machine,
             timeout,
             qmp_socket: results.qmp_socket(),
+            serial_log: results.serial_log(),
         },
         &mut power_cuts,
         |name| {
@@ -541,27 +616,26 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     // QMP serves one connection at a time, and an armed cut holds it.
     let power_cuts = power_cuts.into_done();
 
-    // A guest whose boots end before the session restarts until it is stopped; there is
-    // nothing to show or power off.
-    let powered_off = if args.scenario.ends_before_session() {
-        vm.kill();
-        false
+    // A guest that never reaches the session runs until it is stopped; there is nothing
+    // to show or power off.
+    let power_off = if args.scenario.ends_before_session() {
+        None
     } else {
-        let mut qmp = None;
-        if vm.is_running() {
-            match Qmp::connect(&results.qmp_socket()) {
-                Ok(mut connection) => {
-                    match take_screenshots(&mut connection, &outputs, results, None) {
-                        Ok(names) => screenshots.extend(names),
-                        Err(err) => eprintln!("warning: {err:#}"),
-                    }
-                    qmp = Some(connection);
-                }
+        Some(Qmp::connect(&results.qmp_socket()).and_then(|mut qmp| {
+            match take_screenshots(&mut qmp, &outputs, results, None) {
+                Ok(names) => screenshots.extend(names),
                 Err(err) => eprintln!("warning: {err:#}"),
             }
-        }
-        shut_down(&mut vm, qmp.as_mut(), Duration::from_secs(shutdown_timeout))
+            let result = power_off(&mut vm, &mut qmp, Duration::from_secs(shutdown_timeout));
+            if result.is_err() {
+                // QEMU completes the sound file on the way out.
+                let _ = qmp.execute("quit", None);
+                let _ = vm.wait_exit(QUIT_TIMEOUT);
+            }
+            result
+        }))
     };
+    vm.kill();
     for record in journal.finish() {
         journal_files.append(&record)?;
         observations.record(&record.entry);
@@ -575,10 +649,18 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         decided => decided,
     };
     let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
-    let failure = match verdict {
-        Verdict::Passed if args.scenario.ends_before_session() => None,
-        Verdict::Passed if !powered_off => Some("the guest did not power off".to_owned()),
-        Verdict::Passed => check_screenshots(results, &outputs)
+    let powered_off = matches!(power_off, Some(Ok(())));
+    if !matches!(verdict, Verdict::Passed)
+        && let Some(Err(err)) = &power_off
+    {
+        eprintln!("warning: the guest could not be powered off: {err:#}");
+    }
+    let failure = match (verdict, power_off) {
+        (Verdict::Passed, None) => None,
+        (Verdict::Passed, Some(Err(err))) => Some(format!("the guest did not power off: {err:#}")),
+        (Verdict::Passed, Some(Ok(()))) => check_screenshots(args.scenario, results, &outputs)
+            .err()
+            .map(|err| format!("{err:#}"))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -588,8 +670,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                         .map(|err| format!("{err:#}"))
                 })
             }),
-        Verdict::Failed(reason) => Some(reason),
-        Verdict::Pending => Some("scenario did not complete".to_owned()),
+        (Verdict::Failed(reason), _) => Some(reason),
+        (Verdict::Pending, _) => Some("scenario did not complete".to_owned()),
     };
     let summary = Summary {
         scenario: args.scenario,
@@ -683,13 +765,19 @@ fn watch(
             {
                 return Ok((no_power_cut(&err), observations));
             }
-            match scenario::evaluate(plan.scenario, plan.machine, &observations) {
-                Verdict::Passed => {
-                    settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
-                }
-                Verdict::Pending => settled_at = None,
-                failed @ Verdict::Failed(_) => return Ok((failed, observations)),
+        }
+        // The journal says nothing of a kernel image that never started.
+        if plan.scenario == Scenario::AlteredKernel {
+            let console = fs::read(&plan.serial_log).unwrap_or_default();
+            observations.kernel_refused =
+                scenario::refuses_kernel(&String::from_utf8_lossy(&console));
+        }
+        match scenario::evaluate(plan.scenario, plan.machine, &observations) {
+            Verdict::Passed => {
+                settled_at.get_or_insert_with(|| Instant::now() + SETTLE_TIME);
             }
+            Verdict::Pending => settled_at = None,
+            failed @ Verdict::Failed(_) => return Ok((failed, observations)),
         }
     }
 }
@@ -725,39 +813,21 @@ fn take_screenshots(
     Ok(written)
 }
 
-/// Powers the guest off so it exports its results, forcing QEMU down if it hangs.
+/// Has the guest power off, so that it exports its results, and fails if QEMU ends in any
+/// other way or not within `timeout`.
 ///
 /// The power key is held as a user would: logind leaves the short press to the
 /// shell and powers off on the long press whatever the session does.
-///
-/// Returns whether the guest powered off by itself.
-fn shut_down(vm: &mut Vm, qmp: Option<&mut Qmp>, timeout: Duration) -> bool {
-    if !vm.is_running() {
-        return false;
-    }
-    if let Some(qmp) = qmp {
-        let hold_power_key = json!({
-            "keys": [{ "type": "qcode", "data": "power" }],
-            "hold-time": POWER_KEY_HOLD.as_millis() as u64,
-        });
-        if let Err(err) = qmp.execute("send-key", Some(hold_power_key)) {
-            eprintln!("warning: {err:#}");
-        }
-        if vm.wait_exit(timeout) {
-            return true;
-        }
-        eprintln!(
-            "warning: the guest did not power off within {}s",
-            timeout.as_secs()
-        );
-        let _ = qmp.execute("quit", None);
-        if vm.wait_exit(QUIT_TIMEOUT) {
-            return false;
-        }
-    }
-    eprintln!("warning: killing QEMU");
-    vm.kill();
-    false
+fn power_off(vm: &mut Vm, qmp: &mut Qmp, timeout: Duration) -> Result<()> {
+    let hold_power_key = json!({
+        "keys": [{ "type": "qcode", "data": "power" }],
+        "hold-time": POWER_KEY_HOLD.as_millis() as u64,
+    });
+    qmp.execute("send-key", Some(hold_power_key))?;
+    qmp.wait_power_off(timeout)?;
+    let status = vm.wait_exit(QUIT_TIMEOUT)?.context("QEMU did not exit")?;
+    ensure!(status.success(), "QEMU exited with {status}");
+    Ok(())
 }
 
 /// Checks that the game ran, saved and was heard.
@@ -774,46 +844,37 @@ fn check_played(
     }
 }
 
-/// Checks that every output's screenshot exists and has the output's mode as its size.
-fn check_screenshots(results: &ResultsDir, outputs: &[Output]) -> Option<String> {
-    outputs.iter().find_map(|output| {
-        let path = results.screenshot(output, None);
-        let expected = (output.mode.width, output.mode.height);
-        match png_size(&path) {
-            Ok(size) if size == expected => None,
-            Ok((width, height)) => Some(format!(
-                "screenshot of {} is {width}x{height}, expected {}x{}",
-                output.connector, expected.0, expected.1
-            )),
-            Err(err) => Some(format!("{err:#}")),
+/// Checks that every output shows what it must at the end of the scenario and in each
+/// picture taken during it, and that these are of different screens.
+fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output]) -> Result<()> {
+    for output in outputs {
+        let read = |name: Option<&str>| {
+            let path = results.screenshot(output, name);
+            let content = Content::expected(scenario, outputs, output, name);
+            Picture::read(&path, output)
+                .and_then(|picture| picture.check(content).map(|()| (content, picture)))
+                .with_context(|| format!("wrong picture {}", path.display()))
+        };
+        read(None)?;
+        let mut screens: Vec<(&str, Picture)> = Vec::new();
+        for name in scenario.pictures() {
+            let (content, picture) = read(Some(name))?;
+            if content == Content::Off {
+                continue;
+            }
+            if let Some((other, _)) = screens
+                .iter()
+                .find(|(_, other)| !picture.shows_other_screen(other))
+            {
+                bail!(
+                    "the pictures of {other} and {name} on {} show the same screen",
+                    output.connector
+                );
+            }
+            screens.push((name, picture));
         }
-    })
-}
-
-/// Width and height of a PNG file.
-fn png_size(path: &Path) -> Result<(u32, u32)> {
-    let mut header = [0; PNG_HEADER_LEN];
-    File::open(path)
-        .and_then(|mut file| file.read_exact(&mut header))
-        .with_context(|| format!("failed to read {}", path.display()))?;
-    png_header_size(&header).with_context(|| format!("{} is not a PNG file", path.display()))
-}
-
-/// Length of the PNG signature and `IHDR` chunk up to the image height.
-const PNG_HEADER_LEN: usize = 24;
-
-/// Width and height from the signature and `IHDR` chunk that start every PNG file.
-fn png_header_size(header: &[u8; PNG_HEADER_LEN]) -> Option<(u32, u32)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    if &header[..8] != SIGNATURE || &header[12..16] != b"IHDR" {
-        return None;
     }
-    let field = |offset: usize| -> Option<u32> {
-        Some(u32::from_be_bytes(
-            header[offset..offset + 4].try_into().ok()?,
-        ))
-    };
-    Some((field(16)?, field(20)?))
+    Ok(())
 }
 
 /// Checks that the guest exported the stored core file of every compositor core dump.
@@ -854,11 +915,11 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
     }
     match &summary.failure {
         None => {
-            println!("{} scenario passed", summary.scenario.name());
+            println!("{} scenario passed", summary.scenario);
             Ok(())
         }
         Some(reason) => {
-            let scenario = summary.scenario.name();
+            let scenario = summary.scenario;
             eprintln!("{scenario} scenario failed: {reason}");
             print_excerpt(excerpt);
             print_console_tail(&results.join(SERIAL_LOG));
@@ -870,14 +931,14 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
     }
 }
 
-/// Prints the compositor and error entries of the guest journal to stderr.
+/// Prints the entries of the guest journal that tell most of a failure to stderr.
 fn print_excerpt(excerpt: &Excerpt) {
     let mut lines = excerpt.lines().peekable();
     if lines.peek().is_none() {
-        eprintln!("the guest journal has no compositor or error entries");
+        eprintln!("the guest journal has no session, harness or error entries");
         return;
     }
-    eprintln!("guest journal, compositor and error entries:");
+    eprintln!("guest journal, session, harness and error entries:");
     if excerpt.omitted() > 0 {
         eprintln!("  ({} earlier entries omitted)", excerpt.omitted());
     }
@@ -940,6 +1001,21 @@ fn damage_system(image: &Path, disk: &Path) -> Result<()> {
     )
 }
 
+/// Changes, in the overlay `disk` of `image`, one digit of the kernel command line inside the
+/// kernel image: without a signature the system would start as usual.
+fn alter_kernel(image: &Path, disk: &Path) -> Result<()> {
+    const OPTION: &[u8] = b" loglevel=3";
+    let start = disk::partition_offset(image, BOOT_PARTITION)?;
+    let digit = disk::find(image, start, OPTION)? + OPTION.len() as u64 - 1;
+    run_command(
+        Command::new("qemu-io")
+            .args(["-f", "qcow2", "-c"])
+            .arg(format!("write -P {} {digit} 1", b'4'))
+            .arg(disk)
+            .stdout(Stdio::null()),
+    )
+}
+
 /// Makes the file `disk` a copy of `image`, with every partition identifier, but without its
 /// boot files, so that the firmware goes on to the USB drive.
 fn make_used_disk(image: &Path, disk: &Path) -> Result<()> {
@@ -977,13 +1053,68 @@ fn print_console_tail(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::BufWriter;
+
+    use png::{BitDepth, ColorType};
+
+    use super::output::parse;
     use super::*;
 
+    /// Writes a 160x100 picture whose bands, from the top, end at `rows` in `colours`.
+    fn write_picture(path: &Path, bands: &[(usize, [u8; 3])]) -> Result<()> {
+        let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), 160, 100);
+        encoder.set_color(ColorType::Rgb);
+        encoder.set_depth(BitDepth::Eight);
+        let mut top = 0;
+        let mut data = Vec::new();
+        for &(bottom, colour) in bands {
+            data.extend(colour.repeat(160 * (bottom - top)));
+            top = bottom;
+        }
+        encoder.write_header()?.write_image_data(&data)?;
+        Ok(())
+    }
+
     #[test]
-    fn reads_png_dimensions() {
-        let mut header = *b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x03\x20\0\0\x05\x00";
-        assert_eq!(png_header_size(&header), Some((800, 1280)));
-        header[12] = b'i';
-        assert_eq!(png_header_size(&header), None);
+    fn pictures_decide_a_scenario() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let results = ResultsDir::new(dir.path().to_owned());
+        let output = parse("Virtual-1=160x100");
+        let outputs = std::slice::from_ref(&output);
+        let check = |scenario| {
+            check_screenshots(scenario, &results, outputs)
+                .err()
+                .map(|err| format!("{err:#}"))
+                .unwrap_or_default()
+        };
+        let game = [(10, [0xde, 0x18, 0]), (100, [0; 3])];
+        let menu = [
+            (10, [0x1e, 0x0d, 0]),
+            (60, [0; 3]),
+            (100, [0x18, 0x19, 0x1c]),
+        ];
+        let home = [(40, [0x10, 0x11, 0x13]), (100, [0x72, 0x3b, 0x4e])];
+        let write = |name, bands: &[_]| write_picture(&results.screenshot(&output, name), bands);
+
+        assert!(check(Scenario::Boot).contains("wrong picture"));
+        write(None, &game)?;
+        write(Some("game"), &game)?;
+        write(Some("home-menu"), &menu)?;
+        write(Some("home"), &home)?;
+        assert_eq!(check(Scenario::Boot), "");
+        assert_eq!(check(Scenario::RoundTrips), "");
+
+        write(Some("home"), &menu)?;
+        assert_eq!(
+            check(Scenario::RoundTrips),
+            "the pictures of home-menu and home on Virtual-1 show the same screen"
+        );
+        write(None, &[(100, [0x10, 0x11, 0x13])])?;
+        assert!(check(Scenario::Boot).contains("a single colour"));
+
+        let larger = [parse("Virtual-1=160x120")];
+        let error = check_screenshots(Scenario::Boot, &results, &larger).err();
+        assert!(error.is_some_and(|err| format!("{err:#}").contains("expected 160x120")));
+        Ok(())
     }
 }

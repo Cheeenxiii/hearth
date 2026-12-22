@@ -49,6 +49,14 @@ impl Source {
     fn holds_games(&self) -> bool {
         matches!(&self.scan, Scan::Ended(found) if !found.contents.games.is_empty())
     }
+
+    /// How many of its games are not on the console yet.
+    fn new_games(&self) -> usize {
+        match &self.scan {
+            Scan::Ended(found) => found.contents.new_games().count(),
+            Scan::Running { .. } | Scan::Unreadable => 0,
+        }
+    }
 }
 
 /// The games chosen on a drive.
@@ -379,6 +387,11 @@ impl Import {
 
     pub fn drive(&self) -> Option<&Drive> {
         self.read().map(|source| &source.drive)
+    }
+
+    /// How many games not yet on the console the drives hold.
+    pub fn new_games(&self) -> usize {
+        self.drives.iter().map(Source::new_games).sum()
     }
 
     /// The files examined so far on the drive being read.
@@ -780,7 +793,13 @@ impl Shell {
     /// Tells what the scan of a drive that was plugged in found, unless the
     /// screen does. A drive without games may be one that holds an update.
     pub(super) fn announce_scan(&mut self, id: DriveId) {
-        let shown = self.import.shows(id);
+        // The last step of the first boot shows a button for the games.
+        let offered = self.focused_games_button().is_some()
+            && self
+                .import
+                .source(id)
+                .is_some_and(|source| source.new_games() > 0);
+        let shown = self.import.shows(id) || offered;
         let holds_update = self.update.holds_one(id);
         let Some(source) = self.import.source_mut(id) else {
             return;
@@ -851,6 +870,9 @@ impl Shell {
         let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
+        }
+        if outcome.end == End::DriveRemoved {
+            self.forget_update_drive(copying.drive);
         }
         if self.import_open() {
             self.dismiss_import_dialog();

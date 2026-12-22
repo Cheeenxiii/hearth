@@ -96,7 +96,10 @@ impl FakeUdisks {
         let (path, block) = paths(name)?;
         let server = self.bus.object_server();
         block_on(async {
-            server.remove::<Filesystem, _>(&block).await?;
+            // A disk without partitions has none.
+            if server.interface::<_, Filesystem>(&block).await.is_ok() {
+                server.remove::<Filesystem, _>(&block).await?;
+            }
             server.remove::<Block, _>(&block).await?;
             server.remove::<Drive, _>(&path).await?;
             Ok(())

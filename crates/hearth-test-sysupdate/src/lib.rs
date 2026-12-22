@@ -10,6 +10,10 @@ use zbus::{Connection, ObjectPath, ObjectServer, OwnedObjectPath};
 
 const SYSTEMD: &str = "/org/freedesktop/systemd1";
 const UNIT_JOB: &str = "/org/freedesktop/systemd1/job/1";
+const INSTALL_JOB: &str = "/org/freedesktop/systemd1/job/2";
+const INSTALL_JOB_ID: u32 = 2;
+/// What the name of the unit that installs the system starts with.
+const INSTALL_UNIT: &str = "hearth-install@";
 const SYSUPDATE: &str = "/org/freedesktop/sysupdate1";
 const TARGET: &str = "/org/freedesktop/sysupdate1/target/host";
 const JOB: &str = "/org/freedesktop/sysupdate1/job/_7";
@@ -54,6 +58,8 @@ pub enum Writing {
     Ends(i32),
     /// It stays at this percentage until [`FakeSysupdate::end`].
     Waits(u32),
+    /// The service leaves the bus as soon as it starts.
+    Vanishes,
 }
 
 impl Default for Writing {
@@ -68,7 +74,9 @@ pub struct FakeSysupdate {
 }
 
 impl FakeSysupdate {
-    /// Starts them on the bus at `address`. Every unit succeeds.
+    /// Starts them on the bus at `address`. Every unit succeeds at once, but
+    /// that of an installation, which runs until
+    /// [`FakeSysupdate::end_installation`].
     pub fn start(address: &str, updates: Updates) -> zbus::Result<Self> {
         let bus = Builder::address(address)
             .serve_at(SYSTEMD, Systemd)
@@ -84,6 +92,15 @@ impl FakeSysupdate {
             .build();
         let bus = block_on(bus)?;
         Ok(Self { bus })
+    }
+
+    /// Ends the installation that runs, as `result`: `done` or `failed`.
+    pub fn end_installation(&self, result: &str) -> zbus::Result<()> {
+        block_on(async {
+            let systemd = SignalEmitter::new(&self.bus, SYSTEMD)?;
+            let (job, unit) = (object(INSTALL_JOB), INSTALL_UNIT.into());
+            Systemd::job_removed(&systemd, INSTALL_JOB_ID, job, unit, result.into()).await
+        })
     }
 
     /// Ends the writing that waits, with `status`.
@@ -116,6 +133,9 @@ impl Systemd {
         _mode: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
+        if name.starts_with(INSTALL_UNIT) {
+            return Ok(object(INSTALL_JOB));
+        }
         Self::job_removed(&emitter, 1, object(UNIT_JOB), name, "done".into()).await?;
         Ok(object(UNIT_JOB))
     }
@@ -224,6 +244,9 @@ impl Target {
             }
             Writing::Waits(progress) => {
                 server.at(JOB, Job { progress }).await?;
+            }
+            Writing::Vanishes => {
+                bus.release_name("org.freedesktop.sysupdate1").await?;
             }
         }
         Ok((version, JOB_ID, object(JOB)))
