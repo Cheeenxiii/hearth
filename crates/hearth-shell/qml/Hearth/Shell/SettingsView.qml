@@ -122,6 +122,8 @@ Item {
             return qsTr("Reduced motion");
         case Shell.AboutRow:
             return qsTr("About");
+        case Shell.FactoryResetRow:
+            return qsTr("Factory reset");
         default:
             return "";
         }
@@ -151,6 +153,8 @@ Item {
             return qsTr("Lets games make controllers vibrate.");
         case Shell.ReducedMotionRow:
             return qsTr("Replaces slides with short fades.");
+        case Shell.FactoryResetRow:
+            return qsTr("Deletes games, saves and settings.");
         default:
             return "";
         }
@@ -169,6 +173,8 @@ Item {
         case Shell.AboutRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
+        case Shell.FactoryResetRow:
+            return qsTr("Reset");
         default:
             return "";
         }
@@ -219,7 +225,8 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.AboutRow].includes(row);
+        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.AboutRow,
+            Shell.FactoryResetRow].includes(row);
     }
 
     Column {

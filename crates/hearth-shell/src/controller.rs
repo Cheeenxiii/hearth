@@ -45,8 +45,8 @@ use crate::state::{
     self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
     DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption,
     GamePage, HomeView, Identity, ImportStep, Input, Light, LightChange, MenuEntry, MenuOver,
-    Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, Screen, Section,
-    SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
+    Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, ResetButton, Screen,
+    Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -169,7 +169,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 75] = [
+        let changes: [(bool, Notify); 76] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -288,6 +288,7 @@ impl ShellController {
                 before.request_pending != after.request_pending,
                 Self::request_pending_changed,
             ),
+            (before.writing != after.writing, Self::writing_changed),
             (
                 before.power_rows != after.power_rows,
                 Self::power_rows_changed,
@@ -463,6 +464,7 @@ impl ShellController {
             Effect::KillGame => Command::Kill,
             Effect::GameShown => Command::Shown,
             Effect::Request(request) => return self.ask_logind(PowerCommand::Request(request)),
+            Effect::RequestReset => return self.ask_logind(PowerCommand::RequestReset),
             Effect::ReadConsole => {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
@@ -998,6 +1000,10 @@ impl ShellController {
         self.view.request_pending
     }
 
+    pub(crate) fn writing(&self) -> bool {
+        self.view.writing
+    }
+
     pub(crate) fn power_rows(&self) -> QList<i32> {
         list(self.view.power_rows.iter().map(|row| row.repr))
     }
@@ -1410,6 +1416,7 @@ struct View {
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
     request_pending: bool,
+    writing: bool,
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
     volume: i32,
@@ -1657,21 +1664,21 @@ impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
         let (home_dialog, menu_dialog) = match screen {
-            Screen::Home { dialog, .. } | Screen::Import { dialog } => (dialog, None),
+            Screen::Home { dialog, .. }
+            | Screen::Settings { dialog }
+            | Screen::Import { dialog } => (dialog, None),
             Screen::HomeMenu {
-                over: MenuOver::Home { dialog: under, .. } | MenuOver::Import { dialog: under },
+                over:
+                    MenuOver::Home { dialog: under, .. }
+                    | MenuOver::Settings { dialog: under }
+                    | MenuOver::Import { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over:
-                    MenuOver::Game
-                    | MenuOver::Settings
-                    | MenuOver::FirstBoot
-                    | MenuOver::Launching { .. },
+                over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching { .. },
                 dialog,
             } => (None, dialog),
-            Screen::Settings
-            | Screen::FirstBoot
+            Screen::FirstBoot
             | Screen::Launching { .. }
             | Screen::Playing
             | Screen::ShuttingDown => (None, None),
@@ -1689,7 +1696,7 @@ impl View {
         Self {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
-                Screen::Settings => ffi::Screen::SettingsScreen,
+                Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Launching { .. } => ffi::Screen::Launching,
@@ -1723,7 +1730,7 @@ impl View {
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close | Confirm::StopImport) => -1,
+                None | Some(Confirm::Close | Confirm::StopImport | Confirm::Erase) => -1,
             },
             options_open: options.is_some(),
             details_open: options.is_some_and(|options| options.page == Some(GamePage::Details)),
@@ -1747,6 +1754,7 @@ impl View {
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
             request_pending: shell.request_pending(),
+            writing: shell.writing(),
             power_focus: optional_index(
                 shell
                     .power_menu()
@@ -1869,6 +1877,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
+        Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
     }
 }
 
@@ -1952,6 +1961,7 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::About => ffi::SettingsPlace::AtAbout,
+        Place::FactoryReset(_) => ffi::SettingsPlace::AtFactoryReset,
     }
 }
 
@@ -1960,6 +1970,8 @@ fn settings_page_focus(settings: &SettingsScreen) -> i32 {
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
+        Place::FactoryReset(ResetButton::Back) => 0,
+        Place::FactoryReset(ResetButton::Erase) => 1,
         Place::Sections | Place::Rows | Place::About => -1,
     }
 }
@@ -1995,6 +2007,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::TimeFormat => ffi::SettingsRow::HourCycleRow,
         SettingsRow::ReducedMotion => ffi::SettingsRow::ReducedMotionRow,
         SettingsRow::About => ffi::SettingsRow::AboutRow,
+        SettingsRow::FactoryReset => ffi::SettingsRow::FactoryResetRow,
     }
 }
 
@@ -2154,6 +2167,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
         NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,
+        NoticeKind::ResetFailed => ffi::NoticeKind::ResetFailed,
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,

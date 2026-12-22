@@ -21,6 +21,15 @@ const IMPORT_FINISHED: Event = shell("import finished");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
+const UPDATE_BEING_WRITTEN: Event = Event {
+    identifier: "hearth-vm-write-update",
+    message: "update being written",
+    fields: &[],
+};
+
+/// The options of systemctl that select the player's service manager.
+const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
+
 const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
@@ -103,6 +112,8 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
+/// More than a list of the settings holds, so that Down as many times ends on its last item.
+const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Directory shared with the harness, which creates `captured-<name>` there once it has
@@ -221,6 +232,37 @@ impl Driver {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
     }
 
+    /// Starts writing the update on the USB drive to the slot that is not running.
+    pub fn write_update(&mut self) -> Result<()> {
+        systemctl(
+            &PLAYER,
+            &["start", "--no-block", "hearth-vm-write-update.service"],
+        )?;
+        self.wait(&[UPDATE_BEING_WRITTEN])
+    }
+
+    /// From home: Settings, the last section, its last row, Factory reset, the button that
+    /// erases, then the same one in the dialog, which takes the focus.
+    pub fn open_reset_dialog(&mut self) -> Result<()> {
+        // Settings is under the recent row, right of Import.
+        self.press_all(&[Press::Down, Press::Right, Press::A])?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.controller.press(Press::Right)?;
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::A, Press::Down, Press::A, Press::Right])
+    }
+
+    /// A on the button of the dialog that erases.
+    pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
+    }
+
+    fn press_all(&mut self, presses: &[Press]) -> Result<()> {
+        presses
+            .iter()
+            .try_for_each(|&press| self.controller.press(press))
+    }
+
     /// Has the harness take a picture of the screen, once at rest, under `name`.
     fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
@@ -251,32 +293,33 @@ impl Driver {
 
     /// Kills the shell as a crash would, and waits for its replacement.
     pub fn kill_shell(&mut self) -> Result<()> {
-        kill(
-            &["--user", "--machine=hearth@.host"],
-            "hearth-shell.service",
+        systemctl(
+            &PLAYER,
+            &["kill", "--signal=SIGKILL", "hearth-shell.service"],
         )?;
+        println!("shell killed");
         self.wait(&[SHELL_READY])
     }
 
     /// Kills InputPlumber as a crash would, and waits until the game can be played with the
     /// gamepad again.
     pub fn kill_input_plumber(&mut self) -> Result<()> {
-        kill(&[], "inputplumber.service")?;
+        systemctl(&[], &["kill", "--signal=SIGKILL", "inputplumber.service"])?;
+        println!("InputPlumber killed");
         self.wait(&[INPUT_PLUMBER_GONE])?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
     }
 }
 
-/// Kills `unit` of the service manager that `manager`, options of systemctl, selects.
-fn kill(manager: &[&str], unit: &str) -> Result<()> {
+/// Has the service manager that `manager`, options of systemctl, selects do `command`.
+fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
     let status = Command::new("systemctl")
         .args(manager)
-        .args(["kill", "--signal=SIGKILL", unit])
+        .args(command)
         .status()
         .context("running systemctl")?;
     if !status.success() {
-        bail!("killing {unit} failed with {status}");
+        bail!("systemctl {} failed with {status}", command.join(" "));
     }
-    println!("{unit} killed");
     Ok(())
 }

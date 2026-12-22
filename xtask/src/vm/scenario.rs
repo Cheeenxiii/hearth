@@ -75,9 +75,6 @@ pub const DATA_WRITTEN: &str = "written";
 pub const DATA_INTACT: &str = "intact";
 pub const DATA_LOST: &str = "lost";
 
-/// User unit of the factory reset scenario that requests the reset during an update.
-pub const RESET_UNIT: &str = "hearth-vm-reset.service";
-
 /// System unit that ends the trial of a version.
 const BLESS_UNIT: &str = "systemd-bless-boot.service";
 
@@ -201,8 +198,9 @@ pub enum Scenario {
     /// boots as in `boot`, from its own system partition, with the state that the session
     /// gave the installer.
     Install,
-    /// The player's session requests a factory reset while an update is being written, and
-    /// restarts; the same version then boots as in `boot`, without the player's data.
+    /// With a gamepad, the player has the console erase everything from Settings while an
+    /// update is being written; the same version then boots as in `boot`, without the
+    /// player's data, and the player goes through the first boot again.
     FactoryReset,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
@@ -382,8 +380,6 @@ pub struct Observations {
     pub update_started: bool,
     /// The update could not be applied.
     pub update_failed: bool,
-    /// The factory reset could not be requested.
-    pub reset_failed: bool,
     /// The firmware refused to start the kernel image.
     pub kernel_refused: bool,
     pub play: Play,
@@ -697,8 +693,6 @@ impl Observations {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
             self.installed.get_or_insert(finished);
-        } else if unit_end(RESET_UNIT, entry) == Some(false) {
-            self.reset_failed = true;
         } else if update_started(entry) {
             self.update_started = true;
         } else if update_failed(entry) {
@@ -813,8 +807,8 @@ fn boot_and_unit(
 ///   passes as Boot does and has the state that the first gave the installer. It fails on a
 ///   third boot, or if a unit of the scenario fails.
 /// - Factory reset passes once the installed version booted twice, each time without the
-///   player's data, and the second boot passes as Boot does. It fails if the reset cannot be
-///   requested.
+///   player's data, and in the second boot, which passes as Boot does, the gamepad's drive
+///   is done with the first boot. It fails if the drive does.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
 ///   the compositor saw a controller connected and one with the gamepad's button labels,
 ///   which the image's udev hwdb gives it; it fails if the replay fails or the
@@ -916,10 +910,12 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         }
         Scenario::Boot => session(machine, observations, &complete, 1),
         Scenario::FactoryReset => {
-            if observations.reset_failed {
-                return Verdict::Failed(format!("{RESET_UNIT} failed"));
+            // The restart may stop the unit of a drive that is done.
+            if observations.gamepad.failed && !observations.gamepad.done {
+                return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             match reset(observations) {
+                Verdict::Passed if !observations.gamepad.done => Verdict::Pending,
                 Verdict::Passed => session(machine, observations, &complete, 1),
                 verdict => verdict,
             }
@@ -2289,6 +2285,44 @@ mod tests {
         ] {
             assert!(matches!(decide(last), Verdict::Failed(_)));
         }
+    }
+
+    #[test]
+    fn factory_reset_passes_once_the_first_boot_is_done_again() {
+        let boot = |boot_id: &str| {
+            let version = entry(&[
+                ("_BOOT_ID", boot_id),
+                ("_SYSTEMD_UNIT", VERSION_UNIT),
+                ("SYSLOG_IDENTIFIER", VERSION_IDENTIFIER),
+                ("MESSAGE", "1"),
+            ]);
+            let data = entry(&[
+                ("_BOOT_ID", boot_id),
+                ("SYSLOG_IDENTIFIER", DATA_IDENTIFIER),
+                ("MESSAGE", DATA_WRITTEN),
+            ]);
+            vec![
+                version,
+                data,
+                frame_1(P1),
+                frame_2(P1),
+                started(),
+                shell_started(),
+            ]
+        };
+        let decide = |boots: Vec<Vec<Entry>>| {
+            evaluate(
+                Scenario::FactoryReset,
+                machine(&outputs()),
+                &observe(&boots.concat()),
+            )
+        };
+        let first = || [boot("a"), vec![gamepad_done()]].concat();
+        assert_eq!(decide(vec![first(), boot("b")]), Verdict::Pending);
+        assert_eq!(
+            decide(vec![first(), boot("b"), vec![gamepad_done()]]),
+            Verdict::Passed
+        );
     }
 
     #[test]
