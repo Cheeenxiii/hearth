@@ -99,13 +99,13 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           systemctl --user daemon-reload
           systemctl --user start pipewire.service wireplumber.service
-          # Game units see /home, /tmp and /run replaced.
-          sudo install -d --owner="$USER" /var/lib/hearth-shell-screens
+          # Game units see /home, /tmp, /var and /run replaced.
+          sudo install -d --owner="$USER" /srv/hearth-shell-screens
       - name: Capture the shell
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens ${{ matrix.sizes }}
+          cargo xtask shell-screens --out target/shell-screens --games-dir /srv/hearth-shell-screens ${{ matrix.sizes }}
       - name: Type on the on-screen keyboard
         run: cargo xtask text-entry --out target/shell-screens/text-entry ${{ matrix.sizes }}
       - name: Show the journal of the game units
