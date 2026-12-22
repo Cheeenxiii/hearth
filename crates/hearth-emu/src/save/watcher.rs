@@ -25,46 +25,57 @@ const MASK: WatchMask = WatchMask::CLOSE_WRITE
     .union(WatchMask::CREATE)
     .union(WatchMask::ONLYDIR);
 
-/// The watcher, as seen from the rest of the engine.
+/// Whether the files a core wrote are on the storage, shared by the threads
+/// that sync them.
 #[derive(Clone, Debug)]
 pub struct Watch {
     failed: Arc<AtomicBool>,
+    /// Sent a message when [`Watch::failed`] becomes true.
+    changed: calloop::channel::Sender<()>,
 }
 
 impl Watch {
     /// Whether a file the core wrote may not have reached the storage: a
-    /// sync failed, or the watcher stopped. This lasts until the game ends:
-    /// a failed sync is never retried, since a second one can succeed
-    /// without the data.
+    /// sync failed, or the watcher stopped. This lasts until the game ends,
+    /// since a second sync can succeed without the data.
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
+    }
+
+    /// Records that a sync failed.
+    pub fn fail(&self) {
+        if !self.failed.swap(true, Ordering::AcqRel) {
+            // The receiver is gone only when the engine is exiting.
+            let _ = self.changed.send(());
+        }
     }
 }
 
 /// Starts watching `dir` and every directory created under it.
-/// `failed_sender` is sent a message when [`Watch::failed`] becomes true.
-pub fn watch(dir: &Path, failed_sender: calloop::channel::Sender<()>) -> anyhow::Result<Watch> {
+/// `changed` is sent a message when [`Watch::failed`] becomes true.
+pub fn watch(dir: &Path, changed: calloop::channel::Sender<()>) -> anyhow::Result<Watch> {
     let inotify = Inotify::init().context("cannot create an inotify instance")?;
-    let failed = Arc::new(AtomicBool::new(false));
+    let watch = Watch {
+        failed: Arc::new(AtomicBool::new(false)),
+        changed,
+    };
     let mut watcher = Watcher {
         inotify,
         dirs: HashMap::new(),
-        failed: Arc::clone(&failed),
-        failed_sender,
+        watch: watch.clone(),
     };
     watcher.add_tree(dir)?;
     thread::Builder::new()
         .name("save-watcher".into())
         .spawn(move || watcher.run())
         .context("cannot start the save watcher")?;
-    Ok(Watch { failed })
+    Ok(watch)
 }
 
 struct Watcher {
     inotify: Inotify,
     dirs: HashMap<WatchDescriptor, PathBuf>,
-    failed: Arc<AtomicBool>,
-    failed_sender: calloop::channel::Sender<()>,
+    watch: Watch,
 }
 
 impl Watcher {
@@ -85,13 +96,6 @@ impl Watcher {
         Ok(())
     }
 
-    fn fail(&self) {
-        if !self.failed.swap(true, Ordering::AcqRel) {
-            // The receiver is gone only when the engine is exiting.
-            let _ = self.failed_sender.send(());
-        }
-    }
-
     fn run(mut self) {
         let mut buffer = [0u8; 4096];
         loop {
@@ -99,7 +103,7 @@ impl Watcher {
                 Ok(events) => events,
                 Err(error) => {
                     tracing::error!(%error, "no longer watching the core's save files");
-                    self.fail();
+                    self.watch.fail();
                     return;
                 }
             };
@@ -127,7 +131,7 @@ impl Watcher {
                     && let Err(error) = sync(&path, dir)
                 {
                     tracing::error!(path = %path.display(), "cannot sync a core's save: {error:#}");
-                    self.fail();
+                    self.watch.fail();
                 }
             }
             // Files written in a new directory before its watch existed, or
@@ -144,13 +148,13 @@ impl Watcher {
                     .and_then(|()| sync_dir(&parent));
                 if let Err(error) = synced {
                     tracing::error!("{error:#}");
-                    self.fail();
+                    self.watch.fail();
                 }
             }
             for dir in resync {
                 if let Err(error) = sync_tree(&dir) {
                     tracing::error!("{error:#}");
-                    self.fail();
+                    self.watch.fail();
                 }
             }
         }
