@@ -3589,6 +3589,15 @@ impl Console {
         (screen.section(), screen.place())
     }
 
+    /// Moves down the sections to `section`, then to its rows.
+    fn open_section(&mut self, section: Section) {
+        while self.place().0 != section {
+            assert_eq!(self.press(Action::Down), []);
+        }
+        self.press(Action::Right);
+        assert_eq!(self.place(), (section, Place::Rows));
+    }
+
     /// Moves down the rows to `row`.
     fn focus_setting(&mut self, row: SettingsRow) {
         while self.shell.settings_row() != Some(row) {
@@ -3611,13 +3620,10 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     assert_eq!(console.shell.home().recent_focus, 1, "the row keeps it");
 
     console.open_settings();
-    console.press(Action::Down);
-    console.press(Action::Down);
-    console.press(Action::Right);
-    assert_eq!(console.place(), (Section::System, Place::Rows));
+    console.open_section(Section::System);
     console.focus_setting(SettingsRow::About);
     console.press(Action::Accept);
-    let about = (Section::System, Place::Page(Page::About));
+    let about = (Section::System, Place::About);
     assert_eq!(console.place(), about);
     assert_eq!(
         console.press(Action::Left),
@@ -5693,5 +5699,136 @@ fn a_first_boot_left_alone_turns_the_screen_off_but_never_sleeps() -> TestResult
         console.lights(),
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
+    Ok(())
+}
+
+/// Settings, on a row of Language and region.
+fn region_setting(row: SettingsRow) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(1)?;
+    console.open_settings();
+    console.open_section(Section::Region);
+    console.focus_setting(row);
+    Ok(console)
+}
+
+#[test]
+fn a_language_chosen_in_settings_applies_and_closes_its_page() -> TestResult {
+    let mut console = region_setting(SettingsRow::Language)?;
+    let on = |language| (Section::Region, Place::Language(language));
+    console.press(Action::Accept);
+    assert_eq!(console.place(), on(Language::default()));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    console.press(Action::Down);
+    assert_eq!(console.place(), on(french()));
+    console.press(Action::Guide);
+    console.press(Action::Back);
+    assert_eq!(
+        console.place(),
+        on(Language::default()),
+        "the current one has the focus again"
+    );
+    console.press(Action::Down);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetLanguage(french())]
+    );
+    assert_eq!(console.shell.language(), french());
+    assert_eq!(console.place(), (Section::Region, Place::Rows));
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Language));
+
+    console.press(Action::Accept);
+    assert_eq!(console.place(), on(french()));
+    assert_eq!(console.press(Action::Back), [], "B chooses nothing");
+    assert_eq!(console.place(), (Section::Region, Place::Rows));
+    Ok(())
+}
+
+#[test]
+fn waking_keeps_the_focus_in_a_list_of_choices() -> TestResult {
+    let mut console = region_setting(SettingsRow::Language)?;
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    let focused = (Section::Region, Place::Language(french()));
+    assert_eq!(console.place(), focused);
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    assert_eq!(console.place(), focused);
+    Ok(())
+}
+
+#[test]
+fn a_time_zone_is_chosen_from_settings() -> Result<(), Box<dyn std::error::Error>> {
+    let zones = crate::clock::time_zones(Language::default())?;
+    let mut console = region_setting(SettingsRow::TimeZone)?;
+    console.input(Input::TimeZone("Europe/Paris".into()));
+    assert_eq!(console.press(Action::Accept), [Effect::ReadTimeZones]);
+    console.input(Input::TimeZones(zones.clone()));
+    assert!(console.shell.zone_lists().is_some());
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTimeZone(
+            "Europe/Paris".into()
+        ))]
+    );
+    assert!(console.shell.zone_lists().is_none());
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::TimeZone));
+
+    console.press(Action::Back);
+    console.input(Input::TimeZones(zones));
+    assert!(
+        console.shell.zone_lists().is_none(),
+        "the row that asked for them lost the focus"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
+    let mut console = region_setting(SettingsRow::DateAndTime)?;
+    console.press(Action::Accept);
+    let on = |edited| (Section::Region, Place::DateAndTime(edited));
+    assert_eq!(console.place(), on(Edited::Date));
+    console.press(Action::Down);
+    let time = on(Edited::Time);
+    assert_eq!(console.place(), time);
+    assert_eq!(console.press(Action::Accept), [Effect::ReadClock]);
+    console.input(NOON);
+    console.press(Action::Up);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::SetClock(ClockCommand::SetTime(Time {
+            hour: 13,
+            minute: 0
+        }))]
+    );
+    assert_eq!(console.place(), time);
+
+    console.press(Action::Accept);
+    console.input(NOON);
+    console.press(Action::Back);
+    assert!(console.shell.editor().is_none());
+    assert_eq!(console.place(), time, "B ends the edition alone");
+
+    console.press(Action::Accept);
+    console.input(NOON);
+    console.press(Action::Guide);
+    assert!(console.shell.editor().is_none(), "a menu ends the edition");
+    console.press(Action::Back);
+    assert_eq!(console.place(), time);
+    Ok(())
+}
+
+#[test]
+fn the_time_format_changes_from_settings() -> TestResult {
+    let mut console = region_setting(SettingsRow::TimeFormat)?;
+    let of_language = Language::default().hour_cycle();
+    assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
+    assert_ne!(console.shell.hour_cycle(), of_language);
+    assert_eq!(console.press(Action::Left), [Effect::StoreSettings]);
+    assert_eq!(console.shell.hour_cycle(), of_language);
     Ok(())
 }

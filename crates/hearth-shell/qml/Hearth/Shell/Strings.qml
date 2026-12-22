@@ -140,6 +140,39 @@ QtObject {
         return qsTr("%1 (%2)").arg(city.name).arg(offset(city.offset));
     }
 
+    function hourCycle(twelveHour) {
+        return twelveHour ? qsTr("12-hour") : qsTr("24-hour");
+    }
+
+    // What the buttons do on the date and the time, at rest and edited.
+    function clockHints(editing) {
+        return editing ? [
+            {
+                button: HintBar.UpDown,
+                label: qsTr("Adjust")
+            },
+            {
+                button: HintBar.Back,
+                label: qsTr("Cancel")
+            },
+            {
+                button: HintBar.Accept,
+                //: Keeps the date or the time as edited.
+                label: qsTr("Keep")
+            }
+        ] : [
+            {
+                button: HintBar.Back,
+                label: qsTr("Back")
+            },
+            {
+                button: HintBar.Accept,
+                //: Starts changing the date or the time.
+                label: qsTr("Edit")
+            }
+        ];
+    }
+
     // The offset of a time zone, in minutes from UTC: "UTC+01:00".
     function offset(minutes) {
         const twoDigits = number => String(number).padStart(2, "0");
