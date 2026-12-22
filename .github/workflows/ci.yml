@@ -138,10 +138,10 @@ jobs:
         run: cargo xtask cores build --destdir target/cores
       # The harness runs the compositor binary of target/debug.
       - run: cargo build -p hearth-compositor --locked
-      # The `cores` target has `test = false`, which `--all-targets` skips.
-      - run: cargo clippy -p hearth-emu --test cores --locked -- -D warnings
+      # The `cores` targets have `test = false`, which `--all-targets` skips.
+      - run: cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
       - name: Run the cores in the game host
-        run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --locked
+        run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --test cores-ps1 --locked
 
   games-systemd:
     name: Game units under a systemd user manager
