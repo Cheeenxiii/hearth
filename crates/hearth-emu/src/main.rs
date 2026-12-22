@@ -22,10 +22,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use calloop::EventLoop;
 use calloop::signals::{Signal, Signals};
+use calloop::timer::{TimeoutAction, Timer};
 use clap::{ArgAction, Parser};
 use sd_notify::NotifyState;
 use tracing_subscriber::EnvFilter;
@@ -42,6 +44,13 @@ use crate::video::layout::Rect;
 use crate::video::{
     Cache, CoreContext, Game, Kind, Picture, PictureSettings, Presentation, Split, Surround,
 };
+
+/// How long the service manager waits for a sign of life before it kills the
+/// game: a crashed game can keep its core in a frame for ever. It is asked for
+/// once the game is ready, and does not run while the unit is frozen. It is
+/// longer than the compositor's own: a game that waits for a compositor that
+/// hangs loses its connection first, and writes its save.
+const WATCHDOG: Duration = Duration::from_secs(10);
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -276,7 +285,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let socket = control_socket_path().status(STATUS_FAILURE)?;
     let initial = Status {
         state: State::Running,
-        play_time: std::time::Duration::ZERO,
+        play_time: Duration::ZERO,
         save_error: saves.error(),
         picture,
         vibration: cli.vibration,
@@ -300,7 +309,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 return;
             }
             tracing::info!(signal = ?event.signal(), "stopping");
-            notify(NotifyState::Stopping);
+            notify(&[NotifyState::Stopping]);
             app.stop(Exit::Stopped);
         })
         .map_err(|e| e.error)
@@ -322,11 +331,23 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         })
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
+    // From the loop itself, so that a core that never returns from a frame
+    // stops the pings.
+    handle
+        .insert_source(Timer::from_duration(WATCHDOG / 2), |_, _, _| {
+            notify(&[NotifyState::Watchdog]);
+            TimeoutAction::ToDuration(WATCHDOG / 2)
+        })
+        .map_err(|e| e.error)
+        .status(STATUS_FAILURE)?;
     // The first frame is emulated before anything is shown, so the window
     // never appears empty; frame callbacks drive the rest. A game that starts
     // with "Original screen" is reported ready once the compositor placed it.
     app.start(move || {
-        notify(NotifyState::Ready);
+        notify(&[
+            NotifyState::Ready,
+            NotifyState::WatchdogUsec(WATCHDOG.as_micros() as u32),
+        ]);
         tracing::info!(socket = %socket.display(), "ready");
     });
 
@@ -424,8 +445,8 @@ fn reap() {
     while let Ok(Some(_)) = rustix::process::waitpid(None, rustix::process::WaitOptions::NOHANG) {}
 }
 
-fn notify(state: NotifyState<'_>) {
-    if let Err(error) = sd_notify::notify(&[state]) {
+fn notify(states: &[NotifyState<'_>]) {
+    if let Err(error) = sd_notify::notify(states) {
         tracing::warn!(%error, "cannot notify the service manager");
     }
 }

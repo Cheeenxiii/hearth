@@ -243,6 +243,7 @@ pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
         run.uncooperative().await;
         run.stubborn().await;
         run.killed().await;
+        run.watched().await;
         run.failed_save().await;
         run.failed_start().await;
         run.abandoned_start().await;
@@ -737,6 +738,29 @@ impl Run {
         }
         .await;
         self.record("kill-frozen", outcome);
+        self.clean_up();
+    }
+
+    /// systemd ends an engine that asked to be watched and gives no sign of life, but not
+    /// while the game is paused.
+    async fn watched(&mut self) {
+        let outcome = async {
+            let game = self.start(&["--watchdog-ms", "3000"]).await.map_err(fail)?;
+            self.pause_with(&game, PausedSave::Written).await?;
+            async_io::Timer::after(Duration::from_secs(5)).await;
+            self.expect_state(&game, GameState::Frozen).await?;
+            game.resume(None).await.map_err(fail)?;
+            self.expect_state(&game, GameState::Running).await?;
+            match within(Duration::from_secs(6), game.ended())
+                .await?
+                .map_err(fail)?
+            {
+                Exit::Crashed(Termination::Signal(9)) => self.no_unit_left(),
+                exit => Err(format!("exit {exit:?}")),
+            }
+        }
+        .await;
+        self.record("watchdog", outcome);
         self.clean_up();
     }
 

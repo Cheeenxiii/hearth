@@ -8,6 +8,7 @@ use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -173,7 +174,7 @@ impl Session {
             .context("cannot start hearth-emu")?;
         Ok(Game {
             child,
-            notify,
+            notifications: listen(notify),
             shell: Arc::clone(&self.shell),
             instance_id,
             _wayland: wayland,
@@ -244,7 +245,8 @@ impl Drop for Session {
 /// A running game host.
 pub struct Game {
     child: Child,
-    notify: UnixDatagram,
+    /// The lines of the service manager notifications, in order.
+    notifications: Receiver<String>,
     shell: Arc<Mutex<Shell>>,
     instance_id: String,
     _wayland: GameSocket,
@@ -264,30 +266,28 @@ impl Game {
     pub fn notifications_until(&self, state: &str) -> anyhow::Result<Vec<String>> {
         let mut received = Vec::new();
         let deadline = Instant::now() + TIMEOUT;
-        let mut buffer = [0; 4096];
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            ensure!(
-                !remaining.is_zero(),
-                "hearth-emu sent no {state} within {TIMEOUT:?}; its log:\n{}",
-                self.log()
-            );
-            self.notify.set_read_timeout(Some(remaining))?;
-            let len = match self.notify.recv(&mut buffer) {
-                Ok(len) => len,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
-                Err(error) => {
-                    return Err(error).with_context(|| {
-                        format!("cannot read the notifications; log:\n{}", self.log())
-                    });
-                }
-            };
-            let message = String::from_utf8_lossy(&buffer[..len]);
-            for line in message.lines() {
-                received.push(line.to_owned());
-                if line == state {
-                    return Ok(received);
-                }
+            let line = self.notification(deadline)?.with_context(|| {
+                format!(
+                    "hearth-emu sent no {state} within {TIMEOUT:?}; its log:\n{}",
+                    self.log()
+                )
+            })?;
+            received.push(line);
+            if received.last().is_some_and(|line| line == state) {
+                return Ok(received);
+            }
+        }
+    }
+
+    /// The next notification, or `None` if there is none by `deadline`.
+    pub fn notification(&self, deadline: Instant) -> anyhow::Result<Option<String>> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match self.notifications.recv_timeout(remaining) {
+            Ok(line) => Ok(Some(line)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(error) => {
+                Err(error).with_context(|| format!("no notifications; log:\n{}", self.log()))
             }
         }
     }
@@ -369,6 +369,24 @@ impl Drop for Game {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Reads the notifications sent to `socket` as they come, as the service manager
+/// does: a socket nobody reads holds a few, then blocks who sends one. The
+/// thread ends with the first one nobody waits for any more, or with the tests.
+fn listen(socket: UnixDatagram) -> Receiver<String> {
+    let (sender, notifications) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buffer = [0; 4096];
+        while let Ok(len) = socket.recv(&mut buffer) {
+            for line in String::from_utf8_lossy(&buffer[..len]).lines() {
+                if sender.send(line.to_owned()).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    notifications
 }
 
 fn lock(shell: &Mutex<Shell>) -> MutexGuard<'_, Shell> {

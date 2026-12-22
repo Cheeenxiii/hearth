@@ -245,6 +245,39 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Twice as often as the 10 s that `hearth-emu` asks the service manager for.
+const PING_PERIOD: Duration = Duration::from_secs(5);
+
+#[test]
+fn a_running_and_a_paused_game_ping_the_watchdog_they_ask_for() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    game.wait_notification("WATCHDOG_USEC=10000000")?;
+    for paused in [false, true] {
+        if paused {
+            client.pause()?;
+        }
+        let ping = game.notification(Instant::now() + PING_PERIOD + Duration::from_secs(2))?;
+        ensure!(ping.as_deref() == Some("WATCHDOG=1"), "{ping:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_game_that_never_ends_a_frame_stops_pinging_the_watchdog() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with(test_core::HANGING_CONTENT)?;
+    game.wait_notification("READY=1")?;
+    game.wait_notification("WATCHDOG_USEC=10000000")?;
+    game.show()?;
+    let ping = game.notification(Instant::now() + PING_PERIOD * 2)?;
+    ensure!(ping.is_none(), "{ping:?}");
+    Ok(())
+}
+
 #[test]
 fn sigterm_writes_the_save_and_exits_normally() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -308,8 +341,9 @@ fn a_request_during_the_wait_for_placement_is_answered_after_it() -> anyhow::Res
         "the game to wait for its placement",
     )?;
     thread::scope(|scope| -> anyhow::Result<()> {
-        let paused = scope.spawn(|| -> anyhow::Result<String> {
-            let client = GameClient::connect(game.control_socket())?;
+        let socket = game.control_socket();
+        let paused = scope.spawn(move || -> anyhow::Result<String> {
+            let client = GameClient::connect(socket)?;
             client.pause()?;
             client.state()
         });
