@@ -2,7 +2,7 @@ import QtQuick
 import Hearth.Design
 
 // A profile in a row of profiles: its avatar, then its name on at most two
-// lines, whose room is always kept. The focus ring stays inside the column.
+// lines. The focus ring stays inside the column.
 // A change to it that takes long shows a spinner over a scrim.
 Item {
     id: root
@@ -17,7 +17,7 @@ Item {
     property bool spinner: false
     readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
 
-    implicitHeight: disc.height + metrics.space3 + 2 * metrics.labelLine
+    implicitHeight: disc.height + metrics.space3 + label.implicitHeight
 
     Avatar {
         id: disc
@@ -49,6 +49,8 @@ Item {
     }
 
     UiText {
+        id: label
+
         anchors.top: disc.bottom
         anchors.topMargin: root.metrics.space3
         width: parent.width

@@ -43,7 +43,12 @@ Item {
 
                     width: rows.width
                     metrics: root.metrics
-                    text: removes ? qsTr("Remove profile") : qsTr("Picture")
+                    text: {
+                        if (removes)
+                            return qsTr("Remove profile");
+                        //: The picture that stands for a player.
+                        return qsTr("Picture");
+                    }
                     icon: removes ? "trash" : "user"
                     opensPage: !removes
                     focused: root.showsFocus && index === root.shell.profileRowFocus

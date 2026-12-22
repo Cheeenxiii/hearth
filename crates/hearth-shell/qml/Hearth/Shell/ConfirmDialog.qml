@@ -14,6 +14,8 @@ DialogTemplate {
     required property int focusIndex
     readonly property int game: shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
+    // The game to play instead, over home; -1 for none.
+    readonly property int target: shell.dialogTarget
     readonly property string confirmation: {
         switch (kind) {
         case Shell.SwitchDialog:
@@ -42,46 +44,46 @@ DialogTemplate {
         ];
     }
 
-    Row {
+    DialogHeader {
         width: parent.width
-        spacing: root.metrics.space4
+        metrics: root.metrics
+        //: %1 is the title of the open game.
+        title: qsTr("Close %1?").arg(root.gameName)
+        subtitle: {
+            switch (root.kind) {
+            case Shell.SwitchDialog:
+                //: Why the open game must close: %1 is the title of the other game.
+                return qsTr("To play %1").arg(root.target >= 0 ? root.shell.titleName(root.target) : "");
+            case Shell.SwitchProfileDialog:
+                //: Why the open game must close: %1 is the name of the profile that plays from now on.
+                return qsTr("To switch to %1").arg(root.shell.chosenProfile.name);
+            default:
+                return "";
+            }
+        }
+        subtitlePicture: [
+            GameArt {
+                visible: root.kind === Shell.SwitchDialog
+                width: root.metrics.rowArt
+                radius: root.metrics.radiusSmall
+                metrics: root.metrics
+                shell: root.shell
+                game: root.target
+            },
+            Avatar {
+                visible: root.kind === Shell.SwitchProfileDialog
+                width: root.metrics.rowArt
+                metrics: root.metrics
+                avatar: root.shell.chosenProfile.avatar
+            }
+        ]
 
-        GameTile {
+        GameArt {
             width: root.metrics.dialogArt
-            height: root.metrics.dialogArt
             radius: root.metrics.radiusMedium
             metrics: root.metrics
-            name: root.gameName
-            hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-            cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-            showsTitle: false
-        }
-
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - root.metrics.dialogArt - parent.spacing
-
-            UiText {
-                width: parent.width
-                metrics: root.metrics
-                textStyle: UiText.Title
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                //: %1 is the title of the open game.
-                text: qsTr("Close %1?").arg(root.gameName)
-            }
-
-            UiText {
-                width: parent.width
-                visible: root.kind === Shell.SwitchDialog
-                metrics: root.metrics
-                textStyle: UiText.Label
-                color: Tokens.textSecondary
-                elide: Text.ElideRight
-                //: Why the open game must close: %1 is the title of the other game.
-                text: root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
-            }
+            shell: root.shell
+            game: root.game
         }
     }
 
@@ -91,10 +93,7 @@ DialogTemplate {
         textStyle: UiText.Body
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: {
-            const warning = Strings.lostByClosing(root.shell.saveError, root.gameName);
-            return root.kind === Shell.SwitchProfileDialog ? qsTr("Switching to %1 closes it.").arg(root.shell.chosenProfile.name) + " " + warning : warning;
-        }
+        text: Strings.lostByClosing(root.shell.saveError, root.gameName)
     }
 
     // From the body's x across the content width, shared by the two buttons

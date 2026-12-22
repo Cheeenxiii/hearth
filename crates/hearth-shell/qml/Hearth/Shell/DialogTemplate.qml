@@ -17,6 +17,8 @@ Item {
     // output when that part is too narrow.
     property real panelWidth: 0
     property real cardWidth: metrics.dialogWidth
+    // Between the parts of the content.
+    property real spacing: metrics.space5
     readonly property bool fitsBesidePanel: width - panelWidth >= cardWidth + 2 * metrics.space4
     default property alias content: column.data
 
@@ -54,7 +56,7 @@ Item {
 
             anchors.fill: parent
             anchors.margins: root.metrics.space6
-            spacing: root.metrics.space5
+            spacing: root.spacing
         }
     }
 

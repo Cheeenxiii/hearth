@@ -141,6 +141,7 @@ const PROFILE_TILE_GAP: f64 = 16.0;
 const PROFILES_IN_ROW: f64 = 8.0;
 /// `dialogWidth`, and the line of title type.
 const DIALOG_WIDTH: f64 = 800.0;
+const DIALOG_ART: f64 = 120.0;
 const TITLE_LINE: f64 = 52.0;
 /// `profileAvatar`, on a profile's page.
 const PROFILE_AVATAR: f64 = 360.0;
@@ -824,18 +825,18 @@ impl Home {
     }
 
     /// "Who's playing?" over home, of `profiles`, focus on `focused`: a card
-    /// in the middle as wide as its row and its padding, at least a
-    /// dialog's, with a title and the game's over the row.
+    /// in the middle as wide as its row and its padding, three columns at
+    /// least, with the art, a title and the game's over the row.
     pub fn check_who_plays(&self, frame: &Frame, profiles: usize, focused: usize) -> Vec<String> {
         let padding = self.px(SPACE6);
         let ring = self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
         let tile = self.profile_tile(self.width - 2.0 * self.px(MARGIN_X) - 2.0 * padding);
         let gap = self.px(PROFILE_TILE_GAP);
         let row = profiles as f64 * (tile + gap) - gap;
-        let card = (row - 2.0 * ring + 2.0 * padding).max(self.px(DIALOG_WIDTH));
-        let names = self.px(SPACE3) + 2.0 * self.line(LABEL_LINE);
-        let titles = self.line(TITLE_LINE) + self.line(LABEL_LINE);
-        let height = 2.0 * padding + titles + self.px(SPACE5) + tile - 2.0 * ring + names;
+        let card = row.max(3.0 * (tile + gap) - gap) - 2.0 * ring + 2.0 * padding;
+        let art = self.px(DIALOG_ART);
+        let names = self.px(SPACE3) + self.line(LABEL_LINE);
+        let height = 2.0 * padding + art + padding + tile - 2.0 * ring + names;
         let (left, top) = ((self.width - card) / 2.0, (self.height - height) / 2.0);
         let mut failures = Vec::new();
         let middle = self.height / 2.0;
@@ -849,15 +850,35 @@ impl Home {
                 failures.push(format!("the card of Who's playing? is not {card:.0} wide"));
             }
         }
-        let text = left + padding;
-        for (line, height) in [(0.0, TITLE_LINE), (TITLE_LINE, LABEL_LINE)] {
-            let line = top + padding + self.px(line);
+        let centre = self.width / 2.0;
+        for (y, inside) in [
+            (top - INSET, false),
+            (top + INSET, true),
+            (top + height - INSET, true),
+            (top + height + INSET, false),
+        ] {
+            if frame.is(centre, y, BG_ELEVATED) != Some(inside) {
+                failures.push(format!(
+                    "the card of Who's playing? is not {height:.0} high"
+                ));
+            }
+        }
+        let (header, picture) = (top + padding, left + padding);
+        for x in [picture + INSET, picture + art - INSET] {
+            if frame.is(x, header + art / 2.0, BG_ELEVATED) != Some(false) {
+                failures.push("the art of the game is missing in Who's playing?".to_owned());
+            }
+        }
+        let text = picture + art + self.px(SPACE4);
+        let (title, subtitle) = (self.line(TITLE_LINE), self.line(LABEL_LINE));
+        let first = header + (art - title - subtitle) / 2.0;
+        for (line, height) in [(first, title), (first + title, subtitle)] {
             let end = text + self.px(HOME_TILE);
-            if !frame.differs_in(text, line, end, line + self.px(height), BG_ELEVATED) {
+            if !frame.differs_in(text, line, end, line + height, BG_ELEVATED) {
                 failures.push("a title of Who's playing? is missing".to_owned());
             }
         }
-        let tiles = (text - ring, top + padding + titles + self.px(SPACE5));
+        let tiles = (centre - row / 2.0, header + art + padding);
         failures.extend(self.check_profile_row(frame, tiles, tile, profiles, focused, BG_ELEVATED));
         failures
     }

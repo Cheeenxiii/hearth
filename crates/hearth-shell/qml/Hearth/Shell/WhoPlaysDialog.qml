@@ -3,14 +3,16 @@ import Hearth.Design
 import Hearth.Shell
 
 // "Who's playing?", before a game starts on a console with several profiles.
-// The card is as wide as its row of profiles.
+// The card is as wide as its row of profiles, or as a row of three when there
+// are two, which are then centred.
 DialogTemplate {
     id: root
 
     readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
 
     shown: shell.whoPlaysFocus >= 0
-    cardWidth: Math.max(metrics.dialogWidth, tiles.width - 2 * ringRoom + 2 * metrics.space6)
+    cardWidth: Math.max(header.titleWidth, Math.max(tiles.width, tiles.widthOf(3)) - 2 * ringRoom) + 2 * metrics.space6
+    spacing: metrics.space6
     hints: [
         {
             button: HintBar.Back,
@@ -22,29 +24,25 @@ DialogTemplate {
         }
     ]
 
-    Column {
+    DialogHeader {
+        id: header
+
         width: parent.width
+        metrics: root.metrics
+        title: qsTr("Who's playing?")
+        subtitle: root.shell.dialogTarget >= 0 ? root.shell.titleName(root.shell.dialogTarget) : ""
 
-        UiText {
-            width: parent.width
+        GameArt {
+            width: root.metrics.dialogArt
+            radius: root.metrics.radiusMedium
             metrics: root.metrics
-            textStyle: UiText.Title
-            elide: Text.ElideRight
-            text: qsTr("Who's playing?")
-        }
-
-        UiText {
-            width: parent.width
-            metrics: root.metrics
-            textStyle: UiText.Label
-            color: Tokens.textSecondary
-            elide: Text.ElideRight
-            text: root.shell.dialogTarget >= 0 ? root.shell.titleName(root.shell.dialogTarget) : ""
+            shell: root.shell
+            game: root.shell.dialogTarget
         }
     }
 
     // As wide as the card, where a row that scrolls is cut, with room for the
-    // focus ring. The first disc is at the x of the text.
+    // focus ring. A row as wide as the card starts at the x of the header.
     Item {
         width: parent.width
         height: tiles.height
@@ -59,7 +57,7 @@ DialogTemplate {
             ProfileTiles {
                 id: tiles
 
-                x: root.metrics.space6 - root.ringRoom
+                x: overflows ? root.metrics.space6 - root.ringRoom : (parent.width - width) / 2
                 y: root.ringRoom
                 shell: root.shell
                 metrics: root.metrics

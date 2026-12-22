@@ -17,17 +17,23 @@ DialogTemplate {
         return shell.homeDialogFocus === 0 ? [cancel] : [cancel,
             {
                 button: HintBar.Accept,
+                //: A button: deletes the profile.
                 label: qsTr("Remove")
             }
         ];
     }
 
-    UiText {
+    DialogHeader {
         width: parent.width
         metrics: root.metrics
-        textStyle: UiText.Title
-        wrapMode: Text.Wrap
-        text: qsTr("Remove %1?").arg(root.shell.chosenProfile.name)
+        //: %1 is the name of a profile.
+        title: qsTr("Remove %1?").arg(root.shell.chosenProfile.name)
+
+        Avatar {
+            width: root.metrics.dialogArt
+            metrics: root.metrics
+            avatar: root.shell.chosenProfile.avatar
+        }
     }
 
     UiText {
@@ -57,6 +63,7 @@ DialogTemplate {
             width: buttons.buttonWidth
             metrics: root.metrics
             focused: root.shell.homeDialogFocus === 1
+            //: A button: deletes the profile.
             text: qsTr("Remove")
         }
     }

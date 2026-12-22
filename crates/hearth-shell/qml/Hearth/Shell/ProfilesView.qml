@@ -18,9 +18,16 @@ Item {
 
     readonly property bool inPictures: shell.profilesPlace === Shell.AtProfilePicture || shell.profilesPlace === Shell.AtNewProfile
     readonly property string title: {
-        if (shell.profilesPlace === Shell.AtProfilePage)
+        if (shell.profilesPlace === Shell.AtProfilePage) {
+            //: The page of one player of the console.
             return qsTr("Profile");
-        return inPictures ? qsTr("Choose a picture") : qsTr("Profiles");
+        }
+        if (inPictures) {
+            //: The title of the pictures that can stand for a player.
+            return qsTr("Choose a picture");
+        }
+        //: The players of the console.
+        return qsTr("Profiles");
     }
     readonly property var hints: {
         const back = {
@@ -43,6 +50,7 @@ Item {
         return [back,
             {
                 button: HintBar.Action,
+                //: What a button does: opens the page of a profile, to change it.
                 label: qsTr("Edit")
             },
             choose];
@@ -60,7 +68,7 @@ Item {
         readonly property real contentBottom: root.height - root.metrics.descriptionBottom
 
         x: overflows ? root.metrics.marginX : (root.width - width) / 2
-        y: (root.metrics.contentTop + contentBottom - height) / 2
+        y: (root.metrics.contentTop + contentBottom - fullHeight) / 2
         shell: root.shell
         metrics: root.metrics
         available: root.width - 2 * root.metrics.marginX

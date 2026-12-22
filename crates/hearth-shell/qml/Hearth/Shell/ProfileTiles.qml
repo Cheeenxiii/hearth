@@ -31,8 +31,14 @@ Item {
     readonly property real step: tileWidth + metrics.profileTileGap
     readonly property int fit: metrics.profileColumns(available)
     readonly property bool overflows: tiles > fit
+    // The height with a name on two lines, whatever the names are.
+    readonly property real fullHeight: tileWidth - 2 * (metrics.focusGap + metrics.focusRingWidth) + metrics.space3 + 2 * metrics.labelLine
     property int first: 0
     property real scroll: first * step
+
+    function widthOf(columns) {
+        return columns * step - metrics.profileTileGap;
+    }
 
     // Scrolls as little as keeps the focused tile in the row.
     function followFocus() {
@@ -44,7 +50,7 @@ Item {
     onFitChanged: followFocus()
     onTilesChanged: followFocus()
 
-    implicitWidth: Math.min(tiles, fit) * step - metrics.profileTileGap
+    implicitWidth: widthOf(Math.min(tiles, fit))
     implicitHeight: row.implicitHeight
 
     Behavior on scroll {

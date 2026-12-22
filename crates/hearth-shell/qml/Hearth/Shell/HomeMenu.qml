@@ -278,14 +278,11 @@ Item {
                 visible: root.game >= 0
                 spacing: metrics.space4
 
-                GameTile {
+                GameArt {
                     width: metrics.panelArt
-                    height: metrics.panelArt
                     metrics: metrics
-                    name: root.gameName
-                    hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-                    showsTitle: false
+                    shell: root.shell
+                    game: root.game
                 }
 
                 Column {
