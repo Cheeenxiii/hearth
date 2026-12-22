@@ -7,7 +7,7 @@ A press of HOME opened a menu everywhere, and home was one entry of that menu. O
 
 InputPlumber 0.86.1, read in its source (`src/input/composite_device/mod.rs`, not run on hardware):
 
-- With its default activation, Guide alone, a press in pass mode switches the device to "always" and sends `ui_guide` at once; the release is sent when the button is released, whatever the mode then.
+- With its default activation, Guide alone, a press in pass mode switches the device to "always" (to "gamepad only" since a patch of 2026-12-22, [0011](0011-input-focus-in-the-compositor.md)) and sends `ui_guide` at once; the release is sent when the button is released, whatever the mode then.
 - Writing the pass mode sends a release for every event still held. The compositor wrote it 500 ms after the press, to return a device that InputPlumber had switched, so a held HOME got a made-up release at the very time a hold takes effect.
 - Writing "gamepad only", which the compositor does when an overlay maps, makes up nothing.
 - The image maps the quick button to an event for the shell in every mode, which switches none (0012).

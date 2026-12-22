@@ -1,5 +1,6 @@
 import QtQuick
 import Hearth.Design
+import Hearth.Shell
 
 // The top line of a screen: its own content on the left, the time on the
 // right, hidden while a notice or the level indicator covers it.
@@ -7,7 +8,7 @@ Item {
     id: root
 
     required property Metrics metrics
-    property bool trailingHidden
+    required property ShellController shell
     default property alias leading: leadingRow.data
 
     anchors.left: parent.left
@@ -26,7 +27,7 @@ Item {
     }
 
     Clock {
-        visible: !root.trailingHidden
+        visible: root.shell.notices.length === 0 && !root.shell.indicatorShown
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         metrics: root.metrics
