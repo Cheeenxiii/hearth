@@ -25,7 +25,9 @@ pub struct Cache {
     directory: Option<PathBuf>,
 }
 
-/// Everything the cost of a level depends on, as text.
+/// What the cost of a television's level depends on, as text. The size of the
+/// game's picture weighs only on the first pass, the cheapest, and is left out:
+/// a game changes it in play.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Key(String);
 
@@ -50,11 +52,10 @@ impl Key {
     ) -> Key {
         Key(format!(
             "renderer={renderer}\nversion={version}\nformat={format:?}\n\
-             kind={:?}\nframe={}x{}\npicture={}x{}\npanel={:?}\nsubpixel={}\n\
+             kind={:?}\nlines={}\npicture={}x{}\npanel={:?}\nsubpixel={}\n\
              frame_period_ns={}\nsources={}\n",
             inputs.kind,
-            inputs.frame.0,
-            inputs.frame.1,
+            inputs.lines,
             inputs.picture.0,
             inputs.picture.1,
             inputs.screen.panel,
@@ -316,15 +317,11 @@ mod tests {
         };
 
         fn key(self) -> Key {
-            let inputs = Inputs {
-                kind: self.kind,
-                frame: self.frame,
-                picture: self.picture,
-                screen: Screen {
-                    panel: self.panel,
-                    subpixel: self.subpixel,
-                },
+            let screen = Screen {
+                panel: self.panel,
+                subpixel: self.subpixel,
             };
+            let inputs = Inputs::new(self.kind, self.frame, self.picture, screen);
             Key::from_parts(
                 self.renderer,
                 self.version,
