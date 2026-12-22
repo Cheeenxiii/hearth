@@ -9,7 +9,7 @@ use anyhow::ensure;
 
 use crate::support::harness::{self, EXTERNAL, EXTERNAL_SIZE, Frame, Game, Session};
 use crate::test_core::{TALL_CONTENT, TestGames as _};
-use crate::{BLACK, BLUE, GREEN, RED, SERIAL, WHITE, repeats_with, runs_on, settled_states};
+use crate::{BLACK, BLUE, GREEN, RED, SERIAL, WHITE, runs_on, settled_states};
 
 const SCREENS: [&str; 4] = ["--screen", "0,0,240x140", "--screen", "0,140,240x140"];
 /// The size of each screen, in game pixels.
@@ -66,14 +66,20 @@ impl Place {
     }
 
     /// Whether a flat part of the screen, at the left, shows the grid of an
-    /// LCD in `channel`: gaps at the period of the game's pixels.
+    /// LCD in `channel`: some quarters of the game's pixels are lighter than
+    /// others.
     fn shows_a_grid(self, frame: &Frame, channel: usize) -> bool {
-        let (left, y) = self.pixel(30, 80);
-        let (right, _) = self.pixel(110, 80);
-        let along: Vec<f32> = (left..right)
-            .map(|x| f32::from(frame.pixel(x, y)[channel]))
-            .collect();
-        repeats_with(&along, (self.size.0 / SIZE.0) as usize)
+        let (_, y) = self.pixel(0, 80);
+        let light = [0, 1, 2, 3].map(|quarter| -> u32 {
+            (30..110)
+                .map(|column| (4 * column + quarter) * self.size.0 / (4 * SIZE.0))
+                .map(|x| u32::from(frame.pixel(self.at.0 + x, y)[channel]))
+                .sum()
+        });
+        let (darkest, lightest) = light.into_iter().fold((u32::MAX, 0), |(d, l), quarter| {
+            (d.min(quarter), l.max(quarter))
+        });
+        lightest * 20 > darkest * 21
     }
 
     /// The frame count on screen 1.

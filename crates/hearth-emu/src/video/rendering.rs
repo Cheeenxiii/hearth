@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn systems_without_a_row_draw_soft() {
-        assert_eq!(Kind::of_system("nds"), None);
+        assert_eq!(Kind::of_system("psp"), None);
         let mut soft = inputs(TELEVISION, (256, 240), (1067, 800));
         soft.kind = Kind::of_system("3ds");
         assert_eq!(at_fast(&soft), Rendering::Soft);
