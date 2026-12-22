@@ -108,6 +108,14 @@ impl XdgShellHandler for State {
         self.hearth.remove_toplevel(&surface);
     }
 
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.hearth.answer_state_request(&surface);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.hearth.answer_state_request(&surface);
+    }
+
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         let output = output.as_ref().and_then(Output::from_resource);
         self.hearth.request_fullscreen(&surface, true, output);

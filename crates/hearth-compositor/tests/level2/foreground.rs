@@ -2,14 +2,14 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::ensure;
+use anyhow::{bail, ensure};
 
-use crate::client::{ButtonLabels, Client, Role, ShellEvent, WindowSpec};
+use crate::client::{ButtonLabels, Client, Fill, Role, ShellEvent, WindowSpec};
 use crate::expected::{dimmed, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
-    BLEND_TOLERANCE, GAME_A, HOME, OVERLAY_DIM, TRANSITION, capture_centre, connect_game,
-    foreground_game, return_home, show_home, show_overlay, start_shell,
+    BLEND_TOLERANCE, FADE_ATTEMPTS, GAME_A, HOME, OVERLAY_DIM, TRANSITION, capture_centre,
+    connect_game, foreground_game, return_home, show_home, show_overlay, shows_blend, start_shell,
 };
 
 /// How long a game that must not receive a frame callback is watched.
@@ -69,6 +69,44 @@ fn home_cross_fades_to_a_game_and_back() -> anyhow::Result<()> {
     shell.wait_toplevel(&home, "home to be activated", |t| t.is_activated())?;
     capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
     Ok(())
+}
+
+/// Brings a game to the front, then home. Whether both cross-fades were
+/// caught while they ran.
+fn catches_both_cross_fades() -> anyhow::Result<bool> {
+    // Small, so that several captures fit in a fade.
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:320x240")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(HOME)).role(Role::Home))?;
+    capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client
+        .show(WindowSpec::new(Fill::OpaqueWithAlpha(GAME_A)))?;
+    shell.wait_shell_event("game_mapped", |event| {
+        *event == ShellEvent::GameMapped("game-a".to_owned())
+    })?;
+
+    shell.shell()?.show_game("game-a".to_owned());
+    shell.roundtrip()?;
+    let to_game = shows_blend(&compositor, OUTPUT, opaque(HOME), opaque(GAME_A))?;
+    capture_centre(&compositor, OUTPUT, opaque(GAME_A), 0)?;
+
+    shell.shell()?.show_home();
+    shell.roundtrip()?;
+    let to_home = shows_blend(&compositor, OUTPUT, opaque(GAME_A), opaque(HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
+    Ok(to_game && to_home)
+}
+
+#[test]
+fn a_cross_fade_blends_home_and_the_game() -> anyhow::Result<()> {
+    for _ in 0..FADE_ATTEMPTS {
+        if catches_both_cross_fades()? {
+            return Ok(());
+        }
+    }
+    bail!("no cross-fade was caught while it ran in {FADE_ATTEMPTS} attempts")
 }
 
 #[test]
