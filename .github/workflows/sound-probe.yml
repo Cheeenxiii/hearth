@@ -19,7 +19,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syy --noconfirm archlinux-keyring
-          pacman -Suu --noconfirm --needed rust gcc clang pkgconf pipewire pipewire-audio wireplumber alsa-utils linux busybox cpio kmod zstd python python-numpy qemu-system-x86 qemu-system-x86-firmware
+          pacman -Suu --noconfirm --needed rust gcc clang pkgconf pipewire pipewire-audio wireplumber alsa-utils linux busybox cpio kmod zstd python python-numpy qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
       - run: |
           mkdir -p /g
           cd .github/sound-probe && cp -r ../../crates/hearth-emu/src/{audio.rs,audio,pacing.rs} . && cargo build --release --target-dir /tmp/t && cp /tmp/t/release/probe /g/
