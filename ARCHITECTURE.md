@@ -49,7 +49,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
 - **Journal**: through the journal's native protocol when `JOURNAL_STREAM` is set, as the compositor and `hearth-emu` do: `MESSAGE` is the bare message and each field is a journal field of the same name in upper case, without the `F_` prefix the other two give theirs, so `game launched` with `game=<id>` arrives as `MESSAGE=game launched` and `GAME=<id>`; otherwise text lines on stderr. At info level, each line once per transition:
   - `ready` when `READY=1` is sent;
   - `home shown` when the compositor reports home as the foreground after another foreground or none, at startup included;
-  - `game launched`, field `game`, when a started game is brought to the front for the first time, once its first toplevel maps;
+  - `game launched`, field `game`, when a started game is brought to the front for the first time: once its first toplevel maps, or later when HOME kept it behind home;
   - `game resumed`, field `game`, when the suspended game resumes in front, back from home (once the compositor reports it in front) or from the HOME menu.
 
   `game` is the game id, 64 hexadecimal digits. A game adopted after a shell restart logs neither game line, unless it was still launching: it logs `game launched` once its first toplevel maps. `cargo xtask shell-screens` checks that `READY=1` is sent once and that `ready` and `home shown` are logged once each by the time home shows.

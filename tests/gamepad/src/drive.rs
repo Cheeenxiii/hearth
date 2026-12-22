@@ -119,39 +119,35 @@ impl Driver {
         Ok(())
     }
 
-    /// From the game to home and back.
+    /// From the game to home with a press of HOME, and back with another.
     pub fn round_trip(&mut self) -> Result<()> {
-        self.open_menu()?;
-        self.go_home()?;
-        self.resume_game()
+        self.controller.press(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN, INPUT_TO_SHELL])?;
+        self.controller.press(Press::Home)?;
+        self.wait_for_the_game()?;
+        println!("HOME left the game and came back to it");
+        Ok(())
     }
 
-    /// As `round_trip`, with a picture of each screen on the way.
+    /// From the game to home through the menu, which a hold of HOME opens over the paused
+    /// game, and back with A, with a picture of each screen on the way.
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
-        self.open_menu()?;
+        self.controller.hold(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])?;
         self.capture("home-menu")?;
-        self.go_home()?;
-        self.capture("home")?;
-        self.resume_game()
-    }
-
-    /// HOME opens the menu over the paused game.
-    fn open_menu(&mut self) -> Result<()> {
-        self.controller.press(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])
-    }
-
-    /// Down to Home in the menu, then A.
-    fn go_home(&mut self) -> Result<()> {
+        // Down to Home in the menu.
         self.controller.press(Press::Down)?;
         self.controller.press(Press::A)?;
-        self.wait(&[HOME_SHOWN])
+        self.wait(&[HOME_SHOWN])?;
+        self.capture("home")?;
+        // The suspended game has the focus when home shows.
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()
     }
 
-    /// A on the suspended game, which has the focus when home shows.
-    fn resume_game(&mut self) -> Result<()> {
-        self.controller.press(Press::A)?;
+    /// Waits until the suspended game is back in front and running.
+    fn wait_for_the_game(&mut self) -> Result<()> {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
     }
 

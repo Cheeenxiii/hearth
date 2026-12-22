@@ -6,9 +6,9 @@
 //! inputs it takes: the buttons, the passage of time, and what the
 //! supervisor, the compositor and logind report, each where it can happen.
 //! It follows the graph's navigation stack along, and checks every step
-//! against it: the node the shell shows exists; A, B and HOME lead where the
-//! node's actions, `back` and `home` say, an action counting only while its
-//! `when` holds; the entries, buttons, tiles and rows the shell shows are
+//! against it: the node the shell shows exists; A, B, HOME and its hold lead
+//! where the node's actions, `back`, `home` and `menu` say, an action counting
+//! only while its `when` holds; the entries, buttons, tiles and rows the shell shows are
 //! those the node's actions name while one of them holds, but for the
 //! [`GAPS`]; a system event leads where an `event:` action of a node on
 //! the stack or a global event says; and focus lands on the node's
@@ -121,7 +121,7 @@ const PLANS: [Plan; 9] = [
     Plan {
         games: 3,
         starts: &[AT_HOME],
-        depth: 11,
+        depth: 10,
         displays: false,
         can_sleep: true,
         settings: false,
@@ -331,14 +331,7 @@ impl TestDisplay {
 }
 
 /// The first game of the row, played, then suspended behind home.
-const SUSPENDED: [Symbol; 6] = [
-    Symbol::A,
-    Symbol::Started,
-    Symbol::Mapped,
-    Symbol::Home,
-    Symbol::Move(Direction::Down),
-    Symbol::A,
-];
+const SUSPENDED: [Symbol; 4] = [Symbol::A, Symbol::Started, Symbol::Mapped, Symbol::Home];
 /// The library, opened from its tile.
 const LIBRARY: [Symbol; ROW_SLOTS + 1] = {
     let mut path = [Symbol::Move(Direction::Right); ROW_SLOTS + 1];
@@ -414,8 +407,10 @@ struct Node {
     back: String,
     /// Whether B first leaves an inner level of the node.
     back_inner: bool,
-    home: String,
-    home_else: Option<String>,
+    /// None on a node that is not in the shell phase.
+    home: Option<String>,
+    menu: String,
+    menu_else: Option<String>,
     ends_with_game: bool,
     ended_by_events: bool,
     fresh: String,
@@ -543,8 +538,9 @@ impl Graph {
                     phases,
                     back: string(node, "back").unwrap_or_default(),
                     back_inner: node.contains_key("back_inner"),
-                    home: string(node, "home").unwrap_or_default(),
-                    home_else: string(node, "home_else"),
+                    home: string(node, "home"),
+                    menu: string(node, "menu").unwrap_or_default(),
+                    menu_else: string(node, "menu_else"),
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
                     fresh: required(entry, "fresh")?,
@@ -589,6 +585,14 @@ impl Graph {
                 .globals
                 .iter()
                 .any(|global| global.target.as_deref() == Some(id))
+    }
+
+    /// Whether a game launches on the node: HOME then asks for it to stay
+    /// behind home.
+    fn is_launch(&self, id: &str) -> bool {
+        self.nodes
+            .get(id)
+            .is_some_and(|node| node.home.as_deref() == Some("launch"))
     }
 
     fn is_layer(&self, id: &str) -> bool {
@@ -762,7 +766,7 @@ fn view(shell: &Shell) -> View {
             }
         }
         Screen::Settings => settings_view(shell),
-        Screen::Launching { game, spinner, .. } => {
+        Screen::Launching(Launch { game, spinner, .. }) => {
             let (_, elements, focus) = home_elements(shell);
             View {
                 node: match spinner {
@@ -936,7 +940,8 @@ enum Entered {
 struct Outcome {
     stack: Vec<Entry>,
     entered: Entered,
-    home_pending: bool,
+    /// Whether the game being launched stays behind home once it maps.
+    behind_home: bool,
 }
 
 /// What the graph allows after an input, from the stack `stack`.
@@ -944,7 +949,7 @@ struct Outcome {
 struct Expect<'a> {
     graph: &'a Graph,
     stack: &'a [Entry],
-    home_pending: bool,
+    behind_home: bool,
     /// The focused element.
     focus: Option<&'a Element>,
     /// The game of the options panel or of the focused tile.
@@ -971,7 +976,7 @@ impl Expect<'_> {
         Outcome {
             stack: self.stack.to_vec(),
             entered: Entered::Same,
-            home_pending: self.home_pending,
+            behind_home: self.behind_home,
         }
     }
 
@@ -986,11 +991,13 @@ impl Expect<'_> {
         self.stack.last().map_or("", |entry| entry.node.as_str())
     }
 
+    /// What HOME asked of a launch goes with the launch.
     fn with(&self, stack: Vec<Entry>, entered: Entered) -> Outcome {
         Outcome {
+            behind_home: self.behind_home
+                && stack.iter().any(|entry| self.graph.is_launch(&entry.node)),
             stack,
             entered,
-            home_pending: false,
         }
     }
 
@@ -1183,28 +1190,68 @@ impl Expect<'_> {
         }
     }
 
-    /// Whether the node on top waits for logind's answer: B and HOME do
-    /// nothing meanwhile.
+    /// Whether the node on top waits for logind's answer: B, HOME and its hold
+    /// do nothing meanwhile.
     fn waits(&self, node: &Node) -> bool {
         self.pending && node.actions.iter().any(|edge| edge.request)
     }
 
+    /// A press of HOME.
     fn home(&self) -> Result<Outcome, String> {
+        let node = self.graph.node(self.top())?;
+        if self.waits(node) {
+            return Ok(self.same());
+        }
+        let mut stack = self.stack.to_vec();
+        match node.home.as_deref() {
+            Some("clear") => {
+                let launch = stack
+                    .iter()
+                    .position(|entry| self.graph.is_launch(&entry.node));
+                if let Some(launch) = launch {
+                    stack.truncate(launch + 1);
+                    return Ok(Outcome {
+                        stack,
+                        entered: Entered::Return,
+                        behind_home: true,
+                    });
+                }
+                clear(&mut stack);
+                Ok(self.with(stack, Entered::Fresh))
+            }
+            Some("resume") => {
+                clear(&mut stack);
+                if self.open.is_some() {
+                    stack.push(Entry::new(&self.graph.playing));
+                }
+                Ok(self.with(stack, Entered::Fresh))
+            }
+            Some("launch") => Ok(Outcome {
+                behind_home: !self.behind_home,
+                ..self.same()
+            }),
+            Some("none") | None => Ok(self.same()),
+            Some(other) => Err(format!("`home = {other}` is not walked yet")),
+        }
+    }
+
+    /// A hold of HOME, or `quick`.
+    fn menu(&self) -> Result<Outcome, String> {
         if self.waits(self.graph.node(self.top())?) {
             return Ok(self.same());
         }
-        self.home_on(self.stack.to_vec(), false)
+        self.menu_on(self.stack.to_vec())
     }
 
-    /// HOME at the top of `stack`; `after_event` when a deferred HOME acts.
-    fn home_on(&self, mut stack: Vec<Entry>, after_event: bool) -> Result<Outcome, String> {
+    /// A hold of HOME at the top of `stack`.
+    fn menu_on(&self, mut stack: Vec<Entry>) -> Result<Outcome, String> {
         let top = stack
             .last()
             .map(|entry| entry.node.clone())
             .unwrap_or_default();
         let node = self.graph.node(&top)?;
-        match node.home.as_str() {
-            "menu" => {
+        match node.menu.as_str() {
+            "open" => {
                 stack.push(Entry::new(&self.graph.home_menu));
                 Ok(self.with(stack, Entered::Fresh))
             }
@@ -1220,25 +1267,14 @@ impl Expect<'_> {
                 {
                     stack.pop();
                     Ok(self.with(stack, Entered::Return))
-                } else if node.home_else.as_deref() == Some("menu") {
-                    self.home_on(stack, after_event)
+                } else if node.menu_else.as_deref() == Some("open") {
+                    self.menu_on(stack)
                 } else {
                     Err(format!("`{top}` closes all without the HOME menu under it"))
                 }
             }
-            "deferred" if !after_event => {
-                let entered = if stack.len() == self.stack.len() {
-                    Entered::Same
-                } else {
-                    Entered::Return
-                };
-                Ok(Outcome {
-                    home_pending: !self.home_pending,
-                    ..self.with(stack, entered)
-                })
-            }
-            "deferred" | "none" => Ok(self.with(stack, Entered::Same)),
-            other => Err(format!("`home = {other}` is not walked yet")),
+            "none" => Ok(self.same()),
+            other => Err(format!("`menu = {other}` is not walked yet")),
         }
     }
 
@@ -1309,6 +1345,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::A) => self.accept(),
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
+            (Happening::Press, Symbol::Hold | Symbol::Quick) => self.menu(),
             (Happening::Press, Symbol::Options) => self.press("option"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
@@ -1360,7 +1397,9 @@ impl Expect<'_> {
                 if edge.clears_stack {
                     clear(&mut stack);
                 }
-                if stack.last().is_none_or(|top| top.node != target) {
+                // After HOME, the game stays behind home.
+                let stays_behind = self.behind_home && target == self.graph.playing;
+                if !stays_behind && stack.last().is_none_or(|top| top.node != target) {
                     stack.push(Entry::new(target));
                 }
                 Entered::Fresh
@@ -1376,15 +1415,7 @@ impl Expect<'_> {
                 stack.push(Entry::new(&self.graph.home_menu));
             }
             stack.extend(kept);
-            return Ok(Outcome {
-                stack,
-                entered: Entered::Same,
-                home_pending: self.home_pending,
-            });
-        }
-        // A HOME deferred on the node acts once its event leaves it.
-        if self.home_pending && position + 1 == self.stack.len() {
-            return self.home_on(stack, true);
+            return Ok(self.with(stack, Entered::Same));
         }
         Ok(self.with(stack, entered))
     }
@@ -1520,8 +1551,8 @@ struct Unit {
     game: usize,
     started: bool,
     toplevel: Toplevel,
-    /// Whether the game came to the front once.
-    shown: bool,
+    /// Whether the game's launch is over, in front or behind home.
+    launched: bool,
     stop_requested: bool,
     /// Whether the game failed: it is closing, its stop asked for or not.
     failed: bool,
@@ -1537,7 +1568,7 @@ impl Unit {
 
     /// Whether a failed stop leaves a game to resume: one the player closed.
     fn resumable(&self) -> bool {
-        self.shown && !self.failed && self.toplevel == Toplevel::Mapped
+        self.launched && !self.failed && self.toplevel == Toplevel::Mapped
     }
 }
 
@@ -1559,7 +1590,7 @@ impl World {
                         game: *game,
                         started: false,
                         toplevel: Toplevel::Unmapped,
-                        shown: false,
+                        launched: false,
                         stop_requested: false,
                         failed: false,
                         killed: false,
@@ -1619,7 +1650,11 @@ impl World {
 enum Symbol {
     A,
     B,
+    /// HOME, released at once.
     Home,
+    /// HOME, held until it opens or closes the menu.
+    Hold,
+    Quick,
     /// ≡.
     Options,
     Move(Direction),
@@ -1649,10 +1684,12 @@ enum Symbol {
     Display,
 }
 
-const SYMBOLS: [Symbol; 25] = [
+const SYMBOLS: [Symbol; 27] = [
     Symbol::A,
     Symbol::B,
     Symbol::Home,
+    Symbol::Hold,
+    Symbol::Quick,
     Symbol::Options,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
@@ -1701,15 +1738,15 @@ struct State {
     sessions: u64,
     world: World,
     stack: Vec<Entry>,
-    home_pending: bool,
+    behind_home: bool,
     /// What happened to the game while asleep: it acts on waking.
     asleep: Vec<Happening>,
 }
 
 impl State {
     /// A key that tells states apart, without the clock: every input of the
-    /// walk but `Tick` happens at the same time, and `Tick` passes the
-    /// deadlines in turn. Notices, which the graph does not follow, are left
+    /// walk but `Tick` and `Hold` happens at the same time, and `Tick` passes
+    /// the deadlines in turn. Notices, which the graph does not follow, are left
     /// out too.
     fn key(&self) -> u64 {
         let Shell {
@@ -1744,7 +1781,7 @@ impl State {
             held,
             // Past, once `feed` returns.
             accept_from_ms: _,
-            guide_pressed,
+            guide_pressed_ms,
             power_pressed,
             sleep,
             idle,
@@ -1762,10 +1799,12 @@ impl State {
             index.hash(&mut hasher);
         }
         let mut screen = *screen;
-        if let Screen::Launching {
-            spinner: Spinner::Waiting { at },
+        if let Screen::Launching(launch)
+        | Screen::HomeMenu {
+            over: MenuOver::Launching(launch),
             ..
         } = &mut screen
+            && let Spinner::Waiting { at } = &mut launch.spinner
         {
             *at = 0;
         }
@@ -1794,12 +1833,12 @@ impl State {
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep).hash(&mut hasher);
         (idle.light, idle.sleep_requested).hash(&mut hasher);
-        (guide_pressed, power_pressed, power_menu).hash(&mut hasher);
+        (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
         (pending.map(|pending| pending.request), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
-        (&self.world, &self.stack, self.home_pending, &self.asleep).hash(&mut hasher);
+        (&self.world, &self.stack, self.behind_home, &self.asleep).hash(&mut hasher);
         hasher.finish()
     }
 
@@ -1816,7 +1855,7 @@ impl State {
         Expect {
             graph,
             stack: &self.stack,
-            home_pending: self.home_pending,
+            behind_home: self.behind_home,
             focus: view.focus.as_ref(),
             game,
             open: self.world.open(),
@@ -1927,7 +1966,7 @@ impl State {
     fn launched(&mut self) -> Happening {
         if self.launching() && self.world.open().is_some() {
             if let Some(unit) = &mut self.world.unit {
-                unit.shown = true;
+                unit.launched = true;
             }
             Happening::Event(&["game-mapped"])
         } else {
@@ -1975,6 +2014,12 @@ impl State {
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
             Symbol::Home => self.press(Action::Guide),
+            Symbol::Hold => {
+                self.handle(Input::Pressed(Action::Guide));
+                self.now += HOME_HOLD_MS;
+                self.handle(Input::Released(Action::Guide));
+            }
+            Symbol::Quick => self.press(Action::Quick),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
             Symbol::Move(direction) => self.press(match direction {
@@ -1989,12 +2034,8 @@ impl State {
                     .shell
                     .pending
                     .is_some_and(|pending| pending.until_ms <= self.now);
-                let spinner_due = matches!(
-                    self.shell.screen,
-                    Screen::Launching {
-                        spinner: Spinner::Waiting { at },
-                        ..
-                    } if at <= self.now
+                let spinner_due = self.shell.current_launch().is_some_and(
+                    |launch| matches!(launch.spinner, Spinner::Waiting { at } if at <= self.now),
                 );
                 let wait_over = self.shell.session.as_ref().is_some_and(|session| {
                     matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
@@ -2225,7 +2266,7 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
             options: plan.options,
             ..World::default()
         },
-        home_pending: false,
+        behind_home: false,
         asleep: Vec::new(),
     };
     let first = view(&home.shell);
@@ -2320,6 +2361,30 @@ fn walk(graph: &Graph, plan: &Plan) -> Result<Walk, InvalidGameId> {
     Ok(result)
 }
 
+/// A root cleared under a menu that stays, with no game in front, has its
+/// fresh focus from then on: what happens to the row before the menu closes
+/// leaves it on the same element.
+fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), String> {
+    if stack.iter().any(|entry| entry.node == graph.playing)
+        || !stack.last().is_some_and(|top| graph.is_layer(&top.node))
+    {
+        return Ok(());
+    }
+    let Some(root) = stack.first_mut().filter(|root| root.cleared) else {
+        return Ok(());
+    };
+    let (node, elements, focus) = home_elements(shell);
+    let home = View {
+        node,
+        focus: elements.get(focus).cloned(),
+        elements,
+    };
+    check_fresh(&graph.node(&root.node)?.fresh, &home)?;
+    root.focus = home.focus.map(|focus| focus.id);
+    root.cleared = false;
+    Ok(())
+}
+
 /// Feeds one symbol to the shell in `state`, which shows `before`, checks where it leads against
 /// the graph and moves the graph's stack along; none if the symbol cannot
 /// happen now.
@@ -2352,7 +2417,7 @@ fn step(
         for happening in next.asleep.drain(..) {
             let later = Expect {
                 stack: &outcome.stack,
-                home_pending: outcome.home_pending,
+                behind_home: outcome.behind_home,
                 ..expect
             }
             .outcome(happening, symbol)?;
@@ -2404,8 +2469,10 @@ fn step(
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
     top.focus = after.focus.as_ref().map(|focus| focus.id.clone());
     top.cleared = false;
+    settle_root(graph, &next.shell, &mut stack)
+        .map_err(|error| format!("{symbol:?}, home under `{}`: {error}", after.node))?;
     next.stack = stack;
-    next.home_pending = outcome.home_pending;
+    next.behind_home = outcome.behind_home;
     next.expect(graph, &after)
         .check_elements(&after)
         .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;

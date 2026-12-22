@@ -113,7 +113,7 @@ Rectangle {
             metrics: metrics
             textStyle: UiText.Label
             color: Tokens.textTertiary
-            text: qsTr("HOME opens the menu")
+            text: qsTr("Hold HOME for the menu")
         }
     }
 

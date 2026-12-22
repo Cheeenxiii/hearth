@@ -105,6 +105,14 @@ impl Console {
         effects
     }
 
+    /// HOME held until it opens or closes the menu, then released.
+    fn hold_home(&mut self) -> Vec<Effect> {
+        let mut effects = self.input(Input::Pressed(Action::Guide));
+        effects.extend(self.wait(HOME_HOLD_MS));
+        effects.extend(self.input(Input::Released(Action::Guide)));
+        effects
+    }
+
     fn presses(&mut self, action: Action, count: usize) {
         for _ in 0..count {
             self.press(action);
@@ -226,7 +234,7 @@ impl Console {
     /// Plays `game`, then leaves it suspended on home.
     fn suspend(&mut self, game: usize, unit: &str) {
         self.play(game, unit);
-        self.press(Action::Guide);
+        self.press(Action::Quick);
         self.press(Action::Down);
         assert_eq!(self.press(Action::Accept), [Effect::ShowHome]);
         assert_eq!(self.input(Input::Foreground(None)), [Effect::UnmapMenu]);
@@ -272,7 +280,7 @@ fn the_recent_row_lists_games_by_last_play_then_the_library_tile() -> TestResult
 
     for game in [3, 7, 3, 25] {
         console.play(game, UNIT);
-        console.press(Action::Guide);
+        console.press(Action::Quick);
         console.press(Action::Down);
         console.press(Action::Down);
         console.press(Action::Accept);
@@ -372,14 +380,14 @@ fn back_leaves_the_library_for_the_recent_row() -> TestResult {
     );
     console.press(Action::Accept);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::MapMenu, Effect::ReadConsole]
     );
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(
         console.shell.home().view,
         HomeView::Library,
-        "HOME opens the menu and never leaves a screen by itself"
+        "the menu gives the screen under it back"
     );
     Ok(())
 }
@@ -432,17 +440,14 @@ fn the_players_follow_the_controllers_once_each_change_is_done() -> TestResult {
 }
 
 #[test]
-fn home_and_quick_open_the_menu_over_home_and_closing_it_gives_focus_back() -> TestResult {
+fn a_hold_and_quick_open_the_menu_over_home_and_closing_it_gives_focus_back() -> TestResult {
     let mut console = Console::new(20)?;
     for game in 0..3 {
         console.play(game, UNIT);
         console.exit(Exit::Normal, UNIT);
     }
     console.presses(Action::Right, 2);
-    assert_eq!(
-        console.press(Action::Guide),
-        [Effect::MapMenu, Effect::ReadConsole]
-    );
+    assert_eq!(console.hold_home(), [Effect::MapMenu, Effect::ReadConsole]);
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
@@ -465,11 +470,9 @@ fn home_and_quick_open_the_menu_over_home_and_closing_it_gives_focus_back() -> T
     );
     assert_eq!(console.input(Input::Released(Action::Quick)), []);
     assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
-    assert_eq!(
-        console.press(Action::Guide),
-        [Effect::MapMenu, Effect::ReadConsole]
-    );
-    assert_eq!(console.press(Action::Guide), [Effect::UnmapMenu]);
+    assert_eq!(console.hold_home(), [Effect::MapMenu, Effect::ReadConsole]);
+    assert_eq!(console.hold_home(), [Effect::UnmapMenu]);
+    assert_eq!(console.shell.home().recent_focus, 2);
     Ok(())
 }
 
@@ -553,7 +556,7 @@ fn a_game_shows_once_it_maps_whatever_comes_first() -> TestResult {
     );
     assert!(matches!(
         console.screen(),
-        Screen::Launching { game: 1, .. }
+        Screen::Launching(Launch { game: 1, .. })
     ));
     assert_eq!(console.input(Input::GameMapped(UNIT.into())), []);
     assert_eq!(
@@ -572,7 +575,7 @@ fn a_game_shows_once_it_maps_whatever_comes_first() -> TestResult {
 }
 
 #[test]
-fn back_does_nothing_and_home_waits_for_the_game_in_the_first_seconds() -> TestResult {
+fn back_does_nothing_before_the_spinner_and_the_menu_opens_over_the_launch() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(0);
     console.press(Action::Accept);
@@ -581,13 +584,7 @@ fn back_does_nothing_and_home_waits_for_the_game_in_the_first_seconds() -> TestR
     });
     console.wait(SPINNER_AFTER_MS - 100);
     assert_eq!(console.press(Action::Back), []);
-    assert_eq!(console.press(Action::Guide), []);
-    assert!(matches!(console.screen(), Screen::Launching { .. }));
-    assert_eq!(
-        console.press(Action::Guide),
-        [],
-        "a second HOME drops the first"
-    );
+    assert!(matches!(console.screen(), Screen::Launching(_)));
     console.wait(200);
     assert_eq!(console.press(Action::Back), [Effect::StopGame], "spinner");
     console.exit(Exit::Normal, UNIT);
@@ -597,26 +594,35 @@ fn back_does_nothing_and_home_waits_for_the_game_in_the_first_seconds() -> TestR
     console.input(Input::GameStarted {
         instance: UNIT.into(),
     });
-    assert_eq!(console.press(Action::Guide), []);
     assert_eq!(
-        console.wait(SPINNER_AFTER_MS),
-        [Effect::MapMenu, Effect::ReadConsole],
-        "a HOME deferred until the spinner acts"
+        console.press(Action::Quick),
+        [Effect::MapMenu, Effect::ReadConsole]
     );
+    assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
+    assert!(
+        matches!(
+            console.screen(),
+            Screen::Launching(Launch {
+                spinner: Spinner::Waiting { .. },
+                ..
+            })
+        ),
+        "the launch as it was"
+    );
+    console.press(Action::Quick);
+    assert_eq!(console.wait(SPINNER_AFTER_MS), []);
     assert_eq!(
-        console.screen(),
-        &Screen::HomeMenu {
-            over: MenuOver::Launching { game: 0 },
-            dialog: None
-        }
+        console.shell.spinner_game(),
+        Some(0),
+        "the spinner shows under the menu"
     );
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert!(matches!(
         console.screen(),
-        Screen::Launching {
+        Screen::Launching(Launch {
             spinner: Spinner::Shown,
             ..
-        }
+        })
     ));
     assert_eq!(console.press(Action::Back), [Effect::StopGame], "spinner");
     console.exit(Exit::Normal, UNIT);
@@ -624,25 +630,22 @@ fn back_does_nothing_and_home_waits_for_the_game_in_the_first_seconds() -> TestR
 
     console.focus_in_library(0);
     console.press(Action::Accept);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.input(Input::GameStarted {
         instance: UNIT.into(),
     });
     assert_eq!(
         console.input(Input::GameMapped(UNIT.into())),
         [
-            Effect::MapMenu,
             Effect::ShowGame {
                 instance: UNIT.into()
             },
             Effect::GameShown,
-            Effect::PauseGame,
-            Effect::ReadConsole
+            Effect::PauseGame
         ],
-        "HOME pressed during the launch opens the HOME menu once the game maps"
+        "a game that maps before the spinner pauses under the menu too"
     );
     assert_eq!(console.screen(), &menu_over_game());
-    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Resume));
     Ok(())
 }
 
@@ -655,10 +658,10 @@ fn the_spinner_shows_after_a_second() -> TestResult {
     console.wait(SPINNER_AFTER_MS);
     assert!(matches!(
         console.screen(),
-        Screen::Launching {
+        Screen::Launching(Launch {
             spinner: Spinner::Shown,
             ..
-        }
+        })
     ));
     assert_eq!(console.shell.next_deadline_ms(), None);
     Ok(())
@@ -730,7 +733,7 @@ fn a_game_that_ends_before_its_first_frame_returns_home_with_a_notice() -> TestR
 }
 
 #[test]
-fn home_acts_on_release_and_quick_on_press() -> TestResult {
+fn home_acts_on_release_its_hold_at_500_ms_and_quick_on_press() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
     assert_eq!(
@@ -739,12 +742,15 @@ fn home_acts_on_release_and_quick_on_press() -> TestResult {
         "a release without its press"
     );
     assert_eq!(console.input(Input::Pressed(Action::Guide)), []);
-    console.now += 5000;
+    assert_eq!(console.wait(HOME_HOLD_MS - 1), []);
+    assert_eq!(console.screen(), &Screen::Playing);
     assert_eq!(
-        console.input(Input::Released(Action::Guide)),
+        console.wait(1),
         [Effect::MapMenu, Effect::PauseGame, Effect::ReadConsole],
-        "however long HOME was held"
+        "still held at 500 ms"
     );
+    assert_eq!(console.wait(5000), [], "a hold acts once");
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
     assert_eq!(console.screen(), &menu_over_game());
     assert_eq!(
         console.input(Input::Pressed(Action::Quick)),
@@ -760,11 +766,11 @@ fn home_acts_on_release_and_quick_on_press() -> TestResult {
 }
 
 #[test]
-fn resume_back_and_home_in_the_menu_resume_the_game() -> TestResult {
+fn resume_back_and_quick_in_the_menu_resume_the_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    for action in [Action::Accept, Action::Back, Action::Guide] {
-        console.press(Action::Guide);
+    for action in [Action::Accept, Action::Back, Action::Quick] {
+        console.press(Action::Quick);
         assert_eq!(
             console.press(action),
             [Effect::ResumeGame, Effect::UnmapMenu],
@@ -772,6 +778,9 @@ fn resume_back_and_home_in_the_menu_resume_the_game() -> TestResult {
         );
         assert_eq!(console.screen(), &Screen::Playing);
     }
+    console.hold_home();
+    assert_eq!(console.hold_home(), [Effect::ResumeGame, Effect::UnmapMenu]);
+    assert_eq!(console.screen(), &Screen::Playing);
     Ok(())
 }
 
@@ -779,7 +788,7 @@ fn resume_back_and_home_in_the_menu_resume_the_game() -> TestResult {
 fn the_menu_list_moves_one_entry_at_a_time_without_wrapping() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         console.press(Action::Up),
         [Effect::Boundary(Some(Direction::Up))]
@@ -806,7 +815,7 @@ fn the_menu_list_moves_one_entry_at_a_time_without_wrapping() -> TestResult {
         [Effect::Boundary(Some(Direction::Left))]
     );
     console.press(Action::Back);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         console.shell.menu_entry(),
         Some(MenuEntry::Resume),
@@ -816,10 +825,10 @@ fn the_menu_list_moves_one_entry_at_a_time_without_wrapping() -> TestResult {
 }
 
 #[test]
-fn home_from_the_menu_unmaps_it_once_home_is_in_front() -> TestResult {
+fn the_home_entry_unmaps_the_menu_once_home_is_in_front() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.press(Action::Accept), [Effect::ShowHome]);
     assert_eq!(console.screen(), &home());
@@ -850,12 +859,12 @@ fn a_suspended_game_shows_then_resumes_once_in_front() -> TestResult {
 }
 
 #[test]
-fn home_before_a_resumed_game_is_in_front_keeps_it_paused() -> TestResult {
+fn the_menu_before_a_resumed_game_is_in_front_keeps_it_paused() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(5, UNIT);
     console.press(Action::Accept);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::MapMenu, Effect::ReadConsole]
     );
     assert_eq!(console.input(Input::Foreground(Some(UNIT.into()))), []);
@@ -867,7 +876,7 @@ fn home_before_a_resumed_game_is_in_front_keeps_it_paused() -> TestResult {
 fn resuming_before_home_is_in_front_keeps_the_menu_until_the_game_is() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Accept);
     assert_eq!(
@@ -890,7 +899,7 @@ fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
     console.play(1, OTHER_UNIT);
     console.exit(Exit::Normal, OTHER_UNIT);
     console.play(3, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(
@@ -931,7 +940,7 @@ fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
 fn the_close_dialog_over_the_menu_goes_back_or_resumes() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     assert_eq!(console.press(Action::Back), []);
@@ -942,7 +951,7 @@ fn the_close_dialog_over_the_menu_goes_back_or_resumes() -> TestResult {
     assert_eq!(console.screen(), &menu_over_game());
     console.press(Action::Accept);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::ResumeGame, Effect::UnmapMenu]
     );
     assert_eq!(console.screen(), &Screen::Playing);
@@ -978,7 +987,7 @@ fn playing_another_game_asks_then_closes_the_suspended_one() -> TestResult {
     assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
     assert!(matches!(
         console.screen(),
-        Screen::Launching { game: 4, .. }
+        Screen::Launching(Launch { game: 4, .. })
     ));
     assert_eq!(console.end(Exit::Normal), [Effect::StartGame { game: 4 }]);
     assert_eq!(console.notices(), []);
@@ -997,7 +1006,7 @@ fn home_over_the_switch_dialog_opens_the_menu_and_gives_the_dialog_back() -> Tes
         focus: DialogButton::Confirm,
     });
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::MapMenu, Effect::ReadConsole]
     );
     assert_eq!(
@@ -1030,7 +1039,7 @@ fn home_over_the_switch_dialog_opens_the_menu_and_gives_the_dialog_back() -> Tes
 fn resume_from_the_menu_over_home_shows_the_game_then_resumes_it() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(3, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         console.game_entries(),
         [MenuEntry::Resume, MenuEntry::CloseGame],
@@ -1055,7 +1064,7 @@ fn home_from_the_menu_over_the_library_shows_the_suspended_game() -> TestResult 
     let mut console = Console::new(20)?;
     console.suspend(3, UNIT);
     console.focus_in_library(7);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
     assert_eq!(console.press(Action::Accept), [Effect::UnmapMenu]);
@@ -1070,7 +1079,7 @@ fn closing_from_the_menu_over_home_stops_the_game_and_home_stays() -> TestResult
     let mut console = Console::new(20)?;
     console.suspend(3, UNIT);
     console.focus_in_library(7);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
@@ -1092,10 +1101,10 @@ fn closing_from_the_menu_over_home_stops_the_game_and_home_stays() -> TestResult
 fn home_in_the_close_dialog_over_the_menu_over_home_closes_both() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(3, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Accept);
-    assert_eq!(console.press(Action::Guide), [Effect::UnmapMenu]);
+    assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.shell.suspended_game(), Some(3));
     Ok(())
@@ -1105,7 +1114,7 @@ fn home_in_the_close_dialog_over_the_menu_over_home_closes_both() -> TestResult 
 fn a_game_that_ends_under_the_menu_over_home_leaves_it_open() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(3, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Accept);
     assert_eq!(
@@ -1179,7 +1188,7 @@ fn the_switch_dialog_closes_without_acting_when_its_game_ends() -> TestResult {
 fn a_game_chosen_while_another_closes_starts_once_it_has_ended() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
@@ -1188,7 +1197,7 @@ fn a_game_chosen_while_another_closes_starts_once_it_has_ended() -> TestResult {
     assert_eq!(console.press(Action::Accept), []);
     assert!(matches!(
         console.screen(),
-        Screen::Launching { game: 6, .. }
+        Screen::Launching(Launch { game: 6, .. })
     ));
     assert_eq!(
         console.input(Input::Foreground(None)),
@@ -1211,7 +1220,7 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
     assert_eq!(console.notices(), [(NoticeKind::Crashed, 2)]);
 
     console.play(3, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.exit(Exit::DisplayLost, UNIT), []);
     assert_eq!(
         console.screen(),
@@ -1248,7 +1257,7 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
 fn a_crash_while_closing_is_silent() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
@@ -1283,7 +1292,7 @@ fn notices_last_six_seconds() -> TestResult {
 fn a_game_that_disconnects_under_the_menu_leaves_the_menu_over_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.input(Input::GameGone(UNIT.into())), []);
     assert_eq!(console.input(Input::Foreground(None)), []);
     assert_eq!(console.screen(), &menu_over_home());
@@ -1331,7 +1340,7 @@ fn a_game_lost_track_of_during_play_brings_home_to_the_front() -> TestResult {
 
     console.input(Input::GameGone(UNIT.into()));
     console.play(1, OTHER_UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.input(Input::GameLost), [Effect::ShowHome]);
     assert!(matches!(
         console.screen(),
@@ -1373,7 +1382,7 @@ fn a_game_lost_track_of_before_it_is_resumed_is_not_resumed() -> TestResult {
 fn a_failed_pause_shows_home_under_the_menu_and_stops_the_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         console.input(Input::GameEffectFailed),
         [Effect::ShowHome, Effect::StopGame]
@@ -1419,7 +1428,7 @@ fn a_game_that_cannot_save_ends_instead_of_pausing() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::MapMenu, Effect::PauseGame, Effect::ReadConsole]
     );
     assert_eq!(console.exit(Exit::SaveFailed, UNIT), [Effect::MapNotices]);
@@ -1481,7 +1490,7 @@ fn a_failed_stop_keeps_the_game_suspended() -> TestResult {
 fn a_failed_stop_moves_nothing_and_gives_the_menu_its_entries_back() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
@@ -1490,7 +1499,7 @@ fn a_failed_stop_moves_nothing_and_gives_the_menu_its_entries_back() -> TestResu
         console.input(Input::Foreground(None)),
         [Effect::StopGame, Effect::UnmapMenu]
     );
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.game_entries(), []);
     assert_eq!(
         console.input(Input::GameStopFailed),
@@ -1569,7 +1578,7 @@ fn a_launch_fails_when_the_game_before_it_does_not_end() -> TestResult {
     assert_eq!(console.wait(CLOSING_WAIT_MS - 1), []);
     assert!(matches!(
         console.screen(),
-        Screen::Launching { game: 4, .. }
+        Screen::Launching(Launch { game: 4, .. })
     ));
     assert_eq!(console.wait(1), [Effect::MapNotices]);
     assert_eq!(console.screen(), &home());
@@ -1616,7 +1625,7 @@ fn the_end_of_a_game_while_asleep_waits_for_the_wake() -> TestResult {
 fn a_menu_left_by_sleep_focuses_resume() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.input(Input::GoingToSleep);
     console.input(Input::Woke);
@@ -1706,7 +1715,7 @@ fn sleep_closes_the_layers_over_home() -> TestResult {
             ..
         }
     ));
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         console.input(Input::GoingToSleep),
         [Effect::ReleaseInhibitor, Effect::UnmapMenu]
@@ -1720,7 +1729,7 @@ fn sleep_closes_the_layers_over_home() -> TestResult {
 fn sleep_closes_the_dialog_over_the_menu_over_a_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(4, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     assert!(matches!(
@@ -1739,7 +1748,7 @@ fn sleep_closes_the_dialog_over_the_menu_over_a_game() -> TestResult {
 }
 
 #[test]
-fn home_with_the_spinner_opens_the_menu_and_the_launch_goes_on() -> TestResult {
+fn the_menu_over_the_spinner_lets_the_launch_go_on() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(2);
     console.press(Action::Accept);
@@ -1748,13 +1757,17 @@ fn home_with_the_spinner_opens_the_menu_and_the_launch_goes_on() -> TestResult {
     });
     console.wait(SPINNER_AFTER_MS);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::MapMenu, Effect::ReadConsole]
     );
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
-            over: MenuOver::Launching { game: 2 },
+            over: MenuOver::Launching(Launch {
+                game: 2,
+                spinner: Spinner::Shown,
+                behind_home: false,
+            }),
             dialog: None
         }
     );
@@ -1782,7 +1795,7 @@ fn a_launch_that_fails_under_the_menu_leaves_the_menu_over_its_screen() -> TestR
     console.focus_in_library(2);
     console.press(Action::Accept);
     console.wait(SPINNER_AFTER_MS);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.input(Input::GameStartFailed(None));
     assert_eq!(
         console.screen(),
@@ -1807,27 +1820,17 @@ fn a_launch_that_fails_under_the_menu_leaves_the_menu_over_its_screen() -> TestR
 }
 
 #[test]
-fn home_before_the_spinner_acts_once_the_launch_fails() -> TestResult {
+fn home_during_a_launch_that_fails_is_dropped() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(2);
     console.press(Action::Accept);
     assert_eq!(console.press(Action::Guide), []);
-    assert!(matches!(
-        console.screen(),
-        Screen::Launching {
-            spinner: Spinner::Waiting { .. },
-            home_pressed: true,
-            ..
-        }
-    ));
     assert_eq!(
         console.input(Input::GameStartFailed(None)),
-        [Effect::MapMenu, Effect::ReadConsole, Effect::MapNotices]
+        [Effect::MapNotices]
     );
-    assert_eq!(console.screen(), &menu_over_home());
-    assert_eq!(console.game_entries(), [MenuEntry::Home]);
+    assert_eq!(console.screen(), &home());
     assert_eq!(console.notices(), [(NoticeKind::StartFailed, 2)]);
-    assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(
         (
             console.shell.home().view,
@@ -1870,14 +1873,14 @@ fn a_game_chosen_again_while_it_closes_launches_once_it_has_ended() -> TestResul
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(console.end(Exit::Normal), [Effect::StartGame { game: 0 }]);
     assert!(
-        matches!(console.screen(), Screen::Launching { game: 0, .. }),
+        matches!(console.screen(), Screen::Launching(Launch { game: 0, .. })),
         "the new launch goes on"
     );
     Ok(())
 }
 
 #[test]
-fn home_wakes_the_console_without_opening_the_menu() -> TestResult {
+fn home_wakes_the_console_without_acting() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
     console.input(Input::GoingToSleep);
@@ -1886,13 +1889,15 @@ fn home_wakes_the_console_without_opening_the_menu() -> TestResult {
     console.now += 10_000;
     console.input(Input::Woke);
     console.now += 300;
-    assert_eq!(console.press(Action::Guide), [], "the press that woke");
-    assert_eq!(console.screen(), &menu_over_game());
-    console.now += 100;
+    assert_eq!(console.input(Input::Pressed(Action::Guide)), []);
     assert_eq!(
-        console.press(Action::Guide),
-        [Effect::ResumeGame, Effect::UnmapMenu]
+        console.wait(2 * HOME_HOLD_MS),
+        [],
+        "the press that woke, held or not"
     );
+    assert_eq!(console.input(Input::Released(Action::Guide)), []);
+    assert_eq!(console.screen(), &menu_over_game());
+    assert_eq!(console.press(Action::Guide), [Effect::ShowHome]);
     Ok(())
 }
 
@@ -1979,7 +1984,7 @@ fn a_refused_sleep_shows_its_notice() -> TestResult {
 fn a_held_direction_stops_when_focus_leaves_the_shell() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.input(Input::Pressed(Action::Down));
     assert!(console.shell.next_deadline_ms().is_some());
     console.input(Input::Pressed(Action::Back));
@@ -2008,13 +2013,13 @@ fn a_restarted_shell_finds_a_game_still_launching() -> TestResult {
     );
     assert_eq!(
         shell.screen(),
-        &Screen::Launching {
+        &Screen::Launching(Launch {
             game: 3,
             spinner: Spinner::Waiting {
                 at: 100 + SPINNER_AFTER_MS
             },
-            home_pressed: false
-        },
+            behind_home: false
+        }),
         "timers restarted"
     );
     assert_eq!(
@@ -2166,7 +2171,7 @@ fn a_recovered_game_that_ends_before_adoption_is_forgotten() -> TestResult {
 fn the_menu_over_the_library_leads_home_without_a_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(4);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.game_entries(), [MenuEntry::Home]);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
     assert_eq!(console.press(Action::Accept), [Effect::UnmapMenu]);
@@ -2181,7 +2186,7 @@ fn an_entry_that_comes_back_does_not_take_the_focus_of_the_menu() -> TestResult 
     let mut console = Console::new(20)?;
     console.suspend(0, UNIT);
     console.focus_in_library(4);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
@@ -2189,7 +2194,7 @@ fn an_entry_that_comes_back_does_not_take_the_focus_of_the_menu() -> TestResult 
         console.press(Action::Accept),
         [Effect::StopGame, Effect::UnmapMenu]
     );
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
     console.input(Input::GameStopFailed);
     assert_eq!(
@@ -2221,11 +2226,11 @@ fn games_start_only_once_recovery_is_done() -> TestResult {
 fn home_again_before_home_is_in_front_keeps_the_menu() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.press(Action::Accept), [Effect::ShowHome]);
     assert_eq!(
-        console.press(Action::Guide),
+        console.press(Action::Quick),
         [Effect::ReadConsole],
         "the menu is still mapped"
     );
@@ -2245,12 +2250,12 @@ fn home_again_before_home_is_in_front_keeps_the_menu() -> TestResult {
 fn home_again_while_a_closed_game_leaves_keeps_the_menu() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(5, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
     assert_eq!(console.press(Action::Accept), [Effect::ShowHome]);
-    assert_eq!(console.press(Action::Guide), [Effect::ReadConsole]);
+    assert_eq!(console.press(Action::Quick), [Effect::ReadConsole]);
     assert_eq!(
         console.input(Input::Foreground(None)),
         [Effect::StopGame],
@@ -2258,7 +2263,7 @@ fn home_again_while_a_closed_game_leaves_keeps_the_menu() -> TestResult {
     );
     assert_eq!(console.end(Exit::Normal), []);
     assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
-    assert_eq!(console.press(Action::Guide), [Effect::UnmapMenu]);
+    assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
     Ok(())
 }
 
@@ -2288,7 +2293,7 @@ fn a_game_chosen_again_while_it_stops_without_a_toplevel_launches_anew() -> Test
     assert_eq!(console.press(Action::Accept), []);
     assert!(matches!(
         console.screen(),
-        Screen::Launching { game: 2, .. }
+        Screen::Launching(Launch { game: 2, .. })
     ));
     assert_eq!(
         console.wait(GONE_GRACE_MS),
@@ -2338,7 +2343,7 @@ fn a_launching_game_that_disconnects_goes_on_until_its_unit_ends() -> TestResult
         instance: UNIT.into(),
     });
     assert_eq!(console.input(Input::GameGone(UNIT.into())), []);
-    assert!(matches!(console.screen(), Screen::Launching { .. }));
+    assert!(matches!(console.screen(), Screen::Launching(_)));
     console.end(Exit::Normal);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.notices(), [(NoticeKind::StartFailed, 2)]);
@@ -2356,7 +2361,7 @@ fn home_shown_by_the_compositor_unasked_stops_the_game() -> TestResult {
     assert_eq!(console.notices(), [(NoticeKind::DisplayFailed, 2)]);
 
     console.play(3, OTHER_UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.input(Input::Foreground(None)), [Effect::StopGame]);
     assert_eq!(console.screen(), &menu_over_home(), "the menu stays open");
     assert_eq!(console.game_entries(), []);
@@ -2367,11 +2372,11 @@ fn home_shown_by_the_compositor_unasked_stops_the_game() -> TestResult {
 fn home_reported_from_an_earlier_request_does_not_stop_the_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(2, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.press(Action::Accept), [Effect::ShowHome]);
     console.press(Action::Accept);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.screen(), &menu_over_game());
     assert_eq!(
         console.input(Input::Foreground(None)),
@@ -2479,13 +2484,13 @@ fn each_launch_and_resume_has_its_milestone_once() -> TestResult {
     assert_eq!(console.milestones(), [Milestone::GameLaunched { game: 0 }]);
 
     // HOME, then Resume.
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.milestones(), []);
     console.press(Action::Back);
     assert_eq!(console.milestones(), [Milestone::GameResumed { game: 0 }]);
 
     // HOME, Home, then A on the suspended game: it resumes once in front.
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Accept);
     console.input(Input::Foreground(None));
@@ -2498,14 +2503,14 @@ fn each_launch_and_resume_has_its_milestone_once() -> TestResult {
 }
 
 #[test]
-fn home_pressed_during_a_launch_still_launches_the_game() -> TestResult {
+fn a_launch_under_the_menu_still_launches_the_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.focus_in_library(2);
     console.press(Action::Accept);
     console.input(Input::GameStarted {
         instance: UNIT.into(),
     });
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.milestones();
     console.input(Input::GameMapped(UNIT.into()));
     assert_eq!(console.screen(), &menu_over_game());
@@ -2519,7 +2524,7 @@ fn a_resume_cancelled_before_the_game_is_in_front_has_no_milestone() -> TestResu
     console.suspend(2, UNIT);
     console.milestones();
     console.press(Action::Accept);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.input(Input::Foreground(Some(UNIT.into())));
     assert_eq!(
         console.milestones(),
@@ -2672,7 +2677,7 @@ fn a_television_takes_the_picture_during_play_without_a_pause() -> TestResult {
 fn the_screen_row_shows_only_while_there_is_a_choice() -> TestResult {
     let shown = |console: &Console| console.shell.menu_entries().contains(&MenuEntry::Screen);
     let mut console = handheld(3)?;
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert!(!shown(&console));
     assert_eq!(console.shell.display_mode(), None);
     console.connect_television();
@@ -2688,7 +2693,7 @@ fn the_screen_row_shows_only_while_there_is_a_choice() -> TestResult {
 fn a_mode_applies_once_the_screen_row_rests() -> TestResult {
     let mut console = handheld(3)?;
     console.dock();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Screen));
 
@@ -2729,7 +2734,7 @@ fn a_mode_applies_once_the_screen_row_rests() -> TestResult {
 fn a_mode_applies_at_once_when_the_menu_closes() -> TestResult {
     let mut console = handheld(3)?;
     console.dock();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Right);
     assert_eq!(
@@ -2743,7 +2748,7 @@ fn a_mode_applies_at_once_when_the_menu_closes() -> TestResult {
 fn sleep_drops_a_mode_that_has_not_applied() -> TestResult {
     let mut console = handheld(3)?;
     console.dock();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Right);
     assert_eq!(
@@ -2758,7 +2763,7 @@ fn sleep_drops_a_mode_that_has_not_applied() -> TestResult {
 fn a_refused_mode_says_so_and_the_row_shows_the_one_in_effect() -> TestResult {
     let mut console = handheld(3)?;
     console.dock();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     console.press(Action::Left);
     console.wait(displays::REST_MS);
@@ -2805,7 +2810,7 @@ fn the_menu_focuses_the_row_after_a_screen_row_that_goes() -> TestResult {
     console.input(Input::Foreground(Some(UNIT.into())));
     console.connect_television();
     console.configured(1, &[TELEVISION], TELEVISION);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 4);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Screen));
 
@@ -2847,7 +2852,7 @@ fn short_power_press(console: &mut Console) -> Vec<Effect> {
 /// Opens the power menu from the HOME menu, over home.
 fn power_menu_over_home() -> Result<Console, InvalidGameId> {
     let mut console = Console::new(3)?;
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
@@ -2888,7 +2893,7 @@ fn sleep_goes_from_the_menus_when_the_console_cannot_sleep() -> TestResult {
 #[test]
 fn home_closes_the_power_menu_and_the_menu_under_it() -> TestResult {
     let mut console = power_menu_over_home()?;
-    assert_eq!(console.press(Action::Guide), [Effect::UnmapMenu]);
+    assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
     assert_eq!(console.shell.power_menu(), None);
     assert_eq!(console.screen(), &home());
     Ok(())
@@ -2903,9 +2908,10 @@ fn a_menu_waits_for_logind_and_acts_again_after_a_refusal() -> TestResult {
         [Effect::Request(PowerRequest::Restart)]
     );
     assert!(console.shell.request_pending());
-    for action in [Action::Accept, Action::Back, Action::Guide] {
+    for action in [Action::Accept, Action::Back, Action::Guide, Action::Quick] {
         assert_eq!(console.press(action), []);
     }
+    assert_eq!(console.hold_home(), []);
     assert_eq!(short_power_press(&mut console), []);
     assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
 
@@ -2935,7 +2941,7 @@ fn the_volume_changes_while_a_menu_waits_for_logind() -> TestResult {
         muted: false,
     };
     console.input(Input::Volume(Some(volume(50))));
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(
         console.press(Action::Accept),
@@ -2964,7 +2970,7 @@ fn the_volume_changes_while_a_menu_waits_for_logind() -> TestResult {
 fn the_brightness_row_shows_while_the_panel_is_on() -> TestResult {
     let mut console = handheld(3)?;
     console.input(Input::Brightness(Some(50)));
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Brightness));
     assert_eq!(console.press(Action::Left), [Effect::SetBrightness(45)]);
@@ -2983,7 +2989,7 @@ fn the_power_key_opens_the_power_menu_where_the_console_cannot_sleep() -> TestRe
     assert_eq!(short_power_press(&mut console), [Effect::ReadConsole]);
     assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
     assert_eq!(console.screen(), &home());
-    assert_eq!(console.press(Action::Guide), [Effect::MapMenu]);
+    assert_eq!(console.press(Action::Quick), [Effect::MapMenu]);
     assert_eq!(console.shell.power_menu(), None);
     console.press(Action::Back);
 
@@ -3007,7 +3013,6 @@ fn a_game_that_shows_under_the_power_menu_pauses() -> TestResult {
     console.input(Input::GameStarted {
         instance: UNIT.into(),
     });
-    console.press(Action::Guide);
     short_power_press(&mut console);
     console.input(Input::GameMapped(UNIT.into()));
     console.input(Input::Foreground(Some(UNIT.into())));
@@ -3029,7 +3034,9 @@ fn a_shutdown_stops_the_game_before_it_lets_the_system_go_on() -> TestResult {
     assert_eq!(hidden, [Effect::StopGame, Effect::ReleaseInhibitor]);
     console.exit(Exit::Normal, UNIT);
     assert_eq!(console.screen(), &Screen::ShuttingDown);
+    assert_eq!(console.press(Action::Quick), []);
     assert_eq!(console.press(Action::Guide), []);
+    assert_eq!(console.hold_home(), []);
 
     assert_eq!(
         console.input(Input::ShutdownCancelled),
@@ -3117,7 +3124,7 @@ fn a_shutdown_stops_a_suspended_game() -> TestResult {
 fn a_shutdown_does_not_stop_a_closing_game_twice() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
     console.press(Action::Right);
@@ -3142,7 +3149,7 @@ fn a_shutdown_does_not_stop_a_closing_game_twice() -> TestResult {
 fn a_shutdown_stops_the_game_under_the_menu() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         shut_down(&mut console),
         [
@@ -3309,7 +3316,7 @@ fn a_menu_stops_waiting_for_a_logind_that_does_not_answer() -> TestResult {
 fn a_menu_that_loses_its_focused_entry_with_the_game_shows_afresh() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 2);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::CloseGame));
     console.exit(Exit::Normal, UNIT);
@@ -3318,7 +3325,7 @@ fn a_menu_that_loses_its_focused_entry_with_the_game_shows_afresh() -> TestResul
 
     let mut console = Console::new(20)?;
     console.play(0, UNIT);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.presses(Action::Down, 4);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Sleep));
     console.exit(Exit::Normal, UNIT);
@@ -3503,14 +3510,14 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     console.press(Action::Accept);
     console.press(Action::Down);
     let place = console.place();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert!(console.shell.settings_open(), "they show under the menu");
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(*console.screen(), Screen::Settings);
     assert_eq!(console.place(), place);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
 
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Down);
     assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Home));
     console.press(Action::Accept);
@@ -3600,10 +3607,10 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
         "nothing takes focus there"
     );
 
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.shell.options(), details, "under the HOME menu");
     assert_eq!(console.game_entries(), [MenuEntry::Home]);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.press(Action::Back);
     assert_eq!(
         console.screen(),
@@ -3669,7 +3676,7 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
             dialog: Some(Dialog::new(Confirm::Close)),
         }
     );
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(
         console.screen(),
         &Screen::HomeMenu {
@@ -3681,7 +3688,7 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
         },
         "the menu closes the game in its own way"
     );
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     assert_eq!(console.screen(), &Screen::home(Some(on_close)));
 
     console.press(Action::Accept);
@@ -3769,7 +3776,7 @@ fn a_console_left_alone_dims_then_turns_its_screen_off_until_a_button() -> TestR
         console.lights(),
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
-    assert_eq!(console.press(Action::Guide), []);
+    assert_eq!(console.press(Action::Quick), []);
     assert_eq!(console.screen(), &home());
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
     console.press(Action::Right);
@@ -3782,8 +3789,10 @@ fn a_button_held_until_the_picture_dims_only_lights_it() -> TestResult {
     let mut console = left_alone()?;
     console.input(Input::Pressed(Action::Guide));
     console.wait(2 * MINUTE_MS);
+    assert_eq!(console.screen(), &menu_over_home(), "the hold acted first");
     assert_eq!(console.input(Input::Released(Action::Guide)), []);
-    assert_eq!(console.screen(), &home());
+    assert_eq!(console.screen(), &menu_over_home());
+    console.press(Action::Back);
 
     console.input(Input::Pressed(Action::Right));
     console.wait(2 * MINUTE_MS);
@@ -3839,7 +3848,7 @@ fn the_idle_timers_stop_during_play_and_start_again_from_the_pause() -> TestResu
     console.play(1, UNIT);
     assert_eq!(console.wait(60 * MINUTE_MS), []);
     assert_eq!(console.lights(), []);
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
     assert_eq!(console.lights(), []);
     console.wait(1);
@@ -3884,5 +3893,372 @@ fn a_shutdown_lights_the_screen() -> TestResult {
     console.lights();
     console.input(Input::ShuttingDown);
     assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+/// What the shell shows where HOME leads: home alone, its first slot focused.
+fn assert_on_home(console: &Console) {
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.shell.power_menu(), None);
+    let shown = console.shell.home();
+    assert_eq!(
+        (shown.view, shown.system_focus, shown.recent_focus),
+        (HomeView::Recent, None, 0)
+    );
+}
+
+#[test]
+fn home_leaves_the_game_suspended_and_goes_back_to_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(5, UNIT);
+    assert_eq!(
+        console.press(Action::Guide),
+        [Effect::PauseGame, Effect::ShowHome]
+    );
+    assert_on_home(&console);
+    assert_eq!(console.input(Input::Foreground(None)), []);
+    assert_eq!(console.shell.suspended_game(), Some(5));
+    assert_eq!(console.recent()[0], 5);
+
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Guide),
+        [Effect::ShowGame {
+            instance: UNIT.into()
+        }],
+        "whatever has the focus"
+    );
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(
+        console.input(Input::Foreground(Some(UNIT.into()))),
+        [Effect::ResumeGame]
+    );
+    Ok(())
+}
+
+#[test]
+fn home_from_the_system_row_goes_back_to_the_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(5, UNIT);
+    console.press(Action::Down);
+    assert!(console.shell.home().system_focus.is_some());
+    console.press(Action::Guide);
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn home_pressed_twice_at_once_leaves_the_game_and_comes_back() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(5, UNIT);
+    console.press(Action::Guide);
+    assert_eq!(
+        console.press(Action::Guide),
+        [Effect::ShowGame {
+            instance: UNIT.into()
+        }],
+        "before home is in front"
+    );
+    assert_eq!(
+        console.press(Action::Guide),
+        [Effect::ShowHome],
+        "the game is still paused"
+    );
+    assert_eq!(console.input(Input::Foreground(Some(UNIT.into()))), []);
+    assert_eq!(console.input(Input::Foreground(None)), []);
+    assert_on_home(&console);
+    Ok(())
+}
+
+#[test]
+fn home_without_a_game_focuses_the_first_slot() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.presses(Action::Right, 3);
+    assert_eq!(console.press(Action::Guide), []);
+    assert_on_home(&console);
+    assert_eq!(console.press(Action::Guide), [Effect::Boundary(None)]);
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Guide), []);
+    assert_on_home(&console);
+    Ok(())
+}
+
+#[test]
+fn home_closes_every_layer_without_acting() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(5, UNIT);
+
+    let places: [(&str, &[Action]); 6] = [
+        ("the options panel", &[Action::Option]),
+        (
+            "the details page",
+            &[Action::Option, Action::Down, Action::Accept],
+        ),
+        ("the switch dialog", &[Action::Right, Action::Accept]),
+        ("the settings", &[Action::Down, Action::Accept]),
+        ("the menu", &[Action::Quick]),
+        (
+            "the close dialog over the menu",
+            &[Action::Quick, Action::Down, Action::Accept, Action::Right],
+        ),
+    ];
+    for (place, path) in places {
+        for action in path {
+            console.press(*action);
+        }
+        assert_ne!(console.screen(), &home(), "{place}");
+        let effects = console.press(Action::Guide);
+        assert!(
+            effects.iter().all(|effect| effect == &Effect::UnmapMenu),
+            "{place}: {effects:?}"
+        );
+        assert_on_home(&console);
+        assert_eq!(console.shell.suspended_game(), Some(5), "{place}");
+    }
+
+    console.open_library();
+    assert_eq!(console.press(Action::Guide), []);
+    assert_on_home(&console);
+    Ok(())
+}
+
+#[test]
+fn home_closes_the_power_menu_and_goes_home() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(false));
+    console.suspend(5, UNIT);
+    console.press(Action::Right);
+    short_power_press(&mut console);
+    assert_eq!(console.press(Action::Guide), []);
+    assert_on_home(&console);
+    Ok(())
+}
+
+#[test]
+fn home_from_the_menu_over_a_game_leaves_it_suspended() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(5, UNIT);
+    console.press(Action::Quick);
+    assert_eq!(console.press(Action::Guide), [Effect::ShowHome]);
+    assert_on_home(&console);
+    assert_eq!(
+        console.input(Input::Foreground(None)),
+        [Effect::UnmapMenu],
+        "the menu leaves once home is in front"
+    );
+    assert_eq!(console.shell.suspended_game(), Some(5));
+    Ok(())
+}
+
+#[test]
+fn home_while_the_menu_waits_for_the_game_leads_home() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(5, UNIT);
+    console.press(Action::Quick);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::ShowGame {
+            instance: UNIT.into()
+        }]
+    );
+    assert_eq!(console.press(Action::Guide), [Effect::ShowHome]);
+    assert_eq!(console.input(Input::Foreground(Some(UNIT.into()))), []);
+    assert_eq!(console.input(Input::Foreground(None)), [Effect::UnmapMenu]);
+    assert_on_home(&console);
+    Ok(())
+}
+
+#[test]
+fn the_first_accept_after_home_acts() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(5, UNIT);
+    console.press(Action::Guide);
+    console.input(Input::Foreground(None));
+    console.press(Action::Accept);
+    assert_eq!(console.screen(), &Screen::Playing, "A resumes at once");
+
+    console.input(Input::Foreground(Some(UNIT.into())));
+    console.hold_home();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::ResumeGame, Effect::UnmapMenu]
+    );
+    Ok(())
+}
+
+#[test]
+fn home_stops_a_held_direction() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::Pressed(Action::Right));
+    console.press(Action::Guide);
+    console.wait(REPEAT_FAST_AFTER_MS);
+    assert_on_home(&console);
+
+    console.input(Input::Pressed(Action::Down));
+    console.hold_home();
+    console.wait(REPEAT_FAST_AFTER_MS);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Volume));
+    Ok(())
+}
+
+#[test]
+fn a_press_whose_tick_is_late_counts_as_a_hold() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::Pressed(Action::Guide));
+    assert_eq!(console.shell.next_deadline_ms(), Some(HOME_HOLD_MS));
+    console.now += HOME_HOLD_MS;
+    console.input(Input::Released(Action::Guide));
+    assert_eq!(console.screen(), &menu_over_home());
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    Ok(())
+}
+
+#[test]
+fn a_sleep_drops_a_held_home() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.presses(Action::Right, 2);
+    console.input(Input::Pressed(Action::Guide));
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.shell.next_deadline_ms(), None);
+    console.wait(HOME_HOLD_MS);
+    console.input(Input::Woke);
+    console.wait(WAKE_SWALLOW_MS);
+    console.input(Input::Released(Action::Guide));
+    assert_eq!(console.screen(), &home());
+    assert_eq!(console.shell.home().recent_focus, 2);
+    Ok(())
+}
+
+/// Launches `game` from the library; its unit has started.
+fn launching(game: usize) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(20)?;
+    console.focus_in_library(game);
+    console.press(Action::Accept);
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.milestones();
+    Ok(console)
+}
+
+#[test]
+fn home_during_a_launch_keeps_the_game_behind_home() -> TestResult {
+    for waited in [0, SPINNER_AFTER_MS] {
+        let mut console = launching(2)?;
+        console.wait(waited);
+        assert_eq!(console.press(Action::Guide), []);
+        assert!(matches!(console.screen(), Screen::Launching(_)));
+        assert_eq!(console.shell.home().view, HomeView::Library);
+        assert_eq!(
+            console.input(Input::GameMapped(UNIT.into())),
+            [Effect::PauseGame],
+            "it never comes to the front"
+        );
+        assert_on_home(&console);
+        assert_eq!(console.recent()[0], 2);
+        assert_eq!(console.shell.suspended_game(), Some(2));
+        assert_eq!(console.milestones(), []);
+
+        console.settle();
+        assert_eq!(
+            console.press(Action::Guide),
+            [
+                Effect::ShowGame {
+                    instance: UNIT.into()
+                },
+                Effect::GameShown
+            ]
+        );
+        assert_eq!(
+            console.input(Input::Foreground(Some(UNIT.into()))),
+            [Effect::ResumeGame]
+        );
+        assert_eq!(
+            console.milestones(),
+            [Milestone::GameLaunched { game: 2 }],
+            "it shows for the first time"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_second_home_during_a_launch_lets_the_game_show() -> TestResult {
+    let mut console = launching(2)?;
+    console.press(Action::Guide);
+    console.wait(SPINNER_AFTER_MS);
+    console.press(Action::Guide);
+    console.input(Input::GameMapped(UNIT.into()));
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn home_over_the_menu_of_a_launch_keeps_the_game_behind_home() -> TestResult {
+    let mut console = launching(2)?;
+    console.press(Action::Quick);
+    assert_eq!(console.press(Action::Guide), [Effect::UnmapMenu]);
+    assert!(matches!(
+        console.screen(),
+        Screen::Launching(Launch {
+            behind_home: true,
+            ..
+        })
+    ));
+    console.press(Action::Quick);
+    assert_eq!(
+        console.input(Input::GameMapped(UNIT.into())),
+        [Effect::PauseGame]
+    );
+    assert_eq!(console.screen(), &menu_over_home(), "the menu stays");
+    assert_eq!(
+        console.game_entries(),
+        [MenuEntry::Resume, MenuEntry::CloseGame]
+    );
+    Ok(())
+}
+
+#[test]
+fn home_over_the_power_menu_of_a_launch_never_takes_the_request_back() -> TestResult {
+    let mut console = launching(2)?;
+    console.input(Input::SleepAvailable(false));
+    console.press(Action::Guide);
+    short_power_press(&mut console);
+    console.press(Action::Guide);
+    assert_eq!(console.shell.power_menu(), None);
+    short_power_press(&mut console);
+    assert_eq!(
+        console.input(Input::GameMapped(UNIT.into())),
+        [Effect::PauseGame]
+    );
+    assert_eq!(console.screen(), &home());
+    assert_eq!(
+        console.shell.power_menu(),
+        Some(PowerRequest::Restart),
+        "the power menu stays over home"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_kept_behind_home_can_fail_to_close() -> TestResult {
+    let mut console = launching(2)?;
+    console.press(Action::Guide);
+    console.input(Input::GameMapped(UNIT.into()));
+    console.settle();
+    console.press(Action::Quick);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StopGame, Effect::UnmapMenu]
+    );
+    assert_eq!(
+        console.input(Input::GameStopFailed),
+        [Effect::PauseGame, Effect::MapNotices],
+        "it is suspended again"
+    );
+    assert_eq!(console.shell.suspended_game(), Some(2));
     Ok(())
 }

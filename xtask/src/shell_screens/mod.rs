@@ -80,6 +80,8 @@ const CONTROLLER: u32 = 0;
 const SHELL_MODE: u32 = 3;
 /// Time between a press and its release.
 const PRESS: Duration = Duration::from_millis(60);
+/// How long HOME is held to open or close the HOME menu, which takes 500 ms.
+const HOLD: Duration = Duration::from_millis(700);
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -320,7 +322,7 @@ impl Session<'_> {
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display")?;
         plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-        press(plumber, "ui_guide")?;
+        press(plumber, "ui_quick")?;
         press(plumber, "ui_down")?;
         // The Screen row, under Volume, goes from External to This screen and
         // back, then on to Both. The compositor alone would leave both on. The
@@ -362,7 +364,7 @@ impl Session<'_> {
             || Ok(fs::read_to_string(&settings).is_ok_and(|text| text.contains("\"both\""))),
             "the mode Both to be stored",
         )?;
-        press(plumber, "ui_guide")?;
+        press(plumber, "ui_quick")?;
         let path = self.out.join(format!("{}-display-both.png", self.name));
         await_capture(&control, DISPLAY, &path, STILL, &shows_home)
             .context("waiting for home on the display beside the panel")?;
@@ -381,7 +383,7 @@ impl Session<'_> {
         await_capture(&control, OUTPUT, &path, STILL, &shows_home)
             .context("waiting for home back on the panel")?;
 
-        press(plumber, "ui_guide")?;
+        hold_home(plumber)?;
         let under_menu = capture(
             "home-menu",
             STILL,
@@ -389,7 +391,7 @@ impl Session<'_> {
             "the HOME menu over home",
         )?;
         failures.extend(layout.check_unfocused(&under_menu, 0, tiles));
-        press(plumber, "ui_guide")?;
+        hold_home(plumber)?;
         capture(
             "home-again",
             STILL,
@@ -550,7 +552,7 @@ impl Session<'_> {
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
                 STILL,
@@ -558,7 +560,7 @@ impl Session<'_> {
                 "the HOME menu",
             )?;
             failures.extend(layout.check_library_unfocused(&menu));
-            press(plumber, "ui_guide")?;
+            press(plumber, "ui_quick")?;
             capture(
                 "library-again",
                 STILL,
@@ -627,7 +629,7 @@ impl Session<'_> {
                 layout.shows_the_game(frame)
             })
             .context("waiting for the game back on the panel")?;
-            press(plumber, "ui_guide")?;
+            hold_home(plumber)?;
             let menu = capture(
                 "game-menu",
                 STILL,
@@ -692,6 +694,21 @@ impl Session<'_> {
                 "the game stretched to the whole screen",
             )?;
             press(plumber, "ui_guide")?;
+            capture(
+                "home-from-game",
+                STILL,
+                &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+                "home after HOME in the game",
+            )?;
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            press(plumber, "ui_guide")?;
+            capture(
+                "game-from-home",
+                MOVING,
+                &|frame| layout.shows_the_game_stretched(frame),
+                "the game after HOME on home",
+            )?;
+            hold_home(plumber)?;
             capture(
                 "game-menu-again",
                 STILL,
@@ -774,6 +791,15 @@ fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
         plumber.emit_intercepted(CONTROLLER, event, value)?;
         thread::sleep(PRESS);
+    }
+    Ok(())
+}
+
+/// Holds HOME until the HOME menu opens or closes, then releases it.
+fn hold_home(plumber: &FakeInputPlumber) -> Result<()> {
+    for (value, pause) in [(1.0, HOLD), (0.0, PRESS)] {
+        plumber.emit_intercepted(CONTROLLER, "ui_guide", value)?;
+        thread::sleep(pause);
     }
     Ok(())
 }

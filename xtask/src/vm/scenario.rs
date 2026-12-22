@@ -199,7 +199,9 @@ pub enum Scenario {
     /// its save as the console powers off. The sound card must have played the game's sound.
     Play,
     /// As `play`, but instead of playing, the player goes from the game to home and back
-    /// fifty times, then plays on; the same game process carries on throughout.
+    /// fifty times, then plays on; the same game process carries on throughout. The first
+    /// trip goes through the menu that a hold of HOME opens, the others are a press of HOME
+    /// out of the game and a second one back into it.
     RoundTrips,
     /// As `play`, but the shell is killed during play: the game carries on, the shell comes
     /// back once, and the player goes to home and back through it.

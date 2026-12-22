@@ -966,13 +966,12 @@ impl View {
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching { .. },
+                over: MenuOver::Game | MenuOver::Settings | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
-            Screen::Settings
-            | Screen::Launching { .. }
-            | Screen::Playing
-            | Screen::ShuttingDown => (None, None),
+            Screen::Settings | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
+                (None, None)
+            }
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -988,7 +987,7 @@ impl View {
             screen: match screen {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings => ffi::Screen::SettingsScreen,
-                Screen::Launching { .. } => ffi::Screen::Launching,
+                Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
@@ -1356,7 +1355,7 @@ mod tests {
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
@@ -1404,7 +1403,7 @@ mod tests {
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
@@ -1450,7 +1449,7 @@ mod tests {
         let home = View::of(&shell);
         assert_eq!(home.recent_slots, 12);
         assert!(!home.library_tile);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
@@ -1466,11 +1465,11 @@ mod tests {
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         shell.handle(0, Input::Foreground(None));
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         assert!(
             View::of(&shell).menu_entries[..2]
                 == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame],
@@ -1481,7 +1480,7 @@ mod tests {
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
         assert_eq!((menu.home_dialog_focus, menu.dialog_target), (1, 1));
@@ -1500,7 +1499,7 @@ mod tests {
             press(&mut shell, Action::Right);
         }
         press(&mut shell, Action::Accept);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.menu_entries[0] == ffi::MenuEntry::ReturnHome);
         press(&mut shell, Action::Accept);
@@ -1509,7 +1508,7 @@ mod tests {
         assert!(closed.menu_entries == menu.menu_entries);
         assert_eq!(closed.menu_focus, 0);
 
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let reopened = View::of(&shell).after(&closed);
         assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
         Ok(())
