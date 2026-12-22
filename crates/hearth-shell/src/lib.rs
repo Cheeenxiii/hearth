@@ -10,6 +10,7 @@ pub mod drives;
 mod files;
 pub mod importer;
 pub mod input;
+pub mod installation;
 mod io_priority;
 pub mod language;
 pub mod library;

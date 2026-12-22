@@ -24,6 +24,7 @@ mod displays;
 mod home;
 mod idle;
 mod import;
+pub mod installer;
 mod levels;
 mod notices;
 mod options;
@@ -41,6 +42,7 @@ use hearth_games::{ButtonMarks, Exit, SaveError, SeenButtons};
 
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
+use crate::installation::Disk;
 use crate::language::Language;
 use crate::library::Library;
 use crate::settings::{Preferences, Settings};
@@ -255,6 +257,8 @@ pub enum Input {
     Display(DisplayEvent),
     /// The USB drives, after each change of them.
     Drives(Vec<Drive>),
+    /// The disks that the installer may erase.
+    Disks(Vec<Disk>),
     /// The importer reported a scan or an import.
     Import(Report),
     /// The number of lines the view shows at once of the list of what was
@@ -819,6 +823,8 @@ pub struct Shell {
     screen: Screen,
     /// Over home and Settings, and under every other layer.
     asked_text: Option<AskedText>,
+    /// In the installer, whose screens replace home.
+    installer: Option<installer::Installer>,
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
@@ -883,6 +889,7 @@ impl Shell {
             preferences: settings.preferences,
             screen: Screen::HOME,
             asked_text: None,
+            installer: None,
             menu_entry: None,
             power_menu: None,
             pending: None,
@@ -1649,6 +1656,12 @@ impl Shell {
                 Vec::new()
             }
             Input::Display(event) => self.display_changed(event),
+            Input::Disks(disks) => {
+                if let Some(installer) = &mut self.installer {
+                    installer.set_disks(disks);
+                }
+                Vec::new()
+            }
             Input::Drives(drives) => {
                 let mut effects = self.follow_update_drives(&drives);
                 effects.extend(self.drives_changed(drives));

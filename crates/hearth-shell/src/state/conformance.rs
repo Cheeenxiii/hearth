@@ -2204,6 +2204,7 @@ impl State {
             idle,
             // Follow from the world and from `State::asleep`.
             asleep_reports: _,
+            installer: _,
             now_ms: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();

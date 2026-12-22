@@ -177,7 +177,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         backlight::serve(brightnesses, report.clone()),
                         language::watch(move |language| language_report(Input::Language(language))),
                     ),
-                    future::join(importer.serve(imports), drives::follow(report.clone())),
+                    future::join(
+                        importer.serve(imports),
+                        drives::follow(drives::Kind::Usb, report.clone()),
+                    ),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
