@@ -103,6 +103,9 @@ const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
+/// `stageControlOffset`, `panelArt`.
+const STAGE_CONTROL_OFFSET: f64 = 32.0;
+const PANEL_ART: f64 = 96.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
 const STEP_DOT_ACTIVE: f64 = 36.0;
@@ -614,6 +617,19 @@ impl Home {
             left += width + STEP_DOT;
             frame.is_background(dot, middle) == Some(false)
                 && frame.is(dot, middle, FOCUS_FILL) == Some(current)
+        })
+    }
+
+    /// Whether the cover of the game being imported, in two halves of one
+    /// colour each, fills its tile at the start of the control column.
+    pub fn shows_imported_cover(&self, frame: &Frame, halves: [[u8; 3]; 2]) -> bool {
+        let left = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET) + INSET;
+        let right = left + self.px(PANEL_ART) - 2.0 * INSET;
+        (0..frame.height).map(f64::from).any(|y| {
+            [left, right]
+                .into_iter()
+                .zip(halves)
+                .all(|(x, half)| frame.is(x, y, half) == Some(true))
         })
     }
 
