@@ -9,7 +9,6 @@
 //! the engine ([engine manifest](../../../protocols/engine-manifest.md#saves)): only sizes
 //! and dates are read there.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -173,31 +172,29 @@ impl Library {
         Ok(())
     }
 
-    /// Recovers the profiles whose saves are there without their record (a lost
-    /// database), and logs what is not a save, which is left in place.
-    pub(crate) fn reconcile_saves(&self) -> Result<()> {
-        let recorded: HashSet<String> = {
-            let db = self.db();
-            let mut statement = db.prepare("SELECT id FROM profiles")?;
-            statement
-                .query_map([], |row| decoded(row.get(0)))?
-                .filter_map(Result::transpose)
-                .collect::<Result<_, _>>()?
-        };
+    /// The profiles that have saves, their directories in the order they were created.
+    pub(crate) fn profiles_with_saves(&self) -> Result<Vec<ProfileId>> {
+        let mut profiles = Vec::new();
+        for entry in entries(self.saves_dir())? {
+            if let Some(id) = directory_name::<ProfileId>(&entry) {
+                let created = entry.metadata().and_then(|metadata| metadata.created());
+                profiles.push((created.ok(), id));
+            }
+        }
+        profiles.sort_by_key(|&(created, id)| (created, id.to_string()));
+        Ok(profiles.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// Logs what is not a save among the saves. It is left in place.
+    pub(crate) fn report_unknown_saves(&self) -> Result<()> {
         for profile in entries(self.saves_dir())? {
             let name = profile.file_name();
             if name == REMOVED {
                 continue;
             }
-            let Some(id) = directory_name::<ProfileId>(&profile) else {
+            if directory_name::<ProfileId>(&profile).is_none() {
                 warn!(?name, "not the saves of a profile; left in place");
                 continue;
-            };
-            if !recorded.contains(&id.to_string()) {
-                warn!(profile = %id, "recovering a profile from its saves");
-                if let Err(error) = self.recover_profile(id) {
-                    error!(profile = %id, %error, "cannot recover a profile");
-                }
             }
             match entries(&profile.path()) {
                 Ok(saves) => {

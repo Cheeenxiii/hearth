@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use hearth_games::ProfileId;
 use rusqlite::types::{Type, ValueRef};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, Row, params};
 use tracing::{error, info, warn};
 
 use crate::library::{Error, Library, Result, decoded, from_unix_seconds, lock, unix_seconds};
@@ -47,31 +47,19 @@ impl Library {
 
     /// The current profile; `None` only while the console has no profile.
     pub fn current_profile(&self) -> Result<Option<Profile>> {
-        Ok(self
-            .db()
-            .query_row(
-                "SELECT id, name, number, avatar, created FROM profiles WHERE current = 1",
-                [],
-                |row| decoded(profile_of_row(row)),
-            )
-            .optional()?
-            .flatten())
+        // Damage can leave several marked, or none.
+        let profiles = select(&self.db(), "current DESC, rowid")?;
+        Ok(profiles.into_iter().next())
     }
 
     /// Makes a profile the current one. False when the console has no such profile.
     pub fn set_current_profile(&self, id: &ProfileId) -> Result<bool> {
-        let mut db = self.db();
-        let transaction = db.transaction()?;
-        transaction.execute("UPDATE profiles SET current = 0 WHERE current = 1", [])?;
-        let changed = transaction.execute(
-            "UPDATE profiles SET current = 1 WHERE id = ?1 AND removed = 0",
+        let changed = self.db().execute(
+            "UPDATE profiles SET current = (id = ?1)
+             WHERE EXISTS (SELECT 1 FROM profiles WHERE id = ?1 AND removed = 0)",
             [id.to_string()],
         )?;
-        if changed == 0 {
-            return Ok(false);
-        }
-        transaction.commit()?;
-        Ok(true)
+        Ok(changed > 0)
     }
 
     /// Creates a profile named by default, with the first number no other default name has.
@@ -87,13 +75,34 @@ impl Library {
         Ok(profile)
     }
 
-    /// Creates the profile `id`, whose saves are on the console without its row.
-    pub(crate) fn recover_profile(&self, id: ProfileId) -> Result<()> {
-        let mut db = self.db();
-        let transaction = db.transaction()?;
-        insert_profile(&transaction, id, "")?;
-        transaction.commit()?;
+    /// Gives a row to each profile that has saves or a history without one, which a lost or
+    /// damaged database leaves. One whose row cannot be written waits for the next opening.
+    pub(crate) fn recover_profiles(&self) -> Result<()> {
+        let mut known = self.profile_ids("SELECT id FROM profiles")?;
+        let mut found = self.profiles_with_saves()?;
+        found.extend(self.profile_ids("SELECT DISTINCT profile FROM plays")?);
+        for id in found {
+            if known.contains(&id) {
+                continue;
+            }
+            warn!(profile = %id, "recovering a profile without a record");
+            if let Err(error) = insert_profile(&self.db(), id, "") {
+                error!(profile = %id, %error, "cannot recover a profile");
+            }
+            known.push(id);
+        }
         Ok(())
+    }
+
+    /// The profile ids that `query` selects; one that does not decode is left out.
+    fn profile_ids(&self, query: &str) -> Result<Vec<ProfileId>> {
+        let db = self.db();
+        let mut statement = db.prepare(query)?;
+        let ids = statement
+            .query_map([], |row| decoded(profile_id(row)))?
+            .filter_map(Result::transpose)
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
     }
 
     /// Renames a profile to `name`, trimmed. False when the console has no such profile.
@@ -132,29 +141,15 @@ impl Library {
     fn mark_profile_removed(&self, id: &ProfileId) -> Result<bool> {
         let mut db = self.db();
         let transaction = db.transaction()?;
-        let current: Option<bool> = transaction
-            .query_row(
-                "SELECT current FROM profiles WHERE id = ?1 AND removed = 0",
-                [id.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(current) = current else {
-            return Ok(false);
-        };
-        transaction.execute(
-            "UPDATE profiles SET removed = 1, current = 0 WHERE id = ?1",
+        let marked = transaction.execute(
+            "UPDATE profiles SET removed = 1, current = 0 WHERE id = ?1 AND removed = 0",
             [id.to_string()],
         )?;
-        let others = listed(&transaction)?;
-        let Some(next) = others.first() else {
+        if marked == 0 {
+            return Ok(false);
+        }
+        if listed(&transaction)?.is_empty() {
             return Err(Error::LastProfile);
-        };
-        if current {
-            transaction.execute(
-                "UPDATE profiles SET current = 1 WHERE id = ?1",
-                [next.id.to_string()],
-            )?;
         }
         transaction.commit()?;
         Ok(true)
@@ -191,48 +186,33 @@ impl Library {
     /// Completes the removals a crash or a failure interrupted. One that fails again does not
     /// keep the library from opening.
     pub(crate) fn complete_profile_removals(&self) -> Result<()> {
-        let removed: Vec<ProfileId> = {
-            let db = self.db();
-            let mut statement = db.prepare("SELECT id FROM profiles WHERE removed = 1")?;
-            statement
-                .query_map([], |row| decoded(profile_id(row)))?
-                .filter_map(Result::transpose)
-                .collect::<Result<_, _>>()?
-        };
-        for id in removed {
+        for id in self.profile_ids("SELECT id FROM profiles WHERE removed = 1")? {
             info!(profile = %id, "completing the removal of a profile");
             self.complete_profile_removal(&id);
         }
         Ok(())
     }
-
-    /// Makes the oldest profile current when none is, as damage to the database can leave.
-    pub(crate) fn repair_current_profile(&self) -> Result<()> {
-        if self.current_profile()?.is_some() {
-            return Ok(());
-        }
-        if let Some(oldest) = self.profiles()?.first() {
-            warn!(profile = %oldest.id, "no current profile; the oldest becomes current");
-            self.set_current_profile(&oldest.id)?;
-        }
-        Ok(())
-    }
 }
 
-/// The profiles that are not removed, in the order they were created. A row whose id does
-/// not decode is left out.
+/// The profiles that are not removed, in the order they were created.
 fn listed(db: &Connection) -> rusqlite::Result<Vec<Profile>> {
     // The clock can be set back between two creations; row ids only grow.
-    db.prepare(
+    select(db, "rowid")
+}
+
+/// The profiles that are not removed, ordered by `order`. A row whose id does not decode is
+/// left out.
+fn select(db: &Connection, order: &str) -> rusqlite::Result<Vec<Profile>> {
+    db.prepare(&format!(
         "SELECT id, name, number, avatar, created FROM profiles
-         WHERE removed = 0 ORDER BY rowid",
-    )?
+         WHERE removed = 0 ORDER BY {order}"
+    ))?
     .query_map([], |row| decoded(profile_of_row(row)))?
     .filter_map(Result::transpose)
     .collect()
 }
 
-/// Adds the row of a new profile named by default, current when no other is.
+/// Adds the row of a new profile named by default.
 fn insert_profile(db: &Connection, id: ProfileId, avatar: &str) -> Result<Profile> {
     let taken: Vec<i64> = db
         .prepare("SELECT number FROM profiles WHERE removed = 0 AND number IS NOT NULL")?
@@ -241,8 +221,7 @@ fn insert_profile(db: &Connection, id: ProfileId, avatar: &str) -> Result<Profil
     let number = first_free_number(&taken);
     let created = unix_seconds(SystemTime::now());
     db.execute(
-        "INSERT INTO profiles (id, number, avatar, created, current)
-         VALUES (?1, ?2, ?3, ?4, NOT EXISTS (SELECT 1 FROM profiles WHERE current = 1))",
+        "INSERT INTO profiles (id, number, avatar, created) VALUES (?1, ?2, ?3, ?4)",
         params![id.to_string(), number, avatar, created],
     )?;
     Ok(Profile {

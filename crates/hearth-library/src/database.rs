@@ -18,6 +18,9 @@ use crate::library::{Result, sync_dir};
 /// so that a version rolled back to reads and writes a database a newer version created.
 const SCHEMA: i64 = 1;
 
+/// `plays` declares no reference, so that a history outlives a damaged row of its profile or
+/// game, which the library writes anew. The index of removed profiles is there for
+/// `integrity_check`, which sees a damaged `removed` disagree with it.
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS games (
     id TEXT PRIMARY KEY,
@@ -45,10 +48,10 @@ CREATE TABLE IF NOT EXISTS profiles (
     removed INTEGER NOT NULL DEFAULT 0,
     CHECK ((name IS NULL) <> (number IS NULL))
 ) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS one_current_profile ON profiles (current) WHERE current = 1;
+CREATE INDEX IF NOT EXISTS removed_profiles ON profiles (id) WHERE removed <> 0;
 CREATE TABLE IF NOT EXISTS plays (
-    profile TEXT NOT NULL REFERENCES profiles (id),
-    game TEXT NOT NULL REFERENCES games (id),
+    profile TEXT NOT NULL,
+    game TEXT NOT NULL,
     favourite INTEGER NOT NULL DEFAULT 0,
     play_seconds INTEGER NOT NULL DEFAULT 0,
     last_played INTEGER,
@@ -165,7 +168,7 @@ fn check(db: &Connection) -> rusqlite::Result<()> {
     let fault: Option<String> = db
         .query_row(
             "SELECT integrity_check FROM pragma_integrity_check(1) WHERE integrity_check <> 'ok'
-             UNION ALL SELECT 'a row without the one it refers to' FROM pragma_foreign_key_check
+             UNION ALL SELECT 'a source without its game' FROM pragma_foreign_key_check
              LIMIT 1",
             [],
             |row| row.get(0),
@@ -253,6 +256,9 @@ fn salvage(damaged: &Connection) -> rusqlite::Result<Connection> {
             copied => copied?,
         }
     }
+    // A removal that damage made up would delete a player's saves; one undone can be asked
+    // for again.
+    new.execute("UPDATE profiles SET removed = 0", [])?;
     Ok(new)
 }
 

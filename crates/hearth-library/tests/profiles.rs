@@ -1,6 +1,6 @@
 //! Profiles, their play history and their saves, against real files.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -521,12 +521,14 @@ fn a_lost_database_gives_every_save_a_profile_again() -> TestResult {
     let (ada, alan) = (console.profile("Ada")?, console.profile("Alan")?);
     for profile in [ada, alan] {
         console.save(&profile, "a", b"save")?;
+        // Longer than a tick of the kernel's clock, the resolution of file times.
+        std::thread::sleep(Duration::from_millis(20));
     }
     console = console.reopen_after(|database| Ok(fs::remove_file(database)?))?;
 
     let profiles = console.library.profiles()?;
-    let ids: HashSet<_> = profiles.iter().map(|profile| profile.id).collect();
-    assert_eq!(ids, HashSet::from([ada, alan]));
+    let ids: Vec<_> = profiles.iter().map(|profile| profile.id).collect();
+    assert_eq!(ids, [ada, alan], "in the order of their first saves");
     assert_eq!(
         console.names()?,
         [ProfileName::Default(1), ProfileName::Default(2)]
@@ -654,5 +656,62 @@ fn a_profile_outlives_damage_to_its_row() -> TestResult {
     assert_eq!(ids, [ada, alan], "recovered from its save");
     assert_eq!(console.current()?, Some(ada));
     assert_eq!(console.saves()?.len(), 2);
+    Ok(())
+}
+
+/// Flips one bit of the record header of a profile, which turns a stored 0 into 1:
+/// SQLite tells them apart by their types, 8 and 9. Both flags of the profile are 0;
+/// `column` counts from the last.
+fn flip_flag(database: &Path, profile: &ProfileId, column: usize) -> TestResult {
+    // Without the freed copies of the records.
+    rusqlite::Connection::open(database)?.execute_batch("VACUUM")?;
+    let mut bytes = fs::read(database)?;
+    let id = profile.to_string();
+    let positions: Vec<_> = bytes
+        .windows(id.len())
+        .enumerate()
+        .filter(|(at, window)| *window == id.as_bytes() && bytes[..*at].ends_with(&[8, 8]))
+        .map(|(at, _)| at - 1 - column)
+        .collect();
+    let [flag] = positions[..] else {
+        return Err(format!("{} records", positions.len()).into());
+    };
+    bytes[flag] = 9;
+    Ok(fs::write(database, bytes)?)
+}
+
+#[test]
+fn a_flag_that_damage_sets_costs_no_profile() -> TestResult {
+    for (column, flag) in ["removed", "current"].iter().enumerate() {
+        let mut console = Console::new(&["a"])?;
+        let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
+        assert!(console.library.set_current_profile(&ada)?);
+        console.save(&grace, "a", b"save")?;
+        console
+            .library
+            .set_favourite(&grace, &id_of("a"), true)?
+            .ok_or("no such profile")?;
+        console = console.reopen_after(|database| flip_flag(database, &grace, column))?;
+        assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")], "{flag}");
+        assert_eq!(console.current()?, Some(ada), "{flag}");
+        assert!(console.is_favourite(&grace, "a")?, "{flag}");
+        assert_eq!(console.saves()?.len(), 1, "{flag}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_history_outlives_the_rows_of_its_profile_and_game() -> TestResult {
+    let mut console = Console::new(&["a"])?;
+    let ada = console.profile("Ada")?;
+    console.library.set_favourite(&ada, &id_of("a"), true)?;
+    console = console.reopen_after(|database| {
+        rusqlite::Connection::open(database)?
+            .execute_batch("DELETE FROM sources; DELETE FROM games; DELETE FROM profiles;")?;
+        Ok(())
+    })?;
+    assert_eq!(console.current()?, Some(ada));
+    console.import(&["a"])?;
+    assert!(console.is_favourite(&ada, "a")?);
     Ok(())
 }

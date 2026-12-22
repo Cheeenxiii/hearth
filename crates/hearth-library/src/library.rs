@@ -138,8 +138,8 @@ impl Library {
         library.reconcile()?;
         library.empty_removed_saves()?;
         library.complete_profile_removals()?;
-        library.reconcile_saves()?;
-        library.repair_current_profile()?;
+        library.recover_profiles()?;
+        library.report_unknown_saves()?;
         Ok(library)
     }
 
