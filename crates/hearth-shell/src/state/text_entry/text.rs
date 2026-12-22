@@ -7,7 +7,7 @@ use super::{Charset, Edit, Limit};
 /// A character is a Rust `char`: a combining accent, or each part of an
 /// emoji made of several, counts for one. The caret can stand between them
 /// and Backspace takes them one by one.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Text {
     chars: Vec<char>,
     /// From 0, before the first character, to their number.
@@ -98,6 +98,10 @@ impl Text {
 
     fn bytes(&self) -> usize {
         self.chars.iter().map(|c| c.len_utf8()).sum()
+    }
+
+    pub(super) fn charset(&self) -> Charset {
+        self.charset
     }
 
     pub(super) fn allows(&self, c: char) -> bool {

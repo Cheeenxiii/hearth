@@ -13,7 +13,9 @@ Rectangle {
     readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !shell.textEntry.open && shell.screen !== Shell.HomeMenu && shell.homeDialog === Shell.NoDialog && shell.powerFocus < 0
+    readonly property bool showsFocus: !shell.textEntry.open && !covered
+    // Whether the HOME menu, a dialog or the power menu is over the screen.
+    readonly property bool covered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -41,7 +43,7 @@ Rectangle {
         active: root.takesFocus && root.recentOpen
         showsFocus: root.showsFocus
         opacity: root.recentOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -58,7 +60,7 @@ Rectangle {
         active: root.takesFocus && root.shell.libraryOpen
         showsFocus: root.showsFocus
         opacity: root.shell.libraryOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -77,7 +79,7 @@ Rectangle {
         active: root.takesFocus && root.shell.settingsOpen
         showsFocus: root.showsFocus
         opacity: root.shell.settingsOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -158,9 +160,12 @@ Rectangle {
     }
 
     TextEntryScreen {
+        id: textEntry
+
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
+        active: !root.covered
     }
 
     ConfirmDialog {

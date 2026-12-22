@@ -1,5 +1,5 @@
 //! The shell with text entry open over an empty home, to try the on-screen
-//! keyboard and measure it (`cargo xtask shell-screens`). It runs under
+//! keyboard and measure it (`cargo xtask text-entry`). It runs under
 //! `hearth-compositor`, prints the text entered, and has no library, games
 //! or system services.
 

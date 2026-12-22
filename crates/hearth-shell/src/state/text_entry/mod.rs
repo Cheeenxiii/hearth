@@ -17,6 +17,8 @@ mod keys;
 mod tests;
 mod text;
 
+use std::fmt;
+
 use super::{Action, Direction, Repeat};
 use text::Text;
 
@@ -26,10 +28,10 @@ pub use keys::{COLUMNS, Face, Key, Page, Placed, ROWS};
 pub const PASSWORD_REVEAL_MS: u64 = 1000;
 
 /// What a hidden character of a password shows as.
-const DOT: char = '•';
+pub const DOT: char = '•';
 
 /// What a screen asks for.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Request {
     /// The starting text, which must respect `max` and `charset`: characters
     /// that break them are left out, as if typed. The caret starts at its end.
@@ -71,7 +73,7 @@ pub enum Charset {
 }
 
 /// Something that happened, in the order it happened.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Input {
     /// A button of a controller, HOME excepted.
     Pressed(Action),
@@ -104,6 +106,53 @@ pub enum Input {
     ReleaseAll,
     /// The time given to [`TextEntry::handle`] has come.
     Tick,
+}
+
+// The text may be a password: what holds it, or tells which key was pressed,
+// prints without it.
+
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Pressed(_) => "Pressed",
+            Self::Released(_) => "Released",
+            Self::Touch { .. } => "Touch",
+            Self::PlaceCaret(_) => "PlaceCaret",
+            Self::Typed(_) => "Typed",
+            Self::Edit { .. } => "Edit",
+            Self::Done => "Done",
+            Self::Cancel => "Cancel",
+            Self::ReleaseAll => "ReleaseAll",
+            Self::Tick => "Tick",
+        })
+    }
+}
+
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Boundary(direction) => f.debug_tuple("Boundary").field(direction).finish(),
+            Self::Done(_) => f.write_str("Done"),
+            Self::Cancelled => f.write_str("Cancelled"),
+        }
+    }
+}
+
+impl fmt::Debug for TextEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextEntry")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Input {
@@ -161,7 +210,7 @@ impl Edit {
 }
 
 /// What an input leads to, besides what the view reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Reply {
     Nothing,
     /// With a direction, the focus cannot move this way: the focused key, or
@@ -216,7 +265,7 @@ impl Variants {
 }
 
 /// What holds a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Source {
     Button(Action),
     Finger(i32),
@@ -224,7 +273,7 @@ enum Source {
 }
 
 /// The last press, while it is held and has something to do again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Held {
     source: Source,
     repeat: Repeat,
@@ -232,7 +281,7 @@ struct Held {
 }
 
 /// What a held press does once the repeat delay has passed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Does {
     Move(Direction),
     Edit(Edit),
@@ -247,7 +296,7 @@ enum Does {
 }
 
 /// The open variants.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct Open {
     /// What opened them, or the finger that landed on them since.
     source: Source,
@@ -257,14 +306,14 @@ struct Open {
 }
 
 /// The last character typed in a password.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct LastTyped {
     index: usize,
     until_ms: u64,
 }
 
 /// The state of the text entry screen.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct TextEntry {
     now_ms: u64,
     kind: Kind,
@@ -404,6 +453,10 @@ impl TextEntry {
     /// Whether the text may hold `c`, however long it is.
     pub fn allows(&self, c: char) -> bool {
         self.text.allows(c)
+    }
+
+    pub fn charset(&self) -> Charset {
+        self.text.charset()
     }
 
     /// Whether there is nothing to give back: a name of spaces is empty.

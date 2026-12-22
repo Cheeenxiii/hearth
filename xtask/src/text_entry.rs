@@ -7,9 +7,17 @@
 //! (`crates/hearth-shell/examples/text-entry.rs`). Fingers come from the
 //! compositor's control socket, buttons from a fake InputPlumber. The
 //! latency comes from the Wayland messages that the shell logs
-//! (`WAYLAND_DEBUG`): from an input it receives to the frame it submits
-//! next, and to that frame's callback, which the headless backend sends one
-//! refresh after it drew the frame, as a display does.
+//! (`WAYLAND_DEBUG`). Two spans are taken:
+//!
+//! - submission: from the shell receiving the press to its commit of the
+//!   next frame, by the times of the log;
+//! - output: from the compositor receiving the press to the end of the
+//!   refresh that shows that frame, by the compositor's times in the press
+//!   and in the frame's callback. It sends the callback as it composites the
+//!   frame, which a display would show at the next refresh: one is added.
+//!
+//! Each press comes from rest, when the shell has no frame under way, so
+//! that the next frame is the one the press asked for.
 //!
 //! Nothing here has a graphics processor: the shell draws in software, which
 //! takes most of the time measured.
@@ -41,12 +49,17 @@ const KEYBOARD_WIDTH: f64 = 1600.0;
 const KEYBOARD_HEIGHT: f64 = 520.0;
 const KEYBOARD_BOTTOM: f64 = 100.0;
 
+/// Past the fade of a key let go, the longest animation of the keyboard.
+const REST: Duration = Duration::from_millis(250);
+/// One refresh of the virtual output, in milliseconds.
+const REFRESH_MS: f64 = 1000.0 / 60.0;
 /// Past the hold that opens a letter's forms.
 const HOLD: Duration = Duration::from_millis(700);
+/// So many presses make a median.
+const LEAST_PRESSES: usize = 5;
 /// The budget from a press to its frame on the output, which the median
 /// press keeps even here at `JUDGED`, the size of a handheld. The larger
-/// sizes only report: their software rendering is most of what they
-/// measure.
+/// sizes only report: software rendering is most of what they measure.
 const BUDGET_MS: f64 = 50.0;
 const JUDGED: (u32, u32) = (1280, 800);
 
@@ -120,8 +133,13 @@ pub fn run(args: &Args) -> Result<()> {
                 continue;
             }
             for input in [Input::Touch, Input::Controller] {
-                let latency = Latency::of(&frames(&log, input))
-                    .with_context(|| format!("no frame follows a {input}"))?;
+                let presses = frames(&log, input);
+                ensure!(
+                    presses.len() >= LEAST_PRESSES,
+                    "{size}: {} timed presses by {input}, see the shell's log",
+                    presses.len()
+                );
+                let latency = Latency::of(&presses).context("no press")?;
                 println!("{size}, {input}: {latency}");
                 if (width, height) == JUDGED && latency.output.median > BUDGET_MS {
                     failures.push(format!(
@@ -145,39 +163,52 @@ fn type_a_name(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
     plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
     // From G to H, then back for the measure's sake.
     for button in ["ui_right", "ui_left", "ui_right"] {
-        press(plumber, button)?;
+        click(plumber, button)?;
     }
-    press(plumber, "ui_accept")?;
+    click(plumber, "ui_accept")?;
     for (row, column) in [(1, 2), (2, 0), (1, 3), (1, 4)] {
         console.tap(row, column)?;
     }
     console.touch("down", (2, 5))?;
     console.capture("pressed", (2, 5))?;
     console.touch("up", (2, 5))?;
+    thread::sleep(REST);
     // Space, by its button.
-    press(plumber, "ui_action")?;
+    click(plumber, "ui_action")?;
     console.tap(3, 7)?;
     console.touch("down", (1, 2))?;
     thread::sleep(HOLD);
     console.touch("motion", (0, 3))?;
     console.capture("forms", (0, 3))?;
     console.touch("up", (0, 3))?;
+    thread::sleep(REST);
     // To the symbols and back.
-    press(plumber, "ui_r2")?;
+    click(plumber, "ui_r2")?;
     console.capture("symbols", (2, 5))?;
-    press(plumber, "ui_r2")?;
+    click(plumber, "ui_r2")?;
     // Done, at the end of the last row.
     console.tap(4, 10)?;
     console.expect("entered Hearth né")
 }
 
-/// Shows a password whole, hides it, and cancels.
+/// Shows a password whole with the eye, hides it, and cancels.
 fn type_a_password(console: &Console, plumber: &FakeInputPlumber) -> Result<()> {
     console.capture("open", (2, 4))?;
     plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
-    press(plumber, "ui_accept")?;
-    press(plumber, "ui_back")?;
+    let eye = (4, 7);
+    console.touch("down", eye)?;
+    console.capture("shown", eye)?;
+    console.touch("up", eye)?;
+    console.tap(eye.0, eye.1)?;
+    click(plumber, "ui_back")?;
     console.expect("cancelled")
+}
+
+/// Presses a button and lets the shell come to rest.
+fn click(plumber: &FakeInputPlumber, button: &str) -> Result<()> {
+    press(plumber, button)?;
+    thread::sleep(REST);
+    Ok(())
 }
 
 /// A compositor, the shell with text entry open on it, and their files.
@@ -263,7 +294,7 @@ impl Console {
         self.touch("down", (row, column))?;
         thread::sleep(PRESS);
         self.touch("up", (row, column))?;
-        thread::sleep(PRESS);
+        thread::sleep(REST);
         Ok(())
     }
 
@@ -312,18 +343,32 @@ enum Input {
 }
 
 impl Input {
-    /// Whether a message brings the shell a press of this kind.
-    fn arrives_in(self, message: &str) -> bool {
-        match self {
-            Self::Touch => message.starts_with("wl_touch") && message.contains(".down("),
+    /// The compositor's time of a press of this kind, when a message brings
+    /// one to the shell.
+    fn time_in(self, message: &str) -> Option<f64> {
+        let (event, time) = match self {
+            Self::Touch => ("wl_touch", argument(message, "down", 1)?),
             Self::Controller => {
-                message.starts_with("hearth_shell_v1")
-                    && message
-                        .split_once(".action(")
-                        .is_some_and(|(_, arguments)| arguments.contains(", 1, "))
+                let pressed = argument(message, "action", 1)? == "1";
+                let time = argument(message, "action", 2)?;
+                ("hearth_shell_v1", pressed.then_some(time)?)
             }
-        }
+        };
+        message
+            .starts_with(event)
+            .then_some(time)
+            .and_then(|time| time.parse().ok())
     }
+}
+
+/// An argument of a message, by its rank, when the message is `name`.
+fn argument<'a>(message: &'a str, name: &str, rank: usize) -> Option<&'a str> {
+    let (object, arguments) = message.split_once('(')?;
+    let (_, event) = object.split_once('.')?;
+    let arguments = arguments.strip_suffix(')')?;
+    (event == name)
+        .then(|| arguments.split(", ").nth(rank))
+        .flatten()
 }
 
 impl fmt::Display for Input {
@@ -335,45 +380,59 @@ impl fmt::Display for Input {
     }
 }
 
-/// From a press the shell received, in milliseconds.
+/// The spans of a press, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Press {
-    /// To the submission of the first frame drawn after it.
+    /// From the shell's receipt to its commit of the frame.
     submitted: f64,
-    /// To that frame's callback.
+    /// From the compositor's receipt to the end of the refresh that shows it.
     shown: f64,
 }
 
-/// The presses of a kind in a log of `WAYLAND_DEBUG=client`, each with the
-/// first frame drawn after it. The shell draws on the thread that takes the
-/// input, and asks for the frame's callback as it begins to draw: the first
-/// frame so begun has the key and its character.
+/// The presses of a kind that found the shell at rest, in a log of
+/// `WAYLAND_DEBUG=client`, each with the frame that followed. The shell asks
+/// for a frame's callback as it submits it, so it is at rest once every
+/// callback asked for has come.
 fn frames(log: &str, input: Input) -> Vec<Press> {
     let messages: Vec<_> = log.lines().filter_map(message).collect();
     let mut presses = Vec::new();
-    for (index, &(pressed, text)) in messages.iter().enumerate() {
-        if !input.arrives_in(text) {
-            continue;
+    let mut awaited = Vec::new();
+    for (index, &(received, text)) in messages.iter().enumerate() {
+        if let Some(callback) = callback_of(text) {
+            awaited.push(callback);
         }
-        let mut after = messages[index + 1..].iter();
-        let Some(callback) = after.find_map(|(_, text)| {
-            let (request, id) = text.strip_prefix("-> ")?.split_once(".frame(new id ")?;
-            request.starts_with("wl_surface").then_some(id)
-        }) else {
+        awaited.retain(|callback| done(text, callback).is_none());
+        let Some(pressed) = input.time_in(text).filter(|_| awaited.is_empty()) else {
             continue;
         };
-        let done = format!("{}.done(", callback.trim_end_matches(')'));
+        let mut after = messages[index + 1..].iter();
+        let callback = after.find_map(|(_, text)| callback_of(text));
         let submitted = after
             .find(|(_, text)| text.starts_with("-> wl_surface") && text.ends_with(".commit()"));
-        let shown = after.find(|(_, text)| text.starts_with(&done));
-        if let (Some((submitted, _)), Some((shown, _))) = (submitted, shown) {
+        let composited =
+            callback.and_then(|callback| after.find_map(|(_, text)| done(text, callback)));
+        if let (Some((submitted, _)), Some(composited)) = (submitted, composited) {
             presses.push(Press {
-                submitted: submitted - pressed,
-                shown: shown - pressed,
+                submitted: submitted - received,
+                shown: composited - pressed + REFRESH_MS,
             });
         }
     }
     presses
+}
+
+/// The callback that a surface's `frame` request creates.
+fn callback_of(message: &str) -> Option<&str> {
+    message
+        .strip_prefix("-> wl_surface")
+        .and_then(|request| argument(request, "frame", 0))
+        .and_then(|callback| callback.strip_prefix("new id "))
+}
+
+/// The compositor's time in the `done` event of `callback`.
+fn done(message: &str, callback: &str) -> Option<f64> {
+    let event = message.strip_prefix(callback)?;
+    argument(event, "done", 0)?.parse().ok()
 }
 
 /// The time in milliseconds and the text of a line libwayland logged, such
@@ -425,7 +484,7 @@ impl fmt::Display for Latency {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} presses, submitted after {:.1} ms (at worst {:.1}), shown after {:.1} ms (at worst {:.1})",
+            "{} presses, submitted after {:.1} ms (at worst {:.1}), on the output after {:.1} ms (at worst {:.1})",
             self.presses,
             self.submission.median,
             self.submission.worst,
@@ -440,22 +499,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_press_is_timed_to_the_frame_begun_after_it() {
+    fn a_press_from_rest_is_timed_to_its_frame() {
         let log = "\
 2026-12-22T07:34:00Z  INFO hearth_shell: home shown
 [    100.000]  -> wl_surface@18.frame(new id wl_callback@24)
-[    101.000] wl_touch@12.down(12, 6100458, wl_surface@18, 1, 96.7, 533.3)
+[    101.000] wl_touch@12.down(12, 5000, wl_surface@18, 1, 96.7, 533.3)
 [    102.000]  -> wl_surface@18.commit()
-[    103.000] wl_callback@24.done(6100474)
-[    104.000]  -> wl_surface@18.frame(new id wl_callback@25)
-[    109.500]  -> wl_surface@18.commit()
-[    111.000] wl_callback@24.done(0)
-[    112.500] wl_callback@25.done(6100490)
-[    113.000] wl_touch@12.up(14, 6100519, 1)
+[    103.000] wl_callback@24.done(5002)
+[    160.000] wl_touch@12.up(14, 5059, 1)
+[    401.000] wl_touch@12.down(16, 5300, wl_surface@18, 1, 96.7, 533.3)
+[    408.000]  -> wl_surface@18.frame(new id wl_callback@25)
+[    409.500]  -> wl_surface@18.commit()
+[    411.000] wl_callback@24.done(0)
+[    412.500] wl_callback@25.done(5311)
 ";
         let press = Press {
             submitted: 8.5,
-            shown: 11.5,
+            shown: 11.0 + REFRESH_MS,
         };
         assert_eq!(frames(log, Input::Touch), [press]);
         assert_eq!(frames(log, Input::Controller), []);
@@ -467,12 +527,12 @@ mod tests {
 [ 200.000] {Default Queue} hearth_shell_v1#16.action(0, 1, 5000)
 [ 201.000] {Default Queue}  -> wl_surface#18.frame(new id wl_callback#24)
 [ 204.000] {Default Queue}  -> wl_surface#18.commit()
-[ 206.000] {Default Queue} wl_callback#24.done(5016)
+[ 206.000] {Default Queue} wl_callback#24.done(5006)
 [ 260.000] {Default Queue} hearth_shell_v1#16.action(0, 0, 5060)
 ";
         let press = Press {
             submitted: 4.0,
-            shown: 6.0,
+            shown: 6.0 + REFRESH_MS,
         };
         assert_eq!(frames(log, Input::Controller), [press]);
     }

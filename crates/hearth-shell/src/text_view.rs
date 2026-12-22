@@ -4,6 +4,7 @@
 //! only what changed: a key press notifies the few properties it touches.
 
 use std::pin::Pin;
+use std::rc::Rc;
 
 use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
@@ -12,7 +13,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, Q
 pub use crate::bridge::text_entry::TextEntryView;
 use crate::bridge::text_entry::ffi;
 use crate::state::TextSubject;
-use crate::state::text_entry::{Face, Key, Placed, Shift, TextEntry};
+use crate::state::text_entry::{Charset, DOT, Face, Key, Placed, Shift, TextEntry};
 
 /// What the properties show, as last published.
 #[derive(Clone, PartialEq)]
@@ -21,8 +22,9 @@ pub struct TextEntryViewRust {
     subject: ffi::Subject,
     minimum: i32,
     password: bool,
-    /// The keys of each of [`Face::ALL`].
-    faces: Vec<Vec<KeyView>>,
+    /// The keys of each of [`Face::ALL`], and what they were made for.
+    faces: Rc<[Vec<KeyView>]>,
+    faces_for: Option<(bool, Charset)>,
     face: ffi::Face,
     shift: ffi::Shift,
     focus: i32,
@@ -60,7 +62,8 @@ impl Default for TextEntryViewRust {
             subject: ffi::Subject::Name,
             minimum: 0,
             password: false,
-            faces: Vec::new(),
+            faces: Rc::new([]),
+            faces_for: None,
             face: ffi::Face::LettersFace,
             shift: ffi::Shift::ShiftOff,
             focus: -1,
@@ -78,9 +81,16 @@ impl Default for TextEntryViewRust {
 }
 
 impl TextEntryViewRust {
-    fn of(subject: TextSubject, entry: &TextEntry) -> Self {
+    /// `before` gives its faces, which most inputs leave as they are.
+    fn of(subject: TextSubject, entry: &TextEntry, before: &Self) -> Self {
         let text = entry.text();
         let variants = entry.variants();
+        let faces_for = Some((entry.is_password(), entry.charset()));
+        let faces = if before.faces_for == faces_for {
+            Rc::clone(&before.faces)
+        } else {
+            Rc::new(Face::ALL.map(|face| key_views(entry, face)))
+        };
         Self {
             open: true,
             subject: match subject {
@@ -89,7 +99,8 @@ impl TextEntryViewRust {
             },
             minimum: index(entry.min_chars()),
             password: entry.is_password(),
-            faces: Face::ALL.map(|face| key_views(entry, face)).into(),
+            faces,
+            faces_for,
             face: match entry.face() {
                 Face::Letters => ffi::Face::LettersFace,
                 Face::Capitals => ffi::Face::CapitalsFace,
@@ -124,14 +135,19 @@ impl TextEntryView {
     }
 
     /// Notifies the properties that `entry` changes. Once it is closed, the
-    /// others stand: the screen is fading out.
+    /// others stand, as the screen is fading out, but for a password, which
+    /// goes from the view.
     pub fn publish(mut self: Pin<&mut Self>, entry: Option<(TextSubject, &TextEntry)>) {
         let after = match entry {
-            Some((subject, entry)) => TextEntryViewRust::of(subject, entry),
-            None if self.open => TextEntryViewRust {
-                open: false,
-                ..self.rust().clone()
-            },
+            Some((subject, entry)) => TextEntryViewRust::of(subject, entry, self.rust()),
+            None if self.open => {
+                let mut closed = self.rust().clone();
+                closed.open = false;
+                if closed.password {
+                    closed.text = closed.text.chars().map(|_| DOT).collect();
+                }
+                closed
+            }
             None => return,
         };
         let before = std::mem::replace(&mut *self.as_mut().rust_mut(), after);
@@ -144,7 +160,7 @@ impl TextEntryView {
                     || before.password != after.password,
                 Self::subject_changed,
             ),
-            (before.faces != after.faces, Self::faces_changed),
+            (before.faces_for != after.faces_for, Self::faces_changed),
             (before.face != after.face, Self::face_changed),
             (before.shift != after.shift, Self::shift_changed),
             (before.focus != after.focus, Self::focus_changed),
@@ -176,7 +192,7 @@ impl TextEntryView {
 
     pub(crate) fn faces(&self) -> QList<QVariant> {
         let mut faces = QList::default();
-        for face in &self.faces {
+        for face in self.faces.iter() {
             faces.append(QVariant::from(&keys(face)));
         }
         faces

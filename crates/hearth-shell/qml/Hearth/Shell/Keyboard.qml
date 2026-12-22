@@ -13,14 +13,17 @@ Item {
     required property Metrics metrics
     required property TextEntryView entry
     required property int buttonLabels
+    // Whether the keyboard shows its focus: no layer is over it.
+    required property bool active
 
     // A finger at a point of the keyboard, whose sides are 0 and 1.
     signal touched(int finger, int phase, real x, real y)
 
     readonly property int columns: 12
     readonly property int rows: 5
-    readonly property var keys: entry.faces[entry.face] ?? []
-    readonly property int focusedKey: entry.focus
+    readonly property var faces: entry.faces
+    readonly property var keys: faces[entry.face] ?? []
+    readonly property int focusedKey: active ? entry.focus : -1
     readonly property bool variantsOpen: entry.variants.length > 0
     readonly property real inset: Math.round(metrics.keyGap / 2)
 
@@ -61,7 +64,7 @@ Item {
 
         // Every face is ready, so that changing them delays no key.
         Repeater {
-            model: root.entry.faces
+            model: root.faces
 
             delegate: Item {
                 id: face

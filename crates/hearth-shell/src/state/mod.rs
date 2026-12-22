@@ -433,10 +433,19 @@ pub enum TextSubject {
 /// cancels.
 pub type TextAnswer = fn(&mut Shell, Option<String>) -> Vec<Effect>;
 
+/// The screens that text entry opens over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asker {
+    Home,
+    Settings,
+}
+
 /// The line of text a screen asks for.
 #[derive(Debug, Clone)]
 struct AskedText {
     subject: TextSubject,
+    /// The screen that asks.
+    over: Option<Asker>,
     entry: TextEntry,
     answer: TextAnswer,
 }
@@ -767,11 +776,14 @@ impl Shell {
         &self.screen
     }
 
-    /// Opens text entry over home or Settings; `answer` gets the text.
+    /// Opens text entry over home or Settings, which asks for one text at a
+    /// time; `answer` gets the text, or none when the player cancels or
+    /// leaves that screen.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
         self.asked_text = Some(AskedText {
             subject,
+            over: self.asker(),
             entry: TextEntry::new(request),
             answer,
         });
@@ -804,6 +816,27 @@ impl Shell {
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
             Reply::Done(text) => self.answer_text(Some(text)),
             Reply::Cancelled => self.answer_text(None),
+        }
+    }
+
+    /// The screen in front, or under the HOME menu, when it is one that asks
+    /// for text.
+    fn asker(&self) -> Option<Asker> {
+        match self.screen {
+            Screen::Home { .. }
+            | Screen::HomeMenu {
+                over: MenuOver::Home { .. },
+                ..
+            } => Some(Asker::Home),
+            Screen::Settings
+            | Screen::HomeMenu {
+                over: MenuOver::Settings,
+                ..
+            } => Some(Asker::Settings),
+            Screen::Launching { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => None,
         }
     }
 
@@ -1117,6 +1150,14 @@ impl Shell {
             effects.push(Effect::ReadConsole);
         }
         effects.extend(self.let_go());
+        let asker = self.asker();
+        if self
+            .asked_text
+            .as_ref()
+            .is_some_and(|asked| asker.is_none() || asked.over != asker)
+        {
+            effects.extend(self.answer_text(None));
+        }
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.
         if !self.screen_row_focused() {

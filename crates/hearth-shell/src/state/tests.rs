@@ -3802,3 +3802,19 @@ fn a_touch_on_the_dimmed_keyboard_only_lights_it() -> TestResult {
     assert_eq!(console.text().as_deref(), Some("Ed"));
     Ok(())
 }
+
+#[test]
+fn text_entry_closes_with_the_screen_that_asked() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(4, UNIT);
+    console.open_settings();
+    console.ask_name();
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    assert_eq!(console.shell.menu_entry(), Some(MenuEntry::Resume));
+    assert_eq!(answers(), [], "the menu is only over it");
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!((answers(), console.text()), (vec![None], None));
+    Ok(())
+}

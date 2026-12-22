@@ -9,7 +9,11 @@ Rectangle {
 
     required property ShellController shell
     required property Metrics metrics
+    // Whether no layer is over text entry.
+    required property bool active
     readonly property TextEntryView entry: shell.textEntry
+    // Whether nothing behind it shows, so that it need not be drawn.
+    readonly property bool covers: opacity === 1
 
     color: Tokens.bgBase
     opacity: entry.open ? 1 : 0
@@ -87,12 +91,13 @@ Rectangle {
         height: Math.round(Math.min(root.metrics.keyboardMaxHeight, root.metrics.contentBottom - root.metrics.contentTop - root.metrics.textFieldZone))
         metrics: root.metrics
         entry: root.entry
+        active: root.active
         buttonLabels: root.shell.buttonLabels
         onTouched: (finger, phase, x, y) => root.shell.touchKeyboard(finger, phase, x, y)
     }
 
     HintBar {
-        visible: !root.entry.touch
+        visible: root.active && !root.entry.touch
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
@@ -107,7 +112,7 @@ Rectangle {
 
     Connections {
         target: root.shell
-        enabled: root.entry.open
+        enabled: root.entry.open && root.active
 
         function onBoundaryReached(direction) {
             if (direction === Shell.InPlace)

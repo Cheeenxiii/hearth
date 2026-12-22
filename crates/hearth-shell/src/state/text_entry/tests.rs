@@ -942,3 +942,20 @@ fn release_all_drops_what_is_held() {
     entry.lift(420, 1);
     assert_eq!((entry.text().as_str(), entry.caret()), ("abe", 3));
 }
+
+#[test]
+fn a_password_is_never_printed() {
+    let request = Request {
+        text: "secret".to_owned(),
+        kind: Kind::Password,
+        ..TEXT
+    };
+    let mut entry = TextEntry::new(request.clone());
+    let done = entry.handle(0, Input::Done);
+    let printed = format!("{request:?} {entry:?} {done:?} {:?}", Input::Typed('s'));
+    assert!(matches!(done, Reply::Done(text) if text == "secret"));
+    assert_eq!(
+        printed,
+        "Request { kind: Password, .. } TextEntry { kind: Password, .. } Done Typed"
+    );
+}

@@ -20,7 +20,7 @@ const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 /// `bgElevated`: a system button, the selected section of Settings, and a
 /// focused row inside its frame.
-pub const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
+const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 /// `focusFill`, a focused system button.
 pub const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
