@@ -137,7 +137,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from Settings > Games and from first boot. The only screen that names file types. Control group: three numbered rows of body text.
 
 1. "On a computer, format the drive as exFAT or FAT32." (unverified: the list depends on the filesystems the image's udisks2 and kernel mount; NTFS and ext4 likely.)
-2. "Copy your games anywhere on the drive: .hearth packages, or game files (<extension list>). To show a cover, put a PNG or JPEG image with the same name next to a game." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with M4.
+2. "Copy your games anywhere on the drive: .hearth packages, or game files (<extension list>). To show a cover, put a PNG or JPEG image with the same name next to a game." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with each milestone that adds a system.
 3. "Plug the drive into the console and choose Import."
 
 Hints: B Back.
@@ -171,8 +171,8 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 | Around the picture | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." | M1 polish | as above |
 | Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
 | *Screens* (section) † | | | | | |
-| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed); the same setting as the HOME menu's Screen row, applied to the external display in use and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M4 | shell |
-| Screen arrangement † `caret-right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M4 | shell |
+| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed); the same setting as the HOME menu's Screen row, applied to the external display in use and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M6 | shell |
+| Screen arrangement † `caret-right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M6 | shell |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
 
@@ -182,8 +182,8 @@ The three "Game picture" settings are global; the picture itself is described in
 |---|---|---|---|---|---|
 | Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
 | Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
-| Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M5 | BlueZ |
-| *Headphones* (section) † | One row per paired audio device: its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M5 | BlueZ |
+| Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M7 | BlueZ |
+| *Headphones* (section) † | One row per paired audio device: its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
 
 ### Controllers
 
@@ -194,7 +194,7 @@ The three "Game picture" settings are global; the picture itself is described in
 | Button layout `caret-right` | Page | — | "Which button does what in menus." | M1 | — |
 | Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; game host |
 | Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
-| Pair a controller `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing) | — | — | M5 | BlueZ |
+| Pair a controller `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing) | — | — | M7 | BlueZ |
 
 See [Controller pages](#controller-pages) for the controller page, the controller test and button layout.
 
@@ -213,7 +213,7 @@ See [Storage](#storage). M3.
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Language `caret-right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M5), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
+| Language `caret-right` | Page: one row per shipped translation, each written in itself, `check` on the right of the current one | English until first boot exists (M8), then the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
 | Time zone `caret-right` | Page: a list of regions, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | UTC until first boot exists | — | M3 | systemd-timedated `SetTimezone` |
 | Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "The console has no network, so the clock is set here." | M3 | systemd-timedated `SetTime` |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
@@ -243,7 +243,7 @@ Opened from a controller row. Heading "Controller <n>", in heading type. Rows, f
 - "Test buttons" `caret-right`: opens the [controller test](#controller-test).
 - "Forget this device" (icon `trash`; shown for a paired Bluetooth controller): opens [Forget a device](#forget-a-device).
 
-B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M5 for "Forget this device".
+B returns to the controller row. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M7 for "Forget this device".
 
 ### Controller test
 
@@ -263,11 +263,11 @@ Description: "Press buttons and move the sticks: each value changes when the con
 
 ### Headphones page
 
-Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device" (icon `trash`), which opens [Forget a device](#forget-a-device). B returns to the row. M5.
+Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device" (icon `trash`), which opens [Forget a device](#forget-a-device). B returns to the row. M7.
 
 ### Forget a device
 
-T6 Dialog over the controller page or the headphones page. M5. Title "Forget <name>?", body "It will need to be paired again to be used.", buttons "Cancel" (focused) and "Forget". Forget removes the pairing and the trust (BlueZ `RemoveDevice`), closes the dialog and the device page, and returns to the list with focus by [stable focus](navigation.md#navigation-stack). B or Cancel returns to the page with the row focused.
+T6 Dialog over the controller page or the headphones page. M7. Title "Forget <name>?", body "It will need to be paired again to be used.", buttons "Cancel" (focused) and "Forget". Forget removes the pairing and the trust (BlueZ `RemoveDevice`), closes the dialog and the device page, and returns to the list with focus by [stable focus](navigation.md#navigation-stack). B or Cancel returns to the page with the row focused.
 
 ### Change player order
 

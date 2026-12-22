@@ -91,9 +91,9 @@ and reads controllers as described in [engine input](engine-input.md).
 | `nes` | NES | 1 | M3 |
 | `snes` | Super NES | 1 | M3 |
 | `md` | Mega Drive / Genesis | 1 | M3 |
-| `ps1` | PlayStation | 1 | M4 |
-| `nds` | Nintendo DS | 2 | M4 |
-| `3ds` | Nintendo 3DS | 2 | M4 |
+| `ps1` | PlayStation | 1 | M6 |
+| `nds` | Nintendo DS | 2 | M6 |
+| `3ds` | Nintendo 3DS | 2 | M6 |
 
 ## Saves
 

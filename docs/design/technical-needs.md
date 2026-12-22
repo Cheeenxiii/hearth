@@ -58,7 +58,7 @@ A request through which the shell asks for a layout of a two-screen game on one 
 
 ### Idle signal during play
 
-During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented in M4.
+During play the shell receives no input, so it cannot tell that the player is idle; the compositor, which sees all input, would report it, for example through `ext-idle-notify-v1` (unverified). It is needed only to blank a secondary output ([multi-screen.md](multi-screen.md#secondary-output-during-a-one-screen-game)); no idle timer runs during play ([lifecycle.md](lifecycle.md#idle)). State: decided in [ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md) (`ext-idle-notify-v1`, controller input counted in every intercept mode), implemented in M6.
 
 ### HOME and quick button during a game
 
