@@ -18,12 +18,14 @@ Working rules for agents and humans.
 
 - Everything in the repository is in English: code, identifiers, documentation, comments, commit messages.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
+- A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
+- A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
 - `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
@@ -41,6 +43,7 @@ HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
 cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date

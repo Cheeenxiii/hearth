@@ -1,10 +1,12 @@
 #include "hearth-shell/cpp/shell_host.h"
 
 #include "hearth-shell/cpp/controller_factory.h"
+#include "hearth-shell/cpp/wall_clock.h"
 #include "hearth-shell/src/bridge/controller.cxxqt.h"
 #include "hearth-shell/src/bridge/host.cxx.h"
 #include "hearth-shell/src/bridge/input.cxx.h"
 
+#include <QtCore/QLocale>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
@@ -384,6 +386,8 @@ bool ShellHost::bind()
     connect(&m_controller, &ShellController::libraryOpened, this, &ShellHost::open,
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::startFailed, this, &ShellHost::fail);
+    connect(&m_controller, &ShellController::languageChanged, this, &ShellHost::applyLanguage,
+            Qt::QueuedConnection);
     connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,
             Qt::QueuedConnection);
     connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::lightScreens);
@@ -397,6 +401,8 @@ void ShellHost::fail()
 
 bool ShellHost::load()
 {
+    QCoreApplication::installTranslator(&m_translator);
+    applyLanguage();
     if (!prepareHome(m_home, true)) {
         return false;
     }
@@ -507,6 +513,24 @@ bool ShellHost::isDue(const HomeWindow &window, const QString &output) const
 {
     return m_firstScreenReady ? window.isPrepared()
                               : !m_gameInFront && !m_retainedOutputs.contains(output);
+}
+
+// Every string on screen changes at once: the clock's, then those of the
+// views, which are evaluated again.
+void ShellHost::applyLanguage()
+{
+    const QString locale = m_controller.locale();
+    QLocale::setDefault(QLocale(locale));
+    const auto translation = m_controller.translation();
+    if (!m_translator.load(translation.data(), static_cast<int>(translation.size()))) {
+        qCCritical(lcHost) << "the translation for" << locale << "cannot be read";
+    }
+    if (auto *clock = m_engine.singletonInstance<WallClock *>("Hearth.Shell", "WallClock")) {
+        clock->followLocale();
+    } else {
+        qCCritical(lcHost) << "the wall clock is not available";
+    }
+    m_engine.retranslate();
 }
 
 void ShellHost::showHome()
