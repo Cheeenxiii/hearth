@@ -11,7 +11,7 @@ commit = "f394adbacb5722ee97c1b37c8064da9a25818310"
 # FreeBIOS stands in for the console's BIOS and the core generates its firmware.
 # melonDS's sources hold constants of the DSi's keys (`DSi.cpp`, `DSi_AES.cpp`,
 # `DSi_NAND.cpp`), which no DS game needs: the first patch leaves them out of the
-# build. The second removes the screen the core drew when a game cannot start.
+# build.
 #
 # The core does not build without its networking code; a game unit has no
 # network, and the engine manifest switches the feature off. The build fetches

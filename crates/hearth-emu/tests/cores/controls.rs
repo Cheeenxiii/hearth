@@ -386,12 +386,13 @@ const MD_FOUR_WAY_PLAY: Console = Console {
 };
 
 /// The bits the two processors read, inverted: A, B, Select, Start, right, left,
-/// up, down, R, L, X, Y from bit 0.
+/// up, down, R, L, X, Y from bit 0. Then, as they are, the lid and the
+/// microphone: the player closes the console with L2 and blows with L3.
 const NDS: Console = Console {
     core: &MELONDS_DS,
     file_name: "game.nds",
     rom: |_| nds::buttons_rom(),
-    buttons: |ram, _| u32::from(!u16::from_le_bytes([ram[0], ram[1]])) & 0xFFF,
+    buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]]) ^ 0xFFF) & 0x3FFF,
     players: 1,
     multitap: None,
     marks: &[
@@ -417,9 +418,9 @@ const NDS: Console = Console {
         (L1, 0x200),
         (NORTH, 0x400),
         (WEST, 0x800),
-        (L2, 0),
+        (L2, 0x1000),
         (R2, 0),
-        (L3, 0),
+        (L3, 0x2000),
         (R3, 0),
         (STICK_RIGHT, 0x010),
         (STICK_LEFT, 0x020),
@@ -612,7 +613,7 @@ fn check_speed_and_sound(
 
 #[test]
 fn manifests_name_the_buttons_where_games_read_them() -> anyhow::Result<()> {
-    for console in [&NES, &SNES, &GBA, &GAME_BOY, &MD] {
+    for console in [&NES, &SNES, &GBA, &GAME_BOY, &MD, &NDS] {
         check_marks(console)?;
     }
     Ok(())

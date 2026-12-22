@@ -310,7 +310,8 @@ since the default action does not apply to PID 1, and reaps any process it
 starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
 status 0. It does the same by itself when the game turns its console off, as a
 Nintendo DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where
-closing the game leads. It sends `STOPPING=1` before every exit that writes a
+closing the game leads. A core that fails must crash instead, so that the
+player is told. It sends `STOPPING=1` before every exit that writes a
 save.
 
 The engine opens exactly one Wayland connection and never reconnects. On

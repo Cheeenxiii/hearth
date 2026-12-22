@@ -9,6 +9,7 @@
 //! in the cartridge's save chip, and the lower screen shows the touched cell in
 //! white.
 
+use std::os::unix::process::ExitStatusExt as _;
 use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
@@ -18,7 +19,7 @@ use crate::controls::{R2, controller, right_stick};
 use crate::games::{Game, Rgb, SIGNATURE};
 use crate::libretro::Memory;
 use crate::machine::Machine;
-use crate::support::harness::{Launch, Session};
+use crate::support::harness::{self, Launch, Session};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::split::Split;
 use crate::{
@@ -364,44 +365,72 @@ const BUTTONS_DATA: [u32; 3] = [
     0x0000_0000, // 8b4 .word 0
 ];
 
-/// The ARM7, the only processor wired to the sound and to X and Y, plays 440 Hz and
-/// leaves at 0x02100000 the buttons, 0 when held.
+/// The ARM7, the only processor wired to the sound, the microphone, the lid and
+/// X and Y, plays 440 Hz and leaves at 0x02100000 the buttons, 0 when held, then
+/// the lid, 1 when closed, and the microphone, 1 when it hears something.
 #[rustfmt::skip]
-const BUTTONS_ARM7: [u32; 25] = [
+const BUTTONS_ARM7: [u32; 51] = [
     0xE3A0_8301, // 000 mov r8, #0x04000000
-    0xE3A0_9621, // 004 mov r9, #0x02100000                  ; where the ARM9 reads the buttons
-    0xE288_1C03, // 008 add r1, r8, #0x300
-    0xE3A0_0001, // 00c mov r0, #1
-    0xE1C1_00B4, // 010 strh r0, [r1, #4]                    ; POWCNT2: the speakers on
-    0xE288_1C05, // 014 add r1, r8, #0x500
-    0xE59F_0038, // 018 ldr r0, volume
-    0xE1C1_00B0, // 01c strh r0, [r1]                        ; SOUNDCNT: on, full volume
-    0xE3A0_0C02, // 020 mov r0, #0x200
-    0xE1C1_00B4, // 024 strh r0, [r1, #4]                    ; SOUNDBIAS
-    0xE288_1D12, // 028 add r1, r8, #0x480
-    0xE59F_0028, // 02c ldr r0, timer
-    0xE1C1_00B8, // 030 strh r0, [r1, #8]                    ; SOUND8TMR: 440 Hz
-    0xE59F_0024, // 034 ldr r0, tone
-    0xE581_0000, // 038 str r0, [r1]                         ; SOUND8CNT: a square wave, both sides
-    0xE288_1E13, // 03c add r1, r8, #0x130
-    0xE1D1_00B0, // 040 keys: ldrh r0, [r1]                  ; KEYINPUT
-    0xE1D1_20B6, // 044 ldrh r2, [r1, #6]                    ; EXTKEYIN: X and Y in bits 0 and 1
-    0xE202_2003, // 048 and r2, r2, #3
-    0xE180_0502, // 04c orr r0, r0, r2, lsl #10
-    0xE589_0000, // 050 str r0, [r9]
-    0xEAFF_FFF9, // 054 b keys
-    0x0000_807F, // 058 volume: .word 0x807f
-    0x0000_ED68, // 05c timer: .word 0xed68
-    0xE340_007F, // 060 tone: .word 0xe340007f
+    0xE288_8C01, // 004 add r8, r8, #0x100
+    0xE3A0_9621, // 008 mov r9, #0x02100000                  ; where the ARM9 reads the buttons
+    0xE288_1C02, // 00c add r1, r8, #0x200
+    0xE3A0_0001, // 010 mov r0, #1
+    0xE1C1_00B4, // 014 strh r0, [r1, #4]                    ; POWCNT2: the speakers on
+    0xE288_1B01, // 018 add r1, r8, #0x400
+    0xE59F_009C, // 01c ldr r0, volume
+    0xE1C1_00B0, // 020 strh r0, [r1]                        ; SOUNDCNT: on, full volume
+    0xE3A0_0C02, // 024 mov r0, #0x200
+    0xE1C1_00B4, // 028 strh r0, [r1, #4]                    ; SOUNDBIAS
+    0xE288_1D0E, // 02c add r1, r8, #0x380
+    0xE59F_008C, // 030 ldr r0, timer
+    0xE1C1_00B8, // 034 strh r0, [r1, #8]                    ; SOUND8TMR: 440 Hz
+    0xE59F_0088, // 038 ldr r0, tone
+    0xE581_0000, // 03c str r0, [r1]                         ; SOUND8CNT: a square wave, both sides
+    0xE3A0_5000, // 040 mov r5, #0                           ; loops left since the last sound
+    0xE3A0_00E4, // 044 frame: mov r0, #0xe4                 ; touch chip: read the microphone, whose silence is 0x40
+    0xEB00_000D, // 048 bl read
+    0xE350_0040, // 04c cmp r0, #0x40
+    0x13A0_5B01, // 050 movne r5, #0x400                     ; two frames
+    0xE255_5001, // 054 subs r5, r5, #1
+    0x43A0_5000, // 058 movmi r5, #0
+    0xE1D8_43B0, // 05c ldrh r4, [r8, #0x30]                 ; KEYINPUT
+    0xE1D8_23B6, // 060 ldrh r2, [r8, #0x36]                 ; EXTKEYIN: X and Y in bits 0 and 1, the lid in bit 7
+    0xE202_3003, // 064 and r3, r2, #3
+    0xE184_4503, // 068 orr r4, r4, r3, lsl #10
+    0xE202_3080, // 06c and r3, r2, #0x80
+    0xE184_4283, // 070 orr r4, r4, r3, lsl #5
+    0xE355_0000, // 074 cmp r5, #0
+    0x1384_4A02, // 078 orrne r4, r4, #0x2000
+    0xE589_4000, // 07c str r4, [r9]
+    0xEAFF_FFEF, // 080 b frame
+    0xE3A0_1C8A, // 084 read: mov r1, #0x8a00                ; SPICNT: touch chip, kept selected
+    0xE1C8_1CB0, // 088 strh r1, [r8, #0xc0]
+    0xE1C8_0CB2, // 08c strh r0, [r8, #0xc2]
+    0xE1D8_1CB0, // 090 busy: ldrh r1, [r8, #0xc0]
+    0xE311_0080, // 094 tst r1, #0x80
+    0x1AFF_FFFC, // 098 bne busy
+    0xE3A0_1C82, // 09c mov r1, #0x8200                      ; SPICNT: touch chip, last byte
+    0xE1C8_1CB0, // 0a0 strh r1, [r8, #0xc0]
+    0xE3A0_1000, // 0a4 mov r1, #0
+    0xE1C8_1CB2, // 0a8 strh r1, [r8, #0xc2]
+    0xE1D8_1CB0, // 0ac reply: ldrh r1, [r8, #0xc0]
+    0xE311_0080, // 0b0 tst r1, #0x80
+    0x1AFF_FFFC, // 0b4 bne reply
+    0xE1D8_0CB2, // 0b8 ldrh r0, [r8, #0xc2]
+    0xE12F_FF1E, // 0bc bx lr
+    0x0000_807F, // 0c0 volume: .word 0x807f
+    0x0000_ED68, // 0c4 timer: .word 0xed68
+    0xE340_007F, // 0c8 tone: .word 0xe340007f
 ];
 
-/// The ARM7, the only processor wired to the power chip, turns the console off.
+/// Waits 90 frames, for the save to be written, before the program of the ARM7
+/// that follows.
 #[rustfmt::skip]
-const POWER_OFF_ARM7: [u32; 23] = [
+const WAIT: [u32; 11] = [
     0xE3A0_8301, // 000 mov r8, #0x04000000
     0xE288_9C01, // 004 add r9, r8, #0x100
     0xE3A0_405A, // 008 mov r4, #90
-    0xE1D8_00B4, // 00c frame: ldrh r0, [r8, #4]             ; DISPSTAT: 90 vertical blanks, for the save to be written
+    0xE1D8_00B4, // 00c frame: ldrh r0, [r8, #4]             ; DISPSTAT: 90 vertical blanks
     0xE310_0001, // 010 tst r0, #1
     0x1AFF_FFFC, // 014 bne frame
     0xE1D8_00B4, // 018 blank: ldrh r0, [r8, #4]
@@ -409,18 +438,34 @@ const POWER_OFF_ARM7: [u32; 23] = [
     0x0AFF_FFFC, // 020 beq blank
     0xE254_4001, // 024 subs r4, r4, #1
     0x1AFF_FFF7, // 028 bne frame
-    0xE3A0_1B22, // 02c mov r1, #0x8800                      ; SPICNT: power chip, kept selected
-    0xE1C9_1CB0, // 030 strh r1, [r9, #0xc0]
-    0xE3A0_0000, // 034 mov r0, #0                           ; write its register 0
-    0xE1C9_0CB2, // 038 strh r0, [r9, #0xc2]
-    0xE1D9_0CB0, // 03c busy: ldrh r0, [r9, #0xc0]
-    0xE310_0080, // 040 tst r0, #0x80
-    0x1AFF_FFFC, // 044 bne busy
-    0xE3A0_1902, // 048 mov r1, #0x8000                      ; SPICNT: power chip, last byte
-    0xE1C9_1CB0, // 04c strh r1, [r9, #0xc0]
-    0xE3A0_0040, // 050 mov r0, #0x40                        ; turn the console off
-    0xE1C9_0CB2, // 054 strh r0, [r9, #0xc2]
-    0xEAFF_FFFE, // 058 spin: b spin
+];
+
+/// The ARM7, the only processor wired to the power chip, turns the console off.
+#[rustfmt::skip]
+const POWER_OFF: [u32; 12] = [
+    0xE3A0_1B22, // 000 mov r1, #0x8800                      ; SPICNT: power chip, kept selected
+    0xE1C9_1CB0, // 004 strh r1, [r9, #0xc0]
+    0xE3A0_0000, // 008 mov r0, #0                           ; write its register 0
+    0xE1C9_0CB2, // 00c strh r0, [r9, #0xc2]
+    0xE1D9_0CB0, // 010 busy: ldrh r0, [r9, #0xc0]
+    0xE310_0080, // 014 tst r0, #0x80
+    0x1AFF_FFFC, // 018 bne busy
+    0xE3A0_1902, // 01c mov r1, #0x8000                      ; SPICNT: power chip, last byte
+    0xE1C9_1CB0, // 020 strh r1, [r9, #0xc0]
+    0xE3A0_0040, // 024 mov r0, #0x40                        ; turn the console off
+    0xE1C9_0CB2, // 028 strh r0, [r9, #0xc2]
+    0xEAFF_FFFE, // 02c spin: b spin
+];
+
+/// The ARM7 switches to the console's Game Boy Advance mode, which the core does
+/// not have.
+#[rustfmt::skip]
+const GBA_MODE: [u32; 5] = [
+    0xE3A0_1301, // 000 mov r1, #0x04000000
+    0xE281_1C03, // 004 add r1, r1, #0x300
+    0xE3A0_0040, // 008 mov r0, #0x40
+    0xE5C1_0001, // 00c strb r0, [r1, #1]                       ; HALTCNT: Game Boy Advance mode
+    0xEAFF_FFFE, // 010 spin: b spin
 ];
 
 /// The game of both screens and the stylus.
@@ -449,7 +494,8 @@ pub fn plain() -> Game {
 
 /// The game that plays a tone and keeps the buttons it reads in the first two
 /// bytes of its save chip, 0 when held: A, B, Select, Start, right, left, up,
-/// down, R, L, X, Y from bit 0.
+/// down, R, L, X, Y from bit 0. The lid and the microphone follow, 1 when it is
+/// closed and when it hears something.
 pub fn buttons_rom() -> Vec<u8> {
     let arm9 = [&BUTTONS[..], &TRANSFER, &BUTTONS_DATA].concat();
     rom(&arm9, &BUTTONS_ARM7)
@@ -674,25 +720,51 @@ fn the_stylus_of_the_controller_touches_the_pixel_it_points_at() -> anyhow::Resu
     play.check(None)
 }
 
-/// A game that turns the console off ends the game host as the player would.
-#[test]
-fn a_game_that_turns_the_console_off_ends_with_its_save() -> anyhow::Result<()> {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let session = Session::start()?;
+/// Starts the plain game with this program for the ARM7, which ends it.
+fn start_ending(session: &Session, ending: &[u32]) -> anyhow::Result<harness::Game> {
     let arguments = manifest_arguments(MELONDS_DS.name)?;
     let mut game = session.start_game(&Launch {
         core: &core_library(MELONDS_DS.name)?,
         system: MELONDS_DS.system,
         file_name: FILE_NAME,
-        content: &plain_rom(&POWER_OFF_ARM7),
+        content: &plain_rom(&[&WAIT, ending].concat()),
         options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
         cache: None,
     })?;
     game.connect()?;
-    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    Ok(game)
+}
+
+fn check_saved(session: &Session) -> anyhow::Result<()> {
     let save = hearth_test_save::saved_ram(&session.save_dir()?).context("no save")?;
     ensure!(save.starts_with(SIGNATURE), "the game was not saved");
     Ok(())
+}
+
+/// A game that turns the console off ends the game host as the player would.
+#[test]
+fn a_game_that_turns_the_console_off_ends_with_its_save() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = start_ending(&session, &POWER_OFF)?;
+    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    check_saved(&session)
+}
+
+/// A console that cannot go on is a crash, not the end of the game: the shell
+/// tells the player. What the game had saved stays.
+#[test]
+fn a_console_that_cannot_go_on_is_a_crash() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = start_ending(&session, &GBA_MODE)?;
+    let status = game.wait_exit()?;
+    ensure!(
+        status.signal() == Some(libc::SIGABRT),
+        "{status}; log:\n{}",
+        game.log()
+    );
+    check_saved(&session)
 }
 
 /// A file the core cannot play ends the host with the status the shell explains,

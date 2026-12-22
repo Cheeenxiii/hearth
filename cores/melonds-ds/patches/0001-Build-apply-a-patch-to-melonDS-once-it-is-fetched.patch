@@ -1,7 +1,7 @@
-From 3d20e53d8e0625c44bba74f59564add546b6a625 Mon Sep 17 00:00:00 2001
+From c972c443a3f587dcde40be1c9771dc7f955936fa Mon Sep 17 00:00:00 2001
 From: Hearth contributors <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 07:19:59 +0000
-Subject: [PATCH 1/2] Build: apply a patch to melonDS once it is fetched
+Subject: [PATCH 1/4] Build: apply a patch to melonDS once it is fetched
 
 The patch leaves out the constants of the DSi's keys and the DLDI driver.
 melonDS has no build option for either.
@@ -36,7 +36,7 @@ index 0cefaad..5a9e5e2 100644
  fetch_dependency(glm "https://github.com/g-truc/glm" "6f14f47")
 diff --git a/cmake/patches/melonDS.patch b/cmake/patches/melonDS.patch
 new file mode 100644
-index 0000000..68f3a12
+index 0000000..6612eff
 --- /dev/null
 +++ b/cmake/patches/melonDS.patch
 @@ -0,0 +1,107 @@
@@ -147,6 +147,3 @@ index 0000000..68f3a12
 +-- 
 +2.43.0
 +
--- 
-2.43.0
-

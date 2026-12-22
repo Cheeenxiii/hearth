@@ -24,7 +24,7 @@ exec = [
     # cursor of the core's with the right stick.
     "--option", "melonds_touch_mode=touch",
     "--option", "melonds_show_cursor=disabled",
-    "--option", "melonds_mic_input=silence",
+    "--option", "melonds_mic_input=blow",
     "--option", "melonds_network_mode=disabled",
     # The name the host gives; the other values name the emulator.
     "--option", "melonds_firmware_username=guess_username",
@@ -36,13 +36,11 @@ exec = [
     "--option", "melonds_show_camera_state=disabled",
     "--option", "melonds_show_lid_state=disabled",
     "--option", "melonds_show_sensor_reading=disabled",
-    # The DS has neither these triggers nor stick buttons; the core uses them to
-    # close the lid (L2 with Y), blow into the microphone (L3) and change the
-    # screen layout (R3). R2 holds the stylus down while the right stick moves
-    # it.
+    # The DS has neither these triggers nor stick buttons. The core closes the
+    # console while L2 is held and blows into the microphone while L3 is; R3
+    # would change the screen layout. R2 holds the stylus down while the right
+    # stick moves it.
     "--stylus", "r2",
-    "--button", "l2=none",
-    "--button", "l3=none",
     "--button", "r3=none",
     "--stick-moves-dpad", "true",
     "{content}",
