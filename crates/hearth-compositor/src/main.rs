@@ -7,6 +7,7 @@
 mod accept;
 mod backend;
 mod controller_protocol;
+mod decoration_protocol;
 mod display_source;
 mod displays;
 mod game_protocol;

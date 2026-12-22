@@ -78,7 +78,7 @@ DialogTemplate {
         textStyle: UiText.Body
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: qsTr("Progress since the game's last save will be lost.")
+        text: Strings.lostByClosing(root.shell.saveError, root.gameName)
     }
 
     DialogButtons {

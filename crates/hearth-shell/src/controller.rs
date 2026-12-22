@@ -21,7 +21,7 @@ use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
-use hearth_games::{Picture, Surround, SystemId};
+use hearth_games::{Picture, SaveError, Surround, SystemId};
 use hearth_library::{Candidate, Game, NotImported, Reason};
 use tracing::{debug, error, info};
 
@@ -143,7 +143,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 49] = [
+        let changes: [(bool, Notify); 50] = [
             (before.screen != after.screen, Self::screen_changed),
             (
                 before.library_open != after.library_open,
@@ -176,6 +176,10 @@ impl ShellController {
             (
                 before.session_game != after.session_game,
                 Self::session_game_changed,
+            ),
+            (
+                before.save_error != after.save_error,
+                Self::save_error_changed,
             ),
             (
                 before.spinner_game != after.spinner_game,
@@ -641,6 +645,10 @@ impl ShellController {
         self.view.session_game
     }
 
+    pub(crate) fn save_error(&self) -> ffi::SaveError {
+        self.view.save_error
+    }
+
     pub(crate) fn spinner_game(&self) -> i32 {
         self.view.spinner_game
     }
@@ -1102,6 +1110,7 @@ struct View {
     library_focus: i32,
     suspended_game: i32,
     session_game: i32,
+    save_error: ffi::SaveError,
     spinner_game: i32,
     home_dialog: ffi::Dialog,
     home_dialog_focus: i32,
@@ -1399,6 +1408,7 @@ impl View {
             library_focus: index(home.library_focus),
             suspended_game: optional_index(shell.suspended_game()),
             session_game: optional_index(shell.session_game()),
+            save_error: save_error(shell.save_error()),
             spinner_game: optional_index(shell.spinner_game()),
             home_dialog: dialog_kind(home_dialog),
             home_dialog_focus: dialog_focus(home_dialog),
@@ -1645,11 +1655,24 @@ fn surround(surround: Surround) -> ffi::Surround {
     }
 }
 
+fn save_error(error: Option<SaveError>) -> ffi::SaveError {
+    match error {
+        None => ffi::SaveError::NoSaveError,
+        Some(SaveError::NoSpace) => ffi::SaveError::StorageFull,
+        Some(SaveError::Failed) => ffi::SaveError::OtherSaveError,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
         NoticeKind::DisplayLost => ffi::NoticeKind::DisplayLost,
         NoticeKind::SaveFailed => ffi::NoticeKind::SaveFailed,
+        NoticeKind::NotSaved(SaveError::NoSpace) => ffi::NoticeKind::NotSavedStorageFull,
+        NoticeKind::NotSaved(SaveError::Failed) => ffi::NoticeKind::NotSaved,
+        NoticeKind::ClosedUnsaved => ffi::NoticeKind::ClosedUnsaved,
+        NoticeKind::CrashedUnsaved => ffi::NoticeKind::CrashedUnsaved,
+        NoticeKind::CrashedUnwatched => ffi::NoticeKind::CrashedUnwatched,
         NoticeKind::ContentUnreadable => ffi::NoticeKind::ContentUnreadable,
         NoticeKind::DisplayFailed => ffi::NoticeKind::DisplayFailed,
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use hearth_games::{Exit, InvalidGameId, Termination};
+use hearth_games::{Exit, InvalidGameId, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 
 use super::*;
@@ -1259,6 +1259,110 @@ fn notices_last_six_seconds() -> TestResult {
     Ok(())
 }
 
+const NOT_SAVED: NoticeKind = NoticeKind::NotSaved(SaveError::NoSpace);
+
+#[test]
+fn failing_saves_are_told_at_most_every_five_minutes_of_play() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(3, UNIT);
+    console.input(Input::SaveError(None));
+    assert_eq!(console.notices(), []);
+    let failing = Input::SaveError(Some(SaveError::NoSpace));
+    console.input(failing.clone());
+    let told = console.now;
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    assert_eq!(console.shell.save_error(), Some(SaveError::NoSpace));
+
+    console.wait(FAILURE_MS);
+    console.input(Input::SaveError(None));
+    assert_eq!(console.shell.save_error(), None);
+    console.input(failing);
+    assert_eq!(console.notices(), [], "it was told a moment ago");
+    console.wait(told + SAVE_ERROR_EVERY_MS - console.now - 1);
+    assert_eq!(console.notices(), []);
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+
+    console.wait(FAILURE_MS);
+    console.input(Input::SaveError(None));
+    console.wait(2 * SAVE_ERROR_EVERY_MS);
+    assert_eq!(console.notices(), [], "its saves reach the storage again");
+    Ok(())
+}
+
+#[test]
+fn a_save_that_fails_as_the_game_is_suspended_is_told_over_home_once() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(3, UNIT);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    console.wait(FAILURE_MS);
+    let shown = console.notices();
+    console.wait(SAVE_ERROR_EVERY_MS);
+    assert_eq!((shown, console.notices()), (vec![], vec![]));
+
+    console.press(Action::Accept);
+    console.input(Input::Foreground(Some(UNIT.into())));
+    assert_eq!(console.screen(), &Screen::Playing);
+    console.wait(SAVE_ERROR_EVERY_MS - 1);
+    assert_eq!(console.notices(), [], "it had no time to save again");
+    console.wait(1);
+    assert_eq!(console.notices(), [(NOT_SAVED, 3)]);
+    Ok(())
+}
+
+#[test]
+fn a_game_closed_without_its_save_written_says_so() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(3, UNIT);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    console.wait(FAILURE_MS);
+    console.focus_in_library(7);
+    console.press(Action::Guide);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert!(console.press(Action::Accept).contains(&Effect::StopGame));
+    console.exit(Exit::SaveFailed, UNIT);
+    assert_eq!(console.notices(), [(NoticeKind::ClosedUnsaved, 3)]);
+    assert_eq!(console.shell.save_error(), None);
+
+    console.play(5, OTHER_UNIT);
+    assert_eq!(console.shell.save_error(), None);
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    assert!(console.notices().contains(&(NOT_SAVED, 5)));
+    Ok(())
+}
+
+#[test]
+fn a_crash_promises_the_last_save_only_if_it_was_written() -> TestResult {
+    let crash = Exit::Crashed(Termination::Signal(11));
+    for (error, told) in [
+        (None, NoticeKind::Crashed),
+        (Some(SaveError::Failed), NoticeKind::CrashedUnsaved),
+    ] {
+        let mut console = Console::new(20)?;
+        console.play(3, UNIT);
+        console.input(Input::SaveError(error));
+        console.exit(crash, UNIT);
+        assert_eq!(console.notices(), [(told, 3)]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_save_that_fails_before_a_recovered_game_is_adopted_is_told_then() -> TestResult {
+    let mut shell = Shell::new(library(10)?, Settings::default());
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::SaveError(Some(SaveError::NoSpace)));
+    assert_eq!(shell.notices(), []);
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    let kinds: Vec<_> = shell.notices().iter().map(|notice| &notice.kind).collect();
+    assert_eq!(kinds, [&NOT_SAVED]);
+    Ok(())
+}
+
 #[test]
 fn a_game_that_disconnects_under_the_menu_leaves_the_menu_over_home() -> TestResult {
     let mut console = Console::new(20)?;
@@ -2037,6 +2141,24 @@ fn a_restarted_shell_maps_the_menu_over_a_paused_game_in_front() -> TestResult {
     );
     assert_eq!(shell.screen(), &menu_over_game());
     assert_eq!(shell.menu_entry(), Some(MenuEntry::Resume));
+    Ok(())
+}
+
+#[test]
+fn a_restarted_shell_tells_why_the_game_ended_without_it() -> TestResult {
+    for (exit, told) in [
+        (Exit::DisplayLost, Some(NoticeKind::DisplayLost)),
+        (
+            Exit::Crashed(Termination::Signal(11)),
+            Some(NoticeKind::CrashedUnwatched),
+        ),
+        (Exit::Normal, None),
+    ] {
+        let mut shell = Shell::new(library(10)?, Settings::default());
+        shell.handle(0, Input::EndedUnwatched { game: 4, exit });
+        let kinds = shell.notices().iter().map(|notice| notice.kind.clone());
+        assert_eq!(kinds.collect::<Vec<_>>(), Vec::from_iter(told));
+    }
     Ok(())
 }
 
