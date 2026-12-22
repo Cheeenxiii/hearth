@@ -66,13 +66,16 @@ pub const UPDATE_UNIT: &str = "hearth-vm-update.service";
 /// machine when the shell fails.
 const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
 
-/// User unit of the power cuts scenario that checks the player's data, the
+/// User unit of the scenarios that follow the player's data, which writes or checks it, the
 /// `SYSLOG_IDENTIFIER` it logs under, and what it logs.
 pub const DATA_UNIT: &str = "hearth-vm-data.service";
 pub const DATA_IDENTIFIER: &str = "hearth-vm-data";
 pub const DATA_WRITTEN: &str = "written";
 pub const DATA_INTACT: &str = "intact";
 pub const DATA_LOST: &str = "lost";
+
+/// User unit of the factory reset scenario that requests the reset during an update.
+pub const RESET_UNIT: &str = "hearth-vm-reset.service";
 
 /// System unit that ends the trial of a version.
 const BLESS_UNIT: &str = "systemd-bless-boot.service";
@@ -115,6 +118,19 @@ pub const ROUND_TRIPS: u32 = 50;
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when it learns a controller's button labels, the journal field
+/// that holds them, and the labels of the virtual gamepad, an Xbox 360 controller.
+const CONTROLLER_LABELS: &str = "controller labels";
+const LABELS_FIELD: &str = "F_LABELS";
+const GAMEPAD_LABELS: &str = "Xbox";
+
+/// System unit that installs the system on the internal disk, as the guest names it.
+pub const INSTALLER_UNIT: &str = "hearth-install@vda.service";
+
+/// User units of the install scenario: on the medium, starts the installation; on the
+/// installed system, checks what the installation brought from the medium.
+pub const INSTALL_UNIT: &str = "hearth-vm-install.service";
+pub const INSTALLED_UNIT: &str = "hearth-vm-installed.service";
 
 /// User unit of the services scenario.
 pub const SERVICES_UNIT: &str = "hearth-vm-services.service";
@@ -147,16 +163,27 @@ pub enum Scenario {
     /// dm-verity can tell; every boot enters emergency mode and restarts the machine,
     /// without a session.
     DamagedSystem,
-    /// The player's session applies the update on a USB drive and restarts; the new version
-    /// shows the first screen, which ends its trial.
+    /// The player's session applies the update on a USB drive and restarts. The boot loader
+    /// finds an unusable kernel image, as after a power cut right after the update: the
+    /// installed version is back and applies the update again. The new version then shows the
+    /// first screen, which ends its trial.
     Update,
-    /// As `update`, but the shell cannot start in a version on trial; after three attempts
-    /// the previous version is back, with its session.
+    /// The player's session applies the update on a USB drive and restarts, but the shell
+    /// cannot start in a version on trial; after three attempts the previous version is back,
+    /// with its session.
     Rollback,
     /// As `update`, but the power is cut at a random instant of the update, again and again;
     /// the installed version is back each time with the player's data and starts the update
     /// again, which in the end succeeds.
     PowerCuts,
+    /// The installation medium, on a USB drive, starts a session, which installs the system
+    /// on an internal disk that held the same version, and restarts; the internal disk then
+    /// boots as in `boot`, from its own system partition, with the state that the session
+    /// gave the installer.
+    Install,
+    /// The player's session requests a factory reset while an update is being written, and
+    /// restarts; the same version then boots as in `boot`, without the player's data.
+    FactoryReset,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -193,6 +220,8 @@ impl Scenario {
             Self::Update => "update",
             Self::Rollback => "rollback",
             Self::PowerCuts => "power-cuts",
+            Self::Install => "install",
+            Self::FactoryReset => "factory-reset",
             Self::Controller => "controller",
             Self::Services => "services",
             Self::Games => "games",
@@ -207,9 +236,22 @@ impl Scenario {
         matches!(self, Self::Play | Self::RoundTrips | Self::ShellKilled)
     }
 
-    /// Whether the scenario applies an update, which restarts the guest.
+    /// Whether the scenario starts an update, and then restarts the guest.
     pub fn updates(self) -> bool {
-        matches!(self, Self::Update | Self::Rollback | Self::PowerCuts)
+        matches!(
+            self,
+            Self::Update | Self::Rollback | Self::PowerCuts | Self::FactoryReset
+        )
+    }
+
+    /// Whether a USB drive is plugged in.
+    pub fn uses_usb_drive(self) -> bool {
+        self.updates() || matches!(self, Self::Services | Self::Install)
+    }
+
+    /// Whether the guest restarts by itself.
+    pub fn restarts(self) -> bool {
+        self.updates() || self.ends_before_session() || self == Self::Install
     }
 
     /// Whether every boot of the scenario ends before the session, so that the guest
@@ -281,16 +323,23 @@ pub struct Observations {
     pub games: GameChecks,
     /// Controllers the compositor saw connected.
     pub controllers_connected: u32,
+    /// The compositor learnt that a controller has the virtual gamepad's button labels.
+    pub gamepad_labels: bool,
     /// Times the compositor could not set a controller's intercept mode.
     pub intercept_mode_refusals: u32,
     pub gamepad: GamepadReplay,
     /// How the services scenario's unit ended: `Some(true)` once it finished, `Some(false)`
     /// if it failed.
     pub services: Option<bool>,
+    /// The same for the install scenario's unit of each system.
+    pub install: Option<bool>,
+    pub installed: Option<bool>,
     /// The update scenarios' unit started to apply the update.
     pub update_started: bool,
     /// The update could not be applied.
     pub update_failed: bool,
+    /// The factory reset could not be requested.
+    pub reset_failed: bool,
     pub play: Play,
     /// Boot ids seen, in order.
     boot_ids: Vec<String>,
@@ -434,6 +483,8 @@ pub struct Boot {
     pub refused: bool,
     /// What became of the player's data, in the power cuts scenario.
     pub data: Option<PlayerData>,
+    /// The system was installed on the internal disk.
+    pub installed: bool,
 }
 
 /// What the power cuts scenario's unit reports of the player's data in one boot.
@@ -558,6 +609,7 @@ impl Observations {
                         confirmed: false,
                         refused: false,
                         data: None,
+                        installed: false,
                     });
                     self.boots.len() - 1
                 }
@@ -572,20 +624,29 @@ impl Observations {
                 SystemEvent::Confirmed => boot.confirmed = true,
                 SystemEvent::Refused => boot.refused = true,
                 SystemEvent::Data(data) => boot.data = Some(data),
+                SystemEvent::Installed => boot.installed = true,
             }
         } else if let Some(message) = compositor_message(entry) {
             if message == CONTROLLER_CONNECTED {
                 self.controllers_connected += 1;
             } else if message == INTERCEPT_MODE_REFUSED {
                 self.intercept_mode_refusals += 1;
+            } else if message == CONTROLLER_LABELS {
+                self.gamepad_labels |= entry.text(LABELS_FIELD) == Some(GAMEPAD_LABELS);
             }
         } else if let Some(event) = gamepad_event(entry) {
             match event {
                 GamepadEvent::Done => self.gamepad.done = true,
                 GamepadEvent::Failed => self.gamepad.failed = true,
             }
-        } else if let Some(finished) = services_end(entry) {
+        } else if let Some(finished) = unit_end(SERVICES_UNIT, entry) {
             self.services.get_or_insert(finished);
+        } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
+            self.install.get_or_insert(finished);
+        } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
+            self.installed.get_or_insert(finished);
+        } else if unit_end(RESET_UNIT, entry) == Some(false) {
+            self.reset_failed = true;
         } else if update_started(entry) {
             self.update_started = true;
         } else if update_failed(entry) {
@@ -677,8 +738,15 @@ pub enum Verdict {
 /// - Power cuts passes once the installed version booted any number of times and the new
 ///   version once, ended its trial and passes as Boot does, with the player's data intact
 ///   in every boot after the first. It fails as Update does.
+/// - Install passes once the medium installed the system in the first boot, and the second
+///   passes as Boot does and has the state that the first gave the installer. It fails on a
+///   third boot, or if a unit of the scenario fails.
+/// - Factory reset passes once the installed version booted twice, each time without the
+///   player's data, and the second boot passes as Boot does. It fails if the reset cannot be
+///   requested.
 /// - Controller passes once Boot passes, the virtual gamepad replayed its recording and
-///   the compositor saw a controller connected; it fails if the replay fails or the
+///   the compositor saw a controller connected and one with the gamepad's button labels,
+///   which the image's udev hwdb gives it; it fails if the replay fails or the
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes and its unit finished; it fails if the unit failed.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
@@ -721,12 +789,40 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
             match evaluate(Scenario::Boot, machine, observations) {
                 Verdict::Passed
-                    if observations.gamepad.done && observations.controllers_connected > 0 =>
+                    if observations.gamepad.done
+                        && observations.controllers_connected > 0
+                        && observations.gamepad_labels =>
                 {
                     Verdict::Passed
                 }
                 Verdict::Passed | Verdict::Pending => Verdict::Pending,
                 failed @ Verdict::Failed(_) => failed,
+            }
+        }
+        Scenario::Install => {
+            for (unit, end) in [
+                (INSTALL_UNIT, observations.install),
+                (INSTALLED_UNIT, observations.installed),
+            ] {
+                if end == Some(false) {
+                    return Verdict::Failed(format!("{unit} failed"));
+                }
+            }
+            match (
+                observations.boot_ids.as_slice(),
+                observations.boots.as_slice(),
+            ) {
+                ([] | [_], _) => Verdict::Pending,
+                ([medium, _], [boot]) if boot.installed && boot.id == *medium => {
+                    match session(machine, observations, &complete, 1) {
+                        Verdict::Passed if observations.installed.is_none() => Verdict::Pending,
+                        verdict => verdict,
+                    }
+                }
+                (boots, _) => Verdict::Failed(format!(
+                    "the guest booted {} without one installation in the first",
+                    times(boots.len() as u32)
+                )),
             }
         }
         Scenario::Services => match observations.services {
@@ -738,6 +834,15 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             },
         },
         Scenario::Boot => session(machine, observations, &complete, 1),
+        Scenario::FactoryReset => {
+            if observations.reset_failed {
+                return Verdict::Failed(format!("{RESET_UNIT} failed"));
+            }
+            match reset(observations) {
+                Verdict::Passed => session(machine, observations, &complete, 1),
+                verdict => verdict,
+            }
+        }
         Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => {
             if observations.update_failed {
                 return Verdict::Failed(format!("{UPDATE_UNIT} failed"));
@@ -861,25 +966,31 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
     }
 }
 
-/// Decides the boots of the update scenarios: the installed version, then the new one, once
-/// with its trial ended or, in rollback, as often as its trial allows, before the installed
-/// version is back.
+/// Decides the boots of the update scenarios. In update: the installed version twice, as the
+/// first update is lost, then the new one with its trial ended. In rollback: the installed
+/// version, then the new one as often as its trial allows, before the installed one is back.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let versions: Vec<&str> = boots
         .iter()
         .filter_map(|boot| boot.version.as_deref())
         .collect();
-    let (Some(&installed), Some(&new)) = (versions.first(), versions.get(1)) else {
+    let Some(&installed) = versions.first() else {
         return Verdict::Pending;
     };
-    let mut expected = vec![installed];
-    if scenario == Scenario::Rollback {
-        expected.extend([new; TRIAL_BOOTS]);
-        expected.push(installed);
+    let lost = if scenario == Scenario::Rollback { 0 } else { 1 };
+    let Some(&new) = versions.iter().find(|&&version| version != installed) else {
+        return if versions.len() > lost + 1 {
+            Verdict::Failed("the update never starts".to_owned())
+        } else {
+            Verdict::Pending
+        };
+    };
+    let expected = if scenario == Scenario::Rollback {
+        [&[installed][..], &[new; TRIAL_BOOTS], &[installed]].concat()
     } else {
-        expected.push(new);
-    }
-    if installed == new || !expected.starts_with(&versions) {
+        vec![installed, installed, new]
+    };
+    if !expected.starts_with(&versions) {
         return Verdict::Failed(format!("the guest booted the versions {versions:?}"));
     }
     let confirmed = boots.iter().any(|boot| boot.confirmed);
@@ -946,6 +1057,32 @@ fn interrupted(observations: &Observations) -> Verdict {
         return Verdict::Failed(format!("{silent} boots did not reach the session"));
     }
     Verdict::Passed
+}
+
+/// Decides the boots of the factory reset scenario: the installed version twice, without the
+/// player's data each time.
+fn reset(observations: &Observations) -> Verdict {
+    match observations.boots.as_slice() {
+        _ if observations.boot_ids.len() > 2 => {
+            Verdict::Failed("the guest booted more than twice".to_owned())
+        }
+        [.., boot] if boot.emergency_mode => {
+            Verdict::Failed("a boot did not reach the session".to_owned())
+        }
+        [first, second] => match (&second.version, second.data) {
+            (Some(version), _) if first.version.as_ref() != Some(version) => Verdict::Failed(
+                format!("the guest booted the version {version} after the reset"),
+            ),
+            (_, Some(PlayerData::Intact | PlayerData::Lost)) => {
+                Verdict::Failed("the player's data outlived the reset".to_owned())
+            }
+            (Some(_), Some(PlayerData::Written)) if first.data == Some(PlayerData::Written) => {
+                Verdict::Passed
+            }
+            _ => Verdict::Pending,
+        },
+        _ => Verdict::Pending,
+    }
 }
 
 /// Decides a session in which one compositor process showed every output, saw the
@@ -1100,6 +1237,7 @@ enum SystemEvent<'a> {
     Confirmed,
     Refused,
     Data(PlayerData),
+    Installed,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
@@ -1138,6 +1276,7 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
         FAILURE_UNIT if failed => SystemEvent::InjectedFailure,
         EMERGENCY_UNIT if started => SystemEvent::EmergencyMode,
         RESCUE_UNIT if started => SystemEvent::RescueMode,
+        INSTALLER_UNIT if started => SystemEvent::Installed,
         BLESS_UNIT if started => SystemEvent::Confirmed,
         CONFIRM_UNIT if failed => SystemEvent::Refused,
         _ => return None,
@@ -1209,10 +1348,10 @@ fn gamepad_event(entry: &Entry) -> Option<GamepadEvent> {
         .then_some(GamepadEvent::Failed)
 }
 
-/// Whether an entry reports that the user manager finished the services scenario's unit
-/// (`true`) or that the unit failed (`false`).
-fn services_end(entry: &Entry) -> Option<bool> {
-    if entry.text("USER_UNIT")? != SERVICES_UNIT {
+/// Whether an entry reports that the user manager finished the oneshot unit `unit` (`true`)
+/// or that the unit failed (`false`).
+fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
+    if entry.text("USER_UNIT")? != unit {
         return None;
     }
     match entry.text("MESSAGE_ID")? {
@@ -1865,10 +2004,31 @@ mod tests {
             entries
         };
         let connected = || compositor(P1, CONTROLLER_CONNECTED);
+        let labels = |labels| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", COMPOSITOR_UNIT),
+                ("SYSLOG_IDENTIFIER", COMPOSITOR_IDENTIFIER),
+                ("_PID", P1),
+                ("MESSAGE", CONTROLLER_LABELS),
+                (LABELS_FIELD, labels),
+            ])
+        };
         assert_eq!(controller(&booted(vec![])), Verdict::Pending);
         assert_eq!(controller(&booted(vec![gamepad_done()])), Verdict::Pending);
         assert_eq!(
             controller(&booted(vec![connected(), gamepad_done()])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![
+                connected(),
+                labels("Nintendo"),
+                gamepad_done()
+            ])),
+            Verdict::Pending
+        );
+        assert_eq!(
+            controller(&booted(vec![connected(), labels("Xbox"), gamepad_done()])),
             Verdict::Passed
         );
         assert!(matches!(
@@ -1915,6 +2075,86 @@ mod tests {
             ("MESSAGE_ID", message_id),
             ("JOB_RESULT", job_result),
         ])
+    }
+
+    #[test]
+    fn factory_reset_is_decided_by_the_version_and_the_data_of_the_second_boot() {
+        let version = |boot_id: &str, version: &str| {
+            entry(&[
+                ("_BOOT_ID", boot_id),
+                ("_SYSTEMD_UNIT", VERSION_UNIT),
+                ("SYSLOG_IDENTIFIER", VERSION_IDENTIFIER),
+                ("MESSAGE", version),
+            ])
+        };
+        let data = |boot_id: &str, data: &str| {
+            entry(&[
+                ("_BOOT_ID", boot_id),
+                ("SYSLOG_IDENTIFIER", DATA_IDENTIFIER),
+                ("MESSAGE", data),
+            ])
+        };
+        let first = || vec![version("a", "1"), data("a", DATA_WRITTEN)];
+        let decide = |last: Vec<Entry>| reset(&observe(&[first(), last].concat()));
+        assert_eq!(decide(vec![]), Verdict::Pending);
+        assert_eq!(decide(vec![version("b", "1")]), Verdict::Pending);
+        assert_eq!(
+            decide(vec![version("b", "1"), data("b", DATA_WRITTEN)]),
+            Verdict::Passed
+        );
+        for last in [
+            vec![version("b", "1"), data("b", DATA_INTACT)],
+            vec![version("b", "2"), data("b", DATA_WRITTEN)],
+            vec![version("b", "1"), version("c", "1")],
+        ] {
+            assert!(matches!(decide(last), Verdict::Failed(_)));
+        }
+    }
+
+    #[test]
+    fn install_passes_once_the_installed_system_has_a_session_and_its_state() {
+        let boot_entry = |boot_id: &str| entry(&[("_BOOT_ID", boot_id), ("MESSAGE", "kernel")]);
+        let written =
+            |boot_id: &str| system_unit("1", boot_id, INSTALLER_UNIT, UNIT_STARTED_MESSAGE_ID);
+        let check = |message_id| {
+            entry(&[
+                ("USER_UNIT", INSTALLED_UNIT),
+                ("MESSAGE_ID", message_id),
+                ("JOB_RESULT", "done"),
+            ])
+        };
+        let up = || vec![frame_1(P1), frame_2(P1), started(), shell_started()];
+        let install = |boots: Vec<Vec<Entry>>| {
+            evaluate(
+                Scenario::Install,
+                machine(&outputs()),
+                &observe(&boots.concat()),
+            )
+        };
+        // Skipped on the medium by its condition, the unit of the installed system is logged
+        // there as started too.
+        let medium = || {
+            let units = vec![check(UNIT_STARTED_MESSAGE_ID), written("a")];
+            [vec![boot_entry("a")], up(), units].concat()
+        };
+        let disk = || [vec![boot_entry("b")], up()].concat();
+        assert_eq!(install(vec![medium()]), Verdict::Pending);
+        assert_eq!(install(vec![medium(), disk()]), Verdict::Pending);
+        assert_eq!(
+            install(vec![medium(), disk(), vec![check(UNIT_STARTED_MESSAGE_ID)]]),
+            Verdict::Passed
+        );
+        assert!(matches!(
+            install(vec![medium(), disk(), vec![check(UNIT_FAILED_MESSAGE_ID)]]),
+            Verdict::Failed(reason) if reason.contains(INSTALLED_UNIT)
+        ));
+        for boots in [
+            vec![vec![boot_entry("a")], disk()],
+            vec![medium(), vec![written("b")]],
+            vec![medium(), disk(), vec![boot_entry("c")]],
+        ] {
+            assert!(matches!(install(boots), Verdict::Failed(_)));
+        }
     }
 
     #[test]
@@ -2079,22 +2319,32 @@ mod tests {
         let installed = [vec![version("a", "1")], up()].concat();
         let new = |boot_id: &str| vec![version(boot_id, "2")];
 
-        let update = |last: Vec<Entry>| decide(Scenario::Update, vec![installed.clone(), last]);
+        let update = |last: Vec<Entry>| {
+            let again = [vec![version("b", "1")], up()].concat();
+            decide(Scenario::Update, vec![installed.clone(), again, last])
+        };
         assert_eq!(update(vec![]), Verdict::Pending);
-        assert_eq!(update([new("b"), up()].concat()), Verdict::Pending);
+        assert_eq!(update([new("c"), up()].concat()), Verdict::Pending);
         assert_eq!(
-            update([new("b"), vec![confirmed("b")]].concat()),
+            update([new("c"), vec![confirmed("c")]].concat()),
             Verdict::Pending,
-            "the first boot's session does not count for the second"
+            "the sessions of other boots do not count for the last"
         );
         assert_eq!(
-            update([new("b"), up(), vec![confirmed("b")]].concat()),
+            update([new("c"), up(), vec![confirmed("c")]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
-            update(vec![version("b", "1")]),
-            Verdict::Failed(reason) if reason.contains("booted the versions")
+            update(vec![version("c", "1")]),
+            Verdict::Failed(reason) if reason.contains("never starts")
         ));
+        assert!(
+            matches!(
+                decide(Scenario::Update, vec![installed.clone(), new("b")]),
+                Verdict::Failed(reason) if reason.contains("booted the versions")
+            ),
+            "the first update was not lost"
+        );
 
         let refused = |boot_id: &str| {
             [
@@ -2117,7 +2367,14 @@ mod tests {
         let back = [vec![version("e", "1")], up()].concat();
         assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
         assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
-        assert!(matches!(rollback(&["b", "c"], back), Verdict::Failed(_)));
+        assert!(matches!(
+            rollback(&["b", "c"], back.clone()),
+            Verdict::Failed(_)
+        ));
+        assert!(matches!(
+            rollback(&[], back),
+            Verdict::Failed(reason) if reason.contains("never starts")
+        ));
         assert!(matches!(
             rollback(&["b"], vec![confirmed("b")]),
             Verdict::Failed(reason) if reason.contains("without a shell")
@@ -2156,6 +2413,7 @@ mod tests {
             confirmed,
             refused: false,
             data,
+            installed: false,
         };
         let (written, intact) = (Some(PlayerData::Written), Some(PlayerData::Intact));
         let first = boot("a", "1", written, false);

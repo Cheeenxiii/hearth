@@ -6,8 +6,7 @@ import Hearth.Shell
 
 // What the buttons do on this screen, at the bottom margin; the caller
 // places it across. The primary action last. `hints` is a list of
-// `{ button, label }`, `button` a HintBar.Button. Until the button glyphs
-// are vendored, a button is named in text.
+// `{ button, label }`, `button` a HintBar.Button.
 Row {
     id: root
 
@@ -22,31 +21,32 @@ Row {
     required property int buttonLabels
     property var hints: []
 
-    // The name printed on the button: accept is the south face button, back
-    // the east one, menu the one on the right of the middle; the D-pad has the
-    // same name everywhere. Without known labels, those of the interaction
-    // specification's hint column.
-    function buttonName(button) {
+    // Accept is the south face button, back the east one, menu the one on the
+    // right of the middle, drawn as printed. On an unknown controller, accept
+    // and back are drawn by their positions and menu by its three lines.
+    function glyph(button) {
         if (button === HintBar.LeftRight)
-            return qsTr("D-pad");
+            return "xbox_dpad_horizontal_outline";
         if (button === HintBar.Menu) {
             switch (buttonLabels) {
             case Shell.PlayStation:
-                return qsTr("Options");
+                return "playstation5_button_options";
             case Shell.Nintendo:
-                return "+";
+                return "switch_button_plus";
             default:
-                return qsTr("Menu");
+                return "xbox_button_menu";
             }
         }
         const accept = button === HintBar.Accept;
         switch (buttonLabels) {
+        case Shell.Xbox:
+            return accept ? "xbox_button_a" : "xbox_button_b";
         case Shell.PlayStation:
-            return accept ? qsTr("Cross") : qsTr("Circle");
+            return accept ? "playstation_button_cross" : "playstation_button_circle";
         case Shell.Nintendo:
-            return accept ? "B" : "A";
+            return accept ? "xbox_button_b" : "xbox_button_a";
         default:
-            return accept ? "A" : "B";
+            return accept ? "switch_buttons_down_outline" : "switch_buttons_right_outline";
         }
     }
 
@@ -64,14 +64,14 @@ Row {
 
             spacing: root.metrics.hintGlyphGap
 
-            UiText {
-                metrics: root.metrics
-                textStyle: UiText.Label
-                color: Tokens.textSecondary
-                text: root.buttonName(hint.modelData.button)
+            ButtonGlyph {
+                name: root.glyph(hint.modelData.button)
+                size: root.metrics.glyphSize
+                color: Tokens.textPrimary
             }
 
             UiText {
+                anchors.verticalCenter: parent.verticalCenter
                 metrics: root.metrics
                 textStyle: UiText.Label
                 text: hint.modelData.label

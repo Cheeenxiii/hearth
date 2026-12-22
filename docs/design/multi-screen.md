@@ -43,7 +43,7 @@ A companion view of the focused game: art (`companionArt`), "Paused" if suspende
 
 ## Secondary output during a one-screen game
 
-The compositor dims the secondary home. The shell shows one block, its left edge at `marginX`, in `textTertiary` on flat `bgBase`: the time (`companionClockSize`), then a heading line "Now playing: <title>", then a line in label type with the HOME glyph and "opens the menu". To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
+The compositor dims the secondary home. The shell shows one block, its left edge at `marginX`, in `textTertiary` on flat `bgBase`: the time (`companionClockSize`), then a heading line "Now playing: <title>", then "HOME opens the menu" in label type, in text because the glyph set has a HOME button for single brands only. To limit burn-in on OLED panels the block moves to a new position within `burnInShift` every minute. Blanking the output after a period without input needs an idle signal that only the compositor can give, since the shell receives no input during play ([open question 5](README.md#open-questions)).
 
 ## Two-screen game on two outputs
 
@@ -51,7 +51,7 @@ Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit. T
 
 ## One output
 
-A two-screen game alone on one output is shown side by side, as [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml) defines; scale and spacing are the compositor's. The HOME menu's "Layout" row (M4), a value row that left and right cycle, shows only while both screens share one output and offers, once the protocol carries it ([open question 2](README.md#open-questions)):
+A two-screen game alone on one output is shown side by side, as [`hearth-game-v1`](../../protocols/wayland/hearth-game-v1.xml) defines; scale and spacing are the compositor's. The HOME menu's "Layout" row (M6), a value row that left and right cycle, shows only while both screens share one output and offers, once the protocol carries it ([open question 2](README.md#open-questions)):
 
 | Layout | Description |
 |---|---|

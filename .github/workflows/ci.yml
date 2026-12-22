@@ -1,3 +1,4 @@
+# The fast checks, on every push. What only a merge waits for is in image.yml.
 name: CI
 
 on:
@@ -19,6 +20,24 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  scope:
+    name: Does it change the code?
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.changes.outputs.related }}
+    steps:
+      - uses: actions/checkout@v4
+      # The shell's tests read the navigation graph, docs/design/navigation.toml.
+      - id: changes
+        uses: ./.github/actions/changes
+        with:
+          unrelated: \.md$|^tools/navigation/
+
   reuse:
     name: REUSE compliance
     if: github.event_name != 'schedule'
@@ -42,133 +61,62 @@ jobs:
           python3 -B tools/navigation/gen.py "$RUNNER_TEMP/navigation.toml"
           diff -u docs/design/navigation.toml "$RUNNER_TEMP/navigation.toml"
 
-  rust:
-    name: Format, lint, test (levels 1 and 2)
-    if: github.event_name != 'schedule'
+  lint:
+    name: Format and lint
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/workspace
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo xtask cores check
+
+  test:
+    name: Tests, levels 1 and 2 (${{ matrix.crates }})
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - crates: game host
+            qt: false
+            build: --package hearth-compositor
+            test: --package hearth-emu
+          - crates: all others
+            qt: true
+            test: --workspace --exclude hearth-emu
     env:
       # Full debug info of the whole workspace outgrows the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
-      - name: Install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
-            libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
-            libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
-            libegl-mesa0 libgl1-mesa-dri \
-            pipewire pipewire-bin wireplumber dbus dbus-daemon
-      # Qt 6.8 LTS for hearth-shell (ADR 0010). The Linux desktop base
-      # package carries QtWaylandClient, its private headers and
-      # qtwaylandscanner.
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+      - uses: ./.github/actions/workspace
         with:
-          version: "6.8.3"
-          host: linux
-          target: desktop
-          arch: linux_gcc_64
-          cache: true
-      - name: Point the build at Qt
-        run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
-      - name: Install the toolchain pinned in rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - run: cargo xtask cores check
-
-  shell-screens:
-    name: Shell captures at four output sizes
-    if: github.event_name != 'schedule'
-    # Its game unit has PrivatePIDs=, which needs systemd 257 or later.
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
-            libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
-            libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
-            libegl-mesa0 libgl1-mesa-dri \
-            libwayland-egl1 dbus dbus-daemon dbus-user-session fontconfig \
-            pipewire pipewire-bin wireplumber
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.3"
-          host: linux
-          target: desktop
-          arch: linux_gcc_64
-          cache: true
-      - name: Point the build at Qt
-        run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
-      - name: Install the interface typeface
-        run: |
-          image/fetch-typeface.sh ~/.local/share/fonts
-          fc-cache --force
-      # The shell starts a game on the systemd user manager, as in the image.
-      - name: Start a user service manager
-        run: |
-          # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
-          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-          sudo loginctl enable-linger "$USER"
-          timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          systemctl --user daemon-reload
-          systemctl --user start pipewire.service wireplumber.service
-          # Game units see /home, /tmp and /run replaced.
-          sudo install -d --owner="$USER" /var/lib/hearth-shell-screens
-      - name: Install the toolchain pinned in rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: Capture the shell
-        run: |
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          cargo xtask shell-screens --out target/shell-screens --games-dir /var/lib/hearth-shell-screens
-      - name: Show the journal of the game units
-        if: failure()
-        run: |
-          systemctl --version
-          journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
-      - name: Upload the captures
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shell-screens
-          path: target/shell-screens
-          if-no-files-found: error
+          qt: ${{ matrix.qt }}
+          cache-key: ${{ matrix.crates }}
+      # The game host's harness runs the compositor binary of target/debug.
+      - if: ${{ matrix.build }}
+        run: cargo build --locked ${{ matrix.build }}
+      - run: cargo test --locked ${{ matrix.test }}
 
   cores:
     name: Libretro cores (level 2)
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
-            libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
-            libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev \
-            libegl-mesa0 libgl1-mesa-dri \
-            pipewire pipewire-bin wireplumber dbus dbus-daemon \
-            g++ make cmake git python3
-      - name: Install the toolchain pinned in rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/workspace
+        with:
+          packages: g++ make cmake git python3
+          qt: false
       # A core is built by the runner image's toolchain. `ImageOS` and
       # `ImageVersion` are in the runner's environment, not in the `env` context.
       - name: Identify the runner image
@@ -197,7 +145,8 @@ jobs:
 
   games-systemd:
     name: Game units under a systemd user manager
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     # PrivatePIDs= needs systemd 257 or later.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -206,6 +155,8 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --package hearth-games --test systemd --locked -- -D warnings
       - name: Build the checks
         run: |
@@ -236,7 +187,8 @@ jobs:
 
   dependencies:
     name: Dependency policy
-    if: github.event_name != 'schedule'
+    needs: scope
+    if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -255,3 +207,19 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories
+
+  checks:
+    name: Checks
+    if: ${{ always() && github.event_name != 'schedule' }}
+    needs: [scope, reuse, navigation, lint, test, cores, games-systemd, dependencies]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Everything the change needs passed
+        env:
+          CODE: ${{ needs.scope.outputs.code }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          SKIPPED: ${{ contains(needs.*.result, 'skipped') }}
+        run: |
+          test "$FAILED" = false
+          test "$SKIPPED" = false || test "$CODE" = false

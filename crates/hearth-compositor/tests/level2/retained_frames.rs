@@ -4,14 +4,14 @@
 
 use std::thread;
 
-use anyhow::{Context, ensure};
+use anyhow::{Context, bail, ensure};
 
 use crate::client::{Client, Fill, Role, ShellEvent, WindowSpec};
 use crate::expected::{self, Rect, opaque};
 use crate::harness::Compositor;
 use crate::scenario::{
-    DIM_FADE, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game, foreground_game,
-    show_home, show_overlay, start_shell,
+    DIM_FADE, FADE_ATTEMPTS, GAME_A, GAME_B, HOME, TRANSITION, capture_centre, connect_game,
+    foreground_game, show_home, show_overlay, shows_blend, start_shell,
 };
 
 const OUTPUT: &str = "HDMI-A-1";
@@ -77,7 +77,7 @@ fn retained(shell: &Client) -> Vec<String> {
 }
 
 #[test]
-fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_maps() -> anyhow::Result<()>
+fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_shows() -> anyhow::Result<()>
 {
     let compositor = start()?;
     let mut shell = start_shell(&compositor)?;
@@ -103,6 +103,63 @@ fn a_disconnected_shell_leaves_its_home_and_subsurface_until_a_new_home_maps() -
 
     shell.destroy_window(home)?;
     capture_centre(&compositor, OUTPUT, expected::BG_BASE, 0)?.check(expected::compositor_image)
+}
+
+/// Starts a shell, then another once the first is gone. Whether both fades
+/// were caught while they ran.
+fn catches_both_fades() -> anyhow::Result<bool> {
+    // Small, so that several captures fit in a fade.
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:320x240")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(HOME)).role(Role::Home))?;
+    let first = shows_blend(&compositor, OUTPUT, expected::BG_BASE, opaque(HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(HOME), 0)?;
+
+    drop(shell);
+    compositor.wait_log("home frame retained")?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::new(Fill::OpaqueWithAlpha(NEW_HOME)).role(Role::Home))?;
+    let second = shows_blend(&compositor, OUTPUT, opaque(HOME), opaque(NEW_HOME))?;
+    capture_centre(&compositor, OUTPUT, opaque(NEW_HOME), 0)?;
+    compositor.wait_log("retained frame replaced")?;
+    Ok(first && second)
+}
+
+#[test]
+fn the_first_home_fades_in_over_the_compositor_image_then_over_the_retained_frame()
+-> anyhow::Result<()> {
+    for _ in 0..FADE_ATTEMPTS {
+        if catches_both_fades()? {
+            return Ok(());
+        }
+    }
+    bail!("no fade was caught while it ran in {FADE_ATTEMPTS} attempts")
+}
+
+/// Maps a home while another fades in. Whether both faded in, as the second
+/// does when it maps soon enough.
+fn both_homes_fade_in() -> anyhow::Result<bool> {
+    let compositor = Compositor::start(&[&format!("{OUTPUT}:320x240")])?;
+    compositor.wait_first_frame(OUTPUT)?;
+    let mut shell = start_shell(&compositor)?;
+    shell.show(WindowSpec::opaque(HOME).role(Role::Home))?;
+    shell.show(WindowSpec::opaque(NEW_HOME).role(Role::Home))?;
+    capture_centre(&compositor, OUTPUT, opaque(NEW_HOME), 0)?;
+    // The first fade ends no later than the second; one line would be the
+    // first's alone.
+    thread::sleep(TRANSITION);
+    Ok(compositor.log()?.matches("home faded in").count() == 2)
+}
+
+#[test]
+fn a_home_that_maps_while_another_fades_in_fades_in_too() -> anyhow::Result<()> {
+    for _ in 0..FADE_ATTEMPTS {
+        if both_homes_fade_in()? {
+            return Ok(());
+        }
+    }
+    bail!("the second home never faded in, in {FADE_ATTEMPTS} attempts")
 }
 
 #[test]
