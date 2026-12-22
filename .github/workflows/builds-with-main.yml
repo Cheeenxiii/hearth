@@ -8,10 +8,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Only the last state of main counts.
+# Only the last state of main waits. The run in progress ends first: a run saves
+# the cache of the next ones at its end, and main can move faster than it ends.
 concurrency:
   group: builds-with-main
-  cancel-in-progress: true
 
 permissions:
   contents: read
