@@ -227,8 +227,9 @@ impl Library {
             self.stage_one(candidate, interrupt, &mut |bytes| progress(bytes, 0))?
         };
         let game = self.install(candidate, catalog, id, &sha1, cover, staging);
-        if several {
-            self.forget_kept()?;
+        // The copy left its staging directory, whatever the outcome.
+        if several && let Err(error) = self.forget_kept() {
+            warn!(%error, "the record of a copy that ended stays until the next start");
         }
         game
     }

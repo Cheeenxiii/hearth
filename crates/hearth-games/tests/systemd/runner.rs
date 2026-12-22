@@ -20,7 +20,7 @@ use hearth_games::{
 };
 use zbus::{Connection, proxy};
 
-use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED};
+use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED, TRACK};
 
 pub const ENGINE_ID: &str = "probe";
 
@@ -28,7 +28,7 @@ pub const ENGINE_ID: &str = "probe";
 const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
 
 /// Checks the probe engine reports besides one `hidden:<path>` per target.
-const PROBE_CHECKS: [&str; 7] = [
+const PROBE_CHECKS: [&str; 9] = [
     "no-ipv4",
     "no-ipv6",
     "save-dir-writable",

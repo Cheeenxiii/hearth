@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::TryLockError;
 
 use hearth_games::GameId;
 use rusqlite::params;
@@ -52,8 +52,12 @@ impl Library {
         self.tidy_kept()
     }
 
-    /// Bytes of the copy kept, which count as free: they are given up when needed.
+    /// Bytes of the copy kept, which count as free: they are given up when needed. None
+    /// while an import runs, which may be going on with that copy.
     pub(crate) fn kept_size(&self) -> Result<u64> {
+        if let Err(TryLockError::WouldBlock) = self.import_lock.try_lock() {
+            return Ok(0);
+        }
         let size: i64 =
             self.db()
                 .query_row("SELECT COALESCE(SUM(size), 0) FROM kept_files", [], |row| {
@@ -327,20 +331,15 @@ impl<'a> Copy<'a> {
     }
 }
 
-/// What tells the copy of a game from that of another: the paths, sizes and modification
-/// times of its files. Files changed since have another key, and are copied from the start.
+/// What tells the copy of a game from that of another: the paths, sizes and versions of its
+/// files. Files changed since have another key, and are copied from the start.
 fn copy_key(files: &[GameFile]) -> String {
     let mut key = Sha256::new();
     for file in files {
         key.update(file.path.as_bytes());
         key.update([0]);
         key.update(file.found.size.to_le_bytes());
-        let modified = file
-            .found
-            .modified
-            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .map_or(0, |since| since.as_nanos());
-        key.update(modified.to_le_bytes());
+        key.update(file.found.version.to_le_bytes());
     }
     GameId::from_digest(key.finalize().into()).to_string()
 }

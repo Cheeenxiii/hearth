@@ -334,6 +334,86 @@ fn a_disc_that_lacks_a_file_or_leaves_its_folder_is_refused() -> TestResult {
 }
 
 #[test]
+fn a_disc_the_console_cannot_store_does_not_end_the_import() -> TestResult {
+    let console = Console::new()?;
+    let long = vec!["x".repeat(200); 6].join("/");
+    let long_sheet = format!("FILE {long} BINARY");
+    console.put(
+        "a.zip",
+        &zip(&[
+            ("nested.cue", b"FILE x BINARY\nFILE x/y BINARY"),
+            ("x", ONE),
+            ("x/y", TWO),
+            ("long.cue", long_sheet.as_bytes()),
+            (&long, ONE),
+        ])?,
+    )?;
+    console.put("good.gba", b"good")?;
+    let found = console.scan()?;
+    let reasons: Vec<_> = found.refused.iter().map(|refused| refused.reason).collect();
+    assert_eq!(reasons, [Reason::NotRecognised; 2]);
+    let report = console.import()?;
+    assert_eq!(report.not_imported, []);
+    assert_eq!(report.imported, [GameId::from_digest(digest(b"good"))]);
+    Ok(())
+}
+
+#[test]
+fn an_archive_of_endless_sheets_is_listed_in_part() -> TestResult {
+    let console = Console::new()?;
+    let sheet: String = (0..90).map(|n| format!("FILE {n} BINARY\n")).collect();
+    let mut entries: Vec<(String, &[u8])> = (0..90).map(|n| (n.to_string(), ONE)).collect();
+    entries.extend((0..200).map(|n| (format!("{n}.cue"), sheet.as_bytes())));
+    let entries: Vec<_> = entries
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), *bytes))
+        .collect();
+    console.put("a.zip", &zip(&entries)?)?;
+    let names = console.scan()?.games.len();
+    assert_eq!(names, 10_000 / 91);
+    Ok(())
+}
+
+#[test]
+fn a_sheet_with_text_that_is_not_utf8_is_read() -> TestResult {
+    let console = Console::new()?;
+    console.put("a.cue", b"TITLE \"Pok\xe9mon\"\nFILE a.bin BINARY")?;
+    console.put("a.bin", ONE)?;
+    console.put("b.cue", b"FILE \"Pok\xe9mon.bin\" BINARY")?;
+    let found = console.scan()?;
+    assert_eq!(found.games.len(), 1);
+    assert_eq!(found.refused.len(), 1);
+    assert_eq!(found.refused[0].reason, Reason::NotRecognised);
+    Ok(())
+}
+
+/// Two versions of a disc in archives of the same date, whose tracks have the same sizes.
+#[test]
+fn a_copy_never_goes_on_with_another_version_of_an_archive() -> TestResult {
+    let console = Console::new()?;
+    let disc = |one: &'static [u8]| -> [(&str, &[u8]); 3] {
+        [
+            ("Game.cue", SHEET.as_bytes()),
+            ("Game (Track 1).bin", one),
+            ("Game (Track 2).bin", TWO),
+        ]
+    };
+    let archive = console.put("a.zip", &zip(&disc(ONE))?)?;
+    console.cut_short(SHEET.len() + ONE.len(), Interruption::DriveRemoved)?;
+    change_unseen(&archive, &zip(&disc(b"THE DATA TRACK"))?)?;
+    let (report, kept) = console.resume()?;
+    assert_eq!(kept, 0);
+    assert_eq!(
+        report.imported,
+        [GameId::of_files(vec![
+            digest(b"THE DATA TRACK"),
+            digest(TWO)
+        ])]
+    );
+    Ok(())
+}
+
+#[test]
 fn archives_and_packages_hold_discs() -> TestResult {
     let console = Console::new()?;
     let disc: [(&str, &[u8]); 3] = [

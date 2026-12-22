@@ -11,6 +11,10 @@ use crate::cue;
 use crate::format::{GameFormat, Layout};
 use crate::package::{self, Archive, PackageError};
 
+/// Longest path of a file below `content/`, in bytes, which leaves the system room for the
+/// directories above it.
+const PATH_LIMIT: usize = 1024;
+
 /// Where a file is.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum At {
@@ -67,8 +71,9 @@ pub(crate) struct GameFile {
 pub(crate) struct Found {
     pub at: At,
     pub size: u64,
-    /// When the drive says it was last changed; for an entry, its archive.
-    pub modified: Option<SystemTime>,
+    /// What another file of the same name and size likely has otherwise: the time the drive
+    /// gives for its last change, in nanoseconds, or the CRC-32 of an entry.
+    pub version: u128,
 }
 
 /// The folder a game was found in, on a drive or in an archive.
@@ -93,10 +98,15 @@ pub(crate) fn of_game(
     };
     // Paths that differ by case alone would be one file to some games.
     let mut paths = HashSet::new();
-    for file in &files {
-        if !paths.insert(file.path.to_lowercase()) {
-            return Err(PackageError::NotRecognised);
-        }
+    let distinct = files
+        .iter()
+        .all(|file| paths.insert(file.path.to_lowercase()));
+    let in_a_file = |path: &String| {
+        path.match_indices('/')
+            .any(|(end, _)| paths.contains(&path[..end]))
+    };
+    if !distinct || paths.iter().any(in_a_file) {
+        return Err(PackageError::NotRecognised);
     }
     Ok(files)
 }
@@ -111,9 +121,12 @@ pub(crate) fn locate(folder: &mut dyn Folder, path: &str) -> Result<Found, Packa
 }
 
 /// Whether a path a game gives can be kept as it is below `content/`: relative, of plain
-/// names, with the separator of the console.
+/// names, with the separator of the console, and not too long. A replacement character
+/// stands for bytes that were not UTF-8.
 fn is_storable(path: &str) -> bool {
-    !path.contains(|c: char| c == '\\' || c.is_control())
+    path.len() <= PATH_LIMIT
+        && !path
+            .contains(|c: char| matches!(c, '\\' | char::REPLACEMENT_CHARACTER) || c.is_control())
         && path
             .split('/')
             .all(|name| !matches!(name, "" | "." | "..") && name.len() <= 255)
@@ -193,7 +206,11 @@ impl Folder for DriveFolder {
             if names.peek().is_none() {
                 return Ok(metadata.is_file().then(|| Found {
                     size: metadata.len(),
-                    modified: metadata.modified().ok(),
+                    version: metadata
+                        .modified()
+                        .ok()
+                        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                        .map_or(0, |since| since.as_nanos()),
                     at: At::File(child),
                 }));
             }
@@ -218,8 +235,6 @@ pub(crate) struct ArchiveFolder<'a> {
     pub names: &'a Names<usize>,
     /// The start of the names in the folder: empty, or ending with `/`.
     pub folder: &'a str,
-    /// When the archive was last changed.
-    pub modified: Option<SystemTime>,
 }
 
 impl Folder for ArchiveFolder<'_> {
@@ -227,11 +242,7 @@ impl Folder for ArchiveFolder<'_> {
         let Some(&index) = self.names.get(&format!("{}{path}", self.folder)) else {
             return Ok(None);
         };
-        Ok(Some(Found {
-            size: package::readable_size(self.archive, index)?,
-            modified: self.modified,
-            at: At::Entry(index),
-        }))
+        package::found(self.archive, index).map(Some)
     }
 
     fn read(&mut self, file: &Found, limit: u64) -> Result<Vec<u8>, PackageError> {
@@ -251,6 +262,7 @@ mod tests {
         let long = "x".repeat(256);
         for path in [
             "",
+            "a\u{fffd}b",
             "/game.bin",
             "a//b",
             "./a",

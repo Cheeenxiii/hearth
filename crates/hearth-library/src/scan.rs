@@ -25,6 +25,10 @@ use crate::title;
 /// Deepest folder level searched, the drive's root being level 0.
 const MAX_DEPTH: usize = 16;
 
+/// Most files listed for the games of several files of one archive, whose sheets may each
+/// name the same ones.
+const ARCHIVE_FILES_LIMIT: usize = 10_000;
+
 /// A game found on a drive.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Candidate {
@@ -294,11 +298,22 @@ impl Library {
                     return Ok(None);
                 }
                 files += 1;
-                unread |= !examine(&path, systems, &mut folder, &images, &mut contents);
+                unread |= !examine(
+                    &path,
+                    systems,
+                    &mut folder,
+                    &images,
+                    interrupt,
+                    &mut contents,
+                );
                 checked(files);
             }
         }
 
+        // The last file may have ended early.
+        if interrupt.get().is_some() {
+            return Ok(None);
+        }
         // What could not be read may be the start of a removal.
         if unread && interrupt.wait(REMOVAL_REPORTED_WITHIN).is_some() {
             return Ok(None);
@@ -330,12 +345,13 @@ fn may_hold_games(name: &str) -> bool {
 }
 
 /// Adds what the file at `path` holds to `contents`; false when the drive failed a read.
-/// `images` are those of its `folder`.
+/// `images` are those of its `folder`. Ends early once `interrupt` is set.
 fn examine(
     path: &Path,
     systems: &[SystemId],
     folder: &mut DriveFolder,
     images: &Images<PathBuf>,
+    interrupt: &Interrupt,
     contents: &mut DriveContents,
 ) -> bool {
     let name = path
@@ -426,8 +442,16 @@ fn examine(
     }
     let alone = games.len() == 1;
     let mut names = None;
+    let mut listed = 0;
     for (entry, cover) in games {
+        if interrupt.get().is_some() {
+            break;
+        }
         let files = match entry_files(path, &mut archive, &entry, &mut names) {
+            Ok(files) if listed + files.len() > ARCHIVE_FILES_LIMIT => {
+                warn!(path = %path.display(), "too many files in the games of an archive");
+                break;
+            }
             Ok(files) => files,
             Err(error) => {
                 read &= error != PackageError::Unreadable;
@@ -438,6 +462,7 @@ fn examine(
                 continue;
             }
         };
+        listed += files.len();
         contents.games.push(Candidate {
             title: title::clean(format::stem(&entry.name)),
             size: size_of(entry.size, &files),
@@ -464,7 +489,10 @@ fn entry_files(
     if game.format.layout == Layout::OneFile {
         return Ok(Vec::new());
     }
-    let names = names.get_or_insert_with(|| package::names(archive));
+    let names = match names {
+        Some(names) => names,
+        None => names.insert(package::names(archive)?),
+    };
     let name = game.name.replace('\\', "/");
     let base = format::base_name(&name);
     let mut folder = ArchiveFolder {
@@ -472,9 +500,6 @@ fn entry_files(
         archive,
         names,
         folder: &name[..name.len() - base.len()],
-        modified: fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .ok(),
     };
     files::of_game(game.format, base, &mut folder)
 }

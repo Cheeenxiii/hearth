@@ -17,8 +17,8 @@ pub(crate) fn files(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>
         return Err(PackageError::NotRecognised);
     }
     let text = folder.read(&sheet, SHEET_LIMIT)?;
-    let text = str::from_utf8(&text).map_err(|_| PackageError::NotRecognised)?;
-    let tracks = tracks(text);
+    let text = String::from_utf8_lossy(&text);
+    let tracks = tracks(&text);
     if tracks.is_empty() {
         return Err(PackageError::Damaged);
     }
@@ -40,8 +40,8 @@ pub(crate) fn files(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>
     Ok(files)
 }
 
-/// The files that the `FILE` commands of a sheet name, each once. A name is in quotes, or
-/// ends at the first space.
+/// The files that the `FILE` commands of a sheet name, each once, up to the first over
+/// [`TRACK_LIMIT`]. A name is in quotes, or ends at the first space.
 fn tracks(sheet: &str) -> Vec<&str> {
     let mut tracks = Vec::new();
     for line in sheet.trim_start_matches('\u{feff}').lines() {
@@ -60,6 +60,9 @@ fn tracks(sheet: &str) -> Vec<&str> {
             && !tracks.contains(&name)
         {
             tracks.push(name);
+            if tracks.len() > TRACK_LIMIT {
+                break;
+            }
         }
     }
     tracks
@@ -78,5 +81,7 @@ mod tests {
         assert_eq!(tracks(sheet), ["Game (Track 1).bin", "Track2.bin"]);
         assert!(tracks("FILE").is_empty());
         assert_eq!(tracks("FILE \"unclosed.bin"), ["unclosed.bin"]);
+        let long: String = (0..200).map(|n| format!("FILE {n}.bin BINARY\n")).collect();
+        assert_eq!(tracks(&long).len(), TRACK_LIMIT + 1);
     }
 }

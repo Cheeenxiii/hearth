@@ -18,7 +18,7 @@ use zip::read::{ArchiveOffset, Config};
 use zip::result::ZipError;
 
 use crate::cover::{ArtFormat, COVER_LIMIT, Cover, Images};
-use crate::files::{At, Names};
+use crate::files::{At, Found, Names};
 use crate::format::{self, GameFormat};
 use crate::title;
 
@@ -227,19 +227,32 @@ pub(crate) fn games(
 
 /// Every file of an archive by its name with `/` as separator, for the games that need
 /// others beside them.
-pub(crate) fn names(archive: &mut Archive) -> Names<usize> {
-    Names::new((0..archive.len()).filter_map(|index| {
-        let file = archive.by_index_raw(index).ok()?;
-        let name = file.name().ok()?.replace('\\', "/");
-        file.is_file().then_some((name, index))
-    }))
+pub(crate) fn names(archive: &mut Archive) -> Result<Names<usize>, PackageError> {
+    let mut names = Vec::new();
+    for index in 0..archive.len() {
+        let file = match archive.by_index_raw(index).map_err(from_zip) {
+            Ok(file) => file,
+            Err(PackageError::Unreadable) => return Err(PackageError::Unreadable),
+            Err(_) => continue,
+        };
+        if let Ok(name) = file.name()
+            && file.is_file()
+        {
+            names.push((name.replace('\\', "/"), index));
+        }
+    }
+    Ok(Names::new(names))
 }
 
-/// The size of the entry at `index`, if it can be read, as its archive declares it.
-pub(crate) fn readable_size(archive: &mut Archive, index: usize) -> Result<u64, PackageError> {
+/// The entry at `index`, if it can be read, as its archive declares it.
+pub(crate) fn found(archive: &mut Archive, index: usize) -> Result<Found, PackageError> {
     let file = archive.by_index_raw(index).map_err(from_zip)?;
     check_readable(&file)?;
-    Ok(file.size())
+    Ok(Found {
+        at: At::Entry(index),
+        size: file.size(),
+        version: file.crc32().into(),
+    })
 }
 
 /// Whether the archive holds a package manifest.
