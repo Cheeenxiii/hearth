@@ -25,7 +25,7 @@ Item {
     readonly property real calloutStep: Math.min(metrics.calloutHeight + metrics.space1, (metrics.contentBottom - calloutsTop - 2 * metrics.space4) / rightButtons.length)
     readonly property real calloutHeight: calloutStep - metrics.space1
     readonly property real calloutWidth: Math.min(metrics.calloutWidth, (width - 2 * metrics.marginX) * 0.28)
-    readonly property real calloutsTop: metrics.contentTop + metrics.rowHeight + metrics.space4
+    readonly property real calloutsTop: metrics.contentTop + layoutRow.height + metrics.space4
     readonly property real calloutsLeft: width - metrics.marginX - calloutWidth
     // The left stick is above the D-pad on some controllers, under it on
     // others; their callouts follow, so that no two lines cross.
@@ -115,6 +115,8 @@ Item {
     }
 
     MenuRow {
+        id: layoutRow
+
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.metrics.contentTop
         width: Math.min(root.metrics.dialogWidth, root.width - 2 * root.metrics.marginX)

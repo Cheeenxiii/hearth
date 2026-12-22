@@ -81,7 +81,6 @@ const ICONS: [(&str, &str); 33] = [
         "hard-drive",
         include_str!("../assets/phosphor/hard-drive-fill.svg"),
     ),
-    ("house", include_str!("../assets/phosphor/house-fill.svg")),
     ("info", include_str!("../assets/phosphor/info-fill.svg")),
     (
         "monitor",
@@ -103,6 +102,7 @@ const ICONS: [(&str, &str); 33] = [
         include_str!("../assets/phosphor/squares-four-fill.svg"),
     ),
     ("sun", include_str!("../assets/phosphor/sun-fill.svg")),
+    ("usb", include_str!("../assets/phosphor/usb-fill.svg")),
     (
         "warning",
         include_str!("../assets/phosphor/warning-fill.svg"),

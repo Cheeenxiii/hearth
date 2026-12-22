@@ -181,12 +181,10 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum MenuEntry {
-        Resume,
-        ReturnHome,
-        CloseGame,
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        CloseGame,
         SleepEntry,
         PowerEntry,
     }
@@ -598,7 +596,7 @@ pub mod ffi {
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
-        #[qproperty(QString, import_title, READ = import_title, NOTIFY = import_changed)]
+        #[qproperty(i32, import_copying, READ = import_copying, NOTIFY = import_changed)]
         #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
         #[qproperty(f64, import_copied_bytes, READ = import_copied_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_total_bytes, READ = import_total_bytes, NOTIFY = import_changed)]
@@ -691,7 +689,7 @@ pub mod ffi {
         fn game_button_choices(self: &ShellController) -> QList_QVariant;
         /// The focused one of `gameButtonChoices`; -1 while the list is closed.
         fn button_choice_focus(self: &ShellController) -> i32;
-        /// Whether the HOME menu shows over the paused game.
+        /// Whether the HOME menu shows over the game in front.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
@@ -712,8 +710,8 @@ pub mod ffi {
         fn muted(self: &ShellController) -> bool;
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
-        /// How long the open game has been played since it started, up to
-        /// its last pause.
+        /// How long the open game has been played since it started, as
+        /// read when the HOME menu last opened over it or it last paused.
         fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.
@@ -805,7 +803,7 @@ pub mod ffi {
         fn import_free_bytes(self: &ShellController) -> f64;
         fn import_fits(self: &ShellController) -> bool;
         fn import_games(self: &ShellController) -> i32;
-        fn import_title(self: &ShellController) -> QString;
+        fn import_copying(self: &ShellController) -> i32;
         fn import_index(self: &ShellController) -> i32;
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;

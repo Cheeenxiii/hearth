@@ -31,7 +31,7 @@ jobs:
     outputs:
       code: ${{ steps.changes.outputs.related }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The shell's tests read the navigation graph, docs/design/navigation.toml.
       - id: changes
         uses: ./.github/actions/changes
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: No link to an agent's session
@@ -67,7 +67,7 @@ jobs:
             found=1
           fi
           exit "$found"
-      - uses: fsfe/reuse-action@v5
+      - uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5.0.0
 
   navigation:
     name: Navigation graph
@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Check the graph against its schema and invariants
         run: python3 -B tools/navigation/check.py docs/design/navigation.toml
       - name: Check that the graph is the generator's output
@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -114,15 +114,23 @@ jobs:
           - crates: all others
             qt: true
             test: --workspace --exclude hearth-emu
+            packages: fontconfig
     env:
       # Full debug info of the whole workspace outgrows the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
           qt: ${{ matrix.qt }}
           cache-key: ${{ matrix.crates }}
+          packages: ${{ matrix.packages }}
+      # The shell's tests measure the text of the interface.
+      - if: ${{ matrix.qt }}
+        name: Install the interface typeface
+        run: |
+          image/fetch-typeface.sh ~/.local/share/fonts
+          fc-cache --force
       # The game host's harness runs the compositor binary of target/debug.
       - if: ${{ matrix.build }}
         run: cargo build --locked ${{ matrix.build }}
@@ -135,7 +143,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
           packages: g++ make cmake git python3 bsdextrautils
@@ -143,7 +151,7 @@ jobs:
       # Kept for the whole Ubuntu release: a compiler update within it does not
       # change what these tests check, and the image has its own build.
       - name: Restore the built cores
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/cores-build/built
           key: cores-ubuntu-24.04-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs') }}
@@ -165,10 +173,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the toolchain pinned in rust-toolchain.toml
         uses: ./.github/actions/toolchain
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --package hearth-games --test systemd --locked -- -D warnings
@@ -178,12 +186,13 @@ jobs:
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
           # Game units cannot execute from /home, which their sandbox replaces.
           sudo install -D --mode=0755 "$executable" /usr/local/libexec/hearth-games-systemd
+      - uses: ./.github/actions/packages
+        with:
+          packages: dbus-user-session
       - name: Start a user service manager
         run: |
           # Ubuntu confines unprivileged user namespaces, which PrivateUsers= needs.
           sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y dbus-user-session
           sudo loginctl enable-linger "$USER"
           timeout 30 sh -c 'until [ -S "/run/user/$(id -u)/bus" ]; do sleep 1; done'
       - name: Run the checks
@@ -206,8 +215,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check bans licenses sources
 
@@ -217,8 +226,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check advisories
 

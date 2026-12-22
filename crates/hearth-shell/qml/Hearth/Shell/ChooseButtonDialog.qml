@@ -76,9 +76,10 @@ DialogTemplate {
 
     Item {
         readonly property real room: root.maxContentHeight - title.height - root.metrics.space5
+        readonly property real rowHeight: list.items[0]?.height ?? root.metrics.rowHeight
 
         width: parent.width
-        height: Math.min(list.contentHeight, Math.floor(room / root.metrics.rowHeight) * root.metrics.rowHeight)
+        height: Math.min(list.contentHeight, Math.floor(room / rowHeight) * rowHeight)
 
         RowList {
             id: list
@@ -87,10 +88,6 @@ DialogTemplate {
             metrics: root.metrics
             shell: root.shell
             focusIndex: root.choiceFocus
-            places: root.choices.map((choice, i) => ({
-                        top: i * metrics.rowHeight,
-                        stop: i * metrics.rowHeight
-                    }))
 
             Repeater {
                 model: root.choices
@@ -102,7 +99,7 @@ DialogTemplate {
                     required property var modelData
                     readonly property bool isCurrent: modelData.place === root.place
 
-                    y: index * root.metrics.rowHeight
+                    y: list.places[index]?.top ?? 0
                     width: list.width
                     metrics: root.metrics
                     focused: index === root.choiceFocus && root.active

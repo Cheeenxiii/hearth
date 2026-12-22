@@ -105,6 +105,8 @@ const RADIUS_MEDIUM: f64 = 16.0;
 const DIALOG_WIDTH: f64 = 800.0;
 /// `choiceWidth`, the card of a list to choose from.
 const CHOICE_WIDTH: f64 = 640.0;
+/// `panelArt`.
+const PANEL_ART: f64 = 96.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
 const STEP_DOT: f64 = 12.0;
 const STEP_DOT_ACTIVE: f64 = 36.0;
@@ -136,12 +138,12 @@ pub const DISPLAY_ROWS: usize = 5;
 const LARGER: f64 = 1.3;
 
 /// The groups of the HOME menu over a game, on a console that cannot sleep:
-/// Resume, Home and Close game, then Volume, then Power.
-const MENU_GROUPS: [usize; 3] = [3, 1, 1];
+/// Volume, then Close game, then Power.
+const MENU_GROUPS: [usize; 3] = [1, 1, 1];
 /// The place of Close game among the entries.
-pub const CLOSE_GAME: usize = 2;
+pub const CLOSE_GAME: usize = 1;
 /// The place of Power, the last entry.
-pub const POWER: usize = 4;
+pub const POWER: usize = 2;
 /// The picture of hearth-emu's test core, by quarter: top left, top right,
 /// bottom left, bottom right.
 const GAME_QUARTERS: [[u8; 3]; 4] = [
@@ -163,6 +165,28 @@ const COVER_EDGE: usize = 2;
 /// A colour under `scrim`.
 fn under_scrim(colour: [u8; 3]) -> [u8; 3] {
     colour.map(|channel| (f64::from(channel) * 0.4).round() as u8)
+}
+
+/// Whether `holds` for any pixel of the rectangle.
+fn any_pixel(
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    holds: impl Fn(f64, f64) -> bool,
+) -> bool {
+    let mut y = top.max(0.0);
+    while y < bottom {
+        let mut x = left.max(0.0);
+        while x < right {
+            if holds(x, y) {
+                return true;
+            }
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    false
 }
 
 /// A capture, 8-bit RGBA.
@@ -230,18 +254,17 @@ impl Frame {
     /// Whether any pixel of the rectangle, inside the frame, is not
     /// `colour`.
     fn differs_in(&self, left: f64, top: f64, right: f64, bottom: f64, colour: [u8; 3]) -> bool {
-        let mut y = top.max(0.0);
-        while y < bottom {
-            let mut x = left.max(0.0);
-            while x < right {
-                if self.is(x, y, colour) == Some(false) {
-                    return true;
-                }
-                x += 1.0;
-            }
-            y += 1.0;
-        }
-        false
+        any_pixel(left, top, right, bottom, |x, y| {
+            self.is(x, y, colour) == Some(false)
+        })
+    }
+
+    /// Whether any pixel of the rectangle, inside the frame, is not as in
+    /// `earlier`.
+    fn moved_in(&self, earlier: &Self, left: f64, top: f64, right: f64, bottom: f64) -> bool {
+        any_pixel(left, top, right, bottom, |x, y| {
+            self.colour(x, y) != earlier.colour(x, y)
+        })
     }
 
     /// Whether any pixel of the rectangle is not `bgBase`.
@@ -646,6 +669,19 @@ impl Home {
         })
     }
 
+    /// Whether the cover of the game being imported, in two halves of one
+    /// colour each, fills its tile at the start of the control column.
+    pub fn shows_imported_cover(&self, frame: &Frame, halves: [[u8; 3]; 2]) -> bool {
+        let left = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET) + INSET;
+        let right = left + self.px(PANEL_ART) - 2.0 * INSET;
+        (0..frame.height).map(f64::from).any(|y| {
+            [left, right]
+                .into_iter()
+                .zip(halves)
+                .all(|(x, half)| frame.is(x, y, half) == Some(true))
+        })
+    }
+
     /// The left edge of the Settings sections, and that of the rows.
     fn settings_lefts(&self) -> (f64, f64) {
         let sections = MARGIN_X - ROW_PADDING;
@@ -980,9 +1016,26 @@ impl Home {
         self.panel_colour(frame) == Some(BG_RAISED)
     }
 
-    /// Whether a dialog shows over the HOME menu: its scrim dims the panel.
+    /// Whether the HOME menu shows over a game, at rest on `focused`.
+    pub fn shows_menu_entry(&self, frame: &Frame, focused: usize) -> bool {
+        let tops = self.menu_tops();
+        self.shows_menu(frame)
+            && self
+                .check_entries(frame, "the HOME menu", self.menu_left(), &tops, focused)
+                .is_empty()
+    }
+
+    /// Whether the game goes on under the HOME menu since `earlier`: something
+    /// moved left of the panel.
+    pub fn shows_menu_over_running_game(&self, frame: &Frame, earlier: &Frame) -> bool {
+        let right = self.width - self.px(OVERLAY_PANEL_WIDTH);
+        self.shows_menu(frame) && frame.moved_in(earlier, 0.0, 0.0, right, self.height)
+    }
+
+    /// Whether a dialog shows over the HOME menu over a game: its scrim dims
+    /// the panel, and no entry shows focus.
     pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
-        self.panel_colour(frame) == Some(under_scrim(BG_RAISED))
+        self.panel_colour(frame) == Some(under_scrim(BG_RAISED)) && self.menu_unfocused(frame)
     }
 
     /// The options panel above its header.
@@ -1183,12 +1236,6 @@ impl Home {
             .collect()
     }
 
-    /// The entries of the HOME menu over a game.
-    pub fn check_menu_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
-        let tops = self.menu_tops();
-        self.check_entries(frame, "the HOME menu", self.menu_left(), &tops, focused)
-    }
-
     /// The top of each entry of the options of a game whose title is on one
     /// line, played before: Play, Game details and Buttons, or, `paused`,
     /// Resume, the same two and Close game, which stands apart.
@@ -1270,23 +1317,15 @@ impl Home {
 
     /// The HOME menu under a dialog, whose scrim dims it evenly: no entry is
     /// filled or framed.
-    pub fn check_menu_unfocused(&self, frame: &Frame) -> Vec<String> {
+    fn menu_unfocused(&self, frame: &Frame) -> bool {
         let panel = self.panel_colour(frame);
         // At the right end of the entries: a dialog that does not fit beside
         // the panel covers part of it.
         let end = self.width - self.px(PANEL_PADDING_X + RADIUS_MEDIUM);
-        let mut failures = Vec::new();
-        for (entry, top) in self.menu_tops().into_iter().enumerate() {
+        self.menu_tops().into_iter().all(|top| {
             let edge = top + self.px(FOCUS_FRAME_WIDTH / 2.0);
             let middle = top + self.px(ROW_HEIGHT / 2.0);
-            let fill = frame.colour(end, middle);
-            let frame_edge = frame.colour(end, edge);
-            if fill != panel || frame_edge != panel {
-                failures.push(format!(
-                    "the HOME menu's entry {entry} shows focus under a dialog"
-                ));
-            }
-        }
-        failures
+            frame.colour(end, middle) == panel && frame.colour(end, edge) == panel
+        })
     }
 }

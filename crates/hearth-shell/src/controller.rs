@@ -470,6 +470,7 @@ impl ShellController {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
             }
+            Effect::ReadSession => Command::ReadSession,
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
             Effect::SetVolume(volume) => {
@@ -1178,8 +1179,9 @@ impl ShellController {
         self.view.import.games
     }
 
-    pub(crate) fn import_title(&self) -> QString {
-        QString::from(self.view.import.title.as_str())
+    /// The game being copied, among those found; negative when none is.
+    pub(crate) fn import_copying(&self) -> i32 {
+        self.view.import.copying
     }
 
     pub(crate) fn import_index(&self) -> i32 {
@@ -1594,7 +1596,9 @@ struct ImportView {
     fits: bool,
     /// The games of the import that copies or ended.
     games: i32,
-    title: String,
+    /// The game being copied, a position among those found; -1 for none.
+    copying: i32,
+    /// Its position among the games of the import.
     index: i32,
     copied_bytes: f64,
     total_bytes: f64,
@@ -1611,7 +1615,7 @@ impl ImportView {
         let import = shell.import();
         let copying = import.copying();
         let outcome = import.outcome();
-        let found = import.found().cloned();
+        let found = import.found().or(copying.map(Copying::found)).cloned();
         let games = found.as_ref().map_or(0, |found| found.contents.games.len());
         let (selected, selected_bytes) = import.selection();
         let (copied, total) = copying.map_or((0, 0), Copying::progress);
@@ -1640,9 +1644,7 @@ impl ImportView {
                     .or(outcome.map(Outcome::games))
                     .unwrap_or_default(),
             ),
-            title: copying
-                .map(|copying| copying.title().to_owned())
-                .unwrap_or_default(),
+            copying: optional_index(copying.and_then(Copying::game)),
             index: index(copying.map_or(0, Copying::index)),
             copied_bytes: bytes(copied),
             total_bytes: bytes(total),
@@ -1751,13 +1753,12 @@ impl View {
                 dialog,
             } => (under, dialog),
             Screen::HomeMenu {
-                over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching { .. },
+                over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
-            Screen::FirstBoot
-            | Screen::Launching { .. }
-            | Screen::Playing
-            | Screen::ShuttingDown => (None, None),
+            Screen::FirstBoot | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
+                (None, None)
+            }
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -1775,7 +1776,7 @@ impl View {
                 Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
-                Screen::Launching { .. } => ffi::Screen::Launching,
+                Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
                 Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
@@ -1988,12 +1989,10 @@ fn dialog_focus(dialog: Option<Dialog>) -> i32 {
 
 fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
     match entry {
-        MenuEntry::Resume => ffi::MenuEntry::Resume,
-        MenuEntry::Home => ffi::MenuEntry::ReturnHome,
-        MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
+        MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
         MenuEntry::Power => ffi::MenuEntry::PowerEntry,
     }
@@ -2372,9 +2371,11 @@ mod tests {
     use hearth_games::{Exit, InvalidGameId};
 
     use super::*;
+    use crate::drives::Drive;
+    use crate::importer::tests::{Finding, found};
     use crate::library::tests::{game, library};
     use crate::settings::{Settings, UiScale};
-    use crate::state::Action;
+    use crate::state::{Action, ScanId};
 
     const UNIT: &str = "hearth-game-1.service";
 
@@ -2414,7 +2415,7 @@ mod tests {
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
@@ -2436,6 +2437,53 @@ mod tests {
         shell.handle(0, Input::Import(Report::Imported(game(12)?)));
         let after = View::of(&shell);
         assert_eq!((after.library_games, after.library_tile), (13, true));
+        Ok(())
+    }
+
+    #[test]
+    fn the_game_being_copied_is_one_of_those_found() -> Result<(), Box<dyn std::error::Error>> {
+        const SETTLED_MS: u64 = 1_000;
+        let (drive, scan) = (DriveId(1), ScanId(1));
+        let mut shell = Shell::new(library(3)?, Settings::default());
+        shell.handle(0, Input::Recovered(None));
+        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Accept);
+        shell.handle(
+            0,
+            Input::Drives(vec![Drive {
+                id: drive,
+                label: None,
+                size: 0,
+                mounts: vec!["/run/media/1".into()],
+                plugged_in: true,
+            }]),
+        );
+        let found = found(&[
+            Finding::new("Left out"),
+            Finding::new("First"),
+            Finding::new("Second"),
+        ])?;
+        shell.handle(
+            0,
+            Input::Import(Report::Scanned {
+                drive,
+                scan,
+                found: Some(found.clone()),
+            }),
+        );
+        for action in [Action::Down, Action::Accept, Action::Up, Action::Accept] {
+            shell.handle(SETTLED_MS, Input::Pressed(action));
+            shell.handle(SETTLED_MS, Input::Released(action));
+        }
+
+        for index in 0..2 {
+            shell.handle(SETTLED_MS, Input::Import(Report::Copying { index }));
+            let import = View::of(&shell).import;
+            assert!(import.step == ffi::ImportStep::ImportCopy);
+            assert_eq!(import.found, Some(found.clone()));
+            let position = i32::try_from(index)?;
+            assert_eq!((import.index, import.copying), (position, position + 1));
+        }
         Ok(())
     }
 
@@ -2476,8 +2524,7 @@ mod tests {
         );
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
-        press(&mut shell, Action::Guide);
-        press(&mut shell, Action::Down);
+        press(&mut shell, Action::Quick);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         let menu = View::of(&shell);
@@ -2487,14 +2534,12 @@ mod tests {
         assert!(
             menu.menu_entries
                 == [
-                    ffi::MenuEntry::Resume,
-                    ffi::MenuEntry::ReturnHome,
-                    ffi::MenuEntry::CloseGame,
                     ffi::MenuEntry::VolumeRow,
+                    ffi::MenuEntry::CloseGame,
                     ffi::MenuEntry::PowerEntry,
                 ]
         );
-        assert_eq!((menu.menu_focus, menu.session_game), (2, 6));
+        assert_eq!((menu.menu_focus, menu.session_game), (1, 6));
         assert_eq!(menu.recent_games[..2], [6, 0]);
 
         shell.handle(0, Input::GameExited(Exit::GpuFailed));
@@ -2524,7 +2569,7 @@ mod tests {
         let home = View::of(&shell);
         assert_eq!(home.recent_slots, 12);
         assert!(!home.library_tile);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu);
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
@@ -2541,26 +2586,17 @@ mod tests {
         shell.handle(0, Input::GameMapped(UNIT.into()));
         shell.handle(0, Input::Foreground(Some(UNIT.into())));
         press(&mut shell, Action::Guide);
-        press(&mut shell, Action::Down);
-        press(&mut shell, Action::Accept);
         shell.handle(0, Input::Foreground(None));
-        press(&mut shell, Action::Guide);
-        assert!(
-            View::of(&shell).menu_entries[..2]
-                == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame],
-            "no Home entry over the recent row"
-        );
-        press(&mut shell, Action::Back);
 
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Right);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
         assert!(menu.home_dialog == ffi::Dialog::SwitchDialog);
         assert_eq!((menu.home_dialog_focus, menu.dialog_target), (1, 1));
         assert!(menu.menu_dialog == ffi::Dialog::NoDialog);
-        assert!(menu.menu_entries[..2] == [ffi::MenuEntry::Resume, ffi::MenuEntry::CloseGame]);
+        assert!(menu.menu_entries[..2] == [ffi::MenuEntry::VolumeRow, ffi::MenuEntry::CloseGame]);
         assert_eq!(menu.menu_focus, 0);
         Ok(())
     }
@@ -2570,20 +2606,17 @@ mod tests {
         let mut shell = Shell::new(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
-        for _ in 0..12 {
-            press(&mut shell, Action::Right);
-        }
-        press(&mut shell, Action::Accept);
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
+        press(&mut shell, Action::Down);
         let menu = View::of(&shell);
-        assert!(menu.menu_entries[0] == ffi::MenuEntry::ReturnHome);
-        press(&mut shell, Action::Accept);
+        assert!(menu.menu_entries == [ffi::MenuEntry::VolumeRow, ffi::MenuEntry::PowerEntry]);
+        press(&mut shell, Action::Back);
         let closed = View::of(&shell).after(&menu);
         assert!(closed.screen == ffi::Screen::Home);
         assert!(closed.menu_entries == menu.menu_entries);
-        assert_eq!(closed.menu_focus, 0);
+        assert_eq!(closed.menu_focus, 1);
 
-        press(&mut shell, Action::Guide);
+        press(&mut shell, Action::Quick);
         let reopened = View::of(&shell).after(&closed);
         assert_eq!((reopened.menu_entries.len(), reopened.menu_focus), (2, 0));
         Ok(())

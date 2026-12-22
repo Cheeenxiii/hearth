@@ -33,7 +33,6 @@ RowFrame {
         anchors.verticalCenter: parent.verticalCenter
         metrics: root.metrics
         horizontalAlignment: root.onLeft ? Text.AlignRight : Text.AlignLeft
-        elide: Text.ElideRight
         color: root.tint
     }
 }

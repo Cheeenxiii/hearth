@@ -100,6 +100,13 @@ impl Decoder {
         changed.then(|| input.event(pressed, time_ms))
     }
 
+    /// Whether a device holds down Guide.
+    pub fn holds_guide(&self) -> bool {
+        self.devices
+            .values()
+            .any(|held| held.contains(&Input::Action(UiAction::Guide)))
+    }
+
     /// Forgets every device for which `gone` holds, releasing what it held
     /// pressed, in no particular order.
     pub fn forget_where(&mut self, gone: impl Fn(&str) -> bool, time_ms: u32) -> Vec<ShellInput> {
@@ -243,6 +250,21 @@ mod tests {
         ] {
             assert_eq!(decoder.decode("pad", name, 1.0, 7), None, "{name}");
         }
+    }
+
+    #[test]
+    fn guide_is_held_until_its_release_or_its_device_goes() {
+        let mut decoder = Decoder::default();
+        decoder.decode("other", "ui_accept", 1.0, 7);
+        assert!(!decoder.holds_guide());
+        decoder.decode("pad", GUIDE_EVENT, 1.0, 7);
+        assert!(decoder.holds_guide());
+        decoder.decode("pad", GUIDE_EVENT, 0.0, 7);
+        assert!(!decoder.holds_guide());
+
+        decoder.decode("pad", GUIDE_EVENT, 1.0, 7);
+        decoder.forget_where(|device| device == "pad", 7);
+        assert!(!decoder.holds_guide());
     }
 
     #[test]

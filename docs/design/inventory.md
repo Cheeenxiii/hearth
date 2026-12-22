@@ -35,7 +35,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Game errors: crash, unreadable, display, start failure | Notice | [experience.md](experience.md#notices) | M1 |
 | Notice priority, queueing and while a game runs | Notice | [feedback.md](feedback.md#notice-rules) | M1 |
 | **Content and settings** | | | |
-| Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, HOME menu (game, Home, volume, screen, brightness, sleep, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
+| Home (12 slots: games then empty slots; past 12 games, the Library tile), library, launch, HOME menu (volume, screen, brightness, game, sleep, power) | T1, T2, T5 | [experience.md](experience.md) | M1, M3 |
 | Game options, sort and filter | T5 Panel | [content.md](content.md#game-options) | M1, M3 |
 | Game details | T3 List | [content.md](content.md#game-details) | M3 |
 | Buttons of a game, choice of a button | T9 Controller, T6 Dialog | [content.md](content.md#buttons-of-a-game) | M3 |

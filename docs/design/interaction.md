@@ -14,10 +14,10 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
-| `guide` | ⌂ | HOME: opens the HOME menu ([experience](experience.md#the-home-menu)); closes it when open |
-| `quick` | ··· | The same HOME menu (the Steam Deck's ··· button); no other meaning |
+| `guide` | ⌂ | HOME. Pressed: goes home ([HOME](navigation.md#home)). Held: opens the [quick menu](experience.md#the-home-menu); closes it when open |
+| `quick` | ··· | Opens and closes the quick menu, as a hold of HOME does (the Steam Deck's ··· button); no other meaning |
 
-A press acts on press, except `guide`, which acts on release. Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
+A press acts on press, except `guide` ([Holding HOME](#holding-home)). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
 While text entry shows, the buttons type ([keyboard.md](keyboard.md#controller)), and so do the keys of a connected keyboard.
 
@@ -58,4 +58,13 @@ A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folder
 
 A held direction moves once on press, again after 400 ms, then every 80 ms; after 1 s held, every 40 ms. These values are constants of the Rust shell, which owns repeat detection. The repeat stops on release or when another direction is pressed, which starts its own sequence. Left and right on a row whose value cycles do not repeat, so that a held direction does not run past the values; those of a slider do. Jumps (L2, R2) repeat with the same curve; tabs (L1, R1) do not repeat, so a held shoulder moves one tab. In [text entry](keyboard.md#controller) X, L1 and R1 press Backspace, Left and Right and repeat, while L2 and R2 change the keys and do not. Scrolling during repeat follows a spring (`Tokens.scrollSpring`, `Tokens.scrollDamping`) so retargeting keeps velocity; moves are never queued beyond the current target.
 
-The long press of HOME does not exist: `guide` acts on release. The power key is described in [experience.md](experience.md#power-key).
+## Holding HOME
+
+`guide` has two effects, told apart by the time it is held. The time is a constant of the Rust shell, `HOME_HOLD_MS`, 500 ms:
+
+- released before 500 ms, it acts on that release: home;
+- still held at 500 ms, it acts at that instant, without waiting for the release: the quick menu. The release then does nothing.
+
+Each press has at most one effect. A press that wakes the console, or that is still held when the console sleeps or a game comes to the front, has none. A controller that goes away releases what it held. The hold repeats nothing. Every other button acts on press, `quick` included.
+
+The power key is described in [experience.md](experience.md#power-key).
