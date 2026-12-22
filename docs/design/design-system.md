@@ -203,7 +203,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Volume, muted; Settings > Sound | `speaker-high`, `speaker-x` |
 | Brightness | `sun` |
 | Bluetooth | `bluetooth` |
-| Headphones; USB drive, in a row | `headphones`; `usb` |
+| Headphones; USB drive, in a row or as the subject of a failure | `headphones`; `usb` |
 | Display; Settings > Display | `monitor` |
 | Storage; Settings > Storage | `hard-drive` |
 | Information, warning, failure, success | `info`, `warning`, `warning-circle`, `check` |

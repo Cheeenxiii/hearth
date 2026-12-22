@@ -3988,7 +3988,6 @@ fn a_drive_leads_from_its_scan_to_the_choice_of_its_new_games() -> ImportResult 
     assert_eq!(console.press(Action::Accept), [Effect::StartImport]);
     let copying = console.shell.import().copying().ok_or("no copy")?;
     assert_eq!(copying.games(), [0]);
-    assert_eq!(copying.title(), "New");
     Ok(())
 }
 

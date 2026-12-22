@@ -5,7 +5,7 @@
 `download-simple-bold.svg`, `game-controller-fill.svg`, `gear-six-fill.svg`,
 `hard-drive-fill.svg`, `house-fill.svg`, `info-fill.svg`, `monitor-fill.svg`,
 `moon-fill.svg`, `play-fill.svg`, `power-bold.svg`, `speaker-high-fill.svg`,
-`speaker-x-fill.svg`, `squares-four-fill.svg`, `sun-fill.svg`,
+`speaker-x-fill.svg`, `squares-four-fill.svg`, `sun-fill.svg`, `usb-fill.svg`,
 `warning-circle-fill.svg`, `warning-fill.svg` and `x-bold.svg`: Phosphor, fill
 style, and bold for the glyphs that are only lines, from the npm package
 `@phosphor-icons/core` 2.1.1 (<https://github.com/phosphor-icons/core>),
