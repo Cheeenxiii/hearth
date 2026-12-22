@@ -22,6 +22,9 @@ use hearth_test_pipewire::PipeWire;
 
 /// Upper bound for anything the binaries are asked to do.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
+/// What the console gives an engine to report ready (`hearth-games`): the first
+/// one on a machine reads the GPU driver from the disk.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(20);
 
 /// The output every scenario runs on: a Steam Deck LCD panel's size.
@@ -263,13 +266,13 @@ impl Game {
     /// received so far, in order, `state` last.
     pub fn notifications_until(&self, state: &str) -> anyhow::Result<Vec<String>> {
         let mut received = Vec::new();
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + START_TIMEOUT;
         let mut buffer = [0; 4096];
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             ensure!(
                 !remaining.is_zero(),
-                "hearth-emu sent no {state} within {TIMEOUT:?}; its log:\n{}",
+                "hearth-emu sent no {state} within {START_TIMEOUT:?}; its log:\n{}",
                 self.log()
             );
             self.notify.set_read_timeout(Some(remaining))?;
