@@ -489,7 +489,7 @@ void ShellHost::open()
         return;
     }
     // The menu window leaves once its panel has slid out, and the notice
-    // window once its last notice has faded out.
+    // window once its last notice or the level indicator has faded out.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
 }

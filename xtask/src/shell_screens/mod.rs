@@ -23,7 +23,8 @@
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
-//! namespaces and run a PipeWire server.
+//! namespaces and run a PipeWire server with a default sink, whose volume the
+//! captures change, then restore.
 
 mod engine;
 mod first_boot;
@@ -31,6 +32,7 @@ mod fixture;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
+mod sink;
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -53,6 +55,7 @@ use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
 };
+use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
 
 /// Output sizes: 16:10 handheld, 16:9, 21:9 and 4:3.
@@ -77,6 +80,12 @@ const LEFT_ALONE: (usize, &str) = (0, "1280x800");
 const IDLE_DIM_LEVEL: f64 = 0.3;
 /// The library a game is played from.
 const PLAYED_LIBRARY: usize = 3;
+/// The volume of the default sink, in percent, before the captures lower it,
+/// and what one press of a volume key takes off it (feedback.md, "Volume").
+const VOLUME: u32 = 50;
+const VOLUME_STEP: u32 = 5;
+/// The key's code in the kernel's `input-event-codes.h`.
+const KEY_VOLUMEDOWN: u32 = 114;
 /// The first city of its region, and the place of that region in the list.
 const TIME_ZONE: &str = "Europe/Amsterdam";
 const ZONE_REGION: usize = 6;
@@ -167,6 +176,7 @@ pub fn run(args: &Args) -> Result<()> {
     } else {
         &args.sizes
     };
+    let sink = SinkVolume::take()?;
     let mut failures = Vec::new();
     // A run of the shell at each size, each on a new console of `games` games, its
     // captures under `name`.
@@ -188,6 +198,7 @@ pub fn run(args: &Args) -> Result<()> {
                 out: &out,
                 name: &size,
                 bus: &bus,
+                sink: &sink,
                 localed: &localed,
                 timedated: &timedated,
             };
@@ -254,6 +265,7 @@ struct Session<'a> {
     bus: &'a SystemBus,
     localed: &'a FakeLocaled,
     timedated: &'a FakeTimedated,
+    sink: &'a SinkVolume,
 }
 
 impl Session<'_> {
@@ -274,10 +286,11 @@ impl Session<'_> {
     /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
     /// and off, the recent row scrolled to its end, then, past the row's
     /// slots, the library and the HOME menu over it, and from
-    /// `PLAYED_LIBRARY` a game played, moved to the display and back, and
-    /// closed, with its options before it is played and while it is paused,
-    /// and a slow launch cancelled, or into `IMPORT_LIBRARY` an import from a
-    /// USB drive; returns what the checks found.
+    /// `PLAYED_LIBRARY` the level indicator, over home then over a game
+    /// played, moved to the display and back, and closed, with its options
+    /// before it is played and while it is paused, and a slow launch
+    /// cancelled, or into `IMPORT_LIBRARY` an import from a USB drive; returns
+    /// what the checks found.
     fn capture_all(
         &self,
         plumber: &FakeInputPlumber,
@@ -288,6 +301,7 @@ impl Session<'_> {
         games: usize,
     ) -> Result<Vec<String>> {
         self.localed.set_locale(ENGLISH)?;
+        self.sink.set(VOLUME)?;
         let library_tile = games > ROW_SLOTS;
         let tiles = ROW_SLOTS + usize::from(library_tile);
         let in_row = games.min(ROW_SLOTS);
@@ -322,6 +336,7 @@ impl Session<'_> {
         failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
         failures.extend(layout.check_system_row(&home, None));
         failures.extend(layout.check_controllers(&home));
+        failures.extend(layout.check_time(&home, true));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
         failures.extend(contract.check());
@@ -450,6 +465,7 @@ impl Session<'_> {
         )?;
         failures.extend(layout.check_sections(&sections, 0, true));
         failures.extend(layout.check_display_rows(&sections, None));
+        failures.extend(layout.check_time(&sections, false));
         press(plumber, "ui_accept")?;
         let rows = capture(
             "settings-rows",
@@ -550,6 +566,13 @@ impl Session<'_> {
         capture("settings-language", STILL, &shows_list, "the languages")?;
         press(plumber, "ui_back")?;
         press(plumber, "ui_down")?;
+        capture(
+            "settings-keyboard",
+            STILL,
+            &|frame| layout.check_region_rows(frame, Some(1)).is_empty(),
+            "the row of the keyboard layout",
+        )?;
+        press(plumber, "ui_down")?;
         press(plumber, "ui_accept")?;
         capture(
             "settings-zone-regions",
@@ -649,12 +672,13 @@ impl Session<'_> {
 
         if library_tile {
             press(plumber, "ui_accept")?;
-            capture(
+            let library = capture(
                 "library",
                 STILL,
                 &|frame| layout.shows_library(frame),
                 "the library grid",
             )?;
+            failures.extend(layout.check_time(&library, false));
             press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
@@ -663,6 +687,7 @@ impl Session<'_> {
                 "the HOME menu",
             )?;
             failures.extend(layout.check_library_unfocused(&menu));
+            failures.extend(layout.check_menu_time(&menu));
             press(plumber, "ui_quick")?;
             capture(
                 "library-again",
@@ -692,6 +717,23 @@ impl Session<'_> {
             for _ in 1..tiles {
                 press(plumber, "ui_left")?;
             }
+            press_key(&control, KEY_VOLUMEDOWN)?;
+            capture(
+                "level-indicator",
+                MOVING,
+                &|frame| layout.shows_level_indicator(frame),
+                "the level indicator",
+            )?;
+            self.wait_volume(VOLUME - VOLUME_STEP)?;
+            capture(
+                "home-from-level",
+                STILL,
+                &|frame| {
+                    layout.check_row(frame, 0, tiles).is_empty()
+                        && !layout.shows_level_indicator(frame)
+                },
+                "home after the level indicator",
+            )?;
             press(plumber, "ui_option")?;
             let options = capture(
                 "options",
@@ -729,6 +771,14 @@ impl Session<'_> {
                 &|frame| layout.shows_the_game(frame),
                 "the game",
             )?;
+            press_key(&control, KEY_VOLUMEDOWN)?;
+            capture(
+                "game-level-indicator",
+                MOVING,
+                &|frame| layout.shows_level_indicator(frame),
+                "the level indicator over the game",
+            )?;
+            self.wait_volume(VOLUME - 2 * VOLUME_STEP)?;
             // The display comes back in the mode Both, and takes the game.
             command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
             let path = self.out.join(format!("{}-game-display.png", self.name));
@@ -754,6 +804,7 @@ impl Session<'_> {
                 &|frame| layout.shows_menu_entry(frame, 0),
                 "the HOME menu over the game",
             )?;
+            failures.extend(layout.check_menu_time(&menu));
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             capture(
                 "game-menu-later",
@@ -776,12 +827,13 @@ impl Session<'_> {
             press(plumber, "ui_option")?;
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
-            capture(
+            let details = capture(
                 "details",
                 STILL,
                 &|frame| layout.shows_details(frame),
                 "the details of the paused game",
             )?;
+            failures.extend(layout.check_time(&details, false));
             press(plumber, "ui_back")?;
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
@@ -1074,6 +1126,14 @@ impl Session<'_> {
         ))
     }
 
+    /// Waits for the sink to be at `percent`.
+    fn wait_volume(&self, percent: u32) -> Result<()> {
+        wait_until(
+            || Ok(self.sink.read()? == percent),
+            &format!("the sink to be at {percent} %"),
+        )
+    }
+
     fn log_path(&self, program: &str) -> PathBuf {
         self.out.join(format!("{}-{program}.log", self.name))
     }
@@ -1174,6 +1234,15 @@ pub(crate) fn start_compositor(
 pub(crate) fn press(plumber: &FakeInputPlumber, event: &str) -> Result<()> {
     for value in [1.0, 0.0] {
         plumber.emit_intercepted(CONTROLLER, event, value)?;
+        thread::sleep(PRESS);
+    }
+    Ok(())
+}
+
+/// Presses and releases a key of the console, by its evdev code.
+fn press_key(control: &Path, key: u32) -> Result<()> {
+    for action in ["down", "up"] {
+        command(control, &format!("key {key} {action}"))?;
         thread::sleep(PRESS);
     }
     Ok(())

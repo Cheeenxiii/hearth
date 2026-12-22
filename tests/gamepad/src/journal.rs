@@ -1,6 +1,7 @@
 //! The guest journal of the current boot, read in order as it grows.
 
 use std::collections::HashMap;
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -41,9 +42,16 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// Reads every boot (`--merge`; `--follow` alone implies `--boot`) and keeps this one here.
+    /// journald counts an entry in its file before it links it to its fields: a journalctl with a
+    /// filter that wakes in between finds nothing, and skips the file until its next entry.
     pub fn follow() -> Result<Self> {
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .context("reading the identifier of the boot")?
+            .trim()
+            .replace('-', "");
         let mut child = Command::new("journalctl")
-            .args(["--boot", "--follow", "--no-tail", "--output=json"])
+            .args(["--merge", "--follow", "--no-tail", "--output=json"])
             .stdout(Stdio::piped())
             .spawn()
             .context("starting journalctl")?;
@@ -54,6 +62,10 @@ impl Journal {
                 let entry = line
                     .context("reading journalctl's output")
                     .and_then(|line| parse(&line));
+                let other_boot = |entry| field(entry, "_BOOT_ID") != Some(&boot);
+                if entry.as_ref().is_ok_and(other_boot) {
+                    continue;
+                }
                 if sender.send(entry).is_err() {
                     break;
                 }

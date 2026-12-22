@@ -320,7 +320,6 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 return;
             }
             tracing::info!(signal = ?event.signal(), "stopping");
-            notify(NotifyState::Stopping);
             app.stop(Exit::Stopped);
         })
         .map_err(|e| e.error)
@@ -357,6 +356,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     } else {
         event_loop.run(None, &mut app, App::after_dispatch)
     };
+    notify(NotifyState::Stopping);
     // The save comes first: the control socket stays open until it is
     // written, so a pending call only ends with the process.
     let exit = app

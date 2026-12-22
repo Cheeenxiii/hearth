@@ -246,6 +246,7 @@ See [Storage](#storage). M3.
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
 | Language `caret-right` | The current language, in itself. Page: one row per shipped translation, each written in itself, `check` on the right of the current one | the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
+| Keyboard layout | QWERTY, AZERTY, QWERTZ: the [arrangement of the letters](keyboard.md) of the on-screen keyboard, the same setting as its Arrangement key | from the language | "Where the letters are on the on-screen keyboard." | M5 | shell |
 | Time zone `caret-right` | "<city> (UTC±hh:mm)". Page: a list of regions, with UTC, which has no place, as the last one, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | the first-boot choice; UTC if none was made | — | M3 | systemd-timedated `SetTimezone` |
 | Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." (M7, with the network's time) | M3; the network's time M7 | systemd-timedated `SetTime`; systemd-timesyncd |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
@@ -259,7 +260,7 @@ Each page in this section returns to its row with B. A list page (language, time
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Accessibility* (section) | | | | |
-| Reduced motion | Toggle, off | "Replaces slides with short fades." | M1 | shell |
+| Reduced motion | Toggle, off | "Replaces movement with short fades." | M1 | shell |
 | *Software* (section) | | | | |
 | System update `caret-right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version <new>" when a drive holds one (it opens Applying while that update is applied), replaced by "Restart" once the update is ready | "Update from a USB drive." | M2 | systemd-sysupdate |
 | About `caret-right` | [About](#about) | — | M1 | — |
@@ -381,7 +382,7 @@ The strongest access point of a network tells how it is joined. If it takes only
 
 | Result | What happens |
 |---|---|
-| Connected | The dialog and the network's page close; the network's row is focused and reads "Connected", and the Wi-Fi icon shows in the status area. No notice. The network becomes a known one, joined by itself from then on |
+| Connected | The dialog and the network's page close; the network's row is focused and reads "Connected", and the Wi-Fi icon shows on Home and in the HOME menu. No notice. The network becomes a known one, joined by itself from then on |
 | The name typed is found, and asks for a password | The text entry replaces the dialog, for its password. An open one is joined at once |
 | Wrong password | The text entry replaces the dialog, with the title "Wrong password for <name>" and the text typed |
 | Any other failure, or 60 s without a result | The dialog "Couldn't connect to <name>" replaces it: a body from the table below, buttons "Try again" (focused) and "Close" |

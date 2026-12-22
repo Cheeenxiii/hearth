@@ -119,8 +119,8 @@ private:
     bool m_loaded = false;
     bool m_open = false;
     bool m_firstScreenReady = false;
-    // As last requested; the windows stay until the panel is out and the
-    // last notice has faded.
+    // As last requested; the windows stay until the panel is out and
+    // what the notice layer shows has faded.
     bool m_menuMapped = false;
     bool m_noticesMapped = false;
 };

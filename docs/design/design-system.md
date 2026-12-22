@@ -109,7 +109,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `marginX`, `marginTop`, `marginBottom` | 64, 40, 36 | Screen margins |
 | `radiusSmall`, `radiusMedium`, `radiusLarge`, `radiusDialog` | 8, 16, 22, 28 | Badges; rows and notices; tiles; dialogs. A shape that wraps others follows their corners: its radius is theirs plus the padding, so round buttons sit in a pill |
 | `focusGap`, `focusRingWidth`, `focusFrameWidth` | 4, 5, 4 | Focus ring; frame inside the edge of a focused row |
-| `homeTile`, `homeTileGap` | 360, 28 | Home recent row; a focused tile keeps its size |
+| `homeTile`, `homeTileGap` | 360, 28 | Home recent row; a focused tile grows into its gaps ([Motion](#motion)) and its slot keeps its size |
 | `homeRowGap`, `systemRowBottom` | 74, 146 | Home vertical rhythm, from the bottom: the recent row ends `homeRowGap` above the top of the system buttons, whose bottom is `systemRowBottom` from the bottom of the screen |
 | `libraryTile`, `libraryGapX`, `libraryGapY` | 228, 32, 92 | Library grid, left-aligned at `marginX`; `libraryTile` is the minimum tile width: with n = floor((W − 2 × `marginX` + `libraryGapX`) / (`libraryTile` + `libraryGapX`)) columns, the tile is (W − 2 × `marginX` − (n − 1) × `libraryGapX`) / n wide (`Metrics.libraryColumns(width)`, `Metrics.libraryTileWidth(width)`); the vertical gap holds the title and its line |
 | `systemButton`, `systemButtonGap`, `systemButtonIcon` | 96, 40, 52 | System row; the icon in a button |
@@ -141,7 +141,8 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `keyGap` | 8 | Between two keys, inside the share of each |
 | `textFieldHeight`, `textFieldWidth` | 96, 960 | The field, centred over the keyboard; narrower where the Cancel button would not fit beside it, `space4` apart, whether or not the button shows |
 | `textFieldZone` | 220 | Kept from `contentTop` for the message, the field and the line under it |
-| `boundaryNudge`, `panelSlide` | 8, 24 | Edge feedback; distance a panel travels as it fades in |
+| `boundaryNudge`, `panelSlide`, `noticeDrop` | 15, 110, 66 | Edge feedback; distance a panel and a notice travel as they fade in |
+| `travelEpsilon` | 0.1 | How near its end a travel on a spring stops |
 | `burnInShift` | 24 | Largest offset of static content on idle screens |
 | `wordmarkSize` | 72 | Wordmark |
 | `companionArt`, `companionClockSize` | 420, 120 | Companion screen |
@@ -160,9 +161,9 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 
 | Component | Specification |
 |---|---|
-| **GameTile** | Square; art cropped to fill; radius `radiusLarge`. Home: 12 slots in the recent row, games first, then empty slots, and past 12 games the Library tile ([Home](experience.md#home)); `homeTile`, `homeTileGap` apart, the same size focused or not, bottom-aligned `homeRowGap` above the system row. Library: at least `libraryTile` wide ([Sizes](#sizes)), the same focused or not, `libraryGapX` apart, the grid left-aligned at `marginX`; only the focused tile has a caption under it (title in label type, one line, then play time in caption type), the others show their art alone. Badge ("Paused") top left: `accent` rectangle with `textOnAccent` text, radius `radiusSmall`, caption type. Every game has a key colour: a hue derived from its id, at fixed saturation and lightness, the same whether or not it has art. The Library tile is `bgRaised`, with the `squares-four` icon at its top left and the game count in heading type at its bottom left. A game without art gets a flat tile in its key colour with its title at the bottom left, in heading type on Home and in label type in the library, whose tiles are smaller, at the same bottom inset as the title of an art tile; nothing else is drawn; when it is focused, its caption under it holds the play time line only, since the title is already in the tile. |
+| **GameTile** | Square; art cropped to fill; radius `radiusLarge`; focused, it grows in its slot ([Motion](#motion)) and nothing around it moves. Home: 12 slots in the recent row, games first, then empty slots, and past 12 games the Library tile ([Home](experience.md#home)); `homeTile`, `homeTileGap` apart, bottom-aligned `homeRowGap` above the system row. Library: at least `libraryTile` wide ([Sizes](#sizes)), `libraryGapX` apart, the grid left-aligned at `marginX`; only the focused tile has a caption under it (title in label type, one line, then play time in caption type), the others show their art alone. Badge ("Paused") top left: `accent` rectangle with `textOnAccent` text, radius `radiusSmall`, caption type. Every game has a key colour: a hue derived from its id, at fixed saturation and lightness, the same whether or not it has art. The Library tile is `bgRaised`, with the `squares-four` icon at its top left and the game count in heading type at its bottom left. A game without art gets a flat tile in its key colour with its title at the bottom left, in heading type on Home and in label type in the library, whose tiles are smaller, at the same bottom inset as the title of an art tile; nothing else is drawn; when it is focused, its caption under it holds the play time line only, since the title is already in the tile. |
 | **EmptySlot** | A slot of the home recent row with no game: `homeTile` square, radius `radiusLarge`, flat `bgRaised`, nothing drawn in it. Focusable, with the [FocusRing](#components) of a tile; nothing acts on it ([Home](experience.md#home)). |
-| **FocusRing** | Around tiles, empty slots and system buttons: `focusGap` in `bgBase`, then `focusRingWidth` in `focusRing`. No glow and no breathing: focus is a still ring. |
+| **FocusRing** | Around tiles, empty slots and system buttons: `focusGap` in `bgBase`, then `focusRingWidth` in `focusRing`. It grows with what it surrounds. No glow and no breathing: once settled, focus is a still ring. |
 | **SystemButton** | Circle `systemButton`, `systemButtonGap` apart, bottom at `systemRowBottom`, `bgElevated`, icon at `systemButtonIcon` in `textPrimary`. Focused: `focusFill` with a `textOnFocus` icon, focus ring, label beneath. |
 | **Row** | As high as its text and at least `rowHeight` ([Room for text](#room-for-text)), radius `radiusMedium`, padding `rowPadding`, label in body type, value right in `textSecondary`. A Row may carry a leading icon at `iconRow` in the colour of its label, `iconGap` before the label. Navigation entries carry one (every entry of the HOME menu, game options, the settings section list, the power menu, the manage rows of game details); value rows (a setting with its value, a toggle, a choice in a list) outside the HOME menu do not; device rows keep their device-type icon, a network's row has its [signal icon](content.md#the-network-list), and a row about a game starts with its art at `rowArt` ([Art and icons, or text alone](#art-and-icons-or-text-alone)). Focused: `bgElevated` background and a frame `focusFrameWidth` wide in `focusRing` along the inside of the row's edge; the label, icons and controls keep their colours, and the value becomes `textPrimary`. On a surface that is already `bgElevated` (a dialog) the frame alone marks it. The selected section of a T3 navigation column has the background without the frame. A single choice is drawn one way everywhere: the chosen row shows `check` on the right in the colour of a value; there are no radio or check-box icons. A value that cycles shows `caret-left` and `caret-right` when focused, `space2` from the value, in the value's colour; a row that opens a page ends with `caret-right` in the value's colour; chevrons are icons at `chevronSize`, drawn `chevronOffset` to the right so that the glyph's stroke ends on the right edge of a toggle or value in the other rows. In a panel (the HOME menu, game options, sort and filter) a value is at most `panelValueMaxWidth` wide, less where its label leaves less room; a label is never elided for its value. A value that does not fit beside its label, with the chevrons it has when focused, goes under it in caption type, still at the right, on as many lines as it takes, and the row grows. In a list to choose from, where a second line tells an entry from its like, the value goes down to that line instead, before the label is shortened. A row may have both a value and a toggle: the value stands `space3` before the toggle. A row that destroys something (Close game, Remove game, Factory reset) looks like any other: its label names the action and a dialog asks before anything is lost. Which layer shows focus is in [navigation.md](navigation.md#layers). |
 | **SectionHeader** | Caption type in `textTertiary`, sentence case, `space4` under the rows before it and `space2` above the first row it heads. It replaces a separator line: sections are told apart by their header, never by a rule. |
@@ -180,7 +181,7 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **HintBar** | Bottom right at `marginBottom`; a ButtonGlyph in `textPrimary`, `hintGlyphGap`, its label in label type; `hintGap` between hints; primary action last, but in text entry ([keyboard.md](keyboard.md#controller)). At most three hints (a hint is one label, so "L2 R2 Page" counts as one; a screen that already shows three leaves a fourth action unhinted). One glyph per button: L2 and R2 are two glyphs. Directional hints use the D-pad glyph (horizontal or vertical variant), never arrow characters. A hint never names an action without a focused target ([interaction.md](interaction.md#button-glyphs)). |
 | **Notice** | Bar, radius `radiusMedium`, `bgElevated`, at least `noticeHeight` high with `space3` of padding above and below the text, `space4` at the sides, at most `noticeMaxWidth` wide, notices stacked together sharing the width of the widest; a status icon at `iconSize` in the tone's colour, in an `iconSize`-wide box so that the sentences align, then one sentence in label type. Top right of the primary output at `marginTop`, the level indicator's place, or left of the panel while the HOME menu is open; stacked notices go downward `space2` apart. Rules and placement in [feedback.md](feedback.md#notice-rules). While a notice covers the status bar's right group, the group is hidden, as under the level indicator. |
 | **LevelIndicator** | Bar `levelIndicatorWidth` by `noticeHeight`, `bgElevated`: icon, a track (`sliderTrack`, `strokeStrong`, `accent` fill, no knob), the value in label type. Rules in [feedback.md](feedback.md#volume-and-brightness). |
-| **StatusBar** | `statusBarHeight` at `marginTop`; on the left, the screen's title (T2, T3) or the controllers (T4, and a T6 over it), nothing on Home; on the right, the Wi-Fi icon (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), the battery and the time, in that order from left to right, the battery percentage in `textSecondary` and the time in `textPrimary`, both at `clockSize`, the time in proportional figures. Dimmed, not hidden, while a panel is open; the HOME menu covers its right group with the same group (Wi-Fi when connected, battery, time) in its own header, at the same place and the same right inset `marginX`. |
+| **StatusBar** | `statusBarHeight` at `marginTop`; on the left, the screen's title (T2, T3) or the controllers (T4, and a T6 over it), nothing on Home; on the right, on Home only ([status area](experience.md#home)), the Wi-Fi icon (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), the battery and the time, in that order from left to right, the battery percentage in `textSecondary` and the time in `textPrimary`, both at `clockSize`, the time in proportional figures. Dimmed, not hidden, while a panel is open; the HOME menu has the same group (Wi-Fi when connected, battery, time) in its own header, over every screen, and covers Home's with it, at the same place and the same right inset `marginX`. |
 | **Spinner** | The `circle-notch` icon at `iconSize`, `textSecondary`, one turn per `spinnerPeriod`; once shown, it stays at least 500 ms, a timer of the Rust state. On a launching tile it is drawn in `textPrimary` over `scrim` covering the tile, so it reads on any art. |
 | **ScrollIndicator** | A bar `scrollIndicatorWidth` wide, radius `scrollIndicatorRadius`: track `stroke`, thumb `textTertiary`, thumb length proportional to the visible part of the list. Shown only when a list overflows, `space4` to the right of the list it scrolls; in the library grid (T2) and the import list (T4). |
 | **Jump letter** | `jumpLetter` square, `bgOverlay`, display type, centred on the grid. While it shows (600 ms), a `bgBase` scrim at 40 % covers the grid under it. |
@@ -277,17 +278,55 @@ For each element, ask whether a picture would help the player find it among seve
 
 ## Motion
 
+Motion answers the player. It shows that the press was felt, where the focus went and what came of it, and it never decorates. These rules hold everywhere:
+
+- **Nothing waits for a motion.** Input acts at once, on the state of the shell, and every motion turns back from wherever it is.
+- **Only an answer bounces.** What the player does may overshoot and settle: the focus, a press, an edge, a launch, a panel or a dialog that opens, a toggle. A notice drops in the same way, because it calls the player. Everything else fades or slides without overshoot, and nothing moves on its own: no loop but the spinner and a progress bar without an end to show, no glow, no breathing.
+- **One event, one answer.** The motion and the sound of an event start together.
+- **The more often it happens, the less it shows.** Moving the focus is small and quiet; launching a game is the largest movement and the loudest answer of the interface.
+- **While a game is in front the interface does not move**, except for a notice.
+
 | Token | Duration | Use |
 |---|---|---|
-| `durationFast` | 100 ms | Focus moves, press feedback, boundary nudge |
-| `durationBase` | 160 ms | Panels and dialogs |
-| `durationSlow` | 240 ms | Screen changes |
+| `durationFast` | 100 ms | Change of colour, a level that moves; half of it, the push at an edge |
+| `durationBase` | 160 ms | Fade of panels, dialogs and notices |
+| `durationSlow` | 240 ms | Screen changes, and home that dims around a launch |
+| `pressTime` | 75 ms | How long a pressed element is pushed in |
 
-Entering uses `easingEnter` (OutCubic), leaving `easingExit` (InCubic), moving `easingMove` (InOutCubic). Motion confirms an action and never decorates it. Panels fade in while travelling `panelSlide`; dialogs and screens fade; nothing scales, bounces, glows or loops. Focus moves the ring at once and the previous element fades back in `durationFast`. Every animation is retargetable from its current value; only scrolling uses a spring. The home-to-game cross-fade belongs to the compositor.
+Entering uses `easingEnter` (OutCubic), leaving `easingExit` (InCubic), moving `easingMove` (InOutCubic). Screens fade. The home-to-game cross-fade belongs to the compositor.
 
-Reduced motion (Settings > System > Accessibility): panel travel and scrolling springs are removed; fades remain.
+| Answer | Movement | Spring |
+|---|---|---|
+| Focus | The ring moves at once. The tile grows to `tileFocusScale`, the system button to `buttonFocusScale`; the one left goes back | `lift` |
+| Press | A on an element that acts: it shrinks to `pressScale` of its size for `pressTime`, a row to `rowPressScale`. A key of the keyboard inverts instead | `lift` |
+| Edge | What holds the focus is pushed by `boundaryNudge` in the direction pressed; down for B with nowhere to go. Once per press, however long it is held | `nudge` |
+| Launch | The tile grows to `launchScale` and stays there while the rest of the view fades to `launchDimLevel`. When home shows again, both go back, and the "Paused" badge grows in | `lift` |
+| Panel | Travels `panelSlide` from its edge as it fades in, and goes back the same way | `panel` |
+| Dialog | Grows from `dialogScale` as it fades in | `lift` |
+| Toggle, level | The knob of a toggle slides over; that of a level follows it, and is `knobScale` larger while it changes | `lift` |
+| Notice | Drops by `noticeDrop` as it fades in | `lift` |
+| Scroll | A list follows the focus | `scroll` |
 
-Spring values are initial and unverified until tuned on a real GPU.
+A spring is a pair of `SpringAnimation` values. Its stiffness is 62.5 times `spring`, and its damping ratio 31.25 times `damping` over the square root of that stiffness: under 1 it overshoots.
+
+| Tokens | Values | Damping ratio |
+|---|---|---|
+| `liftSpring`, `liftDamping` | 9.9, 0.49 | 0.62 |
+| `panelSpring`, `panelDamping` | 9.9, 0.62 | 0.78 |
+| `nudgeSpring`, `nudgeDamping` | 14.4, 0.48 | 0.50 |
+| `scrollSpring`, `scrollDamping` | 6.7, 0.54 | 0.82 |
+
+| Token | Value |
+|---|---|
+| `tileFocusScale`, `buttonFocusScale` | 1.04, 1.08 |
+| `pressScale`, `rowPressScale` | 0.96, 0.985 |
+| `launchScale`, `launchDimLevel` | 1.1, 0.4 |
+| `dialogScale`, `knobScale` | 0.94, 1.22 |
+| `liftEpsilon` | 0.0005, how near its end a change of size stops |
+
+Reduced motion (Settings > System > Accessibility): nothing changes size, travels or springs. Fades and changes of colour remain, and the ring, the frame and the inverted fill still show the focus.
+
+The values were chosen by the project owner on a filmed prototype of three strengths, and are unverified on a real GPU.
 
 Other values in `Tokens`:
 
@@ -296,27 +335,32 @@ Other values in `Tokens`:
 | `idleDimLevel` | 0.3 | Picture level while idle-dimmed ([lifecycle.md](lifecycle.md#idle)) |
 | `spinnerPeriod` | 1000 ms | Spinner turn |
 | `keySaturation`, `keyLightness` | 0.32, 0.34 | Saturation and lightness of a game's key colour ([GameTile](#components)) |
-| `scrollSpring`, `scrollDamping` | 4.0, 0.45 | Scrolling spring |
 
 ## Sound
 
-Every interface sound is a file of Kenney's [Interface Sounds](assets.md) pack, vendored byte for byte from its WAV distribution (44.1 kHz, 16-bit, peaks at about −1 dBFS), loaded in memory and played with `QSoundEffect` at the gain below; lengths are measured from those files. Each pairing is confirmed by listening when the shell first plays it, and a replacement comes from the same pack.
+Every interface sound is one of Google's [Material sound resources](assets.md), decoded once to WAV (48 kHz, 16-bit), loaded in memory and played by the shell through one PipeWire stream, its loudest sample at the peak below. The silence some files begin with is skipped, so that a sound answers the press at once. A replacement comes from the same set.
 
-| Sound | File | Length | Gain | When |
-|---|---|---|---|---|
-| move | `tick_002.wav` | 23 ms | −24 dB | Focus moves; at most one per 50 ms during repeat |
-| boundary | `tick_004.wav` | 55 ms | −22 dB | Edge reached |
-| accept | `select_001.wav` | 62 ms | −18 dB | A on any element |
-| back | `back_001.wav` | 68 ms | −20 dB | B |
-| tab | `click_004.wav` | 22 ms | −22 dB | L1, R1, L2, R2 |
-| toggle | `toggle_004.wav` | 74 ms | −20 dB | Toggle and slider steps |
-| panel open, close | `open_001.wav`, `close_001.wav` | 148 ms | −20 dB | The HOME menu and other panels |
-| launch | `maximize_003.wav` | 212 ms | −16 dB | Launch begins |
-| notice | `pluck_001.wav` | 112 ms | −20 dB | A notice of information or warning appears |
-| error | `error_008.wav` | 139 ms | −18 dB | A notice of failure appears |
-| boot | `confirmation_002.wav` | 562 ms | −14 dB | First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
+The sounds are cheerful and soft: short, rounded notes, most of them of one major chord, rising to accept, falling to go back, without shrill highs. A set that is dark, slides down or sounds minor makes the interface gloomy. The project owner chose this set by ear among four, played at equal loudness over the same film of the shell. It is provisional: too close to a phone, it is to be reworked sound by sound ([#140](https://github.com/Cheeenxiii/hearth/issues/140)).
 
-Interface sounds follow the system volume and can be turned off in Settings > Sound. No interface sound plays while a game is in the foreground; the HOME menu's sounds play over the game's own.
+Sounds with the same peak are not equally loud, so the peak is what gives each the loudness of its rank: that of its loudest 100 ms, weighted as in ITU-R BS.1770. The more often a sound plays, the quieter it is, and the rarest, the launch, stays 10 LU above the focus. The tests of the shell measure it. The levels lean towards quiet and are still to be judged by ear on real speakers. A sound is heard for as long as it stays within 20 dB of its loudest.
+
+| Sound | File | Heard for | Loudness | Peak | When |
+|---|---|---|---|---|---|
+| move | `navigation_forward-selection-minimal.wav` | 58 ms | −39 LUFS | −26.4 dB | Focus moves, left and right or a level key change a value, or a key of the keyboard is pressed; at most one per 50 ms during repeat |
+| boundary | `ui_tap-variant-01.wav` | 28 ms | −36 LUFS | −24.4 dB | Edge or limit of a level reached |
+| accept | `notification_simple-01.wav` | 131 ms | −33 LUFS | −25.7 dB | A on any element |
+| back | `navigation-cancel.wav` | 150 ms | −33 LUFS | −19.8 dB | B, or HOME that leaves a screen or a game |
+| tab | `navigation_hover-tap.wav` | 22 ms | −36 LUFS | to set | L1, R1, L2, R2. Not implemented |
+| toggle | `state-change_confirm-up.wav` | 342 ms | −33 LUFS | −25.4 dB | A toggle switches, or a game to import is chosen or left out |
+| panel open, close | `ui_unlock.wav`, `ui_lock.wav` | 70 ms, 90 ms | −33 LUFS | −22.9 dB, −18.4 dB | The HOME menu, the options of a game, and the power menu, which closes with `back` |
+| launch | `hero_simple-celebration-03.wav` | 268 ms | −29 LUFS | −20.0 dB | Launch begins |
+| notice | `notification_simple-02.wav` | 360 ms | −30 LUFS | −21.4 dB | A notice of information or warning appears |
+| error | `alert_error-03.wav` | 112 ms | −30 LUFS | −19.3 dB | A notice of failure appears |
+| boot | `hero_decorative-celebration-01.wav` | 677 ms | −27 LUFS | to set | Not implemented. First frame of the first screen after power on, whichever screen it is ([lifecycle.md](lifecycle.md#boot)) |
+
+Interface sounds follow the system volume and can be turned off in Settings > Sound. The sounds follow the controller. While a game has it, the interface is silent, notices included; while the HOME menu is open over a game the controller is the menu's, and its sounds play.
+
+An input makes one sound at most: that of a notice, before that of the press. A press that changes nothing is silent, and B or HOME at the edge of Home sounds as an edge. The HOME menu and the options of a game close with `panel close`, any other layer with `back`. HOME during a launch is silent, unless it closes a layer over it. A sound asked for while the same one plays starts it again; different sounds mix. The stream is active only around a sound, so the output can go to sleep, and a sound that no output took within 500 ms is dropped.
 
 ## Accessibility
 

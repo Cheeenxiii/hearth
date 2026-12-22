@@ -28,7 +28,9 @@ use hearth_shell::importer::Report;
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
-use hearth_shell::state::{Action, ControllerEvent, Input, PowerRequest, ScanId, TextSubject};
+use hearth_shell::state::{
+    Action, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+};
 
 use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, found};
 
@@ -226,8 +228,9 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
         ("Display", 7),
+        ("Sound", 1),
         ("Controllers", 2),
-        ("Language and region", 4),
+        ("Language and region", 5),
         ("System", 3),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
@@ -263,9 +266,10 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
-    console.presses(&[Action::Back, Action::Down, Action::Accept]);
+    console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     console.read_clock()?;
     check.home(
         &mut console,
@@ -664,5 +668,20 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         found: Some(found(ScanId(1))?),
     });
     notice(&mut console, "notices of a display and a drive");
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::LevelKey {
+        key: LevelKey::Step {
+            level: Level::Volume,
+            up: false,
+        },
+        pressed: true,
+    });
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "LevelIndicator",
+        "level indicator, muted",
+    );
     Ok(())
 }

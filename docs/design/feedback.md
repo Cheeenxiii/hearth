@@ -36,9 +36,9 @@ Durations are timers of the Rust state, counted from the moment the notice is on
 
 ### Placement
 
-Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the status bar's right group, which is hidden under them while a notice shows, as under the level indicator. While the HOME menu is open, notices stack to the left of the panel instead, their right edge at W − `overlayPanelWidth` − `space4` and their width at most the space between `marginX` and that edge: they never cover the menu. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers keep running), and they come back when it hides. Notices keep their place while a panel opened from the left is open. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
+Top right of the primary output, at the level indicator's place: top `marginTop`, right edge at W − `marginX`, over the right group of Home's status bar, which is hidden under them while a notice shows, as under the level indicator. While the HOME menu is open, notices stack to the left of the panel instead, their right edge at W − `overlayPanelWidth` − `space4` and their width at most the space between `marginX` and that edge: they never cover the menu. Stacked notices go downward, `space2` apart, and share the width of the widest. A notice and the [level indicator](#level-indicator) never show together: while the indicator shows, it replaces the notices (they are hidden, their timers stopped), and they come back when it hides, for the time they had left. Notices keep their place while a panel opened from the left is open. The notice layer is above dialogs and the scrim. Secondary outputs never show notices or the level indicator ([`hearth-shell-v1`](../../protocols/wayland/hearth-shell-v1.xml) places both on the primary output).
 
-Motion: in, fade and move down from `space3` above its place (`durationBase`, `easingEnter`); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
+Motion: in, fade (`durationBase`, `easingEnter`) and drop by `noticeDrop` to its place on a spring ([design-system.md](design-system.md#motion)); out, fade (`durationBase`, `easingExit`); others move to their new place (`durationBase`, `easingMove`). Reduced motion: fades only.
 
 ### During a game
 
@@ -60,20 +60,24 @@ The interface changes these two values only in the [HOME menu](experience.md#the
 
 ### Level indicator
 
-Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the status bar's right group (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
+Layer: the [LevelIndicator component](design-system.md#components), top right of the primary output at `marginTop` and `marginX`, the place notices also use. It never takes focus. It sits over the right group of Home's status bar (Wi-Fi, battery, time), which is hidden under it while the indicator is shown, and it replaces the [notices](#placement) while it shows. It shows on every screen, in game included, appears with a `durationFast` fade, and fades out (`durationBase`) 1.5 s after the last change. One indicator at a time: a change of the other level replaces its content.
 
-It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead.
+It is not shown while the [HOME menu](experience.md#the-home-menu) is open: its Volume and Brightness rows show the value and move instead, and the rows nudge at a limit.
+
+A notice that arrives while the indicator shows waits for the indicator to hide, then as for [room](#stacking-and-queueing), and shows for its full time. The keys do nothing while the level they change does not exist (no audio output, no backlight), while the console sleeps and once it shuts down; a key pressed within 500 ms of waking is [swallowed](lifecycle.md#sleep-and-wake) like any other, and so is one that lights a [dimmed or dark screen](lifecycle.md#idle). A level key belongs to no layer: held, it goes on repeating across a change of layer, where a direction stops. The indicator is withdrawn when its level goes.
+
+State: implemented in the shell, for the volume, mute and brightness keys. Unverified: the keys of a real device.
 
 ### Volume
 
 | | |
 |---|---|
-| Source | `hearth_shell_v1.system_key` `volume_up`, `volume_down` (keyboards, TV remotes and device keys through libinput; devices InputPlumber manages through `ui_volume_up`, `ui_volume_down`) |
+| Source | `hearth_shell_v1.system_key` `volume_up`, `volume_down` (keyboards, TV remotes and device keys through libinput; devices InputPlumber manages through its [virtual keyboard](technical-needs.md#volume-keys-of-a-managed-device)) |
 | Owner | WirePlumber keeps the level of each output device; the shell sets the default sink's volume ([`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml)). Each output (speakers, headphones, TV, Bluetooth) keeps its own level. |
 | Steps | 5 % steps, 0 to 100, on the perceptual (cubic) scale WirePlumber exposes, unverified. A held key repeats as [navigation repeat](interaction.md#navigation-repeat) does. |
 | Limits | At 100 or 0 a further press nudges the indicator by `boundaryNudge` and plays `boundary` outside a game. |
 | Mute | Level 0 is silent and shows the `speaker-x` icon. A `mute` key, where the device has one, toggles mute and keeps the level; volume up while muted unmutes at the kept level plus one step; volume down while muted lowers the kept level and stays muted. Needs a `mute` system key ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)). |
-| Sound | `toggle` at the new level, outside a game only; none while muted. |
+| Sound | `move` at the new level, the `mute` key that unmutes included, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
 Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.

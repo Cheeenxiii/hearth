@@ -1,13 +1,36 @@
-//! The volume and the brightness, which the HOME menu's level rows change
-//! (`docs/design/feedback.md`, "Volume and brightness").
+//! The volume and the brightness, which the console's keys and the HOME menu's
+//! level rows change (`docs/design/feedback.md`, "Volume and brightness").
 //!
 //! The sound server keeps the volume and the kernel the brightness: the
 //! shell shows what they report, and asks for a step from there.
 
-/// What one press of left or right changes, in percent.
+/// The level indicator stays this long after the last change.
+pub const INDICATOR_MS: u64 = 1500;
+
+/// What one press changes, in percent.
 const STEP: u8 = 5;
 /// The panel is never turned off by its brightness.
 const BRIGHTNESS_MINIMUM: u8 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Volume,
+    Brightness,
+}
+
+/// A key of the console that changes a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelKey {
+    Step { level: Level, up: bool },
+    Mute,
+}
+
+/// The level indicator while it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Indicator {
+    pub level: Level,
+    pub until_ms: u64,
+}
 
 /// The volume of the output in use, in percent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,6 +54,14 @@ impl Volume {
                 percent,
                 muted: self.muted && !up,
             }),
+        }
+    }
+
+    /// Muted or heard again, at the level it keeps.
+    pub(super) fn toggle_mute(self) -> Self {
+        Self {
+            muted: !self.muted,
+            ..self
         }
     }
 }

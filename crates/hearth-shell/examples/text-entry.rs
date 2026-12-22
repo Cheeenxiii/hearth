@@ -92,6 +92,7 @@ fn main() -> anyhow::Result<()> {
     let (supervisor, _commands) = async_channel::unbounded();
     let (power, _power_commands) = async_channel::unbounded();
     let (volume, _volumes) = audio::channel();
+    let (sounds, _sounds) = pipewire::channel::channel();
     let (brightness, _brightnesses) = async_channel::unbounded();
     let (language, _languages) = async_channel::unbounded();
     let (clock, _clock_commands) = async_channel::unbounded();
@@ -100,6 +101,7 @@ fn main() -> anyhow::Result<()> {
         supervisor,
         power,
         volume,
+        sounds,
         brightness,
         language,
         clock,

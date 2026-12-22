@@ -21,6 +21,7 @@ pub mod paths;
 pub mod profiles;
 pub mod service;
 pub mod settings;
+pub mod sounds;
 pub mod state;
 pub mod supervisor;
 pub mod system_units;

@@ -47,7 +47,7 @@ cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
 cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
-cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
+cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire with a sink in the user session
 cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
@@ -68,7 +68,19 @@ cargo xtask installer             # the installation medium, from the built imag
 2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
 3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
 
+Two PRs that pass alone may not compile together, so merge only on a result newer than the last merge into `main`. One of these is enough:
+
+- `Checks` and `Ready to merge` come from a push, or from marking the PR ready, after that merge. A re-run does not count: it tests the same merge again.
+- `Builds with main` is green on the PR's last commit, and its description names the present `main`. It runs for every ready PR into `main` each time `main` moves; for one made ready since, run the workflow by hand.
+- You merged the present `main` into the branch yourself, without pushing it, and the same two commands pass: `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo xtask translations check`.
+
 A PR that changes the boot, the partitions, updates or a scenario of the third stage, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
+
+While `main` fails, one PR repairs or reverts, with the label `urgent`, and nobody else pushes or merges until it is in:
+
+- It passes the same checks as any PR.
+- If one of its jobs waits for a runner, its author cancels the runs of other PRs, and notes which. Never those of `main`, unless they cannot pass.
+- Once it is merged, the cancelled runs that started before `main` broke are run again. A PR whose checks started while `main` was broken takes `main` in instead: running them again would test the same broken merge.
 
 ## Post-mortem rules
 

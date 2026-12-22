@@ -22,6 +22,8 @@ const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
 /// focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
+/// `accent`, the fill of a track.
+const ACCENT: [u8; 3] = [0xf2, 0xf3, 0xf5];
 /// `focusFill`: a focused system button, the part of a date being edited.
 pub const FOCUS_FILL: [u8; 3] = [0xf2, 0xf3, 0xf5];
 
@@ -50,6 +52,10 @@ const SYSTEM_BUTTONS: usize = 2;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
+/// `tileFocusScale`.
+const TILE_FOCUS_SCALE: f64 = 1.04;
+/// `buttonFocusScale`.
+const BUTTON_FOCUS_SCALE: f64 = 1.08;
 /// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// `libraryTile`, the least width of a tile of the library, and
@@ -124,16 +130,25 @@ const STAGE_CONTROL_OFFSET: f64 = 32.0;
 /// `buttonHeight`, `buttonStackWidth`.
 const BUTTON_HEIGHT: f64 = 80.0;
 const BUTTON_STACK_WIDTH: f64 = 440.0;
-/// The sections of Settings: Display, Controllers, Language and region and
-/// System.
-pub const SETTINGS_SECTIONS: usize = 4;
+/// The sections of Settings: Display, Sound, Controllers, Language and
+/// region and System.
+pub const SETTINGS_SECTIONS: usize = 5;
 /// The place of Language and region among them.
-pub const REGION_SECTION: usize = 2;
+pub const REGION_SECTION: usize = 3;
+/// The rows of Language and region.
+const REGION_ROWS: usize = 5;
 /// The rows of Display on a console without a second display: Interface
 /// size, Screen off after, Picture, Around the picture and Fill the screen.
 pub const DISPLAY_ROWS: usize = 5;
 /// What the largest interface size multiplies every size by.
 const LARGER: f64 = 1.3;
+
+/// `noticeHeight`, `levelIndicatorWidth`, `sliderTrack`, `sliderValueWidth`:
+/// the level indicator.
+const NOTICE_HEIGHT: f64 = 80.0;
+const LEVEL_INDICATOR_WIDTH: f64 = 480.0;
+const SLIDER_TRACK: f64 = 8.0;
+const SLIDER_VALUE_WIDTH: f64 = 112.0;
 
 /// The groups of the HOME menu over a game, on a console that cannot sleep:
 /// Volume, then Close game, then Power.
@@ -233,15 +248,14 @@ impl Frame {
             .and_then(|pixel| pixel.try_into().ok())
     }
 
-    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1, but
-    /// for the clock, which may have moved on.
+    /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1.
     pub fn is_at_level(&self, lit: &Self, level: f64) -> bool {
-        let pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
-        let differing = pixels.filter(|(shown, lit)| {
-            (shown.iter().zip(*lit).take(3))
-                .any(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() > 2.0)
-        });
-        self.pixels.len() == lit.pixels.len() && differing.count() * 400 < self.pixels.len()
+        let mut pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
+        self.pixels.len() == lit.pixels.len()
+            && pixels.all(|(shown, lit)| {
+                (shown.iter().zip(lit).take(3))
+                    .all(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() <= 2.0)
+            })
     }
 
     /// Whether the pixel at `(x, y)` is `colour`; `None` outside the frame.
@@ -378,18 +392,27 @@ impl Home {
         self.px(MARGIN_X) + offset * self.px(HOME_TILE + HOME_TILE_GAP)
     }
 
-    /// Whether the focus ring is drawn at the left of a tile that starts at
-    /// `left`, on a line `y` that crosses it: whether `focusRing` shows
-    /// anywhere across the ring's width, wherever its edges round to; `None`
-    /// when that is not wholly in the frame.
-    fn ringed(&self, frame: &Frame, left: f64, y: f64) -> Option<bool> {
-        let mut x = left - self.px(FOCUS_GAP + FOCUS_RING_WIDTH);
+    /// Whether the focus ring is drawn at the left of an element that starts
+    /// at `left`, on the line `y` that crosses its middle: whether `focusRing`
+    /// shows anywhere across the ring's width, wherever its edges round to;
+    /// `None` when that is not wholly in the frame. `grown` is by how much the
+    /// element is drawn past `left`, and its scale.
+    fn ringed(&self, frame: &Frame, left: f64, y: f64, grown: (f64, f64)) -> Option<bool> {
+        let (past, scale) = grown;
+        let edge = left - past;
+        let mut x = edge - self.px((FOCUS_GAP + FOCUS_RING_WIDTH) * scale);
         let mut ringed = false;
-        while x < left - self.px(FOCUS_GAP) {
+        while x < edge - self.px(FOCUS_GAP * scale) {
             ringed |= frame.is(x, y, FOCUS_RING)?;
             x += 1.0;
         }
         Some(ringed)
+    }
+
+    /// By how much an element `size` units wide is drawn past its left at
+    /// `scale`, and that scale.
+    fn grown(&self, size: f64, scale: f64) -> (f64, f64) {
+        (self.px(size * (scale - 1.0) / 2.0), scale)
     }
 
     /// The recent row of `tiles` elements, focus on `focus`: a tile starts
@@ -405,13 +428,22 @@ impl Home {
             if frame.is_background(left + INSET, y) == Some(true) {
                 failures.push(format!("tile {tile} does not start at x = {left:.0}"));
             }
-            let gap = left - self.px(HOME_TILE_GAP) / 2.0;
+            // Clear of the focused tile, which reaches into the gaps beside it.
+            let into = if tile == focus {
+                0.8
+            } else if tile == focus + 1 {
+                0.2
+            } else {
+                0.5
+            };
+            let gap = left - self.px(HOME_TILE_GAP * into);
             if frame.is_background(gap, y) == Some(false) {
                 failures.push(format!(
                     "the gap before tile {tile} at x = {gap:.0} is drawn"
                 ));
             }
-            let ringed = self.ringed(frame, left, y);
+            let scale = if tile == focus { TILE_FOCUS_SCALE } else { 1.0 };
+            let ringed = self.ringed(frame, left, y, self.grown(HOME_TILE, scale));
             match (tile == focus, ringed) {
                 (true, Some(false)) => failures.push(format!("tile {tile} has no focus ring")),
                 (false, Some(true)) => {
@@ -550,7 +582,8 @@ impl Home {
     /// The top and bottom of the line of the titles over the tiles, whose
     /// bottom is `space3` above the focus ring.
     fn title_line(&self) -> (f64, f64) {
-        let ring = self.row_middle() - self.px(HOME_TILE / 2.0 + FOCUS_GAP + FOCUS_RING_WIDTH);
+        let ring = self.row_middle()
+            - self.px((HOME_TILE / 2.0 + FOCUS_GAP + FOCUS_RING_WIDTH) * TILE_FOCUS_SCALE);
         let bottom = ring - self.px(SPACE3);
         (bottom - self.px(LABEL_LINE), bottom)
     }
@@ -639,7 +672,9 @@ impl Home {
                     "system button {index} is not as focused: {focused}"
                 ));
             }
-            if self.ringed(frame, button, middle) != Some(focused) {
+            let scale = if focused { BUTTON_FOCUS_SCALE } else { 1.0 };
+            let grown = self.grown(SYSTEM_BUTTON, scale);
+            if self.ringed(frame, button, middle, grown) != Some(focused) {
                 failures.push(format!(
                     "the focus ring of system button {index} is not as focused: {focused}"
                 ));
@@ -651,11 +686,17 @@ impl Home {
                 ));
             }
         }
-        if frame.is(shape + INSET, middle, BG_RAISED) != Some(true)
-            || frame.is_background(shape - INSET, middle) != Some(true)
+        // At the end away from the focus: the ring of a button nears its own.
+        let (end, side, outwards) = if focus == Some(0) {
+            (2.0 * centre - shape, "end", 1.0)
+        } else {
+            (shape, "start", -1.0)
+        };
+        if frame.is(end - outwards * INSET, middle, BG_RAISED) != Some(true)
+            || frame.is_background(end + outwards * INSET, middle) != Some(true)
         {
             failures.push(format!(
-                "the shape of the system row does not start at x = {shape:.0}"
+                "the shape of the system row does not {side} at x = {end:.0}"
             ));
         }
         let beside = self.px(SYSTEM_BUTTON + SPACE3 + INSET);
@@ -764,10 +805,27 @@ impl Home {
     /// The rows of Display, in their places, `focused` alone framed, with
     /// its description at the bottom of the column.
     pub fn check_display_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+        self.check_settings_rows(frame, &self.display_tops(), focused)
+    }
+
+    /// The rows of Language and region, as those of Display.
+    pub fn check_region_rows(&self, frame: &Frame, focused: Option<usize>) -> Vec<String> {
+        let tops: Vec<f64> = (0..REGION_ROWS)
+            .map(|row| self.px(CONTENT_TOP + row as f64 * ROW_HEIGHT))
+            .collect();
+        self.check_settings_rows(frame, &tops, focused)
+    }
+
+    fn check_settings_rows(
+        &self,
+        frame: &Frame,
+        tops: &[f64],
+        focused: Option<usize>,
+    ) -> Vec<String> {
         let (_, left) = self.settings_lefts();
         let right = self.width - self.px(MARGIN_X);
         let mut failures = Vec::new();
-        for (row, top) in self.display_tops().into_iter().enumerate() {
+        for (row, &top) in tops.iter().enumerate() {
             let is_focused = focused == Some(row);
             if self.framed(frame, left, top) != Some(is_focused) {
                 failures.push(format!(
@@ -974,6 +1032,40 @@ impl Home {
         failures
     }
 
+    /// Whether the place of the time, at the right of the status bar, has
+    /// anything but `background`.
+    fn draws_time(&self, frame: &Frame, background: [u8; 3]) -> bool {
+        let top = self.px(MARGIN_TOP);
+        frame.differs_in(
+            self.width - self.px(OVERLAY_PANEL_WIDTH / 2.0),
+            top,
+            self.width,
+            top + self.px(STATUS_BAR_HEIGHT),
+            background,
+        )
+    }
+
+    /// The status bar shows the time on home, and nothing at its place on any
+    /// other screen.
+    pub fn check_time(&self, frame: &Frame, on_home: bool) -> Vec<String> {
+        match (on_home, self.draws_time(frame, BG_BASE)) {
+            (true, false) => vec!["no time in the status bar of home".to_owned()],
+            (false, true) => {
+                vec!["the right of a status bar other than home's draws something".to_owned()]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The HOME menu shows the time where home does.
+    pub fn check_menu_time(&self, frame: &Frame) -> Vec<String> {
+        if self.draws_time(frame, BG_RAISED) {
+            Vec::new()
+        } else {
+            vec!["no time in the HOME menu".to_owned()]
+        }
+    }
+
     /// Whether the library is open: its grid's first cell is drawn under
     /// the status bar, where home has nothing.
     pub fn shows_library(&self, frame: &Frame) -> bool {
@@ -989,26 +1081,27 @@ impl Home {
 
     /// The left edge of the last tile of the library's first row, and the
     /// middle of that row.
-    fn library_row_end(&self) -> (f64, f64) {
+    fn library_row_end(&self) -> (f64, f64, f64) {
         let gap = self.px(LIBRARY_GAP_X);
         let columns = self.library_columns() as f64;
         let right = self.width - self.px(MARGIN_X);
         let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;
         let top = self.px(MARGIN_TOP + STATUS_BAR_HEIGHT + SPACE6);
-        (right - tile, top + tile / 2.0)
+        (right - tile, top + tile / 2.0, tile)
     }
 
     /// Whether the last tile of the library's first row has the focus ring.
     pub fn library_row_end_ringed(&self, frame: &Frame) -> bool {
-        let (left, y) = self.library_row_end();
-        self.ringed(frame, left, y) == Some(true)
+        let (left, y, tile) = self.library_row_end();
+        let grown = (tile * (TILE_FOCUS_SCALE - 1.0) / 2.0, TILE_FOCUS_SCALE);
+        self.ringed(frame, left, y, grown) == Some(true)
     }
 
     /// The library under a layer that dims it evenly: its first tile, focused
     /// before, has no focus ring.
     pub fn check_library_unfocused(&self, frame: &Frame) -> Vec<String> {
         let left = self.px(MARGIN_X);
-        let (_, y) = self.library_row_end();
+        let (_, y, _) = self.library_row_end();
         let margin = left / 2.0;
         match frame.colour(margin, y) {
             Some(background)
@@ -1018,6 +1111,46 @@ impl Home {
             }
             _ => vec!["the library has a focus ring under a layer".to_owned()],
         }
+    }
+
+    /// Whether the level indicator shows, whole, a level between 0 and half:
+    /// its bar over the status bar's right group, with its icon, its track
+    /// filled from the left, and its value.
+    pub fn shows_level_indicator(&self, frame: &Frame) -> bool {
+        let right = self.width - self.px(MARGIN_X);
+        let left = right - self.px(LEVEL_INDICATOR_WIDTH);
+        let top = self.px(MARGIN_TOP);
+        let bottom = top + self.px(NOTICE_HEIGHT);
+        let middle = (top + bottom) / 2.0;
+        let icon = left + self.px(SPACE4);
+        let track = icon + self.px(ICON_SIZE + SPACE3);
+        let value = right - self.px(SPACE4 + SLIDER_VALUE_WIDTH);
+        let round = self.px(SLIDER_TRACK / 2.0);
+        // Past the fill; the track ends sooner where the word for a muted sound
+        // is wider than the value.
+        let empty = track + 0.7 * (value - track);
+        frame.is(left - INSET, middle, BG_ELEVATED) == Some(false)
+            && frame.is(right + INSET, middle, BG_ELEVATED) == Some(false)
+            && frame.is((left + right) / 2.0, bottom + INSET, BG_ELEVATED) == Some(false)
+            && frame.is(left + INSET, middle, BG_ELEVATED) == Some(true)
+            && frame.is(right - INSET, middle, BG_ELEVATED) == Some(true)
+            && frame.differs_in(
+                icon,
+                top + INSET,
+                icon + self.px(ICON_SIZE),
+                bottom - INSET,
+                BG_ELEVATED,
+            )
+            && frame.is(track + round, middle, ACCENT) == Some(true)
+            && frame.is(empty, middle, ACCENT) == Some(false)
+            && frame.is(empty, middle, BG_ELEVATED) == Some(false)
+            && frame.differs_in(
+                value + INSET,
+                top + INSET,
+                right - self.px(SPACE4),
+                bottom - INSET,
+                BG_ELEVATED,
+            )
     }
 
     /// The HOME menu's panel above its header, where every screen under it

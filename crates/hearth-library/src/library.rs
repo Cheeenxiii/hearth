@@ -97,6 +97,7 @@ pub(crate) struct Installed<'a> {
     pub entry: Option<&'a str>,
     pub cover: Option<ArtFormat>,
     pub size: u64,
+    pub added: SystemTime,
 }
 
 /// The game library. Methods take `&self` and may be called from several threads: an
@@ -364,13 +365,8 @@ impl Library {
         Ok(())
     }
 
-    /// Records a game about to be moved into place, not installed yet.
-    pub(crate) fn record_pending(&self, game: &Installed<'_>) -> Result<()> {
-        self.record(game, SystemTime::now())
-    }
-
     /// Writes the row of a game, not installed if it is new.
-    fn record(&self, game: &Installed<'_>, added: SystemTime) -> Result<()> {
+    pub(crate) fn record(&self, game: &Installed<'_>) -> Result<()> {
         self.db().execute(
             "INSERT INTO games
                  (id, system, title, extension, cover, size, added, entry, installed)
@@ -384,7 +380,7 @@ impl Library {
                 game.extension,
                 game.cover.map(ArtFormat::extension),
                 sql_size(game.size),
-                unix_seconds(added),
+                unix_seconds(game.added),
                 game.entry,
             ],
         )?;
@@ -472,18 +468,16 @@ impl Library {
         let Some(game) = Unrecorded::identify(dir, catalog)? else {
             return Ok(false);
         };
-        self.record(
-            &Installed {
-                id,
-                system: game.format.system,
-                title: &game.title,
-                extension: game.format.extension,
-                entry: None,
-                cover: game.cover,
-                size: game.size,
-            },
-            game.added,
-        )?;
+        self.record(&Installed {
+            id,
+            system: game.format.system,
+            title: &game.title,
+            extension: game.format.extension,
+            entry: None,
+            cover: game.cover,
+            size: game.size,
+            added: game.added,
+        })?;
         self.set_installed(&id, true)?;
         Ok(true)
     }

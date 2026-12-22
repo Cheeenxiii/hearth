@@ -30,6 +30,9 @@
  * games that use their battery RAM as work memory, and a committed save
  * tells which frame it was taken after.
  *
+ * When the game's content ends with OFF_SUFFIX, the game turns the console off
+ * at frame OFF_FRAME, by a request to the frontend.
+ *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
  * the frontend gives it, as cores that keep their own files do, and
  * UNLOAD_FILE, with the same bytes, as it unloads the game.
@@ -44,6 +47,7 @@
 #include <unistd.h>
 
 #define RETRO_API_VERSION 1
+#define RETRO_ENVIRONMENT_SHUTDOWN 7
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
@@ -63,6 +67,8 @@
 #define TALL_SUFFIX "TALL"
 #define DOUBLED_SUFFIX "DOUBLED"
 #define DOUBLED_FRAME 120
+#define OFF_SUFFIX "OFF"
+#define OFF_FRAME 150
 #define SLOW_SUFFIX "SLOW"
 #define SLOW_SECONDS 8
 #define FPS 60.0
@@ -141,6 +147,7 @@ static uint16_t picture[WIDTH * TALL_HEIGHT];
 static uint16_t doubled_picture[2 * WIDTH * 2 * HEIGHT];
 static unsigned height = HEIGHT;
 static bool doubles;
+static bool turns_off;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
 static uint32_t frames;
@@ -263,6 +270,7 @@ bool retro_load_game(const struct retro_game_info *game)
     if (ends_with(game, TALL_SUFFIX))
         height = TALL_HEIGHT;
     doubles = ends_with(game, DOUBLED_SUFFIX);
+    turns_off = ends_with(game, OFF_SUFFIX);
     if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
         return false;
     if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
@@ -341,6 +349,8 @@ void retro_run(void)
         phase = fmod(phase + 2.0 * M_PI * TONE_HZ / SAMPLE_RATE, 2.0 * M_PI);
     }
     audio_batch(audio, count);
+    if (turns_off && frames == OFF_FRAME)
+        environment(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
     frames++;
 }
 

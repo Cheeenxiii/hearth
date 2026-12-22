@@ -982,6 +982,7 @@ impl Element {
                 "row",
                 match section {
                     Section::Display => "Display",
+                    Section::Sound => "Sound",
                     Section::Controllers => "Controllers",
                     Section::Region => "Language and region",
                     Section::System => "System",
@@ -1009,8 +1010,10 @@ impl Element {
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
                     SettingsRow::ButtonsInGames => "Buttons in games",
+                    SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
                     SettingsRow::Language => "Language",
+                    SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",
@@ -2566,8 +2569,8 @@ impl State {
 
     /// A key that tells states apart, without the clock: every input of the
     /// walk but `Tick` and `Hold` happens at the same time, and `Tick` passes
-    /// the deadlines in turn. Notices, which the graph does not follow, are left
-    /// out too.
+    /// the deadlines in turn. The notices and the level indicator, which the
+    /// graph does not follow, are left out too.
     fn key(&self) -> u64 {
         let Shell {
             library,
@@ -2600,6 +2603,7 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
+            indicator: _,
             language,
             session,
             mapped,
@@ -2616,6 +2620,7 @@ impl State {
             controllers,
             displays,
             held,
+            held_level_key: _,
             // Past, once `feed` returns.
             accept_from_ms: _,
             guide_pressed_ms,
@@ -2627,6 +2632,10 @@ impl State {
             first_screen: _,
             resume_due,
             now_ms: _,
+            // Leads nowhere.
+            sound: _,
+            move_sound_ms: _,
+            element_pressed: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         // The order of the games' last plays, not their times.
@@ -2799,6 +2808,7 @@ impl State {
         let preferences = self.shell.preferences();
         match self.shell.settings_row() {
             Some(SettingsRow::FillScreen) => preferences.picture.fill_screen,
+            Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             _ => false,

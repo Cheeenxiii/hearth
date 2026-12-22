@@ -14,6 +14,7 @@ const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
     ("smc", SystemId::Snes, Layout::OneFile),
     ("md", SystemId::Md, Layout::OneFile),
     ("gen", SystemId::Md, Layout::OneFile),
+    ("nds", SystemId::Nds, Layout::OneFile),
     ("cue", SystemId::Ps1, Layout::Cue),
 ];
 
@@ -124,6 +125,7 @@ mod tests {
         assert_eq!(system("a/Game.SFC"), Some(SystemId::Snes));
         assert_eq!(system("a\\b\\game.gen"), Some(SystemId::Md));
         assert_eq!(game_format("x.Gba").map(|f| f.extension), Some("gba"));
+        assert_eq!(system("GAME.NDS"), Some(SystemId::Nds));
         assert_eq!(system("game.bin"), None);
         assert_eq!(system("gba"), None);
         assert_eq!(system(".gba"), None);
@@ -159,6 +161,7 @@ mod tests {
             extensions(&[SystemId::Md, SystemId::Snes]),
             ["sfc", "smc", "md", "gen"]
         );
+        assert_eq!(extensions(&[SystemId::Nds]), ["nds"]);
         assert_eq!(extensions(&[SystemId::Ps1]), ["cue"]);
     }
 }

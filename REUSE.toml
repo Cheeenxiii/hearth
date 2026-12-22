@@ -14,11 +14,49 @@ precedence = "override"
 SPDX-FileCopyrightText = "2023 Phosphor Icons"
 SPDX-License-Identifier = "MIT"
 
+# The pictures of the player profiles, whose changes take the licence of the
+# original.
+[[annotations]]
+path = ["crates/hearth-design/assets/avatars/cubes/**", "crates/hearth-design/assets/avatars/round-animals/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Kenney (https://kenney.nl)", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["crates/hearth-design/assets/avatars/people/**", "crates/hearth-design/assets/avatars/cuddly/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["DiceBear (https://www.dicebear.com)", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/avatars/birds-and-cats/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["David Revoy (https://www.davidrevoy.com)", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/avatars/emoji/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Microsoft Corporation", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/hearth-design/assets/avatars/prints/*.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = "Ohara Koson (1877-1945)"
+SPDX-License-Identifier = "CC-PDM-1.0"
+
 [[annotations]]
 path = "crates/hearth-design/assets/kenney-input-prompts/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/material-sounds/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Google LLC (https://m2.material.io/design/sound/sound-resources.html)"
+SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
 path = ["image/inputplumber/patches/**"]
@@ -77,6 +115,13 @@ SPDX-License-Identifier = "BSD-3-Clause"
 path = "cores/blastem/patches/**"
 precedence = "override"
 SPDX-FileCopyrightText = ["2013-2026 Michael Pavone", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to melonDS DS and melonDS, whose licence they take.
+[[annotations]]
+path = ["cores/melonds-ds/patches/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["melonDS DS and melonDS contributors", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # Captures of the interface, with the art of the games they show, credited one

@@ -49,8 +49,8 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
             let source = build_dir.join("sources").join(&core.name);
             fetch(&core.recipe, &source)?;
             apply(&core.patches, &source)?;
-            check_files(&core.recipe, &source)?;
             build(&core.recipe, &source, jobs)?;
+            check_files(&core.recipe, &source)?;
             keep(&core.recipe, &source, &built, &inputs)?;
             fs::remove_dir_all(&source)
                 .with_context(|| format!("failed to remove {}", source.display()))?;
@@ -151,12 +151,14 @@ fn apply(patches: &[PathBuf], source: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Checks that the files the recipe names exist in the fetched source.
+/// Checks that the files the recipe names exist once the core is built: a
+/// build may fetch dependencies of its own, pinned by the recipe's commands,
+/// and their licence files with them.
 fn check_files(recipe: &Recipe, source: &Path) -> Result<()> {
     for file in recipe.license_files.iter().chain(&recipe.unverified) {
         ensure!(
             source.join(file).is_file(),
-            "the recipe names {}, which the source at {} does not have",
+            "the recipe names {}, which the built source at {} does not have",
             file.display(),
             recipe.commit
         );
@@ -326,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn the_files_a_recipe_names_must_exist_in_the_source() -> Result<()> {
+    fn the_files_a_recipe_names_must_exist_in_the_built_source() -> Result<()> {
         let recipe = Recipe::parse(RECIPE)?;
         let source = tempfile::tempdir()?;
         let error = |source: &Path| {

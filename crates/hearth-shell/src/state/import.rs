@@ -463,6 +463,17 @@ impl Import {
         }
     }
 
+    /// Why the games chosen cannot be imported.
+    fn refusal(&self) -> Option<NoticeKind> {
+        if self.selection().0 == 0 {
+            Some(NoticeKind::NothingSelected)
+        } else if !self.selection_fits() {
+            Some(NoticeKind::NotEnoughSpace)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn accepts(&self) -> Option<ImportAccept> {
         Some(match self.step()? {
             ImportStep::NoDrive | ImportStep::Unreadable | ImportStep::NothingFound => {
@@ -631,22 +642,15 @@ impl Shell {
                     dialog: Some(Dialog::new(Confirm::StopImport)),
                 };
             }
-            ImportAccept::GoHome => self.enter_home(0),
+            ImportAccept::GoHome => self.enter_home(),
         }
         Vec::new()
     }
 
     fn start_import(&mut self) -> Vec<Effect> {
-        let (games, total) = self.import.selection();
-        let refusal = if games == 0 {
-            Some(NoticeKind::NothingSelected)
-        } else if !self.import.selection_fits() {
-            Some(NoticeKind::NotEnoughSpace)
-        } else {
-            None
-        };
-        if let Some(kind) = refusal {
-            self.notices.push(kind, Subject::Import, self.now_ms);
+        let (_, total) = self.import.selection();
+        if let Some(kind) = self.import.refusal() {
+            self.notify(kind, Subject::Import);
             return Vec::new();
         }
         let (Some(Step::Drive { id, choice }), Some(found)) =
@@ -753,8 +757,7 @@ impl Shell {
             Some(Step::Drive { id, .. }) if !connected(*id) => {
                 let id = *id;
                 self.leave_import();
-                self.notices
-                    .push(NoticeKind::DriveRemoved, Subject::Drive(id), self.now_ms);
+                self.notify(NoticeKind::DriveRemoved, Subject::Drive(id));
             }
             Some(Step::NoDrive) if !ids.is_empty() => {
                 self.import.help = false;
@@ -812,7 +815,7 @@ impl Shell {
             Scan::Ended(found) if found.contents.games.is_empty() => NoticeKind::NoGamesFound,
             Scan::Ended(found) => NoticeKind::GamesToImport(found.contents.new_games().count()),
         };
-        self.notices.push(kind, Subject::Drive(id), self.now_ms);
+        self.notify(kind, Subject::Drive(id));
     }
 
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
@@ -888,7 +891,7 @@ impl Shell {
                     not_imported: outcome.not_imported.len(),
                 },
             };
-            self.notices.push(kind, Subject::Import, self.now_ms);
+            self.notify(kind, Subject::Import);
         }
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
@@ -918,6 +921,7 @@ impl Shell {
     pub(super) fn import_accepts(&self) -> Accepts {
         self.import
             .accepts()
+            .filter(|&accept| accept != ImportAccept::Start || self.import.refusal().is_none())
             .map_or(Accepts::Nothing, Accepts::Import)
     }
 }

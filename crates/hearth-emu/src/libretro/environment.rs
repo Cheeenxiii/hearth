@@ -13,6 +13,10 @@ use super::controllers::Ports;
 use super::core::{c_str, set_rumble_state};
 use super::{Frontend, Geometry, PixelFormat, TARGET_SAMPLE_RATE, Timing, ffi};
 
+/// The name a console's own settings hold for its owner, for the cores whose
+/// console has such a setting: games greet the player by it.
+const PLAYER_NAME: &CStr = c"Player";
+
 /// A value for one of the core's options, in place of the core's default:
 /// `--option <key>=<value>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +147,12 @@ impl Environment {
                 unsafe { write(data.cast::<bool>(), false) };
                 true
             }
+            ffi::ENVIRONMENT_GET_USERNAME => {
+                // SAFETY: the command takes `const char **`; the string is
+                // static.
+                unsafe { write(data.cast::<*const c_char>(), PLAYER_NAME.as_ptr()) };
+                true
+            }
             ffi::ENVIRONMENT_GET_LANGUAGE => {
                 // SAFETY: the command takes `unsigned *`.
                 unsafe { write(data.cast::<c_uint>(), ffi::LANGUAGE_ENGLISH) };
@@ -159,9 +169,11 @@ impl Environment {
                 }
                 true
             }
+            // Version 0: messages are logged, never shown, so a core has no
+            // on-screen status to keep up to date at every frame.
             ffi::ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION => {
                 // SAFETY: the command takes `unsigned *`.
-                unsafe { write(data.cast::<c_uint>(), 1) };
+                unsafe { write(data.cast::<c_uint>(), 0) };
                 true
             }
             ffi::ENVIRONMENT_GET_TARGET_SAMPLE_RATE => {
@@ -196,6 +208,15 @@ impl Environment {
                 self.ports = unsafe { ports(data.cast::<ffi::ControllerInfo>()) };
                 true
             }
+            // Only a running game ends the host: a core that cannot load one
+            // says so from `retro_load_game`.
+            ffi::ENVIRONMENT_SHUTDOWN => match frontend {
+                Some(frontend) => {
+                    frontend.powered_off();
+                    true
+                }
+                None => false,
+            },
             // Accepted and not needed: the host maps controllers by
             // position, and keeps no performance or memory-map policy.
             ffi::ENVIRONMENT_SET_PERFORMANCE_LEVEL
@@ -514,6 +535,44 @@ mod tests {
             environment.ports.0,
             [HashSet::from([1, 261]), HashSet::from([1])]
         );
+    }
+
+    #[test]
+    fn the_player_has_a_name() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let mut name: *const c_char = std::ptr::null();
+        // SAFETY: the command takes a `const char **`.
+        let answered = unsafe {
+            environment.handle(ffi::ENVIRONMENT_GET_USERNAME, (&raw mut name).cast(), None)
+        };
+        assert!(answered);
+        // SAFETY: the answer is null or a static NUL-terminated string.
+        assert_eq!(unsafe { c_str(name) }, Some(PLAYER_NAME));
+    }
+
+    #[test]
+    fn cores_are_told_that_messages_are_not_shown() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let mut version: c_uint = 1;
+        // SAFETY: the command takes an `unsigned *`.
+        let answered = unsafe {
+            environment.handle(
+                ffi::ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION,
+                (&raw mut version).cast(),
+                None,
+            )
+        };
+        assert!(answered);
+        assert_eq!(version, 0);
+    }
+
+    #[test]
+    fn a_core_without_a_running_game_turns_nothing_off() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        // SAFETY: the command takes no data.
+        let answered =
+            unsafe { environment.handle(ffi::ENVIRONMENT_SHUTDOWN, std::ptr::null_mut(), None) };
+        assert!(!answered);
     }
 
     #[test]
