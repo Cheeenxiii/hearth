@@ -2356,7 +2356,7 @@ impl Shell {
                 Vec::new()
             }
             Input::Played { game, play } => {
-                self.profiles.played(&game, play);
+                self.profiles.played(game, play);
                 let in_row = self.recent().slot(self.home.recent_focus);
                 let Some(game) = self.library.set_play(game, play) else {
                     return Vec::new();
