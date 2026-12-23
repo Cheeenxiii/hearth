@@ -30,19 +30,17 @@ const PLATFORM_FOLDERS: &[&str] = &["bin32", "bin64", "win32", "win64", "winx64"
 /// How deep a program may be in such folders, as in `Binaries/Win64`.
 const PROGRAM_DEPTH: usize = 2;
 
-/// Ends of a word in the names of programs that install, repair or remove a game, or that a
-/// disc starts to offer it.
-const INSTALLERS: &[&str] = &[
-    "autoplay",
-    "autorun",
-    "install",
-    "installer",
-    "repair",
-    "setup",
+/// Starts of the names of programs that install, repair or remove a game, or that a disc
+/// starts to offer it.
+const INSTALLER_STARTS: &[&str] = &[
+    "autoplay", "autorun", "install", "oalinst", "repair", "setup", "unins",
 ];
 
-/// Parts of the names of programs that remove a game, install what it needs, report its
-/// crashes, or play the games of another system and need to be told which.
+/// Ends of a word in such names, as in `StarQuestSetup_x64`.
+const INSTALLER_ENDS: &[&str] = &["install", "installer", "setup"];
+
+/// Parts of the names of programs that install what a game needs, report its crashes, or play
+/// the games of another system and need to be told which.
 const HELPERS: &[&str] = &[
     "crashhandler",
     "crashpad",
@@ -51,15 +49,12 @@ const HELPERS: &[&str] = &[
     "directx",
     "dosbox",
     "dotnet",
-    "oalinst",
     "physx",
     "scummvm",
-    "unins0",
-    "uninstall",
     "vcredist",
 ];
 
-/// Last words of the names of programs that go with a game, and start it only when nothing
+/// Ends of a word in the names of programs that go with a game, and start it only when nothing
 /// else does.
 const COMPANIONS: &[&str] = &[
     "config", "editor", "launcher", "server", "settings", "updater",
@@ -90,7 +85,8 @@ struct Program {
 }
 
 /// The program that starts the Windows game in the folder `dir`, by its path below it.
-/// `None` if the folder holds no such game, or is where a game keeps its program.
+/// `None` if the folder holds no such game, or is where a game keeps its program. Fails
+/// only if what cannot be read may be the program.
 pub(crate) fn program_in(dir: &Path) -> io::Result<Option<String>> {
     let folder = dir
         .file_name()
@@ -100,8 +96,11 @@ pub(crate) fn program_in(dir: &Path) -> io::Result<Option<String>> {
         return Ok(None);
     }
     let mut programs = Vec::new();
-    find_programs(dir, "", 0, &mut programs)?;
-    Ok(main_program(programs, &folder).map(|program| program.path))
+    let read = find_programs(dir, "", 0, &mut programs);
+    match main_program(programs, &folder) {
+        Some(program) => Ok(Some(program.path)),
+        None => read.map(|()| None),
+    }
 }
 
 /// Whether what a game file is named and sized like is a game for a console. A folder that
@@ -124,13 +123,15 @@ fn keeps_programs(folder: &str) -> bool {
         || PLATFORM_FOLDERS.iter().any(|start| name.starts_with(start))
 }
 
-/// Adds the programs of the folder `dir`, at `below` in the game's.
+/// Adds the programs of the folder `dir`, at `below` in the game's. What cannot be read is
+/// passed over, and fails the search at its end.
 fn find_programs(
     dir: &Path,
     below: &str,
     depth: usize,
     programs: &mut Vec<Program>,
 ) -> io::Result<()> {
+    let mut read = Ok(());
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else {
@@ -139,21 +140,20 @@ fn find_programs(
         let kind = entry.file_type()?;
         if kind.is_dir() {
             if keeps_programs(&name) && depth < PROGRAM_DEPTH {
-                find_programs(
-                    &entry.path(),
-                    &format!("{below}{name}/"),
-                    depth + 1,
-                    programs,
-                )?;
+                let below = format!("{below}{name}/");
+                read = read.and(find_programs(&entry.path(), &below, depth + 1, programs));
             }
         } else if kind.is_file()
             && !format::is_system_entry(&name)
             && format::extension_of(&name).as_deref() == Some(PROGRAM_EXTENSION)
         {
-            programs.extend(program(&entry, &name, below)?);
+            match program(&entry, &name, below) {
+                Ok(program) => programs.extend(program),
+                Err(error) => read = read.and(Err(error)),
+            }
         }
     }
-    Ok(())
+    read
 }
 
 /// The program in a file, unless it is none that Windows runs, or a helper.
@@ -177,15 +177,20 @@ fn program(entry: &DirEntry, name: &str, below: &str) -> io::Result<Option<Progr
 fn is_helper(stem: &str) -> bool {
     let name = letters(stem);
     HELPERS.iter().any(|part| name.contains(part))
-        || words(stem)
-            .iter()
-            .any(|word| INSTALLERS.iter().any(|end| word.ends_with(end)))
+        || INSTALLER_STARTS.iter().any(|start| name.starts_with(start))
+        || has_word_ending(stem, INSTALLER_ENDS)
 }
 
 fn is_companion(stem: &str) -> bool {
-    words(stem)
-        .last()
-        .is_some_and(|word| COMPANIONS.contains(&word.as_str()))
+    has_word_ending(stem, COMPANIONS)
+}
+
+/// Whether a word of the name `stem` ends as one of `ends`, a number after it aside.
+fn has_word_ending(stem: &str, ends: &[&str]) -> bool {
+    words(stem).iter().any(|word| {
+        let word = word.trim_end_matches(|c: char| c.is_ascii_digit());
+        ends.iter().any(|end| word.ends_with(end))
+    })
 }
 
 /// The words of a name, lowercase, as in `StarQuest-setup_x64`.
@@ -363,8 +368,16 @@ mod tests {
             chosen(programs, "Observer").as_deref(),
             Some("Observer.exe")
         );
-        assert!(!is_companion("Observer"));
-        assert!(is_companion("quest-server") && is_companion("QuestLauncher"));
+        for name in [
+            "quest-server",
+            "QuestLauncher",
+            "questlauncher",
+            "Launcher64",
+            "QuestLauncher_x64",
+        ] {
+            assert!(is_companion(name), "{name}");
+        }
+        assert!(!is_companion("Quest"));
     }
 
     #[test]
@@ -376,6 +389,11 @@ mod tests {
             "QuestInstaller",
             "UE4PrereqSetup_x64",
             "unins000",
+            "uninst",
+            "setup64",
+            "setupquest",
+            "Install2",
+            "oalinst",
             "vc_redist.x64",
             "AUTORUN",
             "UnityCrashHandler64",
@@ -384,7 +402,7 @@ mod tests {
         ] {
             assert!(is_helper(name), "{name}");
         }
-        for name in ["CrashQuest", "Crashlands", "Quest", "Unison"] {
+        for name in ["CrashQuest", "Crashlands", "Quest", "Unison", "Car Repair"] {
             assert!(!is_helper(name), "{name}");
         }
     }

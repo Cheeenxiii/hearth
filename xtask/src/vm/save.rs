@@ -24,10 +24,10 @@ const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
 
 /// The file to which `tests/windows/game.c` adds a byte at each tick, and the least it runs
-/// for on the way to home and back.
+/// for: longer than until it is left for home, so that it must have carried on after.
 const WINDOWS_SAVE: &str = "played";
 const TICKS_PER_SECOND: u64 = 10;
-const WINDOWS_SECONDS: u64 = 2;
+const WINDOWS_SECONDS: u64 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Save {

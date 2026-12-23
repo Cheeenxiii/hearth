@@ -176,6 +176,20 @@ fn an_emulator_hides_none_of_its_games() -> TestResult {
     Ok(())
 }
 
+/// A package that cannot be imported is still told, not taken for a file of a game.
+#[test]
+fn a_package_is_never_part_of_a_windows_game() -> TestResult {
+    let console = Console::new()?;
+    console.put(&[
+        ("Downloads/tool.exe", &program(300)),
+        ("Downloads/Game.hearth", b"no archive"),
+    ])?;
+    let found = console.scan(SYSTEMS)?;
+    assert_eq!(found.games, []);
+    assert_eq!(found.refused[0].file.file, "Game.hearth");
+    Ok(())
+}
+
 /// What looks like a console's game in a Windows game is a file of that game.
 #[test]
 fn a_game_hides_what_is_in_it() -> TestResult {

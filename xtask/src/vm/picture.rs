@@ -296,6 +296,7 @@ mod tests {
             Content::Background,
             Content::Screen,
             Content::Game,
+            Content::WindowsGame,
         ]
         .into_iter()
         .filter(|&content| picture.check(content).is_ok())
@@ -309,6 +310,10 @@ mod tests {
         assert_eq!(
             accepted(&upright([0x10, 0x11, 0x13], &[])),
             [Content::Background]
+        );
+        assert_eq!(
+            accepted(&upright(WHITE, &[])),
+            [Content::Background, Content::WindowsGame]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);
         assert_eq!(accepted(&home_menu()), [Content::Screen]);

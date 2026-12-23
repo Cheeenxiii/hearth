@@ -271,17 +271,13 @@ impl Library {
             };
             // The drive itself is no game's folder, whatever programs are on it.
             if depth > 0 && systems.contains(&SystemId::Pc) {
-                match windows::program_in(&dir) {
-                    Ok(Some(program)) => windows_games.push(WindowsGame {
+                let program = windows::program_in(&dir).map_err(package::from_io);
+                if let Some(program) = program.transpose() {
+                    windows_games.push(WindowsGame {
                         dir: dir.clone(),
                         program,
                         cover,
-                    }),
-                    Ok(None) => {}
-                    Err(error) => {
-                        warn!(dir = %dir.display(), %error, "cannot look for a Windows game");
-                        unread = true;
-                    }
+                    });
                 }
             }
             // The whole folder is listed first, so that a game file finds the image
@@ -404,28 +400,35 @@ fn cover_beside(image: Option<(&PathBuf, ArtFormat)>) -> Option<Cover> {
 /// A folder with a Windows program that may start a game.
 struct WindowsGame {
     dir: PathBuf,
-    /// Path of the program below the folder.
-    program: String,
+    /// Path of the program below the folder, or why it is not known.
+    program: Result<String, PackageError>,
     cover: Option<Cover>,
 }
 
 impl WindowsGame {
     /// Makes the folder one game in `examined`, what the drive holds by path, in place of
     /// what was found in it. Changes nothing if the folder is in such a game, or holds
-    /// games for a console. False when the drive failed a read.
+    /// packages or games for a console. False when the drive failed a read.
     fn examine(self, examined: &mut Vec<(PathBuf, DriveContents)>, interrupt: &Interrupt) -> bool {
         let is_no_game = examined.iter().any(|(path, contents)| {
             let is_console_game =
                 |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
+            let is_package = path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case(PACKAGE_EXTENSION));
             self.dir.starts_with(path)
-                || (path.starts_with(&self.dir) && contents.games.iter().any(is_console_game))
+                || (path.starts_with(&self.dir)
+                    && (is_package || contents.games.iter().any(is_console_game)))
         });
         if is_no_game {
             return true;
         }
         let mut contents = DriveContents::default();
         let mut read = true;
-        match windows::files_of(&self.dir, &self.program, interrupt) {
+        let files = self
+            .program
+            .and_then(|program| windows::files_of(&self.dir, &program, interrupt));
+        match files {
             Ok(Some(files)) => contents.games.push(Candidate {
                 title: title::clean(&FileName::of(&self.dir).file),
                 size: size_of(0, &files),
