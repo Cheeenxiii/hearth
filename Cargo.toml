@@ -29,8 +29,10 @@ unsafe_code = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
-# A panic aborts, so the service manager records a core dump.
 [profile.dev]
+# All of it, for the whole workspace, outgrows the disk of CI's runners.
+debug = "line-tables-only"
+# So the service manager records a core dump.
 panic = "abort"
 
 [profile.release]
