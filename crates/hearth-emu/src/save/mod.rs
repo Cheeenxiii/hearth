@@ -25,12 +25,14 @@ use hearth_engine::SaveError;
 pub use self::container::{Medium, Snapshot};
 pub use self::policy::{CommitPolicy, SettleOrDeadline};
 
-/// The memory media of a game as they are now; `None` when the game has
-/// no such medium.
+/// The media of a game as they are now; `None` when the game has no such
+/// medium.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Media<'a> {
     pub save_ram: Option<&'a [u8]>,
     pub rtc: Option<&'a [u8]>,
+    /// The name of the disc in the drive, of a game of several.
+    pub disc: Option<&'a [u8]>,
 }
 
 impl<'a> Media<'a> {
@@ -38,6 +40,7 @@ impl<'a> Media<'a> {
         match medium {
             Medium::SaveRam => self.save_ram,
             Medium::Rtc => self.rtc,
+            Medium::Disc => self.disc,
         }
     }
 }
@@ -352,6 +355,7 @@ mod tests {
         Media {
             save_ram: Some(save_ram),
             rtc: None,
+            disc: None,
         }
     }
 
@@ -396,6 +400,7 @@ mod tests {
         let clock = |rtc| Media {
             save_ram: None,
             rtc: Some(rtc),
+            disc: None,
         };
         let mut saves = start(open(dir.path())?, &[0; 16]);
         saves.flush(media(&[5; 16]))?;
@@ -435,6 +440,7 @@ mod tests {
             Media {
                 save_ram: Some(save_ram),
                 rtc: Some(rtc),
+                disc: None,
             }
         }
         let clock = |dir: &Path| -> anyhow::Result<Option<u8>> {

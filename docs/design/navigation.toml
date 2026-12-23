@@ -874,6 +874,12 @@ request = "sleep"
 hint = "Choose"
 [[node.action]]
 button = "A"
+on = "entry:Change disc"
+when = "game-in-front, several-discs, not request-pending"
+target = "Change disc"
+hint = "Choose"
+[[node.action]]
+button = "A"
 on = "entry:Close game"
 when = "game-open, not request-pending"
 target = "Confirm (close)"
@@ -911,6 +917,32 @@ hint = "Adjust"
 button = "event:request-refused"
 effect = "the matching notice; the menu stays"
 hint = ""
+
+[[node]]
+id = "Change disc"
+kind = "layer"
+template = "T6"
+spec = "experience.md#change-disc"
+entry.fresh = "current-value"
+entry.return = "stable-id"
+back = "pop"
+home = "clear"
+menu = "close-all"
+ends_with_game = true
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "disc-in-drive"
+target = "pop"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "not disc-in-drive"
+target = "Playing"
+effect = "put the disc in the drive of the game's console"
+hint = "Choose"
+clears_stack = true
 
 [[node]]
 id = "Power menu"

@@ -268,6 +268,7 @@ pub mod ffi {
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        ChangeDisc,
         CloseGame,
         SleepEntry,
         PowerEntry,
@@ -446,6 +447,7 @@ pub mod ffi {
         StartFailed,
         Unresponsive,
         CloseFailed,
+        DiscNotChanged,
         SleepFailed,
         RestartFailed,
         PowerOffFailed,
@@ -691,6 +693,9 @@ pub mod ffi {
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
+        #[qproperty(QList_i32, disc_numbers, READ = disc_numbers, NOTIFY = discs_changed)]
+        #[qproperty(i32, current_disc, READ = current_disc, NOTIFY = discs_changed)]
+        #[qproperty(i32, disc_focus, READ = disc_focus, NOTIFY = discs_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
         #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
@@ -908,6 +913,12 @@ pub mod ffi {
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
+        /// The number on each disc of the game in front; none for a game of one.
+        fn disc_numbers(self: &ShellController) -> QList_i32;
+        /// The place in `discNumbers` of the disc in the drive.
+        fn current_disc(self: &ShellController) -> i32;
+        /// The focused place of `discNumbers`; -1 while their list is closed.
+        fn disc_focus(self: &ShellController) -> i32;
         /// Whether the menu or the dialog that asked something of the system
         /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
@@ -1254,6 +1265,8 @@ pub mod ffi {
         fn menu_entries_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn menu_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn discs_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn request_pending_changed(self: Pin<&mut ShellController>);
         #[qsignal]

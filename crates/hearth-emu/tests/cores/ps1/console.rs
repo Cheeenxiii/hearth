@@ -5,7 +5,7 @@
 use std::ffi::{CString, c_uint};
 use std::path::Path;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet};
 
@@ -158,11 +158,16 @@ impl Console {
     pub fn load(disc: &Disc, players: usize) -> anyhow::Result<Console> {
         let directory = tempfile::tempdir()?;
         write(disc, directory.path())?;
-        Console::start(directory, "game.cue", players)
+        Console::start(directory, "game.cue", None, players)
     }
 
     /// Puts the first of `discs` in the console, the game being all of them.
     pub fn load_set(discs: &[Disc], players: usize) -> anyhow::Result<Console> {
+        Console::load_set_from(discs, 1, players)
+    }
+
+    /// As [`Console::load_set`], with the disc `first`, counted from 1, in the console.
+    pub fn load_set_from(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
         let directory = tempfile::tempdir()?;
         let mut list = String::new();
         for (number, disc) in (1..).zip(discs) {
@@ -172,12 +177,13 @@ impl Console {
             list += &format!("{number}/game.cue\n");
         }
         std::fs::write(directory.path().join("game.m3u"), list)?;
-        Console::start(directory, "game.m3u", players)
+        Console::start(directory, "game.m3u", Some(first), players)
     }
 
     fn start(
         directory: tempfile::TempDir,
         content: &str,
+        first: Option<u32>,
         players: usize,
     ) -> anyhow::Result<Console> {
         let c_path = |path: &Path| CString::new(path.as_os_str().as_encoded_bytes());
@@ -186,7 +192,11 @@ impl Console {
             c_path(directory.path())?,
             manifest::<OptionOverride>("--option")?,
         );
-        let library = CoreLibrary::open(&core_library()?, environment)?;
+        let mut library = CoreLibrary::open(&core_library()?, environment)?;
+        if let Some(first) = first {
+            let disc = directory.path().join(format!("{first}/game.cue"));
+            ensure!(library.start_with_disc(first, &disc), "the core refused");
+        }
         let mut core = library.load(&directory.path().join(content), None)?;
         core.connect(&manifest::<Controller>("--controller")?);
         Ok(Console {

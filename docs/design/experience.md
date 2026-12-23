@@ -120,16 +120,27 @@ A hold of HOME, once it has lasted 500 ms, opens the quick menu on every screen 
    | Screen | A value row, icon `monitor` in every mode, whose value shows as text: left and right cycle External, This screen, Both, with no repeat while held; the value applies once it has rested for 1 s ([multi-screen.md](multi-screen.md#display-modes)) | `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed |
    | Brightness | Level row, icon `sun`, left and right in 5 % steps, on the built-in panel | An enabled built-in panel has a backlight |
    | Layout, icon `columns` | A value row: left and right cycle the layouts of [multi-screen.md](multi-screen.md#one-output) (M6) | Both screens of an open two-screen game share one output |
+   | Change disc, icon `disc` | Opens the list of the game's discs ([Change disc](#change-disc)) | The game in front comes on several discs |
    | Close game, icon `x` | Opens the close dialog of [Close a game](#close-a-game) | A game is open |
    | Sleep, icon `moon` | Requests sleep ([lifecycle.md](lifecycle.md#sleep-and-wake)) | Where the device can sleep, and not while a write is in progress |
    | Power, icon `power` | Opens the power menu, a T6 Dialog ([lifecycle.md](lifecycle.md#power-menu)) | Not while a write is in progress ([System events](navigation.md#system-events)) |
 
-   The game block sits under the header, above the entries. The entries form three groups, `space4` apart, with no headers: the levels and the screen, then Close game, then Sleep and Power, so that the menu opens on what a player adjusts without leaving the game, and the two ways to stop the console sit together at the end. No entry goes back to the game, since closing the menu does, nor home, since a press of HOME does. A group with no entry leaves no gap. Its bottom row holds, at the left, the icon of the current display mode (while `screen-choice` holds, its one place in the menu) and, right-aligned, the hints of the focused element, derived as everywhere ([navigation.md](navigation.md#button-grammar)): B Back, then A Choose on an entry, or the D-pad Adjust on a value or level row. **Overflow.** The header (with the game block) and the bottom row are fixed, and only the entries scroll between them. The [Panel](design-system.md#components) fade rule applies: a fade in `bgOverlay` under the header, opaque at its bottom edge and transparent `panelFade` below it, and the focused entry stays at least `panelFade` + `space4` above the bottom row.
+   The game block sits under the header, above the entries. The entries form three groups, `space4` apart, with no headers: the levels and the screen, then Change disc and Close game, then Sleep and Power, so that the menu opens on what a player adjusts without leaving the game, and the two ways to stop the console sit together at the end. No entry goes back to the game, since closing the menu does, nor home, since a press of HOME does. A group with no entry leaves no gap. Its bottom row holds, at the left, the icon of the current display mode (while `screen-choice` holds, its one place in the menu) and, right-aligned, the hints of the focused element, derived as everywhere ([navigation.md](navigation.md#button-grammar)): B Back, then A Choose on an entry, or the D-pad Adjust on a value or level row. **Overflow.** The header (with the game block) and the bottom row are fixed, and only the entries scroll between them. The [Panel](design-system.md#components) fade rule applies: a fade in `bgOverlay` under the header, opaque at its bottom edge and transparent `panelFade` below it, and the focused entry stays at least `panelFade` + `space4` above the bottom row.
 
    Focus starts on Volume every time, where A does nothing, so that a stray A neither leaves the game nor puts the console to sleep. Volume and Brightness are the only controls of these two values in the interface; the hardware keys also change them and show the [level indicator](feedback.md#volume-and-brightness), which is hidden while this menu is open. The Screen row is the quick place of the display mode; the same setting is in Settings > Display ([principle 6](#principles)). During first boot and in the installer the menu has the entries Volume, Screen (with `screen-choice`), Brightness and Power, with no game block ([lifecycle.md](lifecycle.md#first-boot), [lifecycle.md](lifecycle.md#installation)).
 3. **Closing.** B, a hold of HOME or `quick`: the panel fades out as it goes back to the right ([design-system.md](design-system.md#motion)) and the window is unmapped once it has faded; the controllers go back to the game then. A game suspended behind another screen stays suspended.
 4. **HOME.** A press goes home, as from everywhere. The stack is cleared to Home. With a game in the foreground the shell pauses it as [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) orders it (`Pause()`, then `FreezeUnit`, after 2 s at most), then sends `show_home`; once the `foreground` event confirms home, it unmaps the menu. The game stays paused, first in the recent row, focused. With no game open, or over another screen, the menu closes onto home's recent row, whose first slot is focused ([navigation.md](navigation.md#focus-on-entry)).
 5. A on the suspended tile resumes it: the shell sends `show_game`, and on the `foreground` event thaws the unit and calls `Resume()`. No launch animation, the compositor cross-fade only. A game is never hidden while running.
+
+### Change disc
+
+A game that comes on several discs asks for the next one at some point, as on its own console, and waits for the player to put it in. The quick menu over that game has the entry Change disc, which opens a T6 Dialog over the menu, titled "Change disc", with a row for each disc: "Disc 1", "Disc 2", and so on, under the number that the disc has in its name when the set lacks some ([ADR 0031](../adr/0031-games-of-several-files.md)). The disc in the drive has a check and the focus.
+
+1. A on another disc closes the dialog and the menu, and the game goes on. The lid opens, stays open for 3 seconds and closes on the disc chosen ([`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml)), which the game notices as it did a player changing discs.
+2. A on the disc in the drive, or B, goes back to the menu. After a change that failed, A on that disc puts it in again.
+3. When the disc cannot be read, the one before it goes back in the drive and a notice says "The disc couldn't be changed" ([Notices](#notices)).
+
+The game starts the next time with the disc that was in the drive last. Hearth never changes the disc by itself: nothing tells which one a game waits for.
 
 ### Close a game
 
@@ -179,6 +190,7 @@ A failure notice is shown only for an exit the shell did not request: a game the
 | Start failed | "<title> couldn't start" | 6 s |
 | Pause or resume failed: the game stopped answering and the shell closed it | "<title> stopped responding and was closed" | 6 s |
 | Close failed: the game is still open | "<title> couldn't be closed" | 6 s |
+| The disc chosen cannot be read, or the game does not take it | "The disc couldn't be changed" | 6 s |
 
 Volume, battery and controller notices are in [feedback.md](feedback.md).
 
@@ -248,6 +260,7 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused, the current profile unchanged | notice; nothing starts |
 | HOME menu, over a game | B, HOME held, `quick` | Playing | unmap menu after the slide |
 | HOME menu | HOME | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `Pause()`, `FreezeUnit`, `show_home`; on `foreground`: unmap menu |
+| HOME menu | Change disc | The list of the game's discs, over the menu | |
 | HOME menu | Close game | Confirm (close), over the menu | |
 | HOME menu | Sleep | Asleep, after logind answers; the menu stays until then ([Sleep and wake](lifecycle.md#sleep-and-wake)) | request sleep |
 | HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |

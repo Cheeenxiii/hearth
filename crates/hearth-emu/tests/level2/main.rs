@@ -797,7 +797,7 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
 fn a_disc_chosen_while_paused_goes_in_once_resumed() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    let game = session.launch_with(test_core::DISCS_CONTENT)?;
+    let game = session.launch_list(test_core::DISCS_CONTENT)?;
     let client = game.connect()?;
     ensure!((client.discs()?, client.disc()?) == (3, 1));
     for refused in [client.set_disc(0), client.set_disc(4)] {
@@ -831,6 +831,29 @@ fn a_disc_chosen_while_paused_goes_in_once_resumed() -> anyhow::Result<()> {
     ensure!(game.log().matches("lid closed on disc 2").count() == 2);
     client.set_disc(2)?;
     ensure!(!client.disc_error()?);
+    Ok(())
+}
+
+#[test]
+fn a_game_starts_with_the_disc_the_player_left_in_the_drive() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = session.launch_list(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!(!game.log().contains("starts with disc"), "{}", game.log());
+    client.set_disc(2)?;
+    client.pause()?;
+    game.signal(Signal::KILL)?;
+    game.wait_exit()?;
+
+    let game = session.launch_list(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!(
+        game.log().contains("starts with disc 2: HEARTH-TEST 2\n"),
+        "{}",
+        game.log()
+    );
+    ensure!(client.disc()? == 2);
     Ok(())
 }
 

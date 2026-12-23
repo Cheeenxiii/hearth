@@ -324,6 +324,7 @@ impl ShellController {
                 before.menu_focus != after.menu_focus,
                 Self::menu_focus_changed,
             ),
+            (before.discs != after.discs, Self::discs_changed),
             (
                 before.request_pending != after.request_pending,
                 Self::request_pending_changed,
@@ -579,6 +580,7 @@ impl ShellController {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
             }
+            Effect::ChangeDisc(place) => Command::ChangeDisc(place),
             Effect::ReadSession => Command::ReadSession,
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
@@ -1315,6 +1317,18 @@ impl ShellController {
         self.view.menu_focus
     }
 
+    pub(crate) fn disc_numbers(&self) -> QList<i32> {
+        list(self.view.discs.numbers.iter().copied())
+    }
+
+    pub(crate) fn current_disc(&self) -> i32 {
+        self.view.discs.current
+    }
+
+    pub(crate) fn disc_focus(&self) -> i32 {
+        self.view.discs.focus
+    }
+
     pub(crate) fn request_pending(&self) -> bool {
         self.view.request_pending
     }
@@ -1909,6 +1923,7 @@ struct View {
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
+    discs: DiscsView,
     request_pending: bool,
     writing: bool,
     power_rows: Vec<ffi::PowerRow>,
@@ -1966,6 +1981,31 @@ struct View {
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
+}
+
+/// The list of the discs of the game in front.
+#[derive(Clone, PartialEq)]
+struct DiscsView {
+    numbers: Vec<i32>,
+    /// The disc in the drive.
+    current: i32,
+    /// The focused disc; -1 while the list is closed.
+    focus: i32,
+}
+
+impl DiscsView {
+    fn of(shell: &Shell) -> Self {
+        let discs = shell.discs();
+        let numbers = discs.map_or(&[][..], |discs| &discs.numbers);
+        Self {
+            numbers: numbers
+                .iter()
+                .map(|&number| i32::try_from(number).unwrap_or(i32::MAX))
+                .collect(),
+            current: optional_index(discs.map(|discs| discs.current)),
+            focus: optional_index(shell.disc_menu()),
+        }
+    }
 }
 
 /// The page of the buttons of a game.
@@ -2513,6 +2553,7 @@ impl View {
                     .and_then(|focused| menu_entries.iter().position(|&entry| entry == focused)),
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
+            discs: DiscsView::of(shell),
             request_pending: shell.request_pending(),
             writing: shell.writing(),
             power_focus: optional_index(
@@ -2622,6 +2663,12 @@ impl View {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if self.discs.focus < 0 {
+            self.discs = DiscsView {
+                focus: -1,
+                ..before.discs.clone()
+            };
         }
         if !self.no_controller_open {
             self.controller_prompt = before.controller_prompt;
@@ -2755,6 +2802,7 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
+        MenuEntry::ChangeDisc => ffi::MenuEntry::ChangeDisc,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
         MenuEntry::Power => ffi::MenuEntry::PowerEntry,
@@ -3063,6 +3111,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
+        NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
         NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,

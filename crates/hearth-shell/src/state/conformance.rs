@@ -68,7 +68,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 70] = [
+const IMPLEMENTED: [&str; 71] = [
     NETWORK_PAGE,
     FORGET_NETWORK,
     JOINING,
@@ -80,6 +80,7 @@ const IMPLEMENTED: [&str; 70] = [
     "Asleep",
     BATTERY_CRITICAL,
     BOOT,
+    CHANGE_DISC,
     CHOOSE_BUTTON,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
@@ -235,6 +236,8 @@ struct Plan {
     /// Whether the console has a port for a cable and a Wi-Fi adapter, with
     /// networks in range.
     networks: bool,
+    /// Whether the games are of several discs.
+    discs: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -256,6 +259,7 @@ const INSTALLER: Plan = Plan {
     options: false,
     battery: false,
     networks: false,
+    discs: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -263,7 +267,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 34] = [
+const PLANS: [Plan; 35] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -291,6 +295,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -327,6 +332,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -353,6 +359,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -380,6 +387,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -410,6 +418,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -433,6 +442,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -466,6 +476,7 @@ const PLANS: [Plan; 34] = [
         battery: false,
         updates: false,
         networks: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -493,6 +504,7 @@ const PLANS: [Plan; 34] = [
         battery: false,
         updates: false,
         networks: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -523,6 +535,7 @@ const PLANS: [Plan; 34] = [
         battery: false,
         updates: false,
         networks: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -549,6 +562,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -589,6 +603,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -627,6 +642,7 @@ const PLANS: [Plan; 34] = [
         battery: false,
         updates: false,
         networks: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -671,6 +687,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -691,6 +708,7 @@ const PLANS: [Plan; 34] = [
         timers: DEFAULT_TIMERS,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -710,6 +728,7 @@ const PLANS: [Plan; 34] = [
         timers: DEFAULT_TIMERS,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -730,6 +749,7 @@ const PLANS: [Plan; 34] = [
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -760,6 +780,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 0,
@@ -783,6 +804,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // A name to type, and the pictures.
     Plan {
@@ -807,6 +829,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -831,6 +854,7 @@ const PLANS: [Plan; 34] = [
         timers: DEFAULT_TIMERS,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -852,6 +876,7 @@ const PLANS: [Plan; 34] = [
         timers: DEFAULT_TIMERS,
         controllers: true,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -871,6 +896,7 @@ const PLANS: [Plan; 34] = [
         timers: DEFAULT_TIMERS,
         controllers: true,
         networks: false,
+        discs: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -899,6 +925,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -925,6 +952,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -955,6 +983,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -978,6 +1007,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -999,6 +1029,7 @@ const PLANS: [Plan; 34] = [
         options: false,
         battery: true,
         networks: false,
+        discs: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1027,6 +1058,32 @@ const PLANS: [Plan; 34] = [
         timers: DEFAULT_TIMERS,
         controllers: true,
         networks: false,
+        discs: false,
+    },
+    // The discs of the game in front.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &PLAYED,
+            node: "Playing",
+            game_open: true,
+        }],
+        depth: 7,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        discs: true,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
@@ -1052,6 +1109,7 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: true,
+        discs: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
     // alone.
@@ -1088,6 +1146,7 @@ const PLANS: [Plan; 34] = [
         battery: false,
         updates: false,
         networks: false,
+        discs: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
     },
@@ -1147,8 +1206,10 @@ impl TestDisplay {
     }
 }
 
-/// The first game of the row, played, then suspended behind home.
-const SUSPENDED: [Symbol; 4] = [Symbol::A, Symbol::Started, Symbol::Mapped, Symbol::Home];
+/// The first game of the row, played.
+const PLAYED: [Symbol; 3] = [Symbol::A, Symbol::Started, Symbol::Mapped];
+/// As [`PLAYED`], then suspended behind home.
+const SUSPENDED: [Symbol; PLAYED.len() + 1] = then(PLAYED, [Symbol::Home]);
 /// As [`SUSPENDED`], the first of several profiles playing.
 const SUSPENDED_BY_ONE: [Symbol; 1 + SUSPENDED.len()] = then([Symbol::A], SUSPENDED);
 /// Profiles, opened from its button.
@@ -1314,6 +1375,7 @@ const LAUNCHING: &str = "Launching";
 const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
+const CHANGE_DISC: &str = "Change disc";
 const POWER_MENU: &str = "Power menu";
 const BATTERY_CRITICAL: &str = "Battery critical";
 const BOOT: &str = "Boot";
@@ -1902,6 +1964,19 @@ fn view(shell: &Shell) -> View {
             focus: shell.power_menu().map(row),
         };
     }
+    if let (Some(discs), Some(focus)) = (shell.discs(), shell.disc_menu()) {
+        let elements: Vec<_> = discs
+            .numbers
+            .iter()
+            .enumerate()
+            .map(|(place, number)| Element::choice(number, place == discs.current))
+            .collect();
+        return View {
+            node: CHANGE_DISC,
+            focus: elements.get(focus).cloned(),
+            elements,
+        };
+    }
     if let Some((_, entry)) = shell.text_entry().filter(|_| shell.is_typing()) {
         return text_entry_view(entry);
     }
@@ -1985,6 +2060,7 @@ fn view(shell: &Shell) -> View {
                 MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
                 MenuEntry::Brightness => Element::named("row", "Brightness"),
+                MenuEntry::ChangeDisc => Element::named("entry", "Change disc"),
                 MenuEntry::CloseGame => Element::named("entry", "Close game"),
                 MenuEntry::Sleep => Element::named("entry", "Sleep"),
                 MenuEntry::Power => Element::named("entry", "Power"),
@@ -2625,6 +2701,8 @@ struct Expect<'a> {
     values_changed: bool,
     /// The games of the library.
     games: usize,
+    /// Whether the open game has several discs.
+    discs: bool,
     /// Whether an external display is connected beside the console's panel.
     external: bool,
     /// Whether the console's own panel is on, which has a backlight.
@@ -2793,6 +2871,8 @@ impl Expect<'_> {
             "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
+            "several-discs" => self.discs,
+            "disc-in-drive" => self.focus.is_some_and(|focus| focus.current),
             "toggled-on" => self.toggled,
             "focused-row-confirmed" => self.confirmed,
             "presser-focused" => self
@@ -3434,6 +3514,8 @@ struct World {
     /// The foreground the shell asked for and the compositor has not
     /// reported yet.
     requested: Option<Option<String>>,
+    /// Whether the games are of several discs.
+    discs: bool,
     /// Whether an external display is connected beside the console's panel;
     /// none on a console whose displays stay as they are.
     external: Option<bool>,
@@ -3831,6 +3913,15 @@ enum ProfileChange {
     Added(ProfileId),
 }
 
+/// The discs of a game, the one at `current` in the drive.
+fn discs(current: usize) -> Input {
+    Input::Discs(Discs {
+        numbers: vec![1, 3],
+        current,
+        failed: false,
+    })
+}
+
 impl State {
     /// The world without what does not tell states apart: a drive counts by
     /// its place among those connected.
@@ -3885,6 +3976,7 @@ impl State {
             // values that reach it.
             preferences,
             menu_entry,
+            disc_menu,
             power_menu,
             critical_dialog,
             pending,
@@ -4024,7 +4116,7 @@ impl State {
             },
             other => *other,
         };
-        (home, screen, menu_entry, session, mapped).hash(&mut hasher);
+        (home, screen, menu_entry, disc_menu, session, mapped).hash(&mut hasher);
         button_does_something.hash(&mut hasher);
         // The rows the other sections remember do not count: they would
         // multiply the states, and lead nowhere else.
@@ -4108,6 +4200,7 @@ impl State {
             values_changed: game
                 .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
+            discs: self.world.discs,
             external: self.world.external == Some(true),
             panel: self.world.panel,
             can_sleep: self.world.can_sleep,
@@ -4243,6 +4336,8 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::ChangeDisc(place) = effect {
+                self.handle(discs(*place));
             } else if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
@@ -5098,6 +5193,9 @@ impl State {
                 self.handle(Input::GameStarted {
                     instance: unit.name,
                 });
+                if self.world.discs {
+                    self.handle(discs(0));
+                }
                 Some(launched)
             }
             Symbol::Mapped if unit.toplevel == Toplevel::Unmapped => {
@@ -5390,6 +5488,7 @@ fn walk(
         now,
         sessions: 0,
         world: World {
+            discs: plan.discs,
             external: plan.displays.then_some(false),
             panel: plan.displays,
             can_sleep: plan.can_sleep,

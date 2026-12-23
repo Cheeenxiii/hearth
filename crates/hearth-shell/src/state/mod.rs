@@ -289,10 +289,14 @@ pub enum Input {
     /// Why the open game's last save failed, or none while its saves reach
     /// the storage.
     SaveError(Option<SaveError>),
+    /// The disc drive of the open game's console, at first and at each change.
+    Discs(Discs),
+    /// The open game did not take the disc of an [`Effect::ChangeDisc`].
+    DiscNotTaken,
     /// A `StartGame` failed; the exit status when the unit ran.
     GameStartFailed(Option<Exit>),
-    /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
-    /// failed: the game's state is unknown.
+    /// A `PauseGame`, a `ResumeGame`, a `ChangeDisc` or the settings of a
+    /// `StoreSettings` failed: the game's state is unknown.
     GameEffectFailed,
     /// A `StopGame` failed: the unit may still be alive.
     GameStopFailed,
@@ -445,6 +449,9 @@ pub enum Effect {
     /// Reads how long the open game has been played, for the HOME menu over
     /// it. `Input::SessionLength` answers it.
     ReadSession,
+    /// Puts the disc at this place in the discs of the open game in the drive
+    /// of its console. `Input::Discs` tells what comes of it, or `Input::DiscNotTaken`.
+    ChangeDisc(usize),
     /// An `Input::Volume` answers it once it is in effect.
     SetVolume(Volume),
     /// In percent; an `Input::Brightness` answers it once it is in effect.
@@ -549,6 +556,8 @@ pub enum MenuEntry {
     Screen,
     /// Of the console's panel: left and right change it.
     Brightness,
+    /// Lists the discs of the game in front.
+    ChangeDisc,
     CloseGame,
     Sleep,
     /// Opens the power menu.
@@ -895,6 +904,8 @@ struct Session {
     length: Duration,
     /// What the library's record does not count of it yet.
     unrecorded: Duration,
+    /// None until its engine tells.
+    discs: Option<Discs>,
 }
 
 impl Session {
@@ -910,8 +921,20 @@ impl Session {
             leads: false,
             length: Duration::ZERO,
             unrecorded: Duration::ZERO,
+            discs: None,
         }
     }
+}
+
+/// The discs of an open game, and the one in the drive of its console.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Discs {
+    /// The number on each disc; none for a game that has no other to change to.
+    pub numbers: Vec<u32>,
+    /// The place in `numbers` of the one in the drive, or going in.
+    pub current: usize,
+    /// The last change failed.
+    pub failed: bool,
 }
 
 /// What a choice asked of the system.
@@ -1021,6 +1044,8 @@ enum Accepts {
     Update(UpdateStep, UpdateButton),
     UpdateRow(UpdateRow),
     Entry(MenuEntry),
+    /// The disc at this place of the list.
+    Disc(usize),
     Button(Dialog),
     Power(PowerRequest),
     /// A button of the critical battery dialog: what it asks of logind, or
@@ -1144,6 +1169,9 @@ pub struct Shell {
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
+    /// The focused disc of the list that the HOME menu opens over the game in
+    /// front; none while it is closed.
+    disc_menu: Option<usize>,
     /// The power menu's focused row while it is open, over any other layer.
     power_menu: Option<PowerRequest>,
     /// The dialog of a critical battery, over any other layer but a power menu
@@ -1240,6 +1268,7 @@ impl Shell {
             asked_text: None,
             installer: None,
             menu_entry: None,
+            disc_menu: None,
             power_menu: None,
             critical_dialog: None,
             pending: None,
@@ -1626,7 +1655,8 @@ impl Shell {
     }
 
     /// The entries of the HOME menu; none while it is closed. Close game
-    /// shows while a game is open, Screen while there is a choice of screens.
+    /// shows while a game is open, Change disc over a game of several discs,
+    /// Screen while there is a choice of screens.
     /// Sleep and Power hide while something is written.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
         if !matches!(self.screen, Screen::HomeMenu { .. }) {
@@ -1637,6 +1667,7 @@ impl Shell {
             (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
             (MenuEntry::Brightness, self.brightness().is_some()),
+            (MenuEntry::ChangeDisc, self.discs().is_some()),
             (MenuEntry::CloseGame, game_open),
             (MenuEntry::Sleep, self.sleep_offered()),
             (MenuEntry::Power, !self.writing()),
@@ -1656,6 +1687,26 @@ impl Shell {
             .find(|&&entry| Some(entry) >= self.menu_entry)
             .or(entries.last())
             .copied()
+    }
+
+    /// The discs that the HOME menu lets the player change; none unless it is
+    /// open over a game that has several.
+    pub fn discs(&self) -> Option<&Discs> {
+        let over_game = matches!(
+            self.screen,
+            Screen::HomeMenu {
+                over: MenuOver::Game,
+                ..
+            }
+        );
+        self.suspended_game().filter(|_| over_game)?;
+        let discs = self.session.as_ref()?.discs.as_ref()?;
+        (discs.numbers.len() > 1).then_some(discs)
+    }
+
+    /// The focused disc of their list; none while it is closed.
+    pub fn disc_menu(&self) -> Option<usize> {
+        self.disc_menu
     }
 
     /// The console does not sleep before it is installed and its first boot is
@@ -2087,6 +2138,9 @@ impl Shell {
         ) {
             self.who_plays = None;
         }
+        if self.discs().is_none() {
+            self.disc_menu = None;
+        }
         // The game could not be closed: A resumes it, and Resume never asks.
         let suspended = self.suspended_game();
         self.who_plays.take_if(|who| suspended == Some(who.game));
@@ -2260,7 +2314,7 @@ impl Shell {
     /// what a button does over that, "Who's playing?", a dialog over home, the
     /// HOME menu, a dialog over it, the power menu, the no-controller layer, and
     /// the critical battery dialog.
-    fn layers(&self) -> [bool; 10] {
+    fn layers(&self) -> [bool; 11] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
@@ -2291,6 +2345,7 @@ impl Shell {
             over_home,
             menu,
             over_menu,
+            self.disc_menu.is_some(),
             self.power_menu.is_some(),
             self.no_controller.is_open(),
             self.critical_dialog.is_some(),
@@ -2435,6 +2490,14 @@ impl Shell {
             Input::SaveError(error) => {
                 self.saves.error = error;
                 self.tell_save_error();
+                Vec::new()
+            }
+            Input::Discs(discs) => {
+                self.discs_changed(discs);
+                Vec::new()
+            }
+            Input::DiscNotTaken => {
+                self.tell_disc_not_changed();
                 Vec::new()
             }
             Input::GameStartFailed(exit) => self.start_failed(exit),
@@ -2861,6 +2924,9 @@ impl Shell {
         }
         if let Some(row) = self.power_menu {
             return Accepts::Power(row);
+        }
+        if let Some(focus) = self.disc_menu {
+            return Accepts::Disc(focus);
         }
         match self.screen {
             Screen::Home {
@@ -3518,6 +3584,9 @@ impl Shell {
         if let Some(row) = self.power_menu {
             return self.act_power_menu(row, action, repeat);
         }
+        if let Some(focus) = self.disc_menu {
+            return self.act_disc_menu(focus, action, repeat);
+        }
         if self.screen.dialog_mut().is_some() {
             return self.act_dialog(action, repeat);
         }
@@ -3698,6 +3767,40 @@ impl Shell {
             Act::Accept => self.request(row),
             Act::Back => {
                 self.power_menu = None;
+                Vec::new()
+            }
+        }
+    }
+
+    /// A disc other than the one in the drive goes in, and the game shows again
+    /// for the player to go on. So does the same one once a change has failed:
+    /// the lid may still be open.
+    fn act_disc_menu(&mut self, focus: usize, action: Act, repeat: bool) -> Vec<Effect> {
+        let Some(discs) = self.discs() else {
+            return Vec::new();
+        };
+        match action {
+            Act::Move(direction) => {
+                let last = discs.numbers.len() - 1;
+                let next = match direction {
+                    Direction::Up => focus.checked_sub(1),
+                    Direction::Down => Some(focus + 1).filter(|&next| next <= last),
+                    Direction::Left | Direction::Right => None,
+                };
+                match next {
+                    Some(next) => {
+                        self.disc_menu = Some(next);
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            Act::Accept if focus != discs.current || discs.failed => {
+                self.close_menu(MenuOver::Game);
+                vec![Effect::ChangeDisc(focus)]
+            }
+            Act::Accept | Act::Back => {
+                self.disc_menu = None;
                 Vec::new()
             }
         }
@@ -4747,6 +4850,10 @@ impl Shell {
                 Vec::new()
             }
             Act::Accept => match focused {
+                Some(MenuEntry::ChangeDisc) => {
+                    self.disc_menu = self.discs().map(|discs| discs.current);
+                    Vec::new()
+                }
                 Some(MenuEntry::CloseGame) => {
                     self.screen = Screen::HomeMenu {
                         over,
@@ -5340,6 +5447,25 @@ impl Shell {
         {
             self.saves.told_ms = Some(self.now_ms);
             self.notify(NoticeKind::NotSaved(error), Subject::Game(game));
+        }
+    }
+
+    /// Tells the player of a change that failed since the engine told of the
+    /// drive last.
+    fn discs_changed(&mut self, discs: Discs) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let failed = discs.failed;
+        let before = session.discs.replace(discs);
+        if failed && before.is_some_and(|before| !before.failed) {
+            self.tell_disc_not_changed();
+        }
+    }
+
+    fn tell_disc_not_changed(&mut self) {
+        if let Some(game) = self.session_game() {
+            self.notify(NoticeKind::DiscNotChanged, Subject::Game(game));
         }
     }
 

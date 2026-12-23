@@ -234,6 +234,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | HOME menu: Screen | `monitor` |
 | HOME menu: Layout | `columns` |
 | HOME menu: bottom row, left | the icon of the current display mode |
+| HOME menu: Change disc | `disc` |
 | HOME menu: Close game | `x` |
 | HOME menu: Sleep | `moon` |
 | HOME menu: Power | `power` |

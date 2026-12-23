@@ -77,7 +77,7 @@ pub struct ContentNeeds {
 
 /// A core with its game loaded.
 pub struct Core {
-    library: CoreLibrary,
+    pub(super) library: CoreLibrary,
     // Content handed by address must outlive the loaded game.
     _content: Option<Vec<u8>>,
     _path: CString,
@@ -195,6 +195,12 @@ impl CoreLibrary {
         };
         let _active = Activation::new((&raw mut session).cast());
         f()
+    }
+
+    /// Calls into the core's disc drive, if it has one.
+    pub(super) fn with_disk_control<R>(&mut self, f: impl FnOnce(DiskControl) -> R) -> Option<R> {
+        let control = self.environment.disk_control?;
+        Some(self.call(None, || f(control)))
     }
 
     /// Makes the host's context current again after a call into the core, and
@@ -341,12 +347,6 @@ impl Core {
         // SAFETY: as in `memory`, and the mutable borrow of `self` makes
         // this the only slice of the region.
         Some(unsafe { std::slice::from_raw_parts_mut(pointer, size) })
-    }
-
-    /// Calls into the core's disc drive, if it has one.
-    pub(super) fn with_disk_control<R>(&mut self, f: impl FnOnce(DiskControl) -> R) -> Option<R> {
-        let control = self.library.environment.disk_control?;
-        Some(self.library.call(None, || f(control)))
     }
 
     fn memory_region(&self, memory: Memory) -> Option<(*mut u8, usize)> {

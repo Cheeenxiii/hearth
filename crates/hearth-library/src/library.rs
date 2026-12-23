@@ -85,6 +85,15 @@ pub struct Game {
     pub added: SystemTime,
 }
 
+impl Game {
+    /// The numbers of the discs of a game of several, in the order its engine has them:
+    /// those of their names, or 1, 2 and so on when their names give none. None for any
+    /// other game.
+    pub fn disc_numbers(&self) -> io::Result<Vec<u32>> {
+        discs::numbers(&self.content)
+    }
+}
+
 /// The history a profile has of a game; the default is that of a game never played.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Play {

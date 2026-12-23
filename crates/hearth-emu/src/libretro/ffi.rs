@@ -50,6 +50,8 @@ pub const ENVIRONMENT_GET_INPUT_BITMASKS: c_uint = 51;
 pub const ENVIRONMENT_GET_CORE_OPTIONS_VERSION: c_uint = 52;
 pub const ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: c_uint = 55;
 pub const ENVIRONMENT_GET_PREFERRED_HW_RENDER: c_uint = 56;
+pub const ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION: c_uint = 57;
+pub const ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE: c_uint = 58;
 pub const ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION: c_uint = 59;
 pub const ENVIRONMENT_SET_MESSAGE_EXT: c_uint = 60;
 pub const ENVIRONMENT_GET_TARGET_SAMPLE_RATE: c_uint = 81;
@@ -167,6 +169,19 @@ pub struct DiskControlCallback {
     pub replace_image_index:
         Option<unsafe extern "C" fn(index: c_uint, info: *const GameInfo) -> bool>,
     pub add_image_index: Option<unsafe extern "C" fn() -> bool>,
+}
+
+/// `struct retro_disk_control_ext_callback`, which starts with the fields of the
+/// one before.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DiskControlExtCallback {
+    pub base: DiskControlCallback,
+    pub set_initial_image: Option<unsafe extern "C" fn(index: c_uint, path: *const c_char) -> bool>,
+    pub get_image_path:
+        Option<unsafe extern "C" fn(index: c_uint, path: *mut c_char, len: usize) -> bool>,
+    pub get_image_label:
+        Option<unsafe extern "C" fn(index: c_uint, label: *mut c_char, len: usize) -> bool>,
 }
 
 pub type HwGetCurrentFramebufferFn = unsafe extern "C" fn() -> usize;

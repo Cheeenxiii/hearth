@@ -8,7 +8,7 @@ use hearth_engine::DiscStatus;
 
 use crate::console::Console;
 use crate::disc::{DATA, Disc, EXECUTABLE, LOAD_ADDRESS};
-use crate::discs::{self, Changer};
+use crate::discs::{self, Changer, Set};
 use crate::game::{self, Rgb, Television};
 use crate::libretro::Memory;
 use crate::mips::{A0, A1, A2, Assembler, Label, S0, S2, T0, T1, V0, ZERO};
@@ -203,7 +203,7 @@ fn run(console: &mut Console, changer: &mut Changer, frames: usize) -> anyhow::R
 fn a_game_reads_the_disc_the_player_changes_to() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut console = Console::load_set(&discs()?, 1)?;
-    let mut changer = Changer::new(discs::status(&mut console.core));
+    let mut changer = Changer::new(Set::default(), discs::status(&mut console.core));
     let status = |disc, error| DiscStatus {
         discs: 2,
         disc,
@@ -235,7 +235,7 @@ fn a_game_reads_the_disc_the_player_changes_to() -> anyhow::Result<()> {
 fn a_disc_that_is_gone_gives_way_to_the_one_before() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut console = Console::load_set(&discs()?, 1)?;
-    let mut changer = Changer::new(discs::status(&mut console.core));
+    let mut changer = Changer::new(Set::default(), discs::status(&mut console.core));
     run(&mut console, &mut changer, READ_FRAMES)?;
     console.remove_disc(2)?;
     changer.choose(2);
@@ -244,4 +244,14 @@ fn a_disc_that_is_gone_gives_way_to_the_one_before() -> anyhow::Result<()> {
     let status = changer.status();
     assert_eq!((status.disc, status.error), (1, true));
     Ok(())
+}
+
+#[test]
+fn a_game_starts_with_another_disc_than_the_first() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut console = Console::load_set_from(&discs()?, 2, 1)?;
+    let mut changer = Changer::new(Set::default(), discs::status(&mut console.core));
+    assert_eq!(changer.status().disc, 2);
+    run(&mut console, &mut changer, READ_FRAMES)?;
+    shows(&console, COLOURS[1])
 }

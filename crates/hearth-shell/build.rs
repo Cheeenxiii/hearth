@@ -98,6 +98,7 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/BatteryLevel.qml",
     "qml/Hearth/Shell/Clock.qml",
     "qml/Hearth/Shell/ControllerStatus.qml",
+    "qml/Hearth/Shell/DiscMenu.qml",
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",
     "qml/Hearth/Shell/ToneIcon.qml",
