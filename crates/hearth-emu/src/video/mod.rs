@@ -14,7 +14,6 @@ mod renderer;
 mod rendering;
 mod screen;
 mod screens;
-mod settings;
 mod split;
 
 pub use self::hardware::CoreContext;
@@ -22,12 +21,12 @@ pub use self::original::Cache;
 pub use self::rendering::{Game, Kind, frame_period};
 pub use self::screen::{OutputGeometry, Screen};
 pub use self::screens::{Presentation, Screens};
-pub use self::settings::{Picture, PictureSettings, Surround};
 pub use self::split::{SCREENS, Split, TOUCH_SCREEN};
 
 use std::rc::Rc;
 
 use anyhow::Context as _;
+use hearth_engine::PictureSettings;
 use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel};

@@ -1,0 +1,28 @@
+[package]
+name = "hearth-engine"
+description = "What every engine of Hearth does in its game unit: serve org.hearth.Game1, log, and talk to the service manager."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+calloop = "0.14"
+clap.workspace = true
+futures-channel = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false }
+libc = "0.2"
+rustix = { version = "1", features = ["net"] }
+sd-notify = "0.5"
+tracing.workspace = true
+tracing-journald = "0.3"
+tracing-subscriber.workspace = true
+zbus = { version = "6", features = ["p2p"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

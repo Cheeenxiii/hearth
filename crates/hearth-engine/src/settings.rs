@@ -1,4 +1,4 @@
-//! The picture options of the shell's settings, as the engine takes them.
+//! The picture options of the shell's settings, as engines take them.
 
 use clap::ValueEnum;
 
