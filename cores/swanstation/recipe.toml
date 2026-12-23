@@ -4,7 +4,8 @@ commit = "c79458aa0b1ec2b19705e4d1f2a9971db9b2590e"
 # SwanStation is GPL-3.0-only, with parts under GPL-2.0-or-later: the PGXP and
 # Vulkan code, and what comes from Mednafen, PCSX-R and unecm. Compiled in from
 # dep/: libretro-common, miniz and OpenBIOS (MIT), libchdr, xbyak and Zstandard
-# (BSD-3-Clause), xxHash (BSD-2-Clause), stb, dr_flac and the LZMA SDK (public
+# (BSD-3-Clause), on ARM VIXL (BSD-3-Clause) instead of xbyak, xxHash
+# (BSD-2-Clause), stb, dr_flac and the LZMA SDK (public
 # domain), and the Vulkan headers (Apache-2.0). The Direct3D renderers are built
 # on Windows only. The OpenGL and Vulkan ones have no build option; they load
 # their libraries at run time and only when they are selected, which engine.toml
@@ -27,6 +28,7 @@ license_files = [
     "dep/libchdr/LICENSE.txt",
     "dep/libchdr/deps/lzma-25.01/LICENSE",
     "dep/openbios/LICENSE.txt",
+    "dep/vixl/LICENCE",
     "dep/xbyak/COPYRIGHT",
     "dep/xxhash/LICENSE",
 ]
