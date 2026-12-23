@@ -328,13 +328,6 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     info->timing = (struct retro_system_timing){FPS, SAMPLE_RATE};
 }
 
-static bool ends_with(const struct retro_game_info *game, const char *suffix)
-{
-    size_t size = strlen(suffix);
-    return game->size >= size &&
-           memcmp((const char *)game->data + game->size - size, suffix, size) == 0;
-}
-
 bool retro_load_game(const struct retro_game_info *game)
 {
     static const char magic[] = "HEARTH-TEST";
