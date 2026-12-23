@@ -58,6 +58,12 @@ const CONTROLLERS_REORDERED: Event = Event {
     fields: &[],
 };
 
+const FAILURE_SHOWN: Event = Event {
+    identifier: "hearth-recovery",
+    message: "failure screen shown",
+    fields: &[],
+};
+
 const fn shell(message: &'static str) -> Event {
     Event {
         identifier: "hearth-shell",
@@ -188,6 +194,11 @@ impl Driver {
         Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
     }
 
+    /// As `start`, on a console whose shell cannot start, up to the failure screen.
+    pub fn start_on_failure(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[FAILURE_SHOWN], handheld)
+    }
+
     fn plug_in_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(events, BOOT_TIMEOUT)?;
@@ -261,7 +272,7 @@ impl Driver {
         self.controller.press(Press::A)?;
         self.wait(&[IMPORT_FINISHED])?;
         self.capture("import-done")?;
-        // Go to home.
+        // OK.
         self.controller.press(Press::A)?;
         self.capture("home-imported")
     }
@@ -323,8 +334,8 @@ impl Driver {
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, its row, then Update on the stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A, Press::A])?;
+        // Over Factory reset and About: System update, then Update on its stage.
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }
@@ -358,6 +369,15 @@ impl Driver {
 
     /// A on the button of the dialog that erases.
     pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
+    }
+
+    /// From the failure screen, whose first row has the focus, has the console erase
+    /// everything.
+    pub fn erase_after_failure(&mut self) -> Result<()> {
+        self.capture("failure")?;
+        self.press_all(&[Press::Down, Press::A, Press::Right])?;
+        self.capture("failure-dialog")?;
         self.controller.press(Press::A)
     }
 

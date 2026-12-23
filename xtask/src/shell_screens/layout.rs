@@ -51,8 +51,8 @@ const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
-/// The buttons of the system row: Import, then Settings.
-const SYSTEM_BUTTONS: usize = 2;
+/// The buttons of the system row: Import, Settings, then Power.
+const SYSTEM_BUTTONS: usize = 3;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
@@ -113,6 +113,7 @@ const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
+const BOOT_MESSAGE_WIDTH: f64 = 960.0;
 /// `choiceWidth`, the card of a list to choose from.
 const CHOICE_WIDTH: f64 = 640.0;
 /// `panelArt`.
@@ -145,9 +146,14 @@ pub const REGION_SECTION: usize = 3;
 pub const NETWORK_SECTION: usize = 3;
 /// The rows of Language and region.
 const REGION_ROWS: usize = 5;
-/// The rows of Display on a console without a second display: Interface
-/// size, Screen off after, Picture, Around the picture and Fill the screen.
-pub const DISPLAY_ROWS: usize = 5;
+/// The rows of Display on a console that cannot sleep, without a second
+/// display: Interface size, Reduced motion, Screen off after, Picture, Fill
+/// the screen and Around the picture.
+const DISPLAY_ROWS: usize = 6;
+/// The place of Screen off after among them.
+pub const SCREEN_OFF_ROW: usize = 2;
+/// The place of Fill the screen, the last row while it is on.
+pub const FILL_ROW: usize = 4;
 /// What the largest interface size multiplies every size by.
 const LARGER: f64 = 1.3;
 
@@ -416,6 +422,35 @@ impl Home {
             && !frame.draws_in(0.0, bottom, self.width, self.height)
             && !frame.draws_in(0.0, top, left, bottom)
             && !frame.draws_in(right, top, self.width, bottom)
+    }
+
+    /// Whether the failure screen shows with its row `focused`, of two: a frame
+    /// around the row, whose label starts inside it, and the other row under
+    /// or above it.
+    pub fn shows_failure(&self, frame: &Frame, focused: usize) -> bool {
+        let middle = self.width / 2.0;
+        let half = (self.px(BOOT_MESSAGE_WIDTH) / 2.0).min(middle - self.px(MARGIN_X));
+        let edges: Vec<f64> = (0..self.height as usize)
+            .map(|y| y as f64)
+            .filter(|&y| frame.is(middle, y, FOCUS_RING) == Some(true))
+            .collect();
+        let (Some(&top), Some(&bottom)) = (edges.first(), edges.last()) else {
+            return false;
+        };
+        let labelled = |top: f64| {
+            let (left, inset) = (middle - half, self.px(ROW_PADDING));
+            frame.lines_in(
+                left + inset,
+                top + INSET,
+                middle - INSET,
+                top + self.px(ROW_HEIGHT) - 2.0 * INSET,
+                BG_BASE,
+            ) > 0
+        };
+        let below = labelled(bottom);
+        self.shows_hint(frame)
+            && bottom - top < self.px(2.0 * ROW_HEIGHT)
+            && below == (focused == 0)
     }
 
     /// The y of the middle of the recent row.
@@ -798,13 +833,14 @@ impl Home {
     }
 
     /// The top of each row of Display on a console without a second display:
-    /// Interface size level with the first section, Screen off after, then the
-    /// header of "Game picture" and its rows.
+    /// Interface size level with the first section, Reduced motion, Screen off
+    /// after, then the header of "Game picture" and its rows.
     fn display_tops(&self) -> [f64; DISPLAY_ROWS] {
-        let picture = CONTENT_TOP + 2.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
+        let picture = CONTENT_TOP + 3.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
         [
             CONTENT_TOP,
             CONTENT_TOP + ROW_HEIGHT,
+            CONTENT_TOP + 2.0 * ROW_HEIGHT,
             picture,
             picture + ROW_HEIGHT,
             picture + 2.0 * ROW_HEIGHT,
@@ -935,14 +971,6 @@ impl Home {
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
     }
 
-    /// Whether the System update page shows the row of an update, focused:
-    /// the first one, on a system without a version of its own.
-    pub fn shows_update(&self, frame: &Frame) -> bool {
-        let (_, left) = self.settings_lefts();
-        let row = self.px(CONTENT_TOP + HEADING_LINE + SPACE4);
-        self.framed(frame, left, row) == Some(true)
-    }
-
     /// Whether a stage shows: text on its left, and neither the sections of
     /// Settings nor a scrim.
     pub fn shows_stage(&self, frame: &Frame) -> bool {
@@ -980,9 +1008,6 @@ impl Home {
                 failures.push(format!("button {button} of the stage has no label"));
             }
         }
-        failures.extend(
-            self.check_controllers_at(frame, self.px(MARGIN_TOP + STATUS_BAR_HEIGHT / 2.0)),
-        );
         failures
     }
 
@@ -1060,15 +1085,7 @@ impl Home {
     /// The controllers stand at the bottom left: the controller icon, then
     /// one player dot for each stand-in controller, and no more.
     pub fn check_controllers(&self, frame: &Frame) -> Vec<String> {
-        self.check_controllers_at(
-            frame,
-            self.height - self.px(MARGIN_BOTTOM + ICON_SIZE / 2.0),
-        )
-    }
-
-    /// The controllers at the left margin, the middle of their height at
-    /// `middle`.
-    fn check_controllers_at(&self, frame: &Frame, middle: f64) -> Vec<String> {
+        let middle = self.height - self.px(MARGIN_BOTTOM + ICON_SIZE / 2.0);
         let left = self.px(MARGIN_X);
         let half = self.px(ICON_SIZE / 2.0);
         let mut failures = Vec::new();

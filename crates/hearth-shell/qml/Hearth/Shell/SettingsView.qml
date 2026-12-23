@@ -28,7 +28,6 @@ Item {
     readonly property int firstNetwork: shell.settingsRows.findIndex(row => row === Shell.NetworkRow || row === Shell.OtherNetworkRow)
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
-    readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
@@ -43,7 +42,7 @@ Item {
         };
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
+        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -156,7 +155,10 @@ Item {
         case Shell.ScreenOffRow:
             return qsTr("Screen off after");
         case Shell.SleepAfterRow:
-            return qsTr("Sleep after");
+            //: "This screen" is the console's own.
+            return qsTr("Sleep after on this screen");
+        case Shell.SleepAfterOnTvRow:
+            return shell.settingsRows.includes(Shell.SleepAfterRow) ? qsTr("Sleep after on a TV") : qsTr("Sleep after");
         case Shell.PictureRow:
             //: The look of the picture of games.
             return qsTr("Picture");
@@ -169,6 +171,8 @@ Item {
             return qsTr("Screen");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
+        case Shell.VolumeSettingRow:
+            return qsTr("Volume");
         case Shell.InterfaceSoundsRow:
             return qsTr("Interface sounds");
         case Shell.VibrationRow:
@@ -209,6 +213,7 @@ Item {
         case Shell.ScreenOffRow:
             return qsTr("The screen dims, then turns off when the console isn't used. Any button wakes it.");
         case Shell.SleepAfterRow:
+        case Shell.SleepAfterOnTvRow:
             return qsTr("The console goes to sleep when it isn't used. A paused game stays paused.");
         case Shell.PictureRow:
             //: The choices of the picture are named as in their own strings:
@@ -244,16 +249,9 @@ Item {
         switch (row) {
         case Shell.PictureRow:
             return qsTr("Game picture");
-        case Shell.DisplayModeRow:
-            //: The header of the settings of the console's and external displays.
-            return qsTr("Screens");
-        case Shell.ReducedMotionRow:
-            return qsTr("Accessibility");
         case Shell.SystemUpdateRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
-        case Shell.FactoryResetRow:
-            return qsTr("Reset");
         default:
             return "";
         }
@@ -271,12 +269,16 @@ Item {
             return Strings.delay(shell.screenOffMinutes);
         case Shell.SleepAfterRow:
             return Strings.delay(shell.sleepMinutes);
+        case Shell.SleepAfterOnTvRow:
+            return Strings.delay(shell.sleepOnTvMinutes);
         case Shell.PictureRow:
             return Strings.picture(shell.picture);
         case Shell.SurroundRow:
             return Strings.surround(shell.surround);
         case Shell.DisplayModeRow:
             return Strings.displayMode(shell.screenChoice);
+        case Shell.VolumeSettingRow:
+            return Strings.level(shell.volume, shell.muted);
         case Shell.ButtonsInGamesRow:
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
@@ -480,15 +482,6 @@ Item {
                     visible: root.showsFocus
                     text: root.description(root.focusedRow)
                 }
-            }
-
-            UpdatePage {
-                y: root.metrics.contentTop
-                width: parent.width
-                shell: root.shell
-                metrics: root.metrics
-                showsFocus: root.showsFocus && root.onUpdatePage
-                visible: root.onUpdatePage
             }
 
             Loader {

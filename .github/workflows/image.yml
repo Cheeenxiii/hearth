@@ -55,7 +55,7 @@ jobs:
             ^cores/
             ^crates/hearth-compositor/src/backend/drm/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
-            ^crates/hearth-system/src/
+            ^crates/hearth-(recovery|system)/src/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -384,6 +384,10 @@ jobs:
       - name: A Bluetooth gamepad is paired and Wi-Fi networks are joined
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 300
+
+      - name: The failure screen erases a console whose shell cannot start
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario recovery --label recovery --payload out/payload --timeout 600
 
       - name: Game units
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

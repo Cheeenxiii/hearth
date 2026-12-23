@@ -236,12 +236,6 @@ WindowContent {
                     showsFocus: root.showsFocus
                 }
 
-                ControllerStatus {
-                    visible: (root.stageOpen || root.shell.importOpen || root.setupOpen && !firstBoot.picturesOpen) && root.shell.players.length > 0
-                    metrics: metrics
-                    players: root.shell.players
-                }
-
                 UiText {
                     visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
                     metrics: metrics

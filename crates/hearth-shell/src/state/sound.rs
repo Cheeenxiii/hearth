@@ -146,7 +146,7 @@ impl Shell {
             },
             who_plays: self.who_plays(),
             menu_entry: self.menu_entry(),
-            power_menu: self.power_menu,
+            power_menu: self.power_menu(),
             critical_dialog: self.critical_dialog,
             screen_choice: self.displays.mode(),
             typing: self.is_typing(),

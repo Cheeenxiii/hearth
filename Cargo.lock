@@ -1411,6 +1411,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-recovery"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "clap",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "futures-util",
+ "hearth-design",
+ "hearth-games",
+ "hearth-qt-build",
+ "hearth-system",
+ "thiserror 2.0.21",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-shell"
 version = "0.0.0"
 dependencies = [
