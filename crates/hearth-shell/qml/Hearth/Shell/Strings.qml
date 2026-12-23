@@ -585,7 +585,7 @@ QtObject {
         case Shell.WaitForDevice:
             return qsTr("Wait for the other device");
         case Shell.DeviceNotForgotten:
-            return qsTr("The controller couldn't be forgotten");
+            return qsTr("The device couldn't be forgotten");
         default:
             return "";
         }

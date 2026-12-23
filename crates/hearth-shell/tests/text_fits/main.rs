@@ -32,11 +32,12 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
-    Action, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+    Action, Battery, Charge, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest,
+    ScanId, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
-use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
+use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
@@ -62,7 +63,7 @@ const NAMES: [&str; 8] = [
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
 /// The entries of the HOME menu over a game, on a console with every one.
-const MENU_ENTRIES: usize = 6;
+const MENU_ENTRIES: usize = 7;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
 const LEFT_BUTTONS: usize = 4;
@@ -105,6 +106,8 @@ fn at_this_scale() -> Result<()> {
     home(&mut check, scale)?;
     settings(&mut check, scale)?;
     networks(&mut check, scale)?;
+    devices(&mut check, scale)?;
+    airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
     profiles(&mut check, scale)?;
@@ -452,7 +455,9 @@ fn networks(check: &mut Check, scale: UiScale) -> Result<()> {
         settings(&mut console, "SettingsView", "Wi-Fi");
         console.press(Action::Up);
         settings(&mut console, "SettingsView", "the wired connection");
-        console.presses(&[Action::Down; 3]);
+        console.press(Action::Up);
+        settings(&mut console, "SettingsView", "airplane mode");
+        console.presses(&[Action::Down; 4]);
         settings(&mut console, "SettingsView", "the last row");
     }
 
@@ -496,6 +501,120 @@ fn networks(check: &mut Check, scale: UiScale) -> Result<()> {
         );
     }
     joins(check, scale, &wifi(vec![secured(true)?]))
+}
+
+fn device(id: &str, kind: bluetooth::Kind) -> Device {
+    Device {
+        id: DeviceId(id.to_owned()),
+        name: CONTROLLER.to_owned(),
+        address: id.to_owned(),
+        kind,
+        connected: false,
+        trusted: true,
+    }
+}
+
+/// Settings > Controllers, the page of a device and the pairing of others.
+fn devices(check: &mut Check, scale: UiScale) -> Result<()> {
+    let paired = || {
+        vec![
+            device("paired", bluetooth::Kind::Gamepad),
+            device("typed", bluetooth::Kind::Keyboard),
+        ]
+    };
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(paired());
+    console.open_pairing_row();
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, pairing a controller",
+    );
+    console.press(Action::Down);
+    check.home(&mut console, "SettingsView", "settings, a paired device");
+    console.press(Action::Accept);
+    check.home(&mut console, "DevicePage", "the page of a device");
+    console.press(Action::Accept);
+    check.home(&mut console, "ForgetDeviceDialog", "forgetting a device");
+
+    let found = [
+        device("found", bluetooth::Kind::Gamepad),
+        device("keys", bluetooth::Kind::Keyboard),
+    ];
+    let pairing = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.bluetooth(paired());
+        console.open_pairing_row();
+        console.press(Action::Accept);
+        Ok(console)
+    };
+    let mut console = pairing()?;
+    check.home(&mut console, "Spinner", "searching for controllers");
+    for _ in 0..30 {
+        console.input(Input::Tick);
+    }
+    check.home(&mut console, "Spinner", "no controller found yet");
+    console.input(Input::Bluetooth(Event::SearchFailed(Failure::Other)));
+    check.home(&mut console, "UiText", "a search that failed");
+    let mut console = pairing()?;
+    console.input(Input::Bluetooth(Event::SearchFailed(Failure::Blocked)));
+    check.home(&mut console, "UiText", "Bluetooth blocked");
+
+    let connecting = || -> Result<Console> {
+        let mut console = pairing()?;
+        console.input(Input::Bluetooth(Event::Found(found.to_vec())));
+        console.press(Action::Accept);
+        Ok(console)
+    };
+    check.home(&mut connecting()?, "PairingStage", "pairing a device");
+    let mut console = connecting()?;
+    console.input(Input::Bluetooth(Event::PairingEnded {
+        device: found[0].id.clone(),
+        result: Err(Failure::NoAnswer),
+    }));
+    check.home(&mut console, "PairingStage", "a device not paired");
+    let device = found[0].clone();
+    let code = Code::new("888888");
+    for (event, shows) in [
+        (
+            Event::Confirm {
+                device: device.clone(),
+                code: code.clone(),
+            },
+            "CompareCodeDialog",
+        ),
+        (Event::ShowCode { device, code }, "TypeCodeDialog"),
+    ] {
+        let mut console = connecting()?;
+        console.input(Input::Bluetooth(event));
+        check.home(&mut console, shows, &format!("a code to pair, {shows}"));
+    }
+    Ok(())
+}
+
+/// What airplane mode changes in Settings.
+fn airplane_mode(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::new(1, scale)?;
+    console.networks(wifi(vec![]));
+    console.bluetooth(vec![]);
+    console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(&mut console, "SettingsView", "settings, in airplane mode");
+    console.press(Action::Down);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, Bluetooth in airplane mode",
+    );
+    console.press(Action::Accept);
+    console.press(Action::Up);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, airplane mode with Bluetooth on",
+    );
+    Ok(())
 }
 
 /// The dialogs of a join and its text entries, from the page of the known network
@@ -663,6 +782,12 @@ fn profiles(check: &mut Check, scale: UiScale) -> Result<()> {
 fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.connect_display();
+    console.bluetooth(vec![]);
+    console.input(Input::Battery(Some(Battery {
+        percent: 100,
+        charge: Charge::Charging,
+        warning: Warning::None,
+    })));
     console.play();
     console.press(Action::Quick);
     for entry in 0..MENU_ENTRIES {
@@ -987,6 +1112,44 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     console.open_networks();
     console.press(Action::Accept);
     notice(&mut console, "notice of Wi-Fi blocked");
+    let in_airplane_mode = |needed: bool| -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.bluetooth(vec![]);
+        if needed {
+            // The one connected by Bluetooth.
+            console.input(Input::Controller(ControllerEvent::Active { id: 1 }));
+        }
+        console.presses(&[Action::Down, Action::Right, Action::Accept]);
+        console.presses(&[Action::Down; 3]);
+        console.presses(&[Action::Right, Action::Accept]);
+        Ok(console)
+    };
+    let mut console = in_airplane_mode(true)?;
+    console.presses(&[Action::Down, Action::Accept]);
+    notice(&mut console, "notice of a controller that needs Bluetooth");
+    let mut console = in_airplane_mode(false)?;
+    console.presses(&[Action::Back, Action::Up, Action::Right]);
+    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    notice(&mut console, "notice of Bluetooth off");
+    let paired = device("paired", bluetooth::Kind::Gamepad);
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(vec![paired.clone()]);
+    console.input(Input::Bluetooth(Event::ForgetFailed {
+        device: paired.id,
+        failure: Failure::Other,
+    }));
+    notice(&mut console, "notice of a device not forgotten");
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(vec![]);
+    console.open_pairing_row();
+    console.press(Action::Accept);
+    console.input(Input::Bluetooth(Event::Found(vec![
+        device("found", bluetooth::Kind::Gamepad),
+        device("keys", bluetooth::Kind::Keyboard),
+    ])));
+    console.presses(&[Action::Accept, Action::Down, Action::Accept]);
+    notice(&mut console, "notice of a device that waits for another");
+
     let version = || VERSION.to_owned();
     let drive = DriveId(1);
     let update = Update {

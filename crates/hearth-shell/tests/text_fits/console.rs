@@ -25,6 +25,7 @@ use hearth_shell::state::{
     Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
     ScanId, Shell, Volume,
 };
+use hearth_wireless::bluetooth::{self, Device};
 use hearth_wireless::network::{
     Event, InvalidSsid, Network, NetworkId, Security, Signal, Ssid, State, Wifi, Wired, WiredLink,
 };
@@ -369,7 +370,26 @@ impl Console {
         self.presses(&[Action::Down, Action::Right, Action::Accept]);
         self.presses(&[Action::Down; 3]);
         self.press(Action::Right);
-        // Past Wired connection and Wi-Fi.
+        // Past Airplane mode, Wired connection and Wi-Fi.
+        self.presses(&[Action::Down; 3]);
+    }
+
+    /// Gives it a Bluetooth adapter, with which these devices are paired.
+    pub fn bluetooth(&mut self, paired: Vec<Device>) {
+        for event in [
+            bluetooth::Event::Adapter(bluetooth::Adapter::On),
+            bluetooth::Event::Paired(paired),
+        ] {
+            self.input(Input::Bluetooth(event));
+        }
+    }
+
+    /// Opens the rows of Settings > Controllers, on Pair a controller.
+    pub fn open_pairing_row(&mut self) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.presses(&[Action::Down; 2]);
+        self.press(Action::Right);
+        // Past Buttons in games and Vibration.
         self.presses(&[Action::Down; 2]);
     }
 

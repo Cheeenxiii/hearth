@@ -31,6 +31,7 @@
 //! namespaces and run a PipeWire server with a default sink, whose volume the
 //! captures change, then restore.
 
+mod devices;
 mod engine;
 mod first_boot;
 mod fixture;
@@ -122,7 +123,7 @@ pub(crate) const SHELL_MODE: u32 = 3;
 /// menu button reach the shell.
 const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
-/// end of an import (`ACCEPT_SWALLOW_MS`).
+/// end of an import or of a pairing (`ACCEPT_SWALLOW_MS`).
 const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
 /// The tabs of the pictures captured after the first, each by its distance
 /// from the one before, with the name of the capture: one in the middle of
@@ -275,6 +276,9 @@ pub fn run(args: &Args) -> Result<()> {
     plumber.add_device()?;
     at_each_size("network", PLAYED_LIBRARY, &|session, data, catalog| {
         network::capture_all(session, &plumber, data, catalog, engine.manifests())
+    })?;
+    at_each_size("devices", PLAYED_LIBRARY, &|session, data, catalog| {
+        devices::capture_all(session, &plumber, data, catalog, engine.manifests())
     })?;
     let stand_ins = StandIns {
         plumber: &plumber,

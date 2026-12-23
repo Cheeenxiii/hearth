@@ -221,7 +221,7 @@ Item {
         case Shell.AirplaneModeRow:
             if (shell.airplaneMode && shell.bluetoothOn)
                 return qsTr("Bluetooth stays on for your controller.");
-            return qsTr("Turns off Wi-Fi and Bluetooth. Bluetooth stays on if your controller needs it.");
+            return qsTr("Turns off Wi-Fi, and Bluetooth unless your controller needs it.");
         case Shell.BluetoothRow:
             return qsTr("Wireless controllers use Bluetooth.");
         case Shell.WiredRow:
