@@ -370,7 +370,7 @@ Description=Check that the installer refuses its medium (VM install scenario)
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && systemctl --no-ask-password start hearth-install@sda.service 2>&1 | grep --fixed-strings \"Assertion failed\"'
+ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && case $$(systemctl --no-ask-password start hearth-install@sda.service 2>&1) in *\"Assertion failed\"*) ;; *) exit 1 ;; esac'
 "
     )
 }
@@ -380,6 +380,15 @@ ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda 
 /// session owns, and `/usr` with its hash tree comes from the internal disk
 /// although the USB drive holds the same.
 fn installed_unit() -> String {
+    // The image has no grep.
+    let holds_line = |line: &str, file: &str| {
+        format!(
+            "/usr/bin/sh -c 'while read -r line; do test \"$$line\" = \"$$1\" && exit; done <\"$$2\"; \
+             exit 1' sh '{line}' {file}"
+        )
+    };
+    let language_chosen = holds_line("completed = \"language\"", FIRST_BOOT_RECORD);
+    let in_french = holds_line("LANG=fr_FR.UTF-8", "/etc/locale.conf");
     format!(
         "\
 [Unit]
@@ -389,8 +398,8 @@ ConditionKernelCommandLine=!hearth.installer
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/test -O {FIRST_BOOT_RECORD}
-ExecStart=/usr/bin/grep --fixed-strings --line-regexp 'completed = \"language\"' {FIRST_BOOT_RECORD}
-ExecStart=/usr/bin/grep --fixed-strings --line-regexp LANG=fr_FR.UTF-8 /etc/locale.conf
+ExecStart={language_chosen}
+ExecStart={in_french}
 ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/slaves/vda3
 "
     )
