@@ -46,12 +46,12 @@ const PATH: &str = "/org/hearth/Game1";
 /// file descriptors, so that a persistent error cannot spin a core.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Whether the engine is emulating.
+/// Whether the game runs, as the engine last reported it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Frames are being emulated.
+    /// The game runs.
     Running,
-    /// Emulation is stopped, audio corked and the save written.
+    /// `Pause()` was obeyed.
     Paused,
 }
 

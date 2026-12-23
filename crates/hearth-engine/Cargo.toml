@@ -1,6 +1,6 @@
 [package]
 name = "hearth-engine"
-description = "What every engine of Hearth does in its game unit: serve org.hearth.Game1, log, and talk to the service manager."
+description = "What Hearth's own engines do in their game unit: serve org.hearth.Game1, log, and talk to the service manager."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -15,7 +15,7 @@ pub enum Picture {
 }
 
 impl Picture {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Picture::Sharp => "sharp",
             Picture::Soft => "soft",
@@ -23,7 +23,7 @@ impl Picture {
         }
     }
 
-    pub fn parse(value: &str) -> Option<Picture> {
+    pub(crate) fn parse(value: &str) -> Option<Picture> {
         Picture::from_str(value, false).ok()
     }
 }
@@ -38,14 +38,14 @@ pub enum Surround {
 }
 
 impl Surround {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Surround::Black => "black",
             Surround::Blurred => "blurred",
         }
     }
 
-    pub fn parse(value: &str) -> Option<Surround> {
+    pub(crate) fn parse(value: &str) -> Option<Surround> {
         Surround::from_str(value, false).ok()
     }
 }
