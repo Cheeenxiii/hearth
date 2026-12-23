@@ -67,7 +67,7 @@ The game sees one environment, an overlay mounted by the engine in its own mount
 - **Connections.** Each Windows program opens its own. The rule of one connection for each engine, and the end of a game seen by the compositor as the end of its last connection, become: a game is gone when its unit has ended.
 
 ### Sound
-- **Proton plays through PipeWire**, with the driver it enables by default, on the `pipewire-0` socket the sandbox already gives. This was not tested, with or without the sandbox.
+- **Proton plays through PipeWire**, with the driver it enables by default, on the `pipewire-0` socket the sandbox already gives. A tone played by a Windows program was heard from the sandbox, before and after a stay at home (scenario `windows-game`).
 
 ### What changes in the protocols
 The changes are written in the protocols with the engine, for the system `pc` only:
@@ -102,7 +102,7 @@ The changes are written in the protocols with the engine, for the system `pc` on
 - [0013](0013-game-saves.md)'s container, generations and checksum do not apply: the files are the game's own.
 - An empty folder of a game is not copied, as [0031](0031-games-of-several-files.md) keeps files only: a game that needs one and does not create it fails.
 - The game layer, `setup/`, comes with the installers that write it: until then the engine mounts the two others.
-- To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox, and one that connects during a game; a change of Proton's major version under existing saves; sound.
+- To prove with the implementation: the "Vibration" setting; a controller that connects during a game; a change of Proton's major version under existing saves.
 
 ## What would change it
 The package or its archive disappearing; Proton gaining a verb that starts a game without preparing its environment and still applies its fixes; overlays that copy up files of another user without privileges.
