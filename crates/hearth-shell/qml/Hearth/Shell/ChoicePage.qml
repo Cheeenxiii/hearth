@@ -7,7 +7,6 @@ import Hearth.Shell
 Item {
     id: root
 
-    required property ShellController shell
     required property Metrics metrics
     property alias title: title.text
     property alias rows: list.rows
@@ -28,7 +27,6 @@ Item {
         y: root.metrics.headingLine + root.metrics.space4
         width: parent.width
         maxHeight: parent.height - y
-        shell: root.shell
         metrics: root.metrics
     }
 }

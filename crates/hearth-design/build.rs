@@ -16,11 +16,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         .depend("QtQuick")
         .depend("QtQuick.Shapes")
         .qml_file(QmlFile::from("qml/Tokens.qml").singleton(true))
+        .qml_file(QmlFile::from("qml/Motion.qml").singleton(true))
+        .qml_file(QmlFile::from("qml/ControllerGlyphs.qml").singleton(true))
         .qml_file("qml/Metrics.qml")
         .qml_file("qml/PathShape.qml")
         .qml_file("qml/Icon.qml")
         .qml_file("qml/ButtonGlyph.qml")
-        .qml_file("qml/Wordmark.qml");
+        .qml_file("qml/Wordmark.qml")
+        .qml_file("qml/UiText.qml")
+        .qml_file("qml/CrossFade.qml")
+        .qml_file("qml/RowList.qml")
+        .qml_file("qml/ControllerGlyph.qml")
+        .qml_file("qml/HintBar.qml");
     CxxQtBuilder::new_qml_module(module)
         // The crate has no C++ header. cxx-qt-build would watch the whole crate for
         // some, and writes `.qmlls.ini` there, so the second build would start over.

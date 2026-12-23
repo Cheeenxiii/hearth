@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // A list of ChoiceRows, each as high as the tallest. The list is as high as its
 // rows and at most `maxHeight`, past which it scrolls.

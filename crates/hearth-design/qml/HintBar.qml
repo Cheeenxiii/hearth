@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // What the buttons do on this screen, at the bottom margin; the caller
 // places it across. The primary action last. `hints` is a list of
@@ -32,13 +31,13 @@ Row {
         case HintBar.UpDown:
             return "xbox_dpad_vertical_outline";
         case HintBar.Back:
-            return ControllerGlyphs.glyph(Shell.RightButton, buttonLabels);
+            return ControllerGlyphs.glyph(Controller.RightButton, buttonLabels);
         case HintBar.Action:
-            return ControllerGlyphs.glyph(Shell.TopButton, buttonLabels);
+            return ControllerGlyphs.glyph(Controller.TopButton, buttonLabels);
         case HintBar.Menu:
-            return ControllerGlyphs.glyph(Shell.StartButton, buttonLabels);
+            return ControllerGlyphs.glyph(Controller.StartButton, buttonLabels);
         default:
-            return ControllerGlyphs.glyph(Shell.BottomButton, buttonLabels);
+            return ControllerGlyphs.glyph(Controller.BottomButton, buttonLabels);
         }
     }
 

@@ -86,7 +86,6 @@ DialogTemplate {
 
             anchors.fill: parent
             metrics: root.metrics
-            shell: root.shell
             focusIndex: root.choiceFocus
 
             Repeater {
