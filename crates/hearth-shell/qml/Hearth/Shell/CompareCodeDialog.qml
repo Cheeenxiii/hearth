@@ -8,7 +8,8 @@ QuestionDialog {
 
     shown: shell.homeDialog === Shell.CompareCodeDialog
     focusIndex: shell.homeDialogFocus
-    confirmation: Strings.pair
+    //: Connects a Bluetooth device for the first time.
+    confirmation: qsTr("Pair")
 
     UiText {
         width: parent.width

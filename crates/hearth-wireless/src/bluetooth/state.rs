@@ -656,7 +656,7 @@ impl State {
                 (clean(&code), None)
             }
         };
-        let code = Code(code);
+        let code = Code::new(code);
         // BlueZ shows the same code again at each key typed.
         if reply.is_none()
             && pairing
@@ -889,7 +889,8 @@ impl State {
             .flat_map(|(path, adapter)| {
                 let changes = wanted(path, adapter).into_iter();
                 changes
-                    .filter_map(|(switch, is, on)| (is != on).then(|| (path.clone(), switch, on)))
+                    .filter(|(_, is, on)| is != on)
+                    .map(|(switch, _, on)| (path.clone(), switch, on))
             })
             .collect();
         for (adapter, switch, on) in changes {

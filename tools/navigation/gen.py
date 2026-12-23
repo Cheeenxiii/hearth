@@ -23,7 +23,8 @@ WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 CLOSING = "greyed: notice <title> is closing"
 CONNECTING = "greyed: notice Connecting…, or Wait for the other device on another row"
 NETWORK_SETS_CLOCK = "greyed: notice The network sets the clock"
-SWITCHED_OFF = "greyed: notice Turned off by a switch on this device"
+SWITCHED_OFF = ("greyed: notice Turned off by a switch on this device, or The controller you're using needs "
+                "Bluetooth")
 WRITES = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 SECTIONS = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region",
             "System"]
@@ -394,6 +395,7 @@ HOME = [
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
               accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
+              *toggle("Turn on", "Turn off", when="airplane-mode-offered", effect="switch airplane mode"),
               press("left-right", "Adjust", on="row:Screen", when="screen-choice",
                     effect="cycle External, This screen, Both, with no repeat while held; applied once the value has "
                            "rested for 1 s, with no dialog")),
@@ -470,13 +472,19 @@ PROFILES = [
 ]
 
 SETTINGS_ROWS = [
-    ("controller", "Controller page"), ("Button layout", "Button layout"),
-    ("Change player order", "Change player order"), ("Pair a controller", "Pairing"),
+    ("Buttons in menus", "Buttons in menus"),
+    ("Change player order", "Change player order"),
     ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
     ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
+]
+CONTROLLER_ROWS = [
+    accept("row:controller", "Choose", "Controller page", when="controllers-paired"),
+    accept("row:Pair a controller", "Choose", "Pairing", when="bluetooth-adapter, not bluetooth-off"),
+    accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off",
+           effect="greyed: notice Bluetooth is off in airplane mode"),
 ]
 NETWORK_ROWS = [
     accept("row:network", "Choose", when="wifi-on, not network-usable",
@@ -513,6 +521,7 @@ SETTINGS = [
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
+                    *CONTROLLER_ROWS,
                     *NETWORK_ROWS,
                     *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
                     *toggle("Turn on", "Turn off", when="switch-blocked", effect=SWITCHED_OFF)]),
@@ -558,7 +567,7 @@ SETTINGS = [
                          effect="the key that ends the entry: the profile takes the text as its name, unless it is the "
                                 "name that shows"),
                    OPENER_GONE]),
-    page("Button layout", "content.md#button-layout", fresh="none"),
+    page("Buttons in menus", "content.md#buttons-in-menus", fresh="none"),
     page("Change player order", "content.md#change-player-order",
          press("A", "Assign", effect="the controller that pressed A takes the next player number"),
          event("all-assigned", "pop", effect="the new order applies; the Change player order row is focused"),
@@ -573,10 +582,11 @@ SETTINGS = [
          event("paired", "pop",
                effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),
-         event("pair-failed", effect="the dialog it opened closes; the device's row shows Couldn't connect, focused"),
+         event("pair-failed", effect="the dialog it opened closes; the device's row shows Couldn't connect; focus stays"),
          OPENER_GONE, template="T4"),
-    dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair")),
-    dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing"),
+    dialog("Pairing (confirm)", "feedback.md#bluetooth-pairing", accept("button:Pair", "Pair", "pop", effect="pair"),
+           event("pair-failed", "pop"), OPENER_GONE),
+    dialog("Pairing (passkey)", "feedback.md#bluetooth-pairing", event("pair-failed", "pop"), OPENER_GONE),
     single_choice("Screen arrangement", "multi-screen.md#arrangement", "row:output", "make the output primary",
                   OPENER_GONE),
     page("Storage games", "content.md#storage",

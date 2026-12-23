@@ -13,18 +13,15 @@ StageTemplate {
     required property bool showsFocus
 
     readonly property bool searches: ![Shell.BluetoothBlocked, Shell.CannotSearchDevices].includes(shell.pairingHint)
-    readonly property var focusedDevice: shell.foundDevices[shell.foundFocus] ?? null
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
             label: qsTr("Back")
         };
-        if (![Shell.ReadyDevice, Shell.FailedDevice].includes(focusedDevice?.state))
-            return [back];
-        return [back,
+        return shell.foundFocus < 0 ? [back] : [back,
             {
                 button: HintBar.Accept,
-                label: Strings.pair
+                label: qsTr("Choose")
             }
         ];
     }

@@ -1003,10 +1003,9 @@ enum Accepts {
         connected: bool,
     },
     ForgetDevice,
-    /// The device found that has the focus, on the page that pairs.
-    Pair {
-        row: Option<usize>,
-    },
+    /// The device found that has the focus, on the page that pairs. The page
+    /// follows which one it is.
+    PairDevice,
     /// Edits the date or the time.
     Clock(Edited),
     /// With the focused button of its last step.
@@ -1644,7 +1643,8 @@ impl Shell {
     }
 
     /// The entries of the HOME menu; none while it is closed. Close game
-    /// shows while a game is open, Screen while there is a choice of screens.
+    /// shows while a game is open, Screen while there is a choice of screens,
+    /// Airplane mode on a console to carry, with a radio.
     /// Sleep and Power hide while something is written.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
         if !matches!(self.screen, Screen::HomeMenu { .. }) {
@@ -2090,7 +2090,7 @@ impl Shell {
             effects.extend(self.answer_text(None));
         }
         effects.extend(self.follow_networks());
-        effects.extend(self.follow_pairing());
+        effects.extend(self.follow_devices());
         effects.extend(self.follow_radios());
         effects.extend(self.let_go());
         effects.extend(self.show_next_history());
@@ -2946,9 +2946,7 @@ impl Shell {
                         .is_some_and(|(_, standing)| standing == Standing::Connected),
                 },
                 Place::Device => Accepts::ForgetDevice,
-                Place::Pairing => Accepts::Pair {
-                    row: self.focused_found(),
-                },
+                Place::Pairing => Accepts::PairDevice,
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
             Screen::Import { dialog: None } => self.import_accepts(),

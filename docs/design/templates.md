@@ -10,7 +10,7 @@ Shared by templates 1 to 4 and by T9.
 
 | Region | Geometry | Content |
 |---|---|---|
-| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List, T9 Controller); on T4 Stage, and on a T6 Dialog over it, the controllers; on T1 Shelf, the profile button ([experience.md](experience.md#home)). Right, on Home only ([experience.md](experience.md#home)), left to right: Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
+| Status bar | `marginX` from both sides, `marginTop` from the top, `statusBarHeight` high | Left: the screen's title (title type) on templates that have one (T2 Grid, T3 List, T9 Controller); on T4 Stage, and on a T6 Dialog over it, the controllers; on T1 Shelf, the profile button ([experience.md](experience.md#home)). Right, on Home only ([experience.md](experience.md#home)), left to right: airplane mode ([content.md](content.md#airplane-mode)), Wi-Fi (only while connected by Wi-Fi, [feedback.md](feedback.md#network)), battery (hidden without one) and time. Nothing else; no date. |
 | Content | between the status bar and the hint bar | The template's regions |
 | Hint bar | right-aligned at `marginX`, `marginBottom` from the bottom | At most three hints, primary action rightmost |
 

@@ -111,6 +111,8 @@ Item {
             return shell.wifiBlocked;
         if (row === Shell.PairControllerRow)
             return !shell.bluetoothOn;
+        if (row === Shell.BluetoothRow)
+            return shell.bluetoothNeeded;
         return row === Shell.NetworkRow && [Shell.AccountNetwork, Shell.OutdatedNetwork].includes(network?.standing);
     }
 

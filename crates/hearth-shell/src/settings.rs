@@ -81,7 +81,7 @@ pub struct Preferences {
 }
 
 /// What airplane mode, once on, leaves on.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct AirplaneMode {
     /// Whether the player turned Wi-Fi back on.
@@ -403,6 +403,11 @@ mod tests {
             reduced_motion: true,
             hour_cycle: Some(HourCycle::Twelve),
             keyboard: Some(Arrangement::Qwertz),
+            airplane: Some(AirplaneMode {
+                wifi: false,
+                restores_wifi: true,
+                bluetooth: true,
+            }),
         };
         settings.displays = vec![
             (
@@ -462,6 +467,11 @@ vibration = false
 reduced-motion = true
 keyboard = "azerty"
 
+[airplane-mode]
+wifi = false
+restores-wifi = true
+bluetooth = false
+
 [[displays]]
 mode = "external"
 connector = "DP-2"
@@ -503,6 +513,11 @@ layout = "original"
                 reduced_motion: true,
                 hour_cycle: None,
                 keyboard: Some(Arrangement::Azerty),
+                airplane: Some(AirplaneMode {
+                    wifi: false,
+                    restores_wifi: true,
+                    bluetooth: false,
+                }),
             }
         );
         assert_eq!(

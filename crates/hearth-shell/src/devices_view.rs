@@ -13,6 +13,7 @@ use crate::state::{Pairable, PairingHint, Shell};
 pub struct DevicesView {
     airplane_mode: bool,
     bluetooth_on: bool,
+    bluetooth_needed: bool,
     paired: Vec<PairedView>,
     /// None while the page that pairs is closed.
     pairing: Option<PairingView>,
@@ -54,6 +55,7 @@ impl DevicesView {
         Self {
             airplane_mode: shell.airplane_mode(),
             bluetooth_on: shell.bluetooth_wanted(),
+            bluetooth_needed: shell.bluetooth_wanted() && shell.needs_bluetooth(),
             paired: shell
                 .paired_devices()
                 .map(|device| PairedView {
@@ -121,6 +123,10 @@ impl ShellController {
 
     pub(crate) fn bluetooth_on(&self) -> bool {
         self.devices_view().bluetooth_on
+    }
+
+    pub(crate) fn bluetooth_needed(&self) -> bool {
+        self.devices_view().bluetooth_needed
     }
 
     pub(crate) fn devices(&self) -> QList<QVariant> {

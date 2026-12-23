@@ -864,6 +864,7 @@ pub mod ffi {
         #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
         #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
         #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
@@ -1216,6 +1217,8 @@ pub mod ffi {
         fn airplane_mode(self: &ShellController) -> bool;
         /// Whether Bluetooth is to be on, which only airplane mode changes.
         fn bluetooth_on(self: &ShellController) -> bool;
+        /// Whether the player acts through Bluetooth, which stays on then.
+        fn bluetooth_needed(self: &ShellController) -> bool;
         /// The controllers and keyboards paired, in the order of their rows,
         /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
         /// of a controller that plays, or 0.

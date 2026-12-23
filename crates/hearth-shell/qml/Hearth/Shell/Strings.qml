@@ -277,8 +277,6 @@ QtObject {
     readonly property string airplaneMode: qsTr("Airplane mode")
     //: What a network being joined does, or a device being paired.
     readonly property string connecting: qsTr("Connecting…")
-    //: Connects a Bluetooth device for the first time.
-    readonly property string pair: qsTr("Pair")
     //: What a button does to a setting that is on.
     readonly property string turnOff: qsTr("Turn off")
     //: What a button does to a setting that is off.

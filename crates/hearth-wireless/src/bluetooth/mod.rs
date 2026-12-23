@@ -82,6 +82,10 @@ pub enum Adapter {
 pub struct Code(String);
 
 impl Code {
+    pub fn new(code: impl Into<String>) -> Self {
+        Self(code.into())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

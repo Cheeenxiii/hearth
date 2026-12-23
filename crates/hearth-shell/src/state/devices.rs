@@ -85,9 +85,9 @@ impl Pairing {
     pub(super) fn hash_place(&self, now_ms: u64, hasher: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         let rows: Vec<_> = self.rows.iter().map(|row| &row.id).collect();
-        let long = now_ms >= self.since_ms + NOTHING_FOUND_MS;
+        let nothing_found = rows.is_empty() && now_ms >= self.since_ms + NOTHING_FOUND_MS;
         (rows, &self.focused, &self.connecting, &self.failed).hash(hasher);
-        (self.code.is_some(), long).hash(hasher);
+        (self.code.is_some(), nothing_found).hash(hasher);
     }
 }
 
@@ -208,10 +208,14 @@ impl Shell {
         if let Some(row) = row {
             self.settings_screen.focus(SettingsRow::Device(row));
         } else if self.settings_screen.place() == Place::Device {
-            self.settings_screen.place = Place::Rows;
-            if self.settings_dialog() == Some(Confirm::ForgetDevice) {
-                self.show_settings_dialog(None);
-            }
+            self.close_device_page();
+        }
+    }
+
+    fn close_device_page(&mut self) {
+        self.settings_screen.place = Place::Rows;
+        if self.settings_dialog() == Some(Confirm::ForgetDevice) {
+            self.show_settings_dialog(None);
         }
     }
 
@@ -237,16 +241,20 @@ impl Shell {
         self.close_code();
         // A was for what showed before.
         self.swallow_accept();
-        if result.is_ok() {
-            self.settings_screen.place = Place::Rows;
-            let row = self.paired_devices().position(|paired| paired.id == device);
-            if let Some(row) = row {
-                self.settings_screen.focus(SettingsRow::Device(row));
+        let Some(pairing) = &mut self.pairing else {
+            return;
+        };
+        pairing.connecting = None;
+        match result {
+            Ok(()) => {
+                self.settings_screen.place = Place::Rows;
+                let row = self.paired_devices().position(|paired| paired.id == device);
+                if let Some(row) = row {
+                    self.settings_screen.focus(SettingsRow::Device(row));
+                }
             }
-        } else if let Some(pairing) = &mut self.pairing {
-            pairing.connecting = None;
-            if result != Err(Failure::Cancelled) {
-                pairing.focused = Some(device.clone());
+            Err(Failure::Cancelled) => {}
+            Err(_) => {
                 pairing.failed = Some(device);
                 self.sound = Some(Sound::Error);
             }
@@ -331,15 +339,18 @@ impl Shell {
             .collect()
     }
 
-    /// Follows the page that pairs after anything happened: the search and a
-    /// pairing end with it, and a pairing with the dialog of its code.
-    pub(super) fn follow_pairing(&mut self) -> Vec<Effect> {
-        let on_page = self.settings_open() && self.settings_screen.place() == Place::Pairing;
-        if on_page && !self.bluetooth_wanted() {
-            self.settings_screen.place = Place::Rows;
-            self.show_settings_dialog(None);
+    /// Follows the pages of the devices after anything happened: that of a
+    /// device closes with its row, the search and a pairing end with the page
+    /// that pairs, and a pairing with the dialog of its code.
+    pub(super) fn follow_devices(&mut self) -> Vec<Effect> {
+        if self.settings_screen.place() == Place::Device && self.focused_device().is_none() {
+            self.close_device_page();
         }
-        let open = on_page && self.bluetooth_wanted() && self.sleep != Sleep::Asleep;
+        let mut open = self.settings_open() && self.settings_screen.place() == Place::Pairing;
+        if open && !(self.has_bluetooth() && self.bluetooth_wanted()) {
+            self.settings_screen.place = Place::Rows;
+            open = false;
+        }
         let mut commands = Vec::new();
         if !open {
             if let Some(pairing) = self.pairing.take() {
@@ -377,6 +388,6 @@ impl Shell {
         self.pairing
             .as_ref()
             .map(|pairing| pairing.since_ms + NOTHING_FOUND_MS)
-            .filter(|&deadline| deadline > self.now_ms)
+            .filter(|&deadline| deadline > self.now_ms && self.sleep != Sleep::Asleep)
     }
 }
