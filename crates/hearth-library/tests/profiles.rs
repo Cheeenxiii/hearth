@@ -153,7 +153,11 @@ impl Console {
 }
 
 fn open(data: &Path) -> Result<Library, Error> {
-    Library::open(data, &data.join("catalog"))
+    Library::open(
+        data,
+        &data.join("catalog"),
+        Path::new(hearth_library::DISC_READER),
+    )
 }
 
 fn id_of(content: &str) -> GameId {

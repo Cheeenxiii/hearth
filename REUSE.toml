@@ -154,6 +154,12 @@ SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-3.0-only AND MPL-2.0 AND CC-
 
 # Licence texts of crates published without one.
 [[annotations]]
+path = "image/licenses/chd.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Ronny Chan"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
 path = "image/licenses/cookie-factory.txt"
 precedence = "override"
 SPDX-FileCopyrightText = "2017-2023 Geoffroy Couprie"
