@@ -16,7 +16,7 @@ use crate::library::{Result, sync_dir};
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults) and in SQL the SQLite of the previous version parses,
 /// so that a version rolled back to reads and writes a database a newer version created.
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS sources (
     size INTEGER NOT NULL,
     game TEXT NOT NULL REFERENCES games (id),
     PRIMARY KEY (name, size)
+) STRICT;
+CREATE TABLE IF NOT EXISTS disc_files (
+    game TEXT NOT NULL REFERENCES games (id),
+    sha256 BLOB NOT NULL,
+    PRIMARY KEY (game, sha256)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
     copy TEXT NOT NULL,
@@ -83,6 +88,10 @@ const TABLES: &[Table] = &[
     Table {
         name: "sources",
         columns: "name, size, game",
+    },
+    Table {
+        name: "disc_files",
+        columns: "game, sha256",
     },
     Table {
         name: "kept_files",

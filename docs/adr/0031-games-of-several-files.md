@@ -13,6 +13,8 @@ Measured in a cloud container on ext4, with files of 16 KiB: 5,000 files took 1.
 - **Names are not in it.** Renaming a track or a folder on a computer keeps the saves.
 - **What the player brings, not what results.** A game laid down by an installer takes its id from the installer's files, all of them data: two runs of one installer may write different dates or paths.
 - **An id is given once.** A game that changes on the console, by an update or an added disc, keeps the id it was installed under. A set of discs that holds every data file of a game already known, as when disc 1 was imported alone first, is that game completed: it replaces the content and keeps the id. This applies to sets of discs only; a PC game that contains another is another game.
+- **Which game a set completes.** A known game is one that was ever on the console: a removed game keeps its record and its saves, so it can be completed too. A set can hold the files of several, as when each disc was imported alone. One already whole on the console is left as it is, and the set counts as already there. Otherwise the set completes the one with a save, of any profile; then the one with the most data files; then the one of the earliest disc. The others stay as they are, with their saves. A set that lacks a data file of a game is another game.
+- **How it is replaced.** The new directory and the old swap places in one step (`renameat2` with `RENAME_EXCHANGE`), inside the transaction that writes the record. A power cut between the swap and the end of the transaction leaves the old record over the new files: the game then opens as before or, if it was one file, shows as removed until it is imported again. Its saves are not touched in any case. A cover is kept when the set brings none.
 
 ### Storage
 - A game of one file stays `games/<game id>/game.<extension>`. Any other is `games/<game id>/content/<relative path>`, beside its `cover.<png|jpg>`. The `games` table has a column `entry`, the path below `content/` of the file the engine opens; it is empty for a game of one file.
@@ -23,6 +25,12 @@ Measured in a cloud container on ext4, with files of 16 KiB: 5,000 files took 1.
 
 ### Finding the files
 A reader per format turns an entry file into the list of files the game needs, each with its path on the console and whether it is data, and the names it could not find. It sees a folder through one interface, whether on the drive or inside a ZIP archive, so an archive and a package hold games of several files with no change to package format 1: `game` names the entry. A game with a missing file is "Damaged file". A sheet names at most 99 files, the tracks of a disc, and the games of one archive list 10,000 at most, since its sheets may all name the same ones. The scan reads the side files only and still hashes nothing; a candidate's size is that of all its files.
+
+### Discs
+- **A disc** of the PlayStation is a `.cue` with its tracks, or a `.chd`. A `.sbi` of the same name beside it, whatever its case, is copied with it, under that name and the lowercase extension, where the engine looks for it. It is a side file, and a `.chd` with one is a game of several files. A disc already on the console does not gain a `.sbi` by a new import: the game has to be removed first, which keeps its saves.
+- **A `.m3u`** lists the discs of a set, one per line, in order; empty lines and those starting with `#` are left out. The discs may be in folders below its own, and a track is relative to its sheet. What it names is not listed as a game, even when the list itself is refused, since a disc imported alone by mistake would start a second save. A list that names no disc, such as one of music, is ignored; one that names a disc and something else, or the disc of another console, is "Not a recognised game".
+- **A set without a `.m3u`** is two discs or more, in one folder of the drive or of an archive, with the same extension and the same name but for "(Disc 1)", "(Disc 2)", whatever the case. A missing number does not divide it: the discs there make the game, and the whole set completes it later. Two discs with one number have no order, and stay separate games, as do discs in separate folders or archives, and those of the PSP, whose engine opens one disc. When a disc is refused, so is the set, under the name of that disc.
+- **The import writes the list** the engine opens, from the names alone: under the name of the `.m3u`, or `game.m3u` without one. The engine so never meets a byte order mark or a comment that it reads otherwise.
 
 ### Copying and resuming
 - One game is staged at a time in `incoming/`, hashed while copied, then moved into `games/` in one rename, as for one file. A directory under `games/` is still always a whole game.
@@ -47,9 +55,11 @@ The size of a game is the sum of its files, everywhere: import list, details, st
 - **Resuming by itself when the drive returns**: a copy of an hour the player did not ask for again.
 
 ## Consequences
-- The first reader is that of a `.cue` sheet, one disc. Sets of discs, `.sbi` files, PC game folders and installers bring their own with the engine that plays them.
+- The first readers are those of discs. PC game folders and installers bring their own with the engine that plays them.
 - `hearth-games` binds a directory or a file, and the [engine manifest](../../protocols/engine-manifest.md#game-ids) states the new id rule.
 - The same disc as a `.chd` and as a `.cue` has two ids, so two saves.
+- The digests of the data files of games on discs are in the database (`disc_files`), whether the game is on the console or not. A set imported after that database was lost is a new game, unless the disc it completes is in one file that the catalog knows, and the saves of that disc stay under its id: importing the disc alone brings them back.
+- A set that completes a game while it is played takes away the files the game was started from; its save is not touched.
 - A portable PC game that wrote settings or logs in its own folder on a computer has another id than a clean copy.
 - A game of several files whose row a damaged database lost stays in place, not listed, until it is imported again, as [ADR 0018](0018-game-library.md) states of a game the catalog does not know. A row of `kept_files` that does not decode counts as a file not copied yet.
 - No version of Hearth has been released, so the database changes without a migration: one written before this record is set aside as a damaged one is, and the games the catalog does not know are imported again.
