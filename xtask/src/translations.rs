@@ -2,9 +2,11 @@
 //! (ADR 0030).
 
 use anyhow::Result;
-use hearth_linguist::{Program, Task};
+use clap::Subcommand;
 
 use crate::repo_root;
+
+const SHELL: &str = "hearth-shell";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -12,13 +14,19 @@ pub struct Args {
     task: Task,
 }
 
+#[derive(Subcommand)]
+enum Task {
+    /// Add the new strings to the translation files, to translate by hand,
+    /// and drop those the interface no longer has.
+    Update,
+    /// Check that the files hold the strings of the interface, all translated.
+    Check,
+}
+
 pub fn run(args: &Args) -> Result<()> {
-    Program {
-        root: &repo_root().join("crates/hearth-shell"),
-        name: "hearth-shell",
-        sources: &["qml", "cpp"],
-        prefix: "hearth",
-        source_locale: "en_GB",
+    let shell = repo_root().join("crates").join(SHELL);
+    match args.task {
+        Task::Update => hearth_linguist::update(&shell, SHELL),
+        Task::Check => hearth_linguist::check(&shell, SHELL),
     }
-    .run(args.task)
 }

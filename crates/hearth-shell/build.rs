@@ -13,12 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
-use hearth_linguist::Program;
+use hearth_linguist::Translation;
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
-
-/// The locale of the source text of the interface.
-const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
 const QML_FILES: [&str; 98] = [
@@ -237,7 +234,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
     println!("cargo:rerun-if-changed=qml");
-    println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
     Ok(())
 }
@@ -260,21 +256,14 @@ fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
 /// `src/language.rs`.
 fn compile_translations() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(env::var("OUT_DIR")?);
-    let translations = Program {
-        root: Path::new(""),
-        name: "hearth-shell",
-        sources: &["qml", "cpp"],
-        prefix: "hearth",
-        source_locale: SOURCE_LOCALE,
-    }
-    .compile(&out)?;
+    let translations = hearth_linguist::compile(Path::new(""), &out)?;
     let source = translations
-        .keys()
-        .position(|locale| locale == SOURCE_LOCALE)
-        .ok_or("the source text has no file for its plural forms")?;
+        .iter()
+        .position(Translation::is_source)
+        .ok_or("the source text has no translation file")?;
     let list: String = translations
         .iter()
-        .map(|(locale, compiled)| format!("({locale:?}, include_bytes!({compiled:?})),\n"))
+        .map(|Translation { locale, file }| format!("({locale:?}, include_bytes!({file:?})),\n"))
         .collect();
     std::fs::write(
         out.join("translations.rs"),

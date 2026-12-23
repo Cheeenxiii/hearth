@@ -24,7 +24,6 @@ hearth-test-sysupdate = { path = "../crates/hearth-test-sysupdate" }
 hearth-test-udisks = { path = "../crates/hearth-test-udisks" }
 memchr = "2.8"
 png = "0.18"
-roxmltree = "0.21"
 serde.workspace = true
 serde_json.workspace = true
 spdx = "0.13"

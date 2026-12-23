@@ -1381,7 +1381,6 @@ name = "hearth-linguist"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "clap",
  "roxmltree",
  "tempfile",
 ]
@@ -3641,7 +3640,6 @@ dependencies = [
  "hearth-test-udisks",
  "memchr",
  "png",
- "roxmltree",
  "serde",
  "serde_json",
  "spdx",

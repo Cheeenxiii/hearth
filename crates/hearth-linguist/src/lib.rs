@@ -1,160 +1,154 @@
-//! The translation files of an interface, kept with Qt Linguist's tools: one
-//! `<prefix>_<locale>.ts` for each language, which holds every string
-//! (ADR 0030).
+//! The translations of an interface written in English, kept with Qt Linguist's
+//! tools (ADR 0030).
+//!
+//! The crate of the interface has its strings in `qml` and `cpp`, and one
+//! `translations/<program>_<locale>.ts` for each language. That of English
+//! holds plural forms only; every other holds all the strings.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, absolute};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use clap::Subcommand;
 
-/// Relative to the program's directory, as are the sources.
-const TRANSLATIONS: &str = "translations";
+const SOURCES: [&str; 2] = ["qml", "cpp"];
 
-/// A program with an interface to translate.
-#[derive(Debug, Clone, Copy)]
-pub struct Program<'a> {
-    /// The directory of its crate.
-    pub root: &'a Path,
-    /// The name of its crate, under which the headers of its `cpp` directory
-    /// are included.
-    pub name: &'a str,
-    /// The directories that hold the strings, in QML or C++.
-    pub sources: &'a [&'a str],
-    /// How the names of its translation files start.
-    pub prefix: &'a str,
-    /// The locale of the source text: its translation holds plural forms only.
-    pub source_locale: &'a str,
+/// A translation of an interface.
+#[derive(Debug)]
+pub struct Translation {
+    pub locale: String,
+    /// Its `.ts` file, or its `.qm` file once compiled.
+    pub file: PathBuf,
 }
 
-#[derive(Debug, Clone, Copy, Subcommand)]
-pub enum Task {
-    /// Add the new strings to the translation files, to translate by hand,
-    /// and drop those the interface no longer has.
-    Update,
-    /// Check that the files hold the strings of the interface, all translated.
-    Check,
+impl Translation {
+    /// Whether its language is that of the source text.
+    pub fn is_source(&self) -> bool {
+        self.locale.split('_').next() == Some("en")
+    }
 }
 
-impl Program<'_> {
-    pub fn run(&self, task: Task) -> Result<()> {
-        let files = self.files()?;
-        match task {
-            Task::Update => files
+/// Compiles the translations of the crate at `root` into `out`, in the order of
+/// their locales. For its build script, which Cargo runs again when they change.
+pub fn compile(root: &Path, out: &Path) -> Result<Vec<Translation>> {
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("translations").display()
+    );
+    println!("cargo:rerun-if-env-changed=QMAKE");
+    let lrelease = host_tool("lrelease")?;
+    translations(root)?
+        .into_iter()
+        .map(|Translation { locale, file }| {
+            let compiled = out
+                .join(file.file_name().unwrap_or_default())
+                .with_extension("qm");
+            run(Command::new(&lrelease)
+                .args(["-silent", "-nounfinished"])
+                .arg(&file)
+                .arg("-qm")
+                .arg(&compiled))?;
+            Ok(Translation {
+                locale,
+                file: compiled,
+            })
+        })
+        .collect()
+}
+
+/// Adds the new strings of the crate `name`, at `root`, to its translation
+/// files, to translate by hand, and drops those its interface no longer has.
+pub fn update(root: &Path, name: &str) -> Result<()> {
+    let root = absolute(root)?;
+    translations(&root)?
+        .iter()
+        .try_for_each(|translation| extract(&root, name, translation))
+}
+
+/// Checks that the translation files of the crate `name`, at `root`, hold the
+/// strings of its interface, all translated.
+pub fn check(root: &Path, name: &str) -> Result<()> {
+    let root = absolute(root)?;
+    let work = tempfile::tempdir()?;
+    let mut failures = Vec::new();
+    for Translation { locale, file } in translations(&root)? {
+        let file_name = file.file_name().unwrap_or_default();
+        let extracted = Translation {
+            locale,
+            file: work.path().join(file_name),
+        };
+        fs::copy(&file, &extracted.file)?;
+        extract(&root, name, &extracted)?;
+        let text = fs::read_to_string(&extracted.file)?;
+        let file_name = file_name.to_string_lossy();
+        if text != fs::read_to_string(&file)? {
+            failures.push(format!("{file_name} is out of date: update it"));
+        }
+        failures.extend(
+            incomplete(&text)
+                .with_context(|| format!("cannot read {file_name}"))?
                 .iter()
-                .try_for_each(|(locale, file)| self.extract(locale, file)),
-            Task::Check => self.check(&files),
-        }
+                .map(|failure| format!("{file_name}: {failure}")),
+        );
     }
+    if !failures.is_empty() {
+        bail!("{}", failures.join("\n"));
+    }
+    Ok(())
+}
 
-    /// Compiles each translation into `out`, for a build script; returns the
-    /// files by locale.
-    pub fn compile(&self, out: &Path) -> Result<BTreeMap<String, PathBuf>> {
-        let lrelease = host_tool("lrelease")?;
-        self.files()?
-            .into_iter()
-            .map(|(locale, source)| {
-                let compiled = out.join(format!("{}_{locale}.qm", self.prefix));
-                run(Command::new(&lrelease)
-                    .args(["-silent", "-nounfinished"])
-                    .arg(&source)
-                    .arg("-qm")
-                    .arg(&compiled))?;
-                Ok((locale, compiled))
-            })
-            .collect()
+/// The translation files of the crate at `root`, in the order of their locales.
+fn translations(root: &Path) -> Result<Vec<Translation>> {
+    let directory = root.join("translations");
+    let mut translations = fs::read_dir(&directory)
+        .with_context(|| format!("cannot read {}", directory.display()))?
+        .map(|entry| {
+            let file = entry?.path();
+            let locale = file
+                .file_name()
+                .and_then(|name| name.to_str()?.strip_suffix(".ts")?.split_once('_'))
+                .map(|(_, locale)| locale.to_owned())
+                .with_context(|| format!("{} is not <program>_<locale>.ts", file.display()))?;
+            Ok(Translation { locale, file })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    translations.sort_by(|one, other| one.locale.cmp(&other.locale));
+    if !translations.iter().any(Translation::is_source) {
+        bail!(
+            "{} has no file for the plural forms of the source text",
+            directory.display()
+        );
     }
+    Ok(translations)
+}
 
-    /// The translation files by locale.
-    fn files(&self) -> Result<BTreeMap<String, PathBuf>> {
-        let directory = self.root.join(TRANSLATIONS);
-        let files = fs::read_dir(&directory)
-            .with_context(|| format!("cannot read {}", directory.display()))?
-            .map(|entry| {
-                let file = entry?.path();
-                let locale = self
-                    .locale(&file)
-                    .with_context(|| {
-                        format!("{} is not {}_<locale>.ts", file.display(), self.prefix)
-                    })?
-                    .to_owned();
-                Ok((locale, file))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        if !files.contains_key(self.source_locale) {
-            bail!(
-                "{} has no file for the plural forms of the source text",
-                directory.display()
-            );
-        }
-        Ok(files)
+/// Brings a translation file up to date with the strings of the sources.
+fn extract(root: &Path, name: &str, translation: &Translation) -> Result<()> {
+    // cxx-qt-build exports the headers under the name of the crate.
+    let includes = tempfile::tempdir()?;
+    symlink(root.join("cpp"), includes.path().join(name))?;
+    let mut lupdate = Command::new(host_tool("lupdate")?);
+    lupdate
+        .current_dir(root)
+        .args(["-silent", "-no-obsolete", "-locations", "none"])
+        .args(["-source-language", "en"])
+        .arg("-I")
+        .arg(includes.path())
+        .args(SOURCES);
+    if translation.is_source() {
+        lupdate.arg("-pluralonly");
     }
-
-    fn locale<'f>(&self, file: &'f Path) -> Option<&'f str> {
-        file.file_name()?
-            .to_str()?
-            .strip_prefix(self.prefix)?
-            .strip_prefix('_')?
-            .strip_suffix(".ts")
+    // lupdate succeeds on a source it cannot parse, whose strings it drops.
+    let output = lupdate.arg("-ts").arg(&translation.file).output()?;
+    let messages = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() || !messages.is_empty() {
+        bail!("lupdate failed with {}:\n{messages}", output.status);
     }
-
-    fn check(&self, files: &BTreeMap<String, PathBuf>) -> Result<()> {
-        let work = tempfile::tempdir()?;
-        let mut failures = Vec::new();
-        for (locale, file) in files {
-            let name = file.file_name().unwrap_or_default();
-            let extracted = work.path().join(name);
-            fs::copy(file, &extracted)?;
-            self.extract(locale, &extracted)?;
-            let text = fs::read_to_string(&extracted)?;
-            let name = name.to_string_lossy();
-            if text != fs::read_to_string(file)? {
-                failures.push(format!(
-                    "{name} is out of date: run `cargo xtask translations update`"
-                ));
-            }
-            failures.extend(
-                incomplete(&text)
-                    .with_context(|| format!("cannot read {name}"))?
-                    .iter()
-                    .map(|failure| format!("{name}: {failure}")),
-            );
-        }
-        if !failures.is_empty() {
-            bail!("{}", failures.join("\n"));
-        }
-        Ok(())
-    }
-
-    /// Brings `file` up to date with the strings of the sources.
-    fn extract(&self, locale: &str, file: &Path) -> Result<()> {
-        // cxx-qt-build exports the headers under the name of the crate.
-        let includes = tempfile::tempdir()?;
-        symlink(self.root.join("cpp"), includes.path().join(self.name))?;
-        let mut lupdate = Command::new(host_tool("lupdate")?);
-        lupdate
-            .current_dir(self.root)
-            .args(["-silent", "-no-obsolete", "-locations", "none"])
-            .args(["-source-language", "en"])
-            .arg("-I")
-            .arg(includes.path())
-            .args(self.sources);
-        if locale == self.source_locale {
-            lupdate.arg("-pluralonly");
-        }
-        // lupdate succeeds on a source it cannot parse, whose strings it drops.
-        let output = lupdate.arg("-ts").arg(file).output()?;
-        let messages = String::from_utf8_lossy(&output.stderr);
-        if !output.status.success() || !messages.is_empty() {
-            bail!("lupdate failed with {}:\n{messages}", output.status);
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 /// A tool of the Qt the program is built with: that of `QMAKE`, or of
