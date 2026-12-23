@@ -132,6 +132,7 @@ impl Request {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::path::Path;
     use std::sync::LazyLock;
     use std::time::{Duration, SystemTime};
 
@@ -165,7 +166,11 @@ pub(crate) mod tests {
     }
 
     fn open_at(data: &tempfile::TempDir) -> Result<Library, hearth_library::Error> {
-        Library::open(data.path(), &data.path().join("catalog"))
+        Library::open(
+            data.path(),
+            &data.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )
     }
 
     fn import_a_game(

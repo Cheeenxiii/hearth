@@ -18,7 +18,20 @@ use crates::Graph;
 use files::{copy, files_under};
 
 /// Hearth's own programs in the image.
-const PROGRAMS: [&str; 3] = ["hearth-compositor", "hearth-emu", "hearth-shell"];
+const PROGRAMS: [&str; 4] = [
+    "hearth-compositor",
+    "hearth-disc",
+    "hearth-emu",
+    "hearth-shell",
+];
+
+/// The packages that build them.
+const PACKAGES: [&str; 4] = [
+    "hearth-compositor",
+    "hearth-emu",
+    "hearth-library",
+    "hearth-shell",
+];
 
 /// Where the image installs licence texts and notices.
 const LICENSES_DIR: &str = "usr/share/licenses";
@@ -66,7 +79,7 @@ pub fn run(args: &Args) -> Result<()> {
 
 fn hearth(destdir: Option<&Path>) -> Result<()> {
     let root = repo_root();
-    let graph = Graph::load(&root, &PROGRAMS, &root.join("image/licenses"))?;
+    let graph = Graph::load(&root, &PACKAGES, &root.join("image/licenses"))?;
     println!("{} crates checked", graph.crates.len());
     let sources = tagged_sources(&root, &graph.own)?;
     let notices = notice::collect(&root, &sources)?;

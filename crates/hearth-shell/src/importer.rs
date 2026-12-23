@@ -337,6 +337,7 @@ fn report_free_space(library: &Library, report: &impl Fn(Input)) {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::fs;
+    use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
@@ -371,7 +372,11 @@ pub(crate) mod tests {
     /// What the scan of a drive that holds `games` finds.
     pub(crate) fn found(games: &[Finding]) -> Result<Arc<Found>, Error> {
         let dir = tempfile::tempdir()?;
-        let library = Library::open(dir.path(), &dir.path().join("catalog"))?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
         let drive = [dir.path().join("drive")];
         fs::create_dir(&drive[0])?;
         let scan = || {
@@ -462,7 +467,11 @@ pub(crate) mod tests {
     fn a_drive_is_scanned_then_its_chosen_games_imported() -> Result<(), Error> {
         const DRIVE: DriveId = DriveId(1);
         let dir = tempfile::tempdir()?;
-        let library = Library::open(dir.path(), &dir.path().join("catalog"))?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
         let library = Arc::new(library);
         let drive = dir.path().join("drive");
         fs::create_dir(&drive)?;
@@ -516,7 +525,11 @@ pub(crate) mod tests {
     #[test]
     fn an_import_from_a_drive_that_went_ends_at_once() -> Result<(), Error> {
         let dir = tempfile::tempdir()?;
-        let library = Library::open(dir.path(), &dir.path().join("catalog"))?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
         let found = found(&[Finding::new("Game")])?;
         let import = Box::new(move |_: &[Report]| Command::Import {
             drive: DriveId(1),
