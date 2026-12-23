@@ -1,6 +1,6 @@
-//! The test ROM's save, exported from the guest as it powers off. It proves what the
-//! journal cannot: that the game ran, that the gamepad reached it, and that it wrote its
-//! save.
+//! The save of the test ROM, or of the Windows test game, exported from the guest as it
+//! powers off. It proves what the journal cannot: that the game ran, that the gamepad reached
+//! the ROM, and that the save was written.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,12 @@ const PRESSES: usize = 12;
 /// Length of `tests/gamepad/recordings/play.rec`, and the buttons it presses.
 const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
+
+/// The file to which `tests/windows/game.c` adds a byte at each tick, and the least it runs
+/// for on the way to home and back.
+const WINDOWS_SAVE: &str = "played";
+const TICKS_PER_SECOND: u64 = 10;
+const WINDOWS_SECONDS: u64 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Save {
@@ -47,17 +53,9 @@ impl Save {
         })
     }
 
-    /// Reads the save of the one game under `saves`, in
-    /// `<profile id>/<game id>/`.
     fn read(saves: &Path) -> Result<Self> {
-        let mut games = Vec::new();
-        for profile in directories_of::<ProfileId>(saves)? {
-            games.extend(directories_of::<GameId>(&profile)?);
-        }
-        let [game] = games.as_slice() else {
-            bail!("{} games have saves, expected one", games.len());
-        };
-        hearth_test_save::saved_ram(game)
+        let game = one_game(saves)?;
+        hearth_test_save::saved_ram(&game)
             .as_deref()
             .and_then(Self::parse)
             .with_context(|| format!("{} holds no save of the test ROM", game.display()))
@@ -79,6 +77,42 @@ impl Save {
         }
         Ok(())
     }
+}
+
+/// The save directory of the one game under `saves`, `<profile id>/<game id>/`.
+fn one_game(saves: &Path) -> Result<PathBuf> {
+    let mut games = Vec::new();
+    for profile in directories_of::<ProfileId>(saves)? {
+        games.extend(directories_of::<GameId>(&profile)?);
+    }
+    match <[PathBuf; 1]>::try_from(games) {
+        Ok([game]) => Ok(game),
+        Err(games) => bail!("{} games have saves, expected one", games.len()),
+    }
+}
+
+/// Checks that the Windows test game, whose save is the one under `saves`, ran for
+/// [`WINDOWS_SECONDS`] and kept what it wrote.
+pub fn check_windows(saves: &Path) -> Result<()> {
+    let game = one_game(saves)?;
+    let mut pending = vec![game];
+    while let Some(dir) = pending.pop() {
+        let context = || format!("failed to read {}", dir.display());
+        for entry in fs::read_dir(&dir).with_context(context)? {
+            let entry = entry.with_context(context)?;
+            let kind = entry.file_type().with_context(context)?;
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if entry.file_name() == WINDOWS_SAVE {
+                let ticks = entry.metadata().with_context(context)?.len();
+                if ticks < WINDOWS_SECONDS * TICKS_PER_SECOND {
+                    bail!("the Windows game saved {ticks} ticks only");
+                }
+                return Ok(());
+            }
+        }
+    }
+    bail!("the Windows game left no save")
 }
 
 /// The entries of `dir` named by an id.

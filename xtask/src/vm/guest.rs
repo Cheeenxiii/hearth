@@ -116,7 +116,8 @@ pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
 pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
 
 /// The Windows test game, which it expects there too.
-const WINDOWS_GAME: &str = "hearth-test.exe";
+const WINDOWS_GAME: &str = "windows/Hearth Test/hearth-test.exe";
+const WINDOWS_GAME_DATA: &str = "windows/Hearth Test/data/readme.txt";
 
 /// Files the controller scenario expects in the payload: the virtual gamepad, built from
 /// the same Arch snapshot as the image, and the recording it replays.
@@ -132,6 +133,8 @@ const TEST_ROM: &str = "games/hearth-test.gba";
 
 /// Folder of the payload that holds the games to import.
 pub const PAYLOAD_GAMES: &str = "games";
+/// The same for the Windows games, one folder each.
+pub const PAYLOAD_WINDOWS_GAMES: &str = "windows";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
 /// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
@@ -170,6 +173,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
+        Scenario::WindowsGame => &[GAMEPAD_BINARY, WINDOWS_GAME, WINDOWS_GAME_DATA],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -274,6 +278,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::WindowsGame => "windows-game".to_owned(),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),
@@ -592,7 +597,7 @@ Requisite=hearth-compositor.service
 [Service]
 Type=oneshot
 SyslogIdentifier={GAMES_CHECK_IDENTIFIER}
-ExecStart={GAMES_CHECK_PATH} run --windows-game /run/payload/{WINDOWS_GAME} /var/lib/hearth
+ExecStart={GAMES_CHECK_PATH} run --windows-game \"/run/payload/{WINDOWS_GAME}\" /var/lib/hearth
 "
     )
 }
@@ -770,7 +775,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import => credentials.extend([
+        Scenario::Import | Scenario::WindowsGame => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{SAVES_SERVICE}"),
@@ -868,7 +873,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import => {
+        Scenario::Import | Scenario::WindowsGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1093,7 +1098,8 @@ mod tests {
         assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
         )));
-        assert!(TEST_ROM.starts_with("games/"));
+        assert!(TEST_ROM.starts_with(PAYLOAD_GAMES));
+        assert!(WINDOWS_GAME.starts_with(PAYLOAD_WINDOWS_GAMES));
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
     }
 

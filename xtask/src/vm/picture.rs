@@ -30,6 +30,7 @@ const REGION_SHARE: usize = 90;
 const COLOUR_STEP: u8 = 8;
 
 const BLACK: Colour = [0; 3];
+const WHITE: Colour = [0xff; 3];
 
 /// Colour in which QEMU writes, on black, that an output is off. The message is one line.
 const PLACEHOLDER_TEXT: Colour = [0xaa; 3];
@@ -48,6 +49,8 @@ pub enum Content {
     Screen,
     /// The test game, upright.
     Game,
+    /// The Windows test game, which is white and as wide as a 16:9 output.
+    WindowsGame,
 }
 
 impl Content {
@@ -68,7 +71,11 @@ impl Content {
             && name.is_none_or(|name| name == GAME_PICTURE)
             && expected_primary(outputs) == Some(output)
         {
-            Self::Game
+            if scenario == Scenario::WindowsGame {
+                Self::WindowsGame
+            } else {
+                Self::Game
+            }
         } else {
             Self::Screen
         }
@@ -124,6 +131,10 @@ impl Picture {
                 "it is not the compositor's background alone",
             ),
             Content::Screen => (self.flat_colour().is_none(), "it is a single colour"),
+            Content::WindowsGame => (
+                self.flat_colour().is_some_and(|flat| !differ(flat, WHITE)),
+                "it does not show the Windows test game alone",
+            ),
             Content::Game => (self.shows_game(), "it does not show the test game upright"),
         };
         ensure!(shown, problem);
@@ -377,6 +388,10 @@ mod tests {
         assert_eq!(
             contents(Scenario::RoundTrips, &docked[..1], Some("home")),
             [Content::Screen]
+        );
+        assert_eq!(
+            contents(Scenario::WindowsGame, &docked, None),
+            [Content::Off, Content::WindowsGame]
         );
         assert_eq!(
             contents(Scenario::Games, &docked, None),

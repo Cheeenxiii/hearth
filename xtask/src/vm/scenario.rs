@@ -104,10 +104,12 @@ const APPLYING_UPDATE: &str = "applying the update";
 const UPDATED: &str = "the system is updated";
 const ROLLED_BACK: &str = "the update did not start";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
+const WINDOWS_ENGINE_IDENTIFIER: &str = "hearth-pc";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
 const ENGINE_STARTING: &str = "starting";
 const ENGINE_EXITING: &str = "save written; exiting";
+const WINDOWS_ENGINE_EXITING: &str = "exiting";
 
 /// Prefix of the transient user units of games.
 pub const GAME_UNIT_PREFIX: &str = "hearth-game-";
@@ -118,7 +120,7 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 /// Trips from the game to home and back in the round trips scenario.
 pub const ROUND_TRIPS: u32 = 50;
 
-/// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
+/// Names of the pictures the virtual gamepad asks for on the way from the game to home: the game
 /// first, then the HOME menu over it, then home.
 pub const GAME_PICTURE: &str = "game";
 const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
@@ -237,6 +239,9 @@ pub enum Scenario {
     /// those of a USB drive; then the first one starts, is played and writes its save as in
     /// `play`.
     Import,
+    /// As `import`, but the game is a Windows one, in a folder of several files: it starts,
+    /// draws, stands still at home, carries on, and is ended as the console powers off.
+    WindowsGame,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
     InputPlumberKilled,
@@ -258,14 +263,21 @@ impl Scenario {
                 | Self::RoundTrips
                 | Self::ShellKilled
                 | Self::Import
+                | Self::WindowsGame
                 | Self::InputPlumberKilled
         )
+    }
+
+    /// Whether the scenario plays the test ROM, which counts the presses it sees and makes
+    /// sound.
+    pub fn plays_rom(self) -> bool {
+        self.plays() && self != Self::WindowsGame
     }
 
     /// Names of the pictures taken during the scenario that show each another screen.
     pub fn pictures(self) -> &'static [&'static str] {
         match self {
-            Self::RoundTrips => &ROUND_TRIP_PICTURES,
+            Self::RoundTrips | Self::WindowsGame => &ROUND_TRIP_PICTURES,
             Self::Import => &IMPORT_PICTURES,
             _ => &[],
         }
@@ -281,7 +293,11 @@ impl Scenario {
 
     /// Whether a USB drive is plugged in.
     pub fn uses_usb_drive(self) -> bool {
-        self.updates() || matches!(self, Self::Services | Self::Install | Self::Import)
+        self.updates()
+            || matches!(
+                self,
+                Self::Services | Self::Install | Self::Import | Self::WindowsGame
+            )
     }
 
     /// Whether the guest restarts by itself.
@@ -432,12 +448,20 @@ impl Play {
                 Some(GAME_RESUMED) => self.games_resumed += 1,
                 _ => return false,
             }
-        } else if is_game(unit) && identifier == Some(ENGINE_IDENTIFIER) {
+        } else if is_game(unit)
+            && let Some(exiting) = match identifier {
+                Some(ENGINE_IDENTIFIER) => Some(ENGINE_EXITING),
+                Some(WINDOWS_ENGINE_IDENTIFIER) => Some(WINDOWS_ENGINE_EXITING),
+                _ => None,
+            }
+        {
             let pid = entry.text("_PID").and_then(|pid| pid.parse::<u32>().ok());
             match message {
                 Some(ENGINE_STARTING) => self.engines.extend(pid),
-                Some(ENGINE_EXITING) if self.power_off => self.exits_at_power_off.extend(pid),
-                Some(ENGINE_EXITING) => self.exits_in_play.extend(pid),
+                Some(message) if message == exiting && self.power_off => {
+                    self.exits_at_power_off.extend(pid)
+                }
+                Some(message) if message == exiting => self.exits_in_play.extend(pid),
                 _ => return false,
             }
         } else if message_id == Some(POWER_KEY_LONG_PRESS_MESSAGE_ID) {
@@ -970,6 +994,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Import
+        | Scenario::WindowsGame
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
@@ -990,7 +1015,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Passed => {
                     let resumed = match scenario {
                         Scenario::RoundTrips => ROUND_TRIPS,
-                        Scenario::ShellKilled | Scenario::InputPlumberKilled => 1,
+                        Scenario::ShellKilled
+                        | Scenario::WindowsGame
+                        | Scenario::InputPlumberKilled => 1,
                         _ => 0,
                     };
                     if observations.gamepad.done
@@ -2923,6 +2950,17 @@ mod tests {
         assert!(never_exited.play.check_power_off().is_some());
         let no_long_press = observe(&played(vec![gamepad_done()]));
         assert!(no_long_press.play.check_power_off().is_some());
+    }
+
+    #[test]
+    fn a_windows_game_comes_back_once_and_ends_at_power_off() {
+        let engine = |message| logged(GAME_UNIT, WINDOWS_ENGINE_IDENTIFIER, ENGINE, message);
+        let mut entries = after_boot(vec![launched(), engine(ENGINE_STARTING), gamepad_done()]);
+        assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Pending);
+        entries.push(resumed());
+        assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Passed);
+        entries.extend([long_press(), engine(WINDOWS_ENGINE_EXITING)]);
+        assert_eq!(observe(&entries).play.check_power_off(), None);
     }
 
     #[test]

@@ -522,10 +522,13 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
         Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
-        Some(drive) if args.scenario == Scenario::Import => {
-            let games = payload
-                .as_ref()
-                .map(|payload| payload.join(guest::PAYLOAD_GAMES));
+        Some(drive) if args.scenario.plays() => {
+            let folder = if args.scenario == Scenario::WindowsGame {
+                guest::PAYLOAD_WINDOWS_GAMES
+            } else {
+                guest::PAYLOAD_GAMES
+            };
+            let games = payload.as_ref().map(|payload| payload.join(folder));
             make_usb_drive(drive, games.as_deref())?;
         }
         Some(drive) => make_usb_drive(drive, args.update.as_deref())?,
@@ -663,7 +666,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
-    let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
+    let sound = args
+        .scenario
+        .plays_rom()
+        .then(|| Sound::read(&results.sound()));
     let powered_off = matches!(power_off, Some(Ok(())));
     if !matches!(verdict, Verdict::Passed)
         && let Some(Err(err)) = &power_off
@@ -678,11 +684,18 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .map(|err| format!("{err:#}"))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
-                let sound = sound.as_ref()?;
+                if !args.scenario.plays() {
+                    return None;
+                }
                 observations.play.check_power_off().or_else(|| {
-                    check_played(args.scenario, results, &observations.play, sound)
-                        .err()
-                        .map(|err| format!("{err:#}"))
+                    match &sound {
+                        Some(sound) => {
+                            check_played(args.scenario, results, &observations.play, sound)
+                        }
+                        None => save::check_windows(&results.guest_saves()),
+                    }
+                    .err()
+                    .map(|err| format!("{err:#}"))
                 })
             }),
         (Verdict::Failed(reason), _) => Some(reason),
@@ -986,13 +999,18 @@ fn print_excerpt(excerpt: &Excerpt) {
     }
 }
 
-/// Total size in bytes of the files in `dir`.
+/// Total size in bytes of the files below `dir`.
 fn dir_size(dir: &Path) -> Result<u64> {
     let context = || format!("failed to list {}", dir.display());
     let mut size = 0;
     for entry in fs::read_dir(dir).with_context(context)? {
         let entry = entry.with_context(context)?;
-        size += entry.metadata().with_context(context)?.len();
+        let metadata = entry.metadata().with_context(context)?;
+        size += if metadata.is_dir() {
+            dir_size(&entry.path())?
+        } else {
+            metadata.len()
+        };
     }
     Ok(size)
 }
@@ -1019,6 +1037,7 @@ fn make_usb_drive(drive: &Path, content: Option<&Path>) -> Result<()> {
     }
     run_command(
         Command::new("mcopy")
+            .arg("-s")
             .arg("-i")
             .arg(drive)
             .args(files)
