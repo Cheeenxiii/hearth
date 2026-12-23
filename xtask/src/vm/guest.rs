@@ -9,9 +9,8 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT,
-    Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
-    WIRELESS_UNIT,
+    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT, MEDIUM_UNIT, Machine, ROUND_TRIPS,
+    SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -146,9 +145,11 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
         Scenario::Games => &[GAMES_CHECK_BINARY],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
-        Scenario::Update | Scenario::Rollback | Scenario::PowerCuts | Scenario::FactoryReset => {
-            &[GAMEPAD_BINARY]
-        }
+        Scenario::Update
+        | Scenario::Rollback
+        | Scenario::PowerCuts
+        | Scenario::Install
+        | Scenario::FactoryReset => &[GAMEPAD_BINARY],
         Scenario::Wireless => &[
             RADIOS_BINARY,
             RADIOS_GAMEPAD,
@@ -176,8 +177,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::SystemFailure
         | Scenario::Rescue
         | Scenario::DamagedSystem
-        | Scenario::AlteredKernel
-        | Scenario::Install => &[],
+        | Scenario::AlteredKernel => &[],
     }
 }
 
@@ -274,6 +274,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),
+        Scenario::Install => "install".to_owned(),
         Scenario::FactoryReset => "factory-reset".to_owned(),
         Scenario::InputPlumberKilled => {
             format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
@@ -284,6 +285,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::Update | Scenario::PowerCuts => {
             (format!("ConditionPathExists=!{ON_TRIAL}\n"), String::new())
         }
+        Scenario::Install => (format!("{ON_THE_MEDIUM}\n"), String::new()),
         Scenario::Rollback => (
             format!("ConditionPathExists=!{UPDATE_APPLIED}\n"),
             format!("ExecStartPre=/usr/bin/touch {UPDATE_APPLIED}\n"),
@@ -352,34 +354,41 @@ ExecStart=/usr/bin/timeout 30 sh -c 'until findmnt --source LABEL={USB_DRIVE_LAB
     )
 }
 
-/// File that the install scenario gives the installer, among the player's data.
-const INSTALLED_FILE: &str = ".vm-installed";
+/// The shell's record of the first boot.
+const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
 
-/// User unit of the install scenario on the medium: the installer refuses the medium itself,
-/// then installs the system as the shell will, and the guest restarts.
-fn install_unit() -> String {
+/// Condition of the units of the install scenario that belong to the medium.
+const ON_THE_MEDIUM: &str = "ConditionKernelCommandLine=hearth.installer";
+
+/// User unit of the install scenario on the medium: the installer refuses the medium itself.
+fn medium_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Install the system on the internal disk (VM install scenario)
-After=hearth-shell.service
-Requisite=hearth-shell.service
-ConditionKernelCommandLine=hearth.installer
+Description=Check that the installer refuses its medium (VM install scenario)
+{ON_THE_MEDIUM}
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && ! systemctl --no-ask-password start hearth-install@sda.service'
-ExecStart=/usr/bin/touch /run/hearth-install/state/{INSTALLED_FILE}
-ExecStart=/usr/bin/systemctl --no-ask-password start {INSTALLER_UNIT}
-ExecStart=/usr/bin/systemctl --no-ask-password reboot
+ExecStart=/usr/bin/sh -c 'test -b /dev/sda && test ! -e /dev/hearth/install/sda && case $$(systemctl --no-ask-password start hearth-install@sda.service 2>&1) in *\"Assertion failed\"*) ;; *) exit 1 ;; esac'
 "
     )
 }
 
-/// User unit of the install scenario on the installed system: the player's session owns the
-/// file it gave the installer, and `/usr` with its hash tree comes from the internal disk
+/// User unit of the install scenario on the installed system: it speaks the language chosen
+/// in the installer, which its first boot does not ask again, in a file that the player's
+/// session owns, and `/usr` with its hash tree comes from the internal disk
 /// although the USB drive holds the same.
 fn installed_unit() -> String {
+    // The image has no grep.
+    let holds_line = |line: &str, file: &str| {
+        format!(
+            "/usr/bin/sh -c 'while read -r line; do test \"$$line\" = \"$$1\" && exit; done <\"$$2\"; \
+             exit 1' sh '{line}' {file}"
+        )
+    };
+    let language_chosen = holds_line("completed = \"language\"", FIRST_BOOT_RECORD);
+    let in_french = holds_line("LANG=fr_FR.UTF-8", "/etc/locale.conf");
     format!(
         "\
 [Unit]
@@ -388,7 +397,9 @@ ConditionKernelCommandLine=!hearth.installer
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/test -O /var/lib/hearth/{INSTALLED_FILE}
+ExecStart=/usr/bin/test -O {FIRST_BOOT_RECORD}
+ExecStart={language_chosen}
+ExecStart={in_french}
 ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/slaves/vda3
 "
     )
@@ -711,14 +722,21 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 .concat(),
             ),
         ]),
-        Scenario::Install => credentials.push(Credential::new(
-            "tmpfiles.extra",
-            [
-                session_unit_tmpfiles(INSTALL_UNIT, &install_unit()),
-                session_unit_tmpfiles(INSTALLED_UNIT, &installed_unit()),
-            ]
-            .concat(),
-        )),
+        Scenario::Install => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+            Credential::new(
+                "tmpfiles.extra",
+                [
+                    session_unit_tmpfiles(MEDIUM_UNIT, &medium_unit()),
+                    session_unit_tmpfiles(INSTALLED_UNIT, &installed_unit()),
+                ]
+                .concat(),
+            ),
+        ]),
         Scenario::Wireless => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -846,7 +864,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Games => {
             let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
         }
-        Scenario::Controller => {
+        Scenario::Controller | Scenario::Install => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
         Scenario::Wireless => {
@@ -877,8 +895,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::Services
-        | Scenario::Install => {}
+        | Scenario::Services => {}
     }
     if outputs.iter().any(|output| output.built_in) {
         let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");

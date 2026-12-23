@@ -1,5 +1,3 @@
-pragma ComponentBehavior: Bound
-
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
@@ -117,29 +115,16 @@ StageTemplate {
             text: qsTr("%L1 %").arg(Math.max(0, root.shell.updatePercent))
         }
 
-        Column {
-            id: buttons
+        ButtonStack {
+            readonly property bool needsCharger: root.step === Shell.UpdateStageFound && root.shell.updateNeedsCharger
 
-            // As wide as the longest label asks.
-            readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
-
-            spacing: parent.spacing
-
-            Repeater {
-                model: root.labels
-
-                delegate: PillButton {
-                    required property int index
-                    required property string modelData
-
-                    minWidth: root.metrics.buttonStackWidth
-                    width: buttons.buttonWidth
-                    metrics: root.metrics
-                    focused: root.showsFocus && index === root.shell.settingsPageFocus
-                    held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
-                    text: modelData
-                }
-            }
+            width: parent.width
+            metrics: root.metrics
+            labels: root.labels
+            focusIndex: root.showsFocus ? root.shell.settingsPageFocus : -1
+            held: root.shell.requestPending
+            firstHeld: needsCharger || root.step === Shell.UpdateStageReady && root.shell.writing
+            reason: needsCharger ? qsTr("Connect the charger to update.") : ""
         }
     }
 }

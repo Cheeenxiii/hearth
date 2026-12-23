@@ -86,6 +86,7 @@ pub mod ffi {
         SettingsScreen,
         FirstBoot,
         ImportScreen,
+        InstallerScreen,
         ProfilesScreen,
     }
 
@@ -392,6 +393,7 @@ pub mod ffi {
         SwitchProfileDialog,
         RemoveProfileDialog,
         EraseDialog,
+        InstallDialog,
         ForgetNetworkDialog,
         JoiningDialog,
         JoinFailedDialog,
@@ -484,6 +486,9 @@ pub mod ffi {
         Charging,
         Charged,
         WaitForUpdate,
+        WaitForInstallation,
+        ConnectToUpdate,
+        ConnectToInstall,
         UpdateFound,
         UpdateDamaged,
         UpdateReady,
@@ -559,6 +564,18 @@ pub mod ffi {
         DateAndTimeStep,
         InterfaceSizeStep,
         GamesStep,
+    }
+
+    /// What the installer shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum InstallerStep {
+        InstallerLanguage,
+        InstallerDisk,
+        InstallerNoDisk,
+        InstallerWriting,
+        InstallerDone,
+        InstallerFailed,
     }
 
     /// The rows of the clock, and the button of its step of the first boot.
@@ -734,6 +751,13 @@ pub mod ffi {
         #[qproperty(bool, first_boot_help, READ = first_boot_help, NOTIFY = first_boot_help_changed)]
         #[qproperty(i32, first_boot_steps, READ = first_boot_steps, CONSTANT)]
         #[qproperty(QList_i32, interface_sizes, READ = interface_sizes, CONSTANT)]
+        #[qproperty(bool, installer_open, READ = installer_open, NOTIFY = installer_changed)]
+        #[qproperty(InstallerStep, installer_step, READ = installer_step, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_focus, READ = installer_focus, NOTIFY = installer_changed)]
+        #[qproperty(QList_QVariant, installer_disks, READ = installer_disks, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_chosen, READ = installer_chosen, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_percent, READ = installer_percent, NOTIFY = installer_changed)]
+        #[qproperty(bool, installation_needs_charger, READ = installation_needs_charger, NOTIFY = installer_changed)]
         #[qproperty(QStringList, languages, READ = languages, CONSTANT)]
         #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
@@ -752,6 +776,7 @@ pub mod ffi {
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
+        #[qproperty(bool, update_needs_charger, READ = update_needs_charger, NOTIFY = update_changed)]
         #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
         #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
@@ -997,6 +1022,20 @@ pub mod ffi {
         fn first_boot_steps(self: &ShellController) -> i32;
         /// The sizes of the interface, as `InterfaceSize` values.
         fn interface_sizes(self: &ShellController) -> QList_i32;
+        fn installer_open(self: &ShellController) -> bool;
+        fn installer_step(self: &ShellController) -> InstallerStep;
+        /// The focused row or button of the step, from top to bottom; -1
+        /// without one.
+        fn installer_focus(self: &ShellController) -> i32;
+        /// The disks to install on: `{ model, size }`, the model empty when it
+        /// is unknown and the size in bytes.
+        fn installer_disks(self: &ShellController) -> QList_QVariant;
+        /// The place in `installerDisks` of the disk to install on, or -1.
+        fn installer_chosen(self: &ShellController) -> i32;
+        /// How much of the system is copied, from 0 to 100.
+        fn installer_percent(self: &ShellController) -> i32;
+        /// Whether the battery is too low to start an installation.
+        fn installation_needs_charger(self: &ShellController) -> bool;
         /// The languages of the interface, each in itself.
         fn languages(self: &ShellController) -> QStringList;
         /// The one of `languages` in use.
@@ -1103,6 +1142,8 @@ pub mod ffi {
         fn update_version(self: &ShellController) -> QString;
         /// How far the update is; -1 unless it is being applied.
         fn update_percent(self: &ShellController) -> i32;
+        /// Whether the battery is too low to start an update.
+        fn update_needs_charger(self: &ShellController) -> bool;
         /// Whether the only update there is, on a drive, is damaged.
         fn update_damaged(self: &ShellController) -> bool;
         fn update_end(self: &ShellController) -> UpdateEnd;
@@ -1302,6 +1343,8 @@ pub mod ffi {
         fn first_boot_games_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn first_boot_help_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn installer_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn controllers_changed(self: Pin<&mut ShellController>);
         #[qsignal]

@@ -23,9 +23,9 @@
 //! rows of the HOME menu, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
 //! with the System update page, home's profile button with the Profiles
-//! screen, the options of a game, the first boot, a critical battery, the idle
-//! timers, over Profiles and "Who's playing?" too, and the controllers that go
-//! and come back each have walks of their own.
+//! screen, the options of a game, the first boot, the installer, a critical
+//! battery, the idle timers, over Profiles and "Who's playing?" too, and the
+//! controllers that go and come back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
@@ -68,7 +68,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 62] = [
+const IMPLEMENTED: [&str; 69] = [
     NETWORK_PAGE,
     FORGET_NETWORK,
     JOINING,
@@ -110,6 +110,13 @@ const IMPLEMENTED: [&str; 62] = [
     "Import: Unreadable",
     IMPORT_HELP,
     IDLE,
+    INSTALLER_LANGUAGE,
+    INSTALLER_CHOOSE,
+    INSTALLER_NO_DRIVE,
+    INSTALLER_CONFIRM,
+    INSTALLER_INSTALLING,
+    INSTALLER_DONE,
+    INSTALLER_FAILED,
     LAUNCHING,
     LAUNCHING_SPINNER,
     NO_CONTROLLER,
@@ -157,7 +164,7 @@ const GAPS: [(&str, &str); 19] = [
     (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
-const BUTTON_GAPS: [(&str, &str); 13] = [
+const BUTTON_GAPS: [(&str, &str); 15] = [
     (LANGUAGE, "L2"),
     (LANGUAGE, "R2"),
     (HOME_LIBRARY, "Y"),
@@ -171,6 +178,8 @@ const BUTTON_GAPS: [(&str, &str); 13] = [
     (ZONE_CITIES, "R2"),
     (FIRST_BOOT_LANGUAGE, "L2"),
     (FIRST_BOOT_LANGUAGE, "R2"),
+    (INSTALLER_LANGUAGE, "L2"),
+    (INSTALLER_LANGUAGE, "R2"),
 ];
 
 /// Where a walk starts: the inputs that lead there from home, the node they
@@ -191,6 +200,9 @@ struct Plan {
     games: usize,
     /// The step the first boot starts at, on a console that has not done it.
     first_boot: Option<Step>,
+    /// How many disks the installer offers, on a console that started from its
+    /// medium.
+    installer: Option<usize>,
     starts: &'static [Start],
     depth: usize,
     /// Whether the console has a panel of its own and an external display
@@ -224,12 +236,46 @@ struct Plan {
     networks: bool,
 }
 
+const INSTALLER: Plan = Plan {
+    games: 0,
+    first_boot: None,
+    installer: Some(2),
+    starts: &[Start {
+        path: &[],
+        node: INSTALLER_LANGUAGE,
+        game_open: false,
+    }],
+    depth: 8,
+    displays: true,
+    can_sleep: true,
+    system_row: false,
+    drives: false,
+    profiles: 1,
+    profile_button: false,
+    options: false,
+    battery: false,
+    networks: false,
+    updates: false,
+    timers: ATTENDED,
+    controllers: false,
+};
+
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 28] = [
+const PLANS: [Plan; 33] = [
+    Plan {
+        installer: Some(0),
+        ..INSTALLER
+    },
+    Plan {
+        installer: Some(1),
+        ..INSTALLER
+    },
+    INSTALLER,
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[AT_HOME],
         depth: 11,
         displays: false,
@@ -248,6 +294,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: ROW_SLOTS + 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -283,6 +330,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -309,6 +357,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -334,6 +383,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &SETTINGS_OPEN,
@@ -363,6 +413,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_REGION,
             node: SETTINGS,
@@ -385,6 +436,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &IMPORT_OPEN,
@@ -420,6 +472,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -445,6 +498,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &PROFILES_OPEN,
@@ -475,6 +529,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &PROFILES_OPEN,
             node: PROFILES,
@@ -497,6 +552,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &UPDATE_OFFERED,
@@ -536,6 +592,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: ROW_SLOTS + 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -577,6 +634,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -617,6 +675,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
@@ -635,6 +694,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
@@ -654,6 +714,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
@@ -672,6 +733,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: Some(Step::Language),
+        installer: None,
         starts: &[
             Start {
                 path: &[],
@@ -701,6 +763,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 0,
         first_boot: Some(Step::Games),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_GAMES,
@@ -724,6 +787,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 0,
         first_boot: Some(Step::InterfaceSize),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_SIZE,
@@ -748,6 +812,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
@@ -766,6 +831,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
@@ -786,6 +852,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -811,6 +878,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -836,6 +904,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &IMPORT_COPIES,
@@ -865,6 +934,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: Some(Step::InterfaceSize),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_SIZE,
@@ -884,10 +954,40 @@ const PLANS: [Plan; 28] = [
         controllers: false,
         networks: false,
     },
+    // One too low for an update and for an installation.
+    Plan {
+        games: 0,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &UPDATE_CHOSEN,
+            node: UPDATE_FOUND,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: true,
+        networks: false,
+        updates: true,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    Plan {
+        displays: false,
+        battery: true,
+        ..INSTALLER
+    },
     // With no controller left, where it cannot sleep.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
@@ -908,6 +1008,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_NETWORK,
             node: SETTINGS,
@@ -932,6 +1033,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -1096,6 +1198,7 @@ const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
 );
 const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 2] =
     then(UPDATE_OFFERED, [Symbol::A, Symbol::A]);
+const UPDATE_CHOSEN: [Symbol; UPDATE_OFFERED.len() + 1] = then(UPDATE_OFFERED, [Symbol::A]);
 const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
@@ -1218,6 +1321,14 @@ const EDITING: &str = "Editing (date/time field)";
 
 const SHELL_PHASE: &str = "shell";
 const FIRST_BOOT_PHASE: &str = "first-boot";
+const INSTALLER_PHASE: &str = "installer";
+const INSTALLER_LANGUAGE: &str = "Installer: Language";
+const INSTALLER_CHOOSE: &str = "Installer: Choose";
+const INSTALLER_NO_DRIVE: &str = "Installer: No drive";
+const INSTALLER_CONFIRM: &str = "Installer: Confirm";
+const INSTALLER_INSTALLING: &str = "Installer: Installing";
+const INSTALLER_DONE: &str = "Installer: Done";
+const INSTALLER_FAILED: &str = "Installer: Failed";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
 const IMPORT_COPY: &str = "Import: Copy";
@@ -1468,6 +1579,13 @@ impl Graph {
             .map(|(id, _)| id.as_str())
     }
 
+    /// Whether B leads from a step to the one before in the flow of `id`.
+    fn steps_back(&self, id: &str) -> bool {
+        self.nodes
+            .iter()
+            .any(|(other, node)| node.back == "previous-step" && self.same_flow(id, other))
+    }
+
     fn is_layer(&self, id: &str) -> bool {
         self.is(id, "layer")
     }
@@ -1500,13 +1618,19 @@ impl Graph {
     fn show(&self, stack: &mut Vec<Entry>, target: &str) {
         let mut entry = Entry::new(target);
         let left = stack.pop_if(|top| self.same_flow(&top.node, target));
-        let returns = self
-            .nodes
-            .get(target)
-            .is_some_and(|node| node.back == "previous-step");
-        if let Some(mut left) = left.filter(|_| returns) {
+        if let Some(mut left) = left.filter(|_| self.steps_back(target)) {
             entry.passed = std::mem::take(&mut left.passed);
-            entry.passed.push(left);
+            if self
+                .nodes
+                .get(&left.node)
+                .is_some_and(|node| node.fresh != "none")
+            {
+                entry.passed.push(left);
+            }
+            // A step shown again is not behind itself.
+            if let Some(again) = entry.passed.iter().position(|step| step.node == target) {
+                entry.passed.truncate(again);
+            }
         }
         if stack.last().is_none_or(|top| top.node != target) {
             stack.push(entry);
@@ -1708,6 +1832,7 @@ fn view(shell: &Shell) -> View {
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
+            Confirm::Install => (INSTALLER_CONFIRM, "Erase and install"),
             Confirm::ForgetNetwork => (FORGET_NETWORK, "Forget"),
             Confirm::Joining => (JOINING, ""),
             Confirm::JoinFailed => (JOIN_FAILED, "Try again"),
@@ -1769,6 +1894,9 @@ fn view(shell: &Shell) -> View {
             dialog: Some(shown),
             ..
         }
+        | Screen::Installer {
+            dialog: Some(shown),
+        }
         | Screen::Import {
             dialog: Some(shown),
         }
@@ -1807,6 +1935,7 @@ fn view(shell: &Shell) -> View {
         }
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
+        Screen::Installer { dialog: None } => installer_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -2218,6 +2347,38 @@ fn first_boot_view(shell: &Shell) -> View {
     }
 }
 
+fn installer_view(shell: &Shell) -> View {
+    let Some(installer) = shell.installer() else {
+        return View {
+            node: "no step of the installer",
+            elements: Vec::new(),
+            focus: None,
+        };
+    };
+    let element = |element| match element {
+        installer::Element::Language(language) => {
+            let current = language == shell.language();
+            Element::listed("language", language.locale(), current)
+        }
+        installer::Element::Disk(index) => Element::listed("drive", index, false),
+        installer::Element::Install => Element::named("button", "Install"),
+        installer::Element::TryAgain => Element::named("button", "Try again"),
+        installer::Element::PowerOff => Element::named("button", "Power off"),
+    };
+    View {
+        node: match installer.step() {
+            installer::Step::Language => INSTALLER_LANGUAGE,
+            installer::Step::Disk if installer.disks().is_empty() => INSTALLER_NO_DRIVE,
+            installer::Step::Disk => INSTALLER_CHOOSE,
+            installer::Step::Installing { .. } => INSTALLER_INSTALLING,
+            installer::Step::Done => INSTALLER_DONE,
+            installer::Step::Failed => INSTALLER_FAILED,
+        },
+        elements: installer.elements().into_iter().map(element).collect(),
+        focus: installer.focus().map(element),
+    }
+}
+
 /// The list on top of those a time zone is chosen from.
 fn zones_view(shell: &Shell, lists: &ZoneLists) -> View {
     let (node, elements, focus): (_, Vec<_>, _) = match lists.city() {
@@ -2448,6 +2609,11 @@ struct Expect<'a> {
     /// Whether a connected drive holds an update.
     update_found: bool,
     updating: bool,
+    /// The disks that the installer offers.
+    disks: usize,
+    installing: bool,
+    /// Whether the battery is too low for an update or an installation.
+    battery_low: bool,
     update_ready: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
@@ -2495,18 +2661,20 @@ impl Expect<'_> {
         }
     }
 
-    /// The phase of the system: the first boot until the stack is cleared of
-    /// it.
+    /// The phase of the system: the first boot or the installer until the
+    /// stack is cleared of it.
     fn phase(&self) -> &'static str {
-        let in_first_boot = self.stack.iter().any(|entry| {
-            let phases = self.graph.nodes.get(&entry.node).map(|node| &node.phases);
-            phases.is_some_and(|phases| phases == &[FIRST_BOOT_PHASE])
-        });
-        if in_first_boot {
-            FIRST_BOOT_PHASE
-        } else {
-            SHELL_PHASE
-        }
+        let mut nodes = self
+            .stack
+            .iter()
+            .filter_map(|entry| self.graph.nodes.get(&entry.node));
+        nodes
+            .find_map(|node| {
+                [FIRST_BOOT_PHASE, INSTALLER_PHASE]
+                    .into_iter()
+                    .find(|&phase| node.phases == [phase])
+            })
+            .unwrap_or(SHELL_PHASE)
     }
 
     fn top(&self) -> &str {
@@ -2540,8 +2708,10 @@ impl Expect<'_> {
     fn condition(&self, name: &str) -> Result<bool, String> {
         Ok(match name {
             "first-boot" => self.phase() == FIRST_BOOT_PHASE,
-            // The shell has no such phase yet.
-            "installer" => false,
+            "installer" => self.phase() == INSTALLER_PHASE,
+            "no-internal-drive" => self.disks == 0,
+            // The walks change no disk.
+            "chosen-drive-gone" => false,
             "text-for-network" => self.text_for_network,
             "several-profiles" => self.profiles > 1,
             "profiles-full" => self.profiles == MAX_PROFILES,
@@ -2552,19 +2722,18 @@ impl Expect<'_> {
             // The languages fit on a screen.
             "long-list" => false,
             "no-controller" => self.alone,
-            "write-in-progress" => self.copying || self.updating,
+            "write-in-progress" => self.copying || self.updating || self.installing,
             "copy-running" => self.copying,
             "update-found" => self.update_found,
             "update-running" => self.updating,
             "update-ready" => self.update_ready,
-            // The shell does not read the battery yet.
-            "battery-low" => false,
+            "battery-low" => self.battery_low,
             "import-on-stack" => self
                 .stack
                 .iter()
                 .any(|entry| entry.node.starts_with("Import: ")),
             "drive-mounted" => self.drives > 0,
-            "several-drives" => self.drives > 1,
+            "several-drives" => self.drives.max(self.disks) > 1,
             "read-drive" => self.read_drive,
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
@@ -2757,21 +2926,24 @@ impl Expect<'_> {
                 Ok(self.with(stack, Entered::Return))
             }
             "previous-step" => {
-                let previous = self
-                    .graph
-                    .previous_step(node)
-                    .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
                 let mut stack = self.stack.to_vec();
                 let mut passed = stack.pop().map(|left| left.passed).unwrap_or_default();
                 let (entry, entered) = match passed.pop() {
-                    Some(entry) if entry.node == previous => {
+                    Some(entry) => {
+                        let steps = (self.graph.node(&entry.node)?.step, node.step);
+                        if !matches!(steps, (Some(from), Some(to)) if from == to || from + 1 == to)
+                        {
+                            return Err(format!("`{}` led to `{}`", entry.node, self.top()));
+                        }
                         (Entry { passed, ..entry }, Entered::Return)
                     }
-                    Some(entry) => {
-                        return Err(format!("`{}` led to `{}`", entry.node, self.top()));
-                    }
                     // Not shown in this boot.
-                    None => (Entry::new(previous), Entered::Fresh),
+                    None => {
+                        let previous = self.graph.previous_step(node);
+                        let previous = previous
+                            .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
+                        (Entry::new(previous), Entered::Fresh)
+                    }
                 };
                 stack.push(entry);
                 Ok(self.with(stack, entered))
@@ -2790,7 +2962,7 @@ impl Expect<'_> {
     /// A press of HOME.
     fn home(&self) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
-        if self.waits(node) || self.phase() == FIRST_BOOT_PHASE {
+        if self.waits(node) || self.phase() != SHELL_PHASE {
             return Ok(self.same());
         }
         let mut stack = self.stack.to_vec();
@@ -3021,6 +3193,10 @@ impl Expect<'_> {
                 }
                 // After HOME, the game stays behind home.
                 if !(self.behind_home && target == self.graph.playing) {
+                    let left = &self.stack[position];
+                    if self.graph.steps_back(target) && self.graph.same_flow(&left.node, target) {
+                        stack.push(left.clone());
+                    }
                     self.graph.show(&mut stack, target);
                 }
                 Entered::Fresh
@@ -3467,6 +3643,8 @@ enum Symbol {
     StorageFull,
     UpdateReady,
     UpdateStopped,
+    Installed,
+    InstallFailed,
     /// The only controller goes.
     ControllerGone,
     /// It comes back.
@@ -3507,7 +3685,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 51] = [
+const SYMBOLS: [Symbol; 53] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -3548,6 +3726,8 @@ const SYMBOLS: [Symbol; 51] = [
     Symbol::StorageFull,
     Symbol::UpdateReady,
     Symbol::UpdateStopped,
+    Symbol::Installed,
+    Symbol::InstallFailed,
     Symbol::ControllerGone,
     Symbol::ControllerBack,
     Symbol::GamepadFound,
@@ -3702,6 +3882,7 @@ impl State {
             idle,
             // Follow from the world and from `State::asleep`.
             waiting_reports: _,
+            installer,
             first_screen: _,
             resume_due,
             now_ms: _,
@@ -3827,6 +4008,7 @@ impl State {
             || zone_lists.is_some();
         choosing.then_some(choices).hash(&mut hasher);
         first_boot.hash(&mut hasher);
+        installer.hash(&mut hasher);
         zone_lists
             .as_ref()
             .map(|lists| (lists.region(), lists.city()))
@@ -3911,6 +4093,12 @@ impl State {
                     .as_ref()
                     .is_some_and(|all| !all.is_empty()),
             updating: self.world.updating.is_some(),
+            disks: self
+                .shell
+                .installer()
+                .map_or(0, |installer| installer.disks().len()),
+            installing: self.shell.installing(),
+            battery_low: self.world.battery_critical == Some(true),
             update_ready: self.world.update_ready,
             selection: (import.selection().0, import.selection_fits()),
             profiles: self.shell.profiles().listed().count(),
@@ -4434,6 +4622,7 @@ impl State {
             return None;
         }
         let in_first_boot = self.shell.first_boot().is_some();
+        let in_setup = in_first_boot || self.shell.installer().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
         // The keys of text entry have tests of their own.
         let typing = self.shell.is_typing();
@@ -4551,8 +4740,8 @@ impl State {
             }
             Symbol::Sleep => {
                 // logind does one at a time. The graph has no sleep in the first
-                // boot, nor during a write, which only the lid can start then.
-                if in_first_boot
+                // boot and the installer, nor during a write, which only the lid can start then.
+                if in_setup
                     || asleep
                     || self.shell.screen == Screen::ShuttingDown
                     || self.world.copying.is_some()
@@ -4582,10 +4771,10 @@ impl State {
                 return Some(Happening::Event(&["prepare-for-shutdown"]));
             }
             Symbol::ShutdownCancelled => {
-                // In a first boot, the graph names no target: the step that
-                // showed is not on its stack any more. Without a controller, two
+                // In the first boot and the installer, the graph names no target:
+                // the step that showed is not on its stack any more. Without a controller, two
                 // events happen at once: the no-controller state opens too.
-                if in_first_boot
+                if in_setup
                     || self.shell.screen != Screen::ShuttingDown
                     || self.world.controller == Some(None)
                 {
@@ -4608,6 +4797,8 @@ impl State {
             | Symbol::StorageFull
             | Symbol::UpdateReady
             | Symbol::UpdateStopped
+            | Symbol::Installed
+            | Symbol::InstallFailed
                 if asleep || self.shell.screen == Screen::ShuttingDown =>
             {
                 return None;
@@ -4673,6 +4864,18 @@ impl State {
                 self.world.updating?;
                 self.update_ends(updates::Report::Stopped(Failure::Damaged));
                 return Some(Happening::Event(&["update-stopped"]));
+            }
+            Symbol::Installed | Symbol::InstallFailed => {
+                if !self.shell.installing() {
+                    return None;
+                }
+                let (report, event) = if symbol == Symbol::Installed {
+                    (installation::Report::Installed, &["install-done"])
+                } else {
+                    (installation::Report::Failed, &["install-failed"])
+                };
+                self.handle(Input::Installation(report));
+                return Some(Happening::Event(event));
             }
             Symbol::CopyDone | Symbol::StorageFull => {
                 self.world.copying?;
@@ -5015,6 +5218,7 @@ fn boot(
     profiles: Vec<Profile>,
     settings: Settings,
     first_step: Option<Step>,
+    installs: bool,
 ) -> (Shell, Result<(), String>) {
     let mut shell = Shell::new(settings);
     let mut acted = Vec::new();
@@ -5026,6 +5230,9 @@ fn boot(
     let scene = view(&shell).node;
     if let Some(step) = first_step {
         shell.handle(0, Input::FirstBoot(step));
+    }
+    if installs {
+        shell.handle(0, Input::Installer(installation::Found::Nothing));
     }
     shell.handle(0, opening_for(profiles, library));
     shell.handle(0, Input::ScreenReady);
@@ -5039,6 +5246,7 @@ fn boot(
                 "event:first-boot-incomplete",
                 "first-incomplete-step:First boot",
             ),
+            _ if installs => ("event:removable-boot", first),
             _ => ("event:first-screen-ready", first),
         };
         let edge = node.actions.iter().find(|edge| edge.button == event);
@@ -5074,6 +5282,7 @@ fn walk(
         players(plan.profiles),
         settings,
         plan.first_boot,
+        plan.installer.is_some(),
     );
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     // Each tab of the pictures in one row.
@@ -5103,6 +5312,14 @@ fn walk(
             shell.handle(0, Input::Controller(player));
         }
         shell.handle(0, Input::Controller(ControllerEvent::Done));
+    }
+    if let Some(disks) = plan.installer {
+        let disk = |index| Disk {
+            name: format!("nvme{index}n1"),
+            model: None,
+            size: 512_000_000_000,
+        };
+        shell.handle(0, Input::Disks((0..disks).map(disk).collect()));
     }
     if plan.controllers {
         for event in connected(CONTROLLERS[0], None) {
