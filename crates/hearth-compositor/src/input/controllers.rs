@@ -58,8 +58,8 @@ enum Write {
     /// A controller connected or the last game went: not worth a write if a
     /// game has connected since.
     Membership,
-    /// The shell asked for an order.
-    Requested,
+    /// The shell asked for an order, or a running game numbers its gamepads anew.
+    Needed,
 }
 
 #[derive(Debug, Default)]
@@ -76,6 +76,8 @@ pub struct Registry {
     /// While InputPlumber comes back, the devices of the controllers it took with it, in
     /// player order: they return to these places.
     places: Vec<String>,
+    /// InputPlumber takes every controller with it: those that go next come back.
+    leaving: bool,
     games: usize,
     streaming: bool,
     deferred: Option<Write>,
@@ -87,6 +89,7 @@ impl Registry {
     /// them back. If it had not brought them all back since the last time, the
     /// places of then hold.
     pub fn interrupted(&mut self) {
+        self.leaving = !self.controllers.is_empty();
         for (id, _) in self.listing().collect::<Vec<_>>() {
             let device = &self.controllers[&id].syspath;
             if !device.is_empty() && !self.places.contains(device) {
@@ -105,33 +108,41 @@ impl Registry {
     /// order. A new controller takes the lowest free number, and one that
     /// InputPlumber brings back its place among the others.
     ///
-    /// The order is then written during a game too if the virtual gamepads
-    /// were not created in it: the game has just lost them all, and numbers
-    /// them as they come back.
+    /// Until InputPlumber has brought them all back, the order is written at
+    /// each connection during a game too: the game has just lost every virtual
+    /// gamepad, and numbers them in the order in which InputPlumber creates
+    /// them.
     pub fn update(&mut self, removed: &[String], added: Vec<ControllerInfo>) -> Vec<Delta> {
         let before = self.numbers();
         let mut deltas = Vec::new();
         for path in removed {
             if let Some(id) = self.id_of(path) {
+                if !self.leaving {
+                    let device = &self.controllers[&id].syspath;
+                    self.places.retain(|other| other != device);
+                }
                 self.remove(id);
                 deltas.push(Delta::Removed(id));
             }
         }
+        if self.controllers.is_empty() {
+            self.leaving = false;
+        }
         let mut connected = false;
-        let mut out_of_order = false;
+        let coming_back = !self.places.is_empty();
         for info in added {
             if self.id_of(&info.path).is_none() {
-                let (id, before_others) = self.add(info);
-                deltas.push(Delta::Added(id));
+                deltas.push(Delta::Added(self.add(info)));
                 connected = true;
-                out_of_order |= before_others;
             }
         }
-        if out_of_order {
-            self.slots.retain(Option::is_some);
+        if self.all_back() {
+            self.places.clear();
         }
         if self.games == 0 {
             self.close_up();
+        } else if connected && coming_back {
+            self.slots.retain(Option::is_some);
         } else {
             self.trim();
         }
@@ -140,10 +151,12 @@ impl Registry {
         }
         deltas.extend(self.player_changes(&before));
         deltas.push(Delta::Done);
-        if out_of_order {
-            deltas.extend(self.write(Write::Requested));
-        } else if connected && self.games == 0 && self.controllers.len() >= 2 {
-            deltas.extend(self.write(Write::Membership));
+        if connected && self.controllers.len() >= 2 {
+            if self.games == 0 {
+                deltas.extend(self.write(Write::Membership));
+            } else if coming_back {
+                deltas.extend(self.write(Write::Needed));
+            }
         }
         deltas
     }
@@ -175,7 +188,7 @@ impl Registry {
         }
         let mut deltas = self.player_changes(&before);
         deltas.push(Delta::Done);
-        deltas.extend(self.write(Write::Requested));
+        deltas.extend(self.write(Write::Needed));
         deltas
     }
 
@@ -280,32 +293,40 @@ impl Registry {
             .collect()
     }
 
-    /// Adds a controller, and tells whether its place is before another one.
-    fn add(&mut self, info: ControllerInfo) -> (ControllerId, bool) {
+    fn add(&mut self, info: ControllerInfo) -> ControllerId {
         let id = self.next_id;
         self.next_id += 1;
-        let next = self.next_in_place(&info.syspath);
+        let place = self.place_of(&info.syspath);
         self.controllers.insert(id, info);
-        if let Some(index) = next {
+        if let Some(index) = place {
             self.slots.insert(index, Some(id));
-            return (id, true);
+        } else if let Some(hole) = self.slots.iter_mut().find(|slot| slot.is_none()) {
+            *hole = Some(id);
+        } else {
+            self.slots.push(Some(id));
         }
-        match self.slots.iter_mut().find(|slot| slot.is_none()) {
-            Some(slot) => *slot = Some(id),
-            None => self.slots.push(Some(id)),
-        }
-        (id, false)
+        id
     }
 
-    /// The slot of the first controller whose place is after that of `device`,
-    /// if InputPlumber brings `device` back.
-    fn next_in_place(&self, device: &str) -> Option<usize> {
+    /// The slot that `device` takes from the first controller whose place is
+    /// after its own, or else the next one, if InputPlumber brings it back.
+    fn place_of(&self, device: &str) -> Option<usize> {
         let place = |device: &str| self.places.iter().position(|other| other == device);
         let own = place(device)?;
-        self.slots.iter().position(|slot| {
+        let next = self.slots.iter().position(|slot| {
             slot.is_some_and(|id| {
                 place(&self.controllers[&id].syspath).is_none_or(|other| other > own)
             })
+        });
+        Some(next.unwrap_or(self.slots.len()))
+    }
+
+    /// Whether InputPlumber has brought back every controller it took.
+    fn all_back(&self) -> bool {
+        self.places.iter().all(|device| {
+            self.controllers
+                .values()
+                .any(|info| info.syspath == *device)
         })
     }
 
@@ -687,9 +708,34 @@ mod tests {
         );
         assert_eq!(
             plug(&mut registry, &[("2", "green")]),
-            [Delta::Added(5), player(5, 3), Delta::Done],
-            "it came back in order"
+            [
+                Delta::Added(5),
+                player(5, 3),
+                Delta::Done,
+                write(&["1", "0", "2"])
+            ],
+            "its virtual gamepad may be there before those that the last write creates again"
         );
+        assert_eq!(
+            plug(&mut registry, &[("3", "new")]),
+            [Delta::Added(6), player(6, 4), Delta::Done],
+            "all are back"
+        );
+    }
+
+    #[test]
+    fn a_controller_unplugged_after_it_came_back_is_a_new_one() {
+        let mut registry = Registry::default();
+        plug(
+            &mut registry,
+            &[("0", "red"), ("1", "blue"), ("2", "green")],
+        );
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1", "2"]);
+        plug(&mut registry, &[("0", "red"), ("1", "blue")]);
+        disconnect(&mut registry, &["0"]);
+        plug(&mut registry, &[("2", "green"), ("0", "red")]);
+        assert_eq!(numbers(&registry), [(4, 1), (5, 2), (6, 3)]);
     }
 
     #[test]
