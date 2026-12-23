@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The first boot: one step per screen, and over the date and time the lists
-// of the time zones.
+// The first boot: one step per screen, over the date and time the lists of
+// the time zones, and over the profile the pictures.
 Item {
     id: root
 
@@ -19,6 +19,7 @@ Item {
     property bool active: false
 
     readonly property bool zonesOpen: shell.zoneRegion >= 0
+    readonly property bool picturesOpen: shell.firstBootOpen && shell.profilesPlace === Shell.AtProfilePicture
     readonly property int clockRow: shell.firstBootStep === Shell.DateAndTimeStep && !zonesOpen ? shell.firstBootFocus : -1
     // The buttons of the last step, each with its hint.
     readonly property var gamesButtons: {
@@ -52,6 +53,8 @@ Item {
             return Strings.clockHints(true);
         if (shell.firstBootHelp)
             return [back];
+        if (picturesOpen)
+            return [back, choose];
         switch (clockRow) {
         case Shell.DateRow:
         case Shell.TimeRow:
@@ -82,6 +85,8 @@ Item {
                     }
                 ];
             }
+        case Shell.ProfileStep:
+            return [back, shell.firstBootFocus === 2 ? next : choose];
         case Shell.GamesStep:
             return [back,
                 {
@@ -114,7 +119,7 @@ Item {
         anchors.fill: parent
         shell: root.shell
         metrics: root.metrics
-        opacity: root.shell.firstBootStep === stage && !root.zonesOpen && !root.shell.firstBootHelp ? 1 : 0
+        opacity: root.shell.firstBootStep === stage && !root.zonesOpen && !root.picturesOpen && !root.shell.firstBootHelp ? 1 : 0
         visible: opacity > 0
 
         CrossFade on opacity {}
@@ -249,6 +254,66 @@ Item {
         }
 
         Stage {
+            id: profile
+
+            readonly property int focusIndex: root.shell.firstBootStep === stage && root.showsFocus ? root.shell.firstBootFocus : -1
+
+            stage: Shell.ProfileStep
+            title: qsTr("Your profile")
+            body: qsTr("Choose a picture and a name. You can change them later from home.")
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+
+                Avatar {
+                    x: root.metrics.rowPadding
+                    width: root.metrics.avatarTile
+                    metrics: root.metrics
+                    picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
+                }
+
+                Item {
+                    width: 1
+                    height: root.metrics.space4
+                }
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    //: What a player is called.
+                    text: qsTr("Name")
+                    value: Strings.profileName(root.shell.chosenProfile)
+                    opensPage: true
+                    focused: profile.focusIndex === 0
+                }
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    //: The picture that stands for a player.
+                    text: qsTr("Picture")
+                    opensPage: true
+                    focused: profile.focusIndex === 1
+                }
+
+                Item {
+                    width: 1
+                    height: root.metrics.space5
+                }
+
+                PillButton {
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
+                    metrics: root.metrics
+                    //: Goes on to the next step.
+                    text: qsTr("Next")
+                    focused: profile.focusIndex === 2
+                }
+            }
+        }
+
+        Stage {
             stage: Shell.GamesStep
             title: qsTr("Your games")
             body: qsTr("Copy your games onto a USB drive, then plug it into the console. Hearth offers to import them.")
@@ -277,6 +342,17 @@ Item {
                     }
                 }
             }
+        }
+
+        AvatarGrid {
+            anchors.fill: parent
+            shell: root.shell
+            metrics: root.metrics
+            showsFocus: root.showsFocus
+            opacity: root.picturesOpen ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
         }
 
         ImportHelp {

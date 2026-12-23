@@ -554,6 +554,7 @@ pub mod ffi {
         ControllerStep,
         DateAndTimeStep,
         InterfaceSizeStep,
+        ProfileStep,
         GamesStep,
     }
 
