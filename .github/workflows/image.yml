@@ -381,9 +381,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
 
-      - name: A Bluetooth gamepad is paired and Wi-Fi networks are joined
+      - name: A Bluetooth gamepad is paired, a cable connects and Wi-Fi networks are joined
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 360
 
       - name: The failure screen erases a console whose shell cannot start
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

@@ -1,4 +1,5 @@
-//! Joins Wi-Fi networks with the client of the shell, against the image's own NetworkManager.
+//! Drives a cable and Wi-Fi networks with the client of the shell, against the image's own
+//! NetworkManager.
 //!
 //! Runs in the player's session, so it also proves what polkit and the D-Bus policies let
 //! that session do. The radios are the kernel's simulated ones: `hostapd.conf` describes

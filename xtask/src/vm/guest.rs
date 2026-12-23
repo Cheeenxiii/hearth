@@ -436,6 +436,29 @@ ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /r
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
 ";
 
+/// System units of the wireless scenario: restart NetworkManager when the player's session,
+/// which may not, asks for it with a file.
+const NETWORK_RESTART: &str = "hearth-vm-network-restart";
+
+const NETWORK_RESTART_PATH_UNIT: &str = "\
+[Unit]
+Description=Wait for a request to restart NetworkManager (VM wireless scenario)
+ConditionPathExists=!/etc/initrd-release
+
+[Path]
+PathExists=/run/hearth/vm-restart-network
+";
+
+const NETWORK_RESTART_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Restart NetworkManager (VM wireless scenario)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm /run/hearth/vm-restart-network
+ExecStart=/usr/bin/systemctl restart NetworkManager.service
+";
+
 /// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
 /// which `gamepad.py` emulates on the host.
 const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
@@ -459,12 +482,12 @@ const LATE_NETWORK_DROPIN: &str = "\
 ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
 ";
 
-/// User unit of the wireless scenario: joins the networks as the shell will.
+/// User unit of the wireless scenario: drives the networks as the shell does.
 fn wireless_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Join Wi-Fi networks as the player's session (VM wireless scenario)
+Description=Use a cable and Wi-Fi networks as the player's session (VM wireless scenario)
 After=hearth-compositor.service
 Requisite=hearth-compositor.service
 
@@ -777,6 +800,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 ADAPTER_SERVICE_UNIT,
             ),
             Credential::new(
+                format!("systemd.extra-unit.{NETWORK_RESTART}.path"),
+                NETWORK_RESTART_PATH_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{NETWORK_RESTART}.service"),
+                NETWORK_RESTART_SERVICE_UNIT,
+            ),
+            Credential::new(
                 "systemd.unit-dropin.NetworkManager.service",
                 LATE_NETWORK_DROPIN,
             ),
@@ -899,7 +930,8 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Wireless => {
             let _ = write!(
                 cmdline,
-                " systemd.wants={ACCESS_POINT_SERVICE} systemd.wants={ADAPTER_SERVICE}"
+                " systemd.wants={ACCESS_POINT_SERVICE} systemd.wants={ADAPTER_SERVICE} \
+                 systemd.wants={NETWORK_RESTART}.path"
             );
         }
         Scenario::Play
