@@ -140,10 +140,6 @@
         <translation>Fermer et lancer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Close %1?</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Fermer %1&#xa0;?</translation>
@@ -163,6 +159,11 @@
         <extracomment>Why the open game must close: %1 is the name of the profile that plays from now on.</extracomment>
         <translation>Pour passer à %1</translation>
     </message>
+    <message>
+        <source>Close game</source>
+        <extracomment>A button: closes the open game.</extracomment>
+        <translation>Fermer le jeu</translation>
+    </message>
 </context>
 <context>
     <name>CriticalBattery</name>
@@ -175,10 +176,6 @@
         <source>Keep playing</source>
         <extracomment>A button: goes back to the game paused under the dialog.</extracomment>
         <translation>Continuer à jouer</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
     </message>
     <message>
         <source>Sleep</source>
@@ -205,7 +202,7 @@
     <message>
         <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
         <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
-        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde du jeu sera perdue.</translation>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
     </message>
     <message>
         <source>Connect the charger, or the console will power off in %1 s.</source>
@@ -239,8 +236,8 @@
         <translation>Tout effacer&#xa0;?</translation>
     </message>
     <message>
-        <source>Games, profiles, saves and settings will be deleted. This can&apos;t be undone.</source>
-        <translation>Les jeux, les profils, les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+        <source>Games, profiles, saves and settings will be erased. This can&apos;t be undone.</source>
+        <translation>Les jeux, les profils, les sauvegardes et les réglages seront effacés. Cette action est irréversible.</translation>
     </message>
 </context>
 <context>
@@ -391,15 +388,11 @@
         <translation>Taille de l’interface</translation>
     </message>
     <message>
-        <source>You can change it later in Settings&#xa0;›&#xa0;Display.</source>
-        <translation>Vous pourrez la changer plus tard dans Paramètres&#xa0;›&#xa0;Affichage.</translation>
-    </message>
-    <message>
         <source>Your games</source>
         <translation>Vos jeux</translation>
     </message>
     <message>
-        <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
+        <source>Copy your games onto a USB drive, then plug it into the console. Hearth offers to import them.</source>
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
     </message>
     <message>
@@ -409,6 +402,10 @@
     <message>
         <source>Set the clock of the console. You can change it later in Settings.</source>
         <translation>Réglez l’horloge de la console. Vous pourrez la régler à nouveau plus tard dans Paramètres.</translation>
+    </message>
+    <message>
+        <source>You can change it later in Settings.</source>
+        <translation>Vous pourrez la changer plus tard dans Paramètres.</translation>
     </message>
 </context>
 <context>
@@ -455,7 +452,7 @@
     <message>
         <source>Same as Settings</source>
         <extracomment>The layout of the buttons of a game: the one chosen in Settings.</extracomment>
-        <translation>Comme dans les paramètres</translation>
+        <translation>Comme dans Paramètres</translation>
     </message>
     <message>
         <source>Button layout</source>
@@ -566,10 +563,6 @@
         <translation>Dernière partie&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Choose</source>
         <translation>Choisir</translation>
     </message>
@@ -577,6 +570,10 @@
         <source>Buttons</source>
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -613,11 +610,6 @@
         <translation>Régler</translation>
     </message>
     <message>
-        <source>Close</source>
-        <extracomment>What a button does: closes the menu.</extracomment>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Choose</source>
         <translation>Choisir</translation>
     </message>
@@ -630,6 +622,10 @@
         <source>Session %1</source>
         <extracomment>%1 is how long a game has been played since it started, such as &quot;47 min&quot;.</extracomment>
         <translation>Session %1</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -680,8 +676,8 @@
 <context>
     <name>ImportChoice</name>
     <message>
-        <source>No game is turned on</source>
-        <translation>Aucun jeu n’est activé</translation>
+        <source>No game is included</source>
+        <translation>Aucun jeu n’est inclus</translation>
     </message>
     <message>
         <source>Not enough space</source>
@@ -837,8 +833,8 @@
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
     </message>
     <message>
-        <source>Leave the drive plugged in.</source>
-        <translation>Laissez la clé branchée.</translation>
+        <source>Keep the USB drive connected.</source>
+        <translation>Laissez la clé USB branchée.</translation>
     </message>
     <message>
         <source>Prepare it on a computer as described in the help, then copy your games again.</source>
@@ -867,8 +863,8 @@
         <translation>Espace libre après l’importation&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Leave the drive plugged in until the end. You can go back home and play while games are copied.</source>
-        <translation>Laissez la clé branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
+        <source>Keep the USB drive connected until the end. You can go back home and play while games are copied.</source>
+        <translation>Laissez la clé USB branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
     </message>
     <message numerus="yes">
         <source>They are at the front of home. You can unplug the drive.</source>
@@ -886,9 +882,9 @@
         <translation>Rebranchez la clé pour importer le reste.</translation>
     </message>
     <message>
-        <source>Not enough space: %1 needed, %2 free. Turn off some games.</source>
+        <source>Not enough space: %1 needed, %2 free. Exclude some games.</source>
         <extracomment>%1 and %2 are sizes, such as &quot;1.3 GB&quot;.</extracomment>
-        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Désactivez des jeux.</translation>
+        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Excluez des jeux.</translation>
     </message>
     <message>
         <source>How to prepare the drive</source>
@@ -1075,10 +1071,6 @@
         <translation>Le réseau a refusé la connexion ou ne répond plus.</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Try again</source>
         <translation>Réessayer</translation>
     </message>
@@ -1086,17 +1078,6 @@
         <source>Couldn&apos;t connect to %1</source>
         <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
         <translation>Impossible de se connecter à %1</translation>
-    </message>
-</context>
-<context>
-    <name>LibraryView</name>
-    <message>
-        <source>No games yet</source>
-        <translation>Aucun jeu pour l’instant</translation>
-    </message>
-    <message>
-        <source>Copy your games onto a USB drive, then plug it into the console.</source>
-        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
     </message>
 </context>
 <context>
@@ -1309,15 +1290,15 @@
         <translation>Tout effacer&#xa0;?</translation>
     </message>
     <message>
-        <source>Profiles, saves and settings will be deleted. This can&apos;t be undone.</source>
-        <translation>Les profils, les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+        <source>Profiles, saves and settings will be erased. This can&apos;t be undone.</source>
+        <translation>Les profils, les sauvegardes et les réglages seront effacés. Cette action est irréversible.</translation>
     </message>
     <message numerus="yes">
-        <source>%Ln games and every profile with its saves will be deleted. This can&apos;t be undone.</source>
+        <source>%Ln games, the settings and every profile with its saves will be erased. This can&apos;t be undone.</source>
         <extracomment>%Ln is the number of games on the console.</extracomment>
         <translation>
-            <numerusform>%Ln&#xa0;jeu et tous les profils avec leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
-            <numerusform>%Ln&#xa0;jeux et tous les profils avec leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeu, les réglages et tous les profils avec leurs sauvegardes seront effacés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeux, les réglages et tous les profils avec leurs sauvegardes seront effacés. Cette action est irréversible.</numerusform>
         </translation>
     </message>
 </context>
@@ -1344,7 +1325,7 @@
     <message>
         <source>Adjust</source>
         <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
-        <translation>Changer</translation>
+        <translation>Régler</translation>
     </message>
     <message>
         <source>Display</source>
@@ -1509,8 +1490,8 @@
         <translation>Réinitialisation</translation>
     </message>
     <message>
-        <source>Deletes games, profiles, saves and settings.</source>
-        <translation>Supprime les jeux, les profils, les sauvegardes et les réglages.</translation>
+        <source>Erases games, profiles, saves and settings.</source>
+        <translation>Efface les jeux, les profils, les sauvegardes et les réglages.</translation>
     </message>
     <message>
         <source>Reset</source>
@@ -1568,8 +1549,8 @@
         <translation>Connecte la console quand un câble réseau est branché.</translation>
     </message>
     <message>
-        <source>System updates and the clock can use a network. The console works without one.</source>
-        <translation>Les mises à jour et l’horloge peuvent utiliser un réseau. La console s’en passe très bien.</translation>
+        <source>The console works without a network.</source>
+        <translation>La console fonctionne sans réseau.</translation>
     </message>
     <message>
         <source>Joins a network that doesn&apos;t show its name.</source>
@@ -1811,10 +1792,6 @@
         <translation>Annuler</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Enter a name</source>
         <translation>Entrez un nom</translation>
     </message>
@@ -2007,8 +1984,8 @@
         </translation>
     </message>
     <message>
-        <source>Turn on a game to import it</source>
-        <translation>Activez un jeu pour l’importer</translation>
+        <source>Include a game to import it</source>
+        <translation>Incluez un jeu pour l’importer</translation>
     </message>
     <message>
         <source>Wait until the import finishes</source>
@@ -2245,9 +2222,9 @@
         <translation>Attendez la fin de la mise à jour</translation>
     </message>
     <message>
-        <source>Version %1 is on the USB drive, ready to install from Settings &gt; System</source>
+        <source>Version %1 is on the USB drive, ready to install from Settings&#xa0;›&#xa0;System</source>
         <extracomment>%1 is the version of the system that the update brings.</extracomment>
-        <translation>La version %1 est sur la clé USB, prête à installer depuis Paramètres &gt; Système</translation>
+        <translation>La version %1 est sur la clé USB, prête à installer depuis Paramètres&#xa0;›&#xa0;Système</translation>
     </message>
     <message>
         <source>The update on this USB drive is damaged</source>
@@ -2259,7 +2236,7 @@
     </message>
     <message>
         <source>The system update stopped, and this console is unchanged</source>
-        <translation>La mise à jour du système s’est arrêtée, la console n’a pas été modifiée</translation>
+        <translation>La mise à jour du système a été interrompue, la console n’a pas été modifiée</translation>
     </message>
     <message>
         <source>Updated to version %1</source>
@@ -2299,6 +2276,13 @@
     <message>
         <source>Connect the charger to install</source>
         <translation>Branchez le chargeur pour installer</translation>
+    </message>
+</context>
+<context>
+    <name>TextEntryScreen</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -2367,10 +2351,6 @@
         <translation>Redémarrer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Back</source>
         <translation>Retour</translation>
     </message>
@@ -2422,6 +2402,10 @@
     <message>
         <source>Connect the charger to update.</source>
         <translation>Branchez le chargeur pour mettre à jour.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
     </message>
 </context>
 <context>

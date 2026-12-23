@@ -1,10 +1,13 @@
 //! The USB gamepad as a player holds it: recordings replayed on time, and
 //! single presses.
 
+use std::fs;
+use std::os::unix::fs::MetadataExt as _;
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use evdev::{AbsoluteAxisCode, EventType, InputEvent, KeyCode};
 
 use crate::gadget::Gadget;
@@ -16,6 +19,9 @@ use crate::xpad::Pad;
 const PRESS_TIME: Duration = Duration::from_millis(100);
 /// How long a hold lasts: more than the 500 ms after which the shell opens the menu.
 const HOLD_TIME: Duration = Duration::from_secs(1);
+
+/// The bits of a file's mode that are for neither its owner nor its group.
+const EVERYONE: u32 = 0o007;
 
 /// A control pressed and released, as the shell's actions name them.
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +52,20 @@ impl Press {
     }
 }
 
+fn udevadm(arguments: &[&str]) -> Result<String> {
+    let output = Command::new("udevadm")
+        .args(arguments)
+        .output()
+        .context("running udevadm")?;
+    ensure!(
+        output.status.success(),
+        "udevadm {} failed with {}",
+        arguments.join(" "),
+        output.status
+    );
+    String::from_utf8(output.stdout).context("reading udevadm's answer")
+}
+
 pub struct Controller {
     gadget: Gadget,
     pad: Pad,
@@ -57,6 +77,35 @@ impl Controller {
             gadget: Gadget::connect().context("connecting the USB gamepad")?,
             pad: Pad::default(),
         })
+    }
+
+    /// Fails if udev gives the player's session the gamepad itself, whose input games must get
+    /// from InputPlumber alone.
+    pub fn check_out_of_reach(&self) -> Result<()> {
+        self.gadget.wait_driver()?;
+        udevadm(&["settle"])?;
+        for node in self.gadget.nodes()? {
+            let properties = udevadm(&["info", "--query=property", &node])?;
+            let property = |name: &str| {
+                properties
+                    .lines()
+                    .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            };
+            ensure!(
+                property("ID_INPUT_JOYSTICK") == Some("1"),
+                "udev has not recognised {node}"
+            );
+            let mode = fs::metadata(&node)
+                .with_context(|| format!("reading the mode of {node}"))?
+                .mode();
+            let is_given = property("CURRENT_TAGS")
+                .is_some_and(|tags| tags.split(':').any(|tag| tag == "uaccess"));
+            ensure!(
+                !is_given && mode & EVERYONE == 0,
+                "the player's session can read {node}, the physical gamepad"
+            );
+        }
+        Ok(())
     }
 
     /// Replays `recording` from now, keeping its timing.

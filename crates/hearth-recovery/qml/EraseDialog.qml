@@ -44,7 +44,7 @@ DialogLayer {
             metrics: root.metrics
             color: Tokens.textSecondary
             wrapMode: Text.Wrap
-            text: qsTr("Games, profiles, saves and settings will be deleted. This can't be undone.")
+            text: qsTr("Games, profiles, saves and settings will be erased. This can't be undone.")
         }
     }
 

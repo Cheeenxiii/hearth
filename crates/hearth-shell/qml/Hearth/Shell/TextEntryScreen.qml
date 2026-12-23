@@ -108,7 +108,7 @@ Rectangle {
             const variantsOpen = root.entry.variants.length > 0;
             const back = {
                 button: HintBar.Back,
-                label: variantsOpen ? Strings.close : Strings.cancel
+                label: variantsOpen ? qsTr("Back") : Strings.cancel
             };
             const accents = {
                 button: HintBar.Accept,

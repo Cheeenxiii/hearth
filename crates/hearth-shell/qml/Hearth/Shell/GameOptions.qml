@@ -148,7 +148,7 @@ Item {
             hints: [
                 {
                     button: HintBar.Back,
-                    label: qsTr("Close")
+                    label: qsTr("Back")
                 },
                 {
                     button: HintBar.Accept,
