@@ -86,4 +86,5 @@ exercised there; the cores' tests feed evdev events to the host's mapping, with
 the layout of each engine manifest, and check every button the game reads
 (`crates/hearth-emu/tests/cores/controls.rs`) and that a Nintendo DS and a
 Nintendo 3DS game feel the stylus at the pixel it points at (`nds.rs` and
-`n3ds.rs` there). They do not go through the host's main loop: that a manifest's layout reaches a device is unverified until level 3.
+`n3ds.rs` there). They do not go through the host's main loop: that a manifest's
+layout reaches a device is unverified until level 3.

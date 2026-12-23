@@ -4,7 +4,8 @@ A game that exits, or that goes back to the HOME Menu, left its last picture on
 the screen for ever, and so did one that crashes. One that cannot start showed
 nothing: it loads with the frontend's context, after retro_load_game, which has
 returned that all is well. The first now asks the frontend to shut down, and the
-others are a crash, with the reason on the standard error output.
+others are a crash, with the reason on the standard error output. An error that
+a game only logs is no longer one of the console.
 
 diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
 index 3acf136..8e883d5 100644
@@ -54,3 +55,15 @@ index 4da03e0..ff16ff0 100644
 +    // before, to start another title, comes first.
 +    system.RequestShutdown();
  }
+diff --git a/src/core/hle/service/err/err_f.cpp b/src/core/hle/service/err/err_f.cpp
+index 8376c77..0006306 100644
+--- a/src/core/hle/service/err/err_f.cpp
++++ b/src/core/hle/service/err/err_f.cpp
+@@ -171,3 +171,6 @@ void ERR_F::ThrowFatalError(Kernel::HLERequestContext& ctx) {
+     LOG_CRITICAL(Service_ERR, "Fatal error type: {}", GetErrType(errinfo.errinfo_common.specifier));
+-    system.SetStatus(Core::System::ResultStatus::ErrorUnknown);
++    // The program goes on after an error that it only logs.
++    if (static_cast<FatalErrType>(errinfo.errinfo_common.specifier) != FatalErrType::Logged) {
++        system.SetStatus(Core::System::ResultStatus::ErrorUnknown);
++    }
+ 

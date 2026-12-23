@@ -839,6 +839,8 @@ impl Run {
     async fn watched(&mut self) {
         let outcome = async {
             let game = self.start(&["--watchdog-ms", "3000"]).await.map_err(fail)?;
+            // Half of the time passes before the pause, and does not count after it.
+            async_io::Timer::after(Duration::from_millis(1500)).await;
             self.pause_with(&game, PausedSave::Written).await?;
             async_io::Timer::after(Duration::from_secs(5)).await;
             self.expect_state(&game, GameState::Frozen).await?;
