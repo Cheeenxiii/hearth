@@ -3,8 +3,9 @@ import Hearth.Design
 
 // A row of a list: a label, then what it holds, if anything: a value, which
 // left and right cycle unless told otherwise, a toggle, or the caret of the
-// page it opens, which may follow a value. A value too long to stand beside
-// its label goes under it, smaller, on as many lines as it takes.
+// page it opens. An icon that marks the row and the caret may follow a value.
+// A value too long to stand beside its label goes under it, smaller, on as
+// many lines as it takes.
 RowFrame {
     id: root
 
@@ -17,13 +18,20 @@ RowFrame {
     // Whether the toggle is on.
     property bool on: false
     property bool opensPage: false
+    // The rows of a list whose values align keep the place of the caret and
+    // of the mark, with or without them.
+    property bool aligned: false
+    // A Phosphor name; empty for a row without a mark.
+    property string mark: ""
     // Whether left and right change the value.
     property bool cycles: value !== "" && !toggles && !opensPage
     readonly property real chevronsWidth: 2 * (metrics.chevronSize + choice.spacing) - metrics.chevronOffset
+    readonly property bool caretPlace: opensPage || aligned
+    readonly property bool markPlace: mark !== "" || aligned
     readonly property real toggleRoom: toggles ? metrics.toggleWidth + choice.spacing : 0
     // What the label and the value share, the chevrons counted focused or
     // not, so that focus moves nothing.
-    readonly property real room: width - contentX - metrics.rowPadding - (cycles ? chevronsWidth : 0) - (opensPage ? metrics.chevronSize + choice.spacing : 0) - toggleRoom
+    readonly property real room: width - contentX - metrics.rowPadding - (cycles ? chevronsWidth : 0) - ((caretPlace ? 1 : 0) + (markPlace ? 1 : 0)) * (metrics.chevronSize + choice.spacing) - toggleRoom
     readonly property bool stacked: stacks(text, value)
 
     // Whether this row would put `value` under the label `text`.
@@ -63,11 +71,11 @@ RowFrame {
         readonly property real valueOffset: root.stacked ? root.metrics.bodyLine / 2 : 0
         readonly property color tint: root.focused || root.held ? root.tint : Tokens.textSecondary
 
-        visible: root.value !== "" || root.toggles || root.opensPage
+        visible: root.value !== "" || root.toggles || root.caretPlace || root.markPlace
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         // The stroke of the last chevron ends where the values end.
-        anchors.rightMargin: root.metrics.rowPadding - (showsChevrons || root.opensPage ? root.metrics.chevronOffset : 0)
+        anchors.rightMargin: root.metrics.rowPadding - (showsChevrons || root.caretPlace ? root.metrics.chevronOffset : 0)
         spacing: root.toggles ? root.metrics.space3 : root.metrics.space2
 
         Icon {
@@ -95,6 +103,16 @@ RowFrame {
             text: root.value
         }
 
+        Icon {
+            visible: root.markPlace
+            opacity: root.mark !== "" ? 1 : 0
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: choice.valueOffset
+            size: root.metrics.chevronSize
+            name: root.mark
+            color: choice.tint
+        }
+
         Toggle {
             visible: root.toggles
             anchors.verticalCenter: parent.verticalCenter
@@ -103,7 +121,8 @@ RowFrame {
         }
 
         Icon {
-            visible: choice.showsChevrons || root.opensPage
+            visible: choice.showsChevrons || root.caretPlace
+            opacity: choice.showsChevrons || root.opensPage ? 1 : 0
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: choice.valueOffset
             size: root.metrics.chevronSize

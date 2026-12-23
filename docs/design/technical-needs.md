@@ -126,7 +126,7 @@ WirePlumber keeps one level per output device, and PipeWire's default sink chang
 
 ### Battery thresholds
 
-UPower's `WarningLevel` thresholds are set in `/usr/lib/hearth/UPower.conf`, which a drop-in of its service names: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; unverified, since the VM twins have no battery.
+UPower's `WarningLevel` thresholds are set in `/usr/lib/hearth/UPower.conf`, which a drop-in of its service names: low 15 %, critical 5 %, action 2 % with `CriticalPowerAction=PowerOff`; the shell never compares percentages itself ([feedback.md](feedback.md#battery)). State: in the image; the shell follows the display device, tested against a stand-in UPower; unverified with a real battery, since the VM twins have none.
 
 ### USB mounting
 
@@ -148,7 +148,7 @@ BlueZ runs on the system bus; the shell registers one agent and drives discovery
 
 ### Network
 
-NetworkManager with wpa_supplicant, on the system bus, driven by the shell over D-Bus and authorized by polkit ([content.md](content.md#network)). State: decided by [ADR 0036](../adr/0036-networkmanager-for-an-optional-network.md); the services are in the image; `hearth-wireless` is the client, with which the level 3 wireless scenario joins and forgets networks from the player's session, over the kernel's simulated radios; the shell's pages are to come.
+NetworkManager with wpa_supplicant, on the system bus, driven by the shell over D-Bus and authorized by polkit ([content.md](content.md#network)). State: decided by [ADR 0036](../adr/0036-networkmanager-for-an-optional-network.md); the services are in the image; `hearth-wireless` is the client, with which the level 3 wireless scenario joins and forgets networks from the player's session, over the kernel's simulated radios; Settings > Network drives it.
 
 - **Off until the player sets it up.** The image's defaults leave Wi-Fi disabled, although NetworkManager's own default is enabled, and create no wired connection by themselves (`no-auto-default=*`). The Wi-Fi toggle is `WirelessEnabled`, which NetworkManager keeps; the wired toggle is the presence of the one wired profile, which Hearth creates and removes. The shell stores neither.
 - **Never waited for.** No boot target wants NetworkManager or systemd-resolved, which is masked in the initrd. The shell asks the bus to start the first (`StartServiceByName`), again every minute while that fails, and nothing on screen waits for it; NetworkManager starts the second when a network gives name servers. The image adds the activation file of NetworkManager, which the package lacks, and the alias `dbus-org.freedesktop.resolve1.service`. Wanted at boot, both would come before `network.target`, for which logins wait, and one that hangs would hold the first screen.

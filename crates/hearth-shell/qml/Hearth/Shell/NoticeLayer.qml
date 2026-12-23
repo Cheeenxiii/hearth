@@ -37,7 +37,7 @@ Item {
                 shown.insert(i, {
                     subject: notice.subject,
                     kind: notice.kind,
-                    noticeClass: notice.noticeClass,
+                    tone: notice.tone,
                     name: notice.name,
                     count: notice.count,
                     others: notice.others
@@ -47,7 +47,7 @@ Item {
             if (at !== i)
                 shown.move(at, i, 1);
             shown.setProperty(i, "kind", notice.kind);
-            shown.setProperty(i, "noticeClass", notice.noticeClass);
+            shown.setProperty(i, "tone", notice.tone);
             shown.setProperty(i, "name", notice.name);
             shown.setProperty(i, "count", notice.count);
             shown.setProperty(i, "others", notice.others);
@@ -193,7 +193,7 @@ Item {
             id: slot
 
             required property int kind
-            required property int noticeClass
+            required property int tone
             required property string name
             required property int count
             required property int others
@@ -209,6 +209,10 @@ Item {
                     return "monitor";
                 case Shell.ControllerDisconnected:
                     return "game-controller";
+                case Shell.NetworkNeedsAccount:
+                case Shell.NetworkTooOld:
+                case Shell.WifiBlocked:
+                    return "wifi-high";
                 case Shell.NotSavedStorageFull:
                     return "hard-drive";
                 case Shell.GamesToImport:
@@ -223,8 +227,15 @@ Item {
                 case Shell.UpdateFound:
                 case Shell.UpdateReady:
                     return "download-simple";
+                case Shell.BatteryLow:
+                case Shell.BatteryAlmostEmpty:
+                    return "battery-low";
+                case Shell.Charging:
+                    return "battery-charging";
+                case Shell.Charged:
+                    return "battery-full";
                 default:
-                    return noticeClass === Shell.WarningNotice ? "warning" : "warning-circle";
+                    return tone === Shell.WarningTone ? "warning" : "warning-circle";
                 }
             }
 
@@ -277,11 +288,11 @@ Item {
                         width: metrics.iconSize
                         height: width
 
-                        Icon {
+                        ToneIcon {
                             visible: !player.visible
                             size: metrics.iconSize
                             name: slot.iconName
-                            color: slot.kind === Shell.Updated ? Tokens.success : slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
+                            tone: slot.tone
                         }
 
                         PlayerDot {

@@ -376,10 +376,7 @@ impl Model {
             }
             Change::ActiveState(path, state, reason) => {
                 if state == ACTIVE_DEACTIVATED && self.is_attempt(&path) {
-                    match active_failure(reason) {
-                        Some(failure) => self.fail(path, failure),
-                        None => self.attempt = None,
-                    }
+                    self.fail(path, active_failure(reason));
                 }
             }
             Change::ProfileUpdated(path) => {
@@ -451,8 +448,8 @@ impl Model {
         }
     }
 
-    /// Ends the search that has found its network and the attempt that has succeeded, or whose
-    /// active connection is gone, and drops the failure that no longer holds.
+    /// Ends the search that has found its network and the attempt that has succeeded, or that
+    /// failed with its active connection gone, and drops the failure that no longer holds.
     fn settle(&mut self) {
         if let Some(search) = &self.search
             && let Some(network) = self.in_range(&search.ssid)
@@ -466,17 +463,13 @@ impl Model {
             self.found = Some((search.ssid.clone(), Some(network)));
             self.search = None;
         }
-        let over = self
-            .attempt
-            .as_ref()
-            .and_then(|attempt| attempt.active.as_ref())
-            .is_some_and(|active| {
-                self.actives
-                    .get(active)
-                    .is_none_or(|active| active.state == ACTIVE_ACTIVATED)
-            });
-        if over {
-            self.attempt = None;
+        let attempted = self.attempt.as_ref().and_then(|it| it.active.clone());
+        if let Some(path) = attempted {
+            match self.actives.get(&path) {
+                Some(active) if active.state == ACTIVE_ACTIVATED => self.attempt = None,
+                Some(_) => {}
+                None => self.fail(path, Failure::Other),
+            }
         }
         if let (Some(failure), Some((active, _))) = (&self.failure, self.wifi_active())
             && active.state == ACTIVE_ACTIVATED
@@ -1008,15 +1001,14 @@ fn device_failure(reason: u32) -> Failure {
 }
 
 /// What `NMActiveConnectionStateReason` means for a connection that ended without its device
-/// failing; `None` if it was called off.
-fn active_failure(reason: u32) -> Option<Failure> {
+/// failing.
+fn active_failure(reason: u32) -> Failure {
     match reason {
-        // By the user, with the device, with NetworkManager, with its profile.
-        2 | 3 | 4 | 11 | 14 => None,
-        5 => Some(Failure::NoAddress),
+        5 => Failure::NoAddress,
         // No secrets; login failed.
-        9 | 10 => Some(Failure::WrongPassphrase),
-        _ => Some(Failure::Other),
+        9 | 10 => Failure::WrongPassphrase,
+        // Among them, what ended it from outside: its device, its profile or another program.
+        _ => Failure::Other,
     }
 }
 
@@ -1172,12 +1164,12 @@ mod tests {
     #[test]
     fn a_join_can_fail_without_its_device() -> TestResult {
         for (reason, expected) in [
-            (0, Some(Failure::Other)),
-            (5, Some(Failure::NoAddress)),
-            (9, Some(Failure::WrongPassphrase)),
-            (2, None),
-            (3, None),
-            (11, None),
+            (0, Failure::Other),
+            (5, Failure::NoAddress),
+            (9, Failure::WrongPassphrase),
+            (2, Failure::Other),
+            (3, Failure::Other),
+            (11, Failure::Other),
         ] {
             let (mut model, network) = model()?;
             join(&mut model, &network)?;
@@ -1188,7 +1180,7 @@ mod tests {
                 ACTIVE_DEACTIVATED,
                 reason,
             ));
-            assert_eq!(failure(&model), expected, "{reason}");
+            assert_eq!(failure(&model), Some(expected), "{reason}");
             assert!(model.attempt.is_none());
         }
         Ok(())
