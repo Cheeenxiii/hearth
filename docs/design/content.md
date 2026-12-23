@@ -31,7 +31,7 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
 
-Focus starts on the first entry every time (Resume or Play). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Close, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME closes it and goes to home's recent row; held, the quick menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
+Focus starts on the first entry every time (Resume or Play). Resume clears the stack to Home ([Clearing](navigation.md#navigation-stack)); Play closes the panel first: a launch shows its spinner on the tile underneath. Hints: B Back, A Choose. Back: B closes the panel and returns focus to the tile; ≡ closes it too, as the button that opened it. HOME closes it and goes to home's recent row; held, the quick menu over the panel ([navigation.md](navigation.md#ways-back-and-exceptions)).
 
 ## Sort and filter
 
@@ -52,7 +52,7 @@ T5 Panel from the left, opened with Y in the library (screen action "Sort and fi
 - Jump (L2, R2): by letter or by page, as in the [button grammar](navigation.md#button-grammar).
 - **No result**: the grid area shows "No games match these filters." in body type, left-aligned at the grid's first column. Nothing is focusable: the hint bar shows B only, and Y, drawn in the library header, reopens sort and filter.
 
-Hints: B Close, A Choose. Back: B closes the panel. HOME closes it and goes home; held, the quick menu over the panel.
+Hints: B Back, A Choose. Back: B closes the panel. HOME closes it and goes home; held, the quick menu over the panel.
 
 ## Game details
 
@@ -167,12 +167,12 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
 | No drive | "Import games" | "Copy your games onto a USB drive, then plug it into the console." | Button "How to prepare the drive" | B Back, A Open |
-| Reading | "Reading the USB drive" | "Leave the drive plugged in." | Progress bar, "<n> files checked" | B Back |
+| Reading | "Reading the USB drive" | "Keep the USB drive connected." | Progress bar, "<n> files checked" | B Back |
 | Unreadable drive | "This USB drive can't be read" | "Prepare it on a computer as described in the help, then copy your games again." | Button "How to prepare the drive" | B Back, A Open |
 | Nothing found | "No games found" | "Hearth looks for games anywhere on the drive." | Button "How to prepare the drive" | B Back, A Open |
 | Several drives | "Choose a USB drive" | "Several USB drives are connected." | One row per drive: the `usb` icon, its label (or "USB drive" without one), value its size | B Back, A Choose |
-| Choose (step 1) | "<n> new games" (or "No new games") | "On the USB drive “<label>”. Choose the games to copy to the console." ("Choose the games to copy from the USB drive to the console." without a label) then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets a plain tile in `stroke`, since its key colour comes from the game id, which only the copy computes), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A on a game row includes or excludes it. While the selection does not fit, the body adds, in `warning` with the `warning` icon, "Not enough space: <size> needed, <size> free. Turn off some games, or remove games from the console." (without ", or remove games from the console" when the row below does not show), the button is greyed ([Unavailable elements](navigation.md#within-a-screen): A on it shows the notice "Not enough space on the console") and a row "Manage storage" `caret-right` follows it, unless the console holds no game ([Unavailable elements](navigation.md#within-a-screen)); the button is enabled, and the row goes, once the selection fits. With no game selected the button reads "Import games" and is greyed too, with the reason line "No game is turned on" and the notice "Turn on a game to import it" | B Back, A Import <k> games, Choose on Manage storage, or Include / Exclude on a game row |
-| Copy (step 2) | "Importing games" | "Leave the drive plugged in until the end. You can go back home and play while games are copied." | The game being copied: its cover (`panelArt`, or a plain tile as in Choose), then its title (heading) and "Game <i> of <k>" beside it; progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop importing |
+| Choose (step 1) | "<n> new games" (or "No new games") | "On the USB drive “<label>”. Choose the games to copy to the console." ("Choose the games to copy from the USB drive to the console." without a label) then "Free space after import: <size>" | Button "Import <k> games · <size>" (focused), then section "On the drive": one row per game, its cover at the start (`rowArt`, cropped square, radius `radiusSmall`; a game without a cover gets a plain tile in `stroke`, since its key colour comes from the game id, which only the copy computes), then the title, size and a toggle right; games already on the console last, toggle off, value "Already on the console". A on a game row includes or excludes it. While the selection does not fit, the body adds, in `warning` with the `warning` icon, "Not enough space: <size> needed, <size> free. Exclude some games, or remove games from the console." (without ", or remove games from the console" when the row below does not show), the button is greyed ([Unavailable elements](navigation.md#within-a-screen): A on it shows the notice "Not enough space on the console") and a row "Manage storage" `caret-right` follows it, unless the console holds no game ([Unavailable elements](navigation.md#within-a-screen)); the button is enabled, and the row goes, once the selection fits. With no game selected the button reads "Import games" and is greyed too, with the reason line "No game is included" and the notice "Include a game to import it" | B Back, A Import <k> games, Choose on Manage storage, or Include / Exclude on a game row |
+| Copy (step 2) | "Importing games" | "Keep the USB drive connected until the end. You can go back home and play while games are copied." | The game being copied: its cover (`panelArt`, or a plain tile as in Choose), then its title (heading) and "Game <i> of <k>" beside it; progress bar for the whole import, then one line: "<percent> % · <size> of <size>" at the start and, after 5 s of copying, "About <duration>" at the end, from the measured rate (for example "42 % · 540 MB of 1.3 GB", "About 2 min"); button "Stop importing" | B Back, A Stop importing |
 | Done (step 3) | "<n> games imported" (or "No games imported") | "They are at the front of home. You can unplug the drive." ("It is at the front of home. …" with one, "You can unplug the drive." with none) | Button "Go to home" (focused); row "Already on the console" with "<n> games" when any; section "Not imported": one row per file, its file name left (ellipsis in the middle), the reason right; no row is focusable, and a list longer than the screen scrolls ([Read-only lists](navigation.md#within-a-screen)) | B Back, A Go to home; L2 R2 Page when the list is longer than the screen |
 | Drive removed | "The USB drive was removed" | "<n> of <k> games were imported. Plug the drive back in to import the rest." | Button "Go to home" | B Back, A Go to home |
 | Storage full | "Storage is full" | "<n> of <k> games were imported.", then "Remove games to make room." when the row shows | Row "Manage storage" `caret-right` (focused; [hidden](navigation.md#within-a-screen) when the console holds no game), then button "Go to home" | B Back, A Choose or Go to home |
@@ -276,7 +276,7 @@ M7. Owner of every value: NetworkManager ([technical-needs.md](technical-needs.m
 | Row | Control and values | Default | Description |
 |---|---|---|---|
 | Wired connection † | Toggle | Off | "Connects when a network cable is plugged in." While connected: "Connected by cable." (hidden without a network port) |
-| Wi-Fi † | Toggle | Off | "System updates and the clock can use a network. The console works without one." (hidden without a Wi-Fi adapter) |
+| Wi-Fi † | Toggle | Off | "The console works without a network." (hidden without a Wi-Fi adapter) |
 | *Networks* (section) † | One row per network, see [The network list](#the-network-list) | — | shown while Wi-Fi is on |
 | Other network † | A opens the [text entry](#text-typed-to-join) for the name of a network that does not show its name | — | "Joins a network that doesn't show its name." (shown while Wi-Fi is on; the last row) |
 
@@ -297,7 +297,7 @@ See [Storage](#storage). M3.
 |---|---|---|---|---|---|
 | Language `caret-right` | The current language, in itself. Page: one row per shipped translation, each written in itself, `check` on the right of the current one | the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
 | Keyboard layout | QWERTY, AZERTY, QWERTZ: the [arrangement of the letters](keyboard.md) of the on-screen keyboard, the same setting as its Arrangement key | from the language | "Where the letters are on the on-screen keyboard." | M5 | shell |
-| Time zone `caret-right` | "<city> (UTC±hh:mm)". Page: a list of regions, with UTC, which has no place, as the last one, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | the first-boot choice; UTC if none was made | — | M3 | systemd-timedated `SetTimezone` |
+| Time zone `caret-right` | "<city> (UTC±hh:mm)", or "UTC" alone. Page: a list of regions, with UTC, which has no place, as the last one, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | the first-boot choice; UTC if none was made | — | M3 | systemd-timedated `SetTimezone` |
 | Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." (M7, with the network's time) | M3; the network's time M7 | systemd-timedated `SetTime`; systemd-timesyncd |
 | Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
 
@@ -315,7 +315,7 @@ Each page in this section returns to its row with B. A list page (language, time
 | System update `caret-right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version", with <new> as its value, when a drive holds one (it opens Applying while that update is applied), replaced by "Restart" once the update is ready | "Update from a USB drive." | M2 | systemd-sysupdate |
 | About `caret-right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
-| Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Deletes games, profiles, saves and settings." | M2 | `/var` reset |
+| Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Erases games, profiles, saves and settings." | M2 | `/var` reset |
 
 ## Controller pages
 
@@ -435,7 +435,7 @@ The strongest access point of a network tells how it is joined. If it takes only
 | Connected | The dialog and the network's page close; the network's row is focused and reads "Connected", and the Wi-Fi icon shows on Home and in the HOME menu. No notice. The network becomes a known one, joined by itself from then on |
 | The name typed is found, and asks for a password | The text entry replaces the dialog, for its password. An open one is joined at once |
 | Wrong password | The text entry replaces the dialog, with the title "Wrong password for <name>" and the text typed |
-| Any other failure, or 60 s without a result | The dialog "Couldn't connect to <name>" replaces it: a body from the table below, buttons "Try again" (focused) and "Close" |
+| Any other failure, or 60 s without a result | The dialog "Couldn't connect to <name>" replaces it: a body from the table below, buttons "Try again" (focused) and "Cancel" |
 
 | Failure | Body |
 |---|---|

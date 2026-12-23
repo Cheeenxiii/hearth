@@ -25,7 +25,8 @@ QuestionDialog {
             //: A button: closes the open game, for another profile to play.
             return qsTr("Close and switch");
         default:
-            return qsTr("Close");
+            //: A button: closes the open game.
+            return qsTr("Close game");
         }
     }
 

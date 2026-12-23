@@ -326,7 +326,7 @@ HOME = [
                     press("L2", "", effect="previous letter, or page when the sort is not by name"),
                     press("R2", "", effect="next letter, or page when the sort is not by name"),
                     OPENER_GONE]),
-    layer("Game options", "T5", "content.md#game-options", ret="opener", back_hint="Close",
+    layer("Game options", "T5", "content.md#game-options", ret="opener",
           actions=[accept("entry:Resume", "Choose", PLAYING, when="game-suspended", clears_stack=True),
                    *play("entry:Play", "Choose", closes_layers=True),
                    *toggle("Add to favourites", "Remove from favourites", when="more-than-row",
@@ -336,7 +336,7 @@ HOME = [
                    accept("entry:Close game", "Choose", "Confirm (close)", when="game-suspended"),
                    accept("entry:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing"),
                    press("option", "", "pop")]),
-    layer("Sort and filter", "T5", "content.md#sort-and-filter", back_hint="Close",
+    layer("Sort and filter", "T5", "content.md#sort-and-filter",
           actions=[accept("row:choice", "Choose", effect="set the sort or the platform; applied at once"),
                    *toggle("Turn on", "Turn off", effect="switch the Never played filter; applied at once"),
                    accept("row:Reset", "Choose", when="values-changed",
@@ -369,8 +369,8 @@ HOME = [
                          "it has ended, then start; the spinner shows on the tile under the layers"),
            ends_with_game=True),
     dialog("Confirm (close)", "experience.md#close-a-game",
-           accept("button:Close", "Close", ROOT, when="game-in-front", clears_stack=True, effect="stop the game"),
-           accept("button:Close", "Close", "pop-layers", when="not game-in-front", effect="stop the game"),
+           accept("button:Close game", "Close game", ROOT, when="game-in-front", clears_stack=True, effect="stop the game"),
+           accept("button:Close game", "Close game", "pop-layers", when="not game-in-front", effect="stop the game"),
            menu="close-all", menu_else="open", ends_with_game=True),
     screen("Launching", None, "experience.md#start-a-game", "fixed:game", "fresh", back="none", home="launch",
            back_reason="A stray press must not cancel a quick launch, which takes under a second.",
@@ -389,7 +389,7 @@ HOME = [
                                  "picture is gone, the supervisor lost it, or home came to the front unasked. The "
                                  "shell makes sure that the unit ends; notice")]),
     layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:row:Volume", "opener",
-          menu="close", phase=SETUP, back_hint="Close",
+          menu="close", phase=SETUP,
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
@@ -542,12 +542,12 @@ SETTINGS = [
            event("password-needed", "Text entry", effect="the name typed is found and asks for a password"),
            event("wrong-password", "Text entry", effect="the password again, with the text typed"),
            event("join-failed", "Join failed"), OPENER_GONE),
-    layer("Join failed", "T6", "content.md#joining-a-network", back_hint="Close",
+    layer("Join failed", "T6", "content.md#joining-a-network", back_hint="Cancel",
           actions=[accept("button:Try again", "Try again", "Joining network", when="not network-name-missing",
                           closes_layers=True),
                    accept("button:Try again", "Try again", "Text entry", when="network-name-missing",
                           closes_layers=True, effect="the name again, with the text typed"),
-                   accept("button:Close", "Close", "pop"), OPENER_GONE]),
+                   accept("button:Cancel", "Cancel", "pop"), OPENER_GONE]),
     screen("Text entry", "T8", "keyboard.md#text-entry", "fixed:key:G", back_hint="Cancel",
           back_inner="Over the accented forms of a letter, B closes them. Otherwise it ends the entry with nothing: a "
                      "join it belongs to is cancelled, a name stays as it was.",
@@ -657,7 +657,7 @@ IMPORT = [
                  accept("button:Import <k> games", "Import <k> games", when="not selection-fits",
                         effect="greyed: notice Not enough space on the console"),
                  accept("button:Import <k> games", "Import <k> games", when="selection-fits, nothing-selected",
-                        effect="greyed: notice Turn on a game to import it"),
+                        effect="greyed: notice Include a game to import it"),
                  accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN),
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
@@ -693,8 +693,8 @@ def controller_check():
     the step advances only when the focused row responds and belongs to the controller that pressed A."""
     mark = "the row of the controller that pressed A shows Responds and takes focus"
     return [accept("row:controller", "Check", when="not focused-row-confirmed", effect=mark),
-            accept("row:controller", "Choose", when="focused-row-confirmed, not presser-focused", effect=mark),
-            accept("row:controller", "Choose", "First boot: Date and time",
+            accept("row:controller", "Next", when="focused-row-confirmed, not presser-focused", effect=mark),
+            accept("row:controller", "Next", "First boot: Date and time",
                    when="focused-row-confirmed, presser-focused")]
 
 
@@ -779,7 +779,7 @@ UPDATE_FLOW = [
                  accept("button:Restart", "Restart", when="write-in-progress", effect=WAIT_NOTICE),
                  *held(LATER), back_hint="Later"),
     update_state("stopped", "primary-action",
-                 accept("button:Close", "Close", "flow-opener"), back_hint="Close"),
+                 accept("button:OK", "OK", "flow-opener"), back_hint="OK"),
 ]
 
 
@@ -813,14 +813,14 @@ SYSTEM_LAYERS = [
                          effect="no gamepad and no keyboard remain: the no-controller state replaces the dialog"),
                    event("controller-reconnected", "pop", effect="the place under it shows, focus as it was; notice")]),
     layer("Battery critical", "T6", "feedback.md#critical-battery", "safe-choice", menu="close-all", menu_else="open",
-          phase=SETUP, event="battery-critical", back_hint="Close",
+          phase=SETUP, event="battery-critical", back_hint="Cancel",
           actions=[*held(request("button:Sleep", "Sleep", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),
                          request("button:Power off", "Power off", "power-off",
                                  "not sleep-available, not write-in-progress"),
                          accept("button:Keep playing", "Keep playing", PLAYING,
                                 when="game-in-front, not write-in-progress", clears_stack=True),
-                         accept("button:Close", "Close", "pop", when="not game-in-front, not write-in-progress")),
+                         accept("button:Cancel", "Cancel", "pop", when="not game-in-front, not write-in-progress")),
                    accept("button:OK", "OK", "pop", when="write-in-progress"),
                    event("countdown-end", when="not write-in-progress",
                          effect="request sleep, or power off where sleep is unavailable"),
