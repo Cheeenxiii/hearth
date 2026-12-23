@@ -1,0 +1,38 @@
+Keep the shader cache outside the saves
+
+The core wrote its shader cache under the save directory, where it would be kept,
+copied and restored with the player's saves. It goes to the cache directory that
+systemd gives to the service, and nowhere without one. It was only written every
+ten minutes or so, and now is at the end of the game too.
+
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 5032622..6e9b65c 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1295,6 +1295,10 @@ void retro_init(void)
+    g_Config.internalDataDirectory = retro_base_dir;
+    g_Config.bEnableNetworkChat = false;
+    g_Config.bDiscordRichPresence = false;
++   if (const char *cache_dir = getenv("CACHE_DIRECTORY"))
++      g_Config.appCacheDirectory = Path(cache_dir) / "shaders";
++   else
++      g_Config.bShaderCache = false;
+ 
+    g_VFS.Register("", new DirectoryReader(retro_base_dir));
+ 
+diff --git a/GPU/GLES/GPU_GLES.cpp b/GPU/GLES/GPU_GLES.cpp
+index 307ad5e..e57f6e5 100644
+--- a/GPU/GLES/GPU_GLES.cpp
++++ b/GPU/GLES/GPU_GLES.cpp
+@@ -220,6 +220,11 @@ void GPU_GLES::BuildReportingInfo() {
+ void GPU_GLES::DeviceLost() {
+ 	INFO_LOG(Log::G3D, "GPU_GLES: DeviceLost");
+ 
++	// The destructor, which saves the shader cache too, then has no device left.
++	if (shaderCachePath_.Valid() && draw_ && g_Config.bShaderCache) {
++		shaderManagerGL_->SaveCache(shaderCachePath_, &drawEngine_);
++	}
++
+ 	// Simply drop all caches and textures.
+ 	// FBOs appear to survive? Or no?
+ 	// TransformDraw has registered as a GfxResourceHolder.

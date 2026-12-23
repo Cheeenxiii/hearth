@@ -68,6 +68,13 @@ QtObject {
     readonly property real buttonPadding: 40 * unit
     readonly property real overlayPanelWidth: 640 * unit
     readonly property real dialogWidth: 800 * unit
+    readonly property real choiceWidth: 640 * unit
+    readonly property real calloutWidth: 400 * unit
+    readonly property real calloutHeight: 72 * unit
+    readonly property real calloutGap: 96 * unit
+    readonly property real calloutLine: 2 * unit
+    readonly property real calloutLineLit: 4 * unit
+    readonly property real calloutDot: 14 * unit
     readonly property real panelPaddingX: 32 * unit
     readonly property real panelPaddingY: 40 * unit
     readonly property real panelFade: 48 * unit

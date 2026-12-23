@@ -6,8 +6,8 @@ use super::clock::Editor;
 use super::import::ImportAccept;
 use super::text_entry::{self, Reply};
 use super::{
-    Accepts, Act, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode, Outcome,
-    PowerRequest, RowKind, Screen, SettingsScreen, Shell,
+    Accepts, Act, CriticalDialog, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode,
+    Outcome, PowerRequest, RowKind, Screen, SettingsScreen, Shell,
 };
 
 /// The focus or a value moves with one sound at most in this long while a
@@ -26,6 +26,7 @@ pub(super) struct Scene {
     import: ImportScene,
     menu_entry: Option<MenuEntry>,
     power_menu: Option<PowerRequest>,
+    critical_dialog: Option<CriticalDialog>,
     screen_choice: Option<Mode>,
     typing: bool,
     accepts: Accepts,
@@ -84,6 +85,7 @@ impl Scene {
             || self.menu_entry != before.menu_entry
             || self.power_menu != before.power_menu
             || self.typing != before.typing
+            || self.critical_dialog != before.critical_dialog
     }
 }
 
@@ -118,6 +120,7 @@ impl Shell {
             },
             menu_entry: self.menu_entry(),
             power_menu: self.power_menu,
+            critical_dialog: self.critical_dialog,
             screen_choice: self.displays.mode(),
             typing: self.is_typing(),
             accepts: self.accepts(),
@@ -174,6 +177,7 @@ impl Shell {
                 // Over a launch, HOME only closes the layers in front of it.
                 let left = if after.launching() {
                     after.power_menu != before.power_menu
+                        || after.critical_dialog != before.critical_dialog
                 } else {
                     after.moved(before)
                 };

@@ -82,7 +82,8 @@ for file in "$avatars"/*.md "$avatars"/*/*; do
 done
 install -D --mode=0644 LICENSES/CC-BY-4.0.txt "$DESTDIR/usr/share/licenses/hearth-avatars/birds-and-cats/CC-BY-4.0.txt"
 
-# The licences of the icons, button glyphs and sounds compiled into the shell.
+# The licences of the icons, button glyphs, drawings and sounds compiled into the shell.
 install -D --mode=0644 crates/hearth-design/assets/phosphor/LICENSE "$DESTDIR/usr/share/licenses/phosphor/LICENSE"
 install -D --mode=0644 crates/hearth-design/assets/kenney-input-prompts/License.txt "$DESTDIR/usr/share/licenses/kenney-input-prompts/License.txt"
 install -D --mode=0644 --target-directory="$DESTDIR/usr/share/licenses/material-sounds" crates/hearth-design/assets/material-sounds/LICENSE crates/hearth-design/assets/material-sounds/README.md
+install -D --mode=0644 crates/hearth-shell/assets/vector-gamepads/Readme.txt "$DESTDIR/usr/share/licenses/vector-gamepads/Readme.txt"

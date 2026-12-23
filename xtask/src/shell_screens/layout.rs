@@ -18,8 +18,12 @@ const BG_BASE: [u8; 3] = [0x10, 0x11, 0x13];
 const BG_RAISED: [u8; 3] = [0x18, 0x19, 0x1c];
 /// `focusRing`.
 const FOCUS_RING: [u8; 3] = [0xff, 0xff, 0xff];
-/// `bgElevated`: a system button, the selected section of Settings, and a
-/// focused row inside its frame.
+/// `success`.
+pub const SUCCESS: [u8; 3] = [0x5f, 0xd3, 0x8d];
+/// `warning`.
+pub const WARNING: [u8; 3] = [0xf2, 0xc1, 0x4e];
+/// `bgElevated`: a system button, the selected section of Settings, a dialog,
+/// and a focused row inside its frame.
 const BG_ELEVATED: [u8; 3] = [0x22, 0x24, 0x28];
 
 /// `accent`, the fill of a track.
@@ -109,6 +113,8 @@ const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
+/// `choiceWidth`, the card of a list to choose from.
+const CHOICE_WIDTH: f64 = 640.0;
 /// `panelArt`.
 const PANEL_ART: f64 = 96.0;
 /// `stepDot`, also the gap between two, and `stepDotActive`.
@@ -290,6 +296,14 @@ impl Frame {
     fn moved_in(&self, earlier: &Self, left: f64, top: f64, right: f64, bottom: f64) -> bool {
         any_pixel(left, top, right, bottom, |x, y| {
             self.colour(x, y) != earlier.colour(x, y)
+        })
+    }
+
+    /// Whether any pixel of the rectangle is `colour`.
+    fn holds(&self, left: f64, top: f64, right: f64, bottom: f64, colour: [u8; 3]) -> bool {
+        (top as u32..bottom as u32).any(|y| {
+            (left as u32..right as u32)
+                .any(|x| self.is(f64::from(x), f64::from(y), colour) == Some(true))
         })
     }
 
@@ -1179,6 +1193,55 @@ impl Home {
             )
     }
 
+    /// Whether a notice stands at the top right: its background is all there
+    /// is in the padding at its right end.
+    pub fn shows_a_notice(&self, frame: &Frame) -> bool {
+        let right = self.width - self.px(MARGIN_X);
+        let middle = self.px(MARGIN_TOP + NOTICE_HEIGHT / 2.0);
+        frame.is(right - self.px(SPACE4 / 2.0), middle, BG_ELEVATED) == Some(true)
+    }
+
+    /// Whether a notice shows with its icon in `tone`.
+    pub fn shows_notice(&self, frame: &Frame, tone: [u8; 3]) -> bool {
+        let top = self.px(MARGIN_TOP);
+        self.shows_a_notice(frame)
+            && frame.holds(
+                self.width / 2.0,
+                top,
+                self.width - self.px(MARGIN_X),
+                top + self.px(NOTICE_HEIGHT),
+                tone,
+            )
+    }
+
+    /// The battery and the time stand apart at the right of the status bar,
+    /// and the time ends at the margin.
+    pub fn check_status(&self, frame: &Frame) -> Vec<String> {
+        let top = self.px(MARGIN_TOP);
+        let bottom = top + self.px(STATUS_BAR_HEIGHT);
+        let right = self.width - self.px(MARGIN_X);
+        let gap = self.px(SPACE5) - 2.0 * INSET;
+        let mut failures = Vec::new();
+        if frame.draws_in(right + INSET, top, self.width, bottom) {
+            failures.push("the status bar passes the right margin".to_owned());
+        }
+        let drawn: Vec<bool> = (0..(self.width / 2.0) as u32)
+            .map(|x| right - f64::from(x))
+            .map(|x| frame.draws_in(x, top, x + 1.0, bottom))
+            .collect();
+        let groups = drawn
+            .split(|drawn| *drawn)
+            .filter(|empty| empty.len() as f64 >= gap)
+            .count();
+        // Between the two, and left of the battery.
+        if groups != 2 {
+            failures.push(format!(
+                "{groups} gaps in the status bar instead of one before the battery and one after"
+            ));
+        }
+        failures
+    }
+
     /// The HOME menu's panel above its header, where every screen under it
     /// has its background.
     fn panel_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
@@ -1250,39 +1313,44 @@ impl Home {
 
     /// Whether the page of the buttons of a game shows, focus on its layout.
     pub fn shows_buttons(&self, frame: &Frame) -> bool {
-        self.shows_buttons_focused(frame, 0)
+        self.shows_button_rows(frame, BG_ELEVATED, BG_RAISED)
     }
 
-    /// Whether the page of the buttons of a game shows with focus on `row`:
-    /// the layout, then the buttons, `space4` apart from it, each with its
-    /// drawing at the right.
-    pub fn shows_buttons_focused(&self, frame: &Frame, row: usize) -> bool {
-        let right = self.width / 2.0 - self.px(ROW_PADDING);
-        (0..=2).all(|at| {
-            let gap = if at > 0 { SPACE4 } else { 0.0 };
-            let top = self.px(CONTENT_TOP + at as f64 * ROW_HEIGHT + gap);
-            let bottom = top + self.px(ROW_HEIGHT);
-            let inside = self.px(FOCUS_FRAME_WIDTH) + INSET;
-            let fill = if at == row { BG_ELEVATED } else { BG_BASE };
-            let left = self.px(MARGIN_X + RADIUS_MEDIUM);
-            frame.is(left, (top + bottom) / 2.0, fill) == Some(true)
-                && frame.differs_in(
-                    right - self.px(ICON_ROW),
-                    top + inside,
-                    right,
-                    bottom - inside,
-                    fill,
-                )
-        })
+    /// Whether the page of the buttons of a game shows, focus on its first
+    /// button.
+    pub fn shows_first_button_focused(&self, frame: &Frame) -> bool {
+        self.shows_button_rows(frame, BG_RAISED, BG_ELEVATED)
     }
 
-    /// Whether the choice of a button shows: its card over a page that its
-    /// scrim dims.
+    /// Whether the layout, centred, and the first button, at `marginX` and
+    /// `space4` under it, have these fills.
+    fn shows_button_rows(&self, frame: &Frame, layout: [u8; 3], button: [u8; 3]) -> bool {
+        let inside = self.px(RADIUS_MEDIUM);
+        let rows = [
+            ((self.width - self.px(DIALOG_WIDTH)) / 2.0, CONTENT_TOP),
+            (self.px(MARGIN_X), CONTENT_TOP + ROW_HEIGHT + SPACE4),
+        ];
+        rows.into_iter()
+            .zip([layout, button])
+            .all(|((left, top), fill)| {
+                frame.is(left + inside, self.px(top) + inside, fill) == Some(true)
+            })
+    }
+
+    /// Whether the list of what a button can do shows: its card over a page
+    /// that its scrim dims.
     pub fn shows_button_choice(&self, frame: &Frame) -> bool {
         let middle = self.height / 2.0;
-        let card = (self.width - self.px(DIALOG_WIDTH)) / 2.0;
+        let card = (self.width - self.px(CHOICE_WIDTH)) / 2.0;
         frame.colour(self.px(MARGIN_X) / 2.0, middle) == Some(under_scrim(BG_BASE))
             && frame.is(card + self.px(SPACE6) / 2.0, middle, BG_ELEVATED) == Some(true)
+    }
+
+    /// Whether a dialog shows over a screen: its card, seen in its left
+    /// padding, is centred.
+    pub fn shows_dialog(&self, frame: &Frame) -> bool {
+        let x = self.width / 2.0 - self.px((DIALOG_WIDTH - SPACE6) / 2.0);
+        frame.is(x, self.height / 2.0, BG_ELEVATED) == Some(true)
     }
 
     /// Whether the test core's game shows, its picture centred.

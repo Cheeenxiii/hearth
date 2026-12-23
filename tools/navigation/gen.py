@@ -79,7 +79,6 @@ class Node:
     menu_hint: str | None = None
     editing: bool = False
     ended_by_events: bool = False
-    any_button: bool = False
     slots: bool = False
     ends_with_game: bool = False
     admits: list[str] | None = None
@@ -154,8 +153,11 @@ EVENTS = [
     GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
                 effect=REQUEST_SLEEP),
     GlobalEvent("power-key-short", SETUP, target="Power menu",
-                when="not sleep-available, not write-in-progress, not request-pending",
+                when="not sleep-available, not write-in-progress, not request-pending, not no-controller",
                 over=MENU_IF_PLAYING),
+    GlobalEvent("power-key-short", SETUP,
+                when="not sleep-available, not write-in-progress, not request-pending, no-controller",
+                effect="nothing: nobody can use the power menu"),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
     GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress",
@@ -184,6 +186,7 @@ EVENTS = [
                 effect="a suspended game that the player closed is still open: nothing moves, it is suspended again; "
                        "notice"),
     GlobalEvent("battery-critical", SETUP, target="Battery critical"),
+    GlobalEvent("request-refused", SETUP, effect="the matching notice; no node that asked is on the stack"),
     GlobalEvent("drive-removed", [SHELL],
                 effect="nothing shows; a node on the stack that reads the drive acts with its own event:drive-removed "
                        "action instead"),
@@ -325,12 +328,13 @@ HOME = [
                    press("Y", "", "pop")]),
     screen("Game details", "T3", "content.md#game-details", ret="opener",
            actions=[accept("row:Remove game", "Choose", "Remove game", when="not game-suspended, not game-closing")]),
-    screen("Game buttons", "T3", "content.md#buttons-of-a-game", ret="opener",
+    screen("Game buttons", "T9", "content.md#buttons-of-a-game", ret="opener",
            actions=[press("left-right", "Adjust", on="row:value", effect="change the layout of the buttons"),
-                    accept("row:game-button", "Choose", "Choose a button")]),
-    layer("Choose a button", "T6", "content.md#buttons-of-a-game", "none", "none", menu="replace",
-          ended_by_events=True, any_button=True,
-          actions=[event("wait-over", "pop", effect="5 s after it opened: nothing changes")]),
+                    press("Y", "Reset", when="values-changed", effect="follow the layout of Settings again"),
+                    accept("row:controller-button", "Choose", "Choose a button")]),
+    layer("Choose a button", "T6", "content.md#buttons-of-a-game", "current-value", back_hint="Cancel",
+          actions=[accept("row:game-button", "Choose", "pop",
+                          effect="the button does that in the game, and trades with the one that did")]),
     dialog("Remove game", "content.md#remove-a-game",
            accept("button:Remove", "Remove", "pop-to:Home Recent|Home Library|Storage games",
                   effect="delete the game; the layers and pages above the grid, row or list close; stable focus")),
@@ -756,6 +760,8 @@ SYSTEM_LAYERS = [
                    event("countdown-end", when="not write-in-progress",
                          effect="request sleep, or power off where sleep is unavailable"),
                    event("request-refused", effect="the matching notice; the dialog stays"),
+                   event("no-controller",
+                         effect="nothing: gamepads are paired, and the no-controller state opens once the dialog closes"),
                    event("charger-connected", "pop",
                          effect="Charging notice; the place under it shows, focus as it was")]),
     overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-gone",
@@ -805,7 +811,7 @@ def node_lines(n):
         ("back_reason", n.back_reason), ("back_hint", n.back_hint), ("back_inner", n.back_inner),
         ("home", n.home if in_shell(n) else None), ("menu", n.menu), ("menu_else", n.menu_else),
         ("home_reason", n.home_reason), ("menu_hint", n.menu_hint),
-        ("editing", n.editing), ("ended_by_events", n.ended_by_events), ("any_button", n.any_button),
+        ("editing", n.editing), ("ended_by_events", n.ended_by_events),
         ("slots", n.slots), ("ends_with_game", n.ends_with_game), ("admits", n.admits)])
     for a in n.actions:
         lines += action_lines(a)

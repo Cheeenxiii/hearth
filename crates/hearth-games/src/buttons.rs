@@ -136,6 +136,12 @@ impl ButtonPlaces {
         self.0.get(&button).copied()
     }
 
+    /// The console's button at `place`, if any.
+    pub fn at(&self, place: Position) -> Option<GameButton> {
+        self.iter()
+            .find_map(|(button, at)| (at == place).then_some(button))
+    }
+
     /// Moves `button` to `place`; the button that was there takes its old one.
     pub fn put(&mut self, button: GameButton, place: Position) {
         let Some(old) = self.get(button) else {
@@ -252,11 +258,9 @@ impl ConsoleButtons {
     /// buttons at `places`. A button with none of them on it stays itself,
     /// unless the game would take it for one of the console's.
     pub fn seen(&self, places: &ButtonPlaces) -> SeenButtons {
-        SeenButtons(Position::ALL.map(|position| {
-            match places.iter().find(|&(_, place)| place == position) {
-                Some((button, _)) => self.original.get(button),
-                None => (!self.original().any(|(_, place)| place == position)).then_some(position),
-            }
+        SeenButtons(Position::ALL.map(|position| match places.at(position) {
+            Some(button) => self.original.get(button),
+            None => (!self.original().any(|(_, place)| place == position)).then_some(position),
         }))
     }
 }

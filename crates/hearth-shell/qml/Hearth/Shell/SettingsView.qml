@@ -159,7 +159,7 @@ Item {
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
         case Shell.ButtonsInGamesRow:
-            return Strings.buttonLayouts;
+            return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
         case Shell.InterfaceSoundsRow:
             return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:

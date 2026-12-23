@@ -1,0 +1,111 @@
+Run the game in step with the frontend
+
+With OpenGL the game runs on a thread of its own, which went on after retro_run
+until it was some frames ahead: it wrote to its saves while the frontend was
+paused, and to the buffer of its sound while the frontend read it. The thread now
+runs the one frame that retro_run waits for.
+
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 18f01bb..5032622 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -7,6 +7,7 @@
+ #include <cstdlib>
+ #include <mutex>
+ #include <unistd.h>
++#include <condition_variable>
+ 
+ #include "Common/CPUDetect.h"
+ #include "Common/Log.h"
+@@ -1362,6 +1363,11 @@ namespace Libretro
+    static std::atomic<bool> gameEnded(false);
+ 
+    static std::thread emuThread;
++   // Whether the game owes the frontend a frame. It runs for nothing else.
++   static bool frameDue = false;
++   static std::mutex frameMutex;
++   static std::condition_variable frameCond;
++
+    static void EmuFrame()
+    {
+       ctx->SetRenderTarget();
+@@ -1428,8 +1434,18 @@ namespace Libretro
+                emuThreadState = EmuThreadState::RUNNING;
+                [[fallthrough]];
+             case EmuThreadState::RUNNING:
++            {
++               std::unique_lock<std::mutex> lock(frameMutex);
++               frameCond.wait(lock, [] { return frameDue || emuThreadState != EmuThreadState::RUNNING; });
++               if (!frameDue)
++                  break;
++               lock.unlock();
+                EmuFrame();
++               lock.lock();
++               frameDue = false;
++               frameCond.notify_all();
+                break;
++            }
+             case EmuThreadState::PAUSE_REQUESTED:
+                emuThreadState = EmuThreadState::PAUSED;
+                [[fallthrough]];
+@@ -1444,6 +1460,30 @@ namespace Libretro
+       }
+    }
+ 
++   // Runs the game for one frame on its thread, and draws it on this one.
++   static bool EmuThreadRunFrame()
++   {
++      {
++         std::lock_guard<std::mutex> lock(frameMutex);
++         frameDue = true;
++      }
++      frameCond.notify_all();
++      const bool drawn = ctx->ThreadFrame(true);
++      std::unique_lock<std::mutex> lock(frameMutex);
++      frameCond.wait(lock, [] { return !frameDue; });
++      return drawn;
++   }
++
++   // Asks the thread, which waits for a frame to run, for another state.
++   static void EmuThreadRequest(EmuThreadState state)
++   {
++      {
++         std::lock_guard<std::mutex> lock(frameMutex);
++         emuThreadState = state;
++      }
++      frameCond.notify_all();
++   }
++
+    void EmuThreadStart()
+    {
+       EmuThreadState state = emuThreadState;
+@@ -1466,7 +1506,7 @@ namespace Libretro
+       if (emuThreadState != EmuThreadState::RUNNING)
+          return;
+ 
+-      emuThreadState = EmuThreadState::QUIT_REQUESTED;
++      EmuThreadRequest(EmuThreadState::QUIT_REQUESTED);
+ 
+       // Need to keep eating frames to allow the EmuThread to exit correctly.
+       ctx->ThreadFrameUntilCondition([]() -> bool {
+@@ -1483,10 +1523,7 @@ namespace Libretro
+       if (emuThreadState != EmuThreadState::RUNNING)
+          return;
+ 
+-      emuThreadState = EmuThreadState::PAUSE_REQUESTED;
+-
+-      // Is this safe?
+-      ctx->ThreadFrame(true); // Eat 1 frame
++      EmuThreadRequest(EmuThreadState::PAUSE_REQUESTED);
+ 
+       while (emuThreadState != EmuThreadState::PAUSED)
+          sleep_ms(1, "libretro-pause-poll");
+@@ -1787,7 +1824,7 @@ void retro_run(void)
+       if (emuThreadState != EmuThreadState::RUNNING)
+          EmuThreadStart();
+ 
+-      if (!ctx->ThreadFrame(true))
++      if (!EmuThreadRunFrame())
+       {
+          VsyncSwapIntervalDetect();
+          return;

@@ -132,7 +132,6 @@ impl Environment {
                 unsafe { self.set_hardware(data.cast::<ffi::HwRenderCallback>()) }
             }
             ffi::ENVIRONMENT_GET_SYSTEM_DIRECTORY => {
-                // The image ships no firmware: the directory is empty.
                 // SAFETY: the command takes `const char **`; the string lives
                 // as long as the core.
                 unsafe { write(data.cast::<*const c_char>(), self.system_directory.as_ptr()) };

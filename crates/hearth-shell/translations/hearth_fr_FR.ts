@@ -31,15 +31,42 @@
     </message>
 </context>
 <context>
+    <name>BatteryLevel</name>
+    <message>
+        <source>%1 %</source>
+        <extracomment>The charge of the battery: %1 is a percentage.</extracomment>
+        <translation>%1&#xa0;%</translation>
+    </message>
+</context>
+<context>
     <name>ChooseButtonDialog</name>
     <message>
-        <source>Press the button for %1</source>
-        <extracomment>%1 is a button of a game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
-        <translation>Appuyez sur le bouton pour %1</translation>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
     </message>
     <message>
-        <source>If another one uses that button, the two trade places. Wait a moment to change nothing.</source>
-        <translation>Si un autre bouton s’y trouve déjà, les deux sont échangés. Attendez un instant pour ne rien changer.</translation>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>acts in this game as</source>
+        <extracomment>The title of a list of the buttons of a game&apos;s own console, after the drawing of a button of the player&apos;s controller.</extracomment>
+        <translation>devient dans ce jeu</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <extracomment>Of the button of a list that is chosen now.</extracomment>
+        <translation>Actuel</translation>
+    </message>
+    <message>
+        <source>Trades with</source>
+        <extracomment>Before the drawing of a button of the controller: choosing this one makes the two trade places.</extracomment>
+        <translation>Échange avec</translation>
+    </message>
+    <message>
+        <source>Taken from</source>
+        <extracomment>Before the drawing of a button of the controller, which does this now and will do nothing.</extracomment>
+        <translation>Pris à</translation>
     </message>
 </context>
 <context>
@@ -91,6 +118,59 @@
         <source>To play %1</source>
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
+    </message>
+</context>
+<context>
+    <name>CriticalBattery</name>
+    <message>
+        <source>OK</source>
+        <extracomment>A button: closes the dialog of a battery almost empty.</extracomment>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Keep playing</source>
+        <extracomment>A button: goes back to the game paused under the dialog.</extracomment>
+        <translation>Continuer à jouer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Sleep</source>
+        <translation>Mettre en veille</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Connect the charger now.</source>
+        <translation>Branchez le chargeur maintenant.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde du jeu sera perdue.</translation>
+    </message>
+    <message>
+        <source>Connect the charger, or the console will power off in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>Battery almost empty</source>
+        <translation>Batterie presque vide</translation>
     </message>
 </context>
 <context>
@@ -275,8 +355,41 @@
         <translation>Disposition</translation>
     </message>
     <message>
-        <source>Choose which button of your controller presses it in this game.</source>
-        <translation>Choisissez le bouton de votre manette qui l’actionne dans ce jeu.</translation>
+        <source>Reset</source>
+        <extracomment>What a button does: the buttons of the game are again as Settings has them.</extracomment>
+        <translation>Réinitialiser</translation>
+    </message>
+    <message>
+        <source>Directions</source>
+        <extracomment>What the D-pad does in a game.</extracomment>
+        <translation>Directions</translation>
+    </message>
+    <message>
+        <source>on your controller does nothing in this game.</source>
+        <extracomment>After the drawing of a button of the player&apos;s controller.</extracomment>
+        <translation>de votre manette ne fait rien dans ce jeu.</translation>
+    </message>
+    <message>
+        <source>on your controller is %1 in this game.</source>
+        <extracomment>After the drawing of a button of the player&apos;s controller. %1 is a button of the game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
+        <translation>de votre manette fait %1 dans ce jeu.</translation>
+    </message>
+    <message>
+        <source>Each button is where the game&apos;s own controller had it.</source>
+        <translation>Chaque bouton est là où la manette du jeu l’avait.</translation>
+    </message>
+    <message>
+        <source>A is on the button marked A, when your controller has one.</source>
+        <translation>A est sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
+        <source>The buttons you chose for this game.</source>
+        <translation>Les boutons que vous avez choisis pour ce jeu.</translation>
+    </message>
+    <message>
+        <source>The choice of Buttons in games, in Settings.</source>
+        <extracomment>&quot;Buttons in games&quot; is the name of a setting.</extracomment>
+        <translation>Le choix fait dans Paramètres, à «&#xa0;Boutons dans les jeux&#xa0;».</translation>
     </message>
 </context>
 <context>
@@ -1089,6 +1202,10 @@
         <translation>Boutons dans les jeux</translation>
     </message>
     <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>«&#xa0;Disposition d’origine&#xa0;» laisse chaque bouton où la manette du jeu l’avait. «&#xa0;Lettres de la manette&#xa0;» met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
         <source>Sound</source>
         <translation>Son</translation>
     </message>
@@ -1608,6 +1725,10 @@
         <translation>Nintendo 3DS</translation>
     </message>
     <message>
+        <source>PlayStation Portable</source>
+        <translation>PlayStation Portable</translation>
+    </message>
+    <message>
         <source>Matching labels</source>
         <translation>Lettres de la manette</translation>
     </message>
@@ -1687,10 +1808,6 @@
         <translation>Manette %L1 déconnectée</translation>
     </message>
     <message>
-        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
-        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
-    </message>
-    <message>
         <source>Cross</source>
         <extracomment>The button of a PlayStation controller marked with a cross.</extracomment>
         <translation>Croix</translation>
@@ -1739,6 +1856,25 @@
     <message>
         <source>The console couldn&apos;t be reset</source>
         <translation>La console n’a pas pu être réinitialisée</translation>
+    </message>
+    <message>
+        <source>Battery low: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>Batterie faible&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Battery almost empty: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>Batterie presque vide&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Charging: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>En charge&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Battery charged</source>
+        <translation>Batterie chargée</translation>
     </message>
     <message>
         <source>The USB drive was removed. This console is unchanged.</source>

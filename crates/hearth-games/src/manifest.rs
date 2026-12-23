@@ -26,10 +26,11 @@ pub enum SystemId {
     Ps1,
     Nds,
     N3ds,
+    Psp,
 }
 
 impl SystemId {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Gba,
         Self::Gb,
         Self::Gbc,
@@ -39,6 +40,7 @@ impl SystemId {
         Self::Ps1,
         Self::Nds,
         Self::N3ds,
+        Self::Psp,
     ];
 
     /// The id used in manifests and in the `{system}` placeholder.
@@ -53,6 +55,7 @@ impl SystemId {
             Self::Ps1 => "ps1",
             Self::Nds => "nds",
             Self::N3ds => "3ds",
+            Self::Psp => "psp",
         }
     }
 }
@@ -527,7 +530,9 @@ exec = [
 
     #[test]
     fn system_ids_round_trip() -> TestResult {
-        let expected = ["gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds"];
+        let expected = [
+            "gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds", "psp",
+        ];
         assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
         for system in SystemId::ALL {
             assert_eq!(system.as_str().parse::<SystemId>()?, system);

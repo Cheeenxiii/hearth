@@ -22,8 +22,6 @@ QtObject {
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
 
-    readonly property string buttonLayouts: qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.")
-
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
     }
@@ -101,6 +99,8 @@ QtObject {
             return qsTr("Nintendo DS");
         case Shell.Nintendo3ds:
             return qsTr("Nintendo 3DS");
+        case Shell.PlayStationPortable:
+            return qsTr("PlayStation Portable");
         default:
             return "";
         }
@@ -401,8 +401,9 @@ QtObject {
         }
     }
 
-    // `name` is the game's title, the display's name or a version; `count` and
-    // `others` are games, or `count` is a player number.
+    // `name` is the game's title, the display's name, the battery's percentage
+    // or a version; `count` and `others` are games, or `count` is a player
+    // number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -508,6 +509,17 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.BatteryLow:
+            //: %1 is a percentage.
+            return qsTr("Battery low: %1 %").arg(name);
+        case Shell.BatteryAlmostEmpty:
+            //: %1 is a percentage.
+            return qsTr("Battery almost empty: %1 %").arg(name);
+        case Shell.Charging:
+            //: %1 is a percentage.
+            return qsTr("Charging: %1 %").arg(name);
+        case Shell.Charged:
+            return qsTr("Battery charged");
         case Shell.ControllerConnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 connected").arg(count);

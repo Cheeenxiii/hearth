@@ -1,0 +1,22 @@
+Ask for the OpenGL ES 3 context the renderer uses
+
+The core asked for OpenGL ES 2, on which its renderer works with less, and for a
+depth buffer in the frontend's framebuffer. It draws the console's frame buffer
+in one of its own, so nothing it draws in the frontend's needs a depth, unless
+the option ppsspp_skip_buffer_effects is on.
+
+diff --git a/libretro/LibretroGLContext.h b/libretro/LibretroGLContext.h
+index f02d84792..75ca310ee 100644
+--- a/libretro/LibretroGLContext.h
++++ b/libretro/LibretroGLContext.h
+@@ -10,3 +10,3 @@
+ #ifdef USING_GLES2
+-		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGLES2)
++		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGLES3, 3, 0)
+ #else
+@@ -16,2 +16,5 @@
+ 		hw_render_.bottom_left_origin = true;
++#ifdef USING_GLES2
++		hw_render_.depth = false;
++#endif
+ 	}

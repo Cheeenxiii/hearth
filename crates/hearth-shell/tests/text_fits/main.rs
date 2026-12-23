@@ -57,7 +57,9 @@ const NAMES: [&str; 7] = [GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE,
 const ROW_SLOTS: usize = 12;
 /// The entries of the HOME menu over a game, on a console with every one.
 const MENU_ENTRIES: usize = 6;
-const PLAYSTATION_BUTTONS: usize = 12;
+const CONTROLLER_BUTTONS: usize = 12;
+/// Those at the left of its drawing.
+const LEFT_BUTTONS: usize = 4;
 /// The version that an update brings.
 const VERSION: &str = "2027.12.28.1234";
 
@@ -393,16 +395,31 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
         );
         console.press(Action::Right);
     }
-    for button in 0..PLAYSTATION_BUTTONS {
-        console.press(Action::Down);
+    // Down the left side of the drawing, then across to the same row of the other.
+    console.press(Action::Down);
+    for button in 0..CONTROLLER_BUTTONS {
         check.home(
             &mut console,
             "GameButtons",
             &format!("buttons, button {button}"),
         );
+        if button + 1 == LEFT_BUTTONS {
+            console.press(Action::Right);
+            console.presses(&[Action::Up; LEFT_BUTTONS - 1]);
+        } else {
+            console.press(Action::Down);
+        }
     }
     console.press(Action::Accept);
     check.home(&mut console, "ChooseButtonDialog", "choosing a button");
+    console.press(Action::Up);
+    check.home(
+        &mut console,
+        "ChooseButtonDialog",
+        "choosing the button of another",
+    );
+    console.press(Action::Accept);
+    check.home(&mut console, "GameButtons", "buttons, a layout of its own");
 
     let mut console = Console::new(3, scale)?;
     console.suspend();
