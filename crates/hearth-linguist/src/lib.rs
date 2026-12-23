@@ -134,6 +134,8 @@ fn extract(root: &Path, name: &str, translation: &Translation) -> Result<()> {
     let mut lupdate = Command::new(host_tool("lupdate")?);
     lupdate
         .current_dir(root)
+        // Qt warns about any other encoding.
+        .env("LC_ALL", "C.UTF-8")
         .args(["-silent", "-no-obsolete", "-locations", "none"])
         .args(["-source-language", "en"])
         .arg("-I")
