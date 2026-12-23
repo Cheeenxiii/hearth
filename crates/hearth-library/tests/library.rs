@@ -23,7 +23,13 @@ use zip::{CompressionMethod, ZipWriter};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const SYSTEMS: &[SystemId] = &[SystemId::Gba, SystemId::Nes, SystemId::Snes, SystemId::Md];
+const SYSTEMS: &[SystemId] = &[
+    SystemId::Gba,
+    SystemId::Nes,
+    SystemId::Snes,
+    SystemId::Md,
+    SystemId::N3ds,
+];
 
 /// The headers of a 64 by 64 PNG image, all the library reads of a cover.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06\0\0\0\0\0\0\0\
@@ -431,6 +437,56 @@ fn zip_archives_contribute_each_game_they_hold() -> TestResult {
     let sonic = console.library.game(&id_of(b"sonic"))?.ok_or("sonic")?;
     assert_eq!(sonic.system, SystemId::Md);
     assert_eq!(fs::read(sonic.content)?, b"sonic");
+    Ok(())
+}
+
+/// The header of a Nintendo 3DS title whose flags say whether it is encrypted.
+fn n3ds_title(encrypted: bool) -> Vec<u8> {
+    let mut title = vec![0; 0x200];
+    title[0x100..0x104].copy_from_slice(b"NCCH");
+    title[0x18f] = if encrypted { 0 } else { 4 };
+    title
+}
+
+#[test]
+fn encrypted_games_are_refused_before_they_are_chosen() -> TestResult {
+    let console = Console::new()?;
+    let (encrypted, decrypted) = (n3ds_title(true), n3ds_title(false));
+    console.put("Locked.cxi", &encrypted)?;
+    console.put("Open.cxi", &decrypted)?;
+    console.put(
+        "both.zip",
+        &zip(&[("a/Locked too.cxi", &encrypted), ("Free.cxi", &decrypted)])?,
+    )?;
+    let manifest = "format = 1\ntitle = \"Sealed\"\nsystem = \"3ds\"\ngame = \"game.cxi\"\n";
+    console.put(
+        "sealed.hearth",
+        &package(manifest, ("game.cxi", &encrypted), None),
+    )?;
+
+    let contents = console.scan()?;
+    let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
+    assert_eq!(titles, ["Free", "Open"]);
+    let mut refused: Vec<_> = contents
+        .refused
+        .iter()
+        .map(|file| {
+            (
+                file.file.file.as_str(),
+                file.file.entry.as_deref(),
+                file.reason,
+            )
+        })
+        .collect();
+    refused.sort_by_key(|(file, ..)| *file);
+    assert_eq!(
+        refused,
+        [
+            ("Locked.cxi", None, Reason::Encrypted),
+            ("both.zip", Some("Locked too.cxi"), Reason::Encrypted),
+            ("sealed.hearth", None, Reason::Encrypted),
+        ]
+    );
     Ok(())
 }
 

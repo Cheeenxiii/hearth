@@ -38,6 +38,9 @@
  * frontend, and tells when it is given the context and when it loses it. After
  * LARGE_GPU_SUFFIX its frame OFF_FRAME is larger than the framebuffer.
  *
+ * When the game's content ends with HANG_SUFFIX, frame HANG_FRAME never ends,
+ * as when a crashed game takes its core with it.
+ *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
  * the frontend gives it, as cores that keep their own files do, and
  * UNLOAD_FILE, with the same bytes, as it unloads the game.
@@ -82,6 +85,8 @@
 #define LARGE_GPU_SUFFIX "LARGE GPU"
 #define SLOW_SUFFIX "SLOW"
 #define SLOW_SECONDS 8
+#define HANG_SUFFIX "HANG"
+#define HANG_FRAME 60
 #define FPS 60.0
 #define SAMPLE_RATE 32768.0
 #define TONE_HZ 1000.0
@@ -178,6 +183,7 @@ static bool doubles;
 static bool turns_off;
 static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
+static bool hangs;
 static uint32_t frames;
 static double phase;
 static double samples_owed;
@@ -336,6 +342,7 @@ bool retro_load_game(const struct retro_game_info *game)
         height = TALL_HEIGHT;
     doubles = ends_with(game, DOUBLED_SUFFIX);
     turns_off = ends_with(game, OFF_SUFFIX);
+    hangs = ends_with(game, HANG_SUFFIX);
     uses_gpu = ends_with(game, GPU_SUFFIX);
     draws_too_large = ends_with(game, LARGE_GPU_SUFFIX);
     if (uses_gpu) {
@@ -395,6 +402,8 @@ void retro_unload_game(void)
 void retro_run(void)
 {
     input_poll();
+    while (hangs && frames == HANG_FRAME)
+        pause();
     if (frames == 0) {
         loaded_save = save_complete();
         rumble_refused = rumble.set_rumble_state &&

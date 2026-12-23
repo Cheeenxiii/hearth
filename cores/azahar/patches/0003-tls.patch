@@ -1,0 +1,81 @@
+Leave out HTTPS
+
+ENABLE_TLS=OFF leaves out LibreSSL, whose licence includes OpenSSL's. An HTTPS
+request of an emulated application fails, as it does without a network. Random
+numbers come from Crypto++, which the emulator already uses.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 978a8c0..478c758 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -165,2 +165,3 @@ option(ENABLE_BUILTIN_CERTIFICATES "Enable the inclusion of the certificates of
+ option(ENABLE_DYNCOM "Enable the DynCom interpreter" ON)
++option(ENABLE_TLS "Enable HTTPS requests from emulated applications" ON)
+ 
+diff --git a/externals/CMakeLists.txt b/externals/CMakeLists.txt
+index 50dd278..a1f6236 100644
+--- a/externals/CMakeLists.txt
++++ b/externals/CMakeLists.txt
+@@ -333,3 +333,5 @@ endif()
+ # OpenSSL
+-if (USE_SYSTEM_OPENSSL)
++if (NOT ENABLE_TLS)
++    set(OPENSSL_LIBRARIES "")
++elseif (USE_SYSTEM_OPENSSL)
+     find_package(OpenSSL 1.1)
+@@ -374,3 +376,5 @@ else()
+ endif()
+-target_compile_options(httplib INTERFACE -DCPPHTTPLIB_OPENSSL_SUPPORT)
++if (ENABLE_TLS)
++    target_compile_options(httplib INTERFACE -DCPPHTTPLIB_OPENSSL_SUPPORT)
++endif()
+ target_link_libraries(httplib INTERFACE ${OPENSSL_LIBRARIES})
+diff --git a/src/core/hle/service/am/am.cpp b/src/core/hle/service/am/am.cpp
+index dd66e4f..29f8b50 100644
+--- a/src/core/hle/service/am/am.cpp
++++ b/src/core/hle/service/am/am.cpp
+@@ -11,3 +11,2 @@
+ #include <fmt/format.h>
+-#include <openssl/rand.h>
+ #include "common/alignment.h"
+@@ -43,2 +42,3 @@
+ #include "core/hle/service/fs/fs_user.h"
++#include "core/hle/service/ssl/ssl_c.h"
+ #include "core/hw/aes/key.h"
+@@ -5705,4 +5705,4 @@ void Module::Interface::ExportTicketWrapped(Kernel::HLERequestContext& ctx) {
+ 
+-    RAND_bytes(key.data(), static_cast<int>(key.size()));
+-    RAND_bytes(iv.data(), static_cast<int>(iv.size()));
++    SSL::GenerateRandomData(key);
++    SSL::GenerateRandomData(iv);
+ 
+diff --git a/src/core/hle/service/http/http_c.cpp b/src/core/hle/service/http/http_c.cpp
+index f28315c..7f6f6fa 100644
+--- a/src/core/hle/service/http/http_c.cpp
++++ b/src/core/hle/service/http/http_c.cpp
+@@ -504,2 +504,3 @@ void Context::MakeRequestSSL(httplib::Request& request, const Common::URLInfo& u
+                              std::vector<Context::RequestHeader>& pending_headers) {
++#ifdef CPPHTTPLIB_OPENSSL_SUPPORT
+     httplib::Error error{-1};
+@@ -558,2 +559,6 @@ void Context::MakeRequestSSL(httplib::Request& request, const Common::URLInfo& u
+     }
++#else
++    LOG_ERROR(Service_HTTP, "Request failed: this build has no HTTPS");
++    state = RequestState::Completed;
++#endif
+ 
+diff --git a/src/core/hle/service/ssl/ssl_c.cpp b/src/core/hle/service/ssl/ssl_c.cpp
+index c1011bb..96fbfec 100644
+--- a/src/core/hle/service/ssl/ssl_c.cpp
++++ b/src/core/hle/service/ssl/ssl_c.cpp
+@@ -4,3 +4,3 @@
+ 
+-#include <openssl/rand.h>
++#include <cryptopp/osrng.h>
+ #include "common/archives.h"
+@@ -77,3 +77,4 @@ void GenerateRandomData(std::vector<u8>& out) {
+     // Fill the output buffer with random data.
+-    RAND_bytes(out.data(), static_cast<int>(out.size()));
++    CryptoPP::AutoSeededRandomPool rng;
++    rng.GenerateBlock(out.data(), out.size());
+ }
