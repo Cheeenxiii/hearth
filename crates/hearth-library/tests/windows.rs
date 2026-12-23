@@ -1,6 +1,7 @@
 //! Windows games: the folders that hold one, their files, their saves.
 
 use std::fs;
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
@@ -138,6 +139,70 @@ fn what_is_no_windows_game_is_not_offered() -> TestResult {
     ])?;
     assert_eq!(console.titles(SYSTEMS)?, ["Other Game"]);
     assert_eq!(console.scan(SYSTEMS)?.refused, []);
+    Ok(())
+}
+
+/// The games of an emulator's folder, wherever they are in it, count and not its program.
+#[test]
+fn an_emulator_hides_none_of_its_games() -> TestResult {
+    let rom = b"a cartridge".as_slice();
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    archive.start_file("Zipped.gba", zip::write::SimpleFileOptions::default())?;
+    archive.write_all(rom)?;
+    let archive = archive.finish()?.into_inner();
+    let console = Console::new()?;
+    console.put(&[
+        ("Zips/emulator.exe", &program(300)),
+        ("Zips/roms/Zipped.zip", &archive),
+        ("Texts/emulator.exe", &program(300)),
+        ("Texts/roms/Cartridge.md", &[0; 0x2_0000]),
+        ("Texts/readme.md", b"read me"),
+        // A name the console cannot keep.
+        ("Names/emulator.exe", &program(300)),
+        ("Names/bad\\name", b"x"),
+        ("Names/roms/Named.gba", rom),
+    ])?;
+    let systems = &[SystemId::Gba, SystemId::Md, SystemId::Pc];
+    let titles = console.titles(systems)?;
+    for title in ["Zipped", "Cartridge", "Named"] {
+        assert!(titles.contains(&title.to_owned()), "{titles:?}");
+    }
+    assert!(
+        !titles
+            .iter()
+            .any(|title| ["Zips", "Texts", "Names"].contains(&&**title))
+    );
+    assert_eq!(console.scan(systems)?.refused, []);
+    Ok(())
+}
+
+/// What looks like a console's game in a Windows game is a file of that game.
+#[test]
+fn a_game_hides_what_is_in_it() -> TestResult {
+    let console = Console::new()?;
+    console.put(&[
+        ("Quest/Quest.exe", &program(300)),
+        ("Quest/readme.md", b"read me"),
+        ("Quest/music.cue", b"no sheet"),
+        ("Quest/Tools/Editor/Editor.exe", &program(300)),
+    ])?;
+    let found = console.scan(&[SystemId::Md, SystemId::Ps1, SystemId::Pc])?;
+    assert_eq!(found.games.len(), 1);
+    assert_eq!(found.games[0].title(), "Quest");
+    assert_eq!(found.refused, []);
+    Ok(())
+}
+
+#[test]
+fn a_folder_of_programs_is_no_game_without_the_rest_of_it() -> TestResult {
+    let console = Console::new()?;
+    console.put(&[
+        ("bin/x64/quest.exe", &program(300)),
+        ("Old Quest/System/Quest.exe", &program(300)),
+        ("Old Quest/Maps/one.map", b"a map"),
+        ("Old Quest/setup.exe", &program(900)),
+    ])?;
+    assert_eq!(console.titles(SYSTEMS)?, ["Old Quest"]);
     Ok(())
 }
 

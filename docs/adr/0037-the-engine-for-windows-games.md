@@ -21,13 +21,13 @@ Proton prepares a Windows environment (a "prefix") for each game. Prepared once,
 
 ### Finding a game
 A Windows game comes from a drive as the folder it has on a computer, whole ([0031](0031-games-of-several-files.md)). Nothing in such a folder says that it is a game, or which program starts it, so the scan decides from what is there:
-- **A folder is a game's when it directly holds a Windows program**, or holds one in a folder such as `bin` or `Binaries/Win64`. The search does not go further down a game's folder. The drive itself is never one, so a program alone at its root is not offered.
-- **Some programs do not count**: those that install, remove or repair a game, or report its crashes, by their names, and files that hold no program for a 32-bit or 64-bit PC. An installer alone is therefore not offered yet.
-- **A folder with a console's game file in it is an emulator's**: it is not offered, and the games in it are found one by one. Discs do not count, since old PC games have some, nor does `.md`, which is also the extension of a text.
-- **Of several programs**, the one that starts the game is rather one with windows, rather not a launcher, a server or a settings program, rather one whose name starts the folder's, and then the largest.
+- **A folder is a game's when it directly holds a Windows program**, or holds one in a folder where games keep them, such as `bin`, `System` or `Binaries/Win64`. A folder of such a name is a part of a game, never one: it is not offered, even when the folder above it is the drive itself. Everything below a game's folder is the game's, other programs included.
+- **A folder with games for a console in it is an emulator's**, or one where the player keeps everything: it is not offered, and what is in it is found as anywhere else. The scan therefore reads the whole drive first, archives and discs included, and decides on the folders last. A `.md` file counts only when it has the size of a cartridge, since it is also the extension of a text.
+- **Some programs do not count**: those that install, repair or remove a game, report its crashes, or play the games of another system, by their names, and files that hold no program for a 32-bit or 64-bit PC. An installer alone, or an old game that a store sells with DOSBox, is therefore not offered yet.
+- **Of several programs**, the one that starts the game is rather one with windows, rather one whose name starts the folder's, rather not a launcher, a server or a settings program, and then the largest.
 - **The title** is the name of the folder, cleaned as a file name is, and the cover an image with that name beside it.
 
-A wrong choice of program shows at the first start. Letting the player choose another, and reading what stores leave in the folders of their games, are not decided.
+These rules can be wrong: a program kept beside the folders of several games makes them one, and a game that keeps its program in a folder of another name is offered without the rest of its files. A wrong choice of program shows at the first start. Letting the player choose another, and reading what stores leave in the folders of their games, are not decided.
 
 ### Three layers
 The game sees one environment, an overlay mounted by the engine in its own mount namespace:

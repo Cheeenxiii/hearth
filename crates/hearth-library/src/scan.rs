@@ -2,7 +2,8 @@
 //!
 //! The scan walks the whole drive without hashing anything, so that the list of games is
 //! known within seconds of the drive being mounted. Titles of raw files are cleaned file
-//! names; a package gives its own. A candidate whose file name and size match the source
+//! names; a package gives its own. The folder of a Windows game is one game, unless there
+//! are games for a console in it ([`crate::windows`]). A candidate whose file name and size match the source
 //! of a game installed earlier is marked as already on the console (a heuristic: the copy
 //! decides by game id). Covers are found by name, as [`crate::cover`] describes, and read
 //! only when shown.
@@ -200,7 +201,7 @@ impl From<PackageError> for Reason {
     }
 }
 
-/// A file that will not be imported, and why.
+/// A file, or the folder of a Windows game, that will not be imported, and why.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NotImported {
     pub file: FileName,
@@ -213,7 +214,7 @@ pub struct DriveContents {
     /// New games by title, then games already on the console by title. Files of the same
     /// name and size are listed once.
     pub games: Vec<Candidate>,
-    /// Packages and game files that cannot be imported.
+    /// Packages, game files and folders of Windows games that cannot be imported.
     pub refused: Vec<NotImported>,
 }
 
@@ -237,7 +238,8 @@ impl Library {
         interrupt: &Interrupt,
         mut checked: impl FnMut(u64),
     ) -> Result<Option<DriveContents>> {
-        let mut contents = DriveContents::default();
+        let mut examined: Vec<(PathBuf, DriveContents)> = Vec::new();
+        let mut windows_games = Vec::new();
         let mut files = 0;
         let mut pending: Vec<_> = mounts
             .iter()
@@ -269,21 +271,16 @@ impl Library {
             };
             // The drive itself is no game's folder, whatever programs are on it.
             if depth > 0 && systems.contains(&SystemId::Pc) {
-                match examine_folder(&dir, cover, interrupt, &mut contents) {
-                    Ok(true) => {
-                        files += 1;
-                        checked(files);
-                        continue;
-                    }
-                    Ok(false) => {}
+                match windows::program_in(&dir) {
+                    Ok(Some(program)) => windows_games.push(WindowsGame {
+                        dir: dir.clone(),
+                        program,
+                        cover,
+                    }),
+                    Ok(None) => {}
                     Err(error) => {
-                        warn!(dir = %dir.display(), ?error, "cannot take the folder of a game");
-                        unread |= error == PackageError::Unreadable;
-                        contents.refused.push(NotImported {
-                            file: FileName::of(&dir),
-                            reason: error.into(),
-                        });
-                        continue;
+                        warn!(dir = %dir.display(), %error, "cannot look for a Windows game");
+                        unread = true;
                     }
                 }
             }
@@ -334,6 +331,7 @@ impl Library {
                     return Ok(None);
                 }
                 files += 1;
+                let mut contents = DriveContents::default();
                 unread |= !examine(
                     &path,
                     systems,
@@ -342,8 +340,16 @@ impl Library {
                     interrupt,
                     &mut contents,
                 );
+                examined.push((path, contents));
                 checked(files);
             }
+        }
+
+        for game in windows_games {
+            if interrupt.get().is_some() {
+                return Ok(None);
+            }
+            unread |= !game.examine(&mut examined, interrupt);
         }
 
         // The last file may have ended early.
@@ -353,6 +359,12 @@ impl Library {
         // What could not be read may be the start of a removal.
         if unread && interrupt.wait(REMOVAL_REPORTED_WITHIN).is_some() {
             return Ok(None);
+        }
+
+        let mut contents = DriveContents::default();
+        for (_, mut part) in examined {
+            contents.games.append(&mut part.games);
+            contents.refused.append(&mut part.refused);
         }
 
         // Of files with the same name and size, listed once, one with an image beside it
@@ -389,30 +401,56 @@ fn cover_beside(image: Option<(&PathBuf, ArtFormat)>) -> Option<Cover> {
     })
 }
 
-/// Adds the Windows game whose folder is `dir`, if it is one's, to `contents`; whether it
-/// is.
-fn examine_folder(
-    dir: &Path,
+/// A folder with a Windows program that may start a game.
+struct WindowsGame {
+    dir: PathBuf,
+    /// Path of the program below the folder.
+    program: String,
     cover: Option<Cover>,
-    interrupt: &Interrupt,
-    contents: &mut DriveContents,
-) -> Result<bool, PackageError> {
-    let Some(files) = windows::game_in(dir, interrupt)? else {
-        return Ok(false);
-    };
-    let source = Source::Folder {
-        path: dir.to_owned(),
-    };
-    contents.games.push(Candidate {
-        title: title::clean(&FileName::of(dir).file),
-        size: size_of(0, &files),
-        already_on_console: false,
-        format: windows::FORMAT,
-        source,
-        files,
-        cover,
-    });
-    Ok(true)
+}
+
+impl WindowsGame {
+    /// Makes the folder one game in `examined`, what the drive holds by path, in place of
+    /// what was found in it. Changes nothing if the folder is in such a game, or holds
+    /// games for a console. False when the drive failed a read.
+    fn examine(self, examined: &mut Vec<(PathBuf, DriveContents)>, interrupt: &Interrupt) -> bool {
+        let is_no_game = examined.iter().any(|(path, contents)| {
+            let is_console_game =
+                |game: &Candidate| windows::is_console_game(game.format.extension, game.size);
+            self.dir.starts_with(path)
+                || (path.starts_with(&self.dir) && contents.games.iter().any(is_console_game))
+        });
+        if is_no_game {
+            return true;
+        }
+        let mut contents = DriveContents::default();
+        let mut read = true;
+        match windows::files_of(&self.dir, &self.program, interrupt) {
+            Ok(Some(files)) => contents.games.push(Candidate {
+                title: title::clean(&FileName::of(&self.dir).file),
+                size: size_of(0, &files),
+                already_on_console: false,
+                format: windows::FORMAT,
+                source: Source::Folder {
+                    path: self.dir.clone(),
+                },
+                files,
+                cover: self.cover,
+            }),
+            Ok(None) => return true,
+            Err(error) => {
+                warn!(dir = %self.dir.display(), ?error, "cannot take the folder of a game");
+                read = error != PackageError::Unreadable;
+                contents.refused.push(NotImported {
+                    file: FileName::of(&self.dir),
+                    reason: error.into(),
+                });
+            }
+        }
+        examined.retain(|(path, _)| !path.starts_with(&self.dir));
+        examined.push((self.dir, contents));
+        read
+    }
 }
 
 /// Adds what the file at `path` holds to `contents`; false when the drive failed a read.

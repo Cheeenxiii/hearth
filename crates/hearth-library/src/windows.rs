@@ -21,36 +21,55 @@ pub(crate) const FORMAT: GameFormat = GameFormat {
 const PROGRAM_EXTENSION: &str = "exe";
 
 /// Folders in which a game keeps its program, away from the rest of its files.
-const PROGRAM_FOLDERS: &[&str] = &[
-    "bin", "bin32", "bin64", "binaries", "win32", "win64", "x64", "x86",
-];
+const PROGRAM_FOLDERS: &[&str] = &["bin", "binaries", "game", "release", "system"];
+
+/// Starts of the names of such folders that say for which computers the program is, as in
+/// `x64_dx12`.
+const PLATFORM_FOLDERS: &[&str] = &["bin32", "bin64", "win32", "win64", "winx64", "x64", "x86"];
 
 /// How deep a program may be in such folders, as in `Binaries/Win64`.
 const PROGRAM_DEPTH: usize = 2;
 
-/// Starts of the names of programs that come with a game and never start it: those that
-/// install or remove it, install what it needs, or report its crashes.
-const HELPERS: &[&str] = &[
-    "crash",
-    "directx",
-    "dotnet",
-    "dxsetup",
-    "dxwebsetup",
+/// Ends of a word in the names of programs that install, repair or remove a game, or that a
+/// disc starts to offer it.
+const INSTALLERS: &[&str] = &[
+    "autoplay",
+    "autorun",
     "install",
+    "installer",
+    "repair",
+    "setup",
+];
+
+/// Parts of the names of programs that remove a game, install what it needs, report its
+/// crashes, or play the games of another system and need to be told which.
+const HELPERS: &[&str] = &[
+    "crashhandler",
+    "crashpad",
+    "crashreport",
+    "crashsender",
+    "directx",
+    "dosbox",
+    "dotnet",
     "oalinst",
     "physx",
-    "setup",
-    "unins",
-    "unitycrashhandler",
-    "vc_redist",
+    "scummvm",
+    "unins0",
+    "uninstall",
     "vcredist",
 ];
 
-/// Ends of the names of programs that go with a game, and start it only when nothing else
-/// does.
+/// Last words of the names of programs that go with a game, and start it only when nothing
+/// else does.
 const COMPANIONS: &[&str] = &[
     "config", "editor", "launcher", "server", "settings", "updater",
 ];
+
+/// Extension of Mega Drive games, and of the texts that come with many programs.
+const TEXT_OR_CARTRIDGE: &str = "md";
+
+/// What the size of a Mega Drive cartridge is a multiple of.
+const CARTRIDGE_BANK: u64 = 0x1_0000;
 
 /// Most files a game may have, and how deep.
 const FILES_LIMIT: usize = 200_000;
@@ -63,43 +82,46 @@ const LITTER: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
 struct Program {
     /// Below the game's folder.
     path: String,
-    /// Lowercase, without its extension.
+    /// Letters and digits of its name, lowercase, without its extension.
     name: String,
+    is_companion: bool,
     size: u64,
     has_window: bool,
 }
 
-/// The files of the Windows game in the folder `dir`, the program that starts it first, or
-/// `None` if the folder holds no such game, or once `interrupt` is set.
-pub(crate) fn game_in(
-    dir: &Path,
-    interrupt: &Interrupt,
-) -> Result<Option<Vec<GameFile>>, PackageError> {
-    let mut programs = Vec::new();
-    find_programs(dir, "", 0, &mut programs).map_err(package::from_io)?;
+/// The program that starts the Windows game in the folder `dir`, by its path below it.
+/// `None` if the folder holds no such game, or is where a game keeps its program.
+pub(crate) fn program_in(dir: &Path) -> io::Result<Option<String>> {
     let folder = dir
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let Some(program) = main_program(programs, &folder) else {
-        return Ok(None);
-    };
-    let Some(mut files) = files_of(dir, interrupt)? else {
-        return Ok(None);
-    };
-    if files.iter().any(|file| is_cartridge(&file.path)) {
+    if keeps_programs(&folder) {
         return Ok(None);
     }
-    files.sort_by(|a, b| (a.path != program.path, &a.path).cmp(&(b.path != program.path, &b.path)));
-    files::distinct(files).map(Some)
+    let mut programs = Vec::new();
+    find_programs(dir, "", 0, &mut programs)?;
+    Ok(main_program(programs, &folder).map(|program| program.path))
 }
 
-/// Whether a file is a game for a console: the folder is then an emulator's, and the
-/// games in it are found one by one. Many games have a `readme.md`.
-fn is_cartridge(path: &str) -> bool {
-    format::file_type(path).is_some_and(|kind| {
-        matches!(kind.system, System::Of(_)) && format::extension_of(path).as_deref() != Some("md")
-    })
+/// Whether what a game file is named and sized like is a game for a console. A folder that
+/// holds one is an emulator's, and the games in it are found one by one.
+pub(crate) fn is_console_game(extension: &str, size: u64) -> bool {
+    extension != TEXT_OR_CARTRIDGE || (size > 0 && size.is_multiple_of(CARTRIDGE_BANK))
+}
+
+/// Whether the file is a cartridge of a console, even one that this console does not run.
+fn is_cartridge(file: &GameFile) -> bool {
+    let is_named_so =
+        format::file_type(&file.path).is_some_and(|kind| matches!(kind.system, System::Of(_)));
+    let extension = format::extension_of(&file.path).unwrap_or_default();
+    is_named_so && is_console_game(&extension, file.found.size)
+}
+
+fn keeps_programs(folder: &str) -> bool {
+    let name = letters(folder);
+    PROGRAM_FOLDERS.contains(&name.as_str())
+        || PLATFORM_FOLDERS.iter().any(|start| name.starts_with(start))
 }
 
 /// Adds the programs of the folder `dir`, at `below` in the game's.
@@ -116,10 +138,7 @@ fn find_programs(
         };
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            let holds_programs = PROGRAM_FOLDERS
-                .iter()
-                .any(|folder| name.eq_ignore_ascii_case(folder));
-            if holds_programs && depth < PROGRAM_DEPTH {
+            if keeps_programs(&name) && depth < PROGRAM_DEPTH {
                 find_programs(
                     &entry.path(),
                     &format!("{below}{name}/"),
@@ -139,8 +158,8 @@ fn find_programs(
 
 /// The program in a file, unless it is none that Windows runs, or a helper.
 fn program(entry: &DirEntry, name: &str, below: &str) -> io::Result<Option<Program>> {
-    let stem = format::stem(name).to_lowercase();
-    if HELPERS.iter().any(|helper| stem.starts_with(helper)) {
+    let stem = format::stem(name);
+    if is_helper(stem) {
         return Ok(None);
     }
     let Some(has_window) = has_window(&entry.path())? else {
@@ -148,10 +167,39 @@ fn program(entry: &DirEntry, name: &str, below: &str) -> io::Result<Option<Progr
     };
     Ok(Some(Program {
         path: format!("{below}{name}"),
-        name: stem,
+        name: letters(stem),
+        is_companion: is_companion(stem),
         size: entry.metadata()?.len(),
         has_window,
     }))
+}
+
+fn is_helper(stem: &str) -> bool {
+    let name = letters(stem);
+    HELPERS.iter().any(|part| name.contains(part))
+        || words(stem)
+            .iter()
+            .any(|word| INSTALLERS.iter().any(|end| word.ends_with(end)))
+}
+
+fn is_companion(stem: &str) -> bool {
+    words(stem)
+        .last()
+        .is_some_and(|word| COMPANIONS.contains(&word.as_str()))
+}
+
+/// The words of a name, lowercase, as in `StarQuest-setup_x64`.
+fn words(name: &str) -> Vec<String> {
+    let mut spaced = String::new();
+    let mut after_small = false;
+    for c in name.chars() {
+        if c.is_uppercase() && after_small {
+            spaced.push(' ');
+        }
+        spaced.push(if c.is_alphanumeric() { c } else { ' ' });
+        after_small = c.is_lowercase();
+    }
+    spaced.split_whitespace().map(str::to_lowercase).collect()
 }
 
 /// Whether the program in the file at `path` is one with windows, rather than one for a
@@ -191,18 +239,16 @@ fn has_window(path: &Path) -> io::Result<Option<bool>> {
     })
 }
 
-/// The program that starts the game of `folder`: rather one with windows, not a companion,
-/// named like the folder, and then the largest.
+/// The program that starts the game of `folder`: rather one with windows, named like
+/// the folder, not a companion, and then the largest.
 fn main_program(programs: Vec<Program>, folder: &str) -> Option<Program> {
     let folder = letters(folder);
     programs.into_iter().min_by_key(|program| {
-        let name = letters(&program.name);
-        let is_companion = COMPANIONS.iter().any(|end| name.ends_with(end));
-        let is_namesake = !name.is_empty() && folder.starts_with(&name);
+        let is_namesake = !program.name.is_empty() && folder.starts_with(&program.name);
         (
             !program.has_window,
-            is_companion,
             !is_namesake,
+            program.is_companion,
             Reverse(program.size),
             program.path.clone(),
         )
@@ -217,8 +263,13 @@ fn letters(name: &str) -> String {
         .collect()
 }
 
-/// Every file below `dir`, but those computers add; `None` once `interrupt` is set.
-fn files_of(dir: &Path, interrupt: &Interrupt) -> Result<Option<Vec<GameFile>>, PackageError> {
+/// The files of the Windows game in the folder `dir`, its `program` first, without those
+/// computers add. `None` if a cartridge is among them, or once `interrupt` is set.
+pub(crate) fn files_of(
+    dir: &Path,
+    program: &str,
+    interrupt: &Interrupt,
+) -> Result<Option<Vec<GameFile>>, PackageError> {
     let mut files = Vec::new();
     let mut pending: Vec<(PathBuf, String, usize)> = vec![(dir.to_owned(), String::new(), 0)];
     while let Some((dir, below, depth)) = pending.pop() {
@@ -251,7 +302,11 @@ fn files_of(dir: &Path, interrupt: &Interrupt) -> Result<Option<Vec<GameFile>>, 
             }
         }
     }
-    Ok(Some(files))
+    if files.iter().any(is_cartridge) {
+        return Ok(None);
+    }
+    files.sort_by(|a, b| (a.path != program, &a.path).cmp(&(b.path != program, &b.path)));
+    files::distinct(files).map(Some)
 }
 
 #[cfg(test)]
@@ -261,7 +316,8 @@ mod tests {
     fn program(path: &str, size: u64, has_window: bool) -> Program {
         Program {
             path: path.to_owned(),
-            name: format::stem(path).to_lowercase(),
+            name: letters(format::stem(path)),
+            is_companion: is_companion(format::stem(path)),
             size,
             has_window,
         }
@@ -298,10 +354,56 @@ mod tests {
     }
 
     #[test]
-    fn a_console_game_makes_the_folder_an_emulators() {
-        assert!(is_cartridge("roms/Game.sfc"));
-        assert!(!is_cartridge("README.md"));
-        assert!(!is_cartridge("music/disc.cue"));
-        assert!(!is_cartridge("data.pak"));
+    fn a_namesake_starts_the_game_whatever_its_last_word() {
+        let programs = vec![
+            program("Observer.exe", 100, true),
+            program("Tool.exe", 900, true),
+        ];
+        assert_eq!(
+            chosen(programs, "Observer").as_deref(),
+            Some("Observer.exe")
+        );
+        assert!(!is_companion("Observer"));
+        assert!(is_companion("quest-server") && is_companion("QuestLauncher"));
+    }
+
+    #[test]
+    fn programs_that_install_or_report_never_start_a_game() {
+        for name in [
+            "setup",
+            "Quest-1.0-Setup",
+            "questsetup",
+            "QuestInstaller",
+            "UE4PrereqSetup_x64",
+            "unins000",
+            "vc_redist.x64",
+            "AUTORUN",
+            "UnityCrashHandler64",
+            "CrashReportClient",
+            "DOSBox",
+        ] {
+            assert!(is_helper(name), "{name}");
+        }
+        for name in ["CrashQuest", "Crashlands", "Quest", "Unison"] {
+            assert!(!is_helper(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_folder_named_for_programs_is_part_of_a_game() {
+        for name in ["bin", "Binaries", "System", "Win64", "x64_dx12", "win_x64"] {
+            assert!(keeps_programs(name), "{name}");
+        }
+        for name in ["Quest", "Quest-win64", "Binary Quest", "Games"] {
+            assert!(!keeps_programs(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_no_cartridge() {
+        assert!(is_console_game("sfc", 1000));
+        assert!(is_console_game("md", 0x8_0000));
+        assert!(!is_console_game("md", 5321));
+        assert!(!is_console_game("md", 0));
     }
 }
