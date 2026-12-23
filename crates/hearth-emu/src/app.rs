@@ -4,15 +4,16 @@ use std::ffi::c_uint;
 use std::time::{Duration, Instant};
 
 use calloop::{LoopSignal, PostAction};
+use hearth_engine::control::{Command, Publisher, Request, State, Status};
+use hearth_engine::{Picture, PictureSettings};
 
 use crate::audio::Audio;
-use crate::control::{Command, Publisher, Request, State, Status};
 use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
 use crate::touch::TouchScreen;
-use crate::video::{CoreContext, Picture, PictureSettings, Screens, TOUCH_SCREEN};
+use crate::video::{CoreContext, Screens, TOUCH_SCREEN};
 use crate::wayland::{Event, Touch, Wayland};
 
 /// The player who holds the stylus: consoles with a touch screen have one.

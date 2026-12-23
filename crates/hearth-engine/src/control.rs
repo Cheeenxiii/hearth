@@ -36,8 +36,8 @@ use zbus::connection::Builder;
 use zbus::object_server::{Interface, InterfaceRef};
 use zbus::{Connection, Guid, Variant, fdo, interface};
 
-use crate::save::SaveError;
-use crate::video::{Picture, PictureSettings, Surround};
+use crate::save_error::SaveError;
+use crate::settings::{Picture, PictureSettings, Surround};
 
 /// Object path of the game interface.
 const PATH: &str = "/org/hearth/Game1";
@@ -46,12 +46,12 @@ const PATH: &str = "/org/hearth/Game1";
 /// file descriptors, so that a persistent error cannot spin a core.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Whether the engine is emulating.
+/// Whether the game runs, as the engine last reported it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Frames are being emulated.
+    /// The game runs.
     Running,
-    /// Emulation is stopped, audio corked and the save written.
+    /// `Pause()` was obeyed.
     Paused,
 }
 
@@ -78,14 +78,6 @@ pub struct Status {
     pub picture: PictureSettings,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
-}
-
-fn save_error_str(error: Option<SaveError>) -> &'static str {
-    match error {
-        None => "",
-        Some(SaveError::NoSpace) => "no-space",
-        Some(SaveError::Failed) => "failed",
-    }
 }
 
 /// What a client asked the engine to do.
@@ -385,7 +377,11 @@ impl Game {
 
     #[zbus(property)]
     async fn save_error(&self) -> String {
-        save_error_str(self.shared.status().save_error).to_owned()
+        self.shared
+            .status()
+            .save_error
+            .map_or("", SaveError::as_str)
+            .to_owned()
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
