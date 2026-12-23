@@ -29,6 +29,9 @@ const UPDATE_BEING_WRITTEN: Event = Event {
     fields: &[],
 };
 
+/// The unit of InputPlumber.
+pub const INPUT_PLUMBER: &str = "inputplumber.service";
+
 /// The options of systemctl that select the player's service manager.
 const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
 
@@ -401,7 +404,7 @@ impl Driver {
     /// Kills InputPlumber as a crash would, and waits until the game can be played with the
     /// gamepad again.
     pub fn kill_input_plumber(&mut self) -> Result<()> {
-        systemctl(&[], &["kill", "--signal=SIGKILL", "inputplumber.service"])?;
+        systemctl(&[], &["kill", "--signal=SIGKILL", INPUT_PLUMBER])?;
         println!("InputPlumber killed");
         self.wait(&[INPUT_PLUMBER_GONE])?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
@@ -409,7 +412,7 @@ impl Driver {
 }
 
 /// Has the service manager that `manager`, options of systemctl, selects do `command`.
-fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
+pub fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
     let status = Command::new("systemctl")
         .args(manager)
         .args(command)
