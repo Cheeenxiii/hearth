@@ -2,7 +2,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The right group of the status bar: the battery, then the time.
+// The right group of the status bar: the Wi-Fi icon while the console is
+// connected by Wi-Fi, the battery, then the time.
 Row {
     id: root
 
@@ -10,6 +11,14 @@ Row {
     required property Metrics metrics
 
     spacing: metrics.space5
+
+    Icon {
+        visible: root.shell.wifiConnected
+        anchors.verticalCenter: parent.verticalCenter
+        size: root.metrics.iconSize
+        name: "wifi-high"
+        color: Tokens.textPrimary
+    }
 
     BatteryLevel {
         anchors.verticalCenter: parent.verticalCenter

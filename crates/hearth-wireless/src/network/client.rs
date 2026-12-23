@@ -1,5 +1,6 @@
 //! The client's loop: signals, commands, scans and reports.
 
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future;
 use std::io;
@@ -67,6 +68,7 @@ pub(super) async fn serve_through(
         limits,
         scanning: false,
         performing: None,
+        queued: VecDeque::new(),
         lost: false,
     };
     loop {
@@ -143,6 +145,8 @@ struct Client<R> {
     scanning: bool,
     /// The command that NetworkManager has not answered yet.
     performing: Option<Command>,
+    /// Commands already read from the channel, to be planned before those still in it.
+    queued: VecDeque<Command>,
     /// NetworkManager cannot be followed, and the log says so.
     lost: bool,
 }
@@ -158,9 +162,33 @@ impl<R: Fn(Event)> Client<R> {
     /// Takes in that NetworkManager is gone.
     fn stop(&mut self) {
         if let Some(command) = self.performing.take() {
-            (self.report)(Event::Refused(command, Refusal::Unavailable));
+            self.refuse(command, Refusal::Unavailable);
+        }
+        while let Some(command) = self.queued.pop_front() {
+            self.turn_down(command);
         }
         self.report(None);
+    }
+
+    /// Tells that `command` was not carried out, unless it is a join that the player has
+    /// cancelled since: its answer could be taken for that of the next one.
+    fn refuse(&mut self, command: Command, refusal: Refusal) {
+        while let Ok(next) = self.commands.try_recv() {
+            self.queued.push_back(next);
+        }
+        let cancelled =
+            matches!(command, Command::Join { .. }) && self.queued.contains(&Command::CancelJoin);
+        if !cancelled {
+            (self.report)(Event::Refused(command, refusal));
+        }
+    }
+
+    /// Answers a command while NetworkManager does not run.
+    fn turn_down(&mut self, command: Command) {
+        match command {
+            Command::Scan(on) => self.scanning = on,
+            command => (self.report)(Event::Refused(command, Refusal::Unavailable)),
+        }
     }
 
     /// Turns commands down until `wait` ends; `None` once their channel is closed.
@@ -171,10 +199,7 @@ impl<R: Fn(Event)> Client<R> {
             match select(&mut wait, command).await {
                 Either::Left((output, _)) => return Some(output),
                 Either::Right((Err(_), _)) => return None,
-                Either::Right((Ok(Command::Scan(on)), _)) => self.scanning = on,
-                Either::Right((Ok(command), _)) => {
-                    (self.report)(Event::Refused(command, Refusal::Unavailable));
-                }
+                Either::Right((Ok(command), _)) => self.turn_down(command),
             }
         }
     }
@@ -250,16 +275,22 @@ impl<R: Fn(Event)> Client<R> {
                 (self.report)(Event::Found { ssid, network });
             }
             let complete = model.is_complete();
-            let wake = wake(
-                owners,
-                &mut signals,
-                &mut jobs,
-                report_at.filter(|_| complete),
-                model.wake(),
-                scan_at,
-                (complete && self.performing.is_none()).then_some(&self.commands),
-            );
-            let wake = wake.await;
+            let ready = complete && self.performing.is_none();
+            let wake = match self.queued.pop_front_if(|_| ready) {
+                Some(command) => Wake::Command(Some(command)),
+                None => {
+                    wake(
+                        owners,
+                        &mut signals,
+                        &mut jobs,
+                        report_at.filter(|_| complete),
+                        model.wake(),
+                        scan_at,
+                        ready.then_some(&self.commands),
+                    )
+                    .await
+                }
+            };
             let mut take_in = |signal: &Message| {
                 if let Some(change) = bus::read_signal(signal) {
                     model.apply(change);
@@ -325,7 +356,7 @@ impl<R: Fn(Event)> Client<R> {
                         (Ok(Some(active)), _) => model.join_accepted(active),
                         (Err(refusal), Some(command)) => {
                             model.refused(&command);
-                            (self.report)(Event::Refused(command, refusal));
+                            self.refuse(command, refusal);
                         }
                         _ => {}
                     }

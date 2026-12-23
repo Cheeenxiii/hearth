@@ -1382,6 +1382,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-test-networkmanager"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "futures-util",
+ "serde",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-test-pipewire"
 version = "0.0.0"
 dependencies = [
@@ -1437,6 +1448,7 @@ dependencies = [
  "futures-util",
  "hearth-test-bluez",
  "hearth-test-inputplumber",
+ "hearth-test-networkmanager",
  "serde",
  "tempfile",
  "thiserror 2.0.21",
@@ -3485,6 +3497,7 @@ dependencies = [
  "hearth-test-bluez",
  "hearth-test-inputplumber",
  "hearth-test-localed",
+ "hearth-test-networkmanager",
  "hearth-test-save",
  "hearth-test-sysupdate",
  "hearth-test-timedated",

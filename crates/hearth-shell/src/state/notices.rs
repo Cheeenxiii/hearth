@@ -123,6 +123,12 @@ pub enum NoticeKind {
     RolledBack(String),
     ControllerConnected,
     ControllerDisconnected,
+    /// The console cannot join a network that needs a user account.
+    NetworkNeedsAccount,
+    /// Nor one whose protection is too old.
+    NetworkTooOld,
+    /// A switch of the device keeps Wi-Fi off.
+    WifiBlocked,
     /// In percent, as for the next two.
     BatteryLow(u8),
     BatteryAlmostEmpty(u8),
@@ -169,6 +175,9 @@ impl NoticeKind {
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
+            | Self::NetworkNeedsAccount
+            | Self::NetworkTooOld
+            | Self::WifiBlocked
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable

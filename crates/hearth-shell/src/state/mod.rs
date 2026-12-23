@@ -31,6 +31,7 @@ mod idle;
 mod import;
 pub mod installer;
 mod levels;
+mod network;
 mod no_controller;
 mod notices;
 mod options;
@@ -51,7 +52,7 @@ use hearth_games::{
     SeenButtons,
 };
 use hearth_library::Play;
-use hearth_wireless::bluetooth;
+use hearth_wireless::{bluetooth, network as wireless};
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
@@ -67,6 +68,7 @@ use idle::Idle;
 use import::ImportAccept;
 use installer::Installer;
 use levels::Indicator;
+use network::Networks;
 use no_controller::NoController;
 use options::GameConditions;
 use settings::Conditions;
@@ -83,6 +85,7 @@ pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
+pub use network::{JoinError, SEARCH_MS, Search, Standing};
 pub use no_controller::{
     CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
 };
@@ -91,7 +94,7 @@ pub use notices::{
     SAVE_ERROR_EVERY_MS, Subject,
 };
 pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
-pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
+pub use settings::{NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateRow, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -338,6 +341,7 @@ pub enum Input {
     Keyboard(KeyboardEvent),
     /// BlueZ reported a change of the Bluetooth devices, or of a pairing.
     Bluetooth(bluetooth::Event),
+    Network(wireless::Event),
     /// The compositor reported a change of the displays, or logind one of
     /// the lid.
     Display(DisplayEvent),
@@ -474,6 +478,7 @@ pub enum Effect {
     },
     ApplyUpdate(Update),
     Bluetooth(bluetooth::Command),
+    Network(wireless::Command),
     /// Maps the no-controller layer, an `overlay` toplevel over the HOME
     /// menu.
     MapNoController,
@@ -548,11 +553,38 @@ pub enum Confirm {
     Erase,
     /// Erase the disk chosen and install the system on it; over the installer.
     Install,
+    /// Forget the network of the page open; over Settings, as those below.
+    ForgetNetwork,
+    /// Give up the join under way.
+    Joining,
+    /// Try again a join that failed.
+    JoinFailed,
+}
+
+impl Confirm {
+    /// The buttons of its dialog, in their order; the first has the focus when
+    /// it opens.
+    pub fn buttons(self) -> &'static [DialogButton] {
+        match self {
+            Self::Switch { .. }
+            | Self::Close
+            | Self::StopImport
+            | Self::Erase
+            | Self::Install
+            | Self::ForgetNetwork => &[DialogButton::Cancel, DialogButton::Confirm],
+            Self::Joining => &[DialogButton::Cancel],
+            Self::JoinFailed => &[DialogButton::Confirm, DialogButton::Cancel],
+        }
+    }
+
+    fn is_about_network(self) -> bool {
+        matches!(self, Self::ForgetNetwork | Self::Joining | Self::JoinFailed)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DialogButton {
-    /// The safe choice, focused when the dialog opens.
+    /// The one that changes nothing.
     Cancel,
     Confirm,
 }
@@ -567,7 +599,7 @@ impl Dialog {
     fn new(confirm: Confirm) -> Self {
         Self {
             confirm,
-            focus: DialogButton::Cancel,
+            focus: confirm.buttons()[0],
         }
     }
 }
@@ -641,6 +673,21 @@ pub enum Spinner {
 pub enum TextSubject {
     Name,
     Password,
+    /// The password of the network to join.
+    NetworkPassword,
+    /// The same, after a wrong one.
+    WrongPassword,
+    /// The name of a network that does not show it.
+    NetworkName,
+}
+
+impl TextSubject {
+    fn is_about_network(self) -> bool {
+        matches!(
+            self,
+            Self::NetworkPassword | Self::WrongPassword | Self::NetworkName
+        )
+    }
 }
 
 /// What a screen does with the text it asked for; none when the player
@@ -917,6 +964,10 @@ enum Accepts {
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
+    NetworkPage {
+        row: NetworkRow,
+        connected: bool,
+    },
     /// Edits the date or the time.
     Clock(Edited),
     /// With the focused button of its last step.
@@ -1000,8 +1051,8 @@ impl<T: Copy> Held<T> {
 fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direction) -> Option<T> {
     let index = list.iter().position(|&item| Some(item) == focused)?;
     let next = match direction {
-        Direction::Up => index.checked_sub(1)?,
-        _ => index + 1,
+        Direction::Up | Direction::Left => index.checked_sub(1)?,
+        Direction::Down | Direction::Right => index + 1,
     };
     list.get(next).copied()
 }
@@ -1018,6 +1069,7 @@ pub struct Shell {
     library: Library,
     home: Home,
     settings_screen: SettingsScreen,
+    networks: Networks,
     /// None once it is done.
     first_boot: Option<FirstBoot>,
     /// The lists of the time zones, while they are open.
@@ -1124,6 +1176,7 @@ impl Shell {
             library: Library::default(),
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
+            networks: Networks::default(),
             first_boot: None,
             zone_lists: None,
             editor: None,
@@ -1441,12 +1494,19 @@ impl Shell {
         Conditions {
             screen_choice: self.displays.mode().is_some(),
             can_sleep: self.sleep_available,
+            wired: self.networks.has_wired(),
+            wifi: self.networks.wifi().is_some(),
+            networks: self.networks.listed(),
         }
     }
 
     /// The installer; none on a console that has the system.
     pub fn installer(&self) -> Option<&Installer> {
         self.installer.as_ref()
+    }
+
+    pub fn settings_sections(&self) -> Vec<Section> {
+        Section::shown(self.conditions())
     }
 
     /// The first boot, until it is done.
@@ -1864,6 +1924,9 @@ impl Shell {
             self.asked_text
                 .as_ref()
                 .and_then(|asked| asked.entry.next_deadline_ms()),
+            self.networks
+                .next_deadline_ms(self.now_ms)
+                .filter(|_| self.sleep != Sleep::Asleep),
             self.saves
                 .due_ms()
                 .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
@@ -1895,6 +1958,7 @@ impl Shell {
                     | Input::Battery(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Network(_)
                     | Input::Update(_)
                     | Input::Disks(_)
                     | Input::Installation(_)
@@ -1930,7 +1994,6 @@ impl Shell {
                 effects.push(Effect::ReadSession);
             }
         }
-        effects.extend(self.let_go());
         let asker = self.asker();
         if self
             .asked_text
@@ -1939,6 +2002,8 @@ impl Shell {
         {
             effects.extend(self.answer_text(None));
         }
+        effects.extend(self.follow_networks());
+        effects.extend(self.let_go());
         if let Some(game) = self.options().map(|options| options.game) {
             let conditions = self.game_conditions(game);
             if let Some(options) = self.options_mut() {
@@ -2365,6 +2430,10 @@ impl Shell {
                 self.controllers_changed();
                 command.map(Effect::Bluetooth).into_iter().collect()
             }
+            Input::Network(event) => {
+                self.network_event(event);
+                Vec::new()
+            }
             Input::Display(event) => self.display_changed(event),
             Input::Disks(disks) => {
                 self.disks_changed(disks);
@@ -2757,6 +2826,12 @@ impl Shell {
                 Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
                 Place::DateAndTime(edited) => Accepts::Clock(edited),
                 Place::Language(_) | Place::About => Accepts::Nothing,
+                Place::Network(row) => Accepts::NetworkPage {
+                    row,
+                    connected: self
+                        .focused_network()
+                        .is_some_and(|(_, standing)| standing == Standing::Connected),
+                },
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
             Screen::Import { dialog: None } => self.import_accepts(),
@@ -3830,7 +3905,8 @@ impl Shell {
                 Vec::new()
             }
             (Place::Sections, Act::Move(direction @ (Direction::Up | Direction::Down))) => {
-                if self.settings_screen.move_section(direction) {
+                let conditions = self.conditions();
+                if self.settings_screen.move_section(direction, conditions) {
                     Vec::new()
                 } else {
                     self.boundary(Some(direction), repeat)
@@ -3848,7 +3924,11 @@ impl Shell {
             }
             (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
             (
-                Place::Language(_) | Place::DateAndTime(_) | Place::About | Place::FactoryReset(_),
+                Place::Network(_)
+                | Place::Language(_)
+                | Place::DateAndTime(_)
+                | Place::About
+                | Place::FactoryReset(_),
                 _,
             ) => self.act_settings_page(action, repeat),
         }
@@ -3871,6 +3951,7 @@ impl Shell {
                 vec![Effect::SetLanguage(language)]
             }
             (Act::Accept, Place::DateAndTime(_)) => vec![Effect::ReadClock],
+            (Act::Accept, Place::Network(row)) => self.act_network_page(row),
             (Act::Back, _) | (Act::Accept, Place::FactoryReset(ResetButton::Back)) => {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
@@ -3907,6 +3988,8 @@ impl Shell {
                 Vec::new()
             }
             (Act::Accept, Some(RowKind::TimeZones)) => vec![Effect::ReadTimeZones],
+            (Act::Accept, Some(RowKind::Network)) => self.act_network(),
+            (Act::Accept, Some(RowKind::OtherNetwork)) => self.act_other_network(),
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();
@@ -3985,6 +4068,7 @@ impl Shell {
                 Place::DateAndTime(Edited::Date) => Some(ClockRow::Date),
                 Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
                 Place::Sections
+                | Place::Network(_)
                 | Place::Language(_)
                 | Place::About
                 | Place::FactoryReset(_)
@@ -4204,6 +4288,8 @@ impl Shell {
                 self.arrange_keyboard(arrangement)
             }
             Some(SettingsRow::TimeFormat) => self.change_time_format(),
+            Some(SettingsRow::WiredConnection) => self.switch_wired(),
+            Some(SettingsRow::Wifi) => self.switch_wifi(),
             Some(row) => {
                 self.preferences.change(row, forward);
                 vec![Effect::StoreSettings]
@@ -4363,13 +4449,14 @@ impl Shell {
         };
         let confirm = dialog.confirm;
         match (action, dialog.focus) {
-            (Act::Move(Direction::Left), DialogButton::Confirm) => {
-                dialog.focus = DialogButton::Cancel;
-                Vec::new()
-            }
-            (Act::Move(Direction::Right), DialogButton::Cancel) => {
-                dialog.focus = DialogButton::Confirm;
-                Vec::new()
+            (Act::Move(direction @ (Direction::Left | Direction::Right)), focus) => {
+                match step_in(confirm.buttons(), Some(focus), direction) {
+                    Some(button) => {
+                        dialog.focus = button;
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
             }
             (Act::Accept, DialogButton::Confirm) => self.confirm(confirm),
             (Act::Accept, DialogButton::Cancel) | (Act::Back, _) => {
@@ -4399,6 +4486,10 @@ impl Shell {
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::StopImport, _) => self.stop_import(),
             (Confirm::Install, _) => self.install(),
+            (Confirm::ForgetNetwork, _) => self.forget_network(),
+            (Confirm::JoinFailed, _) => self.retry_join(),
+            // It has no such button.
+            (Confirm::Joining, _) => Vec::new(),
             (Confirm::Erase, _) if self.writing() => self.ask_to_wait(),
             (Confirm::Erase, _) => {
                 self.pending = Some(Pending {

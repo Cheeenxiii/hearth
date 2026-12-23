@@ -21,6 +21,7 @@ mod io_priority;
 pub mod language;
 pub mod library;
 pub mod logind;
+mod network_view;
 pub mod paths;
 pub mod profiles;
 pub mod service;

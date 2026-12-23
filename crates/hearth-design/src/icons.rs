@@ -9,7 +9,7 @@ use crate::svg::attribute;
 /// Phosphor names and their files, in the style that
 /// `docs/design/design-system.md` gives each: fill, or bold for a glyph that
 /// is only lines. An icon in both styles names its other one.
-const ICONS: [(&str, &str); 39] = [
+const ICONS: [(&str, &str); 45] = [
     (
         "arrow-clockwise",
         include_str!("../assets/phosphor/arrow-clockwise-bold.svg"),
@@ -107,10 +107,18 @@ const ICONS: [(&str, &str); 39] = [
     ),
     ("info", include_str!("../assets/phosphor/info-fill.svg")),
     (
+        "lock-simple",
+        include_str!("../assets/phosphor/lock-simple-fill.svg"),
+    ),
+    (
         "monitor",
         include_str!("../assets/phosphor/monitor-fill.svg"),
     ),
     ("moon", include_str!("../assets/phosphor/moon-fill.svg")),
+    (
+        "network",
+        include_str!("../assets/phosphor/network-fill.svg"),
+    ),
     ("play", include_str!("../assets/phosphor/play-fill.svg")),
     ("power", include_str!("../assets/phosphor/power-bold.svg")),
     (
@@ -134,6 +142,22 @@ const ICONS: [(&str, &str); 39] = [
     (
         "warning-circle",
         include_str!("../assets/phosphor/warning-circle-fill.svg"),
+    ),
+    (
+        "wifi-high",
+        include_str!("../assets/phosphor/wifi-high-bold.svg"),
+    ),
+    (
+        "wifi-low",
+        include_str!("../assets/phosphor/wifi-low-bold.svg"),
+    ),
+    (
+        "wifi-medium",
+        include_str!("../assets/phosphor/wifi-medium-bold.svg"),
+    ),
+    (
+        "wifi-none",
+        include_str!("../assets/phosphor/wifi-none-bold.svg"),
     ),
     ("x", include_str!("../assets/phosphor/x-bold.svg")),
 ];

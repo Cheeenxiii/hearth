@@ -33,6 +33,12 @@ pub mod ffi {
     enum Subject {
         Name,
         Password,
+        /// Of the network to join.
+        NetworkPassword,
+        /// The same, after a wrong one.
+        WrongPassword,
+        /// Of a network that does not show it.
+        NetworkName,
     }
 
     /// The faces of the keyboard, whose values are indexes in `faces`.

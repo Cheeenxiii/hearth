@@ -40,6 +40,10 @@ use hearth_games::Exit;
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
 };
+use hearth_wireless::network::{
+    Connection as Connecting, JoinFailure, Link, Network, NetworkId, Security, Signal, Ssid, Wifi,
+    Wired, WiredLink,
+};
 
 use super::settings::CLOCK_ROWS;
 use super::tests::KEYBOARD;
@@ -57,7 +61,12 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 57] = [
+const IMPLEMENTED: [&str; 62] = [
+    NETWORK_PAGE,
+    FORGET_NETWORK,
+    JOINING,
+    JOIN_FAILED,
+    TEXT_ENTRY,
     ABOUT,
     LANGUAGE,
     DATE_AND_TIME,
@@ -119,7 +128,7 @@ const IMPLEMENTED: [&str; 57] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 21] = [
+const GAPS: [(&str, &str); 19] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
@@ -135,8 +144,6 @@ const GAPS: [(&str, &str); 21] = [
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
-    (SETTINGS, "row:network"),
-    (SETTINGS, "row:Other network"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
     (IMPORT_CHOOSE, "row:Manage storage"),
@@ -205,6 +212,9 @@ struct Plan {
     /// Whether the only controller goes and comes back, and gamepads are
     /// paired meanwhile.
     controllers: bool,
+    /// Whether the console has a port for a cable and a Wi-Fi adapter, with
+    /// networks in range.
+    networks: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -223,6 +233,7 @@ const INSTALLER: Plan = Plan {
     drives: false,
     options: false,
     battery: false,
+    networks: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -230,7 +241,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 27] = [
+const PLANS: [Plan; 28] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -255,6 +266,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -288,6 +300,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -311,6 +324,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -335,6 +349,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -362,6 +377,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -382,6 +398,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -414,6 +431,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -451,6 +469,7 @@ const PLANS: [Plan; 27] = [
         updates: true,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -488,6 +507,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -505,6 +525,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -521,6 +542,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
+        networks: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -538,6 +560,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -565,6 +588,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 0,
@@ -585,6 +609,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -606,6 +631,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
+        networks: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -624,6 +650,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -640,6 +667,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
+        networks: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -665,6 +693,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -688,6 +717,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -715,6 +745,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -735,6 +766,7 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -753,6 +785,7 @@ const PLANS: [Plan; 27] = [
         drives: true,
         options: false,
         battery: true,
+        networks: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -778,6 +811,30 @@ const PLANS: [Plan; 27] = [
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
+        networks: false,
+    },
+    // Over the networks, one to join, one known and one the console cannot
+    // join, beside one that does not show its name.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &SETTINGS_NETWORK,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: true,
     },
 ];
 
@@ -852,6 +909,16 @@ const SETTINGS_OPEN: [Symbol; 3] = [
 ];
 /// Its rows of Language and region.
 const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
+/// Its rows of Network.
+const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     SETTINGS_OPEN,
     [
         Symbol::Move(Direction::Down),
@@ -973,6 +1040,11 @@ const ABOUT: &str = "About";
 const RESET: &str = "Factory reset (explain)";
 const CONFIRM_RESET: &str = "Factory reset (confirm)";
 const LANGUAGE: &str = "Language page";
+const NETWORK_PAGE: &str = "Network page";
+const FORGET_NETWORK: &str = "Forget network";
+const JOINING: &str = "Joining network";
+const JOIN_FAILED: &str = "Join failed";
+const TEXT_ENTRY: &str = "Text entry";
 const DATE_AND_TIME: &str = "Date and time page";
 const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
 const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
@@ -1370,6 +1442,7 @@ impl Element {
                     Section::Display => "Display",
                     Section::Sound => "Sound",
                     Section::Controllers => "Controllers",
+                    Section::Network => "Network",
                     Section::Region => "Language and region",
                     Section::System => "System",
                 },
@@ -1377,12 +1450,25 @@ impl Element {
         }
     }
 
-    fn setting(row: SettingsRow) -> Self {
+    /// The row of a network, which keeps its name wherever it is listed.
+    fn network(shell: &Shell, index: usize) -> Self {
+        let network = shell.networks().nth(index).map(|(network, _)| &network.id);
+        Self {
+            inner: true,
+            ..Self::listed("network", network, false)
+        }
+    }
+
+    fn setting(shell: &Shell, row: SettingsRow) -> Self {
+        if let SettingsRow::Network(index) = row {
+            return Self::network(shell, index);
+        }
         Self {
             class: match row.kind() {
                 RowKind::Value => Some("value"),
                 RowKind::Toggle => Some("toggle"),
-                RowKind::Page(_) | RowKind::TimeZones => None,
+                RowKind::Network => Some("network"),
+                RowKind::Page(_) | RowKind::TimeZones | RowKind::OtherNetwork => None,
             },
             inner: true,
             ..Self::named(
@@ -1398,6 +1484,10 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::WiredConnection => "Wired connection",
+                    SettingsRow::Wifi => "Wi-Fi",
+                    SettingsRow::Network(_) => "network",
+                    SettingsRow::OtherNetwork => "Other network",
                     SettingsRow::Language => "Language",
                     SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
@@ -1453,17 +1543,22 @@ fn view(shell: &Shell) -> View {
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
             Confirm::Install => (INSTALLER_CONFIRM, "Erase and install"),
+            Confirm::ForgetNetwork => (FORGET_NETWORK, "Forget"),
+            Confirm::Joining => (JOINING, ""),
+            Confirm::JoinFailed => (JOIN_FAILED, "Try again"),
         };
-        let confirm = Element::named("button", confirm);
-        let cancel = Element::named("button", "Cancel");
-        let focus = match dialog.focus {
-            DialogButton::Cancel => cancel.clone(),
-            DialogButton::Confirm => confirm.clone(),
+        let button = |button: &DialogButton| {
+            let name = match button {
+                DialogButton::Confirm => confirm,
+                DialogButton::Cancel if dialog.confirm == Confirm::JoinFailed => "Close",
+                DialogButton::Cancel => "Cancel",
+            };
+            Element::named("button", name)
         };
         View {
             node,
-            elements: vec![cancel, confirm],
-            focus: Some(focus),
+            elements: dialog.confirm.buttons().iter().map(button).collect(),
+            focus: Some(button(&dialog.focus)),
         }
     };
     if let Some(dialog) = shell
@@ -1489,6 +1584,13 @@ fn view(shell: &Shell) -> View {
             node: POWER_MENU,
             elements: shell.power_rows().into_iter().map(row).collect(),
             focus: shell.power_menu().map(row),
+        };
+    }
+    if shell.is_typing() {
+        return View {
+            node: TEXT_ENTRY,
+            elements: Vec::new(),
+            focus: None,
         };
     }
     match &shell.screen {
@@ -1709,6 +1811,24 @@ fn settings_view(shell: &Shell) -> View {
                 focus: Some(button(focused)),
             };
         }
+        Place::Network(focused) => {
+            let connected = shell
+                .focused_network()
+                .is_some_and(|(_, standing)| standing == Standing::Connected);
+            let row = |row| {
+                let name = match row {
+                    NetworkRow::Connection if connected => "Disconnect",
+                    NetworkRow::Connection => "Connect",
+                    NetworkRow::Forget => "Forget this network",
+                };
+                Element::named("row", name)
+            };
+            return View {
+                node: NETWORK_PAGE,
+                elements: NetworkRow::ALL.into_iter().map(row).collect(),
+                focus: Some(row(focused)),
+            };
+        }
         Place::Update => {
             let row = shell.system_update().row().map(|row| {
                 Element::named(
@@ -1749,17 +1869,19 @@ fn settings_view(shell: &Shell) -> View {
             };
         }
         Place::Sections => Some(Element::section(screen.section())),
-        Place::Rows => shell.settings_row().map(Element::setting),
+        Place::Rows => shell.settings_row().map(|row| Element::setting(shell, row)),
     };
-    let rows = Section::ALL
-        .into_iter()
+    let sections = Section::shown(shell.conditions());
+    let rows = sections
+        .iter()
         .flat_map(|section| section.rows(shell.conditions()));
     View {
         node: SETTINGS,
-        elements: Section::ALL
-            .into_iter()
+        elements: sections
+            .iter()
+            .copied()
             .map(Element::section)
-            .chain(rows.map(Element::setting))
+            .chain(rows.map(|row| Element::setting(shell, row)))
             .collect(),
         focus,
     }
@@ -2134,6 +2256,23 @@ struct Expect<'a> {
     update_ready: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
+    networks: NetworkConditions,
+}
+
+/// What the graph asks of the networks.
+#[derive(Clone, Copy)]
+struct NetworkConditions {
+    /// Whether the section lists them: the rows of the other sections show
+    /// all along.
+    listed: bool,
+    /// Whether a switch of the device keeps the focused toggle off.
+    blocked: bool,
+    /// That of the focused row or of the page, or else one the console knows.
+    usable: bool,
+    known: bool,
+    secured: bool,
+    connected: bool,
+    name_missing: bool,
 }
 
 impl Expect<'_> {
@@ -2244,8 +2383,15 @@ impl Expect<'_> {
                 .is_some_and(|focus| focus.id == Element::controller(self.presser).id),
             // The network does not set the clock.
             "network-time" => false,
-            // The shell has no toggle of a radio.
-            "switch-blocked" => false,
+            "switch-blocked" => self.networks.blocked,
+            "wifi-on" => self.networks.listed,
+            "network-usable" => self.networks.usable,
+            "network-known" => self.networks.known,
+            "network-secured" => self.networks.secured,
+            "network-connected" => self.networks.connected,
+            "network-name-missing" => self.networks.name_missing,
+            // Nothing else asks for text yet.
+            "text-for-network" => true,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -2591,7 +2737,23 @@ impl Expect<'_> {
             (Happening::Press, Symbol::Y) => self.press("Y"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
+            (Happening::OpenersGone, _) => self.openers_gone(),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
+        }
+    }
+
+    /// Every page and layer that closes with its opener does.
+    fn openers_gone(&self) -> Result<Outcome, String> {
+        let mut outcome = self.same();
+        loop {
+            let left = Expect {
+                stack: &outcome.stack,
+                ..*self
+            };
+            match left.event(&["opener-gone"])? {
+                Some(next) => outcome = next,
+                None => return Ok(outcome),
+            }
         }
     }
 
@@ -2636,6 +2798,13 @@ impl Expect<'_> {
         let entered = match edge.target.as_deref() {
             None => return Ok(self.same()),
             Some("pop" | "flow-opener") => Entered::Return,
+            Some(target) if target.starts_with("pop-to:") => {
+                let id = target.trim_start_matches("pop-to:");
+                while stack.last().is_some_and(|top| top.node != id) {
+                    stack.pop();
+                }
+                Entered::Return
+            }
             Some(target) => {
                 if edge.clears_stack {
                     clear(&mut stack, &self.graph.root);
@@ -2856,6 +3025,10 @@ struct World {
     /// The controller connected, on a console whose controllers go and come
     /// back.
     controller: Option<Option<u32>>,
+    /// What NetworkManager tells, on a console with the hardware for it.
+    network: Option<wireless::State>,
+    /// The name of the network that is looked for.
+    finding: Option<Ssid>,
 }
 
 /// A drive of the walk.
@@ -3073,6 +3246,14 @@ enum Symbol {
     /// The gamepad being paired is connected and pressed.
     GamepadAnswers,
     PairFailed,
+    /// The player types a text that the entry takes, and ends it.
+    Text,
+    /// The join under way ends well, or the name looked for is found.
+    Joined,
+    WrongPassword,
+    JoinFailed,
+    /// A switch of the device turns its radios off, or back on.
+    RadioSwitch,
     /// The battery becomes critical, or the charger is connected.
     Battery,
 }
@@ -3094,7 +3275,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 46] = [
+const SYMBOLS: [Symbol; 51] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -3140,6 +3321,11 @@ const SYMBOLS: [Symbol; 46] = [
     Symbol::GamepadFound,
     Symbol::GamepadAnswers,
     Symbol::PairFailed,
+    Symbol::Text,
+    Symbol::Joined,
+    Symbol::WrongPassword,
+    Symbol::JoinFailed,
+    Symbol::RadioSwitch,
     Symbol::Battery,
 ];
 
@@ -3155,6 +3341,8 @@ enum Happening {
     /// The end of a game that the player did not ask for, by its name in the
     /// graph.
     GameEnd(&'static str),
+    /// What the rows on screen opened closes with them, if anything is open.
+    OpenersGone,
 }
 
 /// A state of the walk: the shell, the world around it and the graph's
@@ -3210,9 +3398,9 @@ impl State {
             library,
             home,
             screen,
-            // No screen of the walk asks for text.
-            asked_text: _,
+            asked_text,
             settings_screen,
+            networks,
             first_boot,
             zone_lists,
             editor,
@@ -3343,6 +3531,11 @@ impl State {
             (settings_screen.section(), settings_screen.place(), row)
         });
         settings_focus.hash(&mut hasher);
+        asked_text
+            .as_ref()
+            .map(|asked| asked.subject)
+            .hash(&mut hasher);
+        networks.hash_place(&mut hasher);
         let choices = (
             (language, chosen_language),
             preferences.ui_scale,
@@ -3453,6 +3646,23 @@ impl State {
             battery_low: self.world.battery_critical == Some(true),
             update_ready: self.world.update_ready,
             selection: (import.selection().0, import.selection_fits()),
+            networks: self.network_conditions(),
+        }
+    }
+
+    fn network_conditions(&self) -> NetworkConditions {
+        let focused = self.shell.focused_network();
+        let standing = focused.map(|(_, standing)| standing);
+        NetworkConditions {
+            listed: self.shell.networks().next().is_some(),
+            blocked: self.shell.settings_row() == Some(SettingsRow::Wifi)
+                && self.shell.wifi_blocked(),
+            usable: !matches!(standing, Some(Standing::NeedsAccount | Standing::TooOld)),
+            known: focused.is_none_or(|(network, _)| network.known),
+            secured: focused
+                .is_some_and(|(network, _)| network.id.security == Security::Passphrase),
+            connected: standing == Some(Standing::Connected),
+            name_missing: self.shell.join_error() == Some(JoinError::NameNotFound),
         }
     }
 
@@ -3500,6 +3710,8 @@ impl State {
             Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
+            Some(SettingsRow::WiredConnection) => self.shell.wired().0,
+            Some(SettingsRow::Wifi) => self.shell.wifi_on(),
             _ => false,
         }
     }
@@ -3519,12 +3731,12 @@ impl State {
         if effects.contains(&Effect::StopImport) {
             self.copy_ends(ImportEnd::Interrupted(Interruption::Stopped));
         }
-        for effect in effects {
+        for effect in &effects {
             if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
                 self.handle(Input::Update(updates::Report::Found(Update {
-                    drive,
+                    drive: *drive,
                     version: UPDATE.into(),
                     source: PathBuf::new(),
                 })));
@@ -3539,6 +3751,11 @@ impl State {
                 configuration,
             }));
         }
+        for effect in effects {
+            if let Effect::Network(command) = effect {
+                self.network_command(command);
+            }
+        }
         if let Some(question) = self.world.question.take() {
             self.handle(match question {
                 Question::TimeZones => Input::TimeZones(TimeZones::clone(&self.zones)),
@@ -3552,6 +3769,134 @@ impl State {
                 },
             });
         }
+    }
+
+    /// NetworkManager carries `command` out: a join and a search by name go on
+    /// until a symbol ends them.
+    fn network_command(&mut self, command: wireless::Command) {
+        let Some(wireless::State {
+            wifi: Some(wifi),
+            wired: Some(wired),
+        }) = &mut self.world.network
+        else {
+            return;
+        };
+        match command {
+            wireless::Command::SetWifi(on) => {
+                wifi.enabled = on;
+                wifi.connection = None;
+            }
+            wireless::Command::SetWired(on) => wired.enabled = on,
+            wireless::Command::Find(ssid) => {
+                self.world.finding = Some(ssid);
+                return;
+            }
+            wireless::Command::Join { network, .. } => {
+                wifi.failure = None;
+                wifi.connection = Some(Connecting {
+                    network,
+                    link: Link::Connecting,
+                });
+            }
+            wireless::Command::CancelJoin => {
+                self.world.finding = None;
+                wifi.connection = None;
+            }
+            wireless::Command::Disconnect => wifi.connection = None,
+            wireless::Command::Forget(forgotten) => {
+                wifi.connection.take_if(|it| it.network == forgotten);
+                for network in &mut wifi.networks {
+                    network.known &= network.id != forgotten;
+                }
+            }
+            wireless::Command::Scan(_) => return,
+        }
+        self.report_networks();
+    }
+
+    fn report_networks(&mut self) {
+        let state = self.world.network.clone();
+        self.handle(Input::Network(wireless::Event::State(state)));
+    }
+
+    /// The network being joined.
+    fn joining(&self) -> Option<NetworkId> {
+        let connection = self
+            .world
+            .network
+            .as_ref()?
+            .wifi
+            .as_ref()?
+            .connection
+            .as_ref()?;
+        (connection.link == Link::Connecting).then(|| connection.network.clone())
+    }
+
+    /// The search by name or the join ends as `symbol` says.
+    fn join_ends(&mut self, symbol: Symbol) -> Option<Happening> {
+        if let Some(ssid) = self.world.finding.clone() {
+            let network = match symbol {
+                Symbol::Joined => Some(NetworkId {
+                    ssid: ssid.clone(),
+                    security: Security::Passphrase,
+                }),
+                Symbol::JoinFailed => None,
+                _ => return None,
+            };
+            self.world.finding = None;
+            let found = network.is_some();
+            self.handle(Input::Network(wireless::Event::Found { ssid, network }));
+            self.end_spinner();
+            return Some(Happening::Event(if found {
+                &["password-needed"]
+            } else {
+                &["join-failed"]
+            }));
+        }
+        let id = self.joining()?;
+        let wifi = self.world.network.as_mut()?.wifi.as_mut()?;
+        let failed = |reason| {
+            Some(JoinFailure {
+                network: id.clone(),
+                reason,
+            })
+        };
+        wifi.connection = None;
+        let event: &[&str] = match symbol {
+            Symbol::WrongPassword if id.security == Security::Passphrase => {
+                wifi.failure = failed(wireless::Failure::WrongPassphrase);
+                &["wrong-password"]
+            }
+            Symbol::JoinFailed => {
+                wifi.failure = failed(wireless::Failure::Other);
+                &["join-failed"]
+            }
+            Symbol::Joined => {
+                wifi.connection = Some(Connecting {
+                    network: id.clone(),
+                    link: Link::Connected,
+                });
+                match wifi.networks.iter_mut().find(|network| network.id == id) {
+                    Some(network) => network.known = true,
+                    None => wifi.networks.push(Network {
+                        id,
+                        signal: Some(Signal::Good),
+                        known: true,
+                    }),
+                }
+                &["network-joined"]
+            }
+            _ => return None,
+        };
+        self.report_networks();
+        self.end_spinner();
+        Some(Happening::Event(event))
+    }
+
+    /// The spinner of a join has shown for as long as it must.
+    fn end_spinner(&mut self) {
+        self.now += SPINNER_MINIMUM_MS;
+        self.handle(Input::Tick);
     }
 
     /// A of the controller `id`: the compositor tells first which one acts.
@@ -3753,7 +4098,31 @@ impl State {
         let in_first_boot = self.shell.first_boot().is_some();
         let in_setup = in_first_boot || self.shell.installer().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
+        // The keys of text entry have tests of their own.
+        let typing = self.shell.is_typing();
         match symbol {
+            Symbol::A | Symbol::Move(_) if typing => return None,
+            Symbol::Text if asleep || !typing => return None,
+            Symbol::Text => {
+                for character in "password".chars() {
+                    self.handle(Input::Typing(text_entry::Input::Typed(character)));
+                }
+                self.handle(Input::Typing(text_entry::Input::Done));
+                return Some(Happening::Event(&["text-entered"]));
+            }
+            Symbol::Joined | Symbol::WrongPassword | Symbol::JoinFailed if asleep => return None,
+            Symbol::Joined | Symbol::WrongPassword | Symbol::JoinFailed => {
+                return self.join_ends(symbol);
+            }
+            Symbol::RadioSwitch if asleep => return None,
+            Symbol::RadioSwitch => {
+                let wifi = self.world.network.as_mut()?.wifi.as_mut()?;
+                wifi.hardware_blocked = !wifi.hardware_blocked;
+                wifi.connection = None;
+                self.world.finding = None;
+                self.report_networks();
+                return Some(Happening::OpenersGone);
+            }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
             Symbol::OtherA if view(&self.shell).node != FIRST_BOOT_CONTROLLER => return None,
             Symbol::OtherA => self.accept_of(CONTROLLERS[1]),
@@ -4250,6 +4619,38 @@ fn gamepad() -> bluetooth::Device {
     }
 }
 
+/// The networks of the walk, Wi-Fi being on.
+fn networks() -> Result<wireless::State, String> {
+    let network = |name: &str, security, known| {
+        Ok::<_, String>(Network {
+            id: NetworkId {
+                ssid: Ssid::new(name).map_err(|error| error.to_string())?,
+                security,
+            },
+            signal: Some(Signal::Good),
+            known,
+        })
+    };
+    Ok(wireless::State {
+        wifi: Some(Wifi {
+            enabled: true,
+            hardware_blocked: false,
+            networks: vec![
+                network("Known", Security::Passphrase, true)?,
+                network("New", Security::Passphrase, false)?,
+                network("Open", Security::Open, false)?,
+                network("Company", Security::Enterprise, false)?,
+            ],
+            connection: None,
+            failure: None,
+        }),
+        wired: Some(Wired {
+            enabled: false,
+            link: WiredLink::Unplugged,
+        }),
+    })
+}
+
 /// The result of a walk.
 struct Walk {
     states: usize,
@@ -4383,6 +4784,13 @@ fn walk(
     } else {
         shell.handle(0, Input::Keyboard(KEYBOARD));
     }
+    let network = plan.networks.then(networks).transpose()?;
+    if let Some(state) = &network {
+        shell.handle(
+            0,
+            Input::Network(wireless::Event::State(Some(state.clone()))),
+        );
+    }
     // The first A is no longer swallowed, and no controller is waited for.
     let now = shell.accept_from_ms.unwrap_or_default() + GRACE_MS;
     shell.handle(now, Input::Tick);
@@ -4406,6 +4814,7 @@ fn walk(
             battery_critical: plan.battery.then_some(false),
             updates: plan.updates,
             controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
+            network,
             ..World::default()
         },
         behind_home: false,
@@ -4648,6 +5057,18 @@ fn step(
     // A HOME menu that loses its focused entry with the game shows as if
     // opened anew.
     let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
+    if symbol == Symbol::Joined && after.node == SETTINGS {
+        // The row of the network joined takes the focus.
+        let joined = next
+            .shell
+            .networks()
+            .position(|(_, standing)| standing == Standing::Connected);
+        let row = joined.map(|index| Element::network(&next.shell, index));
+        top.focus = row.map(|row| Focused {
+            id: row.id,
+            primary: false,
+        });
+    }
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
