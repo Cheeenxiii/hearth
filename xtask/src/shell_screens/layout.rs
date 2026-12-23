@@ -207,6 +207,13 @@ fn any_pixel(
     false
 }
 
+/// How much a channel of a lit picture may change, out of 255, when the shell
+/// draws the same text again: the edges of the text of a screen left alone
+/// were seen to change by up to this much from one minute to the next.
+const REDRAWN_TEXT: f64 = 3.0;
+/// The rounding of a dimmed channel.
+const ROUNDING: f64 = 1.0;
+
 /// A capture, 8-bit RGBA.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -250,11 +257,13 @@ impl Frame {
 
     /// Whether the frame is `lit` shown at `level`, from 0 (black) to 1.
     pub fn is_at_level(&self, lit: &Self, level: f64) -> bool {
+        let tolerance = REDRAWN_TEXT * level + ROUNDING;
         let mut pixels = self.pixels.chunks_exact(4).zip(lit.pixels.chunks_exact(4));
         self.pixels.len() == lit.pixels.len()
             && pixels.all(|(shown, lit)| {
-                (shown.iter().zip(lit).take(3))
-                    .all(|(&shown, &lit)| (f64::from(shown) - f64::from(lit) * level).abs() <= 2.0)
+                (shown.iter().zip(lit).take(3)).all(|(&shown, &lit)| {
+                    (f64::from(shown) - f64::from(lit) * level).abs() <= tolerance
+                })
             })
     }
 
@@ -1495,5 +1504,41 @@ impl Home {
             let middle = top + self.px(ROW_HEIGHT / 2.0);
             frame.colour(end, middle) == panel && frame.colour(end, edge) == panel
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row of pixels: the ground, the edge of a glyph and its inside.
+    fn text(ground: u8, edge: u8, inside: u8) -> Frame {
+        let grey = |value| [value, value, value, 0xff];
+        Frame {
+            width: 3,
+            height: 1,
+            pixels: [grey(ground), grey(edge), grey(inside)].concat(),
+        }
+    }
+
+    #[test]
+    fn text_drawn_again_is_at_the_same_level() {
+        let lit = text(34, 138, 242);
+        assert!(text(34, 141, 242).is_at_level(&lit, 1.0));
+        assert!(text(10, 42, 73).is_at_level(&lit, 0.3));
+    }
+
+    #[test]
+    fn a_fade_that_has_not_ended_is_not_at_its_level() {
+        let lit = text(34, 138, 242);
+        assert!(!text(33, 135, 237).is_at_level(&lit, 1.0));
+        assert!(!text(11, 43, 75).is_at_level(&lit, 0.3));
+        assert!(!text(0, 1, 2).is_at_level(&lit, 0.0));
+    }
+
+    #[test]
+    fn a_fill_lost_in_the_dimmed_picture_is_seen() {
+        let lit = text(34, 138, 242);
+        assert!(!text(5, 41, 73).is_at_level(&lit, 0.3));
     }
 }
