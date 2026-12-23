@@ -38,6 +38,8 @@ pub const MARGIN_X: f64 = 64.0;
 const MARGIN_TOP: f64 = 40.0;
 /// `marginBottom`.
 const MARGIN_BOTTOM: f64 = 36.0;
+/// `glyphSize`, the height of the line of the hints.
+const GLYPH_SIZE: f64 = 48.0;
 /// `statusBarHeight`.
 const STATUS_BAR_HEIGHT: f64 = 52.0;
 /// `homeTile`.
@@ -63,9 +65,9 @@ const BUTTON_FOCUS_SCALE: f64 = 1.08;
 /// `focusFrameWidth`, the frame of the focused entry of quick access.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// `libraryTile`, the least width of a tile of the library, and
-/// `libraryGapX`.
+/// `libraryGap`.
 const LIBRARY_TILE: f64 = 228.0;
-const LIBRARY_GAP_X: f64 = 32.0;
+const LIBRARY_GAP: f64 = 32.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps between the controllers icon and the player dots, which
@@ -1441,16 +1443,34 @@ impl Home {
         frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), top) == Some(false)
     }
 
+    /// The title of the library's focused game, at the left of the line of
+    /// the hints.
+    pub fn check_library_title(&self, frame: &Frame) -> Vec<String> {
+        let left = self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        if frame.differs_in(
+            left,
+            bottom - self.px(GLYPH_SIZE),
+            left + self.px(LIBRARY_TILE),
+            bottom,
+            BG_BASE,
+        ) {
+            Vec::new()
+        } else {
+            vec!["no title for the library's focused game".to_owned()]
+        }
+    }
+
     /// The columns of the library.
     pub fn library_columns(&self) -> usize {
-        let room = self.width / self.unit - 2.0 * MARGIN_X + LIBRARY_GAP_X;
-        (room / (LIBRARY_TILE + LIBRARY_GAP_X)).floor().max(1.0) as usize
+        let room = self.width / self.unit - 2.0 * MARGIN_X + LIBRARY_GAP;
+        (room / (LIBRARY_TILE + LIBRARY_GAP)).floor().max(1.0) as usize
     }
 
     /// The left edge of the last tile of the library's first row, and the
     /// middle of that row.
     fn library_row_end(&self) -> (f64, f64, f64) {
-        let gap = self.px(LIBRARY_GAP_X);
+        let gap = self.px(LIBRARY_GAP);
         let columns = self.library_columns() as f64;
         let right = self.width - self.px(MARGIN_X);
         let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;

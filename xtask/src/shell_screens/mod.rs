@@ -940,6 +940,7 @@ impl Session<'_> {
                 "the library grid",
             )?;
             failures.extend(layout.check_time(&library, false));
+            failures.extend(layout.check_library_title(&library));
             press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
