@@ -10,6 +10,7 @@ use hearth_library::{
     DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption, Library,
     Reason,
 };
+use rusqlite::Connection;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -25,6 +26,10 @@ static TWO: LazyLock<Vec<u8>> = LazyLock::new(|| chd(2));
 static THREE: LazyLock<Vec<u8>> = LazyLock::new(|| chd(3));
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06\0\0\0\0\0\0\0\
                      \0\0\0\0IDAT\0\0\0\0";
+
+/// The headers of a 64 by 48 baseline JPEG image.
+const JPEG: &[u8] =
+    b"\xff\xd8\xff\xe0\0\x04\0\0\xff\xc0\0\x0b\x08\0\x30\0\x40\x01\x01\x11\0\xff\xd9";
 
 /// The image of a disc, another one for each `number`.
 fn bin(number: u8) -> Vec<u8> {
@@ -232,13 +237,18 @@ fn a_list_and_its_discs_are_one_game() -> TestResult {
 }
 
 #[test]
-fn a_list_that_lacks_a_disc_is_damaged_and_one_of_other_files_refused() -> TestResult {
+fn a_list_that_lacks_a_disc_is_damaged_and_one_that_is_no_set_refused() -> TestResult {
     let console = Console::with(&[
         ("a/Lacks.m3u", b"One.chd\nTwo.chd"),
         ("a/One.chd", &ONE),
         ("b/Mixed.m3u", b"One.chd\nsong.mp3"),
         ("b/One.chd", &ONE),
         ("c/Leaves.m3u", b"../a/One.chd"),
+        ("d/Many.m3u", "One.chd\n".repeat(100).as_bytes()),
+        ("d/One.chd", &ONE),
+        ("e/Twice.m3u", b"One.chd\nTwo.chd\nOne.chd"),
+        ("e/One.chd", &ONE),
+        ("e/Two.chd", &TWO),
     ])?;
     let found = console.scan()?;
     assert_eq!(found.games, []);
@@ -253,7 +263,9 @@ fn a_list_that_lacks_a_disc_is_damaged_and_one_of_other_files_refused() -> TestR
         [
             ("Lacks.m3u", Reason::Damaged),
             ("Leaves.m3u", Reason::NotRecognised),
+            ("Many.m3u", Reason::NotRecognised),
             ("Mixed.m3u", Reason::NotRecognised),
+            ("Twice.m3u", Reason::NotRecognised),
         ]
     );
     Ok(())
@@ -312,6 +324,20 @@ fn numbered_discs_are_one_game_with_a_list_the_import_writes() -> TestResult {
     assert_eq!(console.scan()?.refused, []);
     assert_eq!(console.import()?.imported, [game.id]);
     assert!(console.game(game.id)?.content.ends_with("Quest.m3u"));
+    Ok(())
+}
+
+#[test]
+fn an_archive_of_more_lists_than_are_read_is_reported() -> TestResult {
+    let lists: Vec<_> = (0..1_001).map(|list| format!("{list}.m3u")).collect();
+    let entries: Vec<_> = lists
+        .iter()
+        .map(|name| (name.as_str(), b"song.mp3".as_slice()))
+        .collect();
+    let console = Console::with(&[("lists.zip", &zip(&entries)?)])?;
+    let found = console.scan()?;
+    assert_eq!((found.games.len(), found.refused.len()), (0, 1));
+    assert_eq!(found.refused[0].file.file, "lists.zip");
     Ok(())
 }
 
@@ -399,6 +425,104 @@ fn a_set_completes_the_disc_on_the_console_and_keeps_its_saves() -> TestResult {
     let report = console.import()?;
     assert_eq!((report.imported.len(), report.already_on_console), (0, 2));
     assert_eq!(console.only_game()?, game);
+    Ok(())
+}
+
+#[test]
+fn discs_whose_names_the_console_cannot_keep_stay_apart() -> TestResult {
+    let console = Console::with(&[
+        ("G\n (Disc 1).chd", &ONE),
+        ("G\n (Disc 2).chd", &TWO),
+        ("Line\nbreak.chd", &THREE),
+        ("Line\nbreak.sbi", b"SBI\0"),
+    ])?;
+    let found = console.scan()?;
+    assert_eq!(found.games.len(), 2);
+    let refused: Vec<_> = found.refused.iter().map(|refused| refused.reason).collect();
+    assert_eq!(refused, [Reason::NotRecognised]);
+    assert_eq!(console.import()?.imported.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_game_completed_keeps_its_title_and_its_cover_unless_it_is_gone() -> TestResult {
+    let console = Console::with(&[("One.chd", &ONE), ("One.png", PNG)])?;
+    console.import()?;
+    let set: [(&str, &[u8]); 3] = [
+        ("G (Disc 1).chd", &ONE),
+        ("G (Disc 2).chd", &TWO),
+        ("G.jpg", JPEG),
+    ];
+    console.swap_drive(&set)?;
+    console.import()?;
+    let game = console.only_game()?;
+    assert_eq!(game.title, "One");
+    let cover = game.cover.ok_or("no cover")?;
+    assert_eq!(fs::read(&cover)?, PNG);
+    assert!(!cover.with_extension("jpg").exists());
+
+    fs::remove_file(cover)?;
+    console.put(&[("G (Disc 3).chd", &THREE)])?;
+    console.import()?;
+    let game = console.only_game()?;
+    assert_eq!(content(&game)?.len(), 4);
+    assert_eq!(fs::read(game.cover.ok_or("no cover")?)?, JPEG);
+    Ok(())
+}
+
+#[test]
+fn a_power_cut_after_the_swap_leaves_the_save_and_a_set_to_import_again() -> TestResult {
+    let console = Console::with(&[("G (Disc 1).chd", &ONE)])?;
+    console.import()?;
+    let alone = console.only_game()?;
+    console.save(alone.id)?;
+    let before = |root: &Path| root.join("before.sqlite");
+    let record = |root: &Path| root.join("hearth/library/library.sqlite");
+    let console = console.reopen_after(|root| {
+        fs::copy(record(root), before(root))?;
+        Ok(())
+    })?;
+    console.put(&[("G (Disc 2).chd", &TWO)])?;
+    console.import()?;
+    let console = console.reopen_after(|root| {
+        fs::copy(before(root), record(root))?;
+        Ok(())
+    })?;
+    assert_eq!(console.library.games()?, []);
+    assert_eq!(console.library.saves()?.len(), 1);
+    assert_eq!(console.import()?.imported, [alone.id]);
+    assert_eq!(content(&console.only_game()?)?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn a_set_completes_a_disc_recorded_by_an_earlier_version() -> TestResult {
+    let console = Console::with(&[("One.chd", &ONE)])?;
+    console.import()?;
+    let console = console.reopen_after(|root| {
+        let db = Connection::open(root.join("hearth/library/library.sqlite"))?;
+        Ok(db.execute_batch("DROP TABLE disc_files; PRAGMA user_version = 1;")?)
+    })?;
+    console.swap_drive(&[("G (Disc 1).chd", &ONE), ("G (Disc 2).chd", &TWO)])?;
+    assert_eq!(console.import()?.imported, [id(&[&ONE])]);
+    Ok(())
+}
+
+#[test]
+fn a_damaged_record_of_a_set_leaves_that_set_and_completes_others() -> TestResult {
+    let console = Console::with(&[("G (Disc 1).chd", &ONE), ("G (Disc 3).chd", &THREE)])?;
+    console.import()?;
+    let whole = console.only_game()?;
+    let console = console.reopen_after(|root| {
+        let db = Connection::open(root.join("hearth/library/library.sqlite"))?;
+        db.execute("UPDATE disc_files SET digests = substr(digests, 1, 40)", [])?;
+        Ok(())
+    })?;
+    console.swap_drive(&[("Two.chd", &TWO)])?;
+    console.import()?;
+    console.swap_drive(&[("H (Disc 1).chd", &ONE), ("H (Disc 2).chd", &TWO)])?;
+    assert_eq!(console.import()?.imported, [id(&[&TWO])]);
+    assert_eq!(console.game(whole.id)?, whole);
     Ok(())
 }
 

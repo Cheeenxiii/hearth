@@ -134,18 +134,19 @@ pub(crate) fn of_game(
     Ok((kind.format(system), files))
 }
 
-/// The files of a game, whose paths must not be one another's.
+/// The files of a game, if the console can keep them together: under paths that are not one
+/// another's.
 pub(crate) fn distinct(files: Vec<GameFile>) -> Result<Vec<GameFile>, PackageError> {
     // Paths that differ by case alone would be one file to some games.
     let mut paths = HashSet::new();
-    let distinct = files
+    let together = files
         .iter()
-        .all(|file| paths.insert(file.path.to_lowercase()));
+        .all(|file| is_storable(&file.path) && paths.insert(file.path.to_lowercase()));
     let in_a_file = |path: &String| {
         path.match_indices('/')
             .any(|(end, _)| paths.contains(&path[..end]))
     };
-    if !distinct || paths.iter().any(in_a_file) {
+    if !together || paths.iter().any(in_a_file) {
         return Err(PackageError::NotRecognised);
     }
     Ok(files)

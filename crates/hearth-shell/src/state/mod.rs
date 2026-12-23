@@ -2401,17 +2401,22 @@ impl Shell {
         }
     }
 
-    /// Lists a game just imported. The focus stays on the same game, in the
-    /// recent row and in the library.
-    fn add_game(&mut self, game: hearth_library::Game) {
+    /// Lists a game just imported, or updates the one it completes. The focus
+    /// stays on the same game, in the recent row and in the library.
+    fn add_game(&mut self, game: hearth_library::Game) -> Vec<Effect> {
         let in_row = self.recent().slot(self.home.recent_focus);
+        if let Some(game) = self.library.update(&game) {
+            self.follow_in_row(in_row);
+            return vec![Effect::TitleChanged { game }];
+        }
         let Some(row) = self.library.add(game) else {
-            return;
+            return Vec::new();
         };
         if self.library.len() > 1 && row <= self.home.library_focus {
             self.home.library_focus += 1;
         }
         self.follow_in_row(in_row);
+        Vec::new()
     }
 
     /// Moves the focus of the recent row, which was on `slot`, to its new

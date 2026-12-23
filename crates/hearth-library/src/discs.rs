@@ -68,8 +68,13 @@ pub(crate) fn of_disc(
 
 /// The files of the set that the list `name` gives.
 pub(crate) fn of_list(name: &str, folder: &mut dyn Folder) -> Result<Vec<GameFile>, PackageError> {
+    let names = listed(name, folder)?;
+    let distinct: HashSet<_> = names.iter().collect();
+    if names.len() > DISC_LIMIT || distinct.len() < names.len() {
+        return Err(PackageError::NotRecognised);
+    }
     let mut discs = Vec::new();
-    for disc in listed(name, folder)? {
+    for disc in names {
         let Some(System::InDisc(image)) = format::file_type(&disc).map(|kind| kind.system) else {
             return Err(PackageError::NotRecognised);
         };
@@ -133,7 +138,8 @@ pub(crate) fn claim(name: &str, folder: &mut dyn Folder, claimed: &mut HashSet<A
     !discs.is_empty()
 }
 
-/// The files that the list `name` gives, in its order; none unless a disc is among them.
+/// The files that the list `name` gives, in its order, as far as the first beyond
+/// [`DISC_LIMIT`]; none unless a disc is among them.
 fn listed(name: &str, folder: &mut dyn Folder) -> Result<Vec<String>, PackageError> {
     let list = files::locate(folder, name)?;
     if list.size > LIST_LIMIT {
@@ -146,6 +152,7 @@ fn listed(name: &str, folder: &mut dyn Folder) -> Result<Vec<String>, PackageErr
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .take(DISC_LIMIT + 1)
         .map(str::to_owned)
         .collect();
     let is_disc = |file: &String| {

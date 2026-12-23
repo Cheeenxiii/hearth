@@ -18,6 +18,9 @@ use crate::library::{Result, sync_dir};
 /// so that a version rolled back to reads and writes a database a newer version created.
 const SCHEMA: i64 = 2;
 
+/// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
+/// damage never leaves a part of them, which another set would complete.
+///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
 /// `integrity_check`, which sees a damaged `removed` disagree with it.
@@ -40,9 +43,8 @@ CREATE TABLE IF NOT EXISTS sources (
     PRIMARY KEY (name, size)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS disc_files (
-    game TEXT NOT NULL REFERENCES games (id),
-    sha256 BLOB NOT NULL,
-    PRIMARY KEY (game, sha256)
+    game TEXT PRIMARY KEY REFERENCES games (id),
+    digests BLOB NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
     copy TEXT NOT NULL,
@@ -91,7 +93,7 @@ const TABLES: &[Table] = &[
     },
     Table {
         name: "disc_files",
-        columns: "game, sha256",
+        columns: "game, digests",
     },
     Table {
         name: "kept_files",
@@ -198,7 +200,7 @@ fn check(db: &Connection) -> rusqlite::Result<()> {
     let fault: Option<String> = db
         .query_row(
             "SELECT integrity_check FROM pragma_integrity_check(1) WHERE integrity_check <> 'ok'
-             UNION ALL SELECT 'a source without its game' FROM pragma_foreign_key_check
+             UNION ALL SELECT 'a reference to no game' FROM pragma_foreign_key_check
              LIMIT 1",
             [],
             |row| row.get(0),

@@ -305,7 +305,9 @@ impl Library {
             }
             if systems.contains(&discs::SYSTEM) {
                 found.retain(|(name, _)| {
-                    !is_list(name) || discs::claim(name, &mut folder, &mut claimed)
+                    !is_list(name)
+                        || interrupt.get().is_none()
+                            && discs::claim(name, &mut folder, &mut claimed)
                 });
                 found.retain(|(_, path)| !claimed.contains(&At::File(path.clone())));
             }
@@ -578,13 +580,22 @@ fn examine(
         entry.name = entry.name.replace('\\', "/");
     }
     let mut names = None;
+    let mut too_many = false;
     if entries.iter().any(|entry| is_list(&entry.name)) {
         let names = match package::names(&mut archive) {
             Ok(read) => names.insert(read),
             Err(error) => return refuse(contents, error.into()),
         };
         let mut claimed = HashSet::new();
+        let mut lists = 0;
         entries.retain(|entry| {
+            if is_list(&entry.name) {
+                lists += 1;
+                too_many |= lists > ARCHIVE_READ_LIMIT;
+                if too_many || interrupt.get().is_some() {
+                    return false;
+                }
+            }
             let (mut folder, name) = folder_of(&mut archive, names, &entry.name);
             !is_list(name) || discs::claim(name, &mut folder, &mut claimed)
         });
@@ -595,7 +606,6 @@ fn examine(
     let mut discs = Vec::new();
     let mut listed = 0;
     let mut examined = 0;
-    let mut too_many = false;
     for entry in entries {
         if interrupt.get().is_some() {
             break;

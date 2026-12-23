@@ -338,15 +338,16 @@ impl Library {
             self.add_source(&id, &source_name, source_size)?;
             return Ok(None);
         }
-        let title = match package_title {
-            Some(title) => title.to_owned(),
-            None => catalog
+        let title = match (&on_console, package_title) {
+            (Some(game), _) => game.title.clone(),
+            (None, Some(title)) => title.to_owned(),
+            (None, None) => catalog
                 .title(format.system, &sha1)
                 .unwrap_or_else(|| candidate.title().to_owned()),
         };
         let cover = match on_console.as_ref().and_then(|game| game.cover.as_deref()) {
-            Some(kept) if cover.is_none() => staging.keep_cover(kept)?,
-            _ => cover,
+            Some(kept) => staging.keep_cover(kept, cover)?,
+            None => cover,
         };
         let game = Installed {
             id,
@@ -441,15 +442,29 @@ impl Staging {
         sync_dir(&self.path)
     }
 
-    /// Copies the cover of the game that this one completes.
-    fn keep_cover(&self, cover: &Path) -> io::Result<Option<ArtFormat>> {
-        let Some(name) = cover.file_name() else {
-            return Ok(None);
+    /// Copies `kept`, the cover of the game that this one completes, in place of `cover`,
+    /// the one staged. One that cannot be opened leaves the game with the other.
+    fn keep_cover(&self, kept: &Path, cover: Option<ArtFormat>) -> io::Result<Option<ArtFormat>> {
+        let Some((name, art)) = kept
+            .file_name()
+            .and_then(|name| Some((name, ArtFormat::of_name(name.to_str()?)?)))
+        else {
+            return Ok(cover);
         };
-        let copy = self.path.join(name);
-        fs::copy(cover, &copy)?;
-        File::open(copy)?.sync_all()?;
-        Ok(ArtFormat::of_name(&name.to_string_lossy()))
+        let mut source = match File::open(kept) {
+            Ok(source) => source,
+            Err(error) => {
+                warn!(cover = %kept.display(), %error, "cannot keep the cover of a game");
+                return Ok(cover);
+            }
+        };
+        if let Some(cover) = cover {
+            fs::remove_file(self.path.join(cover.file_name()))?;
+        }
+        let mut copy = File::create_new(self.path.join(name))?;
+        io::copy(&mut source, &mut copy)?;
+        copy.sync_all()?;
+        Ok(Some(art))
     }
 
     /// Swaps the staging directory with `place`, in one step.
@@ -602,7 +617,7 @@ pub(crate) fn install_cover(
             return Ok(None);
         }
     };
-    let path = staging.join(format!("cover.{}", cover.art.extension()));
+    let path = staging.join(cover.art.file_name());
     let mut file = File::create_new(path).map_err(CopyFailure::Write)?;
     file.write_all(&bytes).map_err(CopyFailure::Write)?;
     file.sync_all().map_err(CopyFailure::Write)?;
@@ -641,7 +656,48 @@ pub(crate) fn space(path: &Path) -> io::Result<Space> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use hearth_games::SystemId;
+
     use super::*;
+
+    #[test]
+    fn a_replacement_that_fails_brings_the_old_content_back()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(dir.path(), &dir.path().join("catalog"), Path::new("disc"))?;
+        let game = |title| Installed {
+            id: GameId::from_digest([1; 32]),
+            system: SystemId::Ps1,
+            title,
+            extension: "chd",
+            entry: None,
+            cover: None,
+            size: 1,
+            added: SystemTime::UNIX_EPOCH,
+            disc_files: &[],
+        };
+        library.record(&game("Old"))?;
+        let old = library.mark_installed(&game("Old").id, ("old.chd", 1))?;
+
+        // Without its directory, `games/` cannot be synced.
+        let (games, aside) = (library.root().join("games"), dir.path().join("aside"));
+        let swapped = Cell::new(false);
+        let exchange = || {
+            if swapped.replace(!swapped.get()) {
+                fs::rename(&aside, &games)
+            } else {
+                fs::rename(&games, &aside)
+            }
+        };
+        let replaced = library.replace(&game("New"), ("new.chd", 2), exchange);
+        assert!(replaced.is_err());
+        assert!(!swapped.get());
+        assert_eq!(library.game(&old.id)?, Some(old));
+        assert!(!library.has_source("new.chd", 2)?);
+        Ok(())
+    }
 
     #[test]
     fn a_full_storage_ends_the_import() -> Result<(), io::Error> {

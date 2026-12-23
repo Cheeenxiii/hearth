@@ -373,20 +373,40 @@ impl Library {
         write_source(&self.db(), id, (name, size))
     }
 
-    /// The digests of the data files of every game on discs that was ever on the console.
-    pub(crate) fn disc_games(&self) -> Result<HashMap<GameId, HashSet<[u8; 32]>>> {
+    /// The digests of the data files of every game on discs that was ever on the console,
+    /// but for the games whose record of them is lost or damaged. A game of one disc needs
+    /// none when it has one data file, whose digest is its id.
+    pub(crate) fn disc_games(&self) -> Result<Vec<(GameId, HashSet<[u8; 32]>)>> {
         let db = self.db();
-        let mut statement = db.prepare("SELECT game, sha256 FROM disc_files")?;
-        let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
-        let mut games: HashMap<GameId, HashSet<_>> = HashMap::new();
+        let mut statement = db.prepare(
+            "SELECT id, digests FROM games LEFT JOIN disc_files ON game = id
+             WHERE system = ?1 AND (digests IS NOT NULL OR extension <> ?2)",
+        )?;
+        let rows =
+            statement.query_map([discs::SYSTEM.as_str(), GameFormat::SET.extension], |row| {
+                decoded(row.get::<_, String>(0).and_then(|id| {
+                    let digests: Option<Vec<u8>> = row.get(1)?;
+                    Ok((id, digests))
+                }))
+            })?;
+        let mut games = Vec::new();
         for row in rows {
-            let (game, digest) = row?;
-            match game.parse() {
-                Ok(id) => {
-                    games.entry(id).or_default().insert(digest);
+            let Some((id, digests)) = row? else {
+                continue;
+            };
+            let Ok(id) = id.parse::<GameId>() else {
+                warn!(id, "disc game this version cannot represent");
+                continue;
+            };
+            let files = match digests.as_deref().map(<[u8]>::as_chunks) {
+                None => HashSet::from([*id.as_bytes()]),
+                Some((digests @ [_, ..], [])) => digests.iter().copied().collect(),
+                Some(_) => {
+                    warn!(%id, "damaged record of the files of a disc game");
+                    continue;
                 }
-                Err(error) => warn!(%error, "disc files of a game this version cannot represent"),
-            }
+            };
+            games.push((id, files));
         }
         Ok(games)
     }
@@ -513,12 +533,7 @@ impl Library {
             cover: game.cover,
             size: game.size,
             added: game.added,
-            // The id of a game of one file is its digest.
-            disc_files: if game.format.system == discs::SYSTEM {
-                std::slice::from_ref(id.as_bytes())
-            } else {
-                &[]
-            },
+            disc_files: &[],
         })?;
         self.set_installed(&id, true)?;
         Ok(true)
@@ -551,7 +566,7 @@ impl Library {
             cover: cover
                 .as_deref()
                 .and_then(ArtFormat::of_extension)
-                .map(|art| dir.join(format!("cover.{}", art.extension()))),
+                .map(|art| dir.join(art.file_name())),
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
         }))
@@ -579,10 +594,10 @@ fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
         ],
     )?;
     db.execute("DELETE FROM disc_files WHERE game = ?1", [&id])?;
-    for digest in game.disc_files {
+    if !game.disc_files.is_empty() {
         db.execute(
-            "INSERT OR IGNORE INTO disc_files (game, sha256) VALUES (?1, ?2)",
-            params![id, digest],
+            "INSERT INTO disc_files (game, digests) VALUES (?1, ?2)",
+            params![id, game.disc_files.as_flattened()],
         )?;
     }
     Ok(())
