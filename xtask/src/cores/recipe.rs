@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use hearth_games::SystemId;
 use serde::{Deserialize, Deserializer, de::Error as _};
 
-use super::license;
+use crate::licenses::rule;
 
 /// How to fetch, build and license one libretro core.
 #[derive(Debug, Deserialize)]
@@ -62,7 +62,7 @@ impl Recipe {
             "commit {:?} is not a full commit hash (40 lowercase hexadecimal digits)",
             self.commit
         );
-        license::check(&self.license)?;
+        rule::check(&self.license)?;
         ensure!(!self.build.is_empty(), "no build command");
         ensure!(
             self.build.iter().all(|command| !command.is_empty()),

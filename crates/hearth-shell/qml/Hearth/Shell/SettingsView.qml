@@ -66,6 +66,8 @@ Item {
         switch (section) {
         case Shell.DisplaySection:
             return "monitor";
+        case Shell.SoundSection:
+            return "speaker-high";
         case Shell.ControllersSection:
             return "game-controller";
         case Shell.RegionSection:
@@ -80,6 +82,8 @@ Item {
         case Shell.DisplaySection:
             //: The section of the settings of the picture and the screens.
             return qsTr("Display");
+        case Shell.SoundSection:
+            return qsTr("Sound");
         case Shell.ControllersSection:
             return qsTr("Controllers");
         case Shell.RegionSection:
@@ -109,10 +113,14 @@ Item {
             return qsTr("Screen");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Interface sounds");
         case Shell.VibrationRow:
             return qsTr("Vibration");
         case Shell.LanguageRow:
             return qsTr("Language");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Keyboard layout");
         case Shell.ZoneRow:
             return qsTr("Time zone");
         case Shell.DateAndTimeRow:
@@ -152,10 +160,14 @@ Item {
             return qsTr("Chooses which screens are on while an external display is connected.");
         case Shell.ButtonsInGamesRow:
             return Strings.buttonLayouts;
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Where the letters are on the on-screen keyboard.");
         case Shell.ReducedMotionRow:
-            return qsTr("Replaces slides with short fades.");
+            return qsTr("Replaces movement with short fades.");
         case Shell.SystemUpdateRow:
             return qsTr("Update from a USB drive.");
         case Shell.FactoryResetRow:
@@ -203,6 +215,8 @@ Item {
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
             return shell.languages[shell.languageIndex] ?? "";
+        case Shell.KeyboardLayoutRow:
+            return shell.keyboardLayout;
         case Shell.ZoneRow:
             return Strings.timeZone(shell, WallClock.today);
         case Shell.HourCycleRow:
@@ -213,13 +227,15 @@ Item {
     }
 
     function toggles(row) {
-        return row === Shell.FillScreenRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
+        return row === Shell.FillScreenRow || row === Shell.InterfaceSoundsRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
     }
 
     function isOn(row) {
         switch (row) {
         case Shell.FillScreenRow:
             return shell.fillScreen;
+        case Shell.InterfaceSoundsRow:
+            return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
         case Shell.ReducedMotionRow:

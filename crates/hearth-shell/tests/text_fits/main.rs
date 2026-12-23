@@ -28,10 +28,14 @@ use hearth_shell::importer::Report;
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
-use hearth_shell::state::{Action, ControllerEvent, Input, PowerRequest, ScanId, TextSubject};
-use hearth_shell::updates::{self, Failure, Update};
+use hearth_shell::state::{
+    Action, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+};
+use hearth_shell::updates::{self, Update};
 
-use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, first_boot, found};
+use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
+
+use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, found};
 
 const CHECK: &str = include_str!("check.qml");
 /// Which of `UiScale::ALL` a process checks.
@@ -49,7 +53,7 @@ const NAMES: [&str; 6] = [GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE]
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
 /// The entries of the HOME menu over a game, on a console with every one.
-const MENU_ENTRIES: usize = 8;
+const MENU_ENTRIES: usize = 6;
 const PLAYSTATION_BUTTONS: usize = 12;
 /// The version that an update brings.
 const VERSION: &str = "2027.12.28.1234";
@@ -96,6 +100,7 @@ fn at_this_scale() -> Result<()> {
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
+    no_controller(&mut check, scale)?;
     assert_eq!(check.faults, 0);
     Ok(())
 }
@@ -230,8 +235,9 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
         ("Display", 7),
+        ("Sound", 1),
         ("Controllers", 2),
-        ("Language and region", 4),
+        ("Language and region", 5),
         ("System", 4),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
@@ -276,7 +282,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     let open = || -> Result<Console> {
         let mut console = Console::new(1, scale)?;
         console.presses(&[Action::Down, Action::Right, Action::Accept]);
-        console.presses(&[Action::Down; 3]);
+        console.presses(&[Action::Down; 4]);
         console.presses(&[Action::Right, Action::Down, Action::Accept]);
         console.plug(1);
         Ok(console)
@@ -313,7 +319,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
         "factory reset with an update ready",
     );
 
-    for failure in [Failure::Damaged, Failure::NotWritten] {
+    for failure in [updates::Failure::Damaged, updates::Failure::NotWritten] {
         for shows in ["UpdateStage", "UpdatePage"] {
             let mut console = open()?;
             console.input(Input::Update(found()));
@@ -336,9 +342,10 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
-    console.presses(&[Action::Back, Action::Down, Action::Accept]);
+    console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     console.read_clock()?;
     check.home(
         &mut console,
@@ -416,7 +423,7 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.connect_display();
     console.play();
-    console.press(Action::Guide);
+    console.press(Action::Quick);
     for entry in 0..MENU_ENTRIES {
         check.menu(
             &mut console,
@@ -435,8 +442,8 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
     check.menu(&mut console, "PowerMenu", "power menu");
     console.press(Action::Back);
     console.input(Input::SaveError(Some(SaveError::NoSpace)));
-    console.presses(&[Action::Up; 9]);
-    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    // Close game, above Sleep and Power.
+    console.presses(&[Action::Up, Action::Up, Action::Accept]);
     check.menu(
         &mut console,
         "ConfirmDialog",
@@ -505,6 +512,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         for copied in [0, 123_456_789, 734_003_200] {
             console.import(Report::Progress {
                 copied,
+                kept: 0,
                 total: 98_765_432_100,
             });
             console.input(Input::Tick);
@@ -543,7 +551,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
 }
 
 fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
-    let at = |step| Console::prepared(0, scale, first_boot(step));
+    let at = |step| Console::first_boot(step, scale);
 
     check.home(
         &mut at(Step::Language)?,
@@ -676,7 +684,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         let mut console = Console::new(3, scale)?;
         console.input(Input::EndedUnwatched { game: 0, exit });
         notice(&mut console, &format!("notice of an unwatched {exit:?}"));
-        console.press(Action::Guide);
+        console.press(Action::Quick);
         notice(
             &mut console,
             &format!("the same beside the HOME menu, {exit:?}"),
@@ -734,7 +742,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         updates::Report::Found(update),
         updates::Report::Untrusted(drive),
         updates::Report::Ready { version: version() },
-        updates::Report::Stopped(Failure::NotWritten),
+        updates::Report::Stopped(updates::Failure::NotWritten),
         updates::Report::Updated { version: version() },
         updates::Report::RolledBack { version: version() },
     ] {
@@ -757,5 +765,74 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         found: Some(found(ScanId(1))?),
     });
     notice(&mut console, "notices of a display and a drive");
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::LevelKey {
+        key: LevelKey::Step {
+            level: Level::Volume,
+            up: false,
+        },
+        pressed: true,
+    });
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "LevelIndicator",
+        "level indicator, muted",
+    );
+    Ok(())
+}
+
+fn no_controller(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut shows = |console: &mut Console, shows: &str, scene: &str| {
+        check.view(
+            console,
+            "NoController",
+            shows,
+            &format!("no controller, {scene}"),
+        );
+    };
+    let gamepad = DeviceId("gamepad".to_owned());
+    let found = Device {
+        id: gamepad.clone(),
+        name: CONTROLLER.to_owned(),
+        address: "gamepad".to_owned(),
+        kind: bluetooth::Kind::Gamepad,
+        connected: false,
+        trusted: false,
+    };
+    let ended = |result| Event::PairingEnded {
+        device: gamepad.clone(),
+        result,
+    };
+    let mut console = Console::new(1, scale)?;
+    console.lose_controllers();
+    shows(&mut console, "DialogCard", "without Bluetooth");
+    console.input(Input::Bluetooth(Event::Adapter(bluetooth::Adapter::On)));
+    shows(&mut console, "Spinner", "searching");
+    console.input(Input::Bluetooth(Event::Found(vec![found.clone()])));
+    console.input(Input::Bluetooth(Event::PairingStarted(gamepad.clone())));
+    shows(&mut console, "Spinner", "connecting");
+    console.input(Input::Bluetooth(ended(Err(Failure::NoAnswer))));
+    shows(&mut console, "DialogCard", "failed");
+    console.input(Input::Bluetooth(Event::PairingStarted(gamepad.clone())));
+    console.input(Input::Bluetooth(Event::Paired(vec![found.clone()])));
+    console.input(Input::Bluetooth(ended(Ok(()))));
+    for event in [
+        ControllerEvent::Connected { id: 3 },
+        ControllerEvent::Connection {
+            id: 3,
+            connection: Connection::Bluetooth,
+        },
+        ControllerEvent::Address {
+            id: 3,
+            address: found.address,
+        },
+        ControllerEvent::Player { id: 3, number: 1 },
+        ControllerEvent::Done,
+    ] {
+        console.input(Input::Controller(event));
+    }
+    shows(&mut console, "DialogCard", "waiting for a press");
     Ok(())
 }

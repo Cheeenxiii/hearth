@@ -14,11 +14,49 @@ precedence = "override"
 SPDX-FileCopyrightText = "2023 Phosphor Icons"
 SPDX-License-Identifier = "MIT"
 
+# The pictures of the player profiles, whose changes take the licence of the
+# original.
+[[annotations]]
+path = ["crates/hearth-design/assets/avatars/cubes/**", "crates/hearth-design/assets/avatars/round-animals/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Kenney (https://kenney.nl)", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["crates/hearth-design/assets/avatars/people/**", "crates/hearth-design/assets/avatars/cuddly/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["DiceBear (https://www.dicebear.com)", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/avatars/birds-and-cats/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["David Revoy (https://www.davidrevoy.com)", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/avatars/emoji/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Microsoft Corporation", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/hearth-design/assets/avatars/prints/*.jpg"
+precedence = "override"
+SPDX-FileCopyrightText = "Ohara Koson (1877-1945)"
+SPDX-License-Identifier = "CC-PDM-1.0"
+
 [[annotations]]
 path = "crates/hearth-design/assets/kenney-input-prompts/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Kenney (https://kenney.nl)"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "crates/hearth-design/assets/material-sounds/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Google LLC (https://m2.material.io/design/sound/sound-resources.html)"
+SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
 path = ["image/inputplumber/patches/**"]
@@ -79,6 +117,13 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2013-2026 Michael Pavone", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
+# Changes to melonDS DS and melonDS, whose licence they take.
+[[annotations]]
+path = ["cores/melonds-ds/patches/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["melonDS DS and melonDS contributors", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Captures of the interface, with the art of the games they show, credited one
 # by one in docs/images/README.md.
 [[annotations]]
@@ -86,3 +131,76 @@ path = "docs/images/*.png"
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 The Hearth Authors", "The authors of the games shown, listed in docs/images/README.md"]
 SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-3.0-only AND MPL-2.0 AND CC-BY-4.0 AND MIT AND Zlib"
+
+# Licence texts of crates published without one.
+[[annotations]]
+path = "image/licenses/cookie-factory.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2017-2023 Geoffroy Couprie"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/cxx-qt.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Klarälvdalens Datakonsult AB, a KDAB Group company"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/drm-fourcc.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Daniel Franklin"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/gbm.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2017 Victor Brekenfeld"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/libdisplay-info.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Christian Meissl"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/libseat.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Poly"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/pixman.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Christian Meissl"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/licenses/profiling.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Philip Degarmo and other contributors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/inputplumber/licenses/packed_struct.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2015-2017 Sean Griffin"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/inputplumber/licenses/ratatui.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2016-2022 Florian Dehau, 2023-2025 The Ratatui Developers"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "image/inputplumber/licenses/uhidrs-sys.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Luke Jones, Daniel Stiner"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["cores/mesen/licenses/orfanidis_eq.txt", "cores/mesen-s/licenses/orfanidis_eq.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2018 Fedor Uporov"
+SPDX-License-Identifier = "MIT"

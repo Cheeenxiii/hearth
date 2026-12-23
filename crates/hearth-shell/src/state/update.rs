@@ -424,12 +424,11 @@ impl Shell {
     }
 
     fn tell_of_update_on(&mut self, drive: DriveId, kind: NoticeKind) {
-        self.notices
-            .push(kind, Subject::UpdateOn(drive), self.now_ms);
+        self.notify(kind, Subject::UpdateOn(drive));
     }
 
     fn tell_update(&mut self, kind: NoticeKind) {
-        self.notices.push(kind, Subject::Update, self.now_ms);
+        self.notify(kind, Subject::Update);
     }
 
     /// The end shows in place of the progress, or in a notice when its stage
@@ -465,7 +464,6 @@ impl Shell {
                 Vec::new()
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
-            Act::Home => Vec::new(),
         }
     }
 
@@ -476,6 +474,9 @@ impl Shell {
         action: Act,
         repeat: bool,
     ) -> Vec<Effect> {
+        if self.request_pending() {
+            return Vec::new();
+        }
         match action {
             Act::Accept if focus == UpdateButton::Main && step != UpdateStep::Stopped => {
                 self.go_on_with_update(step)
@@ -497,7 +498,6 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
-            Act::Home => Vec::new(),
         }
     }
 

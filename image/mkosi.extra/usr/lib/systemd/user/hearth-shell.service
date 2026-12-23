@@ -12,8 +12,8 @@ StartLimitBurst=4
 
 [Service]
 Slice=session.slice
-# Ready once home is on screen; a hung event loop misses the watchdog and is
-# restarted like a crash.
+# Ready once the first screen is up; a hung event loop misses the watchdog
+# and is restarted like a crash.
 Type=notify
 WatchdogSec=5
 ExecStart=/usr/bin/hearth-shell

@@ -50,11 +50,6 @@
         <translation>En cours&#xa0;: %1</translation>
     </message>
     <message>
-        <source>HOME opens the menu</source>
-        <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
-        <translation>HOME ouvre le menu</translation>
-    </message>
-    <message>
         <source>Never played</source>
         <translation>Jamais joué</translation>
     </message>
@@ -65,6 +60,11 @@
     <message>
         <source>Last played</source>
         <translation>Dernière partie</translation>
+    </message>
+    <message>
+        <source>Hold HOME for the menu</source>
+        <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
+        <translation>Maintenez HOME pour ouvrir le menu</translation>
     </message>
 </context>
 <context>
@@ -368,15 +368,6 @@
 </context>
 <context>
     <name>HomeMenu</name>
-    <message>
-        <source>Resume</source>
-        <translation>Reprendre</translation>
-    </message>
-    <message>
-        <source>Home</source>
-        <extracomment>The console&apos;s first screen.</extracomment>
-        <translation>Accueil</translation>
-    </message>
     <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>
@@ -735,6 +726,56 @@
     </message>
 </context>
 <context>
+    <name>NoController</name>
+    <message>
+        <source>Connecting %1</source>
+        <extracomment>%1 is the name of a controller.</extracomment>
+        <translation>Connexion de %1</translation>
+    </message>
+    <message>
+        <source>Press a button on %1</source>
+        <extracomment>%1 is the name of a controller, just paired.</extracomment>
+        <translation>Appuyez sur un bouton de %1</translation>
+    </message>
+    <message>
+        <source>Press a button on your controller</source>
+        <translation>Appuyez sur un bouton de votre manette</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t connect %1</source>
+        <extracomment>%1 is the name of a controller.</extracomment>
+        <translation>Impossible de connecter %1</translation>
+    </message>
+    <message>
+        <source>No controller</source>
+        <translation>Aucune manette</translation>
+    </message>
+    <message>
+        <source>Keep the controller near the console.</source>
+        <translation>Gardez la manette près de la console.</translation>
+    </message>
+    <message>
+        <source>Any button starts using this controller.</source>
+        <translation>N’importe quel bouton suffit pour utiliser cette manette.</translation>
+    </message>
+    <message>
+        <source>Hold its pairing button again until its light flashes quickly, or connect it with a cable.</source>
+        <translation>Maintenez à nouveau son bouton d’association jusqu’à ce que son voyant clignote rapidement, ou branchez-la avec un câble.</translation>
+    </message>
+    <message>
+        <source>Turn on your controller or connect one with a cable. To add a wireless one, hold its pairing button until its light flashes quickly.</source>
+        <translation>Allumez votre manette ou branchez-en une avec un câble. Pour ajouter une manette sans fil, maintenez son bouton d’association jusqu’à ce que son voyant clignote rapidement.</translation>
+    </message>
+    <message>
+        <source>Connect a controller with a cable.</source>
+        <translation>Branchez une manette avec un câble.</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Recherche…</translation>
+    </message>
+</context>
+<context>
     <name>PowerMenu</name>
     <message>
         <source>Sleep</source>
@@ -909,8 +950,8 @@
         <translation>Permet aux jeux de faire vibrer les manettes.</translation>
     </message>
     <message>
-        <source>Replaces slides with short fades.</source>
-        <translation>Remplace les glissements par de courts fondus.</translation>
+        <source>Replaces movement with short fades.</source>
+        <translation>Remplace les mouvements par de courts fondus.</translation>
     </message>
     <message>
         <source>Game picture</source>
@@ -951,6 +992,18 @@
         <translation>Boutons dans les jeux</translation>
     </message>
     <message>
+        <source>Sound</source>
+        <translation>Son</translation>
+    </message>
+    <message>
+        <source>Interface sounds</source>
+        <translation>Sons de l’interface</translation>
+    </message>
+    <message>
+        <source>Sounds when you move and choose in menus. Games are not affected.</source>
+        <translation>Sons quand vous naviguez et choisissez dans les menus. Les jeux ne changent pas.</translation>
+    </message>
+    <message>
         <source>Language and region</source>
         <translation>Langue et région</translation>
     </message>
@@ -969,6 +1022,14 @@
     <message>
         <source>Time format</source>
         <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>Keyboard layout</source>
+        <translation>Disposition du clavier</translation>
+    </message>
+    <message>
+        <source>Where the letters are on the on-screen keyboard.</source>
+        <translation>La place des lettres sur le clavier à l’écran.</translation>
     </message>
     <message>
         <source>Factory reset</source>
@@ -1517,6 +1578,16 @@
     <message>
         <source>The console couldn&apos;t change its language</source>
         <translation>La console n’a pas pu changer de langue</translation>
+    </message>
+    <message>
+        <source>Controller %L1 connected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1 connectée</translation>
+    </message>
+    <message>
+        <source>Controller %L1 disconnected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1 déconnectée</translation>
     </message>
     <message>
         <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>

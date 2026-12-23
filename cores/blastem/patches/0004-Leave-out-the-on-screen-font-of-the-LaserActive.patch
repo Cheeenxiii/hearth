@@ -1,0 +1,79 @@
+Leave out the on-screen font of the LaserActive
+
+osd_font.c is derived from the VCR OSD Mono font, which was published without a
+licence. It only draws the text of the LaserActive's player, a machine that
+Hearth does not run, so the build no longer compiles it and nothing draws that
+text.
+
+This patch goes away once upstream draws it with a font under a free licence.
+
+diff --git a/Makefile b/Makefile
+index 9702274..b165eaf 100644
+--- a/Makefile
++++ b/Makefile
+@@ -305,7 +305,7 @@ COREOBJS:=system.o genesis.o vdp.o io.o romdb.o hash.o xband.o realtec.o i2c.o n
+ 	sega_mapper.o multi_game.o megawifi.o $(NET) serialize.o $(TERMINAL) $(CONFIGOBJS) gst.o \
+ 	$(TRANSOBJS) $(AUDIOOBJS) saves.o jcart.o gen_player.o coleco.o pico_pcm.o ymz263b.o \
+ 	segacd.o lc8951.o cdimage.o chdimage.o $(BUNDLED_LIBCHDR) cdd_mcu.o cd_graphics.o cdd_fader.o sft_mapper.o mediaplayer.o \
+-	laseractive.o upd78k2_dis.o upd78k2.o osd_font.o pd0178.o radica.o 32x.o 32x_video.o sh2.o \
++	laseractive.o upd78k2_dis.o upd78k2.o pd0178.o radica.o 32x.o 32x_video.o sh2.o \
+ 	sh2_decode.o sh7095.o
+ 
+ ifdef NOZ80
+diff --git a/laseractive.c b/laseractive.c
+index 0003b92..842c334 100644
+--- a/laseractive.c
++++ b/laseractive.c
+@@ -302,12 +302,10 @@ static void gamepad_up(system_header *system, uint8_t pad, uint8_t button)
+ #define ADJUST_BUFFER 12000000 // one second of cycles
+ #define MAX_NO_ADJUST (UINT32_MAX-ADJUST_BUFFER)
+ 
+-extern unsigned short osd_font[];
+ static void resume_laseractive(system_header *system)
+ {
+ 	
+ 	pixel_t bg_color = render_map_color(0, 0, 0);
+-	pixel_t osd_color = render_map_color(224, 224, 244);
+ 	pixel_t led_on = render_map_color(0, 255, 0);
+ 	pixel_t led_standby = render_map_color(255, 0, 0);
+ 	pixel_t led_standby_on = render_map_color(255, 192, 0);
+@@ -382,39 +380,6 @@ static void resume_laseractive(system_header *system)
+ 				
+ 				line += pitch / sizeof(pixel_t);
+ 			}
+-			static const int hoff = (320 + 13 + 14 - 12 * 24) / 2;
+-			static const int voff = (224 + 11 + 8 - 10 * 21) / 2;
+-			for (int cy = 0; cy < 10; cy++)
+-			{
+-				for (int cx = 0; cx < 24; cx++)
+-				{
+-					uint8_t c = la->pd0093a_buffer[cy * 24 + cx];
+-					if (c > 0x21 && c < 0x7F) {
+-						switch (c)
+-						{
+-						case '0': c = 'O'; break;
+-						case '>': c = ':'; break;
+-						case '.': c = '-'; break;
+-						}
+-						c -= 0x21;
+-						pixel_t *cur_line = fb + ((cy * 21 + voff) * pitch / sizeof(pixel_t)) + cx * 12 + hoff;
+-						for (int i = c * 17, end = c * 17 + 17; i < end; i++)
+-						{
+-							pixel_t *cur = cur_line;
+-							uint16_t font_bits = osd_font[i];
+-							for (int j = 0; j < 12; j++)
+-							{
+-								if (font_bits & 1) {
+-									*cur = osd_color;
+-								}
+-								font_bits >>= 1;
+-								cur++;
+-							}
+-							cur_line += pitch / sizeof(pixel_t);
+-						}
+-					}
+-				}
+-			}
+ 			render_framebuffer_updated(FRAMEBUFFER_ODD, 320);
+ 			next_video += cycles_per_frame;
+ 		}

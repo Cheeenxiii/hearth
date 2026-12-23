@@ -5,6 +5,15 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    id: root
+
+    // In percent; empty while there is nothing to adjust.
+    function level(percent, muted) {
+        if (percent < 0)
+            return "";
+        return muted ? root.muted : String(percent);
+    }
+
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
@@ -392,8 +401,8 @@ QtObject {
         }
     }
 
-    // `name` is the game's title, the display's name or a version; `count` and `others`
-    // are games.
+    // `name` is the game's title, the display's name or a version; `count` and
+    // `others` are games, or `count` is a player number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -497,6 +506,12 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.ControllerConnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 connected").arg(count);
+        case Shell.ControllerDisconnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 disconnected").arg(count);
         default:
             return "";
         }

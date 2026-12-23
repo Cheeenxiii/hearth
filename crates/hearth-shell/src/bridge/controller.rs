@@ -77,6 +77,7 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Screen {
+        Starting,
         Home,
         Launching,
         Playing,
@@ -114,6 +115,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SettingsSection {
         DisplaySection,
+        SoundSection,
         ControllersSection,
         RegionSection,
         SystemSection,
@@ -130,8 +132,10 @@ pub mod ffi {
         FillScreenRow,
         DisplayModeRow,
         ButtonsInGamesRow,
+        InterfaceSoundsRow,
         VibrationRow,
         LanguageRow,
+        KeyboardLayoutRow,
         ZoneRow,
         DateAndTimeRow,
         HourCycleRow,
@@ -184,12 +188,10 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum MenuEntry {
-        Resume,
-        ReturnHome,
-        CloseGame,
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        CloseGame,
         SleepEntry,
         PowerEntry,
     }
@@ -402,6 +404,8 @@ pub mod ffi {
         UpdateStopped,
         Updated,
         RolledBack,
+        ControllerConnected,
+        ControllerDisconnected,
     }
 
     /// The row of the System update page.
@@ -433,6 +437,19 @@ pub mod ffi {
         UpdateDriveRemoved,
         UpdateFilesDamaged,
         UpdateNotWritten,
+    }
+
+    /// What the no-controller layer tells the player.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ControllerPrompt {
+        /// Only a cable can bring a controller.
+        CableController,
+        SearchingController,
+        ConnectingController,
+        /// Paired, it waits for its first press.
+        PressController,
+        ControllerFailed,
     }
 
     #[qenum]
@@ -493,6 +510,14 @@ pub mod ffi {
         Bluetooth,
     }
 
+    /// What the level indicator shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum Level {
+        VolumeLevel,
+        BrightnessLevel,
+    }
+
     /// `hearth_shell_v1.button_labels`: the labels printed on the face
     /// buttons of the controller last used. The C++ side asserts that the
     /// values match the protocol's.
@@ -547,6 +572,7 @@ pub mod ffi {
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
         #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
+        #[qproperty(i32, launched_game, READ = launched_game, NOTIFY = launched_game_changed)]
         #[qproperty(i32, spinner_game, READ = spinner_game, NOTIFY = spinner_game_changed)]
         #[qproperty(bool, launch_cancellable, READ = launch_cancellable, NOTIFY = launch_cancellable_changed)]
         #[qproperty(Dialog, home_dialog, READ = home_dialog, NOTIFY = home_dialog_changed)]
@@ -580,7 +606,13 @@ pub mod ffi {
         #[qproperty(DisplayMode, screen_choice, READ = screen_choice, NOTIFY = screen_choice_changed)]
         #[qproperty(DisplayMode, display_mode, READ = display_mode, NOTIFY = display_mode_changed)]
         #[qproperty(QList_QVariant, notices, READ = notices, NOTIFY = notices_changed)]
+        #[qproperty(Level, indicator_level, READ = indicator_level, NOTIFY = indicator_level_changed)]
+        #[qproperty(i32, indicator_percent, READ = indicator_percent, NOTIFY = indicator_percent_changed)]
+        #[qproperty(bool, indicator_muted, READ = indicator_muted, NOTIFY = indicator_muted_changed)]
+        #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
+        #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
+        #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
@@ -646,11 +678,13 @@ pub mod ffi {
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
+        #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
+        #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
-        #[qproperty(QString, game_extensions, READ = game_extensions, CONSTANT)]
+        #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
         #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
         #[qproperty(*mut TextEntryView, text_entry, READ = text_entry, CONSTANT)]
@@ -675,6 +709,9 @@ pub mod ffi {
         /// The game whose unit is alive, whatever it does; -1 for none.
         fn session_game(self: &ShellController) -> i32;
         fn save_error(self: &ShellController) -> SaveError;
+        /// The game that home has given way to: launching, in front, or under
+        /// the HOME menu; -1 for none.
+        fn launched_game(self: &ShellController) -> i32;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// Whether B cancels the launch: once its spinner shows.
@@ -716,7 +753,7 @@ pub mod ffi {
         fn buttons_focus(self: &ShellController) -> i32;
         /// Whether the player is asked where to put the focused button.
         fn choosing_button(self: &ShellController) -> bool;
-        /// Whether the HOME menu shows over the paused game.
+        /// Whether the HOME menu shows over the game in front.
         fn menu_over_game(self: &ShellController) -> bool;
         /// The entries the HOME menu shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
@@ -736,8 +773,8 @@ pub mod ffi {
         fn muted(self: &ShellController) -> bool;
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
-        /// How long the open game has been played since it started, up to
-        /// its last pause.
+        /// How long the open game has been played since it started, as
+        /// read when the HOME menu last opened over it or it last paused.
         fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.
@@ -751,8 +788,20 @@ pub mod ffi {
         /// something that failed, `subject` identifies the notice, and `name`
         /// is the game's title or the display's name, empty without one.
         fn notices(self: &ShellController) -> QList_QVariant;
+        /// The level of the indicator, or the one it last showed.
+        fn indicator_level(self: &ShellController) -> Level;
+        /// The value of that level, negative while there is none.
+        fn indicator_percent(self: &ShellController) -> i32;
+        /// Whether the indicator shows the volume muted.
+        fn indicator_muted(self: &ShellController) -> bool;
+        /// Whether the level indicator shows, in the place of the notices.
+        fn indicator_shown(self: &ShellController) -> bool;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
+        fn controller_prompt(self: &ShellController) -> ControllerPrompt;
+        /// The name of the controller that the prompt is about; empty without
+        /// one.
+        fn prompted_controller(self: &ShellController) -> QString;
         fn button_labels(self: &ShellController) -> ButtonLabels;
         /// The focused button of home's system row; `NoButton` while the focus is
         /// elsewhere.
@@ -867,6 +916,10 @@ pub mod ffi {
         fn fill_screen(self: &ShellController) -> bool;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
+        /// Whether the interface has sounds.
+        fn interface_sounds(self: &ShellController) -> bool;
+        /// What players call the arrangement of the on-screen keyboard.
+        fn keyboard_layout(self: &ShellController) -> QString;
         /// Whether games may make controllers vibrate.
         fn vibration(self: &ShellController) -> bool;
         /// Whether the interface fades where it would move.
@@ -907,6 +960,8 @@ pub mod ffi {
         fn session_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn save_error_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn launched_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn spinner_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -966,7 +1021,19 @@ pub mod ffi {
         #[qsignal]
         fn notices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn indicator_level_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_percent_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_muted_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn indicator_shown_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn players_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn controller_prompt_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn prompted_controller_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1034,13 +1101,24 @@ pub mod ffi {
         #[qsignal]
         fn buttons_in_games_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn interface_sounds_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn keyboard_layout_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn vibration_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn reduced_motion_changed(self: Pin<&mut ShellController>);
 
+        /// The focused element was pressed and acts. Comes before the change
+        /// it makes, while the element still has the focus.
+        #[qsignal]
+        fn element_pressed(self: Pin<&mut ShellController>);
         /// `Effect::Boundary`.
         #[qsignal]
         fn boundary_reached(self: Pin<&mut ShellController>, direction: Direction);
+        /// `Effect::LevelBoundary`.
+        #[qsignal]
+        fn level_boundary_reached(self: Pin<&mut ShellController>, direction: Direction);
         /// `Effect::ShowHome`.
         #[qsignal]
         fn home_requested(self: Pin<&mut ShellController>);
@@ -1050,6 +1128,10 @@ pub mod ffi {
         /// `Effect::MapMenu` (true) and `Effect::UnmapMenu` (false).
         #[qsignal]
         fn menu_requested(self: Pin<&mut ShellController>, mapped: bool);
+        /// `Effect::MapNoController` (true) and `Effect::UnmapNoController`
+        /// (false).
+        #[qsignal]
+        fn no_controller_requested(self: Pin<&mut ShellController>, mapped: bool);
         /// `Effect::MapNotices` (true) and `Effect::UnmapNotices` (false).
         #[qsignal]
         fn notices_requested(self: Pin<&mut ShellController>, mapped: bool);
@@ -1083,6 +1165,12 @@ pub mod ffi {
         /// No `Input::Tick` is due.
         #[qsignal]
         fn tick_cancelled(self: Pin<&mut ShellController>);
+        /// `Effect::LoadScreens`.
+        #[qsignal]
+        fn library_opened(self: Pin<&mut ShellController>);
+        /// The library cannot be opened: the shell has nothing to offer.
+        #[qsignal]
+        fn start_failed(self: Pin<&mut ShellController>);
 
         /// The title of the game of this index.
         #[qinvokable]
@@ -1125,6 +1213,11 @@ pub mod ffi {
         #[qinvokable]
         fn set_import_lines(self: Pin<&mut ShellController>, lines: i32);
 
+        /// The first screen is loaded, and can show.
+        fn screen_ready(self: Pin<&mut ShellController>);
+        /// The boot scene covers the primary output, now that the console
+        /// restarts or powers off.
+        fn scene_shown(self: Pin<&mut ShellController>);
         /// A finger on the on-screen keyboard, whose sides are 0 and 1.
         #[qinvokable]
         fn touch_keyboard(
@@ -1150,6 +1243,15 @@ pub mod ffi {
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
+        /// An action of the controller `id`.
+        #[cxx_name = "controllerAction"]
+        fn controller_action(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            action: ShellAction,
+            pressed: bool,
+            time: u32,
+        );
         /// A key of a keyboard, without auto-repeat, and the text it types.
         fn key(self: Pin<&mut ShellController>, key: Key, text: &QString, pressed: bool, time: u32);
         /// `hearth_shell_v1.system_key`.
@@ -1172,14 +1274,22 @@ pub mod ffi {
             id: u32,
             connection: ControllerConnection,
         );
+        /// `hearth_controller_v1.device`.
+        fn controller_device(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
         /// `hearth_controller_v1.active`.
         fn controller_active(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_controller_v1.player`.
         fn controller_player(self: Pin<&mut ShellController>, id: u32, number: u32);
         /// `hearth_controller_v1.removed`.
         fn controller_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.controllers_interrupted`.
+        fn controllers_interrupted(self: Pin<&mut ShellController>);
         /// `hearth_shell_v1.controllers_done`.
         fn controllers_done(self: Pin<&mut ShellController>);
+        /// `hearth_shell_v1.keyboard`.
+        fn keyboard_connected(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
+        /// `hearth_shell_v1.keyboard_removed`.
+        fn keyboard_removed(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_shell_v1.display`, with the events of its object.
         fn display_connected(self: Pin<&mut ShellController>, display: &DisplayInfo);
         /// `hearth_display_v1.removed`.

@@ -46,12 +46,13 @@
       Global singleton. On bind, the compositor sends display for every
       connected display with the events of its object, output_configuration,
       primary_output, button_labels, controller for every controller with the
-      events of its object, then controllers_done, output_level for every
-      output whose level is not settled at 1, retained_frame for every output
-      that holds one, game_mapped for every mapped game, then foreground, so
-      that a shell restarted while a game runs recovers the current state. An
-      output the shell binds after the hearth_shell_v1 object is told its
-      primary_output, output_level and retained_frame when it binds it.
+      events of its object, then controllers_done, keyboard for every
+      keyboard, output_level for every output whose level is not settled at
+      1, retained_frame for every output that holds one, game_mapped for
+      every mapped game, then foreground, so that a shell restarted while a
+      game runs recovers the current state. An output the shell binds after
+      the hearth_shell_v1 object is told its primary_output, output_level and
+      retained_frame when it binds it.
 
       A client that decides which displays are enabled sends
       take_output_policy right after binding. While none has, the compositor
@@ -350,6 +351,14 @@
       <arg name="id" type="uint"/>
     </event>
 
+    <event name="controllers_interrupted">
+      <description summary="the controllers go, and are expected back">
+        InputPlumber went away, and the system starts it again. Sent ahead
+        of the removed events that follow for every controller. As it
+        starts, InputPlumber also has the keyboards leave and come back.
+      </description>
+    </event>
+
     <event name="controllers_done">
       <description summary="the controllers are consistent">
         Sent after each group of controller events, and of
@@ -360,6 +369,26 @@
         once, after the last controller, also when there is none. It
         answers every set_player_order, also one that changed nothing.
       </description>
+    </event>
+
+    <event name="keyboard">
+      <description summary="a keyboard is connected">
+        Sent on bind for every keyboard, in connection order, and whenever
+        one connects. A keyboard is a device that has the keys to type with,
+        as udev finds; one that a program creates, as InputPlumber does, is
+        left out. A controller may bring one of its own, under the same
+        device. The device is the one the keyboard's kernel driver is bound
+        to, as in hearth_controller_v1.device. id is unique among the
+        keyboards the compositor has reported since it started and is never
+        reused.
+      </description>
+      <arg name="id" type="uint"/>
+      <arg name="syspath" type="string"/>
+    </event>
+
+    <event name="keyboard_removed">
+      <description summary="a keyboard is gone"/>
+      <arg name="id" type="uint"/>
     </event>
 
     <request name="set_player_order">
@@ -443,10 +472,20 @@
         overlay mapped), and for guide and quick in every state, including
         while a game is the foreground or hung. A keyboard's Super key is
         sent as guide in every state and reaches no client.
+
+        controller is the one whose button it is, and null for a keyboard's
+        key, or for a release that comes from focus leaving the shell.
+
+        The shell tells a press of guide from a hold by the times of its
+        two events, so the compositor sends each when the button moves and
+        makes up no release while the button is held, unless the action
+        can no longer be followed (its device is gone, or the shell loses
+        focus).
       </description>
       <arg name="action" type="uint" enum="action"/>
       <arg name="state" type="uint" enum="state"/>
       <arg name="time" type="uint" summary="milliseconds, CLOCK_MONOTONIC"/>
+      <arg name="controller" type="object" interface="hearth_controller_v1" allow-null="true"/>
     </event>
 
     <enum name="system_key">
@@ -614,8 +653,8 @@
         is connected, because the controller's input also reaches its
         virtual gamepad meanwhile; otherwise ended is sent at once. One
         stream exists at a time: a second one is the input_active error.
-        The shell destroys the stream when it leaves the page, which it
-        does on guide.
+        The shell destroys the stream when it leaves the page or covers
+        it, which it does on guide and quick.
       </description>
       <arg name="input" type="new_id" interface="hearth_controller_input_v1"/>
     </request>

@@ -26,6 +26,7 @@ pub(super) struct Conditions {
 pub enum Section {
     #[default]
     Display,
+    Sound,
     Controllers,
     /// Language and region.
     Region,
@@ -33,7 +34,13 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 4] = [Self::Display, Self::Controllers, Self::Region, Self::System];
+    pub const ALL: [Self; 5] = [
+        Self::Display,
+        Self::Sound,
+        Self::Controllers,
+        Self::Region,
+        Self::System,
+    ];
 
     /// Its rows that show under the `conditions`.
     pub(super) fn rows(self, conditions: Conditions) -> Vec<SettingsRow> {
@@ -61,9 +68,12 @@ pub enum SettingsRow {
     FillScreen,
     /// Which screens are on; shows while there is a choice.
     Screen,
+    InterfaceSounds,
     ButtonsInGames,
     Vibration,
     Language,
+    /// The arrangement of the letters of the on-screen keyboard.
+    KeyboardLayout,
     TimeZone,
     DateAndTime,
     TimeFormat,
@@ -100,7 +110,7 @@ pub enum Page {
 }
 
 impl SettingsRow {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 19] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -108,9 +118,11 @@ impl SettingsRow {
         Self::Surround,
         Self::FillScreen,
         Self::Screen,
+        Self::InterfaceSounds,
         Self::ButtonsInGames,
         Self::Vibration,
         Self::Language,
+        Self::KeyboardLayout,
         Self::TimeZone,
         Self::DateAndTime,
         Self::TimeFormat,
@@ -129,10 +141,13 @@ impl SettingsRow {
             | Self::Surround
             | Self::FillScreen
             | Self::Screen => Section::Display,
+            Self::InterfaceSounds => Section::Sound,
             Self::ButtonsInGames | Self::Vibration => Section::Controllers,
-            Self::Language | Self::TimeZone | Self::DateAndTime | Self::TimeFormat => {
-                Section::Region
-            }
+            Self::Language
+            | Self::KeyboardLayout
+            | Self::TimeZone
+            | Self::DateAndTime
+            | Self::TimeFormat => Section::Region,
             Self::ReducedMotion | Self::SystemUpdate | Self::About | Self::FactoryReset => {
                 Section::System
             }
@@ -148,8 +163,11 @@ impl SettingsRow {
             | Self::Surround
             | Self::Screen
             | Self::ButtonsInGames
+            | Self::KeyboardLayout
             | Self::TimeFormat => RowKind::Value,
-            Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
+            Self::FillScreen | Self::InterfaceSounds | Self::Vibration | Self::ReducedMotion => {
+                RowKind::Toggle
+            }
             Self::Language => RowKind::Page(Page::Language),
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
@@ -163,7 +181,8 @@ impl SettingsRow {
 impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
     /// the first, and switches a toggle. The displays keep the Screen row's,
-    /// and that of the time format is at first the language's.
+    /// and those of the keyboard layout and of the time format are at first
+    /// the language's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
@@ -185,10 +204,12 @@ impl Preferences {
                 &[ButtonLayout::Original, ButtonLayout::Matching],
                 forward,
             ),
+            SettingsRow::InterfaceSounds => self.interface_sounds = !self.interface_sounds,
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::Screen
             | SettingsRow::Language
+            | SettingsRow::KeyboardLayout
             | SettingsRow::TimeZone
             | SettingsRow::DateAndTime
             | SettingsRow::TimeFormat
@@ -377,7 +398,7 @@ mod tests {
         assert!(!screen.move_row(Direction::Up, FEW));
         assert!(screen.move_row(Direction::Down, FEW));
         assert!(screen.move_section(Direction::Down));
-        assert_eq!(screen.row(FEW), Some(SettingsRow::ButtonsInGames));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSounds));
         assert!(screen.move_section(Direction::Up));
         assert_eq!(screen.row(FEW), Some(SettingsRow::ScreenOff));
         assert!(!screen.move_section(Direction::Up));

@@ -5,14 +5,18 @@ import Hearth.Design
 import Hearth.Shell
 
 // Notices, top right of the primary output, newest on top, all as wide as the
-// widest. The window never takes focus. A notice that goes fades out; once
-// the last one has, `cleared` lets the host hide the window.
+// widest, and the level indicator, which replaces them while it shows. The
+// window never takes focus. A notice that goes fades out, as the indicator
+// does; once nothing shows, `cleared` lets the host hide the window.
 Item {
     id: root
 
     required property ShellController shell
 
     signal cleared
+
+    // A nudge of the indicator still fading in, which plays once it is seen.
+    property int nudgeOwed: -1
 
     // Brings the shown notices in line with the controller's, keyed by the
     // subject, so that a notice whose subject stays changes its text in
@@ -50,7 +54,16 @@ Item {
         });
     }
 
+    function clearIfEmpty() {
+        if (shown.count === 0 && list.slots === 0 && indicator.opacity === 0)
+            root.cleared();
+    }
+
     Component.onCompleted: sync()
+    onStateChanged: {
+        if (state !== "level")
+            nudgeOwed = -1;
+    }
 
     Connections {
         target: root.shell
@@ -58,7 +71,70 @@ Item {
         function onNoticesChanged() {
             root.sync();
         }
+
+        function onLevelBoundaryReached(direction) {
+            // The HOME menu nudges its own row.
+            if (!root.shell.indicatorShown)
+                return;
+            if (indicator.opacity < 1)
+                root.nudgeOwed = direction;
+            else
+                nudge.play(direction);
+        }
     }
+
+    states: State {
+        name: "level"
+        when: root.shell.indicatorShown
+
+        PropertyChanges {
+            indicator.opacity: 1
+            list.opacity: 0
+        }
+    }
+    transitions: [
+        Transition {
+            to: "level"
+
+            SequentialAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    duration: Tokens.durationFast
+                    easing.type: Tokens.easingEnter
+                }
+                ScriptAction {
+                    script: {
+                        if (root.nudgeOwed >= 0)
+                            nudge.play(root.nudgeOwed);
+                        root.nudgeOwed = -1;
+                    }
+                }
+            }
+        },
+        Transition {
+            from: "level"
+
+            SequentialAnimation {
+                ParallelAnimation {
+                    NumberAnimation {
+                        target: indicator
+                        property: "opacity"
+                        duration: Tokens.durationBase
+                        easing.type: Tokens.easingExit
+                    }
+                    NumberAnimation {
+                        target: list
+                        property: "opacity"
+                        duration: Tokens.durationBase
+                        easing.type: Tokens.easingEnter
+                    }
+                }
+                ScriptAction {
+                    script: root.clearIfEmpty()
+                }
+            }
+        }
+    ]
 
     Metrics {
         id: metrics
@@ -73,6 +149,10 @@ Item {
 
     ListView {
         id: list
+
+        // The notices on screen, those fading out included: the view destroys
+        // the delegate of a removed notice once its transition has ended.
+        property int slots: 0
 
         // Left of the HOME menu while it is open.
         readonly property real rightEdge: root.width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
@@ -92,41 +172,19 @@ Item {
         spacing: metrics.space2
         model: shown
 
-        add: Transition {
+        remove: Transition {
             NumberAnimation {
                 property: "opacity"
-                from: 0
-                to: 1
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingEnter
-            }
-            NumberAnimation {
-                property: "y"
-                from: root.shell.reducedMotion ? 0 : -metrics.space3
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingEnter
-            }
-        }
-        remove: Transition {
-            SequentialAnimation {
-                NumberAnimation {
-                    property: "opacity"
-                    to: 0
-                    duration: Tokens.durationBase
-                    easing.type: Tokens.easingExit
-                }
-                ScriptAction {
-                    script: {
-                        if (shown.count === 0)
-                            root.cleared();
-                    }
-                }
+                to: 0
+                // Under the level indicator it goes unseen.
+                duration: root.state === "level" ? 0 : Tokens.durationBase
+                easing.type: Tokens.easingExit
             }
         }
         displaced: Transition {
             NumberAnimation {
                 property: "y"
-                duration: root.shell.reducedMotion ? 0 : Tokens.durationBase
+                duration: Motion.reduced ? 0 : Tokens.durationBase
                 easing.type: Tokens.easingMove
             }
         }
@@ -149,6 +207,8 @@ Item {
                 case Shell.NowOnDisplay:
                 case Shell.SwitchFailed:
                     return "monitor";
+                case Shell.ControllerDisconnected:
+                    return "game-controller";
                 case Shell.NotSavedStorageFull:
                     return "hard-drive";
                 case Shell.GamesToImport:
@@ -173,8 +233,30 @@ Item {
             width: list.width
             height: notice.height
 
+            Component.onCompleted: ++list.slots
+            Component.onDestruction: {
+                --list.slots;
+                root.clearIfEmpty();
+            }
+
             Rectangle {
                 id: notice
+
+                // The list places the slot; the notice drops inside it.
+                SpringAnimation on y {
+                    running: !Motion.reduced
+                    from: -metrics.noticeDrop
+                    to: 0
+                    spring: Tokens.liftSpring
+                    damping: Tokens.liftDamping
+                    epsilon: metrics.travelEpsilon
+                }
+                NumberAnimation on opacity {
+                    from: 0
+                    to: 1
+                    duration: Tokens.durationBase
+                    easing.type: Tokens.easingEnter
+                }
 
                 width: parent.width
                 height: Math.max(metrics.noticeHeight, sentence.height + 2 * metrics.space3)
@@ -188,13 +270,28 @@ Item {
                     x: metrics.space4
                     spacing: metrics.space3
 
-                    Icon {
+                    Item {
                         id: icon
 
                         anchors.verticalCenter: parent.verticalCenter
-                        size: metrics.iconSize
-                        name: slot.iconName
-                        color: slot.kind === Shell.Updated ? Tokens.success : slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
+                        width: metrics.iconSize
+                        height: width
+
+                        Icon {
+                            visible: !player.visible
+                            size: metrics.iconSize
+                            name: slot.iconName
+                            color: slot.kind === Shell.Updated ? Tokens.success : slot.noticeClass === Shell.FailureNotice ? Tokens.danger : slot.noticeClass === Shell.WarningNotice ? Tokens.warning : Tokens.textPrimary
+                        }
+
+                        PlayerDot {
+                            id: player
+
+                            visible: slot.kind === Shell.ControllerConnected
+                            anchors.centerIn: parent
+                            metrics: metrics
+                            player: slot.count
+                        }
                     }
 
                     UiText {
@@ -209,6 +306,29 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    LevelIndicator {
+        id: indicator
+
+        readonly property bool ofVolume: root.shell.indicatorLevel === Shell.VolumeLevel
+
+        x: root.width - metrics.marginX - width
+        y: metrics.marginTop
+        opacity: 0
+        metrics: metrics
+        level: root.shell.indicatorPercent
+        muted: root.shell.indicatorMuted
+        icon: {
+            if (!ofVolume)
+                return "sun";
+            return muted || level <= 0 ? "speaker-x" : "speaker-high";
+        }
+        transform: Nudge {
+            id: nudge
+
+            metrics: metrics
         }
     }
 }

@@ -28,7 +28,7 @@ Rectangle {
 
     StatusBar {
         metrics: root.metrics
-        trailingHidden: root.shell.notices.length > 0
+        shell: root.shell
 
         UiText {
             metrics: root.metrics

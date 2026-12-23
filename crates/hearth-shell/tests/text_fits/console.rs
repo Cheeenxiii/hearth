@@ -19,6 +19,7 @@ use hearth_shell::importer::{Found, Report};
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::{Settings, UiScale};
+use hearth_shell::sounds;
 use hearth_shell::state::{
     Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
     ScanId, Shell, Volume,
@@ -61,6 +62,7 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         system: SystemId::Ps1,
         title,
         content: PathBuf::from(format!("/library/games/{index}/game.chd")),
+        content_dir: None,
         cover: None,
         size: 734_003_200,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
@@ -115,10 +117,24 @@ impl Console {
         Self::prepared(games, scale, |_| {})
     }
 
-    /// The same, `prepare`d before it starts.
+    /// A console without games, at `step` of the first boot.
+    pub fn first_boot(step: Step, scale: UiScale) -> Result<Self, Box<dyn Error>> {
+        Self::started(0, scale, Some(step), |_| {})
+    }
+
+    /// The same as [`Console::new`], its state `prepare`d.
     pub fn prepared(
         games: usize,
         scale: UiScale,
+        prepare: impl FnOnce(&mut Shell),
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::started(games, scale, None, prepare)
+    }
+
+    fn started(
+        games: usize,
+        scale: UiScale,
+        first_step: Option<Step>,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
         let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
@@ -129,39 +145,12 @@ impl Console {
         settings.preferences.ui_scale = scale;
         // Lists are at their place at once.
         settings.preferences.reduced_motion = true;
-        let mut shell = Shell::new(
-            Library::playable(ProfileId::generate(), games, history, &engines()?),
-            settings,
-        );
-        shell.set_language(language());
-        prepare(&mut shell);
-        // Nothing carries the effects out.
-        let services = Services {
-            supervisor: async_channel::unbounded().0,
-            power: async_channel::unbounded().0,
-            volume: audio::channel().0,
-            brightness: async_channel::unbounded().0,
-            language: async_channel::unbounded().0,
-            clock: async_channel::unbounded().0,
-            importer: async_channel::unbounded().0,
-            updates: async_channel::unbounded().0,
-        };
-        let mut console = Self {
-            controller: ShellController::create(shell, services, SystemId::ALL.to_vec()),
-            now: 10_000,
-        };
-        console.input(Input::Recovered(None));
-        console.input(Input::Foreground(None));
-        console.input(Input::SleepAvailable(true));
-        console.input(Input::Volume(Some(Volume {
-            percent: 100,
-            muted: true,
-        })));
-        console.input(Input::Brightness(Some(100)));
-        console.input(Input::Marks(ButtonMarks::Unknown));
-        console.input(Input::TimeZone(
-            "America/Argentina/ComodRivadavia".to_owned(),
-        ));
+        let library = Library::playable(ProfileId::generate(), games, history, &engines()?);
+        let mut shell = Shell::new(settings);
+        shell.handle(0, Input::Language(language()));
+        if let Some(step) = first_step {
+            shell.handle(0, Input::FirstBoot(step));
+        }
         for (id, connection) in [(1, Connection::Bluetooth), (2, Connection::BuiltIn)] {
             for event in [
                 ControllerEvent::Connected { id },
@@ -174,9 +163,43 @@ impl Console {
                 ControllerEvent::Active { id },
                 ControllerEvent::Done,
             ] {
-                console.input(Input::Controller(event));
+                shell.handle(0, Input::Controller(event));
             }
         }
+        shell.handle(0, Input::LibraryOpened(library));
+        shell.handle(0, Input::ScreenReady);
+        prepare(&mut shell);
+        // Nothing carries the effects out.
+        let services = Services {
+            supervisor: async_channel::unbounded().0,
+            power: async_channel::unbounded().0,
+            volume: audio::channel().0,
+            sounds: sounds::channel().0,
+            brightness: async_channel::unbounded().0,
+            language: async_channel::unbounded().0,
+            clock: async_channel::unbounded().0,
+            importer: async_channel::unbounded().0,
+            updates: async_channel::unbounded().0,
+            bluetooth: async_channel::unbounded().0,
+        };
+        let mut console = Self {
+            controller: ShellController::create(shell, services),
+            now: 10_000,
+        };
+        // The controllers are no longer waited for.
+        console.input(Input::Tick);
+        console.input(Input::Recovered(None));
+        console.input(Input::Foreground(None));
+        console.input(Input::SleepAvailable(true));
+        console.input(Input::Volume(Some(Volume {
+            percent: 100,
+            muted: true,
+        })));
+        console.input(Input::Brightness(Some(100)));
+        console.input(Input::Marks(ButtonMarks::Unknown));
+        console.input(Input::TimeZone(
+            "America/Argentina/ComodRivadavia".to_owned(),
+        ));
         Ok(console)
     }
 
@@ -198,6 +221,14 @@ impl Console {
         for &action in actions {
             self.press(action);
         }
+    }
+
+    /// The controllers go, and do not come back.
+    pub fn lose_controllers(&mut self) {
+        for id in [1, 2] {
+            self.input(Input::Controller(ControllerEvent::Removed { id }));
+        }
+        self.input(Input::Controller(ControllerEvent::Done));
     }
 
     /// Connects a television beside the console's own panel.
@@ -247,7 +278,7 @@ impl Console {
     /// Plays it, then leaves it for home.
     pub fn suspend(&mut self) {
         self.play();
-        self.presses(&[Action::Guide, Action::Down, Action::Accept]);
+        self.press(Action::Guide);
         self.input(Input::Foreground(None));
     }
 
@@ -282,10 +313,6 @@ impl Console {
         });
         Ok(())
     }
-}
-
-pub fn first_boot(step: Step) -> impl FnOnce(&mut Shell) {
-    move |shell| shell.begin_first_boot(step)
 }
 
 /// The language of the process.
