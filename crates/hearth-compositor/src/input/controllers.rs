@@ -130,6 +130,9 @@ impl Registry {
         }
         let mut connected = false;
         let coming_back = !self.places.is_empty();
+        if coming_back && !added.is_empty() {
+            self.slots.retain(Option::is_some);
+        }
         for info in added {
             if self.id_of(&info.path).is_none() {
                 deltas.push(Delta::Added(self.add(info)));
@@ -141,8 +144,6 @@ impl Registry {
         }
         if self.games == 0 {
             self.close_up();
-        } else if connected && coming_back {
-            self.slots.retain(Option::is_some);
         } else {
             self.trim();
         }
