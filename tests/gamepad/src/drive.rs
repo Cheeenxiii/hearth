@@ -154,8 +154,8 @@ const INSTALLATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
-/// More than the drive of a PlayStation, some six seconds, takes to start and to read what the
-/// game of two discs shows.
+/// The drive of a PlayStation takes some six seconds to start and to read what the game of two
+/// discs shows; this leaves room for a slow machine.
 const DISC_READ_TIME: Duration = Duration::from_secs(15);
 /// More than a list of the settings holds, so that Down as many times ends on its last item.
 const LIST_END: usize = 10;

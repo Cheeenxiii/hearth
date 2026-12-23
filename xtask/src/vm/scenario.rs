@@ -929,9 +929,9 @@ fn boot_and_unit(
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
 /// - Play, two screens, round trips, shell killed, import, two discs and InputPlumber killed
 ///   pass once the session is up, one game was launched in one game host process, the
-///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the shell starts twice
-///   in shell killed, and the television is the primary output again in two screens. They fail
-///   if the drive or a game unit fails, or the game host exits during play.
+///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the
+///   shell starts twice in shell killed, and the television is the primary output again in two
+///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
 ///
 /// All fail on a first frame on an output the VM does not have or at the wrong size, if the
 /// session as a whole restarts, and, but for two screens, if the compositor loses a display.

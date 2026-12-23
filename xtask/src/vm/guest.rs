@@ -1209,9 +1209,12 @@ mod tests {
             assert!(payload_files(scenario).contains(&game));
             assert!(game.starts_with(&format!("{}/", games_folder(scenario))));
         }
-        assert!(library_unit(Scenario::TwoScreens).contains(&format!(
-            "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{PAYLOAD_TWO_SCREENS}\n"
-        )));
+        for scenario in [Scenario::Play, Scenario::TwoScreens] {
+            assert!(library_unit(scenario).contains(&format!(
+                "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{}\n",
+                games_folder(scenario)
+            )));
+        }
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
     }
 

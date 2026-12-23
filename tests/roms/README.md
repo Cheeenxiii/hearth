@@ -1,8 +1,9 @@
 # Test ROMs
 
 Programs written for this repository and built from source by `cargo xtask`;
-no ROM file is checked in. The PlayStation games, assembled by the tests
-themselves, are in [`hearth-test-ps1`](../../crates/hearth-test-ps1/src/lib.rs).
+no ROM file is checked in. The PlayStation games shared by several
+tests are written in Rust, in
+[`hearth-test-ps1`](../../crates/hearth-test-ps1/src/lib.rs).
 
 - `hearth-test/`: a Game Boy Advance program for the game scenarios. A band at
   the top of the screen changes colour every frame, a row of squares lights up
