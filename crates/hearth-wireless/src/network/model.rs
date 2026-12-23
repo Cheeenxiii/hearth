@@ -196,7 +196,10 @@ struct Active {
     state: u32,
     /// The player left it or gave it up: whatever becomes of it no longer counts.
     leaving: bool,
-    /// The tasks it called for, whatever came of them.
+    /// It came up, and the `autoconnect` of its profile was seen to then. Whoever turns it off
+    /// later is leaving the network.
+    autoconnect_settled: bool,
+    /// The tasks it called for but [`Task::Autoconnect`], whatever came of them.
     tasks: HashSet<Task>,
 }
 
@@ -641,7 +644,10 @@ impl Model {
             return Vec::new();
         };
         let mut due = Vec::new();
+        let mut settled = active.autoconnect_settled;
+        let mut turn_on = None;
         if current.is_on_trial() {
+            settled = true;
             due.push(Task::Save(active.profile.clone()));
         } else if current.is_kept()
             && let Some(Purpose::Wifi {
@@ -650,8 +656,11 @@ impl Model {
                 ..
             }) = &current.purpose
         {
-            if !autoconnect {
-                due.push(Task::Autoconnect(active.profile.clone()));
+            if !settled && current.reading == Reading::Done {
+                settled = true;
+                if !autoconnect {
+                    turn_on = Some(Task::Autoconnect(active.profile.clone()));
+                }
             }
             due.extend(
                 self.profiles
@@ -663,8 +672,10 @@ impl Model {
         }
         let path = path.clone();
         if let Some(active) = self.actives.get_mut(&path) {
+            active.autoconnect_settled = settled;
             due.retain(|task| active.tasks.insert(task.clone()));
         }
+        due.extend(turn_on);
         due
     }
 
@@ -883,6 +894,8 @@ impl Model {
             Command::CancelJoin | Command::Disconnect => {
                 for active in self.actives.values_mut() {
                     active.leaving = false;
+                    // It may have been turned off before the refusal.
+                    active.autoconnect_settled = false;
                 }
             }
             _ => {}
@@ -1229,6 +1242,63 @@ mod tests {
         model.apply(activated()?);
         assert_eq!(model.take_tasks(Instant::now()), []);
         assert_eq!((model.connection(), failure(&model)), (None, None));
+        Ok(())
+    }
+
+    fn kept(network: &NetworkId, autoconnect: bool) -> Purpose {
+        Purpose::Wifi {
+            network: network.clone(),
+            last_used: 0,
+            autoconnect,
+            hidden: false,
+            wpa3: false,
+        }
+    }
+
+    /// The settings of the profile `trial` change, and are read.
+    fn updated(model: &mut Model, purpose: Purpose) -> TestResult {
+        let trial = path("trial")?;
+        model.apply(Change::ProfileUpdated(trial.clone()));
+        assert_eq!(model.profiles_to_read(), std::slice::from_ref(&trial));
+        model.profile_read(&trial, Some(purpose));
+        Ok(())
+    }
+
+    #[test]
+    fn a_network_that_another_client_leaves_stays_left() -> TestResult {
+        let (_, network) = model()?;
+        let mut model = joining()?;
+        model.apply(activated()?);
+        let trial = path("trial")?;
+        assert_eq!(
+            model.take_tasks(Instant::now()),
+            [Task::Save(trial.clone())]
+        );
+        model.apply(added("trial", PROFILE, &[("Flags", 0_u32.into())])?);
+        // It is turned off before the connection ends.
+        updated(&mut model, kept(&network, false))?;
+        assert_eq!(model.take_tasks(Instant::now()), []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_network_that_could_not_be_left_stays_automatic() -> TestResult {
+        let (_, network) = model()?;
+        let mut model = joining()?;
+        let trial = path("trial")?;
+        model.apply(added("trial", PROFILE, &[("Flags", 0_u32.into())])?);
+        updated(&mut model, kept(&network, true))?;
+        model.apply(activated()?);
+        assert_eq!(model.take_tasks(Instant::now()), []);
+
+        let call = model.plan(&Command::Disconnect, Instant::now());
+        assert!(matches!(call, Ok(Some(Call::Leave { .. }))), "{call:?}");
+        model.apply(Change::ProfileUpdated(trial.clone()));
+        model.refused(&Command::Disconnect);
+        // What was last read no longer holds.
+        assert_eq!(model.take_tasks(Instant::now()), []);
+        updated(&mut model, kept(&network, false))?;
+        assert_eq!(model.take_tasks(Instant::now()), [Task::Autoconnect(trial)]);
         Ok(())
     }
 
