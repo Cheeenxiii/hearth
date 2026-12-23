@@ -6964,8 +6964,14 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
         console.press(Action::Accept),
         [Effect::Request(PowerRequest::Restart)]
     );
-    assert_eq!(console.press(Action::Guide), [], "the stage waits");
-    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    let waits = console.place();
+    for action in [Action::Guide, Action::Accept, Action::Back, Action::Down] {
+        assert_eq!(console.press(action), [], "{action:?}");
+        assert_eq!(console.place(), waits, "{action:?}");
+    }
+    console.input(Input::RequestRefused(PowerRequest::Restart));
+    console.press(Action::Back);
+    assert_eq!(console.place().1, Place::Update);
     Ok(())
 }
 
@@ -8001,6 +8007,48 @@ fn a_refused_press_has_only_the_sound_of_its_notice() -> ImportResult {
     console.input(Input::Pressed(Action::Accept));
     assert_eq!(console.shell.sound(), None, "the notice shows already");
     assert!(!console.shell.element_pressed());
+    Ok(())
+}
+
+#[test]
+fn the_restart_of_an_update_is_refused_while_an_import_copies() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.update_ready();
+    console.open_update_page();
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    console.press(Action::Accept);
+    assert!(console.kinds().contains(&NoticeKind::WaitForImport));
+    console.input(Input::Pressed(Action::Accept));
+    assert_eq!(console.shell.sound(), None, "the notice shows already");
+    assert!(!console.shell.element_pressed());
+    Ok(())
+}
+
+#[test]
+fn an_update_that_stops_on_its_stage_sounds_as_an_error() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.apply_update();
+    console.update(updates::Report::Stopped(Failure::Damaged));
+    assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_stops_when_the_update_page_opens_its_stage() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_page();
+    console.offer_update(1);
+    console.press(Action::Accept);
+    console.input(Input::Pressed(Action::Down));
+    console.press(Action::Back);
+    console.press(Action::Accept);
+    let opened = console.place();
+    console.wait(2000);
+    assert_eq!(console.place(), opened);
     Ok(())
 }
 

@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use hearth_design::sounds::Sound;
+
 use super::import::Copying;
 use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Shell, Subject};
 use crate::drives::{Drive, DriveId};
@@ -227,6 +229,12 @@ impl Shell {
             step,
             focus: UpdateButton::Main,
         };
+        self.stop_repeat();
+    }
+
+    fn leave_update_stage(&mut self) {
+        self.settings_screen.place = Place::Update;
+        self.stop_repeat();
     }
 
     /// Looks for an update on each of `drives` that is new or changed.
@@ -311,7 +319,7 @@ impl Shell {
         if self.update.on(drive).is_some() {
             return None;
         }
-        self.settings_screen.place = Place::Update;
+        self.leave_update_stage();
         Some(drive)
     }
 
@@ -437,6 +445,9 @@ impl Shell {
         self.update.progress = progress;
         if self.update_step() == Some(UpdateStep::Applying) {
             self.show_update_step(step);
+            if step == UpdateStep::Stopped {
+                self.sound = Some(Sound::Error);
+            }
         } else {
             self.tell_update(notice);
         }
@@ -446,6 +457,7 @@ impl Shell {
         match action {
             Act::Back => {
                 self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
                 Vec::new()
             }
             Act::Accept => {
@@ -485,7 +497,7 @@ impl Shell {
                 if step == UpdateStep::Stopped {
                     self.update.forget_stop();
                 }
-                self.settings_screen.place = Place::Update;
+                self.leave_update_stage();
                 Vec::new()
             }
             Act::Move(direction @ (Direction::Up | Direction::Down)) => {
@@ -526,7 +538,8 @@ impl Shell {
     }
 
     pub(super) fn update_accepts(&self, step: UpdateStep, focus: UpdateButton) -> Accepts {
-        if step.buttons().contains(&focus) {
+        let refused = step == UpdateStep::Ready && focus == UpdateButton::Main && self.writing();
+        if step.buttons().contains(&focus) && !refused {
             Accepts::Update(step, focus)
         } else {
             Accepts::Nothing

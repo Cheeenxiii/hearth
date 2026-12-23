@@ -165,7 +165,7 @@ impl ShellController {
         self.schedule_tick();
     }
 
-    /// The first frame of home is on screen: the shell has started.
+    /// The first screen shows its first frame: the shell has started.
     pub(crate) fn started(&self) {
         service::notify_ready();
         self.ask_updates(updates::Command::Started);

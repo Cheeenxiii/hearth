@@ -1238,7 +1238,7 @@ pub mod ffi {
         fn locale(self: &ShellController) -> QString;
         /// The translation into it, which lives as long as the process.
         fn translation(self: &ShellController) -> &[u8];
-        /// Once, on the first frame of home.
+        /// Once, on the first frame of the first screen.
         fn started(self: &ShellController);
 
         /// `hearth_shell_v1.action`.

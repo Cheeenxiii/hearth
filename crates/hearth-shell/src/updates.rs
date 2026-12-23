@@ -100,7 +100,7 @@ pub enum Command {
         mounts: Vec<PathBuf>,
     },
     Apply(Update),
-    /// The first frame of home is on screen: the version that runs works.
+    /// The first screen shows its first frame: the version that runs works.
     Started,
 }
 
