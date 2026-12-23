@@ -1,5 +1,6 @@
 //! `cargo xtask vm`: boots the disk image in QEMU and checks a scenario.
 
+mod film;
 mod guest;
 mod journal;
 mod output;
@@ -26,6 +27,7 @@ use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::json;
 
+use self::film::Film;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
@@ -202,6 +204,16 @@ impl ResultsDir {
 
     fn qmp_socket(&self) -> PathBuf {
         self.0.join("qmp.sock")
+    }
+
+    /// The connection of the film.
+    fn film_socket(&self) -> PathBuf {
+        self.0.join("film.sock")
+    }
+
+    /// The pictures of the film.
+    fn film(&self) -> PathBuf {
+        self.0.join("film")
     }
 
     /// Directory shared with the guest over 9p.
@@ -564,6 +576,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
+        films: args.scenario.films(),
         restarts: args.scenario.restarts(),
     });
     let log_path = results.qemu_log();
@@ -592,6 +605,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         timeout.as_secs(),
         results.0.display()
     );
+
+    let film = args
+        .scenario
+        .films()
+        .then(|| Film::start(results.film_socket(), &outputs, results.film()))
+        .transpose()?;
 
     let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
     let mut power_cuts = PowerCuts::new(cuts, update_size);
@@ -642,6 +661,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 )
             };
             let shutdown_timeout = Duration::from_secs(shutdown_timeout);
+            if let Some(film) = &film {
+                film.power_off();
+            }
             let result = plugged.and_then(|()| power_off(&mut vm, &mut qmp, shutdown_timeout));
             if result.is_err() {
                 // QEMU completes the sound file on the way out.
@@ -652,6 +674,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         }))
     };
     vm.kill();
+    let filmed = film.map_or(Ok(()), Film::check);
     for record in journal.finish() {
         journal_files.append(&record)?;
         observations.record(&record.entry);
@@ -671,12 +694,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     {
         eprintln!("warning: the guest could not be powered off: {err:#}");
     }
+    if let Err(err) = &filmed {
+        // Another failure may take the place of this one in the summary.
+        eprintln!("warning: {err:#}");
+    }
     let failure = match (verdict, power_off) {
         (Verdict::Passed, None) => None,
         (Verdict::Passed, Some(Err(err))) => Some(format!("the guest did not power off: {err:#}")),
         (Verdict::Passed, Some(Ok(()))) => check_screenshots(args.scenario, results, &outputs)
             .err()
             .map(|err| format!("{err:#}"))
+            .or_else(|| filmed.err().map(|err| format!("{err:#}")))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let sound = sound.as_ref()?;
