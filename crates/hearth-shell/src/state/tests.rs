@@ -7,6 +7,8 @@ use std::sync::Arc;
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 
+use hearth_wireless::bluetooth::{self, DeviceId};
+
 use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
 use crate::drives::{Drive, DriveId};
@@ -35,9 +37,19 @@ fn opened_at(step: Step, library: Library, settings: Settings) -> Shell {
     ready(shell, library)
 }
 
+/// A keyboard that drives the interface, so that no controller is missed.
+pub(super) const KEYBOARD: KeyboardEvent = KeyboardEvent::Connected {
+    id: 0,
+    connection: Connection::Unknown,
+    address: None,
+};
+
+/// Past the times when the first A is swallowed and controllers come back.
 fn ready(mut shell: Shell, library: Library) -> Shell {
+    shell.handle(0, Input::Keyboard(KEYBOARD));
     shell.handle(0, Input::LibraryOpened(library));
     shell.handle(0, Input::ScreenReady);
+    shell.handle(GRACE_MS, Input::Tick);
     shell.accept_from_ms = None;
     shell
 }
@@ -198,7 +210,11 @@ impl Console {
             .iter()
             .filter_map(|notice| match notice.subject {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
-                Subject::Console | Subject::Displays | Subject::Import | Subject::Drive(_) => None,
+                Subject::Console
+                | Subject::Displays
+                | Subject::Import
+                | Subject::Drive(_)
+                | Subject::Controller(_) => None,
             })
             .collect()
     }
@@ -2099,11 +2115,13 @@ fn a_notice_that_arrives_while_asleep_shows_on_waking() -> TestResult {
         ]
     );
     assert_eq!(console.notices(), [(NoticeKind::Crashed, 0)]);
+    console.wait(FAILURE_MS - 1);
     assert_eq!(
-        console.shell.next_deadline_ms(),
-        Some(console.now + FAILURE_MS),
+        console.notices(),
+        [(NoticeKind::Crashed, 0)],
         "its full time, from the wake"
     );
+    assert_eq!(console.wait(1), [Effect::UnmapNotices]);
     Ok(())
 }
 
@@ -3703,6 +3721,7 @@ fn a_game_a_previous_shell_left_is_adopted_with_the_first_screen() -> TestResult
 fn a_game_a_previous_shell_left_is_let_go_before_the_first_screen() -> TestResult {
     let starting = |paused: bool| -> Result<Shell, InvalidGameId> {
         let mut shell = Shell::new(Settings::default());
+        shell.handle(0, Input::Keyboard(KEYBOARD));
         shell.handle(0, Input::GameMapped(UNIT.into()));
         let front = (!paused).then(|| UNIT.into());
         shell.handle(0, Input::Foreground(front));
@@ -4734,13 +4753,18 @@ fn french() -> Language {
 
 /// A console whose first boot shows `step`, with the controllers 1 and 2.
 fn first_boot(step: Step) -> Result<Console, InvalidGameId> {
-    let mut console = Console::with(opened_at(step, library(3)?, attended()));
+    let mut shell = Shell::new(attended());
+    shell.handle(0, Input::FirstBoot(step));
     for id in [1, 2] {
-        console.controller(ControllerEvent::Connected { id });
-        console.controller(ControllerEvent::Player { id, number: id });
+        for event in [
+            ControllerEvent::Connected { id },
+            ControllerEvent::Player { id, number: id },
+            ControllerEvent::Done,
+        ] {
+            shell.handle(0, Input::Controller(event));
+        }
     }
-    console.controller(ControllerEvent::Done);
-    Ok(console)
+    Ok(Console::with(ready(shell, library(3)?)))
 }
 
 impl Console {
@@ -5039,8 +5063,7 @@ fn a_controller_goes_on_once_it_is_focused_and_responds() -> TestResult {
 fn the_focus_leaves_a_controller_that_is_removed() -> TestResult {
     let mut console = first_boot(Step::Controller)?;
     console.accept_of(2);
-    console.controller(ControllerEvent::Removed { id: 2 });
-    console.controller(ControllerEvent::Done);
+    console.disconnect(2);
     assert_eq!(console.focused_controller(), Some((1, false)));
     assert_eq!(console.accept_of(1), []);
     assert_eq!(
@@ -7549,5 +7572,542 @@ fn home_sounds_when_it_leaves_text_entry_or_the_power_menu() -> TestResult {
     console.press(Action::Accept);
     console.shell.open_power_menu();
     assert_eq!(console.sound(Action::Guide), Some(Sound::Back));
+    Ok(())
+}
+
+/// A gamepad that nobody paired yet.
+const GAMEPAD: &str = "gamepad";
+const OTHER_GAMEPAD: &str = "other gamepad";
+
+fn gamepad(name: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        id: DeviceId(name.into()),
+        name: name.into(),
+        address: format!("address of {name}"),
+        kind: bluetooth::Kind::Gamepad,
+        connected: false,
+        trusted: false,
+    }
+}
+
+fn bluetooth_command(command: bluetooth::Command) -> Effect {
+    Effect::Bluetooth(command)
+}
+
+fn keep(name: &str) -> Effect {
+    bluetooth_command(bluetooth::Command::Keep(DeviceId(name.into())))
+}
+
+fn forget(name: &str) -> Effect {
+    bluetooth_command(bluetooth::Command::Forget(DeviceId(name.into())))
+}
+
+const LISTEN: Effect = Effect::Bluetooth(bluetooth::Command::StartAutomaticPairing);
+const STOP_LISTENING: Effect = Effect::Bluetooth(bluetooth::Command::StopAutomaticPairing);
+
+impl Console {
+    /// A console whose home screen has just shown, with nothing to drive it.
+    fn starting(len: usize) -> Result<Self, InvalidGameId> {
+        let mut shell = Shell::new(attended());
+        shell.handle(0, Input::LibraryOpened(library(len)?));
+        shell.handle(0, Input::ScreenReady);
+        Ok(Self::with(shell))
+    }
+
+    /// A console on its home screen, past the time controllers have to come
+    /// back, with none.
+    fn without_controller(len: usize) -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(len)?;
+        console.input(Input::Bluetooth(bluetooth::Event::Adapter(
+            bluetooth::Adapter::On,
+        )));
+        assert_eq!(console.unplug_keyboard(), [LISTEN, Effect::MapNoController]);
+        Ok(console)
+    }
+
+    /// Only controllers drive the console from now on.
+    fn unplug_keyboard(&mut self) -> Vec<Effect> {
+        self.input(Input::Keyboard(KeyboardEvent::Removed { id: 0 }))
+    }
+
+    /// The controller `id` connects as player 1: over Bluetooth when it is
+    /// one of the gamepads.
+    fn connect(&mut self, id: u32, gamepad: Option<&str>) -> Vec<Effect> {
+        self.controller(ControllerEvent::Connected { id });
+        self.controller(ControllerEvent::Player { id, number: 1 });
+        if let Some(name) = gamepad {
+            self.controller(ControllerEvent::Connection {
+                id,
+                connection: Connection::Bluetooth,
+            });
+            self.controller(ControllerEvent::Address {
+                id,
+                address: format!("address of {name}"),
+            });
+        }
+        self.input(Input::Controller(ControllerEvent::Done))
+    }
+
+    fn disconnect(&mut self, id: u32) -> Vec<Effect> {
+        self.controller(ControllerEvent::Removed { id });
+        self.input(Input::Controller(ControllerEvent::Done))
+    }
+
+    fn bluetooth(&mut self, event: bluetooth::Event) -> Vec<Effect> {
+        self.input(Input::Bluetooth(event))
+    }
+
+    fn starts_pairing(&mut self, name: &str) -> Vec<Effect> {
+        self.bluetooth(bluetooth::Event::Found(vec![gamepad(name)]));
+        self.bluetooth(bluetooth::Event::PairingStarted(DeviceId(name.into())))
+    }
+
+    /// The pairing of the gamepad `name`, one of `paired`, succeeds.
+    fn is_paired(&mut self, name: &str, paired: &[&str]) -> Vec<Effect> {
+        let paired = paired.iter().map(|name| gamepad(name)).collect();
+        self.bluetooth(bluetooth::Event::Paired(paired));
+        self.bluetooth(bluetooth::Event::PairingEnded {
+            device: DeviceId(name.into()),
+            result: Ok(()),
+        })
+    }
+
+    fn prompt(&self) -> Option<Prompt> {
+        self.shell.no_controller()
+    }
+
+    fn notice_kinds(&self) -> Vec<(&NoticeKind, Subject)> {
+        let notices = self.shell.notices().iter();
+        notices
+            .map(|notice| (&notice.kind, notice.subject))
+            .collect()
+    }
+}
+
+#[test]
+fn a_console_without_a_controller_says_so_after_a_grace() -> TestResult {
+    let mut console = Console::with(Shell::new(attended()));
+    console.input(Input::LibraryOpened(library(3)?));
+    assert_eq!(console.wait(60_000), [], "nothing has shown yet");
+    console.input(Input::ScreenReady);
+    assert_eq!(console.wait(GRACE_MS - 1), []);
+    assert_eq!(console.prompt(), None);
+    assert_eq!(console.wait(1), [LISTEN, Effect::MapNoController]);
+    assert_eq!(console.prompt(), Some(Prompt::Cable), "no adapter");
+
+    console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::Off));
+    assert_eq!(console.prompt(), Some(Prompt::Searching));
+    console.bluetooth(bluetooth::Event::SearchFailed(bluetooth::Failure::Blocked));
+    assert_eq!(console.prompt(), Some(Prompt::Cable));
+    console.bluetooth(bluetooth::Event::SearchRecovered);
+    assert_eq!(console.prompt(), Some(Prompt::Searching));
+
+    assert_eq!(
+        console.connect(1, None),
+        [
+            STOP_LISTENING,
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    assert_eq!(console.prompt(), None);
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerConnected, Subject::Controller(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn controllers_that_come_back_in_time_show_nothing() -> TestResult {
+    let mut console = Console::starting(3)?;
+    console.wait(GRACE_MS / 2);
+    assert_eq!(console.connect(1, None), []);
+    assert_eq!(console.wait(GRACE_MS), []);
+
+    console.input(Input::GoingToSleep);
+    console.disconnect(1);
+    console.input(Input::Woke);
+    console.wait(GRACE_MS / 2);
+    assert_eq!(console.connect(2, None), []);
+    assert_eq!(console.wait(GRACE_MS), []);
+    assert_eq!((console.prompt(), console.shell.notices()), (None, &[][..]));
+
+    console.connect(3, None);
+    console.disconnect(3);
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerDisconnected, Subject::Controller(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_goes_on_while_the_controllers_come_back_by_themselves() -> TestResult {
+    let mut console = Console::starting(20)?;
+    console.connect(1, None);
+    console.wait(GRACE_MS);
+    console.play(0, UNIT);
+    console.input(Input::ControllersInterrupted);
+    assert_eq!(console.disconnect(1), []);
+    console.wait(INTERRUPTED_GRACE_MS - 1);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!(console.connect(2, None), []);
+    console.wait(INTERRUPTED_GRACE_MS);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert_eq!((console.prompt(), console.shell.notices()), (None, &[][..]));
+
+    // One that does not come back is missed in the end.
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(2);
+    console.wait(INTERRUPTED_GRACE_MS);
+    assert!(console.prompt().is_some());
+
+    // Nothing was left to come back: the pairing goes on.
+    assert_eq!(console.input(Input::ControllersInterrupted), []);
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn the_end_of_the_last_controller_ends_an_edit() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.unplug_keyboard();
+    console.edit_date();
+    console.disconnect(1);
+    assert!(console.shell.editor().is_some());
+    console.disconnect(2);
+    assert!(console.prompt().is_some());
+    assert_eq!(console.shell.editor(), None);
+    assert_eq!(console.input(NOON), []);
+    assert_eq!(console.shell.editor(), None);
+    console.connect(3, None);
+    assert_eq!(console.clock_row(), Some(ClockRow::Date));
+    Ok(())
+}
+
+#[test]
+fn a_keyboard_drives_the_console_alone() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    assert_eq!(
+        console.input(Input::Keyboard(KEYBOARD)),
+        [STOP_LISTENING, Effect::UnmapNoController]
+    );
+    assert_eq!(console.unplug_keyboard(), [LISTEN, Effect::MapNoController]);
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_found_drives_the_console_from_its_first_press() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    assert_eq!(console.starts_pairing(GAMEPAD), []);
+    let connecting = Prompt::Connecting(GAMEPAD.into());
+    assert_eq!(console.prompt(), Some(connecting.clone()));
+    assert_eq!(console.is_paired(GAMEPAD, &[GAMEPAD]), []);
+    assert_eq!(console.prompt(), Some(connecting));
+
+    // It may bring a keyboard, which proves nothing.
+    let keyboard = KeyboardEvent::Connected {
+        id: 0,
+        connection: Connection::Bluetooth,
+        address: Some(gamepad(GAMEPAD).address),
+    };
+    assert_eq!(console.input(Input::Keyboard(keyboard)), []);
+    assert_eq!(console.connect(1, Some(GAMEPAD)), []);
+    assert_eq!(console.prompt(), Some(Prompt::Press(Some(GAMEPAD.into()))));
+    assert_eq!(console.shell.notices(), []);
+
+    let focus = console.shell.home().recent_focus;
+    console.controller(ControllerEvent::Active { id: 1 });
+    assert_eq!(
+        console.press(Action::Right),
+        [
+            keep(GAMEPAD),
+            STOP_LISTENING,
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    assert_eq!(console.shell.home().recent_focus, focus, "swallowed");
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerConnected, Subject::Controller(1))]
+    );
+    console.press(Action::Right);
+    assert_eq!(console.shell.home().recent_focus, focus + 1);
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_may_be_connected_before_its_pairing_ends() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    console.connect(1, Some("another address"));
+    assert_eq!(
+        console.prompt(),
+        Some(Prompt::Connecting(GAMEPAD.into())),
+        "it does not count before its press"
+    );
+    let mut revealed = gamepad(GAMEPAD);
+    revealed.address = "address of another address".into();
+    console.bluetooth(bluetooth::Event::Paired(vec![revealed]));
+    console.bluetooth(bluetooth::Event::PairingEnded {
+        device: DeviceId(GAMEPAD.into()),
+        result: Ok(()),
+    });
+    assert_eq!(console.prompt(), Some(Prompt::Press(Some(GAMEPAD.into()))));
+    Ok(())
+}
+
+#[test]
+fn the_gamepads_nobody_presses_lose_their_pairing() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    let both = [GAMEPAD, OTHER_GAMEPAD];
+    console.starts_pairing(GAMEPAD);
+    console.is_paired(GAMEPAD, &[GAMEPAD]);
+    console.connect(1, Some(GAMEPAD));
+    console.starts_pairing(OTHER_GAMEPAD);
+    assert_eq!(
+        console.prompt(),
+        Some(Prompt::Press(Some(GAMEPAD.into()))),
+        "the first still waits"
+    );
+    console.is_paired(OTHER_GAMEPAD, &both);
+    console.connect(2, Some(OTHER_GAMEPAD));
+    assert_eq!(console.prompt(), Some(Prompt::Press(None)));
+
+    console.controller(ControllerEvent::Active { id: 2 });
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            keep(OTHER_GAMEPAD),
+            forget(GAMEPAD),
+            STOP_LISTENING,
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    // Until it leaves, without a word, the other does nothing.
+    assert!(console.shell.ignores_controller(1));
+    assert!(!console.shell.ignores_controller(2));
+    console.wait(INFO_MS);
+    console.disconnect(1);
+    assert_eq!(console.shell.notices(), []);
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_that_nobody_presses_is_forgotten_and_the_search_goes_on() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    console.is_paired(GAMEPAD, &[GAMEPAD]);
+    console.connect(1, Some(GAMEPAD));
+    assert_eq!(console.wait(PRESS_MS), [forget(GAMEPAD)]);
+    assert_eq!(console.prompt(), Some(Prompt::Searching));
+    console.controller(ControllerEvent::Active { id: 1 });
+    assert_eq!(console.press(Action::Accept), [], "it is too late");
+    // The pairing goes before the controller does.
+    assert_eq!(console.bluetooth(bluetooth::Event::Paired(vec![])), []);
+    assert_eq!(console.input(Input::Controller(ControllerEvent::Done)), []);
+    assert_eq!(console.disconnect(1), []);
+    assert_eq!(console.prompt(), Some(Prompt::Searching));
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_that_fails_leaves_the_search_going_on() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    console.bluetooth(bluetooth::Event::PairingEnded {
+        device: DeviceId(GAMEPAD.into()),
+        result: Err(bluetooth::Failure::Refused),
+    });
+    let failed = Some(Prompt::Failed(GAMEPAD.into()));
+    assert_eq!(console.prompt(), failed);
+    assert_eq!(console.wait(FAILED_MS), []);
+    assert_eq!(console.prompt(), Some(Prompt::Searching));
+
+    // Paired, but never a controller.
+    console.starts_pairing(GAMEPAD);
+    console.is_paired(GAMEPAD, &[GAMEPAD]);
+    assert_eq!(console.wait(CONNECT_MS), [forget(GAMEPAD)]);
+    assert_eq!(console.prompt(), failed);
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_connects_ends_the_pairing_under_way() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    assert_eq!(
+        console.connect(1, None),
+        [
+            STOP_LISTENING,
+            forget(GAMEPAD),
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    assert_eq!(
+        console.starts_pairing(OTHER_GAMEPAD),
+        [forget(OTHER_GAMEPAD)],
+        "it began before the search stopped"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_controller_paired_before_counts_at_once() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    let mut known = gamepad(OTHER_GAMEPAD);
+    known.trusted = true;
+    console.bluetooth(bluetooth::Event::Paired(vec![gamepad(GAMEPAD), known]));
+    assert_eq!(
+        console.connect(1, Some(OTHER_GAMEPAD)),
+        [
+            STOP_LISTENING,
+            forget(GAMEPAD),
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_bluez_names_late_counts_then() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    console.starts_pairing(GAMEPAD);
+    assert_eq!(console.connect(1, Some(OTHER_GAMEPAD)), []);
+    let mut known = gamepad(OTHER_GAMEPAD);
+    known.trusted = true;
+    assert_eq!(
+        console.bluetooth(bluetooth::Event::Paired(vec![known])),
+        [
+            STOP_LISTENING,
+            forget(GAMEPAD),
+            Effect::UnmapNoController,
+            Effect::MapNotices
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_pauses_until_a_controller_drives_the_console() -> TestResult {
+    for menu_open in [false, true] {
+        let mut console = Console::starting(20)?;
+        console.connect(1, None);
+        console.wait(GRACE_MS);
+        console.play(0, UNIT);
+        if menu_open {
+            console.press(Action::Quick);
+        }
+        let screen = *console.screen();
+        let effects = console.disconnect(1);
+        let paused: Vec<_> = effects
+            .iter()
+            .filter(|effect| matches!(effect, Effect::PauseGame | Effect::ResumeGame))
+            .collect();
+        assert_eq!(paused, [&Effect::PauseGame]);
+        assert!(effects.contains(&Effect::MapNoController));
+        assert_eq!(console.press(Action::Back), [], "nobody can press");
+        console.wait(MINUTE_MS);
+
+        let effects = console.connect(2, None);
+        assert!(effects.contains(&Effect::UnmapNoController));
+        assert!(effects.contains(&Effect::ResumeGame));
+        assert_eq!(*console.screen(), screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
+    let mut console = left_alone()?;
+    console.connect(1, None);
+    console.unplug_keyboard();
+    console.play(0, UNIT);
+    console.disconnect(1);
+    console.lights();
+    console.wait(5 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_comes_to_the_front_without_a_controller_is_paused() -> TestResult {
+    let mut console = Console::starting(20)?;
+    console.connect(1, None);
+    console.wait(GRACE_MS);
+    console.press(Action::Accept);
+    console.disconnect(1);
+    assert!(console.prompt().is_some());
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    let effects = console.input(Input::GameMapped(UNIT.into()));
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert!(effects.contains(&Effect::PauseGame));
+    console.input(Input::Foreground(Some(UNIT.into())));
+
+    // Sleep, under the layer, has nothing more to pause.
+    let effects = console.input(Input::GoingToSleep);
+    assert!(!effects.contains(&Effect::PauseGame));
+    // It goes on for a controller, not for the wake alone.
+    assert!(!console.input(Input::Woke).contains(&Effect::ResumeGame));
+    assert!(console.connect(2, None).contains(&Effect::ResumeGame));
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn controllers_that_turn_themselves_off_do_not_light_the_screen() -> TestResult {
+    let mut console = left_alone()?;
+    console.connect(1, None);
+    console.unplug_keyboard();
+    console.wait(3 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    assert_eq!(console.disconnect(1), [LISTEN, Effect::MapNotices]);
+    assert_eq!(console.prompt(), None);
+
+    assert_eq!(console.starts_pairing(GAMEPAD), [Effect::MapNoController]);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(console.prompt(), Some(Prompt::Connecting(GAMEPAD.into())));
+
+    // It fails, and is tried again and again.
+    console.bluetooth(bluetooth::Event::PairingEnded {
+        device: DeviceId(GAMEPAD.into()),
+        result: Err(bluetooth::Failure::Refused),
+    });
+    console.wait(3 * MINUTE_MS);
+    console.lights();
+    assert_eq!(console.starts_pairing(GAMEPAD), []);
+    assert_eq!(console.lights(), []);
+    Ok(())
+}
+
+#[test]
+fn the_power_key_opens_no_menu_that_nobody_can_use() -> TestResult {
+    let mut console = Console::without_controller(3)?;
+    let power_key = |console: &mut Console| {
+        console.input(Input::PowerKey { pressed: true });
+        console.input(Input::PowerKey { pressed: false })
+    };
+    assert_eq!(
+        power_key(&mut console),
+        [Effect::Request(PowerRequest::Sleep)]
+    );
+    console.input(Input::SleepAvailable(false));
+    assert_eq!(power_key(&mut console), []);
+    assert_eq!(console.shell.power_menu(), None);
     Ok(())
 }

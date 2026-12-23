@@ -18,6 +18,8 @@ pub enum ControllerEvent {
     Named { id: u32, name: String },
     /// `hearth_controller_v1.connection`.
     Connection { id: u32, connection: Connection },
+    /// Its Bluetooth address, read from the device it names, once known.
+    Address { id: u32, address: String },
     /// `hearth_controller_v1.player`.
     Player { id: u32, number: u32 },
     /// `hearth_controller_v1.active`.
@@ -47,6 +49,8 @@ pub struct Controller {
     /// The name the device reports.
     pub name: String,
     pub connection: Connection,
+    /// Of its Bluetooth device, in lower case.
+    pub address: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -78,6 +82,11 @@ impl Controllers {
             ControllerEvent::Connection { id, connection } => {
                 if let Some(controller) = self.pending.get_mut(&id) {
                     controller.connection = connection;
+                }
+            }
+            ControllerEvent::Address { id, address } => {
+                if let Some(controller) = self.pending.get_mut(&id) {
+                    controller.address = Some(address);
                 }
             }
             ControllerEvent::Player { id, number } => {
@@ -208,6 +217,7 @@ mod tests {
             number: 1,
             name: "Xbox Wireless Controller".into(),
             connection: Connection::Usb,
+            address: None,
         };
         assert_eq!(controllers.as_slice(), [controller]);
     }

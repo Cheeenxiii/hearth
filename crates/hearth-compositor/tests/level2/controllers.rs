@@ -494,6 +494,8 @@ fn the_active_controller_is_told_before_the_action_and_only_when_it_changes() ->
             &action(Action::Back, false),
         ]
     );
+    let sources = [1, 1, 1, 1, 0, 0].map(Some);
+    assert_eq!(shell.state.action_sources, sources);
     Ok(())
 }
 
@@ -716,6 +718,11 @@ fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
         state.input_events == [InputEvent::Ended]
     })?;
     wait_players(&mut shell, &[(1, 1)])?;
+    let events = &shell.state.shell_events;
+    let at = |wanted: &ShellEvent| events.iter().position(|event| event == wanted);
+    let interrupted = at(&ShellEvent::ControllersInterrupted);
+    assert!(interrupted.is_some());
+    assert!(interrupted < at(&controller(0, ControllerEvent::Removed)));
 
     shell.start_input(1)?;
     shell.roundtrip()?;
@@ -1238,4 +1245,45 @@ fn a_debug_target_created_at_resume_is_stopped_while_another_controller_streams(
 
 fn action(action: Action, pressed: bool) -> ShellEvent {
     ShellEvent::Action { action, pressed }
+}
+
+#[test]
+fn the_shell_is_told_of_the_keyboards_as_they_come_and_go() -> anyhow::Result<()> {
+    let rig = Rig::start(0)?;
+    rig.compositor
+        .control_ok("keyboard first /sys/devices/first")?;
+    let mut shell = start_shell(&rig.compositor)?;
+    rig.compositor
+        .control_ok("keyboard second /sys/devices/second")?;
+    rig.compositor.control_ok("no-keyboard first")?;
+    rig.compositor.control_ok("no-keyboard unknown")?;
+    shell.wait_for("a keyboard to go", |state| {
+        state
+            .shell_events
+            .contains(&ShellEvent::KeyboardRemoved { id: 0 })
+    })?;
+    let keyboard = |id: u32, syspath: &str| ShellEvent::Keyboard {
+        id,
+        syspath: syspath.into(),
+    };
+    let told: Vec<&ShellEvent> = shell
+        .state
+        .shell_events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ShellEvent::Keyboard { .. } | ShellEvent::KeyboardRemoved { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            &keyboard(0, "/sys/devices/first"),
+            &keyboard(1, "/sys/devices/second"),
+            &ShellEvent::KeyboardRemoved { id: 0 },
+        ]
+    );
+    Ok(())
 }

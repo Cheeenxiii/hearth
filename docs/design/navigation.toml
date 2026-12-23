@@ -58,16 +58,28 @@ when = "not game-in-front, not launching"
 target = "Idle"
 
 [[global_event]]
+event = "idle"
+phases = ["shell", "first-boot", "installer"]
+when = "no-controller, game-in-front, not launching"
+target = "Idle"
+
+[[global_event]]
 event = "sleep-timer"
 phases = ["shell"]
 when = "sleep-available, not game-in-front, not launching, not write-in-progress"
 effect = "request sleep from logind"
 
 [[global_event]]
+event = "sleep-timer"
+phases = ["shell"]
+when = "sleep-available, no-controller, game-in-front, not launching, not write-in-progress"
+effect = "request sleep from logind"
+
+[[global_event]]
 event = "no-controller"
 phases = ["shell", "first-boot", "installer"]
 target = "No-controller state"
-effect = "never within 5 s of the shell's first frame or of waking"
+effect = "never within 5 s of the first screen or of waking"
 
 [[global_event]]
 event = "controller-lost"
@@ -907,8 +919,17 @@ effect = "show the screen that was there; the press is swallowed and reaches no 
 hint = ""
 [[node.action]]
 button = "event:gamepad-found"
-target = "pop"
-effect = "the no-controller state shows again and pairs it"
+target = "No-controller state"
+effect = "the screen comes back, and the gamepad is paired"
+hint = ""
+[[node.action]]
+button = "event:no-controller"
+effect = "nothing: controllers that turn themselves off light no screen; a gamepad in pairing mode, or the power key where it asks for no sleep, shows the no-controller state"
+hint = ""
+[[node.action]]
+button = "event:power-key-short"
+when = "no-controller, not sleep-available, not write-in-progress"
+target = "No-controller state"
 hint = ""
 [[node.action]]
 button = "event:prepare-for-sleep"

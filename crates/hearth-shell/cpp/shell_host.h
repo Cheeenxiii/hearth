@@ -29,11 +29,11 @@ enum class DisplayLight : std::int32_t;
 }
 
 // The Qt side of the shell: the hearth_shell_v1 connection, the home,
-// companion, HOME menu and notice windows, the translation in use, keyboard
-// input, the tick timer and the watchdog timer. It holds no application
-// state; it forwards events to the controller and carries out the display
-// effects the controller signals, once the controller has returned from the
-// input that caused them.
+// companion, HOME menu, no-controller and notice windows, the translation in
+// use, keyboard input, the tick timer and the watchdog timer. It holds no
+// application state; it forwards events to the controller and carries out the
+// display effects the controller signals, once the controller has returned
+// from the input that caused them.
 class ShellHost : public QObject
 {
     Q_OBJECT
@@ -57,6 +57,7 @@ protected:
 
 private Q_SLOTS:
     void hideMenu();
+    void hideNoController();
     void hideNotices();
 
 private:
@@ -86,6 +87,7 @@ private:
     void lightDisplay(std::uint32_t display, Shell::DisplayLight light, bool undimmed);
     void lightScreens();
     void showMenu(bool mapped);
+    void showNoController(bool mapped);
     void showNotices(bool mapped);
 
     ShellController &m_controller;
@@ -95,6 +97,8 @@ private:
     HomeWindow m_home;
     // An overlay toplevel.
     QQuickView m_menu;
+    // Another, over the menu.
+    QQuickView m_noController;
     QQuickView m_notices;
     // A home toplevel on every enabled output but the primary one.
     std::map<QScreen *, std::unique_ptr<HomeWindow>> m_companions;
@@ -119,9 +123,10 @@ private:
     bool m_loaded = false;
     bool m_open = false;
     bool m_firstScreenReady = false;
-    // As last requested; the windows stay until the panel is out and
-    // what the notice layer shows has faded.
+    // As last requested; the windows stay until the panel is out, and the
+    // card and what the notice layer shows have faded.
     bool m_menuMapped = false;
+    bool m_noControllerMapped = false;
     bool m_noticesMapped = false;
 };
 

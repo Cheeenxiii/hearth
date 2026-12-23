@@ -906,14 +906,15 @@ impl Hearth {
         if !forward {
             return;
         }
+        let mut controller = None;
         if let Some(source) = source {
             if source.labels != self.button_labels {
                 self.button_labels = source.labels;
                 shell_protocol::send_button_labels(self);
             }
-            self.controller_used(&source.device);
+            controller = self.controller_used(&source.device);
         }
-        shell_protocol::send_input(self, input);
+        shell_protocol::send_input(self, input, controller);
     }
 
     /// Releases every action the shell holds pressed, as focus leaves it. A
@@ -933,6 +934,7 @@ impl Hearth {
                     pressed: false,
                     time_ms,
                 },
+                None,
             );
         }
     }
