@@ -1,6 +1,6 @@
 //! Settings > Controllers with a controller paired by Bluetooth, its page, the
 //! pairing of others with their codes, then airplane mode, in Settings and in
-//! the quick menu. In French after the first capture, whose strings are longer.
+//! quick access. In French after the first capture, whose strings are longer.
 
 use std::path::Path;
 use std::thread;

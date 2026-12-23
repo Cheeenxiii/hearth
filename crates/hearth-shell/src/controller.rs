@@ -203,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 100] = [
+        let changes: [(bool, Notify); 101] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -278,8 +278,6 @@ impl ShellController {
                 before.dialog_target != after.dialog_target,
                 Self::dialog_target_changed,
             ),
-            // Before the options panel, whose place beside it a dialog that
-            // fades out keeps.
             (before.profiles != after.profiles, Self::profiles_changed),
             (
                 before.options_open != after.options_open,
@@ -325,6 +323,7 @@ impl ShellController {
                 before.menu_focus != after.menu_focus,
                 Self::menu_focus_changed,
             ),
+            (before.discs != after.discs, Self::discs_changed),
             (
                 before.request_pending != after.request_pending,
                 Self::request_pending_changed,
@@ -585,6 +584,7 @@ impl ShellController {
                 self.ask_logind(PowerCommand::ReadSleepAvailable);
                 return self.ask_backlight(BrightnessCommand::Read);
             }
+            Effect::ChangeDisc(place) => Command::ChangeDisc(place),
             Effect::ReadSession => Command::ReadSession,
             Effect::ReleaseInhibitor => Command::ReleaseInhibitor,
             Effect::TakeInhibitor => Command::TakeInhibitor,
@@ -1321,6 +1321,18 @@ impl ShellController {
         self.view.menu_focus
     }
 
+    pub(crate) fn disc_numbers(&self) -> QList<i32> {
+        list(self.view.discs.numbers.iter().copied())
+    }
+
+    pub(crate) fn current_disc(&self) -> i32 {
+        self.view.discs.current
+    }
+
+    pub(crate) fn disc_focus(&self) -> i32 {
+        self.view.discs.focus
+    }
+
     pub(crate) fn request_pending(&self) -> bool {
         self.view.request_pending
     }
@@ -1919,6 +1931,7 @@ struct View {
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
+    discs: DiscsView,
     request_pending: bool,
     writing: bool,
     power_rows: Vec<ffi::PowerRow>,
@@ -1978,6 +1991,31 @@ struct View {
     /// What the open game, or the last one, sees for each button; none before
     /// the first.
     game_buttons: Option<GameButtons>,
+}
+
+/// The list of the discs of the game in front.
+#[derive(Clone, PartialEq)]
+struct DiscsView {
+    numbers: Vec<i32>,
+    /// The disc in the drive.
+    current: i32,
+    /// The focused disc; -1 while the list is closed.
+    focus: i32,
+}
+
+impl DiscsView {
+    fn of(shell: &Shell) -> Self {
+        let discs = shell.discs();
+        let numbers = discs.map_or(&[][..], |discs| &discs.numbers);
+        Self {
+            numbers: numbers
+                .iter()
+                .map(|&number| i32::try_from(number).unwrap_or(i32::MAX))
+                .collect(),
+            current: optional_index(discs.map(|discs| discs.current)),
+            focus: optional_index(shell.disc_menu()),
+        }
+    }
 }
 
 /// The page of the buttons of a game.
@@ -2419,7 +2457,7 @@ impl View {
             | Screen::Installer { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog, None),
-            Screen::HomeMenu {
+            Screen::QuickAccess {
                 over:
                     MenuOver::Home { dialog: under, .. }
                     | MenuOver::Settings { dialog: under }
@@ -2428,7 +2466,7 @@ impl View {
                     | MenuOver::Profiles { dialog: under },
                 dialog,
             } => (under, dialog),
-            Screen::HomeMenu {
+            Screen::QuickAccess {
                 over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
@@ -2467,14 +2505,14 @@ impl View {
                 Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
-                Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
+                Screen::QuickAccess { .. } => ffi::Screen::QuickAccess,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
             language: shell.language(),
             library_open: home.view == HomeView::Library,
             menu_over_game: matches!(
                 screen,
-                Screen::HomeMenu {
+                Screen::QuickAccess {
                     over: MenuOver::Game,
                     ..
                 }
@@ -2520,6 +2558,7 @@ impl View {
                     .and_then(|focused| menu_entries.iter().position(|&entry| entry == focused)),
             ),
             menu_entries: menu_entries.into_iter().map(menu_entry).collect(),
+            discs: DiscsView::of(shell),
             request_pending: shell.request_pending(),
             writing: shell.writing(),
             power_focus: optional_index(
@@ -2628,9 +2667,15 @@ impl View {
             self.dialog_target = before.dialog_target;
         }
         self.profiles = self.profiles.after(&before.profiles);
-        if self.screen != ffi::Screen::HomeMenu {
+        if self.screen != ffi::Screen::QuickAccess {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if self.discs.focus < 0 {
+            self.discs = DiscsView {
+                focus: -1,
+                ..before.discs.clone()
+            };
         }
         if !self.no_controller_open {
             self.controller_prompt = before.controller_prompt;
@@ -2639,7 +2684,6 @@ impl View {
         }
         self.first_boot = self.first_boot.after(&before.first_boot);
         self.network = self.network.after(&before.network);
-        self.devices = self.devices.after(&before.devices);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -2769,6 +2813,7 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
         MenuEntry::AirplaneMode => ffi::MenuEntry::AirplaneEntry,
+        MenuEntry::ChangeDisc => ffi::MenuEntry::ChangeDisc,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
         MenuEntry::Power => ffi::MenuEntry::PowerEntry,
@@ -3085,6 +3130,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::StartFailed => ffi::NoticeKind::StartFailed,
         NoticeKind::Unresponsive => ffi::NoticeKind::Unresponsive,
         NoticeKind::CloseFailed => ffi::NoticeKind::CloseFailed,
+        NoticeKind::DiscNotChanged => ffi::NoticeKind::DiscNotChanged,
         NoticeKind::SleepFailed => ffi::NoticeKind::SleepFailed,
         NoticeKind::RestartFailed => ffi::NoticeKind::RestartFailed,
         NoticeKind::PowerOffFailed => ffi::NoticeKind::PowerOffFailed,
@@ -3272,7 +3318,7 @@ mod tests {
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
-        assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
+        assert!(menu.screen == ffi::Screen::QuickAccess && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
         assert_eq!(menu.settings_focus, 3);
         assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
@@ -3383,7 +3429,7 @@ mod tests {
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         let menu = View::of(&shell);
-        assert!(menu.screen == ffi::Screen::HomeMenu);
+        assert!(menu.screen == ffi::Screen::QuickAccess);
         assert!(menu.menu_dialog == ffi::Dialog::CloseDialog);
         assert!(menu.home_dialog == ffi::Dialog::NoDialog);
         assert!(
@@ -3399,7 +3445,7 @@ mod tests {
 
         shell.handle(0, Input::GameExited(Exit::GpuFailed));
         let ended = View::of(&shell);
-        assert!(ended.screen == ffi::Screen::HomeMenu);
+        assert!(ended.screen == ffi::Screen::QuickAccess);
         assert!(ended.menu_dialog == ffi::Dialog::NoDialog);
         assert!(
             ended.notices
@@ -3426,7 +3472,7 @@ mod tests {
         assert!(!home.library_tile);
         press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
-        assert!(menu.screen == ffi::Screen::HomeMenu);
+        assert!(menu.screen == ffi::Screen::QuickAccess);
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
 
         press(&mut shell, Action::Back);

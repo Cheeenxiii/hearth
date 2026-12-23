@@ -7,6 +7,9 @@
 //! writes the list the engine opens, so that it always reads the same plain one.
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::Path;
 
 use hearth_games::SystemId;
 
@@ -165,6 +168,22 @@ fn listed(name: &str, folder: &mut dyn Folder) -> Result<Vec<String>, PackageErr
     })
 }
 
+/// The numbers of the discs of a game whose engine opens `content`; none unless it is a
+/// list, which the import wrote.
+pub(crate) fn numbers(content: &Path) -> io::Result<Vec<u32>> {
+    if content.extension().is_none_or(|it| it != LIST_EXTENSION) {
+        return Ok(Vec::new());
+    }
+    let list = fs::read_to_string(content)?;
+    let numbers: Option<Vec<u32>> = list
+        .lines()
+        .map(|disc| numbered(disc).map(|(_, number)| number))
+        .collect();
+    Ok(numbers
+        .filter(|numbers| numbers.is_sorted_by(|a, b| a < b))
+        .unwrap_or_else(|| (1..).zip(list.lines()).map(|(number, _)| number).collect()))
+}
+
 /// Discs of one folder whose names make them one game.
 #[derive(PartialEq, Eq, Debug)]
 pub(crate) struct Set {
@@ -248,5 +267,22 @@ mod tests {
         ] {
             assert_eq!(sets(&names), [], "{names:?}");
         }
+    }
+
+    #[test]
+    fn discs_have_the_numbers_of_their_names() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let content = directory.path().join("game.m3u");
+        for (list, expected) in [
+            ("a/G (Disc 1).cue\na/G (Disc 3).cue\n", &[1, 3][..]),
+            ("one.chd\ntwo.chd\nthree.chd\n", &[1, 2, 3]),
+            ("G (Disc 1).chd\nbonus.chd\n", &[1, 2]),
+            ("G (Disc 2).chd\nG (Disc 1).chd\n", &[1, 2]),
+        ] {
+            fs::write(&content, list)?;
+            assert_eq!(numbers(&content)?, expected, "{list:?}");
+        }
+        assert_eq!(numbers(&directory.path().join("game.chd"))?, []);
+        Ok(())
     }
 }

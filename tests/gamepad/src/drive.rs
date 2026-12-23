@@ -41,6 +41,9 @@ const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
+const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
+const DISPLAY_DISCONNECTED: Event = compositor("display disconnected", &[]);
+
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
 /// input went before.
 const INPUT_TO_GAME: Event = compositor("intercept mode set", &[GAMEPAD_NAME, ("F_MODE", "1")]);
@@ -305,7 +308,7 @@ impl Driver {
         self.controller.hold(Press::Home)?;
         self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
             .context("the menu did not open over the running game")?;
-        self.capture("home-menu")?;
+        self.capture("quick-access")?;
         self.journal
             .refuse(&[ENGINE_PAUSED])
             .context("the game stopped under the menu")?;
@@ -315,6 +318,36 @@ impl Driver {
         // The suspended game has the focus when home shows.
         self.controller.press(Press::A)?;
         self.wait_for_the_game()
+    }
+
+    /// From a game on the television, chooses Both in the menu's Screen row, which is under
+    /// the volume, and goes back to the game, which applies the choice.
+    pub fn use_both_displays(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // From External, past This screen.
+        self.press_all(&[Press::Down, Press::Right, Press::Right])?;
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_GAME])
+    }
+
+    /// As `capture`, with A held, which the game shows.
+    pub fn capture_play(&mut self, name: &str) -> Result<()> {
+        self.controller.set(Press::A, true)?;
+        self.capture(name)?;
+        self.controller.set(Press::A, false)
+    }
+
+    /// Has the harness unplug the television, and waits until the console has seen it.
+    pub fn unplug_television(&mut self) -> Result<()> {
+        println!("unplug the television");
+        self.wait(&[DISPLAY_DISCONNECTED])
+    }
+
+    /// Has the harness plug the television in again, and waits until the console has seen it.
+    pub fn plug_television_in(&mut self) -> Result<()> {
+        println!("plug the television in");
+        self.wait(&[DISPLAY_CONNECTED])
     }
 
     /// Waits until the suspended game is back in front and running.

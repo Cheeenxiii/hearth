@@ -20,6 +20,16 @@ Item {
 
     readonly property bool zonesOpen: shell.zoneRegion >= 0
     readonly property bool picturesOpen: shell.firstBootOpen && shell.profilesPlace === Shell.AtProfilePicture
+    // Tells the page that shows from the others.
+    readonly property string page: {
+        if (shell.profilesPlace === Shell.AtProfilePicture)
+            return "pictures";
+        if (shell.firstBootHelp)
+            return "help";
+        if (shell.zoneRegion >= 0)
+            return shell.zoneCity < 0 ? "regions" : "cities";
+        return `step ${shell.firstBootStep}`;
+    }
     readonly property int clockRow: shell.firstBootStep === Shell.DateAndTimeStep && !zonesOpen ? shell.firstBootFocus : -1
     // The buttons of the last step, each with its hint.
     readonly property var gamesButtons: {
@@ -119,10 +129,7 @@ Item {
         anchors.fill: parent
         shell: root.shell
         metrics: root.metrics
-        opacity: root.shell.firstBootStep === stage && !root.zonesOpen && !root.picturesOpen && !root.shell.firstBootHelp ? 1 : 0
-        visible: opacity > 0
-
-        CrossFade on opacity {}
+        visible: root.shell.firstBootStep === stage && !root.zonesOpen && !root.picturesOpen && !root.shell.firstBootHelp
     }
 
     Item {
@@ -349,20 +356,14 @@ Item {
             shell: root.shell
             metrics: root.metrics
             showsFocus: root.showsFocus
-            opacity: root.picturesOpen ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
+            visible: root.picturesOpen
         }
 
         ImportHelp {
             anchors.fill: parent
             shell: root.shell
             metrics: root.metrics
-            opacity: root.shell.firstBootHelp ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
+            visible: root.shell.firstBootHelp
         }
 
         Loader {

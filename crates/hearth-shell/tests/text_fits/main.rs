@@ -33,8 +33,8 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
-    Action, Battery, Charge, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest,
-    ScanId, TextSubject, Warning,
+    Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
+    PowerRequest, ScanId, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -65,7 +65,7 @@ const NAMES: [&str; 9] = [
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
-/// The entries of the HOME menu over a game, on a console with every one.
+/// The entries of quick access over a game, on a console with every one.
 const MENU_ENTRIES: usize = 7;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
@@ -114,7 +114,7 @@ fn at_this_scale() -> Result<()> {
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
     profiles(&mut check, scale)?;
-    home_menu(&mut check, scale)?;
+    quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
@@ -188,7 +188,7 @@ impl Check {
     }
 
     fn menu(&mut self, console: &mut Console, shows: &str, scene: &str) {
-        self.view(console, "HomeMenu", shows, scene);
+        self.view(console, "QuickAccess", shows, scene);
     }
 
     fn companion(&mut self, console: &mut Console, scene: &str) {
@@ -772,7 +772,7 @@ fn profiles(check: &mut Check, scale: UiScale) -> Result<()> {
     Ok(())
 }
 
-fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
+fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.connect_display();
     console.bluetooth(vec![]);
@@ -787,13 +787,13 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
         check.menu(
             &mut console,
             "RowList",
-            &format!("HOME menu, entry {entry}"),
+            &format!("Quick access, entry {entry}"),
         );
         console.press(Action::Right);
         check.menu(
             &mut console,
             "RowList",
-            &format!("HOME menu, entry {entry} changed"),
+            &format!("Quick access, entry {entry} changed"),
         );
         console.press(Action::Down);
     }
@@ -808,6 +808,20 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
         "ConfirmDialog",
         "closing a game that cannot save",
     );
+
+    let mut console = Console::new(3, scale)?;
+    console.play();
+    console.input(Input::Discs(Discs {
+        numbers: vec![1, 2, 3, 4],
+        current: 1,
+        failed: false,
+    }));
+    console.press(Action::Quick);
+    // Change disc, after Volume.
+    console.press(Action::Down);
+    check.menu(&mut console, "RowList", "Quick access on Change disc");
+    console.press(Action::Accept);
+    check.menu(&mut console, "DiscMenu", "discs of a game");
     Ok(())
 }
 
@@ -1110,7 +1124,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         console.press(Action::Quick);
         notice(
             &mut console,
-            &format!("the same beside the HOME menu, {exit:?}"),
+            &format!("the same beside quick access, {exit:?}"),
         );
         let mut console = Console::new(3, scale)?;
         console.play();

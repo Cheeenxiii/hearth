@@ -8,14 +8,6 @@ QuestionDialog {
 
     // One of the shell's `devices`.
     required property var device
-    property string name: ""
-
-    // Kept while the dialog fades out after its page has closed.
-    Binding on name {
-        when: root.shown
-        value: root.device?.name ?? ""
-        restoreMode: Binding.RestoreNone
-    }
 
     shown: shell.homeDialog === Shell.ForgetDeviceDialog
     focusIndex: shell.homeDialogFocus
@@ -28,7 +20,7 @@ QuestionDialog {
         textStyle: UiText.Title
         wrapMode: Text.Wrap
         //: %1 is the name of a controller or a keyboard.
-        text: qsTr("Forget %1?").arg(root.name)
+        text: qsTr("Forget %1?").arg(root.device?.name ?? "")
     }
 
     UiText {

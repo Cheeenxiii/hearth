@@ -4,7 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Sleep, restart and power off, over the screen or the HOME menu it opened
+// Sleep, restart and power off, over the screen or quick access it opened
 // from.
 DialogTemplate {
     id: root

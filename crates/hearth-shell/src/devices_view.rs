@@ -83,18 +83,6 @@ impl DevicesView {
             }),
         }
     }
-
-    /// As it follows `before`: the page that pairs and the dialogs over it keep
-    /// what they say while they fade out.
-    pub fn after(mut self, before: &Self) -> Self {
-        if self.pairing.is_none() {
-            self.pairing.clone_from(&before.pairing);
-        }
-        if self.coded.is_none() {
-            self.coded.clone_from(&before.coded);
-        }
-        self
-    }
 }
 
 fn found_state(state: Pairable) -> ffi::FoundState {

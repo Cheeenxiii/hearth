@@ -516,7 +516,7 @@ void ShellHost::open()
     for (const auto &[screen, companion] : m_companions) {
         companion->open();
     }
-    if (!prepare(m_menu, "HomeMenu", Protocol::role_overlay)
+    if (!prepare(m_menu, "QuickAccess", Protocol::role_overlay)
         || !prepare(m_noController, "NoController", Protocol::role_overlay)
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
         fail();

@@ -9,4 +9,8 @@ no ROM file is checked in.
   and battery RAM holds the signature `HRTH`, then the boot count, the number
   of 60-frame periods played and the number of button presses, as
   little-endian 32-bit numbers.
-  Build it with `cargo xtask test-rom`; it needs `arm-none-eabi-gcc`.
+- `two-screens/`: a DS program for the scenario with two outputs. It shows the
+  band on the upper screen and the squares on the lower one, plays the same
+  sound, and keeps the same numbers in the cartridge's save chip.
+
+Build them with `cargo xtask test-rom`; it needs `arm-none-eabi-gcc`.

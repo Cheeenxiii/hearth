@@ -6,7 +6,7 @@
 version = 17
 root = "Home Recent"
 start = "Boot"
-home_menu = "HOME menu"
+quick_access = "Quick access"
 playing = "Playing"
 writes = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 sections = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region", "System"]
@@ -22,7 +22,7 @@ event = "power-key-short"
 phases = ["shell", "first-boot", "installer"]
 when = "not sleep-available, not write-in-progress, not request-pending, not no-controller"
 target = "Power menu"
-over = "home-menu-if-playing"
+over = "quick-access-if-playing"
 
 [[global_event]]
 event = "power-key-short"
@@ -42,7 +42,7 @@ event = "power-key-held"
 phases = ["shell", "first-boot", "installer"]
 when = "not write-in-progress, not request-pending, not no-controller"
 target = "Power menu"
-over = "home-menu-if-playing"
+over = "quick-access-if-playing"
 
 [[global_event]]
 event = "power-key-held"
@@ -171,7 +171,7 @@ effect = "any other event that has a notice"
 [[global_event]]
 event = "level-key"
 phases = ["shell", "first-boot", "installer"]
-when = "not home-menu-open"
+when = "not quick-access-open"
 target = "Level indicator"
 
 [[global_event]]
@@ -887,11 +887,11 @@ hint = ""
 clears_stack = true
 
 [[node]]
-id = "HOME menu"
+id = "Quick access"
 kind = "layer"
 template = "T5"
 phase = ["shell", "first-boot", "installer"]
-spec = "experience.md#the-home-menu"
+spec = "experience.md#quick-access"
 entry.fresh = "fixed:row:Volume"
 entry.return = "opener"
 back = "pop"
@@ -903,6 +903,12 @@ on = "entry:Sleep"
 when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind"
 request = "sleep"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Change disc"
+when = "game-in-front, several-discs, not request-pending"
+target = "Change disc"
 hint = "Choose"
 [[node.action]]
 button = "A"
@@ -955,6 +961,32 @@ hint = "Adjust"
 button = "event:request-refused"
 effect = "the matching notice; the menu stays"
 hint = ""
+
+[[node]]
+id = "Change disc"
+kind = "layer"
+template = "T6"
+spec = "experience.md#change-disc"
+entry.fresh = "current-value"
+entry.return = "stable-id"
+back = "pop"
+home = "clear"
+menu = "close-all"
+ends_with_game = true
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "disc-in-drive"
+target = "pop"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "not disc-in-drive"
+target = "Playing"
+effect = "put the disc in the drive of the game's console"
+hint = "Choose"
+clears_stack = true
 
 [[node]]
 id = "Power menu"

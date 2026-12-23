@@ -228,6 +228,7 @@ jobs:
           install -D --mode=0644 tests/gamepad/recordings/play.rec out/payload/play.rec
           cargo --locked xtask test-rom
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
+          install -D --mode=0644 out/roms/two-screens.nds out/payload/two-screens/hearth-test.nds
 
       - name: Build the payload of the wireless scenario
         if: ${{ github.event_name != 'pull_request' }}
@@ -437,11 +438,20 @@ jobs:
           retention-days: 14
 
   play:
-    name: "VM: ten minutes of play"
+    name: "VM: ten minutes of play (${{ matrix.scenario }})"
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: play
+            twin: steam-deck-lcd
+          # On a television and the console's own panel at once.
+          - scenario: two-screens
+            twin: steam-deck-docked
     container: *arch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -450,14 +460,13 @@ jobs:
         uses: ./.github/actions/vm-setup
 
       - name: Ten minutes of play with a gamepad, then power off
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin steam-deck-lcd --scenario play --label play --payload out/payload --timeout 900
+        run: target/debug/xtask vm --twin ${{ matrix.twin }} --scenario ${{ matrix.scenario }} --label ${{ matrix.scenario }} --payload out/payload --timeout 900
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: vm-results-play
+          name: vm-results-${{ matrix.scenario }}
           path: *results
           retention-days: 14
 

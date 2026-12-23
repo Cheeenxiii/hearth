@@ -247,6 +247,27 @@
     </message>
 </context>
 <context>
+    <name>DiscMenu</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Change disc</source>
+        <extracomment>The title of the list of the discs of a game that comes on several.</extracomment>
+        <translation>Changer de disque</translation>
+    </message>
+    <message>
+        <source>Disc %L1</source>
+        <extracomment>%1 is the number written on a disc of a game.</extracomment>
+        <translation>Disque %L1</translation>
+    </message>
+</context>
+<context>
     <name>FactoryResetStage</name>
     <message>
         <source>Erase everything</source>
@@ -599,51 +620,6 @@
     <message>
         <source>Paused</source>
         <translation>En pause</translation>
-    </message>
-</context>
-<context>
-    <name>HomeMenu</name>
-    <message>
-        <source>Close game</source>
-        <translation>Fermer le jeu</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <extracomment>Which screens are on.</extracomment>
-        <translation>Écran</translation>
-    </message>
-    <message>
-        <source>Sleep</source>
-        <extracomment>Puts the console to sleep.</extracomment>
-        <translation>Veille</translation>
-    </message>
-    <message>
-        <source>Power</source>
-        <extracomment>Opens the menu to restart or power off.</extracomment>
-        <translation>Alimentation</translation>
-    </message>
-    <message>
-        <source>Adjust</source>
-        <extracomment>What left and right do on the volume.</extracomment>
-        <translation>Régler</translation>
-    </message>
-    <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
-        <source>Played %1</source>
-        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
-        <translation>Temps de jeu&#xa0;: %1</translation>
-    </message>
-    <message>
-        <source>Session %1</source>
-        <extracomment>%1 is how long a game has been played since it started, such as &quot;47 min&quot;.</extracomment>
-        <translation>Session %1</translation>
-    </message>
-    <message>
-        <source>Back</source>
-        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -1306,6 +1282,56 @@
         <source>Edit</source>
         <extracomment>What a button does: opens the page of a profile, to change it.</extracomment>
         <translation>Modifier</translation>
+    </message>
+</context>
+<context>
+    <name>QuickAccess</name>
+    <message>
+        <source>Change disc</source>
+        <extracomment>Opens the list of the discs of a game that comes on several.</extracomment>
+        <translation>Changer de disque</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <extracomment>Which screens are on.</extracomment>
+        <translation>Écran</translation>
+    </message>
+    <message>
+        <source>Sleep</source>
+        <extracomment>Puts the console to sleep.</extracomment>
+        <translation>Veille</translation>
+    </message>
+    <message>
+        <source>Power</source>
+        <extracomment>Opens the menu to restart or power off.</extracomment>
+        <translation>Alimentation</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <extracomment>What left and right do on the volume.</extracomment>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Played %1</source>
+        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
+        <translation>Temps de jeu&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Session %1</source>
+        <extracomment>%1 is how long a game has been played since it started, such as &quot;47 min&quot;.</extracomment>
+        <translation>Session %1</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -2089,6 +2115,11 @@
     <message>
         <source>Wait until the import finishes</source>
         <translation>Attendez la fin de l’importation</translation>
+    </message>
+    <message>
+        <source>The disc couldn&apos;t be changed</source>
+        <extracomment>The player chose another disc of the open game, which could not be read.</extracomment>
+        <translation>Le disque n’a pas pu être changé</translation>
     </message>
     <message>
         <source>The profile couldn&apos;t be added</source>

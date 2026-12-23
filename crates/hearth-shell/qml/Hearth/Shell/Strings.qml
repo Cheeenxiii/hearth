@@ -537,6 +537,9 @@ QtObject {
         case Shell.CloseFailed:
             //: %1 is the title of a game.
             return qsTr("%1 couldn't be closed").arg(name);
+        case Shell.DiscNotChanged:
+            //: The player chose another disc of the open game, which could not be read.
+            return qsTr("The disc couldn't be changed");
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
         case Shell.RestartFailed:

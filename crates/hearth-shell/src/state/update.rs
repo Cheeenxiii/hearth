@@ -220,7 +220,7 @@ impl Shell {
             .is_some_and(|battery| battery.is_short_of(MIN_CHARGE))
     }
 
-    /// The step the stage shows, under the HOME menu or not.
+    /// The step the stage shows, under quick access or not.
     fn update_step(&self) -> Option<UpdateStep> {
         match self.settings_screen.place() {
             Place::UpdateStage { step, .. } if self.settings_open() => Some(step),

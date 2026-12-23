@@ -63,6 +63,8 @@ pub enum NoticeKind {
     Unresponsive,
     /// Closing the game failed; it is still suspended.
     CloseFailed,
+    /// The disc chosen for the game could not go in the drive of its console.
+    DiscNotChanged,
     /// logind could not put the console to sleep.
     SleepFailed,
     /// logind could not restart the console.
@@ -216,6 +218,7 @@ impl NoticeKind {
             | Self::StartFailed
             | Self::Unresponsive
             | Self::CloseFailed
+            | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed

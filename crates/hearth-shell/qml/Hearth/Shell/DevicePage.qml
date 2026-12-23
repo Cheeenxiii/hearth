@@ -7,18 +7,9 @@ Item {
     id: root
 
     required property Metrics metrics
-    required property bool shown
     // One of the shell's `devices`.
     required property var device
     required property bool focused
-    property string name: ""
-
-    // Kept while the page fades out after the focus has left its device.
-    Binding on name {
-        when: root.shown
-        value: root.device?.name ?? ""
-        restoreMode: Binding.RestoreNone
-    }
 
     UiText {
         x: root.metrics.rowPadding
@@ -26,7 +17,7 @@ Item {
         metrics: root.metrics
         textStyle: UiText.Heading
         elide: Text.ElideRight
-        text: root.name
+        text: root.device?.name ?? ""
     }
 
     MenuRow {

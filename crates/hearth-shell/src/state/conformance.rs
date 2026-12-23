@@ -20,7 +20,7 @@
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
-//! rows of the HOME menu, home's system row with the Settings screen it
+//! rows of quick access, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
 //! with the System update stage, home's profile button with the Profiles
 //! screen, the options of a game, the first boot, the installer, a critical
@@ -69,7 +69,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 75] = [
+const IMPLEMENTED: [&str; 76] = [
     CONTROLLER_PAGE,
     FORGET_DEVICE,
     PAIRING,
@@ -86,6 +86,7 @@ const IMPLEMENTED: [&str; 75] = [
     "Asleep",
     BATTERY_CRITICAL,
     BOOT,
+    CHANGE_DISC,
     CHOOSE_BUTTON,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
@@ -102,7 +103,7 @@ const IMPLEMENTED: [&str; 75] = [
     GAME_BUTTONS,
     GAME_DETAILS,
     GAME_OPTIONS,
-    "HOME menu",
+    "Quick access",
     HOME_LIBRARY,
     HOME_RECENT,
     IMPORT_CHOOSE,
@@ -153,7 +154,7 @@ const GAPS: [(&str, &str); 19] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
-    ("HOME menu", "row:Layout"),
+    ("Quick access", "row:Layout"),
     (CONTROLLER_PAGE, "row:Test buttons"),
     (SETTINGS, "row:Button layout"),
     (SETTINGS, "row:Change player order"),
@@ -248,6 +249,8 @@ struct Plan {
     /// Whether the console has a Bluetooth adapter, with devices to pair, and a
     /// battery.
     bluetooth: bool,
+    /// Whether the games are of several discs.
+    discs: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -271,6 +274,7 @@ const INSTALLER: Plan = Plan {
     battery: false,
     networks: false,
     bluetooth: false,
+    discs: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -278,7 +282,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 37] = [
+const PLANS: [Plan; 38] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -308,6 +312,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -346,6 +351,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -374,6 +380,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -403,6 +410,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // The power key held opens it where a press asks for sleep.
     Plan {
@@ -432,6 +440,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -464,6 +473,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -489,6 +499,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -524,6 +535,7 @@ const PLANS: [Plan; 37] = [
         updates: false,
         networks: false,
         bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -553,6 +565,7 @@ const PLANS: [Plan; 37] = [
         updates: false,
         networks: false,
         bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -585,6 +598,7 @@ const PLANS: [Plan; 37] = [
         updates: false,
         networks: false,
         bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -613,6 +627,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -660,6 +675,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -700,6 +716,7 @@ const PLANS: [Plan; 37] = [
         updates: false,
         networks: false,
         bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -746,6 +763,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -768,6 +786,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -789,6 +808,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -811,6 +831,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -843,6 +864,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 0,
@@ -868,6 +890,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // A name to type, and the pictures.
     Plan {
@@ -894,6 +917,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -920,6 +944,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -943,6 +968,7 @@ const PLANS: [Plan; 37] = [
         controllers: true,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -964,6 +990,7 @@ const PLANS: [Plan; 37] = [
         controllers: true,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -994,6 +1021,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -1022,6 +1050,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -1054,6 +1083,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
@@ -1079,6 +1109,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: false,
         bluetooth: false,
+        discs: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -1102,6 +1133,7 @@ const PLANS: [Plan; 37] = [
         battery: true,
         networks: false,
         bluetooth: false,
+        discs: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1132,6 +1164,34 @@ const PLANS: [Plan; 37] = [
         controllers: true,
         networks: false,
         bluetooth: false,
+        discs: false,
+    },
+    // The discs of the game in front.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &PLAYED,
+            node: "Playing",
+            game_open: true,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: false,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+        discs: true,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
@@ -1158,6 +1218,7 @@ const PLANS: [Plan; 37] = [
         timers: ATTENDED,
         controllers: false,
         networks: true,
+        discs: false,
         bluetooth: false,
     },
     // Over the controllers, one paired and others to pair, with airplane mode
@@ -1185,6 +1246,7 @@ const PLANS: [Plan; 37] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        discs: false,
         bluetooth: true,
     },
     // Over airplane mode, with both radios.
@@ -1212,6 +1274,7 @@ const PLANS: [Plan; 37] = [
         controllers: false,
         networks: true,
         bluetooth: true,
+        discs: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
     // alone.
@@ -1250,6 +1313,7 @@ const PLANS: [Plan; 37] = [
         updates: false,
         networks: false,
         bluetooth: false,
+        discs: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
     },
@@ -1310,8 +1374,10 @@ impl TestDisplay {
     }
 }
 
-/// The first game of the row, played, then suspended behind home.
-const SUSPENDED: [Symbol; 4] = [Symbol::A, Symbol::Started, Symbol::Mapped, Symbol::Home];
+/// The first game of the row, played.
+const PLAYED: [Symbol; 3] = [Symbol::A, Symbol::Started, Symbol::Mapped];
+/// As [`PLAYED`], then suspended behind home.
+const SUSPENDED: [Symbol; PLAYED.len() + 1] = then(PLAYED, [Symbol::Home]);
 /// As [`SUSPENDED`], the first of several profiles playing.
 const SUSPENDED_BY_ONE: [Symbol; 1 + SUSPENDED.len()] = then([Symbol::A], SUSPENDED);
 /// Profiles, opened from its button.
@@ -1483,6 +1549,7 @@ const LAUNCHING: &str = "Launching";
 const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
+const CHANGE_DISC: &str = "Change disc";
 const POWER_MENU: &str = "Power menu";
 const BATTERY_CRITICAL: &str = "Battery critical";
 const BOOT: &str = "Boot";
@@ -1558,7 +1625,7 @@ type Error = Box<dyn std::error::Error>;
 /// The parts of the graph the walk reads.
 struct Graph {
     root: String,
-    home_menu: String,
+    quick_access: String,
     playing: String,
     nodes: HashMap<String, Node>,
     globals: Vec<Global>,
@@ -1729,14 +1796,14 @@ impl Graph {
                     when: conditions(global),
                     target: string(global, "target"),
                     over_menu_if_playing: string(global, "over").as_deref()
-                        == Some("home-menu-if-playing"),
+                        == Some("quick-access-if-playing"),
                     closes_layers: flag(global, "closes_layers"),
                 })
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             root: required(meta, "root")?,
-            home_menu: required(meta, "home_menu")?,
+            quick_access: required(meta, "quick_access")?,
             playing: required(meta, "playing")?,
             nodes,
             globals,
@@ -1749,10 +1816,10 @@ impl Graph {
             .ok_or_else(|| format!("`{id}` is not a node of the graph"))
     }
 
-    /// Whether a node stays over a node whose event replaces it: the HOME
-    /// menu, and the nodes of system events.
+    /// Whether a node stays over a node whose event replaces it: quick
+    /// access, and the nodes of system events.
     fn stays(&self, id: &str) -> bool {
-        id == self.home_menu
+        id == self.quick_access
             || self
                 .globals
                 .iter()
@@ -1809,7 +1876,7 @@ impl Graph {
         })
     }
 
-    /// Whether `layer` opens over the HOME menu when the game shows.
+    /// Whether `layer` opens over quick access when the game shows.
     fn opens_over_menu(&self, layer: &str) -> bool {
         self.globals
             .iter()
@@ -2111,6 +2178,19 @@ fn view(shell: &Shell) -> View {
             focus: shell.power_menu().map(row),
         };
     }
+    if let (Some(discs), Some(focus)) = (shell.discs(), shell.disc_menu()) {
+        let elements: Vec<_> = discs
+            .numbers
+            .iter()
+            .enumerate()
+            .map(|(place, number)| Element::choice(number, place == discs.current))
+            .collect();
+        return View {
+            node: CHANGE_DISC,
+            focus: elements.get(focus).cloned(),
+            elements,
+        };
+    }
     if let Some((_, entry)) = shell.text_entry().filter(|_| shell.is_typing()) {
         return text_entry_view(entry);
     }
@@ -2141,7 +2221,7 @@ fn view(shell: &Shell) -> View {
         | Screen::Profiles {
             dialog: Some(shown),
         }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             dialog: Some(shown),
             ..
         } => dialog(shown),
@@ -2189,7 +2269,7 @@ fn view(shell: &Shell) -> View {
             elements: Vec::new(),
             focus: None,
         },
-        Screen::HomeMenu { dialog: None, .. } => {
+        Screen::QuickAccess { dialog: None, .. } => {
             let entry = |entry| match entry {
                 MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
@@ -2198,12 +2278,13 @@ fn view(shell: &Shell) -> View {
                     class: Some("toggle"),
                     ..Element::named("row", "Airplane mode")
                 },
+                MenuEntry::ChangeDisc => Element::named("entry", "Change disc"),
                 MenuEntry::CloseGame => Element::named("entry", "Close game"),
                 MenuEntry::Sleep => Element::named("entry", "Sleep"),
                 MenuEntry::Power => Element::named("entry", "Power"),
             };
             View {
-                node: "HOME menu",
+                node: "Quick access",
                 elements: shell.menu_entries().into_iter().map(entry).collect(),
                 focus: shell.menu_entry().map(entry),
             }
@@ -2845,6 +2926,8 @@ struct Expect<'a> {
     values_changed: bool,
     /// The games of the library.
     games: usize,
+    /// Whether the open game has several discs.
+    discs: bool,
     /// Whether an external display is connected beside the console's panel.
     external: bool,
     /// Whether the console's own panel is on, which has a backlight.
@@ -3029,6 +3112,8 @@ impl Expect<'_> {
             "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
+            "several-discs" => self.discs,
+            "disc-in-drive" => self.focus.is_some_and(|focus| focus.current),
             "toggled-on" => self.toggled,
             "focused-row-confirmed" => self.confirmed,
             "presser-focused" => self
@@ -3290,7 +3375,7 @@ impl Expect<'_> {
         let node = self.graph.node(&top)?;
         match node.menu.as_str() {
             "open" => {
-                stack.push(Entry::new(&self.graph.home_menu));
+                stack.push(Entry::new(&self.graph.quick_access));
                 Ok(self.with(stack, Entered::Fresh))
             }
             "replace" => {
@@ -3305,14 +3390,14 @@ impl Expect<'_> {
                 stack.pop();
                 if stack
                     .last()
-                    .is_some_and(|entry| entry.node == self.graph.home_menu)
+                    .is_some_and(|entry| entry.node == self.graph.quick_access)
                 {
                     stack.pop();
                     Ok(self.with(stack, Entered::Return))
                 } else if node.menu_else.as_deref() == Some("open") {
                     self.menu_on(stack)
                 } else {
-                    Err(format!("`{top}` closes all without the HOME menu under it"))
+                    Err(format!("`{top}` closes all without quick access under it"))
                 }
             }
             "none" => Ok(self.same()),
@@ -3376,7 +3461,7 @@ impl Expect<'_> {
             stack.pop();
         }
         if global.over_menu_if_playing && self.top() == self.graph.playing {
-            stack.push(Entry::new(&self.graph.home_menu));
+            stack.push(Entry::new(&self.graph.quick_access));
         }
         if global.closes_layers {
             self.close_layers(&mut stack);
@@ -3450,7 +3535,7 @@ impl Expect<'_> {
     }
 
     /// The node at `position` acts on its event: the layers it opened close,
-    /// the HOME menu stays over it, and its target replaces it.
+    /// quick access stays over it, and its target replaces it.
     fn replace(&self, position: usize, edge: &Edge) -> Result<Outcome, String> {
         let mut stack = self.stack[..position].to_vec();
         let kept: Vec<Entry> = if edge.closes_layers {
@@ -3491,11 +3576,11 @@ impl Expect<'_> {
         };
         if !kept.is_empty() {
             let layer = &kept[0].node;
-            // A game that maps under a layer shows under the HOME menu, if it
+            // A game that maps under a layer shows under quick access, if it
             // can open there; one already there does under the layers that open
             // over that menu.
             let under_menu = if matches!(entered, Entered::Fresh) {
-                *layer != self.graph.home_menu && self.graph.node(layer)?.menu != "none"
+                *layer != self.graph.quick_access && self.graph.node(layer)?.menu != "none"
             } else {
                 self.graph.opens_over_menu(layer)
             };
@@ -3504,7 +3589,7 @@ impl Expect<'_> {
                     .last()
                     .is_some_and(|top| top.node == self.graph.playing)
             {
-                stack.push(Entry::new(&self.graph.home_menu));
+                stack.push(Entry::new(&self.graph.quick_access));
             }
             stack.extend(kept);
             return Ok(self.with(stack, Entered::Same));
@@ -3680,6 +3765,8 @@ struct World {
     /// The foreground the shell asked for and the compositor has not
     /// reported yet.
     requested: Option<Option<String>>,
+    /// Whether the games are of several discs.
+    discs: bool,
     /// Whether an external display is connected beside the console's panel;
     /// none on a console whose displays stay as they are.
     external: Option<bool>,
@@ -4098,6 +4185,15 @@ enum ProfileChange {
     Added(ProfileId),
 }
 
+/// The discs of a game, the one at `current` in the drive.
+fn discs(current: usize) -> Input {
+    Input::Discs(Discs {
+        numbers: vec![1, 3],
+        current,
+        failed: false,
+    })
+}
+
 impl State {
     /// The world without what does not tell states apart: a drive counts by
     /// its place among those connected.
@@ -4154,6 +4250,8 @@ impl State {
             // values that reach it.
             preferences,
             menu_entry,
+            discs,
+            disc_menu,
             power_menu,
             critical_dialog,
             pending,
@@ -4248,7 +4346,7 @@ impl State {
         }
         let mut screen = *screen;
         if let Screen::Launching(launch)
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over: MenuOver::Launching(launch),
             ..
         } = &mut screen
@@ -4264,7 +4362,7 @@ impl State {
             options: Some(options),
             ..
         }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over:
                 MenuOver::Home {
                     options: Some(options),
@@ -4294,7 +4392,7 @@ impl State {
             },
             other => *other,
         };
-        (home, screen, menu_entry, session, mapped).hash(&mut hasher);
+        (home, screen, menu_entry, discs, disc_menu, session, mapped).hash(&mut hasher);
         button_does_something.hash(&mut hasher);
         // The rows the other sections remember do not count: they would
         // multiply the states, and lead nowhere else.
@@ -4385,6 +4483,7 @@ impl State {
             values_changed: game
                 .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
+            discs: self.world.discs,
             external: self.world.external == Some(true),
             panel: self.world.panel,
             can_sleep: self.world.can_sleep,
@@ -4547,6 +4646,8 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::ChangeDisc(place) = effect {
+                self.handle(discs(*place));
             } else if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
@@ -5516,6 +5617,9 @@ impl State {
                 self.handle(Input::GameStarted {
                     instance: unit.name,
                 });
+                if self.world.discs {
+                    self.handle(discs(0));
+                }
                 Some(launched)
             }
             Symbol::Mapped if unit.toplevel == Toplevel::Unmapped => {
@@ -5850,6 +5954,7 @@ fn walk(
         now,
         sessions: 0,
         world: World {
+            discs: plan.discs,
             external: plan.displays.then_some(false),
             panel: plan.displays,
             can_sleep: plan.can_sleep,
@@ -6175,9 +6280,9 @@ fn step(
                 before.node, after.node
             )
         })?;
-    // A HOME menu that loses its focused entry with the game shows as if
+    // Quick access that loses its focused entry with the game shows as if
     // opened anew.
-    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
+    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.quick_access;
     if symbol == Symbol::Joined && after.node == SETTINGS {
         // The row of the network joined takes the focus.
         let joined = next

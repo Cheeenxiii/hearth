@@ -635,7 +635,7 @@ impl Shell {
         vec![Effect::Network(Command::SetWired(!on))]
     }
 
-    /// The dialog about a network over Settings, under the HOME menu or not.
+    /// The dialog about a network over Settings, under quick access or not.
     fn network_dialog(&self) -> Option<Confirm> {
         self.settings_dialog()
             .filter(|confirm| confirm.is_about_network())

@@ -42,7 +42,8 @@
  * as when a crashed game takes its core with it.
  *
  * A game whose content ends with DISCS_SUFFIX has DISCS discs, of which the last
- * cannot be read. The core tells when the lid opens and on which disc it closes.
+ * cannot be read. The core tells which one it starts with, when the lid opens and
+ * on which disc it closes.
  *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
  * the frontend gives it, as cores that keep their own files do, and
@@ -60,12 +61,13 @@
 #define RETRO_API_VERSION 1
 #define RETRO_ENVIRONMENT_SHUTDOWN 7
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
-#define RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE 13
 #define RETRO_ENVIRONMENT_SET_HW_RENDER 14
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
 #define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
 #define RETRO_ENVIRONMENT_SET_GEOMETRY 37
+#define RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION 57
+#define RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE 58
 #define RETRO_PIXEL_FORMAT_RGB565 2
 #define RETRO_HW_CONTEXT_OPENGLES3 4
 #define RETRO_HW_FRAME_BUFFER_VALID ((const void *)-1)
@@ -150,7 +152,7 @@ struct retro_rumble_interface {
     bool (*set_rumble_state)(unsigned port, unsigned effect, uint16_t strength);
 };
 
-struct retro_disk_control_callback {
+struct retro_disk_control_ext_callback {
     bool (*set_eject_state)(bool ejected);
     bool (*get_eject_state)(void);
     unsigned (*get_image_index)(void);
@@ -158,6 +160,9 @@ struct retro_disk_control_callback {
     unsigned (*get_num_images)(void);
     bool (*replace_image_index)(unsigned index, const struct retro_game_info *info);
     bool (*add_image_index)(void);
+    bool (*set_initial_image)(unsigned index, const char *path);
+    bool (*get_image_path)(unsigned index, char *path, size_t len);
+    bool (*get_image_label)(unsigned index, char *label, size_t len);
 };
 
 struct retro_hw_render_callback {
@@ -201,6 +206,7 @@ static uint8_t save[SAVE_SIZE];
 static int16_t audio[2 * 1024];
 static bool hangs;
 static bool lid_open;
+static unsigned discs;
 static unsigned disc;
 static uint32_t frames;
 static double phase;
@@ -254,12 +260,19 @@ static bool set_lid(bool open)
 
 static bool is_lid_open(void) { return lid_open; }
 static unsigned get_disc(void) { return disc; }
-static unsigned count_discs(void) { return DISCS; }
+static unsigned count_discs(void) { return discs; }
 
 static bool set_disc(unsigned index)
 {
     if (!lid_open)
         return false;
+    disc = index;
+    return true;
+}
+
+static bool set_first_disc(unsigned index, const char *path)
+{
+    fprintf(stderr, "starts with disc %u: %s\n", index + 1, strrchr(path, '/') + 1);
     disc = index;
     return true;
 }
@@ -353,7 +366,20 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 }
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
-void retro_init(void) {}
+void retro_init(void)
+{
+    struct retro_disk_control_ext_callback drive = {
+        .set_eject_state = set_lid,
+        .get_eject_state = is_lid_open,
+        .get_image_index = get_disc,
+        .set_image_index = set_disc,
+        .get_num_images = count_discs,
+        .set_initial_image = set_first_disc,
+    };
+    unsigned version = 0;
+    if (environment(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1)
+        environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &drive);
+}
 void retro_deinit(void) {}
 
 void retro_get_system_info(struct retro_system_info *info)
@@ -386,14 +412,11 @@ bool retro_load_game(const struct retro_game_info *game)
     turns_off = ends_with(game, OFF_SUFFIX);
     hangs = ends_with(game, HANG_SUFFIX);
     if (ends_with(game, DISCS_SUFFIX)) {
-        struct retro_disk_control_callback drive = {
-            .set_eject_state = set_lid,
-            .get_eject_state = is_lid_open,
-            .get_image_index = get_disc,
-            .set_image_index = set_disc,
-            .get_num_images = count_discs,
-        };
-        environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &drive);
+        discs = DISCS;
+        if (disc == DISCS - 1) {
+            disc = 0;
+            return false;
+        }
     }
     uses_gpu = ends_with(game, GPU_SUFFIX);
     draws_too_large = ends_with(game, LARGE_GPU_SUFFIX);

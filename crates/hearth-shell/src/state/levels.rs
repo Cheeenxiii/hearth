@@ -1,4 +1,4 @@
-//! The volume and the brightness, which the console's keys and the HOME menu's
+//! The volume and the brightness, which the console's keys and the quick access
 //! level rows change (`docs/design/feedback.md`, "Volume and brightness").
 //!
 //! The sound server keeps the volume and the kernel the brightness: the

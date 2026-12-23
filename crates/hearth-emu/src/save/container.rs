@@ -44,10 +44,12 @@ pub enum Medium {
     SaveRam,
     /// A cartridge's real-time clock, `RETRO_MEMORY_RTC`.
     Rtc,
+    /// The disc in the drive, by its name in the game's list of discs.
+    Disc,
 }
 
 impl Medium {
-    pub const ALL: [Medium; 2] = [Medium::SaveRam, Medium::Rtc];
+    pub const ALL: [Medium; 3] = [Medium::SaveRam, Medium::Rtc, Medium::Disc];
 
     /// Whether the medium changes without the game: a clock moves with the
     /// time.
@@ -59,6 +61,7 @@ impl Medium {
         match self {
             Medium::SaveRam => 0,
             Medium::Rtc => 1,
+            Medium::Disc => 2,
         }
     }
 

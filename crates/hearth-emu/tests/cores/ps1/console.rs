@@ -5,7 +5,7 @@
 use std::ffi::{CString, c_uint};
 use std::path::Path;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet};
 
@@ -152,32 +152,55 @@ pub struct Console {
     directory: tempfile::TempDir,
 }
 
+/// The files of a game of several discs: a folder for each, and their list.
+fn set(discs: &[Disc]) -> anyhow::Result<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    let mut list = String::new();
+    for (number, disc) in (1..).zip(discs) {
+        let folder = directory.path().join(number.to_string());
+        std::fs::create_dir(&folder)?;
+        write(disc, &folder)?;
+        list += &format!("{number}/game.cue\n");
+    }
+    std::fs::write(directory.path().join("game.m3u"), list)?;
+    Ok(directory)
+}
+
+/// Takes the files of the disc `number` of a set away.
+fn remove(set: &Path, number: u32) -> std::io::Result<()> {
+    std::fs::remove_dir_all(set.join(number.to_string()))
+}
+
 impl Console {
     /// Puts `disc` in the console, with a controller for each of `players`.
     /// No frame has run yet.
     pub fn load(disc: &Disc, players: usize) -> anyhow::Result<Console> {
         let directory = tempfile::tempdir()?;
         write(disc, directory.path())?;
-        Console::start(directory, "game.cue", players)
+        Console::start(directory, "game.cue", None, players)
     }
 
     /// Puts the first of `discs` in the console, the game being all of them.
     pub fn load_set(discs: &[Disc], players: usize) -> anyhow::Result<Console> {
-        let directory = tempfile::tempdir()?;
-        let mut list = String::new();
-        for (number, disc) in (1..).zip(discs) {
-            let folder = directory.path().join(number.to_string());
-            std::fs::create_dir(&folder)?;
-            write(disc, &folder)?;
-            list += &format!("{number}/game.cue\n");
-        }
-        std::fs::write(directory.path().join("game.m3u"), list)?;
-        Console::start(directory, "game.m3u", players)
+        Console::load_set_from(discs, 1, players)
+    }
+
+    /// As [`Console::load_set`], with the disc `first`, counted from 1, in the console.
+    pub fn load_set_from(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
+        Console::start(set(discs)?, "game.m3u", Some(first), players)
+    }
+
+    /// As [`Console::load_set_from`], the files of the disc `first` being gone.
+    pub fn load_set_without(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
+        let directory = set(discs)?;
+        remove(directory.path(), first)?;
+        Console::start(directory, "game.m3u", Some(first), players)
     }
 
     fn start(
         directory: tempfile::TempDir,
         content: &str,
+        first: Option<u32>,
         players: usize,
     ) -> anyhow::Result<Console> {
         let c_path = |path: &Path| CString::new(path.as_os_str().as_encoded_bytes());
@@ -186,7 +209,11 @@ impl Console {
             c_path(directory.path())?,
             manifest::<OptionOverride>("--option")?,
         );
-        let library = CoreLibrary::open(&core_library()?, environment)?;
+        let mut library = CoreLibrary::open(&core_library()?, environment)?;
+        if let Some(first) = first {
+            let disc = directory.path().join(format!("{first}/game.cue"));
+            ensure!(library.start_with_disc(first, &disc), "the core refused");
+        }
         let mut core = library.load(&directory.path().join(content), None)?;
         core.connect(&manifest::<Controller>("--controller")?);
         Ok(Console {
@@ -202,8 +229,8 @@ impl Console {
     }
 
     /// Takes the files of a disc of a set away.
-    pub fn remove_disc(&self, number: usize) -> std::io::Result<()> {
-        std::fs::remove_dir_all(self.directory.path().join(number.to_string()))
+    pub fn remove_disc(&self, number: u32) -> std::io::Result<()> {
+        remove(self.directory.path(), number)
     }
 
     pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {

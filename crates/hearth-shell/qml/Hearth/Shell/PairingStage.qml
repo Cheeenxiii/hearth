@@ -113,7 +113,7 @@ StageTemplate {
             Spinner {
                 id: spinner
 
-                visible: root.searches && root.enabled
+                visible: root.searches
                 metrics: root.metrics
                 size: root.metrics.iconRow
                 color: Tokens.textTertiary
