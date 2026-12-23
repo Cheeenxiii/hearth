@@ -2,31 +2,20 @@
 
 use std::time::Duration;
 
+use hearth_engine::DiscStatus;
+
 use crate::libretro::Drive;
 
 /// How long the lid stays open during a change, in the game's time: some games, such as
 /// Metal Gear Solid, do not notice a disc that is changed at once.
 const LID_OPEN: Duration = Duration::from_secs(3);
 
-/// What the player sees of the drive.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DiscStatus {
-    /// How many discs the game has; 0 when it has none to change.
-    pub discs: u32,
-    /// The disc in the drive, or going in.
-    pub disc: u32,
-    /// The last change failed: the disc before it is back, or the lid stays open when
-    /// that one cannot be read either.
-    pub error: bool,
-}
-
-impl DiscStatus {
-    pub fn of(drive: &mut dyn Drive) -> DiscStatus {
-        DiscStatus {
-            discs: drive.discs(),
-            disc: drive.disc(),
-            error: false,
-        }
+/// The drive as a game starts.
+pub fn status(drive: &mut dyn Drive) -> DiscStatus {
+    DiscStatus {
+        discs: drive.discs(),
+        disc: drive.disc(),
+        error: false,
     }
 }
 
@@ -190,7 +179,7 @@ mod tests {
     #[test]
     fn the_lid_stays_open_before_it_closes_on_the_other_disc() {
         let mut drive = Fake::default();
-        let mut changer = Changer::new(DiscStatus::of(&mut drive));
+        let mut changer = Changer::new(super::status(&mut drive));
         assert_eq!(changer.status(), status(1, false));
         changer.run(&mut drive, 1);
         assert_eq!(drive.done, [], "nothing to do");
@@ -209,7 +198,7 @@ mod tests {
     #[test]
     fn another_choice_takes_the_place_of_the_first() {
         let mut drive = Fake::default();
-        let mut changer = Changer::new(DiscStatus::of(&mut drive));
+        let mut changer = Changer::new(super::status(&mut drive));
         changer.choose(2);
         changer.choose(1);
         changer.run(&mut drive, FRAMES + 1);
@@ -229,7 +218,7 @@ mod tests {
     #[test]
     fn a_disc_that_cannot_be_read_gives_way_to_the_one_before() {
         let mut drive = Fake::default();
-        let mut changer = Changer::new(DiscStatus::of(&mut drive));
+        let mut changer = Changer::new(super::status(&mut drive));
         changer.choose(3);
         changer.run(&mut drive, FRAMES + 1);
         assert_eq!(drive.done, [None, Some(3), Some(1)]);
