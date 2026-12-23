@@ -272,6 +272,25 @@ QtObject {
     }
 
     readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
+    readonly property string airplaneMode: qsTr("Airplane mode")
+    //: What a network being joined does, or a device being paired.
+    readonly property string connecting: qsTr("Connecting…")
+    //: Connects a Bluetooth device for the first time.
+    readonly property string pair: qsTr("Pair")
+    //: What a button does to a setting that is on.
+    readonly property string turnOff: qsTr("Turn off")
+    //: What a button does to a setting that is off.
+    readonly property string turnOn: qsTr("Turn on")
+
+    // For one of the shell's `devices` or `foundDevices`.
+    function deviceIcon(device) {
+        return device.keyboard ? "keyboard" : "game-controller";
+    }
+
+    // What A does on a setting that is on or off.
+    function switches(on) {
+        return on ? turnOff : turnOn;
+    }
 
     // `network` is the name of the network that the player joins.
     function entryTitle(subject, network) {
@@ -557,6 +576,16 @@ QtObject {
             return qsTr("The console can't join a network whose protection is too old");
         case Shell.WifiBlocked:
             return wifiBlocked;
+        case Shell.BluetoothOff:
+            return qsTr("Bluetooth is off in airplane mode");
+        case Shell.BluetoothNeeded:
+            return qsTr("The controller you're using needs Bluetooth");
+        case Shell.DeviceConnecting:
+            return connecting;
+        case Shell.WaitForDevice:
+            return qsTr("Wait for the other device");
+        case Shell.DeviceNotForgotten:
+            return qsTr("The controller couldn't be forgotten");
         default:
             return "";
         }

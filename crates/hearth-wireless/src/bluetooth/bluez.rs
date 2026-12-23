@@ -17,7 +17,7 @@ use zbus::fdo::ManagedObjects;
 use zbus::names::OwnedUniqueName;
 use zbus::{Connection, DynamicType, Message, ObjectPath, Variant};
 
-use super::objects::{ADAPTER, DEVICE, short};
+use super::objects::{ADAPTER, DEVICE, Switch, short};
 use super::{Failure, agent};
 use crate::errors::is_gone;
 
@@ -217,12 +217,16 @@ impl Bluez {
         })
     }
 
-    /// Whether the adapter takes part in new pairings.
-    pub async fn set_pairable(&self, adapter: &ObjectPath<'_>, on: bool) -> Result<(), Failure> {
-        let set = self.set(adapter, ADAPTER, "Pairable", on).await;
+    pub async fn set_switch(
+        &self,
+        adapter: &ObjectPath<'_>,
+        switch: Switch,
+        on: bool,
+    ) -> Result<(), Failure> {
+        let set = self.set(adapter, ADAPTER, switch.property(), on).await;
         set.map_err(|error| {
             // Tried again and again.
-            debug!(%error, on, "cannot set whether the adapter is pairable");
+            debug!(%error, ?switch, on, "cannot switch the adapter");
             failure(&error)
         })
     }

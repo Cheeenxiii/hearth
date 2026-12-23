@@ -17,7 +17,8 @@ WindowContent {
     // The stages of Settings take its place.
     readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
     readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
-    readonly property bool stageOpen: resetOpen || updateOpen
+    readonly property bool pairingOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtPairing
+    readonly property bool stageOpen: resetOpen || updateOpen || pairingOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
@@ -130,6 +131,26 @@ WindowContent {
         showsFocus: root.showsFocus
         enabled: root.updateOpen
         opacity: root.updateOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    PairingStage {
+        id: pairingStage
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.pairingOpen
+        showsFocus: root.showsFocus
+        enabled: root.pairingOpen
+        opacity: root.pairingOpen ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity {
@@ -359,6 +380,8 @@ WindowContent {
                         label: qsTr("Cancel")
                     }
                 ];
+            if (root.pairingOpen)
+                return pairingStage.hints;
             if (root.stageOpen)
                 return root.updateOpen ? updateStage.hints : resetStage.hints;
             if (root.settingsOpen)
@@ -482,6 +505,25 @@ WindowContent {
     }
 
     JoinFailedDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+    }
+
+    ForgetDeviceDialog {
+        shell: root.shell
+        metrics: metrics
+        device: settings.device
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+    }
+
+    CompareCodeDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+    }
+
+    TypeCodeDialog {
         shell: root.shell
         metrics: metrics
         active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0

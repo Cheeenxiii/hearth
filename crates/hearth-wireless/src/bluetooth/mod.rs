@@ -30,7 +30,7 @@ use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath};
 
 use agent::{Agent, AgentCall};
 use bluez::Bluez;
-use objects::Signal;
+use objects::{Signal, Switch};
 use state::{Effect, Removal, State};
 
 /// Between two attempts to follow the bus, or BlueZ when it does not answer.
@@ -95,6 +95,9 @@ impl fmt::Debug for Code {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
+    /// Keeps every adapter on, or off. Off, nothing is searched nor paired, and a pairing under
+    /// way fails. Before the first of these, only a search turns an adapter on.
+    SetPower(bool),
     /// Turns the adapter on and reports the devices found until [`Command::StopSearch`].
     StartSearch,
     /// A pairing under way goes on.
@@ -114,10 +117,12 @@ pub enum Command {
     CancelPairing(DeviceId),
     /// The pairing of a gamepad that automatic pairing paired, or is pairing, lasts.
     Keep(DeviceId),
-    /// Removes the pairing and the trust, on every adapter. Of a gamepad paired automatically
-    /// and not kept, only that pairing goes: it is given up if it is under way, and its removal
-    /// is tried again until it succeeds, without an [`Event::ForgetFailed`]. Automatic pairing under way then
-    /// leaves the device alone for 30 s, and prefers any other gamepad to it.
+    /// The gamepad that automatic pairing paired, or is pairing, is of no use. Only that pairing
+    /// goes: it is given up if it is under way, and its removal is tried again until it succeeds.
+    /// Automatic pairing under way then leaves the gamepad alone for 30 s, and prefers any other
+    /// one to it.
+    Release(DeviceId),
+    /// Removes the pairing and the trust of a paired device, on every adapter.
     Forget(DeviceId),
 }
 
@@ -198,7 +203,7 @@ struct Delays {
     /// For a pairing whose code the player compares or types.
     code: Duration,
     /// Before an adapter that refused to change is asked again.
-    pairable: Duration,
+    adapter: Duration,
     /// Between two attempts to connect a device just paired.
     connect: Duration,
     /// Before BlueZ is asked again to trust or to remove a gamepad paired automatically.
@@ -214,7 +219,7 @@ const DELAYS: Delays = Delays {
     release: Duration::from_secs(30),
     pairing: Duration::from_secs(30),
     code: Duration::from_secs(90),
-    pairable: Duration::from_secs(2),
+    adapter: Duration::from_secs(2),
     connect: Duration::from_secs(1),
     settlement: Duration::from_secs(10),
 };
@@ -283,7 +288,7 @@ enum Done {
     AttachAgain,
     SearchStarted(u64, Result<(), Failure>),
     SearchStopped(u64),
-    PairableSet(OwnedObjectPath, bool, Result<(), Failure>),
+    SwitchSet(OwnedObjectPath, Switch, bool, Result<(), Failure>),
     Paired(u64, Result<(), Failure>),
     Trusted(OwnedObjectPath, Result<(), Failure>),
     Removed(Removal, Result<(), Failure>),
@@ -348,9 +353,13 @@ impl Service {
                 bluez.stop_search(&adapter).await;
                 Done::SearchStopped(serial)
             }),
-            Effect::SetPairable { adapter, on } => self.start(async move {
-                let result = bluez.set_pairable(&adapter, on).await;
-                Done::PairableSet(adapter, on, result)
+            Effect::Set {
+                adapter,
+                switch,
+                on,
+            } => self.start(async move {
+                let result = bluez.set_switch(&adapter, switch, on).await;
+                Done::SwitchSet(adapter, switch, on, result)
             }),
             Effect::Pair {
                 serial,
@@ -397,8 +406,8 @@ impl Service {
             }
             Done::SearchStarted(serial, result) => state.search_started(serial, result, now),
             Done::SearchStopped(serial) => state.search_stopped(serial, now),
-            Done::PairableSet(adapter, on, result) => {
-                state.pairable_set(&adapter, on, result, now);
+            Done::SwitchSet(adapter, switch, on, result) => {
+                state.switch_set(adapter, switch, on, result, now);
             }
             Done::Paired(serial, result) => state.paired(serial, result, now),
             Done::Trusted(device, result) => state.trusted(&device, result, now),

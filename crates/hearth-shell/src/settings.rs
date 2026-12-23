@@ -76,6 +76,19 @@ pub struct Preferences {
     /// Where the player put the letters of the on-screen keyboard; none
     /// follows the language.
     pub keyboard: Option<Arrangement>,
+    /// None while airplane mode is off.
+    pub airplane: Option<AirplaneMode>,
+}
+
+/// What airplane mode, once on, leaves on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct AirplaneMode {
+    /// Whether the player turned Wi-Fi back on.
+    pub wifi: bool,
+    /// Whether it turned Wi-Fi off, which comes back with its end.
+    pub restores_wifi: bool,
+    pub bluetooth: bool,
 }
 
 impl Default for Preferences {
@@ -91,6 +104,7 @@ impl Default for Preferences {
             reduced_motion: false,
             hour_cycle: None,
             keyboard: None,
+            airplane: None,
         }
     }
 }
@@ -113,6 +127,8 @@ struct Stored {
     time_format: Option<HourCycle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     keyboard: Option<Arrangement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    airplane_mode: Option<AirplaneMode>,
     displays: Vec<StoredDisplay>,
     /// By game id.
     game_buttons: BTreeMap<String, GameLayout>,
@@ -188,6 +204,7 @@ impl Settings {
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
             hour_cycle: reader.take("time-format", default.hour_cycle),
             keyboard: reader.take("keyboard", default.keyboard),
+            airplane: reader.take("airplane-mode", default.airplane),
         };
         let displays = reader
             .take::<Vec<toml::Value>>("displays", Vec::new())
@@ -229,6 +246,7 @@ impl Settings {
             reduced_motion,
             hour_cycle,
             keyboard,
+            airplane,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
@@ -243,6 +261,7 @@ impl Settings {
             reduced_motion,
             time_format: hour_cycle,
             keyboard,
+            airplane_mode: airplane,
             displays: self
                 .displays
                 .iter()

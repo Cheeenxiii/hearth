@@ -11,7 +11,7 @@ use zbus::OwnedObjectPath;
 use zbus::fdo::ManagedObjects;
 
 use super::agent::{AgentCall, Question, digits};
-use super::objects::{DeviceObject, Objects, Signal, short};
+use super::objects::{AdapterObject, DeviceObject, Objects, Signal, Switch, short};
 use super::{Adapter, Code, Command, Delays, Device, DeviceId, Event, Failure, Kind};
 use crate::names::clean;
 
@@ -27,8 +27,9 @@ pub enum Effect {
         serial: u64,
         adapter: OwnedObjectPath,
     },
-    SetPairable {
+    Set {
         adapter: OwnedObjectPath,
+        switch: Switch,
         on: bool,
     },
     Pair {
@@ -58,10 +59,9 @@ pub enum Removal {
     Unused(OwnedObjectPath),
 }
 
-/// The `Pairable` property of an adapter, on its way to what the search and the pairing call
-/// for.
+/// A switch of an adapter, on its way to where it is wanted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Pairable {
+enum Switching {
     Asked,
     /// BlueZ refused; it is asked again then.
     Again(Instant),
@@ -184,6 +184,8 @@ pub struct State {
     objects: Option<Objects>,
     /// The one in use.
     adapter: Option<OwnedObjectPath>,
+    /// Whether the adapters are to be on; none before that is known.
+    power: Option<bool>,
     search_asked: bool,
     automatic_asked: bool,
     /// Whether a search was wanted when last looked at.
@@ -194,8 +196,8 @@ pub struct State {
     search_failure: Option<Failure>,
     /// The adapters whose last search could not start.
     failures: HashMap<OwnedObjectPath, SearchFailure>,
-    /// The adapters whose property is to change.
-    pairable: HashMap<OwnedObjectPath, Pairable>,
+    /// The switches of the adapters that are to change.
+    switching: HashMap<(OwnedObjectPath, Switch), Switching>,
     found: Vec<Device>,
     /// The devices found whose pairing failed. BlueZ may drop them, but the player is told to
     /// try them again.
@@ -223,6 +225,7 @@ impl State {
             delays,
             objects: None,
             adapter: None,
+            power: None,
             search_asked: false,
             automatic_asked: false,
             searching: false,
@@ -230,7 +233,7 @@ impl State {
             search_serial: 0,
             search_failure: None,
             failures: HashMap::new(),
-            pairable: HashMap::new(),
+            switching: HashMap::new(),
             found: Vec::new(),
             failed: HashSet::new(),
             pairing: None,
@@ -292,6 +295,7 @@ impl State {
 
     pub fn command(&mut self, command: Command, now: Instant) {
         match command {
+            Command::SetPower(on) => self.set_power(on, now),
             Command::StartSearch => self.search_asked = true,
             Command::StopSearch => self.search_asked = false,
             Command::StartAutomaticPairing => {
@@ -320,16 +324,20 @@ impl State {
                     claim.fate = Fate::Kept;
                 }
             }
-            Command::Forget(id) if let Some(claim) = self.claims.get_mut(&id) => {
-                claim.fate = Fate::Forgotten;
-                if self.is_being_paired(&id) {
-                    self.give_up(Failure::Cancelled, now);
-                }
-                self.note_attempt(id, now + self.delays.release);
+            Command::Release(id) => self.release(id, now),
+            Command::Forget(id) => {
+                self.forget(&id);
+                self.release(id, now);
             }
-            Command::Forget(id) => self.forget(id, now),
         }
         self.settle(now);
+    }
+
+    fn set_power(&mut self, on: bool, now: Instant) {
+        self.power = Some(on);
+        if !on {
+            self.give_up(Failure::Unavailable, now);
+        }
     }
 
     fn pair(&mut self, id: DeviceId, now: Instant) {
@@ -404,23 +412,38 @@ impl State {
         }
     }
 
-    fn forget(&mut self, id: DeviceId, now: Instant) {
-        let failure = if self.is_being_paired(&id) {
+    /// Gives up what automatic pairing did of a gamepad.
+    fn release(&mut self, id: DeviceId, now: Instant) {
+        if let Some(claim) = self.claims.get_mut(&id) {
+            claim.fate = Fate::Forgotten;
+            if self.is_being_paired(&id) {
+                self.give_up(Failure::Cancelled, now);
+            }
+        }
+        self.note_attempt(id, now + self.delays.release);
+    }
+
+    /// Removes every pairing of a device but the one of automatic pairing, which is released.
+    fn forget(&mut self, id: &DeviceId) {
+        let claim = self.claims.get(id).map(|claim| &claim.device);
+        let failure = if claim.is_none() && self.is_being_paired(id) {
             Failure::Busy
         } else if let (Some(objects), true) = (&self.objects, self.adapter.is_some()) {
-            let pairings = objects.paired().into_iter().filter(|(_, of, ..)| *of == id);
-            self.effects
-                .extend(pairings.map(|(device, ..)| Effect::Remove {
-                    device: device.clone(),
-                    removal: Removal::Forget(id.clone()),
-                }));
-            self.note_attempt(id, now + self.delays.release);
+            let pairings = objects.paired().into_iter();
+            self.effects.extend(
+                pairings
+                    .filter(|(path, of, ..)| of == id && Some(*path) != claim)
+                    .map(|(device, ..)| Effect::Remove {
+                        device: device.clone(),
+                        removal: Removal::Forget(id.clone()),
+                    }),
+            );
             return;
         } else {
             Failure::Unavailable
         };
         self.report(Event::ForgetFailed {
-            device: id,
+            device: id.clone(),
             failure,
         });
     }
@@ -475,20 +498,21 @@ impl State {
         }
     }
 
-    pub fn pairable_set(
+    pub fn switch_set(
         &mut self,
-        adapter: &OwnedObjectPath,
+        adapter: OwnedObjectPath,
+        switch: Switch,
         on: bool,
         result: Result<(), Failure>,
         now: Instant,
     ) {
         if let (Ok(()), Some(objects)) = (result, &mut self.objects) {
-            objects.set_pairable(adapter, on);
+            objects.set_switch(&adapter, switch, on);
         }
-        self.pairable.remove(adapter);
+        self.switching.remove(&(adapter.clone(), switch));
         if result.is_err() {
-            let again = Pairable::Again(now + self.delays.pairable);
-            self.pairable.insert(adapter.clone(), again);
+            let again = Switching::Again(now + self.delays.adapter);
+            self.switching.insert((adapter, switch), again);
         }
         self.settle(now);
     }
@@ -739,7 +763,7 @@ impl State {
         self.pair_automatically(now);
         self.follow_wishes(now);
         self.advance_search(now);
-        self.follow_pairable(now);
+        self.follow_switches(now);
         self.follow_claims(now);
         self.report_devices();
     }
@@ -786,7 +810,7 @@ impl State {
         let is_there =
             |path: &OwnedObjectPath| objects.is_some_and(|it| it.adapter(path).is_some());
         self.failures.retain(|path, _| is_there(path));
-        self.pairable.retain(|path, _| is_there(path));
+        self.switching.retain(|(path, _), _| is_there(path));
         let path = self.choose_adapter(now);
         if path != self.adapter {
             // Once none can search, they take turns.
@@ -819,8 +843,9 @@ impl State {
             .pairing
             .as_ref()
             .is_some_and(|pairing| matches!(pairing.phase, Phase::Finding { .. }));
-        let wanted =
-            self.adapter.is_some() && (self.search_asked || self.automatic_asked || finding);
+        let wanted = self.adapter.is_some()
+            && self.power != Some(false)
+            && (self.search_asked || self.automatic_asked || finding);
         if !wanted && self.search_failure.take().is_some() {
             self.report(Event::SearchRecovered);
         }
@@ -840,26 +865,46 @@ impl State {
         self.failed.clear();
     }
 
-    /// The adapter in use takes part in new pairings, during a search or a pairing only. BlueZ
-    /// makes every adapter pairable by itself when an agent registers.
-    fn follow_pairable(&mut self, now: Instant) {
+    /// Turns the adapters on or off, and lets the one in use take part in new pairings during a
+    /// search or a pairing only: BlueZ makes every adapter pairable by itself when an agent
+    /// registers.
+    fn follow_switches(&mut self, now: Instant) {
         let pairs = self.searching || self.pairing.is_some();
+        let wanted = |path: &OwnedObjectPath, adapter: &AdapterObject| {
+            let power = self.power.filter(|_| !adapter.blocked);
+            let pairable = pairs && self.adapter.as_ref() == Some(path);
+            [
+                (
+                    Switch::Power,
+                    adapter.powered,
+                    power.unwrap_or(adapter.powered),
+                ),
+                (Switch::Pairable, adapter.pairable, pairable),
+            ]
+        };
         let adapters = self.objects.as_ref().map(Objects::adapters);
-        let changes: Vec<(OwnedObjectPath, bool)> = adapters
+        let changes: Vec<_> = adapters
             .unwrap_or_default()
             .into_iter()
-            .map(|(path, adapter)| (path, adapter, pairs && self.adapter.as_ref() == Some(path)))
-            .filter(|(_, adapter, on)| adapter.pairable != *on)
-            .map(|(path, _, on)| (path.clone(), on))
+            .flat_map(|(path, adapter)| {
+                let changes = wanted(path, adapter).into_iter();
+                changes
+                    .filter_map(|(switch, is, on)| (is != on).then(|| (path.clone(), switch, on)))
+            })
             .collect();
-        for (adapter, on) in changes {
-            match self.pairable.get(&adapter).copied() {
-                Some(Pairable::Asked) => continue,
-                Some(Pairable::Again(at)) if !self.due(at, now) => continue,
-                Some(Pairable::Again(_)) | None => {}
+        for (adapter, switch, on) in changes {
+            let key = (adapter.clone(), switch);
+            match self.switching.get(&key).copied() {
+                Some(Switching::Asked) => continue,
+                Some(Switching::Again(at)) if !self.due(at, now) => continue,
+                Some(Switching::Again(_)) | None => {}
             }
-            self.pairable.insert(adapter.clone(), Pairable::Asked);
-            self.effects.push(Effect::SetPairable { adapter, on });
+            self.switching.insert(key, Switching::Asked);
+            self.effects.push(Effect::Set {
+                adapter,
+                switch,
+                on,
+            });
         }
     }
 
@@ -1209,7 +1254,7 @@ mod tests {
         );
         state.take_effects();
         let adapter = OwnedObjectPath::try_from("/org/bluez/hci0")?;
-        state.pairable_set(&adapter, true, Ok(()), now);
+        state.switch_set(adapter.clone(), Switch::Pairable, true, Ok(()), now);
         state.search_started(state.search_serial, Ok(()), now);
         Ok(state)
     }
@@ -1396,7 +1441,7 @@ mod tests {
         let mut state = connecting(now)?;
         state.command(Command::Keep(DeviceId(PAD.to_owned())), now);
         state.trusted(&device, Ok(()), now);
-        state.command(Command::Forget(DeviceId(PAD.to_owned())), now);
+        state.command(Command::Release(DeviceId(PAD.to_owned())), now);
         assert!(state.take_effects().contains(&Effect::CancelPairing));
         state.paired(state.serial, Err(Failure::Cancelled), now);
         assert_eq!(unused(&mut state), [Removal::Unused(device)]);
@@ -1444,6 +1489,44 @@ mod tests {
         Ok(())
     }
 
+    /// It is paired with both adapters, and was found by hci1 without another controller.
+    #[test]
+    fn a_gamepad_the_player_forgets_goes_from_every_adapter() -> TestResult {
+        let now = Instant::now();
+        let on = [("Powered", Variant::from(true))];
+        let trusted = [pad(true, 0b10).as_slice(), &[("Trusted", true.into())]].concat();
+        let device = |adapter: &str| format!("/org/bluez/{adapter}/{PAD}");
+        let claimed = OwnedObjectPath::try_from(device("hci1"))?;
+        let other = OwnedObjectPath::try_from(device("hci0"))?;
+        let mut state = State::new(DELAYS);
+        let claim = Claim {
+            device: claimed.clone(),
+            fate: Fate::Kept,
+        };
+        let id = DeviceId(PAD.to_owned());
+        state.claims.insert(id.clone(), claim);
+        state.attach(
+            listing(&[
+                ("/org/bluez/hci0", ADAPTER, &on),
+                ("/org/bluez/hci1", ADAPTER, &on),
+                (other.as_str(), DEVICE, &trusted),
+                (claimed.as_str(), DEVICE, &pad(true, 0b10)),
+            ])?,
+            now,
+        );
+        state.trusted(&claimed, Err(Failure::Other), now);
+        state.take_effects();
+        state.command(Command::Forget(id.clone()), now);
+        let effects = state.take_effects();
+        assert!(effects.contains(&Effect::Remove {
+            device: other,
+            removal: Removal::Forget(id),
+        }));
+        state.tick(now + DELAYS.settlement);
+        assert_eq!(unused(&mut state), [Removal::Unused(claimed)]);
+        Ok(())
+    }
+
     #[test]
     fn a_gamepad_is_removed_once_its_adapter_is_on() -> TestResult {
         let now = Instant::now();
@@ -1479,7 +1562,7 @@ mod tests {
         let mut state = connecting(now)?;
         state.paired(state.serial, Ok(()), now);
         state.command(Command::Keep(DeviceId(PAD.to_owned())), now);
-        state.command(Command::Forget(DeviceId(PAD.to_owned())), now);
+        state.command(Command::Release(DeviceId(PAD.to_owned())), now);
         state.trusted(&device, Ok(()), now);
         assert_eq!(unused(&mut state), [Removal::Unused(device)]);
         Ok(())
@@ -1492,7 +1575,7 @@ mod tests {
         now += DELAYS.gather;
         state.tick(now);
         state.paired(state.serial, Ok(()), now);
-        state.command(Command::Forget(DeviceId(PAD.to_owned())), now);
+        state.command(Command::Release(DeviceId(PAD.to_owned())), now);
         find(&mut state, PAD, -30, now)?;
         state.take_effects();
         assert_eq!(state.wake(), Some(now + DELAYS.release));
@@ -1578,17 +1661,24 @@ mod tests {
         let on = [("Pairable", Variant::from(true))];
         let mut state = State::new(DELAYS);
         state.attach(listing(&[(adapter.as_str(), ADAPTER, &on)])?, now);
-        let off = Effect::SetPairable {
+        let off = Effect::Set {
             adapter: adapter.clone(),
+            switch: Switch::Pairable,
             on: false,
         };
         assert!(state.take_effects().contains(&off));
-        state.pairable_set(&adapter, false, Err(Failure::Other), now);
+        state.switch_set(
+            adapter.clone(),
+            Switch::Pairable,
+            false,
+            Err(Failure::Other),
+            now,
+        );
         assert!(!state.take_effects().contains(&off));
-        assert_eq!(state.wake(), Some(now + DELAYS.pairable));
-        state.tick(now + DELAYS.pairable);
+        assert_eq!(state.wake(), Some(now + DELAYS.adapter));
+        state.tick(now + DELAYS.adapter);
         assert!(state.take_effects().contains(&off));
-        state.pairable_set(&adapter, false, Ok(()), now);
+        state.switch_set(adapter, Switch::Pairable, false, Ok(()), now);
         assert!(!state.take_effects().contains(&off));
         Ok(())
     }

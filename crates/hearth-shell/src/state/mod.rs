@@ -19,11 +19,13 @@
 //! front.
 //! The notice layer is mapped while notices or the level indicator show.
 
+mod airplane;
 mod battery;
 mod clock;
 #[cfg(test)]
 mod conformance;
 mod controllers;
+mod devices;
 mod displays;
 mod first_boot;
 mod home;
@@ -62,7 +64,9 @@ use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
 use crate::updates::{self, Update};
+use airplane::Radios;
 use battery::{BatteryStatus, Change};
+use devices::Pairing;
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
@@ -77,6 +81,7 @@ use text_entry::{Arrangement, Reply, Request, TextEntry};
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
+pub use devices::{Pairable, PairingHint};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
@@ -536,6 +541,8 @@ pub enum MenuEntry {
     Screen,
     /// Of the console's panel: left and right change it.
     Brightness,
+    /// A switches it.
+    AirplaneMode,
     CloseGame,
     Sleep,
     /// Opens the power menu.
@@ -573,6 +580,12 @@ pub enum Confirm {
     Joining,
     /// Try again a join that failed.
     JoinFailed,
+    /// Forget the controller or the keyboard of the page open.
+    ForgetDevice,
+    /// Pair the device that shows the same code.
+    CompareCode,
+    /// Give up the pairing of a keyboard, on which the player types a code.
+    TypeCode,
 }
 
 impl Confirm {
@@ -586,14 +599,20 @@ impl Confirm {
             | Self::Close
             | Self::StopImport
             | Self::Erase
-            | Self::ForgetNetwork => &[DialogButton::Cancel, DialogButton::Confirm],
-            Self::Joining => &[DialogButton::Cancel],
+            | Self::ForgetNetwork
+            | Self::ForgetDevice
+            | Self::CompareCode => &[DialogButton::Cancel, DialogButton::Confirm],
+            Self::Joining | Self::TypeCode => &[DialogButton::Cancel],
             Self::JoinFailed => &[DialogButton::Confirm, DialogButton::Cancel],
         }
     }
 
     fn is_about_network(self) -> bool {
         matches!(self, Self::ForgetNetwork | Self::Joining | Self::JoinFailed)
+    }
+
+    fn is_about_code(self) -> bool {
+        matches!(self, Self::CompareCode | Self::TypeCode)
     }
 }
 
@@ -983,6 +1002,11 @@ enum Accepts {
         row: NetworkRow,
         connected: bool,
     },
+    ForgetDevice,
+    /// The device found that has the focus, on the page that pairs.
+    Pair {
+        row: Option<usize>,
+    },
     /// Edits the date or the time.
     Clock(Edited),
     /// With the focused button of its last step.
@@ -1085,6 +1109,9 @@ pub struct Shell {
     home: Home,
     settings_screen: SettingsScreen,
     networks: Networks,
+    /// While the page that pairs a controller is open.
+    pairing: Option<Pairing>,
+    radios: Radios,
     /// None once it is done.
     first_boot: Option<FirstBoot>,
     /// The lists of the time zones, while they are open.
@@ -1193,6 +1220,8 @@ impl Shell {
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
             networks: Networks::default(),
+            pairing: None,
+            radios: Radios::default(),
             first_boot: None,
             zone_lists: None,
             editor: None,
@@ -1502,6 +1531,29 @@ impl Shell {
         )
     }
 
+    /// The dialog over Settings, under the HOME menu or not.
+    fn settings_dialog(&self) -> Option<Confirm> {
+        match self.screen {
+            Screen::Settings { dialog }
+            | Screen::HomeMenu {
+                over: MenuOver::Settings { dialog },
+                ..
+            } => dialog.map(|dialog| dialog.confirm),
+            _ => None,
+        }
+    }
+
+    fn show_settings_dialog(&mut self, confirm: Option<Confirm>) {
+        if let Screen::Settings { dialog }
+        | Screen::HomeMenu {
+            over: MenuOver::Settings { dialog },
+            ..
+        } = &mut self.screen
+        {
+            *dialog = confirm.map(Dialog::new);
+        }
+    }
+
     /// The rows of the Settings section shown.
     pub fn settings_rows(&self) -> Vec<SettingsRow> {
         self.settings_screen.rows(self.conditions())
@@ -1520,6 +1572,14 @@ impl Shell {
             wired: self.networks.has_wired(),
             wifi: self.networks.wifi().is_some(),
             networks: self.networks.listed(),
+            radio: self.has_radio(),
+            bluetooth: self.has_bluetooth(),
+            airplane_mode: self.airplane_mode(),
+            devices: if self.bluetooth_wanted() {
+                self.paired_devices().count()
+            } else {
+                0
+            },
         }
     }
 
@@ -1595,6 +1655,10 @@ impl Shell {
             (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
             (MenuEntry::Brightness, self.brightness().is_some()),
+            (
+                MenuEntry::AirplaneMode,
+                self.battery().is_some() && self.has_radio() && self.first_boot.is_none(),
+            ),
             (MenuEntry::CloseGame, game_open),
             (MenuEntry::Sleep, self.sleep_offered()),
             (MenuEntry::Power, !self.writing()),
@@ -1950,6 +2014,7 @@ impl Shell {
             self.networks
                 .next_deadline_ms(self.now_ms)
                 .filter(|_| self.sleep != Sleep::Asleep),
+            self.pairing_deadline_ms(),
             self.saves
                 .due_ms()
                 .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
@@ -1981,6 +2046,7 @@ impl Shell {
                     | Input::Battery(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Bluetooth(_)
                     | Input::Network(_)
                     | Input::Update(_)
             ))
@@ -2024,6 +2090,8 @@ impl Shell {
             effects.extend(self.answer_text(None));
         }
         effects.extend(self.follow_networks());
+        effects.extend(self.follow_pairing());
+        effects.extend(self.follow_radios());
         effects.extend(self.let_go());
         effects.extend(self.show_next_history());
         self.profiles.follow_spinner(now_ms);
@@ -2474,14 +2542,7 @@ impl Shell {
                 self.no_controller.keyboard(event);
                 Vec::new()
             }
-            Input::Bluetooth(event) => {
-                if self.no_controller.finds_gamepad(&event) {
-                    self.idle.activity(self.now_ms);
-                }
-                let command = self.no_controller.bluetooth(event, self.now_ms);
-                self.controllers_changed();
-                command.map(Effect::Bluetooth).into_iter().collect()
-            }
+            Input::Bluetooth(event) => self.bluetooth_event(event),
             Input::Network(event) => {
                 self.network_event(event);
                 Vec::new()
@@ -2883,6 +2944,10 @@ impl Shell {
                     connected: self
                         .focused_network()
                         .is_some_and(|(_, standing)| standing == Standing::Connected),
+                },
+                Place::Device => Accepts::ForgetDevice,
+                Place::Pairing => Accepts::Pair {
+                    row: self.focused_found(),
                 },
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
@@ -3976,6 +4041,14 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Pairing, Act::Accept) => self.pair_focused(),
+            (Place::Pairing, Act::Move(direction)) => {
+                if self.move_among_found(direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
             (Place::Update, _) => self.act_update_page(action, repeat),
             (Place::UpdateStage { step, focus }, _) => {
                 self.act_update_stage(step, focus, action, repeat)
@@ -3983,6 +4056,8 @@ impl Shell {
             (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
             (
                 Place::Network(_)
+                | Place::Device
+                | Place::Pairing
                 | Place::Language(_)
                 | Place::DateAndTime(_)
                 | Place::About
@@ -4010,6 +4085,10 @@ impl Shell {
             }
             (Act::Accept, Place::DateAndTime(_)) => vec![Effect::ReadClock],
             (Act::Accept, Place::Network(row)) => self.act_network_page(row),
+            (Act::Accept, Place::Device) => {
+                self.show_settings_dialog(Some(Confirm::ForgetDevice));
+                Vec::new()
+            }
             (Act::Back, _) | (Act::Accept, Place::FactoryReset(ResetButton::Back)) => {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
@@ -4048,6 +4127,7 @@ impl Shell {
             (Act::Accept, Some(RowKind::TimeZones)) => vec![Effect::ReadTimeZones],
             (Act::Accept, Some(RowKind::Network)) => self.act_network(),
             (Act::Accept, Some(RowKind::OtherNetwork)) => self.act_other_network(),
+            (Act::Accept, Some(RowKind::PairController)) => self.act_pair_controller(),
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();
@@ -4120,6 +4200,8 @@ impl Shell {
                 Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
                 Place::Sections
                 | Place::Network(_)
+                | Place::Device
+                | Place::Pairing
                 | Place::Language(_)
                 | Place::About
                 | Place::FactoryReset(_)
@@ -4341,6 +4423,8 @@ impl Shell {
             Some(SettingsRow::TimeFormat) => self.change_time_format(),
             Some(SettingsRow::WiredConnection) => self.switch_wired(),
             Some(SettingsRow::Wifi) => self.switch_wifi(),
+            Some(SettingsRow::AirplaneMode) => self.switch_airplane_mode(),
+            Some(SettingsRow::Bluetooth) => self.switch_bluetooth(),
             Some(row) => {
                 self.preferences.change(row, forward);
                 vec![Effect::StoreSettings]
@@ -4554,7 +4638,9 @@ impl Shell {
             (Confirm::ForgetNetwork, _) => self.forget_network(),
             (Confirm::JoinFailed, _) => self.retry_join(),
             // It has no such button.
-            (Confirm::Joining, _) => Vec::new(),
+            (Confirm::Joining | Confirm::TypeCode, _) => Vec::new(),
+            (Confirm::ForgetDevice, _) => self.forget_device(),
+            (Confirm::CompareCode, _) => self.confirm_code(),
             (Confirm::Erase, _) if self.writing() => self.ask_to_wait(),
             (Confirm::Erase, _) => {
                 self.pending = Some(Pending {
@@ -4637,6 +4723,7 @@ impl Shell {
                     };
                     Vec::new()
                 }
+                Some(MenuEntry::AirplaneMode) => self.switch_airplane_mode(),
                 Some(MenuEntry::Sleep) => self.request(PowerRequest::Sleep),
                 Some(MenuEntry::Power) => {
                     self.open_power_menu();
