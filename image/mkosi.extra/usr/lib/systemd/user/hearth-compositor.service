@@ -8,7 +8,8 @@ Before=graphical-session.target
 # hearth-session.service then starts a fresh one. The limit is below the
 # shell's, which restarts each time too.
 FailureAction=exit
-StartLimitIntervalSec=60
+# The interval holds as many starts that hang until their timeout.
+StartLimitIntervalSec=150
 StartLimitBurst=3
 
 [Service]
@@ -17,6 +18,7 @@ Slice=session.slice
 # socket listens.
 Type=notify
 WatchdogSec=5
+TimeoutStartSec=30
 ExecStart=/usr/bin/hearth-compositor
 Restart=always
 # Only a failure past the start limit counts as one for FailureAction=.

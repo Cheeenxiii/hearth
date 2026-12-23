@@ -7,7 +7,8 @@ Description=Hearth shell
 Requires=hearth-compositor.service
 After=hearth-compositor.service
 PartOf=hearth-session.target
-StartLimitIntervalSec=60
+# The interval holds as many starts that hang until their timeout.
+StartLimitIntervalSec=150
 StartLimitBurst=4
 OnFailure=hearth-recovery.service
 
@@ -17,6 +18,7 @@ Slice=session.slice
 # and is restarted like a crash.
 Type=notify
 WatchdogSec=5
+TimeoutStartSec=30
 ExecStart=/usr/bin/hearth-shell
 Restart=on-failure
 # Only a failure past the start limit counts as one for OnFailure=.

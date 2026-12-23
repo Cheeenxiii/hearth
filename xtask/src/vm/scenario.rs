@@ -60,6 +60,12 @@ pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
 pub const VERSION_UNIT: &str = "hearth-vm-version.service";
 pub const VERSION_IDENTIFIER: &str = "hearth-vm-version";
 
+/// System unit that shows a sentence once no session can run.
+const LAST_RESORT_UNIT: &str = "hearth-last-resort.service";
+
+/// Restarts of the session before that.
+const SESSION_RESTARTS: u32 = 2;
+
 /// System unit that waits for the first screen of a version on trial, and restarts the
 /// machine when the shell fails.
 const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
@@ -213,6 +219,10 @@ pub enum Scenario {
     /// recovery client erase everything; the same version then boots as in `boot`, without
     /// the player's data, with a shell that starts, and the player goes through the first boot.
     Recovery,
+    /// Neither the shell nor the recovery client can draw, so each session ends in failure.
+    /// After the last one, every output shows the sentence that tells it, and the power key
+    /// still powers off.
+    NoSession,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -560,6 +570,8 @@ pub struct Boot {
     pub medium_refused: Option<bool>,
     /// The system was installed on the internal disk.
     pub installed: bool,
+    /// The sentence shows that no session can run.
+    pub last_resort: bool,
 }
 
 /// How the trial of an update ended.
@@ -695,6 +707,7 @@ impl Observations {
                         data: None,
                         medium_refused: None,
                         installed: false,
+                        last_resort: false,
                     });
                     self.boots.len() - 1
                 }
@@ -714,6 +727,7 @@ impl Observations {
                     boot.medium_refused.get_or_insert(refused);
                 }
                 SystemEvent::Installed => boot.installed = true,
+                SystemEvent::LastResort => boot.last_resort = true,
             }
         } else if let Some(message) = compositor_message(entry) {
             if message == CONTROLLER_CONNECTED {
@@ -878,8 +892,11 @@ fn boot_and_unit(
 ///   killed. They fail if the drive or a game unit fails, or the game host exits during
 ///   play.
 ///
+/// - No session passes once the sentence shows, after the restarts that the session is
+///   allowed.
+///
 /// All fail on a first frame on an output the VM does not have or at the wrong size, and
-/// if the session as a whole restarts.
+/// if the session as a whole restarts, but in no session.
 /// A passing verdict holds only for the entries seen so far: the caller keeps watching
 /// for a while and decides again.
 pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observations) -> Verdict {
@@ -887,7 +904,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         Ok(complete) => complete,
         Err(reason) => return Verdict::Failed(reason),
     };
-    if observations.session_restarts > 0 {
+    if scenario != Scenario::NoSession && observations.session_restarts > 0 {
         return Verdict::Failed("the whole session restarted".to_owned());
     }
     match scenario {
@@ -974,6 +991,13 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Boot => session(machine, observations, &complete, 1),
+        Scenario::NoSession => match observations.boots.as_slice() {
+            [.., boot] if boot.last_resort => match observations.session_restarts {
+                SESSION_RESTARTS => Verdict::Passed,
+                restarts => Verdict::Failed(format!("the session restarted {}", times(restarts))),
+            },
+            _ => Verdict::Pending,
+        },
         Scenario::FactoryReset | Scenario::Recovery => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
@@ -1410,12 +1434,14 @@ enum SystemEvent<'a> {
     Data(PlayerData),
     MediumRefused(bool),
     Installed,
+    LastResort,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
 /// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, the unit of the
 /// installation medium ended, or the system manager reports that the injected unit failed, that emergency or rescue mode
-/// started, or that a trial ended or its attempt failed.
+/// started, that a trial ended or its attempt failed, or that no
+/// session can run.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     if entry.text("_SYSTEMD_UNIT") == Some(VERSION_UNIT)
         && entry.text("SYSLOG_IDENTIFIER") == Some(VERSION_IDENTIFIER)
@@ -1461,6 +1487,7 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
         RESCUE_UNIT if started => SystemEvent::RescueMode,
         INSTALLER_UNIT if started => SystemEvent::Installed,
         BLESS_UNIT if started => SystemEvent::Confirmed,
+        LAST_RESORT_UNIT if started => SystemEvent::LastResort,
         CONFIRM_UNIT if failed => SystemEvent::Refused,
         _ => return None,
     };
@@ -2558,6 +2585,18 @@ mod tests {
     }
 
     #[test]
+    fn no_session_is_told_after_the_last_restart() {
+        let restart = || system_unit("1", "a", SESSION_UNIT, UNIT_RESTART_MESSAGE_ID);
+        let told = || system_unit("1", "a", LAST_RESORT_UNIT, UNIT_STARTED_MESSAGE_ID);
+        let decide = |entries: &[Entry]| {
+            evaluate(Scenario::NoSession, machine(&outputs()), &observe(entries))
+        };
+        assert_eq!(decide(&[restart(), restart()]), Verdict::Pending);
+        assert_eq!(decide(&[restart(), restart(), told()]), Verdict::Passed);
+        assert!(matches!(decide(&[restart(), told()]), Verdict::Failed(_)));
+    }
+
+    #[test]
     fn boot_failure_passes_once_two_boots_failed_and_entered_emergency_mode() {
         let failure = |entries: &[Entry]| {
             evaluate(
@@ -2796,6 +2835,7 @@ mod tests {
             data,
             medium_refused: None,
             installed: false,
+            last_resort: false,
         };
         let (written, intact) = (Some(PlayerData::Written), Some(PlayerData::Intact));
         let first = boot("a", "1", written, false);

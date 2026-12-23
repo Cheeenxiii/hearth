@@ -49,6 +49,13 @@ const BOOT_WORD_AREA: usize = 30;
 /// home.
 const SCREEN_GROUND_SHARE: usize = 25;
 
+/// The sentence that tells that no session can run, in percent of the picture: the least it
+/// takes of the width, how far from the middle it can be, and the height that holds it. It
+/// takes half of the width of a 16:9 picture and a thirtieth of its height.
+const SENTENCE_WIDTH: usize = 40;
+const SENTENCE_OFFSET: usize = 2;
+const SENTENCE_HEIGHT: usize = 6;
+
 type Colour = [u8; 3];
 
 /// What a picture of a start or of a power-off shows.
@@ -77,6 +84,8 @@ pub enum Content {
     Screen,
     /// The test game, upright.
     Game,
+    /// One line of text in the middle of the background.
+    Sentence,
 }
 
 impl Content {
@@ -91,6 +100,8 @@ impl Content {
         if scenario == Scenario::Games {
             // The shell is masked, and the compositor by itself lights every output.
             Self::Background
+        } else if scenario == Scenario::NoSession {
+            Self::Sentence
         } else if !lit_by_shell(outputs, output) {
             Self::Off
         } else if scenario.plays()
@@ -241,6 +252,10 @@ impl Picture {
             ),
             Content::Screen => (self.flat_colour().is_none(), "it is a single colour"),
             Content::Game => (self.shows_game(), "it does not show the test game upright"),
+            Content::Sentence => (
+                self.shows_sentence(),
+                "it does not show one line of text on the background",
+            ),
         };
         ensure!(shown, problem);
         Ok(())
@@ -251,6 +266,23 @@ impl Picture {
         let pairs = self.pixels.iter().zip(&other.pixels);
         let changed = pairs.filter(|(a, b)| differ(**a, **b)).count();
         changed * 100 >= self.pixels.len() * SCREEN_CHANGE_SHARE
+    }
+
+    fn shows_sentence(&self) -> bool {
+        let (width, height) = self.upright_size();
+        let drawn: Vec<(usize, usize)> = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .filter(|&(x, y)| differ(self.upright(x, y), BG_BASE))
+            .collect();
+        let columns = drawn.iter().map(|&(x, _)| x);
+        let (Some(left), Some(right)) = (columns.clone().min(), columns.max()) else {
+            return false;
+        };
+        (right - left) * 100 >= width * SENTENCE_WIDTH
+            && left.abs_diff(width - 1 - right) * 100 <= width * SENTENCE_OFFSET
+            && drawn
+                .iter()
+                .all(|&(_, y)| (2 * y).abs_diff(height) * 100 <= height * SENTENCE_HEIGHT)
     }
 
     /// Whether QEMU drew the picture itself because the guest shows nothing.
@@ -401,6 +433,7 @@ mod tests {
             Content::Background,
             Content::Screen,
             Content::Game,
+            Content::Sentence,
         ]
         .into_iter()
         .filter(|&content| picture.check(content).is_ok())
@@ -418,6 +451,14 @@ mod tests {
         assert_eq!(accepted(&home()), [Content::Screen]);
         assert_eq!(accepted(&home_menu()), [Content::Screen]);
         assert_eq!(accepted(&game(BAND)), [Content::Screen, Content::Game]);
+        assert_eq!(
+            accepted(&upright(HOME, &[([40, 48, 120, 52], [0xff; 3])])),
+            [Content::Screen, Content::Sentence]
+        );
+        assert_eq!(
+            accepted(&upright(HOME, &[([20, 48, 100, 52], [0xff; 3])])),
+            [Content::Screen]
+        );
         // The band can take the colour of QEMU's text.
         assert_eq!(
             accepted(&game(PLACEHOLDER_TEXT)),

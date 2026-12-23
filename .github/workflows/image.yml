@@ -389,6 +389,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario recovery --label recovery --payload out/payload --timeout 600
 
+      - name: A sentence tells that no session can run
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-docked --scenario no-session --label no-session --timeout 300
+
       - name: Game units
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300
