@@ -1,6 +1,7 @@
 //! The QML singletons that serve the vendored art, `Icons` and `Glyphs` the
 //! path data of the icons (`crate::icons`) and button glyphs
-//! (`crate::glyphs`), and the crate's only unsafe code besides `init`.
+//! (`crate::glyphs`), the enums of a controller, `Controller`, and the crate's
+//! only unsafe code besides `init`.
 
 #![allow(unsafe_code)]
 
@@ -11,6 +12,53 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+    }
+
+    // Reached in QML as `Controller.<value>`; value names are unique across the
+    // enums.
+    #[qml_element]
+    qnamespace!("hearth::Controller");
+
+    /// A button of the player's controller, by its place.
+    #[qenum]
+    #[namespace = "hearth::Controller"]
+    enum ControllerButton {
+        BottomButton,
+        RightButton,
+        TopButton,
+        LeftButton,
+        L1Button,
+        R1Button,
+        L2Button,
+        R2Button,
+        L3Button,
+        R3Button,
+        SelectButton,
+        StartButton,
+    }
+
+    /// The labels printed on the face buttons of a controller; `Position` when
+    /// they are unknown. The shell asserts that the values match those of
+    /// `hearth_shell_v1.button_labels`.
+    #[qenum]
+    #[namespace = "hearth::Controller"]
+    enum ButtonLabels {
+        Position,
+        Xbox,
+        PlayStation,
+        Nintendo,
+    }
+
+    /// The direction of a move that reached an edge; `InPlace` for a press
+    /// with nothing to do.
+    #[qenum]
+    #[namespace = "hearth::Controller"]
+    enum Direction {
+        Up,
+        Down,
+        Left,
+        Right,
+        InPlace,
     }
 
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
@@ -52,6 +100,8 @@ pub mod ffi {
         fn glyph_path(self: &Glyphs, name: &QString) -> QString;
     }
 }
+
+pub use ffi::{ButtonLabels, ControllerButton, Direction};
 
 use cxx_qt_lib::QString;
 

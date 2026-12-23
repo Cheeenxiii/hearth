@@ -50,7 +50,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Playing | The game, nothing else | `Playing` |
 | HOME menu | The [quick menu](#the-home-menu), the one menu of the console, opened with a hold of HOME or `quick` over any screen | `HomeMenu { entry }`: a T5 Panel over any screen; the game under it goes on |
 | Settings | Everything that persists | `Settings` |
-| First boot | Language, controller, date and time, interface size, first games | `FirstBoot` |
+| First boot | Language, controller, date and time, interface size, first profile, first games | `FirstBoot` |
 
 Notices (errors, controllers, battery) never take focus; see [Notices](#notices).
 
@@ -144,7 +144,7 @@ A on another game while one is suspended opens the confirm dialog: the art of th
 
 ### First boot (M8)
 
-Five steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on Language, the first) and holding HOME opens the quick menu, with no Sleep entry. Specified in [lifecycle.md](lifecycle.md#first-boot).
+Six steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on Language, the first) and holding HOME opens the quick menu, with no Sleep entry. Specified in [lifecycle.md](lifecycle.md#first-boot).
 
 ### Settings
 

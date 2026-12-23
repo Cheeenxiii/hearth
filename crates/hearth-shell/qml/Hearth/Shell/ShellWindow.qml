@@ -62,13 +62,13 @@ Rectangle {
         sourceComponent: root.primary ? homeScreen : companion
     }
 
-    Rectangle {
+    BootScene {
         id: bootScene
 
         anchors.fill: parent
+        metrics: metrics
         opacity: root.shell.screen === Shell.Starting || root.shuttingDown || !root.prepared ? 1 : 0
         visible: opacity > 0
-        color: Tokens.bgBase
 
         Behavior on opacity {
             // A first screen ready for the first frame shows at once.
@@ -78,11 +78,6 @@ Rectangle {
                 duration: Tokens.durationSlow
                 easing.type: Tokens.easingMove
             }
-        }
-
-        Wordmark {
-            anchors.centerIn: parent
-            metrics: metrics
         }
     }
 

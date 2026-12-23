@@ -6,18 +6,14 @@ use std::sync::LazyLock;
 use async_channel::Receiver;
 use async_io::Timer;
 use futures_util::StreamExt;
+use hearth_system::bus::{RECONNECT_AFTER, system};
+use hearth_system::locale::{self, localed};
 use tracing::{error, info};
 use zbus::Connection;
 use zbus::fdo::PropertiesProxy;
-use zbus::proxy::CacheProperties;
 
 use crate::bridge::language::{language_name, twelve_hour_clock};
-use crate::bus::{RECONNECT_AFTER, system};
 use crate::settings::HourCycle;
-
-const DESTINATION: &str = "org.freedesktop.locale1";
-const PATH: &str = "/org/freedesktop/locale1";
-const INTERFACE: &str = "org.freedesktop.locale1";
 
 // `TRANSLATIONS`, every translation of the interface by its locale without the
 // encoding, and `SOURCE`, the place there of the source text's.
@@ -87,19 +83,9 @@ impl Language {
     /// The language of a system locale, a list of assignments as in
     /// locale.conf(5): the translation for that locale, or else for its
     /// language in another country, or else the source text.
-    fn of_system(locale: &[String]) -> Self {
-        let code = |locale: &str| locale.split('_').next().map(str::to_owned);
-        let Some(system) = locale
-            .iter()
-            .find_map(|assignment| assignment.strip_prefix("LANG="))
-            .and_then(|locale| locale.split(['.', '@']).next())
-        else {
-            return Self::default();
-        };
-        Self::all()
-            .find(|language| language.locale() == system)
-            .or_else(|| Self::all().find(|language| code(language.locale()) == code(system)))
-            .unwrap_or_default()
+    fn of_system(system: &[String]) -> Self {
+        let offered = TRANSLATIONS.iter().map(|&(locale, _)| locale);
+        locale::preferred(system, offered).map_or_else(Self::default, Self)
     }
 }
 
@@ -160,7 +146,7 @@ async fn follow(
     following: impl FnOnce(),
 ) -> zbus::Result<()> {
     let localed = localed(bus).await?;
-    let properties = PropertiesProxy::new(bus, DESTINATION, PATH).await?;
+    let properties = PropertiesProxy::new(bus, locale::DESTINATION, locale::PATH).await?;
     let mut changes = properties.receive_properties_changed().await?;
     report(read(&localed).await?);
     following();
@@ -170,18 +156,8 @@ async fn follow(
     Ok(())
 }
 
-async fn localed(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
-    zbus::proxy::Builder::new(bus)
-        .destination(DESTINATION)
-        .path(PATH)
-        .interface(INTERFACE)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
-}
-
 async fn read(localed: &zbus::Proxy<'_>) -> zbus::Result<Language> {
-    let locale: Vec<String> = localed.get_property("Locale").await?;
+    let locale = locale::read(localed).await?;
     let language = Language::of_system(&locale);
     info!(?locale, language = language.locale(), "system locale");
     Ok(language)
@@ -207,14 +183,8 @@ mod tests {
     #[test]
     fn the_language_follows_the_system_locale() {
         for (locale, language) in [
-            (&[][..], "en_GB"),
+            (&["LANG=fr_CA.UTF-8"][..], "fr_FR"),
             (&["LANG=C.UTF-8"], "en_GB"),
-            (&["LANG=en_US.UTF-8"], "en_GB"),
-            (&["LANG=fr_FR.UTF-8"], "fr_FR"),
-            (&["LANG=fr_CA"], "fr_FR"),
-            (&["LC_TIME=en_GB.UTF-8", "LANG=fr"], "fr_FR"),
-            (&["LANG=fro_FR.UTF-8"], "en_GB"),
-            (&["LC_TIME=fr_FR.UTF-8"], "en_GB"),
         ] {
             let locale: Vec<String> = locale.iter().map(|&part| part.to_owned()).collect();
             assert_eq!(

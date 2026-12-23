@@ -14,8 +14,9 @@ use serde::Deserialize;
 use tracing::{error, info, warn};
 use zbus::Connection;
 
-use crate::bus::RECONNECT_AFTER;
-use crate::{bus, logind, system_units};
+use crate::logind;
+use hearth_system::bus::RECONNECT_AFTER;
+use hearth_system::{bus, system_units};
 
 /// What the installer shares with `hearth-install@.service`.
 pub const DIRECTORY: &str = "/run/hearth-install";
@@ -234,7 +235,7 @@ mod tests {
     use zbus::object_server::SignalEmitter;
 
     use super::*;
-    use crate::system_units::Listed;
+    use hearth_system::system_units::Listed;
 
     const DEFINITIONS: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),

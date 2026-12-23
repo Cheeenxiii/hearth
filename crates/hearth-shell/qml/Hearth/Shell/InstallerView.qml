@@ -103,7 +103,6 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
             maxHeight: root.metrics.contentBottom - root.metrics.contentTop
-            shell: root.shell
             metrics: root.metrics
             showsFocus: root.showsFocus
             focusIndex: root.shell.installerStep === Shell.InstallerLanguage ? root.shell.installerFocus : -1
@@ -129,7 +128,6 @@ Item {
 
                 width: parent.width
                 maxHeight: root.metrics.contentBottom - root.metrics.contentTop - install.height - parent.spacing
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.installerStep === Shell.InstallerDisk && root.shell.installerFocus < rows.length ? root.shell.installerFocus : -1

@@ -137,12 +137,20 @@ impl Assembler {
         self.load(0x25, rt, offset, base);
     }
 
+    pub fn lbu(&mut self, rt: Reg, offset: i16, base: Reg) {
+        self.load(0x24, rt, offset, base);
+    }
+
     pub fn sw(&mut self, rt: Reg, offset: i16, base: Reg) {
         self.immediate(0x2B, base, rt, offset as u16);
     }
 
     pub fn sh(&mut self, rt: Reg, offset: i16, base: Reg) {
         self.immediate(0x29, base, rt, offset as u16);
+    }
+
+    pub fn sb(&mut self, rt: Reg, offset: i16, base: Reg) {
+        self.immediate(0x28, base, rt, offset as u16);
     }
 
     /// Loads a 32-bit constant.

@@ -1270,6 +1270,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "hearth-qt-build",
 ]
 
 [[package]]
@@ -1378,6 +1379,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-linguist"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "roxmltree",
+ "tempfile",
+]
+
+[[package]]
 name = "hearth-pc"
 version = "0.0.0"
 dependencies = [
@@ -1394,6 +1404,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-qt-build"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "hearth-linguist",
+]
+
+[[package]]
 name = "hearth-shell"
 version = "0.0.0"
 dependencies = [
@@ -1401,7 +1419,6 @@ dependencies = [
  "async-channel",
  "async-io",
  "blocking",
- "cc",
  "clap",
  "cxx",
  "cxx-qt",
@@ -1411,6 +1428,8 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "hearth-qt-build",
+ "hearth-system",
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
@@ -1424,12 +1443,25 @@ dependencies = [
  "pkg-config",
  "rtrb",
  "rustix 1.1.6",
- "sd-notify",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-system"
+version = "0.0.0"
+dependencies = [
+ "async-io",
+ "futures-util",
+ "hearth-test-inputplumber",
+ "sd-notify",
+ "tempfile",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-journald",
  "tracing-subscriber",
@@ -3620,6 +3652,7 @@ dependencies = [
  "goblin",
  "hearth-games",
  "hearth-library",
+ "hearth-linguist",
  "hearth-test-bluez",
  "hearth-test-inputplumber",
  "hearth-test-localed",
@@ -3630,7 +3663,6 @@ dependencies = [
  "hearth-test-udisks",
  "memchr",
  "png",
- "roxmltree",
  "serde",
  "serde_json",
  "spdx",
