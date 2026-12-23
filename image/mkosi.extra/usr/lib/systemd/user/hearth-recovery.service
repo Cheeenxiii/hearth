@@ -1,0 +1,24 @@
+[Unit]
+Description=Hearth failure screen
+# In the place of the shell, which has failed for good (ADR 0015): the
+# compositor takes one at a time.
+Conflicts=hearth-shell.service
+After=hearth-shell.service
+Requires=hearth-compositor.service
+After=hearth-compositor.service
+PartOf=hearth-session.target
+# Nothing is left to show then: the session ends, and hearth-session.service
+# starts a fresh one.
+FailureAction=exit
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Slice=session.slice
+Type=notify
+WatchdogSec=5
+ExecStart=/usr/bin/hearth-recovery
+Restart=on-failure
+# Only a failure past the start limit counts as one for FailureAction=.
+RestartMode=direct
+RestartSec=1

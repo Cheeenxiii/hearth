@@ -76,6 +76,9 @@ enum Mode {
     /// Goes through the first boot, has the console erase everything from Settings while it
     /// writes an update, then goes through the first boot of the console made new again.
     FactoryReset,
+    /// Erases everything from the failure screen, then goes through the first boot of the
+    /// console made new again.
+    Recover,
     /// Starts the first game, kills InputPlumber during play, plays on once it is
     /// back, and goes to home and back.
     KillInputPlumber { recording: PathBuf },
@@ -129,6 +132,13 @@ fn main() -> Result<()> {
                 driver.open_reset_dialog()?;
                 driver.write_update()?;
                 driver.erase()?;
+            }
+        }
+        Mode::Recover => {
+            if Path::new(RESET_COMPLETE).exists() {
+                Driver::start(handheld)?;
+            } else {
+                Driver::start_on_failure(handheld)?.erase_after_failure()?;
             }
         }
         Mode::Import { recording } => {

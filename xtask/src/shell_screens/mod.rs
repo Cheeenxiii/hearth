@@ -18,7 +18,9 @@
 //!
 //! The life of a console comes first, at each size: the boot scene while the
 //! library opens, home, a shell that goes and the next one, between which
-//! home stays, and the boot scene again at a shutdown, which waits for it.
+//! home stays, and the boot scene again at a shutdown, which waits for it. Then
+//! comes that of a console whose shell went for good, where the recovery client
+//! shows the failure screen.
 //! Before it, a console with networks in range joins one.
 //!
 //! The libraries with games have three profiles, and the other one lets the
@@ -41,6 +43,7 @@ mod lifecycle;
 mod logind;
 mod network;
 mod no_controller;
+mod recovery;
 mod sink;
 
 use std::ffi::OsString;
@@ -197,6 +200,8 @@ pub fn run(args: &Args) -> Result<()> {
         "-p",
         "hearth-shell",
         "-p",
+        "hearth-recovery",
+        "-p",
         "hearth-emu",
     ]))?;
     let bin = build_dir(&root);
@@ -287,6 +292,10 @@ pub fn run(args: &Args) -> Result<()> {
     at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         lifecycle::capture(session, &engine, data, catalog)
+    })?;
+    at_each_size("recovery", recovery::GAMES, &|session, data, catalog| {
+        first_boot::complete(data)?;
+        recovery::capture_all(session, &plumber, data, catalog, engine.manifests())
     })?;
     at_each_size("installer", 0, &|session, data, catalog| {
         installer::capture_all(
@@ -1460,38 +1469,52 @@ impl Session<'_> {
         engines: &Path,
         log: &Path,
     ) -> Result<Guard> {
+        let mut shell = self.client("hearth-shell", log)?;
+        shell
+            .arg("--data-dir")
+            .arg(data)
+            .arg("--catalog")
+            .arg(catalog)
+            .arg("--avatars")
+            .arg(repo_root().join("crates/hearth-design/assets/avatars"))
+            .arg("--engines")
+            .arg(engines)
+            .arg("--updates")
+            .arg(self.runtime.join("updates"))
+            .arg("--kernel-command-line")
+            .arg(self.kernel_command_line())
+            .arg("--installation")
+            .arg(self.installation());
+        Ok(Guard(shell.spawn().context("cannot start hearth-shell")?))
+    }
+
+    /// Starts the recovery client on the compositor, logging to `log`.
+    fn start_recovery(&self, data: &Path, log: &Path) -> Result<Guard> {
+        let mut recovery = self.client("hearth-recovery", log)?;
+        recovery.arg("--data-dir").arg(data);
         Ok(Guard(
-            Command::new(self.bin.join("hearth-shell"))
-                .arg("--data-dir")
-                .arg(data)
-                .arg("--catalog")
-                .arg(catalog)
-                .arg("--avatars")
-                .arg(repo_root().join("crates/hearth-design/assets/avatars"))
-                .arg("--engines")
-                .arg(engines)
-                .arg("--updates")
-                .arg(self.runtime.join("updates"))
-                .arg("--kernel-command-line")
-                .arg(self.kernel_command_line())
-                .arg("--installation")
-                .arg(self.installation())
-                .env("XDG_RUNTIME_DIR", user_runtime()?)
-                .env("WAYLAND_DISPLAY", SOCKET_NAME)
-                .env("QT_QPA_PLATFORM", "wayland")
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
-                .env("NOTIFY_SOCKET", self.notify_path())
-                // Qt may log to the journal when its output is not a terminal.
-                .env("QT_FORCE_STDERR_LOGGING", "1")
-                .env_remove("JOURNAL_STREAM")
-                .env_remove("WATCHDOG_USEC")
-                .env_remove("WATCHDOG_PID")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(create(log)?)
-                .spawn()
-                .context("cannot start hearth-shell")?,
+            recovery.spawn().context("cannot start hearth-recovery")?,
         ))
+    }
+
+    /// A program that draws the interface, as its unit starts it.
+    fn client(&self, program: &str, log: &Path) -> Result<Command> {
+        let mut command = Command::new(self.bin.join(program));
+        command
+            .env("XDG_RUNTIME_DIR", user_runtime()?)
+            .env("WAYLAND_DISPLAY", SOCKET_NAME)
+            .env("QT_QPA_PLATFORM", "wayland")
+            .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+            .env("NOTIFY_SOCKET", self.notify_path())
+            // Qt may log to the journal when its output is not a terminal.
+            .env("QT_FORCE_STDERR_LOGGING", "1")
+            .env_remove("JOURNAL_STREAM")
+            .env_remove("WATCHDOG_USEC")
+            .env_remove("WATCHDOG_PID")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(create(log)?);
+        Ok(command)
     }
 
     /// Waits for the sink to be at `percent`.
@@ -1686,7 +1709,7 @@ pub(crate) fn qml_warnings(log: &str) -> Vec<String> {
     let mut warnings: Vec<String> = log
         .lines()
         .filter(|line| QML_WARNINGS.iter().any(|warning| line.contains(warning)))
-        .map(|line| format!("the shell logged: {line}"))
+        .map(|line| format!("logged: {line}"))
         .collect();
     warnings.sort();
     warnings.dedup();
@@ -1810,8 +1833,8 @@ QML Row: Binding loop detected for property \"width\"
         assert_eq!(
             qml_warnings(log),
             [
-                "the shell logged: QML Row: Binding loop detected for property \"width\"",
-                "the shell logged: qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null",
+                "logged: QML Row: Binding loop detected for property \"width\"",
+                "logged: qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null",
             ]
         );
     }
