@@ -62,6 +62,9 @@ impl Proton {
             // The fixes for a game without a known store and number.
             .env("UMU_ID", "umu-default")
             .env("PROTON_ENABLE_WAYLAND", "1")
+            // The sandbox has no udev to tell of a controller that connects during the
+            // game; SDL then follows /dev/input (ADR 0032).
+            .env("SDL_JOYSTICK_DISABLE_UDEV", "1")
             .env("WINEDEBUG", crash::WINE_DEBUG);
         command
     }
