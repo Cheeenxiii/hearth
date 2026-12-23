@@ -1377,6 +1377,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-linguist"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "roxmltree",
+ "tempfile",
+]
+
+[[package]]
 name = "hearth-pc"
 version = "0.0.0"
 dependencies = [
@@ -1410,6 +1419,7 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "hearth-linguist",
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
@@ -3619,6 +3629,7 @@ dependencies = [
  "goblin",
  "hearth-games",
  "hearth-library",
+ "hearth-linguist",
  "hearth-test-bluez",
  "hearth-test-inputplumber",
  "hearth-test-localed",
@@ -3629,7 +3640,6 @@ dependencies = [
  "hearth-test-udisks",
  "memchr",
  "png",
- "roxmltree",
  "serde",
  "serde_json",
  "spdx",
