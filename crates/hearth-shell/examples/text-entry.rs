@@ -4,7 +4,6 @@
 //! or system services.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::SystemTime;
 
 use anyhow::{Context, anyhow};
@@ -24,6 +23,12 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
 use hearth_shell::state::{Input, Shell, TextSubject};
 use tracing_subscriber::EnvFilter;
+
+/// The pictures of the profiles.
+const AVATARS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../hearth-design/assets/avatars"
+);
 
 #[derive(Debug, Parser)]
 struct Cli {
@@ -130,7 +135,7 @@ fn main() -> anyhow::Result<()> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services, PathBuf::new());
+    let controller = ShellController::create(shell, services, AVATARS.into());
     let mut host = Host::bind(controller, Finds::default())?;
     host.load()?;
     // The state is past its first screen already: only the views are left to
