@@ -9,7 +9,7 @@ No desktop, no keyboard, no account, no network needed.
 
 [What it does](#what-it-does) · [Project status](#project-status) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
-<img src="docs/images/home.png" width="860" alt="The home screen of Hearth: a row of game covers, the picture of the current player above it, and buttons for importing games and for settings below it">
+<img src="docs/images/home.png" width="860" alt="The home screen of Hearth: a row of game covers, the picture of the current player above it, and buttons for importing games, settings and power below it">
 
 </div>
 
@@ -46,7 +46,7 @@ Classic games are its first library. They start from the home screen, wait for y
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
 - **A profile for each player,** with its own saves and its own recent games.
 - **Offline by design.** Everything works without a network, installation and updates included. Going online will only ever be an extra.
-- **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it.
+- **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it. If the interface itself cannot start, a screen offers to restart or erase the console, with a controller.
 - **English and French,** with more languages to come.
 
 Hearth comes without games: you bring your own.
@@ -55,8 +55,8 @@ Hearth comes without games: you bring your own.
 
 | Stage | What |
 |---|---|
-| **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, the ten systems above, saves, several controllers, a second display |
-| **In progress** | Windows games, Wi-Fi, Bluetooth controllers, changing discs in a PlayStation game |
+| **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, the ten systems above, PlayStation games of several discs, saves, several controllers, a second display |
+| **In progress** | Windows games, Wi-Fi, Bluetooth controllers |
 | **Next** | Updates over the network, a developer mode for the engines players bring themselves, then the beta |
 | **Later** | PC game stores, NVIDIA graphics, and more consoles |
 
