@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/HintBar.qml")
         .qml_file("qml/Lift.qml")
         .qml_file("qml/Nudge.qml")
+        .qml_file("qml/Spinner.qml")
         .qml_file("qml/RowFrame.qml")
         .qml_file("qml/PillButton.qml")
         .qml_file("qml/DialogCard.qml")
