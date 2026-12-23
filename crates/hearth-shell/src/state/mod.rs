@@ -83,7 +83,7 @@ pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
-pub use first_boot::{FirstBoot, GamesButton, Step};
+pub use first_boot::{FirstBoot, GamesButton, ProfileElement, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
@@ -738,6 +738,7 @@ enum Asker {
     GamePage,
     Settings,
     Profiles,
+    FirstBoot,
 }
 
 /// The line of text a screen asks for.
@@ -1290,10 +1291,10 @@ impl Shell {
         &self.screen
     }
 
-    /// Opens text entry over home, Settings or Profiles, which asks for one
-    /// text at a time; `answer` gets the text, or none when the player cancels
-    /// or leaves that screen. The list of what a button does closes. The
-    /// letters stand as the player last chose.
+    /// Opens text entry over home, Settings, Profiles or the first boot, which
+    /// asks for one text at a time; `answer` gets the text, or none when the
+    /// player cancels or leaves that screen. The list of what a button does
+    /// closes. The letters stand as the player last chose.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
         self.set_button_choice(None);
@@ -1343,6 +1344,7 @@ impl Shell {
                 Screen::Home { dialog: None, .. }
                     | Screen::Settings { dialog: None }
                     | Screen::Profiles { dialog: None }
+                    | Screen::FirstBoot
             )
     }
 
@@ -1384,8 +1386,12 @@ impl Shell {
                 over: MenuOver::Profiles { .. },
                 ..
             } => Some(Asker::Profiles),
+            Screen::FirstBoot
+            | Screen::HomeMenu {
+                over: MenuOver::FirstBoot,
+                ..
+            } => Some(Asker::FirstBoot),
             Screen::Starting
-            | Screen::FirstBoot
             | Screen::Installer { .. }
             | Screen::Launching { .. }
             | Screen::Playing
@@ -2563,17 +2569,22 @@ impl Shell {
         }
     }
 
-    /// Lists a game just imported. The focus stays on the same game, in the
-    /// recent row and in the library.
-    fn add_game(&mut self, game: hearth_library::Game) {
+    /// Lists a game just imported, or updates the one it completes. The focus
+    /// stays on the same game, in the recent row and in the library.
+    fn add_game(&mut self, game: hearth_library::Game) -> Vec<Effect> {
         let in_row = self.recent().slot(self.home.recent_focus);
+        if let Some(game) = self.library.update(&game) {
+            self.follow_in_row(in_row);
+            return vec![Effect::TitleChanged { game }];
+        }
         let Some(row) = self.library.add(game) else {
-            return;
+            return Vec::new();
         };
         if self.library.len() > 1 && row <= self.home.library_focus {
             self.home.library_focus += 1;
         }
         self.follow_in_row(in_row);
+        Vec::new()
     }
 
     /// Moves the focus of the recent row, which was on `slot`, to its new
@@ -2962,6 +2973,7 @@ impl Shell {
             {
                 Accepts::Nothing
             }
+            Screen::FirstBoot if self.first_boot_pictures() => self.profiles_accepts(),
             Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
             Screen::Installer { dialog: None } => self.installer_accepts(),
             Screen::Starting | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
@@ -4227,6 +4239,11 @@ impl Shell {
         Some(first_boot.games_button(self.import.new_games()))
     }
 
+    /// Whether the pictures show over the step of the profile.
+    pub fn first_boot_pictures(&self) -> bool {
+        self.first_boot.is_some() && self.profiles.place() == ProfilesPlace::Picture
+    }
+
     /// The help on preparing a drive has nothing to focus.
     fn act_first_boot_help(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match action {
@@ -4251,6 +4268,9 @@ impl Shell {
         }
         if self.first_boot.as_ref().is_some_and(FirstBoot::help) {
             return self.act_first_boot_help(action, repeat);
+        }
+        if self.first_boot_pictures() {
+            return self.act_profiles(action, repeat);
         }
         let games = self.import.new_games();
         let clock_row = self.focused_clock_row();
@@ -4313,6 +4333,17 @@ impl Shell {
                 self.preferences.ui_scale = first_boot.ui_scale();
                 vec![Effect::StoreSettings]
             }
+            Step::Profile => match first_boot.profile_element() {
+                ProfileElement::Name => {
+                    self.ask_name();
+                    return Vec::new();
+                }
+                ProfileElement::Picture => {
+                    self.profiles.open_pictures(ProfilesPlace::Picture);
+                    return Vec::new();
+                }
+                ProfileElement::Next => Vec::new(),
+            },
             Step::Games => {
                 if games_button == Some(GamesButton::PrepareDrive) {
                     first_boot.help = true;

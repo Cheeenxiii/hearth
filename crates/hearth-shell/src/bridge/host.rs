@@ -8,8 +8,8 @@ use cxx_qt::{CxxQtThread, Threading};
 
 use crate::bridge::controller::ShellController;
 use crate::importer::Finds;
-use crate::service::notify_watchdog;
 use crate::state::ScanId;
+use hearth_system::service::notify_watchdog;
 
 #[cxx::bridge(namespace = "hearth")]
 mod ffi {

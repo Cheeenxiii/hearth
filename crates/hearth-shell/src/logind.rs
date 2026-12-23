@@ -18,9 +18,9 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
-use crate::system_units;
+use hearth_system::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
+use hearth_system::system_units;
 
 const DESTINATION: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";

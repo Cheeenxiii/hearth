@@ -1,12 +1,13 @@
 //! hearth-design: the `Hearth.Design` QML module, which implements
-//! `docs/design/design-system.md` for the shell and the recovery client.
+//! `docs/design/design-system.md` for Hearth's Qt Quick programs.
 //!
 //! `Tokens` is a singleton for colour, type families and motion; `Metrics`,
 //! created once per window, holds every size. `Icon` draws a vendored
 //! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
-//! data the `Icons` and `Glyphs` singletons serve. `avatars` lists the
-//! pictures of the players' profiles, which the image installs as files.
-//! [`sounds`] holds the vendored interface sounds.
+//! data the `Icons` and `Glyphs` singletons serve. The components that several
+//! programs use are here too (ADR 0042). `avatars` lists the pictures of the
+//! players' profiles, which the image installs as files. [`sounds`] holds the
+//! vendored interface sounds.
 
 pub mod avatars;
 pub mod bridge;

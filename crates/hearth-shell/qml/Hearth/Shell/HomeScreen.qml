@@ -152,7 +152,7 @@ WindowContent {
         confirmGlyph: hintBar.glyph(HintBar.Accept)
         enabled: root.shell.firstBootOpen
         opacity: root.shell.firstBootOpen ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && !textEntry.covers
 
         Behavior on opacity {
             NumberAnimation {
@@ -294,17 +294,17 @@ WindowContent {
         }
 
         ControllerStatus {
-            visible: (root.stageOpen || root.shell.importOpen || root.setupOpen) && root.shell.players.length > 0
+            visible: (root.stageOpen || root.shell.importOpen || root.setupOpen && !firstBoot.picturesOpen) && root.shell.players.length > 0
             metrics: metrics
             players: root.shell.players
         }
 
         UiText {
-            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && !root.setupOpen
+            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
             metrics: metrics
             textStyle: UiText.Title
             text: {
-                if (root.shell.profilesOpen)
+                if (root.shell.profilesOpen || firstBoot.picturesOpen)
                     return profiles.title;
                 if (root.shell.detailsOpen)
                     return qsTr("Game details");

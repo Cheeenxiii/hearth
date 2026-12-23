@@ -23,6 +23,7 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QStringList, QUrl, QVariant,
 };
 use hearth_design::avatars::{self, COLLECTIONS};
+use hearth_design::bridge::ControllerButton;
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
@@ -46,7 +47,6 @@ use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
-use crate::service;
 use crate::settings::{LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
@@ -56,12 +56,13 @@ use crate::state::{
     GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level,
     Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
     NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
-    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Stop, Subject,
+    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
     SystemButton, UpdateRow, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
 use crate::updates::{self, Failure};
+use hearth_system::service;
 
 pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
@@ -1977,7 +1978,7 @@ struct ButtonsPageView {
     /// The focused button; -1 for the layout.
     focus: i32,
     /// The buttons of the game's console, each with its place.
-    choices: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    choices: Vec<(ffi::GameButtonMark, ControllerButton)>,
     /// The focused choice; -1 while the list is closed.
     choice_focus: i32,
 }
@@ -1985,7 +1986,7 @@ struct ButtonsPageView {
 /// A button of the controller, beside its drawing.
 #[derive(Clone, PartialEq)]
 struct ControllerButtonView {
-    place: ffi::ControllerButton,
+    place: ControllerButton,
     /// What it does in the game, if anything.
     mark: Option<ffi::GameButtonMark>,
     left: bool,
@@ -2128,7 +2129,7 @@ struct ProfilesView {
     focus: i32,
     spinner: i32,
     add_tile: bool,
-    /// The profile that a page or a dialog is about.
+    /// The profile that a page, a step of the first boot or a dialog is about.
     chosen: ProfileView,
     /// Whether one is, now.
     about_chosen: bool,
@@ -2181,6 +2182,7 @@ impl ProfilesView {
     fn of(shell: &Shell, dialog: Option<Dialog>) -> Self {
         let profiles = shell.profiles();
         let rows = shell.profile_rows();
+        let first_boot = shell.first_boot();
         let asked = matches!(
             dialog.map(|dialog| dialog.confirm),
             Some(Confirm::SwitchProfile { .. } | Confirm::RemoveProfile)
@@ -2200,6 +2202,7 @@ impl ProfilesView {
             add_tile: profiles.add_tile(),
             chosen: profiles.focused().map(ProfileView::of).unwrap_or_default(),
             about_chosen: asked
+                || first_boot.is_some_and(|first_boot| first_boot.step() == Step::Profile)
                 || matches!(
                     profiles.place(),
                     ProfilesPlace::Page | ProfilesPlace::Picture
@@ -2963,20 +2966,20 @@ fn drawing_tone(tone: Tone) -> ffi::DrawingTone {
     }
 }
 
-fn controller_button(place: Position) -> ffi::ControllerButton {
+fn controller_button(place: Position) -> ControllerButton {
     match place {
-        Position::South => ffi::ControllerButton::BottomButton,
-        Position::East => ffi::ControllerButton::RightButton,
-        Position::North => ffi::ControllerButton::TopButton,
-        Position::West => ffi::ControllerButton::LeftButton,
-        Position::L1 => ffi::ControllerButton::L1Button,
-        Position::R1 => ffi::ControllerButton::R1Button,
-        Position::L2 => ffi::ControllerButton::L2Button,
-        Position::R2 => ffi::ControllerButton::R2Button,
-        Position::L3 => ffi::ControllerButton::L3Button,
-        Position::R3 => ffi::ControllerButton::R3Button,
-        Position::Select => ffi::ControllerButton::SelectButton,
-        Position::Start => ffi::ControllerButton::StartButton,
+        Position::South => ControllerButton::BottomButton,
+        Position::East => ControllerButton::RightButton,
+        Position::North => ControllerButton::TopButton,
+        Position::West => ControllerButton::LeftButton,
+        Position::L1 => ControllerButton::L1Button,
+        Position::R1 => ControllerButton::R1Button,
+        Position::L2 => ControllerButton::L2Button,
+        Position::R2 => ControllerButton::R2Button,
+        Position::L3 => ControllerButton::L3Button,
+        Position::R3 => ControllerButton::R3Button,
+        Position::Select => ControllerButton::SelectButton,
+        Position::Start => ControllerButton::StartButton,
     }
 }
 

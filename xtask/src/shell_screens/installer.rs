@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use hearth_test_inputplumber::{DisplayDevice, FakeInputPlumber, FakeUPower};
 use hearth_test_udisks::FakeUdisks;
 
@@ -68,8 +68,11 @@ pub fn capture_all(
     capture("1-language")?;
     presses(&["ui_down", "ui_accept"])?;
     logged("language=\"fr_FR\"")?;
-    let record = fs::read_to_string(directory.join("state/first-boot.toml"))?;
-    ensure!(record.contains("\"language\""), "recorded: {record}");
+    let record = directory.join("state/first-boot.toml");
+    wait_until(
+        || Ok(record.exists() && fs::read_to_string(&record)?.contains("\"language\"")),
+        "the record of the first step",
+    )?;
     capture("2-no-drive")?;
 
     let connect = |(name, model, size): (&str, &str, u64)| {

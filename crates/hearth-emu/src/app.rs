@@ -8,6 +8,7 @@ use hearth_engine::control::{Command, Publisher, Request, State, Status};
 use hearth_engine::{Picture, PictureSettings};
 
 use crate::audio::Audio;
+use crate::discs::{self, Changer};
 use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
@@ -235,6 +236,7 @@ impl Frontend for Host {
 pub struct App {
     // Dropped before the windows of `host`: see `start_hardware`.
     core: Core,
+    changer: Changer,
     host: Host,
     saves: Saves,
     wayland: Wayland,
@@ -274,7 +276,7 @@ enum Placement {
 
 impl App {
     pub fn new(
-        core: Core,
+        mut core: Core,
         host: Host,
         saves: Saves,
         wayland: Wayland,
@@ -282,8 +284,10 @@ impl App {
         timing: Timing,
         publisher: Publisher,
     ) -> App {
+        let changer = Changer::new(discs::status(&mut core));
         App {
             core,
+            changer,
             host,
             saves,
             wayland,
@@ -324,6 +328,7 @@ impl App {
             save_error: self.saves.error(),
             picture: self.host.screens.settings(),
             vibration: self.host.gamepads.vibration(),
+            discs: self.changer.status(),
         }
     }
 
@@ -547,6 +552,7 @@ impl App {
                     self.host.gamepads.set_vibration(vibration);
                 }
             }
+            Command::Disc(disc) => self.changer.choose(disc),
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -616,6 +622,12 @@ impl App {
             .set_refresh_rate(self.wayland.events.refresh_rate());
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.host.move_stylus(self.pacing.frame_period());
+            if self
+                .changer
+                .before_frame(&mut self.core, self.pacing.frame_period())
+            {
+                self.publisher.publish_discs(self.changer.status());
+            }
             match self.core.run(&mut self.host) {
                 Ok(Some(frame)) => {
                     let copied = self.host.screens.copy(&frame);

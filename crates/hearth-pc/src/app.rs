@@ -18,7 +18,7 @@ use hearth_engine::unit::{
     cache_directory, control_socket_path, extend_start, notify_ready, notify_stopping,
     runtime_directory,
 };
-use hearth_engine::{PictureSettings, SaveError};
+use hearth_engine::{DiscStatus, PictureSettings, SaveError};
 use rustix::process::{WaitOptions, waitpid};
 
 use crate::child::spawn;
@@ -166,6 +166,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
             save_error: None,
             picture: PictureSettings::default(),
             vibration: run.vibration,
+            discs: DiscStatus::default(),
         },
         running_since: None,
         control: None,
@@ -467,6 +468,8 @@ impl App {
             control::Command::Surround(surround) => self.status.picture.surround = surround,
             control::Command::FillScreen(fill) => self.status.picture.fill_screen = fill,
             control::Command::Vibration(vibration) => self.status.vibration = vibration,
+            // Refused before it gets here: the game has no disc to change.
+            control::Command::Disc(_) => {}
         }
         request.reply(self.status);
     }

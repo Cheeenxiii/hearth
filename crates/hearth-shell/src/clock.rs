@@ -18,8 +18,8 @@ pub use crate::bridge::clock::City;
 use crate::bridge::clock::{
     CivilTime, canonical_time_zone, cities, city as city_of, civil_time, moment,
 };
-use crate::bus::{RECONNECT_AFTER, system, within};
 use crate::language::Language;
+use hearth_system::bus::{RECONNECT_AFTER, system, within};
 
 const DESTINATION: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";

@@ -11,6 +11,7 @@ use std::str::FromStr;
 
 use super::controllers::Ports;
 use super::core::{c_str, current_framebuffer, proc_address, set_rumble_state};
+use super::drive::DiskControl;
 use super::hardware::HardwareRequest;
 use super::{Frontend, Geometry, PixelFormat, TARGET_SAMPLE_RATE, Timing, ffi};
 
@@ -55,6 +56,8 @@ pub struct Environment {
     /// Width and height of the framebuffer the core was given, if it draws
     /// with the GPU.
     pub(super) framebuffer: Option<(u32, u32)>,
+    /// The disc drive of the console, if the core lets the host change discs.
+    pub(super) disk_control: Option<DiskControl>,
     save_directory: CString,
     system_directory: CString,
     /// What the manifest sets: option key to value.
@@ -82,6 +85,7 @@ impl Environment {
             hardware: None,
             loading: false,
             framebuffer: None,
+            disk_control: None,
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
@@ -241,6 +245,13 @@ impl Environment {
                 // `retro_controller_info` ended by a null list.
                 self.ports = unsafe { ports(data.cast::<ffi::ControllerInfo>()) };
                 true
+            }
+            ffi::ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
+                // SAFETY: the command takes a
+                // `const struct retro_disk_control_callback *`.
+                let callbacks = unsafe { read(data.cast::<ffi::DiskControlCallback>()) };
+                self.disk_control = callbacks.and_then(DiskControl::from_raw);
+                self.disk_control.is_some()
             }
             // Only a running game ends the host: a core that cannot load one
             // says so from `retro_load_game`.

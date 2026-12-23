@@ -19,8 +19,9 @@ use zbus::{Connection, OwnedObjectPath, proxy};
 
 use crate::about::About;
 use crate::drives::DriveId;
+use crate::files;
 use crate::logind;
-use crate::{bus, files, system_units};
+use hearth_system::{bus, system_units};
 
 /// Where the transfers of the image look for updates.
 pub const SOURCE: &str = "/run/hearth/update";

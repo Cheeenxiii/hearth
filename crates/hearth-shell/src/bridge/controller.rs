@@ -62,6 +62,14 @@ pub mod ffi {
         fn newShellController(setup: ShellSetup) -> UniquePtr<ShellController>;
     }
 
+    // SAFETY: the enums of the bridge of hearth-design, declared with its header.
+    #[namespace = "hearth::Controller"]
+    unsafe extern "C++" {
+        include!("hearth-design/src/bridge.cxxqt.h");
+        type ButtonLabels = hearth_design::bridge::ButtonLabels;
+        type Direction = hearth_design::bridge::Direction;
+    }
+
     /// The state a new `ShellController` takes over.
     #[namespace = "hearth"]
     struct ShellSetup {
@@ -313,24 +321,6 @@ pub mod ffi {
         MarkStart,
     }
 
-    /// A button of the player's controller, by its place.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum ControllerButton {
-        BottomButton,
-        RightButton,
-        TopButton,
-        LeftButton,
-        L1Button,
-        R1Button,
-        L2Button,
-        R2Button,
-        L3Button,
-        R3Button,
-        SelectButton,
-        StartButton,
-    }
-
     /// What a colour of the drawing of a controller stands for.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -565,6 +555,7 @@ pub mod ffi {
         ControllerStep,
         DateAndTimeStep,
         InterfaceSizeStep,
+        ProfileStep,
         GamesStep,
     }
 
@@ -634,30 +625,6 @@ pub mod ffi {
     enum Level {
         VolumeLevel,
         BrightnessLevel,
-    }
-
-    /// `hearth_shell_v1.button_labels`: the labels printed on the face
-    /// buttons of the controller last used. The C++ side asserts that the
-    /// values match the protocol's.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum ButtonLabels {
-        Position,
-        Xbox,
-        PlayStation,
-        Nintendo,
-    }
-
-    /// The direction of a move that reached an edge; `InPlace` for a press
-    /// with nothing to do.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum Direction {
-        Up,
-        Down,
-        Left,
-        Right,
-        InPlace,
     }
 
     /// What a finger does on the on-screen keyboard.

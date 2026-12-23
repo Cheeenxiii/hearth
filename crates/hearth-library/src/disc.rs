@@ -78,7 +78,10 @@ pub(crate) fn system(
             let Some(track) = cue::data_track(entry, folder)? else {
                 return Ok(None);
             };
-            let Some(file) = files.iter().find(|file| file.path == track.file) else {
+            let Some(file) = files.first().and_then(|sheet| {
+                let path = cue::beside(&sheet.path, &track.file);
+                files.iter().find(|file| file.path == path)
+            }) else {
                 return Ok(None);
             };
             identify(&mut |number| {
@@ -191,7 +194,7 @@ pub(crate) fn data(sector: &[u8]) -> Option<Vec<u8>> {
 
 fn is_in_reach(file: &Found, offset: u64) -> bool {
     let end = match file.at {
-        At::File(_) => file.size,
+        At::File(_) | At::Written(_) => file.size,
         At::Entry(_) => file.size.min(ENTRY_REACH),
     };
     offset < end

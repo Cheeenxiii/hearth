@@ -33,6 +33,9 @@ pub const LARGE_GPU_CONTENT: &[u8] = b"HEARTH-TEST content LARGE GPU";
 /// Contents the test core stops for ever with, at its frame 60.
 pub const HANGING_CONTENT: &[u8] = b"HEARTH-TEST content HANG";
 
+/// Contents of a game of three discs, the last of which cannot be read.
+pub const DISCS_CONTENT: &[u8] = b"HEARTH-TEST content DISCS";
+
 /// Launches games with the test core, by default as a game of the Game Boy
 /// Advance.
 pub trait TestGames {
