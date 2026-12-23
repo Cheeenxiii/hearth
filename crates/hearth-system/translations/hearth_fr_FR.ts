@@ -711,6 +711,11 @@
         <translation>Préparer une clé USB</translation>
     </message>
     <message>
+        <source>Hearth takes .hearth packages and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
+        <translation>Hearth accepte les paquets .hearth et les fichiers de jeu suivants&#xa0;: %1. Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+    </message>
+    <message>
         <source>On a computer, format the drive as exFAT or FAT32.</source>
         <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
     </message>
@@ -719,13 +724,8 @@
         <translation>Branchez la clé sur la console et choisissez Importer.</translation>
     </message>
     <message>
-        <source>To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
-        <translation>Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
-    </message>
-    <message>
-        <source>Copy your games anywhere on the drive: .hearth packages, or game files (%1).</source>
-        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
-        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth ou des fichiers de jeu (%1).</translation>
+        <source>Copy your games anywhere on the drive.</source>
+        <translation>Copiez vos jeux n’importe où sur la clé.</translation>
     </message>
 </context>
 <context>
@@ -1909,6 +1909,10 @@
     <message>
         <source>Needs a newer Hearth</source>
         <translation>Nécessite une version plus récente de Hearth</translation>
+    </message>
+    <message>
+        <source>Encrypted game</source>
+        <translation>Jeu chiffré</translation>
     </message>
     <message>
         <source>Couldn&apos;t be read</source>

@@ -27,6 +27,10 @@ const START_TIMEOUT_USEC: u64 = 60_000_000;
 /// Time the engine has to write its save after SIGTERM before systemd kills the unit.
 const STOP_TIMEOUT_USEC: u64 = 5_000_000;
 
+/// SIGKILL, for an engine that asks systemd to watch it (`WATCHDOG_USEC=`) and stops sending
+/// signs of life. The default, SIGABRT, does nothing to PID 1 of a namespace.
+const WATCHDOG_SIGNAL: i32 = 9;
+
 /// `MS_REC`: bind mounts in the sandbox are recursive, like systemd's own `BindPaths=`.
 const MS_REC: u64 = 1 << 14;
 
@@ -230,6 +234,7 @@ impl UnitPlan<'_> {
             ("KillMode", Variant::from("mixed")),
             ("TimeoutStartUSec", Variant::from(START_TIMEOUT_USEC)),
             ("TimeoutStopUSec", Variant::from(STOP_TIMEOUT_USEC)),
+            ("WatchdogSignal", Variant::from(WATCHDOG_SIGNAL)),
             ("Slice", Variant::from(SLICE)),
             ("After", Variant::from(vec![COMPOSITOR_UNIT.to_owned()])),
             ("AddRef", Variant::from(true)),
@@ -507,6 +512,7 @@ mod tests {
             ("KillMode", "s"),
             ("TimeoutStartUSec", "t"),
             ("TimeoutStopUSec", "t"),
+            ("WatchdogSignal", "i"),
             ("Slice", "s"),
             ("After", "as"),
             ("AddRef", "b"),

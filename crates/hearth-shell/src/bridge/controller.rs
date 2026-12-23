@@ -413,6 +413,7 @@ pub mod ffi {
         DamagedFile,
         NeedsNewerHearth,
         NotRecognised,
+        EncryptedGame,
         UnreadableFile,
         NoSpace,
         NotCopied,

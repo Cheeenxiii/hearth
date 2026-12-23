@@ -1,0 +1,231 @@
+Leave out the data copied from a console
+
+ENABLE_BUILTIN_CONSOLE_DATA=OFF replaces what was read from a console or from
+its DSP firmware with values made here:
+
+- the calibration of the 3D sound filters and of the C-stick, from a New 3DS,
+  with that of a console without deviation;
+- the firmware's surround filters with ones that let the sound through;
+- the firmware's three interpolation filters, which every game's sound goes
+  through, with low-pass filters computed when the core starts;
+- the console and the author of the Mii that stands for the player's choice.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 478c758..1d16271 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -164,2 +164,3 @@ option(ENABLE_BUILTIN_KEYBLOB "Enable the inclusion of the default crypto keys b
+ option(ENABLE_BUILTIN_CERTIFICATES "Enable the inclusion of the certificates of a retail console" ON)
++option(ENABLE_BUILTIN_CONSOLE_DATA "Enable the inclusion of calibration data, firmware tables and identifiers of a console" ON)
+ option(ENABLE_DYNCOM "Enable the DynCom interpreter" ON)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 6a90b25..b40b29b 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -191,2 +191,5 @@ if(ENABLE_BUILTIN_CERTIFICATES)
+ endif()
++if(ENABLE_BUILTIN_CONSOLE_DATA)
++    add_compile_definitions(ENABLE_BUILTIN_CONSOLE_DATA)
++endif()
+ if(ENABLE_FFMPEG)
+diff --git a/src/audio_core/hle/surround_tables.h b/src/audio_core/hle/surround_tables.h
+index 209e08d..b3e44e0 100644
+--- a/src/audio_core/hle/surround_tables.h
++++ b/src/audio_core/hle/surround_tables.h
+@@ -15,2 +15,3 @@ using HeadphoneTables = std::array<std::array<s16, surround_headphone_taps>, 4>;
+ 
++#ifdef ENABLE_BUILTIN_CONSOLE_DATA
+ // Tables of the DSP firmware, the same in every version seen. Position 0 is also the default.
+@@ -186,2 +187,24 @@ constexpr std::array<s16, 2 * Surround::special_taps> DefaultSpecialFilter = {{
+ // clang-format on
++#else
++/// Filters that place no channel around the listener: tables 1 and 3 lead a channel to its own side
++/// at half its level, which is the level the mix takes them at, tables 0 and 2 to the other side.
++template <std::size_t taps>
++constexpr std::array<std::array<s16, taps>, 4> PassThroughFir() {
++    std::array<std::array<s16, taps>, 4> tables{};
++    tables[1][0] = 0x4000;
++    tables[3][0] = 0x4000;
++    return tables;
++}
++
++constexpr SpeakerTables SpeakerFirPosition0 = PassThroughFir<surround_speaker_taps>();
++constexpr HeadphoneTables HeadphoneFirPosition0 = PassThroughFir<surround_headphone_taps>();
++constexpr SpeakerTables SpeakerFirPosition1 = SpeakerFirPosition0;
++constexpr HeadphoneTables HeadphoneFirPosition1 = HeadphoneFirPosition0;
++
++/// One, in Q30.
++constexpr std::array<s32, 5> HeadphoneIir = {1 << 30};
++
++/// The direct path alone, without the crossed one.
++constexpr std::array<s16, 2 * Surround::special_taps> DefaultSpecialFilter = {0x7FFF};
++#endif
+ } // namespace AudioCore::HLE
+\ No newline at end of file
+diff --git a/src/audio_core/polyphase_tables.h b/src/audio_core/polyphase_tables.h
+index 3992da4..e3fe5ef 100644
+--- a/src/audio_core/polyphase_tables.h
++++ b/src/audio_core/polyphase_tables.h
+@@ -5,2 +5,5 @@
+ #include <array>
++#include <cmath>
++#include <cstddef>
++#include <numbers>
+ #include "common/common_types.h"
+@@ -9,2 +12,3 @@ namespace AudioCore::AudioInterp {
+ 
++#ifdef ENABLE_BUILTIN_CONSOLE_DATA
+ // The filters of the DSP firmware's polyphase interpolation, 128 phases of 4 taps each, the same in
+@@ -117,2 +121,34 @@ constexpr std::array<std::array<std::array<s16, 4>, 128>, 3> PolyphaseTables = {
+ // clang-format on
++#else
++/**
++ * Low-pass filters for polyphase interpolation, 128 phases of 4 taps each: a sinc under a Hamming
++ * window, cut off at a half, three quarters and all of the band, with a gain of one.
++ */
++inline const auto PolyphaseTables = [] {
++    constexpr double pi = std::numbers::pi;
++    constexpr std::size_t phases = 128;
++    constexpr std::array cutoffs{0.5, 0.75, 1.0};
++    std::array<std::array<std::array<s16, 4>, phases>, cutoffs.size()> tables;
++    for (std::size_t table = 0; table < tables.size(); table++) {
++        for (std::size_t phase = 0; phase < phases; phase++) {
++            const double fraction = (static_cast<double>(phase) + 0.5) / phases;
++            std::array<double, 4> taps;
++            double gain = 0.0;
++            for (std::size_t tap = 0; tap < taps.size(); tap++) {
++                // From the output to the input sample, never zero.
++                const double distance = static_cast<double>(tap) - 1.0 - fraction;
++                const double angle = pi * distance * cutoffs[table];
++                const double window = 0.54 + 0.46 * std::cos(pi * distance / 2.0);
++                taps[tap] = std::sin(angle) / angle * window;
++                gain += taps[tap];
++            }
++            for (std::size_t tap = 0; tap < taps.size(); tap++) {
++                tables[table][phase][tap] =
++                    static_cast<s16>(std::lround(taps[tap] / gain * 32767.0));
++            }
++        }
++    }
++    return tables;
++}();
++#endif
+ } // namespace AudioCore::AudioInterp
+diff --git a/src/core/hle/applets/mii_selector.cpp b/src/core/hle/applets/mii_selector.cpp
+index e4d8b91..fca4dc1 100644
+--- a/src/core/hle/applets/mii_selector.cpp
++++ b/src/core/hle/applets/mii_selector.cpp
+@@ -95,2 +95,3 @@ MiiResult MiiSelector::GetStandardMiiResult() {
+     mii_data.mii_pos.raw = 0x10;
++#ifdef ENABLE_BUILTIN_CONSOLE_DATA
+     mii_data.console_identity.raw = 0x30;
+@@ -100,2 +101,10 @@ MiiResult MiiSelector::GetStandardMiiResult() {
+     mii_data.pad = 0x0000;
++#else
++    // Made on no console: a locally administered address, and the ID's flags alone.
++    mii_data.console_identity.raw = 0x30;
++    mii_data.system_id = 0;
++    mii_data.mii_id = 0x90000000;
++    mii_data.mac = {0x02};
++    mii_data.pad = 0x0000;
++#endif
+     mii_data.mii_details.raw = 0xA600;
+@@ -115,2 +124,3 @@ MiiResult MiiSelector::GetStandardMiiResult() {
+     mii_data.glasses_details.raw = 0x0052;
++#ifdef ENABLE_BUILTIN_CONSOLE_DATA
+     mii_data.mole_details.raw = 0x4850;
+@@ -118,2 +128,7 @@ MiiResult MiiSelector::GetStandardMiiResult() {
+ 
++#else
++    mii_data.mole_details.raw = 0x4850;
++    mii_data.author_name = mii_data.mii_name;
++
++#endif
+     MiiResult result;
+diff --git a/src/core/hle/service/cfg/cfg_defaults.cpp b/src/core/hle/service/cfg/cfg_defaults.cpp
+index 802fff9..00975d7 100644
+--- a/src/core/hle/service/cfg/cfg_defaults.cpp
++++ b/src/core/hle/service/cfg/cfg_defaults.cpp
+@@ -63,2 +63,3 @@ constexpr u32_le DEFAULT_0x00160000_DATA = 0;
+ constexpr u32_le DEFAULT_MIIVERSE_ACCESS_KEY = 0;
++#ifdef ENABLE_BUILTIN_CONSOLE_DATA
+ /**
+@@ -103,2 +104,16 @@ constexpr std::array<u8, 0x214> DEFAULT_3D_FILTERS = {
+ };
++#else
++/**
++ * 3D filter calibration data: u16 SpecialFilter[0x100] and u32 IIRSurroundFilter[5].
++ * Neutral filters: the first coefficient of each is one, in Q15 and in Q30, and the others are
++ * zero. All zeros would mute the surround mode.
++ */
++constexpr std::array<u8, 0x214> DEFAULT_3D_FILTERS = [] {
++    std::array<u8, 0x214> filters{};
++    filters[0x000] = 0xFF;
++    filters[0x001] = 0x7F;
++    filters[0x203] = 0x40;
++    return filters;
++}();
++#endif
+ 
+diff --git a/src/core/hle/service/ir/extra_hid.cpp b/src/core/hle/service/ir/extra_hid.cpp
+index 31dc65a..7cc5e1d 100644
+--- a/src/core/hle/service/ir/extra_hid.cpp
++++ b/src/core/hle/service/ir/extra_hid.cpp
+@@ -4,2 +4,3 @@
+ 
++#include <boost/crc.hpp>
+ #include <fmt/ranges.h>
+@@ -66,2 +67,24 @@ enum class ResponseID : u8 {
+ 
++constexpr int C_STICK_CENTER = 0x800;
++// TODO(wwylele): this value is not accurately measured. We currently assume that the axis can
++// take values in the whole range of a 12-bit integer.
++constexpr int C_STICK_RADIUS = 0x7FF;
++
++#ifndef ENABLE_BUILTIN_CONSOLE_DATA
++/// An eighth of a scaled position has the range of the left circle pad, 0x9C to each side.
++constexpr float C_STICK_SCALE = 0x9C * 8.0f / C_STICK_RADIUS;
++
++struct CalibrationSet {
++    union {
++        BitField<8, 12, u32> offset_x;
++        BitField<20, 12, u32> offset_y;
++    };
++    float scale_x;
++    float scale_y;
++    std::array<u8, 3> unknown;
++    u8 crc; ///< CRC-8-CCITT of the bytes before it. A set with another one is ignored.
++};
++static_assert(sizeof(CalibrationSet) == 0x10, "CalibrationSet has wrong size");
++#endif
++
+ ExtraHID::ExtraHID(SendFunc send_func, Core::Timing& timing_, Core::Movie& movie_)
+@@ -70,2 +93,3 @@ ExtraHID::ExtraHID(SendFunc send_func, Core::Timing& timing_, Core::Movie& movie
+ 
++#ifdef ENABLE_BUILTIN_CONSOLE_DATA
+     // The data below was retrieved from a New 3DS
+@@ -147,2 +171,16 @@ ExtraHID::ExtraHID(SendFunc send_func, Core::Timing& timing_, Core::Movie& movie
+     }};
++#else
++    // Every set of calibration data is the same one, for a stick without deviation.
++    CalibrationSet set{};
++    set.offset_x.Assign(C_STICK_CENTER);
++    set.offset_y.Assign(C_STICK_CENTER);
++    set.scale_x = C_STICK_SCALE;
++    set.scale_y = C_STICK_SCALE;
++    boost::crc_optimal<8, 0x07> crc;
++    crc.process_bytes(&set, offsetof(CalibrationSet, crc));
++    set.crc = crc.checksum();
++    for (std::size_t offset = 0; offset < calibration_data.size(); offset += sizeof(set)) {
++        std::memcpy(calibration_data.data() + offset, &set, sizeof(set));
++    }
++#endif
+ 
+@@ -236,7 +274,2 @@ void ExtraHID::SendHIDStatus() {
+ 
+-    constexpr int C_STICK_CENTER = 0x800;
+-    // TODO(wwylele): this value is not accurately measured. We currently assume that the axis can
+-    // take values in the whole range of a 12-bit integer.
+-    constexpr int C_STICK_RADIUS = 0x7FF;
+-
+     ExtraHIDResponse response{};
