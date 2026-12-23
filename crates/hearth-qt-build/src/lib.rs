@@ -2,7 +2,6 @@
 //! design module share: Qt's own tools, the `hearth_shell_v1` client generated
 //! from the protocol XML, and the compiled translations.
 
-use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -10,10 +9,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+use hearth_linguist::Translation;
 
-/// The locale of the source text of the interface.
-const SOURCE_LOCALE: &str = "en_GB";
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The Qt found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 pub struct Qt {
@@ -94,47 +92,6 @@ impl Qt {
         }
         Ok(WaylandClient { source, includes })
     }
-
-    /// Compiles each `translations/hearth_<locale>.ts` of the crate, and lists
-    /// the locales with their translations in `translations.rs`, for
-    /// `include!`: `TRANSLATIONS`, and `SOURCE`, the place there of the source
-    /// text's.
-    pub fn compile_translations(&self) -> Result<()> {
-        println!("cargo:rerun-if-changed=translations");
-        let lrelease = Path::new(&self.query("QT_HOST_BINS")?).join("lrelease");
-        let out = out_dir()?;
-        let mut translations = BTreeMap::new();
-        for entry in fs::read_dir("translations")? {
-            let source = entry?.path();
-            let locale = source
-                .file_name()
-                .and_then(|name| name.to_str()?.strip_prefix("hearth_")?.strip_suffix(".ts"))
-                .ok_or_else(|| format!("{} is not hearth_<locale>.ts", source.display()))?
-                .to_owned();
-            let compiled = out.join(&locale).with_extension("qm");
-            run(Command::new(&lrelease)
-                .args(["-silent", "-nounfinished"])
-                .arg(&source)
-                .arg("-qm")
-                .arg(&compiled))?;
-            translations.insert(locale, compiled);
-        }
-        let source = translations
-            .keys()
-            .position(|locale| locale == SOURCE_LOCALE)
-            .ok_or("the source text has no file for its plural forms")?;
-        let list: String = translations
-            .iter()
-            .map(|(locale, compiled)| format!("({locale:?}, include_bytes!({compiled:?})),\n"))
-            .collect();
-        fs::write(
-            out.join("translations.rs"),
-            format!(
-                "static TRANSLATIONS: &[(&str, &[u8])] = &[\n{list}];\nconst SOURCE: usize = {source};\n"
-            ),
-        )?;
-        Ok(())
-    }
 }
 
 /// A generated Wayland client: its C++ source, and the directories of its
@@ -142,6 +99,29 @@ impl Qt {
 pub struct WaylandClient {
     pub source: PathBuf,
     pub includes: Vec<PathBuf>,
+}
+
+/// Compiles the translations of the crate, and lists the locales with theirs in
+/// `translations.rs`, for `include!`: `TRANSLATIONS`, and `SOURCE`, the place
+/// there of the source text's.
+pub fn compile_translations() -> Result<()> {
+    let out = out_dir()?;
+    let translations = hearth_linguist::compile(Path::new(""), &out)?;
+    let source = translations
+        .iter()
+        .position(Translation::is_source)
+        .ok_or("the source text has no translation file")?;
+    let list: String = translations
+        .iter()
+        .map(|Translation { locale, file }| format!("({locale:?}, include_bytes!({file:?})),\n"))
+        .collect();
+    fs::write(
+        out.join("translations.rs"),
+        format!(
+            "static TRANSLATIONS: &[(&str, &[u8])] = &[\n{list}];\nconst SOURCE: usize = {source};\n"
+        ),
+    )?;
+    Ok(())
 }
 
 /// Removes the description of the types of the QML module `uri` that the last

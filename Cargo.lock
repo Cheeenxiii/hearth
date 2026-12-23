@@ -1378,6 +1378,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-linguist"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "roxmltree",
+ "tempfile",
+]
+
+[[package]]
 name = "hearth-pc"
 version = "0.0.0"
 dependencies = [
@@ -1398,6 +1407,7 @@ name = "hearth-qt-build"
 version = "0.0.0"
 dependencies = [
  "cc",
+ "hearth-linguist",
 ]
 
 [[package]]
@@ -1420,6 +1430,7 @@ dependencies = [
  "hearth-qt-build",
  "hearth-system",
  "hearth-test-inputplumber",
+ "hearth-test-localed",
  "hearth-test-pipewire",
  "hearth-test-sysupdate",
  "hearth-test-timedated",
@@ -1447,9 +1458,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "futures-util",
- "hearth-qt-build",
  "hearth-test-inputplumber",
- "hearth-test-localed",
  "sd-notify",
  "tempfile",
  "thiserror 2.0.21",
@@ -3643,6 +3652,7 @@ dependencies = [
  "goblin",
  "hearth-games",
  "hearth-library",
+ "hearth-linguist",
  "hearth-test-bluez",
  "hearth-test-inputplumber",
  "hearth-test-localed",
@@ -3653,7 +3663,6 @@ dependencies = [
  "hearth-test-udisks",
  "memchr",
  "png",
- "roxmltree",
  "serde",
  "serde_json",
  "spdx",

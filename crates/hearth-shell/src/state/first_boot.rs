@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use super::{ClockRow, Controllers, Direction, step_in};
+use crate::language::Language;
 use crate::settings::UiScale;
-use hearth_system::language::Language;
 
 pub use crate::first_boot::Step;
 
