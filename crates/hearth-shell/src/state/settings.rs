@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use hearth_games::{ButtonLayout, Picture, Surround};
 
+use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};
 use crate::language::Language;
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
@@ -77,6 +78,7 @@ pub enum SettingsRow {
     DateAndTime,
     TimeFormat,
     ReducedMotion,
+    SystemUpdate,
     About,
     FactoryReset,
 }
@@ -101,13 +103,14 @@ pub enum Page {
     Language,
     /// The date and the time, edited there.
     DateAndTime,
+    SystemUpdate,
     About,
     /// The stage of the factory reset, on its safe choice.
     FactoryReset,
 }
 
 impl SettingsRow {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -124,6 +127,7 @@ impl SettingsRow {
         Self::DateAndTime,
         Self::TimeFormat,
         Self::ReducedMotion,
+        Self::SystemUpdate,
         Self::About,
         Self::FactoryReset,
     ];
@@ -144,7 +148,9 @@ impl SettingsRow {
             | Self::TimeZone
             | Self::DateAndTime
             | Self::TimeFormat => Section::Region,
-            Self::ReducedMotion | Self::About | Self::FactoryReset => Section::System,
+            Self::ReducedMotion | Self::SystemUpdate | Self::About | Self::FactoryReset => {
+                Section::System
+            }
         }
     }
 
@@ -165,6 +171,7 @@ impl SettingsRow {
             Self::Language => RowKind::Page(Page::Language),
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
+            Self::SystemUpdate => RowKind::Page(Page::SystemUpdate),
             Self::About => RowKind::Page(Page::About),
             Self::FactoryReset => RowKind::Page(Page::FactoryReset),
         }
@@ -206,6 +213,7 @@ impl Preferences {
             | SettingsRow::TimeZone
             | SettingsRow::DateAndTime
             | SettingsRow::TimeFormat
+            | SettingsRow::SystemUpdate
             | SettingsRow::About
             | SettingsRow::FactoryReset => {}
         }
@@ -229,6 +237,14 @@ pub enum Place {
     Language(Language),
     /// On the page of the date and the time, on one of them.
     DateAndTime(Edited),
+    /// On the System update page, in place of the content column: on its row
+    /// while it has one.
+    Update,
+    /// On the stage of the update, in place of the whole screen.
+    UpdateStage {
+        step: UpdateStep,
+        focus: UpdateButton,
+    },
     /// On the page, which takes no focus.
     About,
     /// On the stage, in place of the whole screen, which explains the reset.
@@ -271,6 +287,7 @@ impl SettingsScreen {
         self.place = match page {
             Page::Language => Place::Language(language),
             Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
+            Page::SystemUpdate => Place::Update,
             Page::About => Place::About,
             Page::FactoryReset => Place::FactoryReset(ResetButton::Back),
         };
@@ -292,7 +309,11 @@ impl SettingsScreen {
             Place::FactoryReset(button) => {
                 step_in(&ResetButton::ALL, Some(button), direction).map(Place::FactoryReset)
             }
-            Place::Sections | Place::Rows | Place::About => None,
+            Place::Sections
+            | Place::Rows
+            | Place::Update
+            | Place::UpdateStage { .. }
+            | Place::About => None,
         };
         moved.inspect(|&place| self.place = place).is_some()
     }

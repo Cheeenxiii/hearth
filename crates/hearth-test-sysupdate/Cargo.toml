@@ -1,0 +1,15 @@
+[package]
+name = "hearth-test-sysupdate"
+description = "Test support: a fake systemd-sysupdate on a private system bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+async-io = "2"
+zbus = "6"
+
+[lints]
+workspace = true

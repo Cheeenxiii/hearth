@@ -105,6 +105,8 @@ pub mod ffi {
         AtRows,
         AtLanguage,
         AtDateAndTime,
+        AtUpdate,
+        AtUpdateStage,
         AtAbout,
         AtFactoryReset,
     }
@@ -138,6 +140,7 @@ pub mod ffi {
         DateAndTimeRow,
         HourCycleRow,
         ReducedMotionRow,
+        SystemUpdateRow,
         AboutRow,
         FactoryResetRow,
     }
@@ -394,8 +397,46 @@ pub mod ffi {
         NotEnoughSpace,
         NothingSelected,
         WaitForImport,
+        WaitForUpdate,
+        UpdateFound,
+        UpdateDamaged,
+        UpdateReady,
+        UpdateStopped,
+        Updated,
+        RolledBack,
         ControllerConnected,
         ControllerDisconnected,
+    }
+
+    /// The row of the System update page.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateRow {
+        NoUpdateRow,
+        InstallRow,
+        RestartRow,
+    }
+
+    /// What the stage of the update shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateStep {
+        NoUpdateStep,
+        UpdateStageFound,
+        UpdateStageApplying,
+        UpdateStageReady,
+        UpdateStageStopped,
+    }
+
+    /// How the last update ended.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateEnd {
+        NoEnd,
+        ReadyToRestart,
+        UpdateDriveRemoved,
+        UpdateFilesDamaged,
+        UpdateNotWritten,
     }
 
     /// What the no-controller layer tells the player.
@@ -595,6 +636,12 @@ pub mod ffi {
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
+        #[qproperty(UpdateRow, update_row, READ = update_row, NOTIFY = update_changed)]
+        #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
+        #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
+        #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
+        #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
+        #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
@@ -715,8 +762,7 @@ pub mod ffi {
         /// Whether the menu or the dialog that asked something of the system
         /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
-        /// Whether an import writes to the console's storage, which must not
-        /// restart then.
+        /// Whether an import copies or an update is applied.
         fn writing(self: &ShellController) -> bool;
         /// The rows of the power menu, as `PowerRow` values.
         fn power_rows(self: &ShellController) -> QList_i32;
@@ -834,6 +880,15 @@ pub mod ffi {
         fn import_first_line(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
+        fn update_row(self: &ShellController) -> UpdateRow;
+        fn update_step(self: &ShellController) -> UpdateStep;
+        /// The version offered, being applied or ready.
+        fn update_version(self: &ShellController) -> QString;
+        /// How far the update is; -1 unless it is being applied.
+        fn update_percent(self: &ShellController) -> i32;
+        /// Whether the only update there is, on a drive, is damaged.
+        fn update_damaged(self: &ShellController) -> bool;
+        fn update_end(self: &ShellController) -> UpdateEnd;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;
         /// The rows of that section, as `SettingsRow` values.
@@ -842,8 +897,8 @@ pub mod ffi {
         /// focus enters the rows; -1 for none.
         fn settings_focus(self: &ShellController) -> i32;
         /// The focused row of the page that shows, one of `languages` or a
-        /// `ClockRow`, or button of the factory reset, the safe one first; -1 on
-        /// a page without any and off the pages.
+        /// `ClockRow`, or button of a stage, from 0; -1 on a page without any
+        /// and off the pages.
         fn settings_page_focus(self: &ShellController) -> i32;
         /// The "Interface size" setting.
         fn interface_size(self: &ShellController) -> InterfaceSize;
@@ -1020,6 +1075,8 @@ pub mod ffi {
         #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn update_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn settings_section_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_rows_changed(self: Pin<&mut ShellController>);
@@ -1181,6 +1238,8 @@ pub mod ffi {
         fn locale(self: &ShellController) -> QString;
         /// The translation into it, which lives as long as the process.
         fn translation(self: &ShellController) -> &[u8];
+        /// Once, on the first frame of the first screen.
+        fn started(self: &ShellController);
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);

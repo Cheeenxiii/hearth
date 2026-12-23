@@ -22,7 +22,7 @@ fn ping_interval_ms(timeout: Duration) -> i32 {
         .max(1)
 }
 
-/// Called by the host on the first frame of the first screen.
+/// Called by the controller on the first frame of the first screen.
 pub fn notify_ready() {
     notify(NotifyState::Ready);
     tracing::info!("ready");

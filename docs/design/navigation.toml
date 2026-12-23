@@ -1765,7 +1765,7 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "row:Install version"
-when = "not update-running, not update-ready"
+when = "update-found, not update-running, not update-ready"
 target = "Update (found)"
 hint = "Choose"
 [[node.action]]

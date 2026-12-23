@@ -97,6 +97,7 @@ fn main() -> anyhow::Result<()> {
     let (language, _languages) = async_channel::unbounded();
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
+    let (updates, _update_commands) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
     let services = Services {
         supervisor,
@@ -107,6 +108,7 @@ fn main() -> anyhow::Result<()> {
         language,
         clock,
         importer,
+        updates,
         bluetooth,
     };
 

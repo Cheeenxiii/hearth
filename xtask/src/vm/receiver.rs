@@ -315,7 +315,7 @@ fn text_line(entry: &Entry) -> Option<String> {
 mod tests {
     use super::*;
     use crate::vm::journal::entry;
-    use crate::vm::scenario::{GAMEPAD_UNIT, SERVICES_UNIT, UPDATE_UNIT, VERSION_UNIT};
+    use crate::vm::scenario::{DATA_UNIT, GAMEPAD_UNIT, SERVICES_UNIT, VERSION_UNIT};
 
     #[test]
     fn renders_entries_like_journalctl() {
@@ -359,7 +359,7 @@ mod tests {
             ],
             [("_SYSTEMD_UNIT", GAMEPAD_UNIT), ("PRIORITY", "6")],
             [("UNIT", VERSION_UNIT), ("PRIORITY", "6")],
-            [("_SYSTEMD_USER_UNIT", UPDATE_UNIT), ("PRIORITY", "6")],
+            [("_SYSTEMD_USER_UNIT", DATA_UNIT), ("PRIORITY", "6")],
             [("USER_UNIT", SERVICES_UNIT), ("PRIORITY", "6")],
             [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "3")],
             [("_SYSTEMD_UNIT", "pipewire.service"), ("PRIORITY", "4")],
