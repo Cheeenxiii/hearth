@@ -8,7 +8,7 @@ Type=forking
 PIDFile=/run/plymouth/pid
 # Without "splash", which the kernel's own command line lacks, Plymouth shows
 # the boot messages.
-ExecStart=/usr/bin/plymouthd --mode=boot --tty=tty1 --pid-file=/run/plymouth/pid --kernel-command-line="splash plymouth.ignore-serial-consoles"
+ExecStart=/usr/bin/plymouthd --mode=boot --tty=tty1 --pid-file=/run/plymouth/pid "--kernel-command-line=splash plymouth.ignore-serial-consoles"
 ExecStartPost=/usr/bin/plymouth show-splash
 # It interprets the theme's script as root.
 NoNewPrivileges=yes

@@ -63,8 +63,9 @@ pub const VERSION_IDENTIFIER: &str = "hearth-vm-version";
 /// System unit that shows a sentence once no session can run.
 const LAST_RESORT_UNIT: &str = "hearth-last-resort.service";
 
-/// Restarts of the session before that.
-const SESSION_RESTARTS: u32 = 2;
+/// Restarts of the session that systemd schedules before that; its start limit refuses the
+/// last one.
+const SESSION_RESTARTS: u32 = 3;
 
 /// System unit that waits for the first screen of a version on trial, and restarts the
 /// machine when the shell fails.
@@ -1438,10 +1439,10 @@ enum SystemEvent<'a> {
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
-/// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, the unit of the
-/// installation medium ended, or the system manager reports that the injected unit failed, that emergency or rescue mode
-/// started, that a trial ended or its attempt failed, or that no
-/// session can run.
+/// refused, the version unit logs the version, the shell tells how a trial ended, the data
+/// unit reports on the data, the unit of the installation medium ended, or the system manager
+/// reports that the injected unit failed, that emergency or rescue mode started, that the
+/// system was installed, that a trial ended or its attempt failed, or that no session can run.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     if entry.text("_SYSTEMD_UNIT") == Some(VERSION_UNIT)
         && entry.text("SYSLOG_IDENTIFIER") == Some(VERSION_IDENTIFIER)
@@ -2591,8 +2592,12 @@ mod tests {
         let decide = |entries: &[Entry]| {
             evaluate(Scenario::NoSession, machine(&outputs()), &observe(entries))
         };
-        assert_eq!(decide(&[restart(), restart()]), Verdict::Pending);
-        assert_eq!(decide(&[restart(), restart(), told()]), Verdict::Passed);
+        let restarts = [restart(), restart(), restart()];
+        assert_eq!(decide(&restarts), Verdict::Pending);
+        assert_eq!(
+            decide(&[&restarts[..], &[told()]].concat()),
+            Verdict::Passed
+        );
         assert!(matches!(decide(&[restart(), told()]), Verdict::Failed(_)));
     }
 
