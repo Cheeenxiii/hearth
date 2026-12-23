@@ -14,7 +14,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 and 0028 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted, amended by 0011 |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
-| [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, amended, also by 0038, extended by 0023 and 0035 |
+| [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, amended, also by 0038 and 0041, extended by 0023 and 0035 |
 | [0012](0012-shell-protocol-input-and-outputs.md) | Controller labels, primary output, idleness and HOME keys in the shell protocol | accepted, amended, also by 0026, extended by 0038 and 0041 |
 | [0013](0013-game-saves.md) | Game saves: one atomic container per game, committed shortly after each change | accepted, amended, also by 0029 |
 | [0014](0014-no-splash-before-the-compositor.md) | Nothing draws between the firmware and the compositor | accepted |
@@ -41,7 +41,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041 |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 |
-| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens the quick menu over a game that goes on | accepted |
+| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens the quick menu over a game that goes on | accepted, amended by 0041 |
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted |
 | [0041](0041-recipes.md) | Recipes: native games, apps and player engines, in developer mode | accepted, amended |
