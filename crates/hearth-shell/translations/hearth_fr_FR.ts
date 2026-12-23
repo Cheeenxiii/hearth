@@ -908,8 +908,8 @@
         <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
     </message>
     <message>
-        <source>Everything on it will be deleted. This can&apos;t be undone.</source>
-        <translation>Tout son contenu sera supprimé. Cette action est irréversible.</translation>
+        <source>Everything on it will be erased. This can&apos;t be undone.</source>
+        <translation>Tout son contenu sera effacé. Cette action est irréversible.</translation>
     </message>
 </context>
 <context>
