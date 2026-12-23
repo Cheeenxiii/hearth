@@ -29,6 +29,7 @@ use hearth_shell::drives::DriveId;
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
 use hearth_shell::installation::{self, Disk};
+use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
@@ -36,7 +37,6 @@ use hearth_shell::state::{
     ScanId, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
-use hearth_system::language::Language;
 
 use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};

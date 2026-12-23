@@ -18,12 +18,8 @@ tracing-journald = "0.3"
 tracing-subscriber.workspace = true
 zbus = "6"
 
-[build-dependencies]
-hearth-qt-build = { path = "../hearth-qt-build" }
-
 [dev-dependencies]
 hearth-test-inputplumber = { path = "../hearth-test-inputplumber" }
-hearth-test-localed = { path = "../hearth-test-localed" }
 tempfile.workspace = true
 
 [lints]

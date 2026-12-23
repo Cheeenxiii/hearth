@@ -21,6 +21,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::installation::Found;
+use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
 use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths};
@@ -31,7 +32,7 @@ use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{
     audio, backlight, clock, drives, first_boot, installation, logind, sounds, updates, upower,
 };
-use hearth_system::{journal, language, service};
+use hearth_system::{journal, service};
 use hearth_wireless::{bluetooth, network};
 use tracing::{error, info, warn};
 

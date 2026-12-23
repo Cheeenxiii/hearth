@@ -11,6 +11,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 fn main() -> Result<(), Box<dyn Error>> {
     let protocol = Qt::find()?.wayland_client(Path::new(PROTOCOL))?;
+    hearth_qt_build::compile_translations()?;
     hearth_qt_build::forget_types_of_last_build("Hearth.Recovery")?;
     let module = QmlModule::new("Hearth.Recovery")
         .depend("QtQuick")

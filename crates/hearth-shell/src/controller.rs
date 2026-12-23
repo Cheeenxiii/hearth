@@ -43,6 +43,7 @@ use crate::hid::Link;
 use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::installer_view::InstallerView;
+use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
@@ -61,7 +62,6 @@ use crate::state::{
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
 use crate::updates::{self, Failure};
-use hearth_system::language::Language;
 use hearth_system::service;
 
 pub use crate::bridge::controller::ShellController;

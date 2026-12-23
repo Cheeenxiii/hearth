@@ -121,6 +121,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    hearth_qt_build::compile_translations()?;
     hearth_qt_build::forget_types_of_last_build("Hearth.Shell")?;
     let module = QmlModule::new("Hearth.Shell")
         .depend("QtQuick")
