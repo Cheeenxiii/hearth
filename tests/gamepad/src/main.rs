@@ -22,7 +22,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use crate::controller::Controller;
-use crate::drive::Driver;
+use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
 use crate::recording::Recording;
 
 /// Made by systemd in the boot that carried out a factory reset.
@@ -39,7 +39,8 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Mode {
-    /// Plugs the gamepad in and replays a recording once.
+    /// Plugs the gamepad in without InputPlumber, checks that the player's session cannot read
+    /// it, then starts InputPlumber and replays a recording once.
     Replay {
         /// See `recording.rs` for the format.
         recording: PathBuf,
@@ -82,7 +83,12 @@ fn main() -> Result<()> {
     let Args { handheld, command } = Args::parse();
     match command {
         Mode::Replay { recording } => {
-            Controller::connect()?.replay(&read(&recording)?)?;
+            let recording = read(&recording)?;
+            systemctl(&[], &["stop", INPUT_PLUMBER])?;
+            let mut controller = Controller::connect()?;
+            controller.check_out_of_reach()?;
+            systemctl(&[], &["start", INPUT_PLUMBER])?;
+            controller.replay(&recording)?;
         }
         Mode::Play { recording, seconds } => {
             let recording = read(&recording)?;
