@@ -1708,7 +1708,7 @@ pub(crate) fn qml_warnings(log: &str) -> Vec<String> {
     let mut warnings: Vec<String> = log
         .lines()
         .filter(|line| QML_WARNINGS.iter().any(|warning| line.contains(warning)))
-        .map(|line| format!("the shell logged: {line}"))
+        .map(|line| format!("logged: {line}"))
         .collect();
     warnings.sort();
     warnings.dedup();
@@ -1832,8 +1832,8 @@ QML Row: Binding loop detected for property \"width\"
         assert_eq!(
             qml_warnings(log),
             [
-                "the shell logged: QML Row: Binding loop detected for property \"width\"",
-                "the shell logged: qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null",
+                "logged: QML Row: Binding loop detected for property \"width\"",
+                "logged: qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null",
             ]
         );
     }

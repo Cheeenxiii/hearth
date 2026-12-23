@@ -283,7 +283,7 @@ Three cases, from most to least likely. In none of them is a log line, unit name
 
 **1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
 
-While a game is being played, the recovery client shows nothing and the player keeps playing; a game that the shell left paused under its menu goes on. On HOME, pressed or held, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen.
+While a game is being played, the recovery client shows nothing and the player keeps playing; a game that the shell left paused under its menu goes on. On HOME, pressed or held, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen. A restart or a power off meanwhile waits for the game to stop, as in [Power off and restart](#power-off-and-restart).
 
 | Screen | Content (centred under the wordmark, `bootMessageWidth` wide) | Hints (bottom right) |
 |---|---|---|

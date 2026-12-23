@@ -49,6 +49,10 @@ pub enum Effect {
     Restart,
     /// Request the factory reset, which restarts the console.
     Reset,
+    /// Let the restart or the power off go on.
+    AllowShutdown,
+    /// Hold the next one back until it is allowed.
+    DelayShutdown,
     /// The focused element was pressed, and acts.
     Press,
     /// A press that had nowhere to go; no direction for a button that does
@@ -98,12 +102,8 @@ impl Recovery {
     pub fn handle(&mut self, input: Input) -> Vec<Effect> {
         match (input, self.scene) {
             (Input::Foreground { game: true }, Scene::Hidden) => vec![Effect::ResumeGame],
-            (Input::Foreground { game: false }, Scene::Hidden)
-            | (Input::ShutdownCancelled, Scene::ShuttingDown) => {
-                *self = Self {
-                    scene: Scene::Failure,
-                    ..Self::default()
-                };
+            (Input::Foreground { game: false }, Scene::Hidden) => {
+                self.scene = Scene::Failure;
                 // One may wait behind home.
                 vec![Effect::StopGames]
             }
@@ -120,9 +120,17 @@ impl Recovery {
                 self.pending = false;
                 Vec::new()
             }
-            (Input::ShuttingDown, _) => {
+            (Input::ShuttingDown, Scene::Hidden | Scene::StoppingGame | Scene::Failure) => {
                 self.scene = Scene::ShuttingDown;
-                Vec::new()
+                vec![Effect::StopGames]
+            }
+            (Input::GamesStopped, Scene::ShuttingDown) => vec![Effect::AllowShutdown],
+            (Input::ShutdownCancelled, Scene::ShuttingDown) => {
+                *self = Self {
+                    scene: Scene::Failure,
+                    ..Self::default()
+                };
+                vec![Effect::DelayShutdown]
             }
             _ => Vec::new(),
         }
@@ -281,12 +289,22 @@ mod tests {
     }
 
     #[test]
-    fn a_shutdown_covers_everything_until_it_is_cancelled() {
-        for mut recovery in [Recovery::default(), failure()] {
-            recovery.handle(Input::ShuttingDown);
+    fn a_shutdown_waits_for_the_games_and_covers_everything_until_it_is_cancelled() {
+        let mut stopping = Recovery::default();
+        press(&mut stopping, Button::Home);
+        for mut recovery in [Recovery::default(), stopping, failure()] {
+            assert_eq!(recovery.handle(Input::ShuttingDown), [Effect::StopGames]);
             assert_eq!(recovery.scene, Scene::ShuttingDown);
             assert_eq!(press(&mut recovery, Button::Accept), NOTHING);
-            recovery.handle(Input::ShutdownCancelled);
+            assert_eq!(recovery.handle(Input::ShuttingDown), NOTHING);
+            assert_eq!(
+                recovery.handle(Input::GamesStopped),
+                [Effect::AllowShutdown]
+            );
+            assert_eq!(
+                recovery.handle(Input::ShutdownCancelled),
+                [Effect::DelayShutdown]
+            );
             assert_eq!(recovery, failure());
         }
     }
