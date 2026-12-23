@@ -4,14 +4,14 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 
 | No. | Title | Status |
 |---|---|---|
-| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended, also by 0019, 0022, 0027 and 0028 |
+| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended, also by 0019, 0022, 0027, 0028 and 0045 |
 | [0002](0002-logind-session-labwc-kanshi.md) | logind session, labwc and kanshi | superseded by 0006 |
 | [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg in M0 instead of Skia | superseded by 0010 |
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
 | [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended |
 | [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015, 0016 and 0032 |
 | [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
-| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 and 0028 |
+| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015, 0028 and 0045 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted, amended by 0011 |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, amended, also by 0038 and 0041, extended by 0023 and 0035 |
@@ -47,3 +47,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0041](0041-recipes.md) | Recipes: native games, apps and player engines, in developer mode | accepted, amended |
 | [0042](0042-a-shared-interface-library.md) | Hearth's interface library is shared from its repository | accepted |
 | [0043](0043-cores-that-draw-with-vulkan.md) | Cores may draw with Vulkan, and the host copies their picture into its own texture | accepted |
+| [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted |
