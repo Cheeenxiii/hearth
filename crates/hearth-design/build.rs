@@ -24,7 +24,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/CrossFade.qml")
         .qml_file("qml/RowList.qml")
         .qml_file("qml/ControllerGlyph.qml")
-        .qml_file("qml/HintBar.qml");
+        .qml_file("qml/HintBar.qml")
+        .qml_file("qml/Lift.qml")
+        .qml_file("qml/Nudge.qml")
+        .qml_file("qml/RowFrame.qml")
+        .qml_file("qml/PillButton.qml")
+        .qml_file("qml/DialogCard.qml")
+        .qml_file("qml/DialogButtons.qml")
+        .qml_file("qml/DialogLayer.qml")
+        .qml_file("qml/BootScene.qml");
     CxxQtBuilder::new_qml_module(module)
         // The crate has no C++ header. cxx-qt-build would watch the whole crate for
         // some, and writes `.qmlls.ini` there, so the second build would start over.

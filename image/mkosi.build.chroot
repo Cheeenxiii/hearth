@@ -55,10 +55,10 @@ for system in gba gb gbc nes snes md nds; do
 done
 install -D --mode=0644 "$catalogs/LICENSE" "$DESTDIR/usr/share/licenses/libretro-database/LICENSE"
 
-# The locales of the interface's languages (crates/hearth-shell/src/language.rs):
+# The locales of the interface's languages (crates/hearth-system/src/language.rs):
 # localed sets only an installed one.
 mkdir -p "$DESTDIR/usr/lib/locale"
-for translation in crates/hearth-shell/translations/hearth_*.ts; do
+for translation in crates/hearth-system/translations/hearth_*.ts; do
     locale=$(basename "$translation" .ts)
     locale=${locale#hearth_}
     localedef --prefix="$DESTDIR" --no-archive --inputfile="$locale" --charmap=UTF-8 "$locale.UTF-8"

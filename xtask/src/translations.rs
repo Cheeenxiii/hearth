@@ -13,9 +13,9 @@ use clap::Subcommand;
 
 use crate::repo_root;
 
-/// Relative to the shell's directory, as are the sources.
-const TRANSLATIONS: &str = "translations";
-const SOURCES: [&str; 2] = ["qml", "cpp"];
+const TRANSLATIONS: &str = "crates/hearth-system/translations";
+/// The sources that hold strings.
+const SOURCES: [&str; 2] = ["crates/hearth-shell/qml", "crates/hearth-shell/cpp"];
 /// The language of the source text: its translation holds plural forms only.
 const SOURCE_LANGUAGE: &str = "hearth_en_GB";
 
@@ -35,11 +35,11 @@ enum Task {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let shell = repo_root().join("crates/hearth-shell");
-    let files = translation_files(&shell.join(TRANSLATIONS))?;
+    let root = repo_root();
+    let files = translation_files(&root.join(TRANSLATIONS))?;
     match args.task {
-        Task::Update => files.iter().try_for_each(|file| extract(&shell, file)),
-        Task::Check => check(&shell, &files),
+        Task::Update => files.iter().try_for_each(|file| extract(&root, file)),
+        Task::Check => check(&root, &files),
     }
 }
 
@@ -52,14 +52,14 @@ fn translation_files(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn check(shell: &Path, files: &[PathBuf]) -> Result<()> {
+fn check(root: &Path, files: &[PathBuf]) -> Result<()> {
     let work = tempfile::tempdir()?;
     let mut failures = Vec::new();
     for file in files {
         let name = file.file_name().context("a translation without a name")?;
         let extracted = work.path().join(name);
         fs::copy(file, &extracted)?;
-        extract(shell, &extracted)?;
+        extract(root, &extracted)?;
         let text = fs::read_to_string(&extracted)?;
         let name = name.to_string_lossy();
         if text != fs::read_to_string(file)? {
@@ -81,14 +81,17 @@ fn check(shell: &Path, files: &[PathBuf]) -> Result<()> {
 }
 
 /// Brings `file` up to date with the strings of the sources.
-fn extract(shell: &Path, file: &Path) -> Result<()> {
+fn extract(root: &Path, file: &Path) -> Result<()> {
     // The headers of `cpp` are included from `hearth-shell/`, as cxx-qt-build
     // exports them.
     let includes = tempfile::tempdir()?;
-    symlink(shell.join("cpp"), includes.path().join("hearth-shell"))?;
+    symlink(
+        root.join("crates/hearth-shell/cpp"),
+        includes.path().join("hearth-shell"),
+    )?;
     let mut lupdate = Command::new(host_tool("lupdate")?);
     lupdate
-        .current_dir(shell)
+        .current_dir(root)
         .args(["-silent", "-no-obsolete", "-locations", "none"])
         .args(["-source-language", "en"])
         .arg("-I")

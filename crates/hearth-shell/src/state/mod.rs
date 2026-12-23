@@ -59,13 +59,14 @@ use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
 use crate::installation::{self, Disk};
-use crate::language::Language;
+use crate::language;
 use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
 use crate::updates::{self, Update};
 use battery::{BatteryStatus, Change};
 use displays::{DisplayEffect, Displays};
+use hearth_system::language::Language;
 use idle::Idle;
 use import::ImportAccept;
 use installer::Installer;
@@ -1586,7 +1587,7 @@ impl Shell {
     pub fn hour_cycle(&self) -> HourCycle {
         self.preferences
             .hour_cycle
-            .unwrap_or_else(|| self.language().hour_cycle())
+            .unwrap_or_else(|| language::hour_cycle(self.language()))
     }
 
     pub fn preferences(&self) -> &Preferences {

@@ -7,8 +7,8 @@ use hearth_games::{ButtonLayout, Picture, Surround};
 
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};
-use crate::language::Language;
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
+use hearth_system::language::Language;
 
 /// The rows of the page of the date and the time.
 pub(super) const CLOCK_ROWS: [Edited; 2] = [Edited::Date, Edited::Time];
