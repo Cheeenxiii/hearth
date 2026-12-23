@@ -95,9 +95,9 @@ pub fn capture_all(
     logged("installing")?;
     fs::write(directory.join("progress"), PROGRESS)?;
     capture("2-installing")?;
-    presses(&["ui_guide"])?;
+    presses(&["ui_quick"])?;
     capture("2-installing-menu")?;
-    presses(&["ui_guide"])?;
+    presses(&["ui_quick"])?;
     session.sysupdate.end_installation("failed")?;
     capture("2-failed")?;
     presses(&["ui_accept"])?;
