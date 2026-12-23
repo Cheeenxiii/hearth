@@ -14,7 +14,8 @@ use clap::Parser;
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QGuiApplication;
 use futures_util::future::{self, Either};
-use hearth_games::{Engines, Games};
+use hearth_games::{Engines, Games, ProfileId};
+use hearth_library::Profile;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
@@ -22,7 +23,7 @@ use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
-use hearth_shell::paths::{CATALOG_DIR, Paths};
+use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths};
 use hearth_shell::profiles;
 use hearth_shell::service;
 use hearth_shell::settings::Settings;
@@ -44,6 +45,10 @@ struct Cli {
     /// Catalog files that name games.
     #[arg(long, value_name = "DIR", default_value = CATALOG_DIR)]
     catalog: PathBuf,
+
+    /// Pictures that profiles have.
+    #[arg(long, value_name = "DIR", default_value = AVATARS_DIR)]
+    avatars: PathBuf,
 
     /// The program that reads discs.
     #[arg(long, value_name = "FILE", default_value = hearth_library::DISC_READER)]
@@ -99,7 +104,14 @@ fn init_logging() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, cli.catalog, cli.disc_reader, &cli.data_dir);
+    let paths = Paths::new(
+        cli.engines,
+        cli.catalog,
+        cli.disc_reader,
+        cli.avatars,
+        &cli.data_dir,
+    );
+    let avatars = paths.avatars.clone();
     let settings = Settings::load(&paths.settings);
 
     // The supervisor thread opens the library and connects to systemd while
@@ -135,6 +147,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     games,
                     store,
                     library,
+                    profiles,
+                    player,
                     first_step,
                 } = match opened {
                     Ok(opened) => opened,
@@ -162,7 +176,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 if let Some(step) = first_step {
                     report(Input::FirstBoot(step));
                 }
-                report(Input::LibraryOpened(library.clone()));
+                report(Input::LibraryOpened {
+                    library: library.clone(),
+                    profiles,
+                    current: player,
+                });
                 let volume_report = report.clone();
                 let audio =
                     audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
@@ -229,7 +247,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     Supervisor::new(games, store, engines, paths, supervised, report);
                 // The system is followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
-                    supervisor.recover(&library).await;
+                    supervisor.recover(&library, player).await;
                     supervisor.run(receiver).await;
                 });
                 if let Either::Right((_, served)) =
@@ -257,7 +275,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         bluetooth,
         network,
     };
-    let controller = ShellController::create(shell, services);
+    let controller = ShellController::create(shell, services, avatars);
     let mut host = Host::bind(controller, finds)?;
     let qt_thread = host
         .qt_thread()
@@ -288,12 +306,14 @@ struct Opened {
     games: Games,
     store: Arc<hearth_library::Library>,
     library: Library,
+    profiles: Vec<Profile>,
+    player: ProfileId,
     first_step: Option<Step>,
 }
 
 /// Loads the engines, opens the library and connects to systemd: without
-/// them the shell has nothing to offer. Reads the games, the current
-/// profile's history of them, and the first boot's record.
+/// them the shell has nothing to offer. Reads the games, the profiles
+/// with the current one's history, and the first boot's record.
 async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
@@ -305,11 +325,9 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
             .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
     let store = Arc::new(store);
     let reader = Arc::clone(&store);
-    let (profile, titles, history) = blocking::unblock(move || {
-        let profile = profiles::current(&reader)?;
-        let titles = reader.games()?;
-        let history = reader.history(&profile.id)?;
-        Ok::<_, hearth_library::Error>((profile, titles, history))
+    let ((profiles, player), titles) = blocking::unblock(move || {
+        let profiles = profiles::open(&reader)?;
+        Ok::<_, hearth_library::Error>((profiles, reader.games()?))
     })
     .await
     .context("cannot read the library")?;
@@ -317,7 +335,9 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
         .await
         .context("cannot reach systemd")?;
     Ok(Opened {
-        library: Library::playable(profile.id, titles, history, &engines),
+        library: Library::playable(titles, player.history, &engines),
+        profiles,
+        player: player.profile,
         engines,
         games,
         store,

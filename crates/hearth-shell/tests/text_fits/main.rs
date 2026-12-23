@@ -19,8 +19,11 @@ use cxx_qt_lib::{
     QGuiApplication, QMap, QMapPair_QString_QVariant, QObjectMutPtr, QQmlApplicationEngine,
     QString, QStringList, QUrl, QVariant,
 };
+use hearth_design::avatars::COLLECTIONS;
 use hearth_games::{Exit, SaveError, Termination};
-use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
+use hearth_library::{
+    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
+};
 use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
 use hearth_shell::first_boot::Step;
@@ -37,7 +40,8 @@ use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
-    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, NETWORK, OTHER_GAME, found, network, wifi,
+    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, NETWORK, OTHER_GAME, PROFILE, found,
+    network, wifi,
 };
 
 const CHECK: &str = include_str!("check.qml");
@@ -52,8 +56,8 @@ const SIZES: [&str; 5] = [
     "3840x2160",
 ];
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 7] = [
-    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, NETWORK,
+const NAMES: [&str; 8] = [
+    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, NETWORK, PROFILE,
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
@@ -103,6 +107,7 @@ fn at_this_scale() -> Result<()> {
     networks(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
+    profiles(&mut check, scale)?;
     home_menu(&mut check, scale)?;
     importing(&mut check, scale)?;
     first_boots(&mut check, scale)?;
@@ -620,6 +625,38 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
         "GameOptions",
         "options of a game never played",
     );
+    Ok(())
+}
+
+fn profiles(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::with_profiles(3, MAX_PROFILES - 1, scale)?;
+    console.press(Action::Up);
+    check.home(&mut console, "ProfileButton", "home on the profile button");
+    console.press(Action::Accept);
+    check.home(&mut console, "ProfileTiles", "profiles");
+    console.presses(&[Action::Right, Action::Action]);
+    check.home(&mut console, "ProfilePage", "the page of a profile");
+    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    check.home(&mut console, "RemoveProfileDialog", "removing a profile");
+    console.presses(&[Action::Back, Action::Up, Action::Accept]);
+    check.home(&mut console, "AvatarGrid", "the first pictures of profiles");
+    console.presses(&[Action::R1; COLLECTIONS.len() - 1]);
+    check.home(&mut console, "AvatarGrid", "the last pictures of profiles");
+
+    let mut console = Console::with_profiles(3, MAX_PROFILES, scale)?;
+    console.press(Action::Accept);
+    check.home(&mut console, "WhoPlaysDialog", "who plays a game");
+    console.suspend();
+    console.presses(&[Action::Up, Action::Accept, Action::Right, Action::Accept]);
+    check.home(
+        &mut console,
+        "ConfirmDialog",
+        "closing a game to change the profile",
+    );
+
+    let mut console = Console::with_profiles(3, 2, scale)?;
+    console.press(Action::Accept);
+    check.home(&mut console, "WhoPlaysDialog", "who plays, of two profiles");
     Ok(())
 }
 
