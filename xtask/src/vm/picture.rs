@@ -70,6 +70,8 @@ pub enum Shown {
     BootScene,
     /// Anything drawn on the background, which still takes a good share.
     Screen,
+    /// A screen darkened behind a dialog.
+    Dimmed,
     /// Anything else, such as text on black.
     Other,
 }
@@ -212,10 +214,7 @@ impl Picture {
             return Shown::Nothing;
         }
         let ground = self.pixels[0];
-        let is_background = ground
-            .iter()
-            .zip(BG_BASE)
-            .all(|(&a, b)| a.abs_diff(b) <= BLEND_ERROR);
+        let is_background = is_near(ground, BG_BASE);
         let is_central =
             |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_WORD_AREA;
         let mut drawn = 0;
@@ -230,8 +229,14 @@ impl Picture {
         let ground_share = (self.pixels.len() - drawn) * 100 / self.pixels.len();
         if drawn == 0 && !differ(ground, BLACK) {
             Shown::Nothing
-        } else if !is_background || ground_share < SCREEN_GROUND_SHARE {
+        } else if ground_share < SCREEN_GROUND_SHARE {
             Shown::Other
+        } else if !is_background {
+            if is_dimmed_background(ground) {
+                Shown::Dimmed
+            } else {
+                Shown::Other
+            }
         } else if drawn == 0 {
             Shown::Background
         } else if only_central {
@@ -359,6 +364,22 @@ impl Picture {
     }
 }
 
+/// Whether `a` is `b`, but for what a cross-fade leaves.
+fn is_near(a: Colour, b: Colour) -> bool {
+    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= BLEND_ERROR)
+}
+
+/// Whether `ground` is the background under a black veil, whatever its opacity.
+fn is_dimmed_background(ground: Colour) -> bool {
+    let [_, _, light] = ground;
+    let [_, _, full] = BG_BASE;
+    let veiled = BG_BASE.map(|channel| {
+        let dimmed = u16::from(channel) * u16::from(light) / u16::from(full);
+        u8::try_from(dimmed).unwrap_or(u8::MAX)
+    });
+    (1..full).contains(&light) && is_near(ground, veiled)
+}
+
 fn differ(a: Colour, b: Colour) -> bool {
     a.iter().zip(b).any(|(&a, b)| a.abs_diff(b) >= COLOUR_STEP)
 }
@@ -482,6 +503,15 @@ mod tests {
             (upright(BLACK, &[([20, 0, 29, 2], [0xff; 3])]), Shown::Other),
             (upright(HOME, &[([10, 10, 160, 100], BLACK)]), Shown::Other),
             (home(), Shown::Screen),
+            (
+                upright([0x06, 0x07, 0x08], &[([40, 30, 80, 70], PANEL)]),
+                Shown::Dimmed,
+            ),
+            (
+                upright([0x0c, 0x0d, 0x0f], &[([40, 30, 80, 70], PANEL)]),
+                Shown::Dimmed,
+            ),
+            (upright([0x0c, 0x04, 0x0f], &[]), Shown::Other),
         ] {
             assert_eq!(picture.shown(), shown);
         }

@@ -57,7 +57,7 @@ use crate::state::{
     Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
     NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
     ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
-    SystemButton, UpdateRow, UpdateStep, Warning,
+    SystemButton, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -202,7 +202,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 98] = [
+        let changes: [(bool, Notify); 99] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -522,6 +522,10 @@ impl ShellController {
             (
                 before.sleep_minutes != after.sleep_minutes,
                 Self::sleep_minutes_changed,
+            ),
+            (
+                before.sleep_on_tv_minutes != after.sleep_on_tv_minutes,
+                Self::sleep_on_tv_minutes_changed,
             ),
             (before.picture != after.picture, Self::picture_changed),
             (before.surround != after.surround, Self::surround_changed),
@@ -1718,10 +1722,6 @@ impl ShellController {
         self.view.settings_place
     }
 
-    pub(crate) fn update_row(&self) -> ffi::UpdateRow {
-        self.view.update.row
-    }
-
     pub(crate) fn update_step(&self) -> ffi::UpdateStep {
         self.view.update.step
     }
@@ -1776,6 +1776,10 @@ impl ShellController {
 
     pub(crate) fn sleep_minutes(&self) -> i32 {
         self.view.sleep_minutes
+    }
+
+    pub(crate) fn sleep_on_tv_minutes(&self) -> i32 {
+        self.view.sleep_on_tv_minutes
     }
 
     pub(crate) fn picture(&self) -> ffi::Picture {
@@ -1955,6 +1959,7 @@ struct View {
     ui_scale: f64,
     screen_off_minutes: i32,
     sleep_minutes: i32,
+    sleep_on_tv_minutes: i32,
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
@@ -2279,7 +2284,6 @@ impl TitleView {
 /// The update of the system.
 #[derive(Clone, PartialEq)]
 struct UpdateView {
-    row: ffi::UpdateRow,
     step: ffi::UpdateStep,
     version: String,
     /// -1 unless it is being applied.
@@ -2293,11 +2297,6 @@ impl UpdateView {
     fn of(shell: &Shell) -> Self {
         let update = shell.system_update();
         Self {
-            row: match update.row() {
-                None => ffi::UpdateRow::NoUpdateRow,
-                Some(UpdateRow::Install) => ffi::UpdateRow::InstallRow,
-                Some(UpdateRow::Restart) => ffi::UpdateRow::RestartRow,
-            },
             step: match shell.settings_screen().place() {
                 Place::UpdateStage { step, .. } => update_step(step),
                 _ => ffi::UpdateStep::NoUpdateStep,
@@ -2324,6 +2323,7 @@ impl UpdateView {
 
 fn update_step(step: UpdateStep) -> ffi::UpdateStep {
     match step {
+        UpdateStep::Waiting => ffi::UpdateStep::UpdateStageWaiting,
         UpdateStep::Found(_) => ffi::UpdateStep::UpdateStageFound,
         UpdateStep::Applying => ffi::UpdateStep::UpdateStageApplying,
         UpdateStep::Ready => ffi::UpdateStep::UpdateStageReady,
@@ -2591,6 +2591,7 @@ impl View {
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
             sleep_minutes: minutes(preferences.sleep_after.minutes()),
+            sleep_on_tv_minutes: minutes(preferences.sleep_after_on_tv.minutes()),
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
@@ -2812,6 +2813,7 @@ fn system_button(button: Option<SystemButton>) -> ffi::SystemButton {
         Some(SystemButton::Profile) => ffi::SystemButton::ProfileButton,
         Some(SystemButton::Import) => ffi::SystemButton::ImportButton,
         Some(SystemButton::Settings) => ffi::SystemButton::SettingsButton,
+        Some(SystemButton::Power) => ffi::SystemButton::PowerButton,
     }
 }
 
@@ -2822,7 +2824,6 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Network(_) => ffi::SettingsPlace::AtNetwork,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
-        Place::Update => ffi::SettingsPlace::AtUpdate,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
         Place::About => ffi::SettingsPlace::AtAbout,
         Place::FactoryReset(_) => ffi::SettingsPlace::AtFactoryReset,
@@ -2866,11 +2867,13 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::InterfaceSize => ffi::SettingsRow::InterfaceSizeRow,
         SettingsRow::ScreenOff => ffi::SettingsRow::ScreenOffRow,
         SettingsRow::SleepAfter => ffi::SettingsRow::SleepAfterRow,
+        SettingsRow::SleepAfterOnTv => ffi::SettingsRow::SleepAfterOnTvRow,
         SettingsRow::Picture => ffi::SettingsRow::PictureRow,
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
+        SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::WiredConnection => ffi::SettingsRow::WiredRow,
@@ -2890,7 +2893,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
 }
 
 /// A delay as the view takes it: 0 for never.
-fn minutes(delay: Option<u8>) -> i32 {
+fn minutes(delay: Option<u16>) -> i32 {
     delay.map_or(0, i32::from)
 }
 
@@ -3229,14 +3232,16 @@ mod tests {
             sections.settings_rows
                 == [
                     ffi::SettingsRow::InterfaceSizeRow,
+                    ffi::SettingsRow::ReducedMotionRow,
                     ffi::SettingsRow::ScreenOffRow,
                     ffi::SettingsRow::PictureRow,
-                    ffi::SettingsRow::SurroundRow,
                     ffi::SettingsRow::FillScreenRow,
+                    ffi::SettingsRow::SurroundRow,
                 ]
         );
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Left);
+        press(&mut shell, Action::Down);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
@@ -3245,10 +3250,10 @@ mod tests {
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
-        assert_eq!(menu.settings_focus, 2);
+        assert_eq!(menu.settings_focus, 3);
         assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
-        assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 30));
+        assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 10));
         assert!(menu.picture == ffi::Picture::SoftPicture);
         Ok(())
     }

@@ -272,7 +272,7 @@ impl Driver {
         self.controller.press(Press::A)?;
         self.wait(&[IMPORT_FINISHED])?;
         self.capture("import-done")?;
-        // Go to home.
+        // OK.
         self.controller.press(Press::A)?;
         self.capture("home-imported")
     }
@@ -334,8 +334,8 @@ impl Driver {
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, its row, then Update on the stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A, Press::A])?;
+        // Over Factory reset and About: System update, then Update on its stage.
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }
