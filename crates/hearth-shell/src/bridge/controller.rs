@@ -106,6 +106,7 @@ pub mod ffi {
         NoButton,
         ImportButton,
         SettingsButton,
+        PowerButton,
         ProfileButton,
     }
 
@@ -139,7 +140,6 @@ pub mod ffi {
         AtNetwork,
         AtLanguage,
         AtDateAndTime,
-        AtUpdate,
         AtUpdateStage,
         AtAbout,
         AtFactoryReset,
@@ -162,11 +162,13 @@ pub mod ffi {
         InterfaceSizeRow,
         ScreenOffRow,
         SleepAfterRow,
+        SleepAfterOnTvRow,
         PictureRow,
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
         ButtonsInGamesRow,
+        VolumeSettingRow,
         InterfaceSoundsRow,
         VibrationRow,
         WiredRow,
@@ -505,20 +507,12 @@ pub mod ffi {
         DangerTone,
     }
 
-    /// The row of the System update page.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum UpdateRow {
-        NoUpdateRow,
-        InstallRow,
-        RestartRow,
-    }
-
     /// What the stage of the update shows.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum UpdateStep {
         NoUpdateStep,
+        UpdateStageWaiting,
         UpdateStageFound,
         UpdateStageApplying,
         UpdateStageReady,
@@ -745,7 +739,6 @@ pub mod ffi {
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
-        #[qproperty(UpdateRow, update_row, READ = update_row, NOTIFY = update_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
@@ -800,6 +793,7 @@ pub mod ffi {
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
         #[qproperty(i32, sleep_minutes, READ = sleep_minutes, NOTIFY = sleep_minutes_changed)]
+        #[qproperty(i32, sleep_on_tv_minutes, READ = sleep_on_tv_minutes, NOTIFY = sleep_on_tv_minutes_changed)]
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
@@ -1115,7 +1109,6 @@ pub mod ffi {
         fn who_plays_marked(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
-        fn update_row(self: &ShellController) -> UpdateRow;
         fn update_step(self: &ShellController) -> UpdateStep;
         /// The version offered, being applied or ready.
         fn update_version(self: &ShellController) -> QString;
@@ -1144,8 +1137,11 @@ pub mod ffi {
         fn ui_scale(self: &ShellController) -> f64;
         /// The "Screen off after" setting, in minutes; 0 for never.
         fn screen_off_minutes(self: &ShellController) -> i32;
-        /// The "Sleep after" setting, in minutes; 0 for never.
+        /// How long before the console sleeps while its own screen shows the
+        /// picture, in minutes; 0 for never.
         fn sleep_minutes(self: &ShellController) -> i32;
+        /// The same, while an external display shows it.
+        fn sleep_on_tv_minutes(self: &ShellController) -> i32;
         /// How games' pixels are drawn.
         fn picture(self: &ShellController) -> Picture;
         /// What fills the screen around a game's picture.
@@ -1376,6 +1372,8 @@ pub mod ffi {
         fn screen_off_minutes_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn sleep_minutes_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sleep_on_tv_minutes_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn picture_changed(self: Pin<&mut ShellController>);
         #[qsignal]
