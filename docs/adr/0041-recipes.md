@@ -1,6 +1,6 @@
 # 0041: Recipes: native games, apps and player engines, in developer mode
 
-Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console), [a catalogue by the project owner](#a-catalogue-by-the-project-owner)). Amends [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md) and [0034](0034-button-layouts-of-games.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision.
+Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console), [a catalogue by the project owner](#a-catalogue-by-the-project-owner), [apps](#apps)). Amends [0011](0011-input-focus-in-the-compositor.md), [0012](0012-shell-protocol-input-and-outputs.md), [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md), [0034](0034-button-layouts-of-games.md), [0035](0035-on-screen-keyboard.md) and [0038](0038-home-goes-home.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision.
 
 ## Context
 Some programs worth having on a console are neither a file for an engine nor a Windows game:
@@ -143,13 +143,31 @@ So a program that mixes its data, its settings and its saves in one directory, o
 - **What the image offers** is the C library, a POSIX shell, the graphics drivers with OpenGL and Vulkan, and the client libraries of Wayland and PipeWire. A program brings the rest, draws on Wayland, since there is no X server, and can be used with a controller alone. It looks for controllers in `/dev/input`: one that knows them only through udev, whose database and events do not reach the sandbox, sees none and needs another build. Hearth cannot check this; the documentation of the format says so.
 
 ### Apps
-As on the Switch, where a video app sits on the HOME Menu beside the games, an app is a tile like any other:
-- **On home** it is in the recent row, in the same order. In the library it is in the tab "All" and in a tab "Apps", hidden when there is none, as every empty tab is.
-- **One program at a time.** Opening an app while a game is paused asks to close the game, and the reverse, as between two games. HOME pauses an app: its film or music stops, and nothing plays behind the menus.
-- **Its words are an app's**: "Close app", no play time, no buttons layout, "data" instead of "save".
-- **The screen stays on** while it is in front: the idle timers do not run then, as for a game.
+An app is a program that is not a game: a film client, a media centre, a client for games played on another machine. `type = "app"` declares it, and an update cannot change the type. It has a tile, opens, pauses and closes as a game does, by the same engine and in the same sandbox. It is never presented as a game.
+- **On home** it is in the recent row among the games, as a video app is on the HOME Menu of the Switch: an app just used is one button away. It takes a place by the later of its last opening by the current profile and its installation, as a game does. The 12 places, and the Library tile past them with its number, count games and apps together, so an app is always on home or in the library.
+- **In the library** apps have a tab of their own, "Apps", the last one, hidden while there is none, as every empty tab is. No other tab shows one. When there are apps, the tab "All" reads "Games". The library opens on its first tab that is not empty, and the number beside its title is that of the games, or of the apps on their tab. That tab is ordered by last opening, with no sort or filter.
+- **What an app does not have**: play time, favourite, buttons page, and any word about saves. The library keeps the date an app was last opened, for each profile, and no duration.
+- **Its words**: "Open", "Close app", "Remove app", "App details", and "data" where a game has saves, on the storage page too. The dialog that closes a program to open another reads "To open <title>" and "Close and open" for an app. The warning of lost progress depends on the program being closed: a game has it, an app does not, wherever the console closes one.
+- **"Who's watching?"** takes the place of "Who's playing?" in the same dialog, under the same rules. `{home}` is the profile's, so each one has their own sign-ins and history without the app knowing of profiles.
+- **One program at a time.** Opening a game while an app is open asks to close the app, and the reverse, as between two games. HOME pauses an app, and its tile has the badge "Paused": its film or music stops, and nothing plays behind home.
+- **The quick menu** is the one of a game, and the app goes on under it, in view, so the volume of a film is set by ear. Its block shows the app's art and title, without play time or session. Its entries are those of a game, with "Close app".
+- **`network` waits for one more thing.** A game unit can reach the microphone today, by the PipeWire socket ([engine manifest](../../protocols/engine-manifest.md#sandbox)). No recipe gets a network before that socket is limited to playback.
 - **Without a network** the app says so itself. Hearth neither greys its tile nor warns.
-- **Video** decoded by the GPU uses the render node the sandbox already gives. The image needs the VA-API drivers, unverified.
+- **Video** decoded by the GPU uses the render node the sandbox already gives. The image has the VA-API driver of AMD, in Mesa, and gains `libva` and the driver of Intel. Unverified on a GPU.
+
+#### Dimming and sleep
+A film being watched keeps the console awake. An app left on its menus, or on a paused film, does not: nobody plays it, unlike a game.
+- **The app says when it plays**, with the standard Wayland protocol for this, `idle-inhibit-unstable-v1`, which the compositor offers to apps only: the shell tells it, in `hearth_shell_v1`, that the program it starts is an app. An inhibitor counts while its surface is on the screen, under the quick menu too. An app that never asks is put to sleep in the middle of a film, which the documentation of the format says.
+- **Otherwise the idle timers run** over an app in front, under the quick menu too, with the settings of the player. The shell gets no input then, so it takes the activity from the compositor: `get_idle_notification` of `ext-idle-notify-v1` ([0012](0012-shell-protocol-input-and-outputs.md)), which takes inhibitors into account.
+- **The timers start anew** when an inhibitor stops counting, when an app comes to the front and when the console wakes. So a film that ends after two hours leaves the whole delay, not an instant.
+- **While the screen is dimmed or off**, the compositor keeps controllers, keyboard and touch from the app. The first press only wakes the screen.
+- **A controller that turns itself off during a film**, as they do when left alone, does not stop it. While an inhibitor counts, the loss of a controller, even the last, shows a notice only. The dialog or the state of [feedback.md](../design/feedback.md) opens once nothing plays.
+- **Four hours without a press** end the effect of an inhibitor, until the next press. The compositor counts them. The Switch puts itself to sleep after four hours of media too, when its option that suspends this is off ([Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22353)). It also bounds a program that asks all the time, as some libraries do by default. "Sleep after: Never" still means never.
+- **Paused by HOME**, an app changes nothing: home is in front and its timers run.
+
+#### What an app can be told
+- **A pause coming.** A film client has a position to send before it is frozen. An app that wants to know connects to the Unix socket named by `HEARTH_LIFECYCLE`, in the runtime directory of its unit, which `hearth-native` serves to one connection. On `Pause()`, for HOME, sleep or any other cause, it gets the line `pause`, and answers `ready` when it is done. The engine waits 1 s at most, then syncs and returns, within the 2 s of `org.hearth.Game1`. On `Resume()` it gets `resume`. A late `ready` is ignored, and anything else closes the connection. A program that does not connect is frozen as a game is.
+- **The keyboard.** With `keyboard = "on-request"`, for apps only, the on-screen keyboard opens when the app enables `text-input-v3`, and closes when it disables it. If the player closes the keyboard, it stays closed until the app enables it again; an enabling that only follows the return of the focus, after the quick menu for instance, does not count. The shell tells the compositor this key with the type. This is a promise of the recipe's author, that the app does so only for a field the player chose. Without it the rule of [0035](0035-on-screen-keyboard.md) holds, and the player opens the keyboard from the quick menu.
 
 ### Installing
 1. **The downloads.** For each, the shell looks on the mounted drives for a file of its `size`, whatever its name, and copies it while computing its SHA-256. If none is right, it downloads the file when the console is connected, and otherwise names the file to put on the drive. Nothing is unpacked before its SHA-256 is right.
@@ -192,7 +210,7 @@ Some projects publish nothing the rules above can use: a Flatpak or a distributi
 The project owner also publishes a public catalogue of recipes, for programs that Hearth does not review. It has a repository of its own, but the same owner, and exists for Hearth: calling it separate would not change who answers for it. The owner agrees to answer for what it lists.
 - **Hearth does not lead to it.** The code, the image and the documentation neither ship, name, suggest nor link to it. This record says that it exists, to be honest about it, and no more. It is a source like any other, which the player adds, without any privilege in the format or in the shell.
 - **What it accepts.** Code written independently of the original game, or released by those who hold its rights. Code reconstructed by hand from the original's is neither: it needs an exception, named and justified in the catalogue itself. There is no exception to the refusals below.
-- **What it refuses.** A program that needs or carries a key, a firmware or an encrypted console program, or that circumvents a protection in any other way; a recipe or a download that holds data of a commercial game, or its code translated by a machine. It does not take recipes that name the files of a console game either, which the research [below](#what-changes-in-other-records) does not cover.
+- **What it refuses.** A program that needs or carries a key, a firmware or an encrypted console program, or that circumvents a protection in any other way; a recipe or a download that holds data of a commercial game, edited or not, or its code translated by a machine. It does not take recipes that name the files of a console game either, which the research [below](#what-changes-in-other-records) does not cover.
 - **Builds made for Hearth** can be published with it, under the rules above and these.
 - **A contested recipe** is removed quickly: the catalogue gives a contact for that.
 
@@ -204,8 +222,12 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **0020, the player's files.** Its import shows every file and says nothing of what is needed. A recipe's author can now name what is needed, and Hearth shows only what matches. Hearth itself still knows no file, and its documentation names none.
 - **0020, network.** For a recipe, `network` is a property of the game or app. It is still never a switch the player manages. Its unverified points hold back the recipes that set it.
 - **0020, opaque engines** (`control = "none"`) get the socket families of 0037 in the same empty network, and `SDL_JOYSTICK_DISABLE_UDEV=1`. Program runtimes open a netlink socket to watch addresses, and some end when it is refused.
-- **0029.** An engine still knows nothing of profiles, but a program can be given the player's name. Beside the directories of games, `saves/<profile id>/` holds those of shared data, named by the SHA-256 of `hearth shared 1\n` and their `id`; the library keeps their titles and origins, and measures and deletes them as it does saves. The unit of a game that has some binds that directory too, which the [engine manifest](../../protocols/engine-manifest.md#sandbox) will say.
+- **0029.** `plays` also holds the last opening of an app by a profile, with no play time. An engine still knows nothing of profiles, but a program can be given the player's name. Beside the directories of games, `saves/<profile id>/` holds those of shared data, named by the SHA-256 of `hearth shared 1\n` and their `id`; the library keeps their titles and origins, and measures and deletes them as it does saves. The unit of a game that has some binds that directory too, which the [engine manifest](../../protocols/engine-manifest.md#sandbox) will say.
 - **0034.** A recipe takes the place of `[buttons.<system>]`, with actions for buttons. What a game sees for a button can be several, so `set_game_buttons` takes an ordered list for each, in a new version of the protocol. A layout can leave an action on no button.
+- **0011.** An app in front receives no input while the screen is dimmed or off.
+- **0012.** `ext-idle-notify-v1` serves an app in front too, beside secondary outputs.
+- **0038.** The idle timers run under the quick menu when it is over an app.
+- **0035.** The keyboard opens by itself for an app whose recipe says that it asks.
 - **0031.** The id of a game from a recipe comes from the recipe, not from its data. `setup/` also holds a preparation. The whole of `content/` can be replaced, by an update.
 - **0037.** What it changes in the protocols for `pc` applies to `native`: several Wayland connections, `wl_keyboard`, the socket families, what `Pause()` stops.
 - **The legal review** behind 0020 did not consider sources, Hearth downloading a program, nor a recipe that names the player's files. Research made since (2026-12-23, kept outside the repository) found no obstacle to sources the player adds, to their downloads, nor to naming files of PC games that nothing protects. It is not a lawyer's opinion, and does not settle how the rules on links apply to a recipe, so none of the three ships in Hearth without one. The catalogue, already public, does not wait for it: that is the risk its owner accepts. A recipe without `[[file]]`, with its downloads on a drive, does not wait for it.
@@ -221,7 +243,10 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **One generic page of options for every program**, or none: the player would set the language, the name and the buttons again in each.
 - **Settings files that Hearth fills in**: each program has its own format, and Hearth would write over what the player changed. The recipe's script knows its program.
 - **Actions that press a key of a keyboard**: InputPlumber can, but each controller would need a virtual keyboard beside its gamepad. A recipe can give the function a combination of buttons in the program's own settings.
-- **Apps on a screen of their own**, apart from the games: one more place to go to, for the few a console has.
+- **Apps on a screen of their own**, or on a button of the system row: one more place to go to, for the few a console has, and the system row is for what every console has.
+- **Apps among the games of the library**: a film client is not a game, and would be in the way in their tabs, counts and sorts.
+- **An app that never lets the console sleep**, as a game: a menu left on a television would stay on all night.
+- **Sound as the sign that a film plays**: menus have music, and a film has silence.
 - **A game kept paused behind an app**: two programs open at once, against the rule that one is, for memory that small consoles do not have.
 
 ## Consequences
@@ -233,7 +258,7 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **Combinations need a patch of InputPlumber.** A mapping can already send several buttons, read in its source at the pinned commit, but it sends them 80 ms apart, for the shortcuts of another system. A second press or a change of focus in between would mix with the late ones, and one could reach the menus. With the patch, the buttons of a mapping are pressed at once, in order, and released at once, as a single one is. Unverified on a device.
 - The image gains the Vulkan loader and drivers, which it does not have yet. The games of 0032 need both.
 - The page "Buttons" is to be designed for names longer than a button's mark, and for actions on no button ([content.md](../design/content.md#buttons-of-a-game)).
-- To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test.
+- To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test, keeps the console awake only while it plays, and sends its position before a pause; the activity of a controller seen by the compositor while an app has it, without which the console would sleep under a player who browses.
 
 ## What would change it
 - A legal opinion against the catalogue, or a claim that its rules do not settle: it closes. Hearth changes only if the opinion also reaches sources, as the next point says.
@@ -241,5 +266,5 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - Programs published for Windows only that are worth having: the engine of 0037 has the same layers, so a later format could name it.
 - A game made for a USB accessory, which the sandbox does not give: a capability to decide for that kind of device, as 0020 says.
 - Back buttons, on the controllers that have them: the best place for an action, but not among the twelve that 0034 moves.
-- Programs that stop and wait for a text, and know it: they could ask Hearth for the keyboard, and learn whether the text was confirmed or cancelled. [0035](0035-on-screen-keyboard.md) has the player open it, since most programs do not say when a field wants text.
+- Programs that stop and wait for a text, and need to learn whether it was confirmed or cancelled: `text-input-v3` does not say it.
 - An app whose sound must go on behind the menus, such as music: it would need a rule for a program that is not in front.
