@@ -2,8 +2,8 @@ import QtQuick
 import Hearth.Design
 
 // A profile in a row of profiles: its avatar, then its name on at most two
-// lines. The focus ring stays inside the column.
-// A change to it that takes long shows a spinner over a scrim.
+// lines. The focus ring stays inside the column. A change to this profile that
+// takes long shows a spinner over a scrim.
 Item {
     id: root
 

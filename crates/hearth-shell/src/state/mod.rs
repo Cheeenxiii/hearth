@@ -1260,10 +1260,10 @@ impl Shell {
         &self.screen
     }
 
-    /// Opens text entry over home, Settings or Profiles, which asks for one text at a
-    /// time; `answer` gets the text, or none when the player cancels or
-    /// leaves that screen. The list of what a button does closes. The letters
-    /// stand as the player last chose.
+    /// Opens text entry over home, Settings or Profiles, which asks for one
+    /// text at a time; `answer` gets the text, or none when the player cancels
+    /// or leaves that screen. The list of what a button does closes. The
+    /// letters stand as the player last chose.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
         self.set_button_choice(None);
@@ -2356,6 +2356,7 @@ impl Shell {
                 Vec::new()
             }
             Input::Played { game, play } => {
+                self.profiles.played(&game, play);
                 let in_row = self.recent().slot(self.home.recent_focus);
                 let Some(game) = self.library.set_play(game, play) else {
                     return Vec::new();

@@ -156,7 +156,7 @@
     <message>
         <source>Close and switch</source>
         <extracomment>A button: closes the open game, for another profile to play.</extracomment>
-        <translation>Fermer et changer de profil</translation>
+        <translation>Fermer et changer</translation>
     </message>
     <message>
         <source>To switch to %1</source>
@@ -371,10 +371,6 @@
 </context>
 <context>
     <name>ForgetNetworkDialog</name>
-    <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
     <message>
         <source>Forget</source>
         <extracomment>Makes the console forget a network.</extracomment>

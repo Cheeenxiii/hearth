@@ -2546,7 +2546,6 @@ impl Expect<'_> {
             "first-boot" => self.phase() == FIRST_BOOT_PHASE,
             // The shell has no such phase yet.
             "installer" => false,
-            // Settings has no section for the network.
             "text-for-network" => self.text_for_network,
             "several-profiles" => self.profiles > 1,
             "profiles-full" => self.profiles == MAX_PROFILES,

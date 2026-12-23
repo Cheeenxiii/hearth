@@ -231,7 +231,7 @@ A power cut during Applying leaves the running version untouched; its record doe
 | Step | Template | Text |
 |---|---|---|
 | Explain | T4 Stage | Title "Factory reset". Body "Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version <current>." When an update waits for the restart, the last sentence is "The update to version <new> is kept." Control group: button "Back" (focused), then below it button "Erase everything" |
-| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and every profile with its saves will be deleted. This can't be undone." (with one game: "1 game and its saves will be deleted. This can't be undone."; with no game: "Profiles, saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
+| Confirm | T6 Dialog over the stage | Title "Erase everything?". Body "<n> games and every profile with its saves will be deleted. This can't be undone." (with one game: "1 game and every profile with its saves will be deleted. This can't be undone."; with no game: "Profiles, saves and settings will be deleted. This can't be undone."). Buttons "Cancel" (focused), "Erase" |
 | Restart | Boot scene | [Power off and restart](#power-off-and-restart), then [Boot](#boot) |
 | After | T4 Stage | [First boot](#first-boot), step 1 |
 

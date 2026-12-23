@@ -364,9 +364,10 @@ impl Session<'_> {
     /// pictures, one of them for a profile added to a console without games,
     /// the notices and the dialog of the battery, the recent row scrolled to
     /// its end, then, past the row's slots, the library and the HOME menu over
-    /// it, and from `PLAYED_LIBRARY` the level indicator, "Who's playing?"
-    /// from a tile and from the options of a game, the level indicator over a
-    /// game played, moved to the display and back, and closed, with its options before it is played and while it is paused,
+    /// it, and from `PLAYED_LIBRARY` "Who's playing?" from a tile and from the
+    /// options of a game, the level indicator over home and over a game
+    /// played, moved to the display and back, and closed, with its options
+    /// before it is played and while it is paused,
     /// the dialog of the battery over it, and a slow launch cancelled, or
     /// into `IMPORT_LIBRARY` an import from a USB drive, then an update of
     /// the system; returns what the checks found.

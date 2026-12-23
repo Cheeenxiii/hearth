@@ -136,6 +136,14 @@ impl Profiles {
         self.tile = Tile::Profile(current);
     }
 
+    /// A session was recorded for the current profile: a history that waits to
+    /// show gets it too.
+    pub(super) fn played(&mut self, game: &GameId, play: Play) {
+        if let Some(history) = &mut self.next_history {
+            history.insert(game.clone(), play);
+        }
+    }
+
     /// The profiles shown, oldest first.
     pub fn listed(&self) -> impl Iterator<Item = &Profile> {
         self.list
@@ -814,8 +822,9 @@ impl Shell {
     }
 
     /// Shows the history of a new current profile, once home does not keep
-    /// still for a launch, until the game hides it. The focus of the recent row stays on its game, or goes to the
-    /// first slot when the row does not show it any more.
+    /// still for a launch, which it does until the game hides it. The focus of
+    /// the recent row stays on its game, or goes to the first slot when the
+    /// row does not show it any more.
     pub(super) fn show_next_history(&mut self) -> Vec<Effect> {
         let game_in_front = matches!(self.foreground, Some(Some(_)));
         if self.current_launch().is_some() || (self.screen.shows_the_game() && !game_in_front) {

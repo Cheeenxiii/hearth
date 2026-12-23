@@ -14,22 +14,6 @@ Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and s
 
 ## Avatars
 
-The pictures a player chooses from are square JPEG files of 384 x 384 pixels, each made to fill a disc. They come in seven collections, one per tab, in this order:
-
-| Directory | Tab | Pictures | Work | Licence |
-|---|---|---|---|---|
-| `cubes` | Cubes | 40 | Models of [Cube Pets](https://kenney.nl/assets/cube-pets) 3.0 by Kenney, rendered | CC0-1.0 |
-| `people` | People | 40 | Avatar styles [Jonna](https://www.dicebear.com/styles/jonna/) and Jonna Kids by DiceBear | CC0-1.0 |
-| `cuddly` | Cuddly | 30 | Avatar styles [Bears](https://www.dicebear.com/styles/bears/), Cats and Dogs by DiceBear | CC0-1.0 |
-| `birds-and-cats` | Birds and cats | 30 | [Cat Avatar Generator](https://framagit.org/Deevad/cat-avatar-generator) by David Revoy | CC-BY-4.0 |
-| `round-animals` | Round animals | 30 | [Animal Pack Redux](https://kenney.nl/assets/animal-pack-redux) by Kenney | CC0-1.0 |
-| `emoji` | Emoji | 28 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft, 3D style | MIT |
-| `prints` | Prints | 24 | Details of prints and drawings by Ohara Koson, from the Rijksmuseum | Public domain (CC-PDM-1.0) |
-
-The README of each directory holds the exact sources, the credits and what was changed; every collection but Prints has a plain background behind the drawing. A profile stores `<directory>/<file name without .jpg>` (`cubes/fox`), unique across the collections. A picture that has shipped is never renamed or moved to another collection; one that a later version drops shows as an unknown one. The order in a tab is that of `crates/hearth-design/src/avatars.rs`.
-
-## Avatars
-
 The pictures a player chooses from ([content.md](content.md#pictures)) are square JPEG files of 384 x 384 pixels, each made to fill the disc of an [Avatar](design-system.md#components). They come in seven collections, one per tab, in this order:
 
 | Directory | Tab | Pictures | Work | Licence |
