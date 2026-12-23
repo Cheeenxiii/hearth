@@ -27,7 +27,7 @@ use hearth_games::{
     SeenButtons, Surround, SystemId,
 };
 use hearth_library::{Candidate, Game, NotImported, Play, Reason};
-use hearth_wireless::bluetooth;
+use hearth_wireless::{bluetooth, network};
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -42,15 +42,17 @@ use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
+use crate::network_view::NetworkView;
 use crate::settings::{LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
-    DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption,
-    GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level, Light, LightChange,
-    MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, Prompt,
-    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
+    Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption, GamePage,
+    HomeView, Identity, ImportStep, Input, KeyboardEvent, Level, Light, LightChange, MenuEntry,
+    MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind, Outcome, Place, PowerRequest,
+    Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Subject,
+    SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -73,6 +75,7 @@ pub struct Services {
     pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
     pub bluetooth: Sender<bluetooth::Command>,
+    pub network: Sender<network::Command>,
 }
 
 pub struct ShellControllerRust {
@@ -179,7 +182,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 85] = [
+        let changes: [(bool, Notify); 87] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -437,6 +440,11 @@ impl ShellController {
                 Self::settings_section_changed,
             ),
             (
+                before.settings_sections != after.settings_sections,
+                Self::settings_sections_changed,
+            ),
+            (before.network != after.network, Self::network_changed),
+            (
                 before.settings_rows != after.settings_rows,
                 Self::settings_rows_changed,
             ),
@@ -599,6 +607,12 @@ impl ShellController {
             Effect::Bluetooth(command) => {
                 if self.services.bluetooth.try_send(command).is_err() {
                     error!("nothing follows Bluetooth any more");
+                }
+                return;
+            }
+            Effect::Network(command) => {
+                if self.services.network.try_send(command).is_err() {
+                    error!("nothing follows the network any more");
                 }
                 return;
             }
@@ -1479,10 +1493,15 @@ impl ShellController {
 
     pub(crate) fn settings_sections(&self) -> QList<i32> {
         list(
-            Section::ALL
-                .into_iter()
-                .map(|section| settings_section(section).repr),
+            self.view
+                .settings_sections
+                .iter()
+                .map(|section| section.repr),
         )
+    }
+
+    pub(crate) fn network_view(&self) -> &NetworkView {
+        &self.view.network
     }
 
     pub(crate) fn console_version(&self) -> QString {
@@ -1598,6 +1617,8 @@ struct View {
     import: ImportView,
     settings_place: ffi::SettingsPlace,
     settings_section: ffi::SettingsSection,
+    settings_sections: Vec<ffi::SettingsSection>,
+    network: NetworkView,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
     settings_page_focus: i32,
@@ -1913,7 +1934,7 @@ impl View {
             menu_dialog_focus: dialog_focus(menu_dialog),
             dialog_target: match home_dialog.map(|dialog| dialog.confirm) {
                 Some(Confirm::Switch { to }) => index(to),
-                None | Some(Confirm::Close | Confirm::StopImport | Confirm::Erase) => -1,
+                _ => -1,
             },
             options_open: options.is_some(),
             details_open: options.is_some_and(|options| options.page == Some(GamePage::Details)),
@@ -2006,6 +2027,12 @@ impl View {
             keyboard_layout: shell.arrangement().name(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
+            settings_sections: shell
+                .settings_sections()
+                .into_iter()
+                .map(settings_section)
+                .collect(),
+            network: NetworkView::of(shell),
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
             game_buttons: shell.game_buttons(),
         }
@@ -2025,6 +2052,7 @@ impl View {
                 .clone_from(&before.prompted_controller);
         }
         self.first_boot = self.first_boot.after(&before.first_boot);
+        self.network = self.network.after(&before.network);
         if !self.import.open {
             self.import = ImportView {
                 open: false,
@@ -2093,15 +2121,19 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
         Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
+        Some(Confirm::ForgetNetwork) => ffi::Dialog::ForgetNetworkDialog,
+        Some(Confirm::Joining) => ffi::Dialog::JoiningDialog,
+        Some(Confirm::JoinFailed) => ffi::Dialog::JoinFailedDialog,
     }
 }
 
-/// 0 for the safe button, 1 for the other.
+/// The place of the focused button; 0 without a dialog.
 fn dialog_focus(dialog: Option<Dialog>) -> i32 {
-    match dialog.map(|dialog| dialog.focus) {
-        Some(DialogButton::Confirm) => 1,
-        None | Some(DialogButton::Cancel) => 0,
-    }
+    let focused = dialog.and_then(|dialog| {
+        let mut buttons = dialog.confirm.buttons().iter();
+        buttons.position(|&button| button == dialog.focus)
+    });
+    focused.map_or(0, index)
 }
 
 fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
@@ -2171,6 +2203,7 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
     match place {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
+        Place::Network(_) => ffi::SettingsPlace::AtNetwork,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::About => ffi::SettingsPlace::AtAbout,
@@ -2183,6 +2216,8 @@ fn settings_page_focus(settings: &SettingsScreen) -> i32 {
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
+        Place::Network(NetworkRow::Connection) => 0,
+        Place::Network(NetworkRow::Forget) => 1,
         Place::FactoryReset(ResetButton::Back) => 0,
         Place::FactoryReset(ResetButton::Erase) => 1,
         Place::Sections | Place::Rows | Place::About => -1,
@@ -2199,6 +2234,7 @@ fn settings_section(section: Section) -> ffi::SettingsSection {
         Section::Display => ffi::SettingsSection::DisplaySection,
         Section::Sound => ffi::SettingsSection::SoundSection,
         Section::Controllers => ffi::SettingsSection::ControllersSection,
+        Section::Network => ffi::SettingsSection::NetworkSection,
         Section::Region => ffi::SettingsSection::RegionSection,
         Section::System => ffi::SettingsSection::SystemSection,
     }
@@ -2216,6 +2252,10 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::WiredConnection => ffi::SettingsRow::WiredRow,
+        SettingsRow::Wifi => ffi::SettingsRow::WifiRow,
+        SettingsRow::Network(_) => ffi::SettingsRow::NetworkRow,
+        SettingsRow::OtherNetwork => ffi::SettingsRow::OtherNetworkRow,
         SettingsRow::Language => ffi::SettingsRow::LanguageRow,
         SettingsRow::KeyboardLayout => ffi::SettingsRow::KeyboardLayoutRow,
         SettingsRow::TimeZone => ffi::SettingsRow::ZoneRow,
@@ -2401,6 +2441,9 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
         NoticeKind::ControllerConnected => ffi::NoticeKind::ControllerConnected,
         NoticeKind::ControllerDisconnected => ffi::NoticeKind::ControllerDisconnected,
+        NoticeKind::NetworkNeedsAccount => ffi::NoticeKind::NetworkNeedsAccount,
+        NoticeKind::NetworkTooOld => ffi::NoticeKind::NetworkTooOld,
+        NoticeKind::WifiBlocked => ffi::NoticeKind::WifiBlocked,
     }
 }
 

@@ -250,11 +250,25 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
-    function entryTitle(subject) {
-        if (subject === TextEntryView.Password)
+    readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
+
+    // `network` is the name of the network that the player joins.
+    function entryTitle(subject, network) {
+        switch (subject) {
+        case TextEntryView.Password:
             return qsTr("Password");
-        //: The title of the screen where the player types a name.
-        return qsTr("Name");
+        case TextEntryView.NetworkPassword:
+            //: %1 is the name of a Wi-Fi network.
+            return qsTr("Password for %1").arg(network);
+        case TextEntryView.WrongPassword:
+            //: %1 is the name of a Wi-Fi network.
+            return qsTr("Wrong password for %1").arg(network);
+        case TextEntryView.NetworkName:
+            return qsTr("Network name");
+        default:
+            //: The title of the screen where the player types a name.
+            return qsTr("Name");
+        }
     }
 
     // What a key of the on-screen keyboard reads when it is not a character.
@@ -481,6 +495,12 @@ QtObject {
         case Shell.ControllerDisconnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 disconnected").arg(count);
+        case Shell.NetworkNeedsAccount:
+            return qsTr("The console can't join a network that needs a user account");
+        case Shell.NetworkTooOld:
+            return qsTr("The console can't join a network whose protection is too old");
+        case Shell.WifiBlocked:
+            return wifiBlocked;
         default:
             return "";
         }

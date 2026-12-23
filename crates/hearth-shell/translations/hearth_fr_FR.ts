@@ -241,6 +241,31 @@
     </message>
 </context>
 <context>
+    <name>ForgetNetworkDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <extracomment>Makes the console forget a network.</extracomment>
+        <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Oublier %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>The console will need its password to join it again.</source>
+        <translation>La console aura besoin de son mot de passe pour s’y connecter à nouveau.</translation>
+    </message>
+    <message>
+        <source>The console won&apos;t join it by itself any more.</source>
+        <translation>La console ne s’y connectera plus automatiquement.</translation>
+    </message>
+</context>
+<context>
     <name>GameButtons</name>
     <message>
         <source>Back</source>
@@ -710,6 +735,59 @@
     </message>
 </context>
 <context>
+    <name>JoinDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Looking for %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Recherche de %1</translation>
+    </message>
+    <message>
+        <source>Connecting to %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Connexion à %1</translation>
+    </message>
+</context>
+<context>
+    <name>JoinFailedDialog</name>
+    <message>
+        <source>The network is out of range or turned off.</source>
+        <translation>Le réseau est hors de portée ou éteint.</translation>
+    </message>
+    <message>
+        <source>No network with this name was found. Check the name and that the network is turned on.</source>
+        <translation>Aucun réseau de ce nom n’a été trouvé. Vérifiez le nom et que le réseau est allumé.</translation>
+    </message>
+    <message>
+        <source>Only a less protected network with this name is in range. If the router was replaced, forget this network, then connect again.</source>
+        <translation>Seul un réseau moins protégé de ce nom est à portée. Si la box a été remplacée, oubliez ce réseau, puis reconnectez-vous.</translation>
+    </message>
+    <message>
+        <source>The network accepted the console, then didn&apos;t answer. Restarting the router may help.</source>
+        <translation>Le réseau a accepté la console, puis n’a plus répondu. Redémarrer la box peut aider.</translation>
+    </message>
+    <message>
+        <source>The network refused the connection or stopped answering.</source>
+        <translation>Le réseau a refusé la connexion ou ne répond plus.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t connect to %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Impossible de se connecter à %1</translation>
+    </message>
+</context>
+<context>
     <name>LibraryView</name>
     <message>
         <source>No games yet</source>
@@ -718,6 +796,25 @@
     <message>
         <source>Copy your games onto a USB drive, then plug it into the console.</source>
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
+    </message>
+</context>
+<context>
+    <name>NetworkPage</name>
+    <message>
+        <source>Disconnect</source>
+        <translation>Se déconnecter</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Se connecter</translation>
+    </message>
+    <message>
+        <source>Forget this network</source>
+        <translation>Oublier ce réseau</translation>
+    </message>
+    <message>
+        <source>The console stays off this network until you connect again.</source>
+        <translation>La console n’utilise plus ce réseau jusqu’à ce que vous vous y reconnectiez.</translation>
     </message>
 </context>
 <context>
@@ -1037,6 +1134,77 @@
     <message>
         <source>Reset</source>
         <translation>Réinitialiser</translation>
+    </message>
+    <message>
+        <source>Known</source>
+        <extracomment>A Wi-Fi network that the console joined before.</extracomment>
+        <translation>Connu</translation>
+    </message>
+    <message>
+        <source>Out of range</source>
+        <translation>Hors de portée</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Connexion…</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Connecté</translation>
+    </message>
+    <message>
+        <source>Needs a user account</source>
+        <extracomment>Why the console cannot join a Wi-Fi network.</extracomment>
+        <translation>Demande un compte</translation>
+    </message>
+    <message>
+        <source>Protection too old</source>
+        <extracomment>Why the console cannot join a Wi-Fi network.</extracomment>
+        <translation>Protection trop ancienne</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Réseau</translation>
+    </message>
+    <message>
+        <source>Wired connection</source>
+        <translation>Connexion filaire</translation>
+    </message>
+    <message>
+        <source>Wi-Fi</source>
+        <translation>Wi-Fi</translation>
+    </message>
+    <message>
+        <source>Other network</source>
+        <translation>Autre réseau</translation>
+    </message>
+    <message>
+        <source>Connected by cable.</source>
+        <translation>Connecté par câble.</translation>
+    </message>
+    <message>
+        <source>Connects when a network cable is plugged in.</source>
+        <translation>Connecte la console quand un câble réseau est branché.</translation>
+    </message>
+    <message>
+        <source>System updates and the clock can use a network. The console works without one.</source>
+        <translation>Les mises à jour et l’horloge peuvent utiliser un réseau. La console s’en passe très bien.</translation>
+    </message>
+    <message>
+        <source>Joins a network that doesn&apos;t show its name.</source>
+        <translation>Pour un réseau qui n’affiche pas son nom.</translation>
+    </message>
+    <message>
+        <source>Networks</source>
+        <translation>Réseaux</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Recherche…</translation>
+    </message>
+    <message>
+        <source>No Wi-Fi network in range.</source>
+        <translation>Aucun réseau Wi-Fi à portée.</translation>
     </message>
 </context>
 <context>
@@ -1629,6 +1797,32 @@
     <message>
         <source>The console couldn&apos;t be reset</source>
         <translation>La console n’a pas pu être réinitialisée</translation>
+    </message>
+    <message>
+        <source>Turned off by a switch on this device</source>
+        <translation>Coupé par un interrupteur de l’appareil</translation>
+    </message>
+    <message>
+        <source>Password for %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Mot de passe de %1</translation>
+    </message>
+    <message>
+        <source>Wrong password for %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Mot de passe incorrect pour %1</translation>
+    </message>
+    <message>
+        <source>Network name</source>
+        <translation>Nom du réseau</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t join a network that needs a user account</source>
+        <translation>La console ne peut pas utiliser un réseau qui demande un compte</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t join a network whose protection is too old</source>
+        <translation>La console ne peut pas utiliser un réseau à la protection trop ancienne</translation>
     </message>
 </context>
 <context>

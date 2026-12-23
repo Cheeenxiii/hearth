@@ -14,7 +14,8 @@ Rectangle {
     property real leadingWidth: icon !== "" ? metrics.iconRow : 0
     property bool focused: false
     property bool selected: false
-    // Whether a pending request holds the row, which does nothing meanwhile.
+    // Whether the row is greyed: a pending request holds it, or what it does
+    // is not possible.
     property bool held: false
     property color tint: held ? Tokens.textDisabled : Tokens.textPrimary
     // The height of its lines of text.

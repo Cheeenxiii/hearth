@@ -33,8 +33,11 @@ use hearth_shell::state::{
 };
 
 use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
+use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
-use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, found};
+use console::{
+    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, NETWORK, OTHER_GAME, found, network, wifi,
+};
 
 const CHECK: &str = include_str!("check.qml");
 /// Which of `UiScale::ALL` a process checks.
@@ -48,7 +51,9 @@ const SIZES: [&str; 5] = [
     "3840x2160",
 ];
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 6] = [GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE];
+const NAMES: [&str; 7] = [
+    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, NETWORK,
+];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
 /// The entries of the HOME menu over a game, on a console with every one.
@@ -90,6 +95,7 @@ fn at_this_scale() -> Result<()> {
     let mut check = Check::new(dir.path())?;
     home(&mut check, scale)?;
     settings(&mut check, scale)?;
+    networks(&mut check, scale)?;
     options(&mut check, scale)?;
     home_menu(&mut check, scale)?;
     importing(&mut check, scale)?;
@@ -297,6 +303,187 @@ fn region(check: &mut Check, scale: UiScale) -> Result<()> {
         );
         console.presses(&[Action::Back, Action::Down]);
     }
+    Ok(())
+}
+
+/// Settings > Network, its pages and its dialogs.
+fn networks(check: &mut Check, scale: UiScale) -> Result<()> {
+    let link = |network: NetworkId, link| Some(network::Connection { network, link });
+    let secured = |known| network(Security::Passphrase, Some(Signal::Good), known);
+    let scenes: [(&str, Wifi); 9] = [
+        ("searching", wifi(vec![])),
+        ("a new network", wifi(vec![secured(false)?])),
+        ("a known network", wifi(vec![secured(true)?])),
+        (
+            "a network out of range",
+            wifi(vec![
+                network(Security::Passphrase, None, true)?,
+                secured(false)?,
+            ]),
+        ),
+        (
+            "a network that needs an account",
+            wifi(vec![network(
+                Security::Enterprise,
+                Some(Signal::Weak),
+                false,
+            )?]),
+        ),
+        (
+            "a network too old",
+            wifi(vec![network(
+                Security::Outdated,
+                Some(Signal::Fair),
+                false,
+            )?]),
+        ),
+        ("connecting", {
+            let network = secured(true)?;
+            Wifi {
+                connection: link(network.id.clone(), Link::Connecting),
+                ..wifi(vec![network])
+            }
+        }),
+        ("connected", {
+            let network = secured(true)?;
+            Wifi {
+                connection: link(network.id.clone(), Link::Connected),
+                ..wifi(vec![network])
+            }
+        }),
+        (
+            "Wi-Fi blocked",
+            Wifi {
+                hardware_blocked: true,
+                ..wifi(vec![])
+            },
+        ),
+    ];
+    for (scene, state) in scenes {
+        let mut console = Console::new(1, scale)?;
+        console.networks(state);
+        console.open_networks();
+        let mut settings = |console: &mut Console, shows: &str, place: &str| {
+            let scene = format!("settings, Network, {scene}, {place}");
+            check.home(console, shows, &scene);
+        };
+        settings(&mut console, "SettingsView", "a network");
+        console.press(Action::Up);
+        settings(&mut console, "SettingsView", "Wi-Fi");
+        console.press(Action::Up);
+        settings(&mut console, "SettingsView", "the wired connection");
+        console.presses(&[Action::Down; 3]);
+        settings(&mut console, "SettingsView", "the last row");
+    }
+
+    let mut console = Console::new(1, scale)?;
+    console.networks(wifi(vec![]));
+    console.open_networks();
+    for _ in 0..10 {
+        console.input(Input::Tick);
+    }
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, no network in range",
+    );
+
+    for (kind, security) in [("secured", Security::Passphrase), ("open", Security::Open)] {
+        let known = network(security, Some(Signal::Good), true)?;
+        let mut console = Console::new(1, scale)?;
+        console.networks(Wifi {
+            connection: link(known.id.clone(), Link::Connected),
+            ..wifi(vec![known])
+        });
+        console.open_networks();
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "NetworkPage",
+            &format!("settings, page of the {kind} network in use"),
+        );
+        console.press(Action::Down);
+        check.home(
+            &mut console,
+            "NetworkPage",
+            &format!("settings, page of the {kind} network, on Forget"),
+        );
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "ForgetNetworkDialog",
+            &format!("forgetting the {kind} network"),
+        );
+    }
+    joins(check, scale, &wifi(vec![secured(true)?]))
+}
+
+/// The dialogs of a join and its text entries, from the page of the known network
+/// of `wifi`.
+fn joins(check: &mut Check, scale: UiScale, wifi: &Wifi) -> Result<()> {
+    let joining = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.networks(wifi.clone());
+        console.open_networks();
+        console.presses(&[Action::Accept; 2]);
+        Ok(console)
+    };
+    let joined = &wifi.networks[0];
+    check.home(&mut joining()?, "JoinDialog", "joining a network");
+    for reason in [
+        network::Failure::OutOfRange,
+        network::Failure::NoAddress,
+        network::Failure::Other,
+        network::Failure::WrongPassphrase,
+    ] {
+        let mut console = joining()?;
+        console.networks(Wifi {
+            failure: Some(network::JoinFailure {
+                network: joined.id.clone(),
+                reason,
+            }),
+            ..wifi.clone()
+        });
+        let shows = if reason == network::Failure::WrongPassphrase {
+            "Keyboard"
+        } else {
+            "JoinFailedDialog"
+        };
+        check.home(&mut console, shows, &format!("a join failed, {reason:?}"));
+    }
+    let refused = |console: &mut Console, refusal| {
+        let command = network::Command::Join {
+            network: joined.id.clone(),
+            passphrase: None,
+        };
+        console.input(Input::Network(network::Event::Refused(command, refusal)));
+    };
+    let mut console = joining()?;
+    refused(&mut console, network::Refusal::LessProtected);
+    check.home(
+        &mut console,
+        "JoinFailedDialog",
+        "a less protected network in range",
+    );
+    let mut console = joining()?;
+    refused(&mut console, network::Refusal::PassphraseNeeded);
+    check.home(&mut console, "Keyboard", "text entry, a network's password");
+
+    let mut console = Console::new(1, scale)?;
+    console.networks(wifi.clone());
+    console.open_networks();
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(&mut console, "Keyboard", "text entry, a network's name");
+    for typed in NETWORK.chars() {
+        console.input(Input::Typing(text_entry::Input::Typed(typed)));
+    }
+    console.press(Action::Option);
+    check.home(&mut console, "JoinDialog", "looking for a network");
+    console.input(Input::Network(network::Event::Found {
+        ssid: joined.id.ssid.clone(),
+        network: None,
+    }));
+    check.home(&mut console, "JoinFailedDialog", "a name not found");
     Ok(())
 }
 
@@ -657,6 +844,22 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         console.input(Input::RequestRefused(request));
         notice(&mut console, &format!("notice of a refused {request:?}"));
     }
+
+    for security in [Security::Enterprise, Security::Outdated] {
+        let mut console = Console::new(1, scale)?;
+        console.networks(wifi(vec![network(security, Some(Signal::Good), false)?]));
+        console.open_networks();
+        console.press(Action::Accept);
+        notice(&mut console, &format!("notice of a network, {security:?}"));
+    }
+    let mut console = Console::new(1, scale)?;
+    console.networks(Wifi {
+        hardware_blocked: true,
+        ..wifi(vec![])
+    });
+    console.open_networks();
+    console.press(Action::Accept);
+    notice(&mut console, "notice of Wi-Fi blocked");
 
     let mut console = Console::new(3, scale)?;
     console.input(Input::ResetRefused);

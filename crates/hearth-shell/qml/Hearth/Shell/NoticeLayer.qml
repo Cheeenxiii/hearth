@@ -207,6 +207,10 @@ Item {
                     return "monitor";
                 case Shell.ControllerDisconnected:
                     return "game-controller";
+                case Shell.NetworkNeedsAccount:
+                case Shell.NetworkTooOld:
+                case Shell.WifiBlocked:
+                    return "wifi-high";
                 case Shell.NotSavedStorageFull:
                     return "hard-drive";
                 case Shell.GamesToImport:

@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 72] = [
+const QML_FILES: [&str; 77] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -56,6 +56,10 @@ const QML_FILES: [&str; 72] = [
     "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
+    "qml/Hearth/Shell/JoinDialog.qml",
+    "qml/Hearth/Shell/JoinFailedDialog.qml",
+    "qml/Hearth/Shell/ForgetNetworkDialog.qml",
+    "qml/Hearth/Shell/NetworkPage.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/EntryField.qml",
@@ -75,6 +79,7 @@ const QML_FILES: [&str; 72] = [
     "qml/Hearth/Shell/HintBar.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/Clock.qml",
+    "qml/Hearth/Shell/SystemStatus.qml",
     "qml/Hearth/Shell/ControllerStatus.qml",
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",

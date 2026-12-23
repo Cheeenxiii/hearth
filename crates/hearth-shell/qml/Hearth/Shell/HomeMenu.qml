@@ -262,11 +262,12 @@ Item {
                 width: parent.width
                 height: metrics.statusBarHeight
 
-                Clock {
+                SystemStatus {
                     anchors.right: parent.right
                     anchors.rightMargin: metrics.marginX - metrics.panelPaddingX
                     anchors.verticalCenter: parent.verticalCenter
                     metrics: metrics
+                    shell: root.shell
                 }
             }
 

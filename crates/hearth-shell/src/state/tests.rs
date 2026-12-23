@@ -8,6 +8,10 @@ use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
 
 use hearth_wireless::bluetooth::{self, DeviceId};
+use hearth_wireless::network::{
+    Command, Failure, JoinFailure, Link, Network, NetworkId, Passphrase, Refusal, Security, Signal,
+    Ssid, State, Wifi, Wired, WiredLink,
+};
 
 use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
@@ -8109,5 +8113,439 @@ fn the_power_key_opens_no_menu_that_nobody_can_use() -> TestResult {
     console.input(Input::SleepAvailable(false));
     assert_eq!(power_key(&mut console), []);
     assert_eq!(console.shell.power_menu(), None);
+    Ok(())
+}
+
+type NetworkResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn network(name: &str, security: Security, signal: Option<Signal>) -> NetworkResult<Network> {
+    let ssid = Ssid::new(name)?;
+    Ok(Network {
+        id: NetworkId { ssid, security },
+        signal,
+        known: false,
+    })
+}
+
+fn secured(name: &str) -> NetworkResult<Network> {
+    network(name, Security::Passphrase, Some(Signal::Good))
+}
+
+fn known(name: &str, signal: Option<Signal>) -> NetworkResult<Network> {
+    Ok(Network {
+        known: true,
+        ..network(name, Security::Passphrase, signal)?
+    })
+}
+
+fn wifi(networks: &[Network]) -> Wifi {
+    Wifi {
+        enabled: true,
+        hardware_blocked: false,
+        networks: networks.to_vec(),
+        connection: None,
+        failure: None,
+    }
+}
+
+fn join_command(network: &Network, passphrase: Option<&str>) -> NetworkResult<Effect> {
+    Ok(Effect::Network(Command::Join {
+        network: network.id.clone(),
+        passphrase: passphrase.map(Passphrase::new).transpose()?,
+    }))
+}
+
+impl Console {
+    /// Settings, on the rows of the Network section.
+    fn on_networks(wifi: Wifi) -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(1)?;
+        console.wifi(wifi);
+        console.open_settings();
+        while console.place().0 != Section::Network {
+            console.press(Action::Down);
+        }
+        console.press(Action::Right);
+        Ok(console)
+    }
+
+    fn network_event(&mut self, event: wireless::Event) -> Vec<Effect> {
+        self.input(Input::Network(event))
+    }
+
+    fn wifi(&mut self, wifi: Wifi) -> Vec<Effect> {
+        self.network_event(wireless::Event::State(Some(State {
+            wifi: Some(wifi),
+            wired: None,
+        })))
+    }
+
+    /// The state once `network` could not be joined.
+    fn join_fails(&mut self, mut wifi: Wifi, network: &Network, reason: Failure) -> Vec<Effect> {
+        wifi.failure = Some(JoinFailure {
+            network: network.id.clone(),
+            reason,
+        });
+        self.wifi(wifi)
+    }
+
+    /// The state once `network` is joined.
+    fn is_joined(&mut self, mut wifi: Wifi, network: &Network) -> Vec<Effect> {
+        for listed in &mut wifi.networks {
+            listed.known |= listed.id == network.id;
+        }
+        wifi.connection = Some(wireless::Connection {
+            network: network.id.clone(),
+            link: Link::Connected,
+        });
+        self.wifi(wifi)
+    }
+
+    /// The names of the rows, and what each network is.
+    fn listed(&self) -> Vec<(String, Standing)> {
+        let networks = self.shell.networks();
+        networks
+            .map(|(network, standing)| (network.id.ssid.to_string(), standing))
+            .collect()
+    }
+
+    fn network_dialog(&self) -> Option<Confirm> {
+        match self.screen() {
+            Screen::Settings { dialog } => dialog.map(|dialog| dialog.confirm),
+            _ => None,
+        }
+    }
+
+    fn text_subject(&self) -> Option<TextSubject> {
+        self.shell.text_entry().map(|(subject, _)| subject)
+    }
+
+    /// Types `text`, and ends the entry with it.
+    fn type_text(&mut self, text: &str) -> Vec<Effect> {
+        for typed in text.chars() {
+            self.typing(text_entry::Input::Typed(typed));
+        }
+        self.press(Action::Option)
+    }
+}
+
+const SCAN: Effect = Effect::Network(Command::Scan(true));
+const STOP_SCAN: Effect = Effect::Network(Command::Scan(false));
+const CANCEL_JOIN: Effect = Effect::Network(Command::CancelJoin);
+const PASSWORD: &str = "correct horse";
+
+#[test]
+fn the_network_section_shows_with_its_hardware() -> NetworkResult {
+    let mut console = Console::new(1)?;
+    let shown = |console: &Console| {
+        let sections = console.shell.settings_sections();
+        sections.contains(&Section::Network)
+    };
+    assert!(!shown(&console), "nothing is known of the hardware");
+    let state = |wifi, wired| wireless::Event::State(Some(State { wifi, wired }));
+    console.network_event(state(None, None));
+    assert!(!shown(&console));
+    let port = Wired {
+        enabled: false,
+        link: WiredLink::Unplugged,
+    };
+    console.network_event(state(None, Some(port)));
+    assert!(shown(&console));
+
+    console.open_settings();
+    console.open_section(Section::Network);
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::WiredConnection));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Network(Command::SetWired(true))]
+    );
+    console.network_event(wireless::Event::State(None));
+    assert!(!shown(&console), "NetworkManager stopped");
+    assert_eq!(console.place().0, Section::Region, "the next section");
+    Ok(())
+}
+
+#[test]
+fn a_network_is_joined_with_its_password() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    assert_eq!(console.press(Action::Accept), [STOP_SCAN]);
+    assert_eq!(console.text_subject(), Some(TextSubject::NetworkPassword));
+    assert_eq!(
+        console.type_text(PASSWORD),
+        [join_command(&home, Some(PASSWORD))?]
+    );
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
+    assert_eq!(console.is_joined(in_range, &home), [SCAN]);
+    assert_eq!(console.network_dialog(), None);
+    assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
+    assert!(console.shell.wifi_connected());
+    Ok(())
+}
+
+#[test]
+fn a_wrong_password_is_asked_again_with_the_text_typed() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.type_text(PASSWORD);
+    console.join_fails(in_range.clone(), &home, Failure::WrongPassphrase);
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+
+    let corrected = format!("{PASSWORD}s");
+    assert_eq!(
+        console.type_text("s"),
+        [join_command(&home, Some(&corrected))?],
+        "after the text typed before"
+    );
+    assert_eq!(
+        console.join_fails(in_range.clone(), &home, Failure::WrongPassphrase),
+        [],
+        "the failure of the join before"
+    );
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    console.wifi(in_range.clone());
+    console.join_fails(in_range, &home, Failure::WrongPassphrase);
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+    assert_eq!(console.press(Action::Back), [SCAN], "nothing is under way");
+    assert_eq!(console.network_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn a_saved_password_that_is_refused_is_asked_anew() -> NetworkResult {
+    let home = known("Home", Some(Signal::Good))?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    let page = (Section::Network, Place::Network(NetworkRow::Connection));
+    assert_eq!(console.place(), page);
+    assert_eq!(
+        console.press(Action::Accept),
+        [join_command(&home, None)?, STOP_SCAN]
+    );
+    console.join_fails(in_range, &home, Failure::WrongPassphrase);
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+    assert_eq!(console.text().as_deref(), Some(""));
+    console.press(Action::Back);
+    assert_eq!(console.place(), page);
+    Ok(())
+}
+
+#[test]
+fn a_network_that_does_not_show_its_name_is_joined_by_it() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    console.focus_setting(SettingsRow::OtherNetwork);
+    console.press(Action::Accept);
+    assert_eq!(console.text_subject(), Some(TextSubject::NetworkName));
+    let find = |name: &str| Ok::<_, wireless::InvalidSsid>(Command::Find(Ssid::new(name)?));
+    let found = |name: &str, network| {
+        let ssid = Ssid::new(name)?;
+        Ok::<_, wireless::InvalidSsid>(wireless::Event::Found { ssid, network })
+    };
+    assert_eq!(
+        console.type_text("Atti"),
+        [Effect::Network(find("Atti")?), STOP_SCAN]
+    );
+    assert!(console.shell.looks_for_name());
+    console.network_event(found("Atti", None)?);
+    assert_eq!(console.network_dialog(), Some(Confirm::JoinFailed));
+    assert_eq!(console.shell.join_error(), Some(JoinError::NameNotFound));
+
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(console.press(Action::Accept), [SCAN]);
+    assert_eq!(console.text().as_deref(), Some("Atti"), "the name typed");
+    assert_eq!(
+        console.type_text("c"),
+        [Effect::Network(find("Attic")?), STOP_SCAN]
+    );
+    let attic = secured("Attic")?;
+    console.network_event(found("Attic", Some(attic.id.clone()))?);
+    assert_eq!(console.text_subject(), Some(TextSubject::NetworkPassword));
+    assert_eq!(
+        console.type_text(PASSWORD),
+        [join_command(&attic, Some(PASSWORD))?]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_join_ends_with_its_dialog() -> NetworkResult {
+    let cafe = network("Cafe", Security::Open, Some(Signal::Fair))?;
+    let joining = || {
+        let mut console = Console::on_networks(wifi(std::slice::from_ref(&cafe)))?;
+        console.focus_setting(SettingsRow::Network(0));
+        assert_eq!(
+            console.press(Action::Accept),
+            [join_command(&cafe, None)?, STOP_SCAN]
+        );
+        Ok::<_, Box<dyn std::error::Error>>(console)
+    };
+    for action in [Action::Accept, Action::Back] {
+        assert_eq!(joining()?.press(action), [CANCEL_JOIN, SCAN], "{action:?}");
+    }
+    let mut console = joining()?;
+    assert!(console.press(Action::Guide).contains(&CANCEL_JOIN));
+    let mut console = joining()?;
+    assert!(console.input(Input::GoingToSleep).contains(&CANCEL_JOIN));
+
+    let mut console = joining()?;
+    assert!(!console.press(Action::Quick).contains(&CANCEL_JOIN));
+    assert!(!console.press(Action::Back).contains(&CANCEL_JOIN));
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    Ok(())
+}
+
+#[test]
+fn a_join_that_failed_is_tried_again() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.type_text(PASSWORD);
+    console.join_fails(in_range, &home, Failure::NoAddress);
+    assert_eq!(console.network_dialog(), Some(Confirm::JoinFailed));
+    assert_eq!(console.shell.join_error(), Some(JoinError::NoAddress));
+    console.wait(ACCEPT_SWALLOW_MS);
+    let again = join_command(&home, Some(PASSWORD))?;
+    assert_eq!(console.press(Action::Accept), [again]);
+    let command = Command::Join {
+        network: home.id,
+        passphrase: Passphrase::new(PASSWORD).ok(),
+    };
+    console.network_event(wireless::Event::Refused(command, Refusal::LessProtected));
+    assert_eq!(console.shell.join_error(), Some(JoinError::LessProtected));
+    assert_eq!(console.press(Action::Back), [SCAN]);
+    assert_eq!(console.network_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn the_networks_keep_their_place_until_the_section_opens_again() -> NetworkResult {
+    let (near, far, late) = (secured("Near")?, secured("Far")?, secured("Late")?);
+    let mut console = Console::on_networks(wifi(&[near.clone(), far.clone()]))?;
+    let names = |console: &Console| {
+        let listed = console.listed().into_iter();
+        listed.map(|(name, _)| name).collect::<Vec<_>>()
+    };
+    console.wifi(wifi(&[late.clone(), far.clone(), near.clone()]));
+    assert_eq!(names(&console), ["Near", "Far", "Late"]);
+    console.wifi(wifi(&[far.clone(), near.clone()]));
+    assert_eq!(names(&console), ["Near", "Far", "Late"], "none goes");
+
+    console.focus_setting(SettingsRow::OtherNetwork);
+    let new = secured("New")?;
+    console.wifi(wifi(&[new.clone(), far.clone(), near.clone()]));
+    assert_eq!(names(&console), ["Near", "Far", "Late"], "nor pushes it");
+    console.press(Action::Up);
+    assert_eq!(names(&console), ["Near", "Far", "Late", "New"]);
+
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Up);
+    assert_eq!(names(&console), ["New", "Far", "Near"]);
+    Ok(())
+}
+
+#[test]
+fn a_search_without_result_says_so_and_goes_on() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    assert_eq!(console.shell.network_search(), Some(Search::Searching));
+    assert_eq!(console.wait(SEARCH_MS), []);
+    assert_eq!(console.shell.network_search(), Some(Search::NothingInRange));
+    console.wifi(wifi(&[secured("Home")?]));
+    assert_eq!(console.shell.network_search(), None);
+    assert_eq!(console.listed(), [("Home".into(), Standing::New)]);
+    Ok(())
+}
+
+#[test]
+fn a_network_forgotten_out_of_range_goes_and_leaves_the_focus_in_place() -> NetworkResult {
+    let (gone, home) = (known("Attic", None)?, known("Home", None)?);
+    let mut console = Console::on_networks(wifi(&[gone.clone(), home.clone()]))?;
+    console.wait(SEARCH_MS);
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), [], "it asks first");
+    assert_eq!(console.network_dialog(), Some(Confirm::ForgetNetwork));
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Network(Command::Forget(gone.id))]
+    );
+    assert_eq!(console.place(), (Section::Network, Place::Rows));
+    console.wifi(wifi(&[home]));
+    assert_eq!(console.listed(), [("Home".into(), Standing::OutOfRange)]);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
+    Ok(())
+}
+
+#[test]
+fn a_network_the_console_cannot_join_says_why() -> NetworkResult {
+    let networks = [
+        network("Office", Security::Enterprise, Some(Signal::Good))?,
+        network("Attic", Security::Outdated, Some(Signal::Good))?,
+    ];
+    let mut console = Console::on_networks(wifi(&networks))?;
+    for (row, notice) in [
+        (0, NoticeKind::NetworkNeedsAccount),
+        (1, NoticeKind::NetworkTooOld),
+    ] {
+        console.focus_setting(SettingsRow::Network(row));
+        console.press(Action::Accept);
+        assert_eq!(console.text_subject(), None);
+        let shown = console.notice_kinds();
+        assert!(shown.iter().any(|(kind, _)| **kind == notice), "{shown:?}");
+    }
+    let blocked = Wifi {
+        hardware_blocked: true,
+        ..wifi(&networks)
+    };
+    let mut console = Console::on_networks(wifi(&networks))?;
+    assert_eq!(console.wifi(blocked), [STOP_SCAN]);
+    assert_eq!(console.listed(), []);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Wifi));
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    let shown = console.notice_kinds();
+    assert!(
+        shown
+            .iter()
+            .any(|(kind, _)| **kind == NoticeKind::WifiBlocked)
+    );
+    Ok(())
+}
+
+#[test]
+fn wifi_turned_off_closes_what_its_networks_opened() -> NetworkResult {
+    let home = secured("Home")?;
+    let mut console = Console::on_networks(wifi(std::slice::from_ref(&home)))?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    assert!(console.text_subject().is_some());
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.wifi(off);
+    assert_eq!(console.text_subject(), None);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Wifi));
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Network(Command::SetWifi(true))]
+    );
     Ok(())
 }

@@ -1357,7 +1357,8 @@ hint = ""
 
 [[node]]
 id = "Text entry"
-kind = "layer"
+kind = "screen"
+template = "T8"
 spec = "content.md#text-typed-to-join"
 entry.fresh = "first"
 entry.return = "stable-id"

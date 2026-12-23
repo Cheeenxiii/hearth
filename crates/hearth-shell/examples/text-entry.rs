@@ -98,6 +98,7 @@ fn main() -> anyhow::Result<()> {
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
+    let (network, _network_commands) = async_channel::unbounded();
     let services = Services {
         supervisor,
         power,
@@ -108,6 +109,7 @@ fn main() -> anyhow::Result<()> {
         clock,
         importer,
         bluetooth,
+        network,
     };
 
     hearth_shell::bridge::init();

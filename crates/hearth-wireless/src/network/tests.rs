@@ -1,7 +1,5 @@
 //! The client against a fake NetworkManager, on a private bus.
 
-mod fake;
-
 use std::cell::Cell;
 use std::pin::pin;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -13,17 +11,19 @@ use async_io::Timer;
 use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use hearth_test_inputplumber::SystemBus;
+use hearth_test_networkmanager::{EAP, FakeNetworkManager, Outcome, PSK, SAE};
 use tempfile::TempDir;
 use zbus::connection::Builder;
 use zbus::fdo::MonitoringProxy;
 use zbus::{MatchRule, MessageStream};
 
-use self::fake::{EAP, Fake, Outcome, PSK, Result, SAE};
 use super::bus;
 use super::client::serve_through;
 use super::model::Limits;
 use super::*;
 use crate::test_log::Log;
+
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Longer than the client gathers changes.
@@ -90,9 +90,9 @@ impl Shell {
     }
 
     /// Starts a client and a NetworkManager with these networks in range.
-    fn with(networks: &[(&str, u32, Outcome)]) -> Result<(Shell, Fake)> {
+    fn with(networks: &[(&str, u32, Outcome)]) -> Result<(Shell, FakeNetworkManager)> {
         let shell = Shell::start()?;
-        let manager = Fake::start(shell.bus.address())?;
+        let manager = FakeNetworkManager::start(shell.bus.address())?;
         for (ssid, security, outcome) in networks {
             manager.access_point(ssid, 60, *security)?;
             manager.set_outcome(ssid, *outcome);
@@ -210,7 +210,7 @@ fn eventually(mut done: impl FnMut() -> bool) -> Result {
 const HOME: (&str, u32, Outcome) = ("Home", PSK, Outcome::Works(Some("right password")));
 
 /// A console that knows "Home", and is connected to it.
-fn at_home() -> Result<(Shell, Fake, NetworkId)> {
+fn at_home() -> Result<(Shell, FakeNetworkManager, NetworkId)> {
     let (shell, manager) = Shell::with(&[HOME])?;
     let home = network("Home", Security::Passphrase)?;
     shell.join(&home, Some("right password"))?;
@@ -225,7 +225,7 @@ fn networkmanager_may_be_absent_start_late_and_restart() -> Result {
     shell.ask(Command::SetWifi(false))?;
     assert_eq!(shell.until_refused()?, Refusal::Unavailable);
 
-    let manager = Fake::start(shell.bus.address())?;
+    let manager = FakeNetworkManager::start(shell.bus.address())?;
     manager.access_point("Home", 60, PSK)?;
     manager.set_outcome("Home", HOME.2);
     shell.until_wifi(|wifi| wifi.networks.len() == 1)?;
@@ -507,7 +507,7 @@ fn a_join_that_takes_too_long_fails_and_leaves_nothing() -> Result {
         join: QUIET,
         ..LIMITS
     })?;
-    let manager = Fake::start(shell.bus.address())?;
+    let manager = FakeNetworkManager::start(shell.bus.address())?;
     manager.access_point("Slow", 60, PSK)?;
     manager.set_outcome("Slow", Outcome::Hangs);
     shell.until_wifi(|wifi| wifi.networks.len() == 1)?;
@@ -645,7 +645,7 @@ fn it_scans_only_while_the_page_is_open() -> Result {
 #[test]
 fn a_crowd_of_networks_is_reported_without_a_flood() -> Result {
     let shell = Shell::start()?;
-    let manager = Fake::start(shell.bus.address())?;
+    let manager = FakeNetworkManager::start(shell.bus.address())?;
     let mut access_points = Vec::new();
     for index in 0..80_u8 {
         let ssid = format!("Network {index:02}");
@@ -759,7 +759,12 @@ fn a_hidden_network_found_over_wpa3_is_joined_so_once_out_of_sight() -> Result {
 }
 
 /// A console that knows "Home" by many profiles, and is not connected to it.
-fn with_copies() -> Result<(Shell, Fake, NetworkId, Vec<zbus::OwnedObjectPath>)> {
+fn with_copies() -> Result<(
+    Shell,
+    FakeNetworkManager,
+    NetworkId,
+    Vec<zbus::OwnedObjectPath>,
+)> {
     let (shell, manager, home) = at_home()?;
     shell.ask(Command::Disconnect)?;
     shell.until_wifi(|wifi| wifi.connection.is_none())?;

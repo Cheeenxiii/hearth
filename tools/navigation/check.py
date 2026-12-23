@@ -35,7 +35,7 @@ ACTION = {"button", "on", "when", "target", "effect", "request", "hint", "hint_i
 ACTION_REQUIRED = {"button", "hint"}
 
 KIND = {"screen", "layer", "step", "overlay"}
-TEMPLATE = {f"T{i}" for i in range(1, 8)} | {"boot", "recovery", "plymouth", "layer", "none"}
+TEMPLATE = {f"T{i}" for i in range(1, 9)} | {"boot", "recovery", "plymouth", "layer", "none"}
 PHASE = {"shell", "first-boot", "installer", "boot", "sleep", "failure", "shutdown"}
 EVENT_PHASES = {"shell", "first-boot", "installer"}
 TRIGGER = {"action", "event"}

@@ -103,6 +103,7 @@ pub mod ffi {
     enum SettingsPlace {
         AtSections,
         AtRows,
+        AtNetwork,
         AtLanguage,
         AtDateAndTime,
         AtAbout,
@@ -115,6 +116,7 @@ pub mod ffi {
         DisplaySection,
         SoundSection,
         ControllersSection,
+        NetworkSection,
         RegionSection,
         SystemSection,
     }
@@ -132,6 +134,11 @@ pub mod ffi {
         ButtonsInGamesRow,
         InterfaceSoundsRow,
         VibrationRow,
+        WiredRow,
+        WifiRow,
+        /// One for each of `networks`.
+        NetworkRow,
+        OtherNetworkRow,
         LanguageRow,
         KeyboardLayoutRow,
         ZoneRow,
@@ -140,6 +147,44 @@ pub mod ffi {
         ReducedMotionRow,
         AboutRow,
         FactoryResetRow,
+    }
+
+    /// What a network is to the console.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum NetworkStanding {
+        NewNetwork,
+        /// Joined before, and in range.
+        KnownNetwork,
+        NetworkOutOfRange,
+        ConnectingNetwork,
+        ConnectedNetwork,
+        /// It needs a user account, which the console cannot give.
+        AccountNetwork,
+        /// Its protection is too old for the console to join it.
+        OutdatedNetwork,
+    }
+
+    /// What takes the place of an empty list of networks.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum NetworkSearch {
+        NoSearch,
+        SearchingNetworks,
+        NoNetworkInRange,
+    }
+
+    /// Why a network could not be joined.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum JoinError {
+        NoJoinError,
+        JoinOutOfRange,
+        /// No network has the name typed.
+        NameNotFound,
+        LessProtected,
+        NoAddress,
+        OtherJoinError,
     }
 
     /// How a display shows its picture (`lightRequested`).
@@ -304,6 +349,9 @@ pub mod ffi {
         CloseDialog,
         StopImportDialog,
         EraseDialog,
+        ForgetNetworkDialog,
+        JoiningDialog,
+        JoinFailedDialog,
     }
 
     /// What the Import screen shows.
@@ -396,6 +444,9 @@ pub mod ffi {
         WaitForImport,
         ControllerConnected,
         ControllerDisconnected,
+        NetworkNeedsAccount,
+        NetworkTooOld,
+        WifiBlocked,
     }
 
     /// What the no-controller layer tells the player.
@@ -635,7 +686,17 @@ pub mod ffi {
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
         #[qproperty(bool, vibration, READ = vibration, NOTIFY = vibration_changed)]
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
-        #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
+        #[qproperty(QList_i32, settings_sections, READ = settings_sections, NOTIFY = settings_sections_changed)]
+        #[qproperty(bool, wired_on, READ = wired_on, NOTIFY = network_changed)]
+        #[qproperty(bool, wired_connected, READ = wired_connected, NOTIFY = network_changed)]
+        #[qproperty(bool, wifi_on, READ = wifi_on, NOTIFY = network_changed)]
+        #[qproperty(bool, wifi_blocked, READ = wifi_blocked, NOTIFY = network_changed)]
+        #[qproperty(bool, wifi_connected, READ = wifi_connected, NOTIFY = network_changed)]
+        #[qproperty(QList_QVariant, networks, READ = networks, NOTIFY = network_changed)]
+        #[qproperty(NetworkSearch, network_search, READ = network_search, NOTIFY = network_changed)]
+        #[qproperty(QString, joined_network, READ = joined_network, NOTIFY = network_changed)]
+        #[qproperty(bool, looks_for_name, READ = looks_for_name, NOTIFY = network_changed)]
+        #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
         #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
@@ -842,7 +903,8 @@ pub mod ffi {
         /// focus enters the rows; -1 for none.
         fn settings_focus(self: &ShellController) -> i32;
         /// The focused row of the page that shows, one of `languages` or a
-        /// `ClockRow`, or button of the factory reset, the safe one first; -1 on
+        /// `ClockRow`, that of the connection or the one that forgets of a
+        /// network, or button of the factory reset, the safe one first; -1 on
         /// a page without any and off the pages.
         fn settings_page_focus(self: &ShellController) -> i32;
         /// The "Interface size" setting.
@@ -871,6 +933,26 @@ pub mod ffi {
         fn reduced_motion(self: &ShellController) -> bool;
         /// The sections of the Settings screen, as `SettingsSection` values.
         fn settings_sections(self: &ShellController) -> QList_i32;
+        /// Whether the wired connection is on.
+        fn wired_on(self: &ShellController) -> bool;
+        /// Whether a cable connects the console.
+        fn wired_connected(self: &ShellController) -> bool;
+        fn wifi_on(self: &ShellController) -> bool;
+        /// Whether a switch of the device keeps Wi-Fi off.
+        fn wifi_blocked(self: &ShellController) -> bool;
+        /// Whether the console is connected by Wi-Fi.
+        fn wifi_connected(self: &ShellController) -> bool;
+        /// The networks of the rows, in their order, as maps: `name`,
+        /// `signal` from 1 to 3 (0 out of range), `standing` (a
+        /// `NetworkStanding`), `known` and `secured`.
+        fn networks(self: &ShellController) -> QList_QVariant;
+        fn network_search(self: &ShellController) -> NetworkSearch;
+        /// The name of the network that the player joins, or joined last.
+        fn joined_network(self: &ShellController) -> QString;
+        /// Whether the join under way still looks for the name typed.
+        fn looks_for_name(self: &ShellController) -> bool;
+        /// Why the join failed.
+        fn join_error(self: &ShellController) -> JoinError;
         /// The version of the system; empty when unknown.
         fn console_version(self: &ShellController) -> QString;
         /// The processor's name; empty when unknown.
@@ -1023,6 +1105,10 @@ pub mod ffi {
         fn settings_section_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_rows_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn settings_sections_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]

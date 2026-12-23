@@ -7,10 +7,13 @@
 `device-tablet-fill.svg`, `devices-fill.svg`, `download-simple-bold.svg`,
 `eye-fill.svg`, `eye-slash-fill.svg`, `game-controller-fill.svg`,
 `gear-six-fill.svg`, `globe-bold.svg`, `hard-drive-fill.svg`, `info-fill.svg`,
-`monitor-fill.svg`, `moon-fill.svg`, `play-fill.svg`, `power-bold.svg`,
+`lock-simple-fill.svg`, `monitor-fill.svg`, `moon-fill.svg`,
+`network-fill.svg`, `play-fill.svg`, `power-bold.svg`,
 `speaker-high-fill.svg`, `speaker-x-fill.svg`, `squares-four-fill.svg`,
 `sun-fill.svg`, `usb-fill.svg`,
-`warning-circle-fill.svg`, `warning-fill.svg` and `x-bold.svg`: Phosphor, fill
+`warning-circle-fill.svg`, `warning-fill.svg`, `wifi-high-bold.svg`,
+`wifi-low-bold.svg`, `wifi-medium-bold.svg`, `wifi-none-bold.svg` and
+`x-bold.svg`: Phosphor, fill
 style, and bold for the glyphs that are only lines and for the outline of
 `arrow-fat-up`, from the npm package
 `@phosphor-icons/core` 2.1.1 (<https://github.com/phosphor-icons/core>),

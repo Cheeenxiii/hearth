@@ -17,6 +17,7 @@
 //! The life of a console comes first, at each size: the boot scene while the
 //! library opens, home, a shell that goes and the next one, between which
 //! home stays, and the boot scene again at a shutdown, which waits for it.
+//! Before it, a console with networks in range joins one.
 //!
 //! With 3 games, the language of the system then changes to French, which the
 //! shell follows at once, and the shell plays a game, so that the HOME menu
@@ -33,6 +34,7 @@ mod fixture;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
+mod network;
 mod no_controller;
 mod sink;
 
@@ -222,6 +224,9 @@ pub fn run(args: &Args) -> Result<()> {
     let mut plumber = FakeInputPlumber::start(&bus)?;
     plumber.add_device()?;
     plumber.add_device()?;
+    at_each_size("network", PLAYED_LIBRARY, &|session, data, catalog| {
+        network::capture_all(session, &plumber, data, catalog, engine.manifests())
+    })?;
     at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         lifecycle::capture(session, &engine, data, catalog)

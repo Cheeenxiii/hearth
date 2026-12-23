@@ -1,12 +1,14 @@
-//! A fake NetworkManager on a private bus. It keeps its objects as the properties that the
+//! A fake NetworkManager on a private bus, with a Wi-Fi adapter and a wired port. It keeps its objects as the properties that the
 //! real one publishes, and connects as `src/core` of NetworkManager 1.58.1 does: the order of
 //! the signals, the fate of volatile profiles and the reasons of the failures are its own. What
-//! it leaves out: timing, retries, autoconnection.
+//! it leaves out: timing, retries, autoconnection. Test support only: no product binary depends on
+//! it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
+use anyhow::{Context, Result};
 use async_io::block_on;
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -14,16 +16,23 @@ use zbus::connection::Builder;
 use zbus::message::{Message, Type};
 use zbus::{Connection, DynamicType, MessageStream, OwnedObjectPath, OwnedVariant, Variant};
 
-use super::super::model::{
-    ACCESS_POINT, ACTIVE, DEVICE, Interfaces, MANAGER, PROFILE, Properties, WIRED, WIRELESS,
-};
-use super::super::profile::ReadSettings;
-
-pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Properties = HashMap<String, OwnedVariant>;
+/// The properties of an object, by interface.
+type Interfaces = HashMap<String, Properties>;
+/// The settings of a profile, by section.
+type Settings = HashMap<String, Properties>;
 
 pub const PSK: u32 = 0x100;
 pub const EAP: u32 = 0x200;
 pub const SAE: u32 = 0x400;
+
+const MANAGER: &str = "org.freedesktop.NetworkManager";
+const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const WIRED: &str = "org.freedesktop.NetworkManager.Device.Wired";
+const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
+const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 
 const ROOT: &str = "/org/freedesktop";
 const MANAGER_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -47,7 +56,7 @@ pub enum Outcome {
 struct World {
     objects: HashMap<OwnedObjectPath, Interfaces>,
     /// The settings of the profiles, secrets included.
-    settings: HashMap<OwnedObjectPath, ReadSettings>,
+    settings: HashMap<OwnedObjectPath, Settings>,
     outcomes: HashMap<Vec<u8>, Outcome>,
     /// The networks that do not announce their name, with their RSN security flags.
     hidden: HashMap<Vec<u8>, u32>,
@@ -60,7 +69,7 @@ struct World {
 }
 
 /// One run of NetworkManager, which ends when dropped. The next one can be given its objects.
-pub struct Fake {
+pub struct FakeNetworkManager {
     bus: Connection,
     world: Arc<Mutex<World>>,
 }
@@ -78,9 +87,9 @@ fn no_path() -> OwnedObjectPath {
     OwnedObjectPath::default()
 }
 
-impl Fake {
+impl FakeNetworkManager {
     /// Starts NetworkManager with a Wi-Fi adapter and a wired port without a cable.
-    pub fn start(address: &str) -> Result<Fake> {
+    pub fn start(address: &str) -> Result<FakeNetworkManager> {
         let device = |kind: u32, state: u32| {
             properties(vec![
                 ("DeviceType", kind.into()),
@@ -120,18 +129,18 @@ impl Fake {
                 .collect();
             world.objects.insert(path.try_into()?, interfaces);
         }
-        Fake::run(address, Arc::new(Mutex::new(world)))
+        FakeNetworkManager::run(address, Arc::new(Mutex::new(world)))
     }
 
-    fn run(address: &str, world: Arc<Mutex<World>>) -> Result<Fake> {
+    fn run(address: &str, world: Arc<Mutex<World>>) -> Result<FakeNetworkManager> {
         let mut calls = block_on(
             Builder::address(address)
                 .name(MANAGER)
                 .build_message_stream(),
         )?;
         let bus = Connection::from(&calls);
-        let fake = Fake { bus, world };
-        let served = Fake {
+        let fake = FakeNetworkManager { bus, world };
+        let served = FakeNetworkManager {
             bus: fake.bus.clone(),
             world: Arc::clone(&fake.world),
         };
@@ -159,10 +168,10 @@ impl Fake {
         }
     }
 
-    fn answer(&self, call: &Message) -> Result {
+    fn answer(&self, call: &Message) -> Result<()> {
         let header = call.header();
         let member = header.member().map(ToString::to_string).unwrap_or_default();
-        let path = OwnedObjectPath::from(header.path().ok_or("no path")?.to_owned());
+        let path = OwnedObjectPath::from(header.path().context("no path")?.to_owned());
         let world = &mut *self.world();
         if member != "GetManagedObjects" && member != "GetSettings" {
             world.calls.push(member.clone());
@@ -219,7 +228,7 @@ impl Fake {
             }
             "AddAndActivateConnection2" => {
                 let (settings, device, access_point, options): (
-                    ReadSettings,
+                    Settings,
                     OwnedObjectPath,
                     OwnedObjectPath,
                     Properties,
@@ -253,7 +262,7 @@ impl Fake {
                 self.end(world, WIFI_DEVICE, 2)
             }
             "AddConnection2" => {
-                let (settings, flags, _): (ReadSettings, u32, Properties) = body.deserialize()?;
+                let (settings, flags, _): (Settings, u32, Properties) = body.deserialize()?;
                 let flags = if flags & 1 != 0 { 0 } else { IN_MEMORY };
                 let profile = self.add(world, settings, flags)?;
                 self.reply(call, &(profile, HashMap::<&str, Variant<'_>>::new()))
@@ -263,7 +272,7 @@ impl Fake {
                 self.set(world, &path, PROFILE, "Flags", 0_u32.into())
             }
             "Update2" => {
-                let (mut settings, _, _): (ReadSettings, u32, Properties) = body.deserialize()?;
+                let (mut settings, _, _): (Settings, u32, Properties) = body.deserialize()?;
                 let Some(former) = world.settings.get_mut(&path) else {
                     return self.unknown(call);
                 };
@@ -294,15 +303,15 @@ impl Fake {
         }
     }
 
-    fn reply<B: Serialize + DynamicType>(&self, call: &Message, body: &B) -> Result {
+    fn reply<B: Serialize + DynamicType>(&self, call: &Message, body: &B) -> Result<()> {
         Ok(block_on(self.bus.reply(&call.header(), body))?)
     }
 
-    fn refuse(&self, call: &Message, (name, text): Failed) -> Result {
+    fn refuse(&self, call: &Message, (name, text): Failed) -> Result<()> {
         Ok(block_on(self.bus.reply_error(&call.header(), name, &text))?)
     }
 
-    fn unknown(&self, call: &Message) -> Result {
+    fn unknown(&self, call: &Message) -> Result<()> {
         let name = "org.freedesktop.DBus.Error.UnknownMethod";
         self.refuse(call, (name, "No such object or method".into()))
     }
@@ -313,7 +322,7 @@ impl Fake {
         interface: &str,
         name: &str,
         body: &B,
-    ) -> Result {
+    ) -> Result<()> {
         let destination = None::<&str>;
         block_on(
             self.bus
@@ -329,13 +338,13 @@ impl Fake {
         interface: &str,
         name: &str,
         value: Variant<'_>,
-    ) -> Result {
+    ) -> Result<()> {
         let value = value.try_to_owned()?;
         world
             .objects
             .get_mut(&OwnedObjectPath::try_from(path)?)
             .and_then(|object| object.get_mut(interface))
-            .ok_or("no such object")?
+            .context("no such object")?
             .insert(name.to_owned(), value.clone());
         self.emit(
             path,
@@ -370,7 +379,7 @@ impl Fake {
         Ok(path)
     }
 
-    fn remove(&self, world: &mut World, path: &OwnedObjectPath, interface: &str) -> Result {
+    fn remove(&self, world: &mut World, path: &OwnedObjectPath, interface: &str) -> Result<()> {
         world.objects.remove(path);
         world.settings.remove(path);
         self.emit(
@@ -381,12 +390,7 @@ impl Fake {
         )
     }
 
-    fn add(
-        &self,
-        world: &mut World,
-        settings: ReadSettings,
-        flags: u32,
-    ) -> Result<OwnedObjectPath> {
+    fn add(&self, world: &mut World, settings: Settings, flags: u32) -> Result<OwnedObjectPath> {
         let flags = properties(vec![("Flags", flags.into())])?;
         let path = self.publish(world, "Settings", PROFILE, flags)?;
         world.settings.insert(path.clone(), settings);
@@ -417,9 +421,9 @@ impl Fake {
         Ok(active)
     }
 
-    fn conclude(&self, world: &mut World, device: &str, active: &OwnedObjectPath) -> Result {
-        let profile = active_profile(world, device).ok_or("no profile")?;
-        let settings = world.settings.get(&profile).ok_or("no settings")?;
+    fn conclude(&self, world: &mut World, device: &str, active: &OwnedObjectPath) -> Result<()> {
+        let profile = active_profile(world, device).context("no profile")?;
+        let settings = world.settings.get(&profile).context("no settings")?;
         let ssid = ssid(settings).unwrap_or_default();
         let password = settings
             .get("802-11-wireless-security")
@@ -441,11 +445,11 @@ impl Fake {
     }
 
     /// Ends the connection of a device, for a reason (`NMActiveConnectionStateReason`).
-    fn end(&self, world: &mut World, device: &str, reason: u32) -> Result {
+    fn end(&self, world: &mut World, device: &str, reason: u32) -> Result<()> {
         let Some(profile) = active_profile(world, device) else {
             return Ok(());
         };
-        let active = active(world, device).ok_or("no active connection")?;
+        let active = active(world, device).context("no active connection")?;
         self.emit(&active, ACTIVE, "StateChanged", &(4_u32, reason))?;
         self.set(world, &active, ACTIVE, "State", 4_u32.into())?;
         self.set(world, device, DEVICE, "State", 30_u32.into())?;
@@ -468,7 +472,7 @@ impl Fake {
     }
 
     /// Takes all the access points out of range.
-    pub fn clear_access_points(&self) -> Result {
+    pub fn clear_access_points(&self) -> Result<()> {
         let world = &mut *self.world();
         for path in access_points(world) {
             self.remove(world, &path, ACCESS_POINT)?;
@@ -499,7 +503,7 @@ impl Fake {
         Ok(path)
     }
 
-    pub fn set_strength(&self, access_point: &OwnedObjectPath, strength: u8) -> Result {
+    pub fn set_strength(&self, access_point: &OwnedObjectPath, strength: u8) -> Result<()> {
         let world = &mut *self.world();
         self.set(
             world,
@@ -521,7 +525,12 @@ impl Fake {
     /// Saves this many copies of the only profile.
     pub fn copy_profile(&self, copies: usize) -> Result<Vec<OwnedObjectPath>> {
         let world = &mut *self.world();
-        let settings = world.settings.values().next().ok_or("no profile")?.clone();
+        let settings = world
+            .settings
+            .values()
+            .next()
+            .context("no profile")?
+            .clone();
         (0..copies)
             .map(|_| self.add(world, settings.clone(), 0))
             .collect()
@@ -538,33 +547,33 @@ impl Fake {
     }
 
     /// Makes NetworkManager connect to its only profile by itself, if it is allowed to.
-    pub fn autoconnect(&self) -> Result {
+    pub fn autoconnect(&self) -> Result<()> {
         if self.setting("connection", "autoconnect") == Some(false) {
             return Ok(());
         }
         let world = &mut *self.world();
-        let profile = world.settings.keys().next().ok_or("no profile")?.clone();
+        let profile = world.settings.keys().next().context("no profile")?.clone();
         let active = self.begin(world, WIFI_DEVICE, &profile)?;
         self.conclude(world, WIFI_DEVICE, &active)
     }
 
     /// Ends the wait of a connection that hangs.
-    pub fn resume(&self, ssid: &str, outcome: Outcome) -> Result {
+    pub fn resume(&self, ssid: &str, outcome: Outcome) -> Result<()> {
         self.set_outcome(ssid, outcome);
         let world = &mut *self.world();
-        let active = active(world, WIFI_DEVICE).ok_or("nothing under way")?;
+        let active = active(world, WIFI_DEVICE).context("nothing under way")?;
         self.conclude(world, WIFI_DEVICE, &active)
     }
 
     /// Turns the hardware switch of the radio.
-    pub fn set_hardware_switch(&self, on: bool) -> Result {
+    pub fn set_hardware_switch(&self, on: bool) -> Result<()> {
         let world = &mut *self.world();
         let name = "WirelessHardwareEnabled";
         self.set(world, MANAGER_PATH, MANAGER, name, on.into())
     }
 
     /// Plugs a cable, which connects if a profile says so.
-    pub fn plug_cable(&self) -> Result {
+    pub fn plug_cable(&self) -> Result<()> {
         let world = &mut *self.world();
         self.set(world, WIRED_DEVICE, WIRED, "Carrier", true.into())?;
         self.set(world, WIRED_DEVICE, DEVICE, "State", 30_u32.into())?;
@@ -614,8 +623,8 @@ impl Fake {
 pub struct Stopped(Arc<Mutex<World>>);
 
 impl Stopped {
-    pub fn start(self, address: &str) -> Result<Fake> {
-        Fake::run(address, self.0)
+    pub fn start(self, address: &str) -> Result<FakeNetworkManager> {
+        FakeNetworkManager::run(address, self.0)
     }
 }
 
@@ -646,7 +655,7 @@ fn active_profile(world: &World, device: &str) -> Option<OwnedObjectPath> {
     property(world, &active(world, device)?, ACTIVE, "Connection")
 }
 
-fn ssid(settings: &ReadSettings) -> Option<Vec<u8>> {
+fn ssid(settings: &Settings) -> Option<Vec<u8>> {
     let ssid = settings.get("802-11-wireless")?.get("ssid")?;
     Vec::<u8>::try_from(ssid.clone()).ok()
 }
@@ -655,9 +664,9 @@ fn ssid(settings: &ReadSettings) -> Option<Vec<u8>> {
 /// enough without one (`nm_wifi_utils_complete_connection`).
 fn complete(
     world: &World,
-    mut settings: ReadSettings,
+    mut settings: Settings,
     access_point: &OwnedObjectPath,
-) -> std::result::Result<ReadSettings, Failed> {
+) -> std::result::Result<Settings, Failed> {
     let invalid = |text: &str| {
         let name = "org.freedesktop.NetworkManager.Settings.Connection.InvalidProperty";
         (name, text.to_owned())
