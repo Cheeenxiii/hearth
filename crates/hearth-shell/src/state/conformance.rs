@@ -3339,27 +3339,11 @@ impl State {
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
         // Nothing presses a button.
-        if self.world.controller == Some(None)
-            && matches!(
-                symbol,
-                Symbol::A
-                    | Symbol::OtherA
-                    | Symbol::B
-                    | Symbol::Home
-                    | Symbol::Hold
-                    | Symbol::Quick
-                    | Symbol::Options
-                    | Symbol::Move(_)
-            )
-        {
+        if self.world.controller == Some(None) && symbol.is_button() {
             return None;
         }
         let in_first_boot = self.shell.first_boot().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
-        // Nobody can answer the critical battery dialog.
-        if self.shell.awaits_controller() && self.on_stack(BATTERY_CRITICAL) && symbol.is_button() {
-            return None;
-        }
         match symbol {
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
             Symbol::OtherA if view(&self.shell).node != FIRST_BOOT_CONTROLLER => return None,
@@ -4086,9 +4070,8 @@ fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), 
     Ok(())
 }
 
-/// The open game runs while it is in front of an awake console that something
-/// drives, and only then, but under the critical battery dialog.
-/// What happens to it during a sleep waits for the wake.
+/// The open game runs only while it is in front of an awake console that
+/// something drives, with no critical battery dialog open. What happens to it during a sleep waits for the wake.
 fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let Some(unit) = &state.world.unit else {
         return Ok(());

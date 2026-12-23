@@ -8444,3 +8444,93 @@ fn a_controller_answers_the_critical_dialog_that_opened_without_one() -> TestRes
     assert_eq!(console.shell.critical_dialog(), None);
     Ok(())
 }
+
+#[test]
+fn the_critical_dialog_and_the_no_controller_layer_pause_a_game_once() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    let mut effects = console.unplug_keyboard();
+    effects.extend(console.input(battery(5, Charge::Discharging, Warning::Critical)));
+    assert!(console.shell.critical_dialog_in_front());
+    effects.extend(console.input(battery(5, Charge::Charging, Warning::None)));
+    assert!(console.prompt().is_some());
+    effects.extend(console.connect(1, None));
+    effects.retain(|effect| matches!(effect, Effect::PauseGame | Effect::ResumeGame));
+    assert_eq!(effects, [Effect::PauseGame, Effect::ResumeGame]);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_the_critical_dialog_paused_waits_for_interrupted_controllers() -> TestResult {
+    let mut console = Console::starting(20)?;
+    console.connect(1, None);
+    console.wait(GRACE_MS);
+    console.play(0, UNIT);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    let effects = console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.prompt(), None);
+    assert!(console.connect(2, None).contains(&Effect::ResumeGame));
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_paired_behind_the_critical_dialog_answers_it_from_its_second_press() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::Bluetooth(bluetooth::Event::Adapter(
+        bluetooth::Adapter::On,
+    )));
+    console.input(Input::SleepAvailable(true));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert_eq!(console.unplug_keyboard(), [LISTEN]);
+    console.starts_pairing(GAMEPAD);
+    console.is_paired(GAMEPAD, &[GAMEPAD]);
+    console.connect(1, Some(GAMEPAD));
+    console.controller(ControllerEvent::Active { id: 1 });
+    console.wait(ACCEPT_SWALLOW_MS);
+
+    let asked = Effect::Request(PowerRequest::Sleep);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&keep(GAMEPAD)), "{effects:?}");
+    assert!(!effects.contains(&asked), "{effects:?}");
+    assert!(console.shell.critical_dialog_in_front());
+    assert_eq!(console.press(Action::Accept), [asked]);
+    Ok(())
+}
+
+#[test]
+fn a_wake_without_a_controller_asks_about_the_critical_battery_first() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.play(0, UNIT);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.unplug_keyboard();
+    console.input(Input::GoingToSleep);
+    let mut effects = console.input(Input::Woke);
+    assert!(console.shell.critical_dialog_in_front());
+    effects.extend(console.wait(GRACE_MS));
+    assert_eq!(console.prompt(), None);
+    effects.extend(console.input(battery(5, Charge::Charging, Warning::None)));
+    assert!(console.prompt().is_some());
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.connect(1, None).contains(&Effect::ResumeGame));
+    Ok(())
+}
+
+#[test]
+fn the_count_that_starts_after_an_import_lights_the_screen() -> ImportResult {
+    let mut console = left_alone()?;
+    console.copy(&three_games()?);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(3 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}

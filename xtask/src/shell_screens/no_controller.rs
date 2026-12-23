@@ -1,7 +1,8 @@
-//! A console that no controller is connected to: over home, it asks for one,
-//! pairs the gamepad in pairing mode that it finds, and goes on once
-//! controllers are connected, the dialog of a critical battery first. In French after the first capture, whose strings
-//! are longer.
+//! A console that no controller is connected to: over home, it asks for one and
+//! pairs the gamepad in pairing mode that it finds. The dialog of a critical
+//! battery opens over that, and home shows once controllers are connected and
+//! the dialog is closed. In French after the first capture, whose strings are
+//! longer.
 
 use std::path::Path;
 

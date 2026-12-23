@@ -2374,6 +2374,7 @@ impl Shell {
         if let Some(dialog) = &mut self.critical_dialog {
             if dialog.request != request {
                 *dialog = CriticalDialog::new(request, dialog.over_power_menu, self.now_ms);
+                self.idle.activity(self.now_ms);
                 // Also while a request holds the dialog, whose answer lets A
                 // act again.
                 self.swallow_accept();
@@ -2981,13 +2982,12 @@ impl Shell {
     /// stopped once home hides it. The shell then lets the system go on.
     fn shutting_down(&mut self) -> Vec<Effect> {
         let mut effects = self.woke();
-        let paused = std::mem::take(&mut self.resume_due);
         effects.extend(match self.screen {
             Screen::Playing
             | Screen::HomeMenu {
                 over: MenuOver::Game,
                 ..
-            } if !paused => self.pause(),
+            } => self.pause(),
             Screen::Launching(_)
             | Screen::HomeMenu {
                 over: MenuOver::Launching(_),
@@ -2995,6 +2995,7 @@ impl Shell {
             } => self.cancel_launch(),
             _ => Vec::new(),
         });
+        self.resume_due = false;
         self.release_all();
         self.sleep = Sleep::Awake;
         self.notices.withdraw(self.now_ms);
