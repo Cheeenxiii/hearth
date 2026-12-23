@@ -91,7 +91,7 @@ TYPES = {"meta": "a table", "global_event": "a list of tables", "node": "a list 
 TOGGLE_VERBS = {"Turn on": "Turn off", "Include": "Exclude", "Add to favourites": "Remove from favourites"}
 STATE_HINTS = {"game": ("game-suspended", {"Play": "Resume"}, True),
                "row:toggle": ("toggled-on", TOGGLE_VERBS, True),
-               "row:controller": ("focused-row-confirmed", {"Check": "Choose"}, False)}
+               "row:controller": ("focused-row-confirmed", {"Check": "Next"}, False)}
 ROLE_HINTS = {"tile": {"Open"}, "entry": {"Choose"}, "row": {"Choose"}, "row:field": {"Edit"}}
 EDITING_HINTS = {"A": "Keep", "up-down": "Adjust"}
 EDITING_BACK_HINT = "Cancel"

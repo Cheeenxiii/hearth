@@ -15,6 +15,13 @@ pub struct Battery {
     pub warning: Warning,
 }
 
+impl Battery {
+    /// Whether it runs down with less than `percent` left.
+    pub(super) fn is_short_of(self, percent: u8) -> bool {
+        self.charge == Charge::Discharging && self.percent < percent
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Charge {
     Discharging,
@@ -151,21 +158,41 @@ pub enum CriticalButton {
 impl CriticalDialog {
     pub(super) fn new(request: Option<PowerRequest>, over_power_menu: bool, now_ms: u64) -> Self {
         Self {
-            focus: match request {
-                Some(PowerRequest::Sleep) => CriticalButton::Power(PowerRequest::Sleep),
-                _ => CriticalButton::Dismiss,
-            },
+            focus: Self::safe(request),
             request,
             count: Count::starting(now_ms),
             over_power_menu,
         }
     }
 
+    /// The button that loses nothing.
+    fn safe(request: Option<PowerRequest>) -> CriticalButton {
+        match request {
+            Some(PowerRequest::Sleep) => CriticalButton::Power(PowerRequest::Sleep),
+            _ => CriticalButton::Dismiss,
+        }
+    }
+
+    /// The buttons from the left, the safe one first as in every dialog.
+    pub fn buttons(&self) -> impl Iterator<Item = CriticalButton> + use<> {
+        let (first, second) = match self.request {
+            Some(sleep @ PowerRequest::Sleep) => {
+                (CriticalButton::Power(sleep), Some(CriticalButton::Dismiss))
+            }
+            request => (CriticalButton::Dismiss, request.map(CriticalButton::Power)),
+        };
+        std::iter::once(first).chain(second)
+    }
+
     /// The button that has the focus after a move; none at the edge.
     pub(super) fn focus_after(&self, direction: Direction) -> Option<CriticalButton> {
-        match (direction, self.focus) {
-            (Direction::Left, CriticalButton::Dismiss) => self.request.map(CriticalButton::Power),
-            (Direction::Right, CriticalButton::Power(_)) => Some(CriticalButton::Dismiss),
+        let mut buttons = self.buttons();
+        match direction {
+            Direction::Left => buttons.take_while(|&button| button != self.focus).last(),
+            Direction::Right => {
+                buttons.find(|&button| button == self.focus)?;
+                buttons.next()
+            }
             _ => None,
         }
     }

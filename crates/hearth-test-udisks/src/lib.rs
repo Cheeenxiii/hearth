@@ -50,18 +50,44 @@ impl FakeUdisks {
         let (path, block) = paths(drive.name)?;
         let facts = Drive {
             bus: drive.bus.into(),
+            model: String::new(),
             size: drive.size,
         };
         let filesystem = Filesystem {
             mounts_at: drive.mounts_at.map(Path::to_owned),
             mounted: false,
         };
-        let label = drive.label.into();
+        let device = Block {
+            drive: path.clone(),
+            label: drive.label.into(),
+            symlinks: Vec::new(),
+        };
         let server = self.bus.object_server();
         block_on(async {
             server.at(&path, facts).await?;
-            server.at(&block, Block { drive: path, label }).await?;
+            server.at(&block, device).await?;
             server.at(&block, filesystem).await?;
+            Ok(())
+        })
+    }
+
+    /// Connects a disk without a file system, which `/dev` also names `link`.
+    pub fn connect(&self, name: &str, model: &str, size: u64, link: &Path) -> zbus::Result<()> {
+        let (path, block) = paths(name)?;
+        let facts = Drive {
+            bus: String::new(),
+            model: model.into(),
+            size,
+        };
+        let device = Block {
+            drive: path.clone(),
+            label: String::new(),
+            symlinks: vec![link.to_owned()],
+        };
+        let server = self.bus.object_server();
+        block_on(async {
+            server.at(&path, facts).await?;
+            server.at(&block, device).await?;
             Ok(())
         })
     }
@@ -70,7 +96,10 @@ impl FakeUdisks {
         let (path, block) = paths(name)?;
         let server = self.bus.object_server();
         block_on(async {
-            server.remove::<Filesystem, _>(&block).await?;
+            // A disk without partitions has none.
+            if server.interface::<_, Filesystem>(&block).await.is_ok() {
+                server.remove::<Filesystem, _>(&block).await?;
+            }
             server.remove::<Block, _>(&block).await?;
             server.remove::<Drive, _>(&path).await?;
             Ok(())
@@ -84,8 +113,14 @@ fn paths(name: &str) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)> {
     Ok((object("drives")?.into(), object("block_devices")?.into()))
 }
 
+/// A path as udisks2 gives it: bytes that end with a zero.
+fn bytes(path: &Path) -> Vec<u8> {
+    [path.as_os_str().as_bytes(), b"\0"].concat()
+}
+
 struct Drive {
     bus: String,
+    model: String,
     size: u64,
 }
 
@@ -94,6 +129,11 @@ impl Drive {
     #[zbus(property)]
     fn connection_bus(&self) -> &str {
         &self.bus
+    }
+
+    #[zbus(property)]
+    fn model(&self) -> &str {
+        &self.model
     }
 
     /// False for a USB disk: only its medium could be.
@@ -111,6 +151,7 @@ impl Drive {
 struct Block {
     drive: OwnedObjectPath,
     label: String,
+    symlinks: Vec<PathBuf>,
 }
 
 #[zbus::interface(name = "org.freedesktop.UDisks2.Block")]
@@ -123,6 +164,11 @@ impl Block {
     #[zbus(property)]
     fn id_label(&self) -> &str {
         &self.label
+    }
+
+    #[zbus(property)]
+    fn symlinks(&self) -> Vec<Vec<u8>> {
+        self.symlinks.iter().map(|link| bytes(link)).collect()
     }
 
     #[zbus(property)]
@@ -160,10 +206,7 @@ impl Filesystem {
     #[zbus(property)]
     fn mount_points(&self) -> Vec<Vec<u8>> {
         let mounted = self.mounts_at.as_ref().filter(|_| self.mounted);
-        mounted
-            .map(|at| [at.as_os_str().as_bytes(), b"\0"].concat())
-            .into_iter()
-            .collect()
+        mounted.map(|at| bytes(at)).into_iter().collect()
     }
 
     /// Hearth never writes to a drive: only a read-only mount is accepted.

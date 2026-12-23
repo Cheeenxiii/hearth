@@ -90,7 +90,7 @@ Together the pages hold every printable ASCII character.
 | ≡ (`option`) | Done |
 | B | Cancel |
 
-In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Close". The other buttons are boundaries. Releasing the A that opened the row does nothing.
+In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Back". The other buttons are boundaries. Releasing the A that opened the row does nothing.
 
 The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone, and "Hold for accents" with A before it while the focused letter has variants that the text can take: B keeps its place as the focus crosses the letters. Every key and every variant can be reached with the directions and A. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
 

@@ -148,30 +148,6 @@ Item {
         }
     }
 
-    // Empty: text only.
-    Column {
-        anchors.centerIn: parent
-        visible: root.shell.libraryGames === 0
-        spacing: root.metrics.space4
-
-        UiText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            metrics: root.metrics
-            textStyle: UiText.Title
-            text: qsTr("No games yet")
-        }
-
-        UiText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(implicitWidth, root.metrics.readingWidth)
-            metrics: root.metrics
-            color: Tokens.textSecondary
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            text: qsTr("Copy your games onto a USB drive, then plug it into the console.")
-        }
-    }
-
     Connections {
         target: root.shell
         enabled: root.active
