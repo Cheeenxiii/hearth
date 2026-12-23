@@ -61,6 +61,7 @@ Item {
         anchors.centerIn: parent
         opacity: root.mapped ? 1 : 0
         metrics: metrics
+        shown: root.mapped
 
         Column {
             width: parent.width

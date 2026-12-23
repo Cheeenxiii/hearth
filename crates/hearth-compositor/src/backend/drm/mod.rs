@@ -14,7 +14,6 @@ mod gles;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::PoisonError;
 use std::time::Instant;
 
 use anyhow::Context;
@@ -27,7 +26,7 @@ use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
 use smithay::backend::input::{
-    AbsolutePositionEvent, Event, InputEvent, KeyState, KeyboardKeyEvent, TouchSlot,
+    AbsolutePositionEvent, Event, InputEvent, KeyboardKeyEvent, TouchSlot,
 };
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::element::utils::select_dmabuf_feedback;
@@ -42,7 +41,6 @@ use smithay::backend::udev::{self, UdevBackend, UdevEvent};
 use smithay::desktop::utils::{
     surface_primary_scanout_output, update_surface_primary_scanout_output,
 };
-use smithay::input::keyboard::FilterResult;
 use smithay::output::{Mode, Output, PhysicalProperties, Scale};
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags};
@@ -52,13 +50,12 @@ use smithay::reexports::input::{DeviceCapability, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server as linux_dmabuf;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{DeviceFd, Logical, Point, Raw, SERIAL_COUNTER};
+use smithay::utils::{DeviceFd, Logical, Point, Raw};
 use smithay::wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder, DmabufGlobal};
 
 use crate::backend::{Backend, RenderOutcome};
 use crate::displays::{Description, DisplayDriver};
 use crate::input::keyboards::driver_of_keyboard;
-use crate::input::{self, ShellInput, SystemKey, UiAction};
 use crate::layout::Layer;
 use crate::orientation::PanelOrientation;
 use crate::retained::{Snapshots, ToplevelId};
@@ -806,7 +803,9 @@ fn input_event(state: &mut State, event: InputEvent<LibinputInputBackend>) {
             state.touch_screen_removed(device.sysname());
             state.keyboard_removed(device.sysname());
         }
-        InputEvent::Keyboard { event } => keyboard_key(state, &event),
+        InputEvent::Keyboard { event } => {
+            state.keyboard_key(event.key_code(), event.state(), Event::time_msec(&event));
+        }
         InputEvent::TouchDown { event } => {
             let device = Event::device(&event);
             let point = panel_point(&event);
@@ -835,51 +834,6 @@ fn seat_slot(event: &impl TouchEventSlot) -> TouchSlot {
 /// Where a touch is, from 0 to 1 across the touch screen.
 fn panel_point(event: &impl AbsolutePositionEvent<LibinputInputBackend>) -> Point<f64, Raw> {
     Point::from((event.x_transformed(1), event.y_transformed(1)))
-}
-
-/// Super goes to the shell as Guide and system keys go to the shell; other
-/// keys go to the focused client. Super is recognised before the keyboard
-/// state takes the key, so that its modifier never reaches a client.
-fn keyboard_key(state: &mut State, event: &impl KeyboardKeyEvent<LibinputInputBackend>) {
-    let Some(keyboard) = state.hearth.seat.get_keyboard() else {
-        return;
-    };
-    let keycode = event.key_code();
-    let time_ms = Event::time_msec(event);
-    let key_state = event.state();
-    let pressed = key_state == KeyState::Pressed;
-    let is_super = keyboard.with_xkb_state(state, |context| {
-        let xkb = context.xkb().lock().unwrap_or_else(PoisonError::into_inner);
-        input::is_super(xkb.raw_syms_for_key_in_layout(keycode, xkb.active_layout()))
-    });
-    if is_super {
-        let guide = ShellInput::Action {
-            action: UiAction::Guide,
-            pressed,
-            time_ms,
-        };
-        state.hearth.shell_input(guide, None);
-        return;
-    }
-    let system_key = keyboard.input(
-        state,
-        keycode,
-        key_state,
-        SERIAL_COUNTER.next_serial(),
-        time_ms,
-        |_, _, keysym| match SystemKey::from_keysym(keysym.modified_sym()) {
-            Some(key) => FilterResult::Intercept(key),
-            None => FilterResult::Forward,
-        },
-    );
-    if let Some(key) = system_key {
-        let input = ShellInput::SystemKey {
-            key,
-            pressed,
-            time_ms,
-        };
-        state.hearth.shell_input(input, None);
-    }
 }
 
 #[cfg(test)]

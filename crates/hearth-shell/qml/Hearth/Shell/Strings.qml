@@ -5,6 +5,15 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    id: root
+
+    // In percent; empty while there is nothing to adjust.
+    function level(percent, muted) {
+        if (percent < 0)
+            return "";
+        return muted ? root.muted : String(percent);
+    }
+
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")

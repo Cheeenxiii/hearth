@@ -3,10 +3,9 @@ source = "https://github.com/libretro/Mesen-S"
 commit = "9e4fdeb9b336470bc96beb8765b2e79c86a2da1e"
 # Mesen-S is GPL-3.0-or-later. The build includes the same third-party code as
 # Mesen (see its recipe), plus the public-domain gif.h.
-license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND LicenseRef-public-domain"
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND Zlib AND LicenseRef-public-domain"
 build = [
-    ["make", "-C", "Libretro", "-j{jobs}"],
+    ["make", "-C", "Libretro", "CC=cc -MMD", "CXX=c++ -MMD", "-j{jobs}"],
 ]
 output = "Libretro/mesen-s_libretro.so"
 license_files = ["LICENSE"]
-unverified = ["Utilities/orfanidis_eq.h"]

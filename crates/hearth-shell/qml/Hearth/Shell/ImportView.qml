@@ -55,6 +55,20 @@ Item {
         }
     }
 
+    // The subject of an empty state or of a failure.
+    function icon() {
+        if (needsDrive)
+            return "download-simple";
+        switch (step) {
+        case Shell.ImportDriveRemoved:
+            return "usb";
+        case Shell.ImportStorageFull:
+            return "hard-drive";
+        default:
+            return "";
+        }
+    }
+
     function title() {
         switch (step) {
         case Shell.ImportReading:
@@ -121,7 +135,7 @@ Item {
         shell: root.shell
         metrics: root.metrics
         active: root.active && visible
-        icon: root.needsDrive ? "download-simple" : ""
+        icon: root.icon()
         title: root.title()
         body: root.body()
         //: %1 and %2 are sizes, such as "1.3 GB".
@@ -205,6 +219,7 @@ Item {
 
                         width: stage.controlWidth
                         metrics: root.metrics
+                        icon: "usb"
                         text: modelData.label !== "" ? modelData.label : qsTr("USB drive")
                         value: Strings.size(modelData.bytes)
                         cycles: false
@@ -234,20 +249,48 @@ Item {
                 width: parent.width
                 spacing: root.metrics.space3
 
-                UiText {
-                    width: parent.width
-                    metrics: root.metrics
-                    textStyle: UiText.Heading
-                    elide: Text.ElideRight
-                    text: root.shell.importTitle
-                }
+                Row {
+                    id: subject
 
-                UiText {
-                    metrics: root.metrics
-                    textStyle: UiText.Label
-                    color: Tokens.textSecondary
-                    //: Which game is being copied: %L1 is its place among the %L2 games.
-                    text: qsTr("Game %L1 of %L2").arg(root.shell.importIndex + 1).arg(root.shell.importGames)
+                    // Its scan does not change while a game is copied.
+                    readonly property int game: root.shell.importCopying
+
+                    width: parent.width
+                    spacing: root.metrics.space4
+
+                    GameTile {
+                        width: root.metrics.panelArt
+                        height: root.metrics.panelArt
+                        metrics: root.metrics
+                        name: title.text
+                        hue: -1
+                        cover: root.shell.foundHasCover(subject.game) ? `image://drive/${root.shell.importScan}/${subject.game}` : ""
+                        coverSize: width
+                        showsTitle: false
+                    }
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - root.metrics.panelArt - parent.spacing
+
+                        UiText {
+                            id: title
+
+                            width: parent.width
+                            metrics: root.metrics
+                            textStyle: UiText.Heading
+                            elide: Text.ElideRight
+                            text: root.shell.foundTitle(subject.game)
+                        }
+
+                        UiText {
+                            metrics: root.metrics
+                            textStyle: UiText.Label
+                            color: Tokens.textSecondary
+                            //: Which game is being copied: %L1 is its place among the %L2 games.
+                            text: qsTr("Game %L1 of %L2").arg(root.shell.importIndex + 1).arg(root.shell.importGames)
+                        }
+                    }
                 }
 
                 ProgressBar {
@@ -260,7 +303,11 @@ Item {
 
                 Item {
                     width: parent.width
-                    height: progress.height
+                    // The time left goes under the progress when they do not
+                    // fit side by side.
+                    height: progress.height + (besideProgress ? 0 : left.height)
+
+                    readonly property bool besideProgress: progress.width + root.metrics.space4 + left.width <= width
 
                     UiText {
                         id: progress
@@ -276,7 +323,10 @@ Item {
                     }
 
                     UiText {
+                        id: left
+
                         anchors.right: parent.right
+                        anchors.bottom: parent.bottom
                         visible: root.shell.importRemainingSeconds >= 0
                         metrics: root.metrics
                         textStyle: UiText.Label
@@ -294,7 +344,8 @@ Item {
                         id: stop
 
                         anchors.bottom: parent.bottom
-                        width: root.metrics.buttonStackWidth
+                        minWidth: root.metrics.buttonStackWidth
+                        width: Math.min(implicitWidth, parent.width)
                         metrics: root.metrics
                         focused: root.showsFocus
                         text: qsTr("Stop importing")
@@ -313,10 +364,34 @@ Item {
             readonly property int failures: root.shell.importFailures
             readonly property real aboveList: home.height + root.metrics.space4 + (already.visible ? already.height : 0) + (failures > 0 ? heading.height + root.metrics.space4 + root.metrics.space2 : 0)
             // Whole rows only.
-            readonly property int lines: Math.max(1, Math.floor((height - aboveList) / root.metrics.rowHeight))
+            readonly property int lines: Math.max(1, Math.floor((height - aboveList) / ruler.implicitHeight))
 
             onLinesChanged: root.shell.setImportLines(lines)
             Component.onCompleted: root.shell.setImportLines(lines)
+
+            // What a row shows of a file that was not imported.
+            function entry(index) {
+                const inside = root.shell.failureEntry(index);
+                const file = root.shell.failureName(index);
+                return {
+                    //: A file inside another: %1 is its name, %2 the archive's.
+                    text: inside !== "" ? qsTr("%1 in %2").arg(inside).arg(file) : file,
+                    value: Strings.importFailure(root.shell.failureReason(index))
+                };
+            }
+
+            MenuRuler {
+                id: ruler
+
+                width: parent.width
+                metrics: root.metrics
+                cycles: false
+                count: summary.failures
+
+                function entry(index: int): var {
+                    return summary.entry(index);
+                }
+            }
 
             Item {
                 anchors.verticalCenter: parent.verticalCenter
@@ -326,7 +401,8 @@ Item {
                 PillButton {
                     id: home
 
-                    width: root.metrics.buttonStackWidth
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     focused: root.showsFocus
                     text: qsTr("Go to home")
@@ -361,23 +437,22 @@ Item {
 
                     y: summary.aboveList
                     width: parent.width
-                    height: Math.min(summary.failures, summary.lines) * root.metrics.rowHeight
+                    height: Math.min(summary.failures, summary.lines) * ruler.implicitHeight
                     clip: true
                     interactive: false
                     model: summary.failures
-                    contentY: root.shell.importFirstLine * root.metrics.rowHeight
+                    contentY: root.shell.importFirstLine * ruler.implicitHeight
 
                     delegate: MenuRow {
                         required property int index
-                        readonly property string entry: root.shell.failureEntry(index)
-                        readonly property string file: root.shell.failureName(index)
+                        readonly property var entry: summary.entry(index)
 
                         width: list.width
+                        height: ruler.implicitHeight
                         metrics: root.metrics
-                        //: A file inside another: %1 is its name, %2 the archive's.
-                        text: entry !== "" ? qsTr("%1 in %2").arg(entry).arg(file) : file
+                        text: entry.text
                         textElide: Text.ElideMiddle
-                        value: Strings.importFailure(root.shell.failureReason(index))
+                        value: entry.value
                         cycles: false
                     }
                 }

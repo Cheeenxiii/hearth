@@ -33,6 +33,8 @@ pub trait Frontend {
     /// The core sets the strength of one motor of the controller of `port`;
     /// whether the controller can vibrate.
     fn set_rumble(&mut self, port: c_uint, effect: RumbleEffect, strength: u16) -> bool;
+    /// The game turned its console off. The core is not run again.
+    fn powered_off(&mut self);
 }
 
 /// The motor a core drives.

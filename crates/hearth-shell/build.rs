@@ -20,7 +20,10 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 68] = [
+const QML_FILES: [&str; 72] = [
+    "qml/Hearth/Shell/ShellWindow.qml",
+    "qml/Hearth/Shell/WindowContent.qml",
+    "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
@@ -46,7 +49,6 @@ const QML_FILES: [&str; 68] = [
     "qml/Hearth/Shell/StopImportDialog.qml",
     "qml/Hearth/Shell/StageTemplate.qml",
     "qml/Hearth/Shell/StepDots.qml",
-    "qml/Hearth/Shell/Wordmark.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
     "qml/Hearth/Shell/DialogCard.qml",
@@ -55,7 +57,6 @@ const QML_FILES: [&str; 68] = [
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
-    "qml/Hearth/Shell/ShutdownScene.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/EntryField.qml",
     "qml/Hearth/Shell/Keyboard.qml",
@@ -79,7 +80,10 @@ const QML_FILES: [&str; 68] = [
     "qml/Hearth/Shell/PlayerDot.qml",
     "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
+    "qml/Hearth/Shell/MenuRuler.qml",
     "qml/Hearth/Shell/LevelRow.qml",
+    "qml/Hearth/Shell/LevelIndicator.qml",
+    "qml/Hearth/Shell/LevelValue.qml",
     "qml/Hearth/Shell/ChoiceRow.qml",
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",
@@ -148,6 +152,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .depend("QtQuick")
         .depend("Hearth.Design")
         .depend("QtQuick.Shapes")
+        .qml_file(QmlFile::from("qml/Hearth/Shell/Motion.qml").singleton(true))
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
@@ -166,6 +171,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ])
         .cpp_file("cpp/drive_covers.h")
         .cpp_file("cpp/drive_covers.cpp")
+        .cpp_file("cpp/home_window.h")
+        .cpp_file("cpp/home_window.cpp")
         .cpp_file("cpp/language.h")
         .cpp_file("cpp/language.cpp")
         .cpp_file("cpp/shell_host.h")

@@ -26,6 +26,7 @@ pub const ENVIRONMENT_EXPERIMENTAL: c_uint = 0x10000;
 
 pub const ENVIRONMENT_GET_CAN_DUPE: c_uint = 3;
 pub const ENVIRONMENT_SET_MESSAGE: c_uint = 6;
+pub const ENVIRONMENT_SHUTDOWN: c_uint = 7;
 pub const ENVIRONMENT_SET_PERFORMANCE_LEVEL: c_uint = 8;
 pub const ENVIRONMENT_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const ENVIRONMENT_SET_PIXEL_FORMAT: c_uint = 10;
@@ -40,6 +41,7 @@ pub const ENVIRONMENT_SET_SYSTEM_AV_INFO: c_uint = 32;
 pub const ENVIRONMENT_SET_CONTROLLER_INFO: c_uint = 35;
 pub const ENVIRONMENT_SET_MEMORY_MAPS: c_uint = 36;
 pub const ENVIRONMENT_SET_GEOMETRY: c_uint = 37;
+pub const ENVIRONMENT_GET_USERNAME: c_uint = 38;
 pub const ENVIRONMENT_GET_LANGUAGE: c_uint = 39;
 pub const ENVIRONMENT_GET_INPUT_BITMASKS: c_uint = 51;
 pub const ENVIRONMENT_GET_CORE_OPTIONS_VERSION: c_uint = 52;

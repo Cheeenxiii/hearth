@@ -389,7 +389,11 @@ fn soft_scanlines_are_less_deep_than_crisp_ones() -> anyhow::Result<()> {
     Ok(())
 }
 
-const HANDHELDS: [Handheld; 2] = [Handheld::GameBoyColor, Handheld::GameBoyAdvance];
+const HANDHELDS: [Handheld; 3] = [
+    Handheld::GameBoyColor,
+    Handheld::GameBoyAdvance,
+    Handheld::NintendoDs,
+];
 
 fn lcd(headless: &Headless, handheld: Handheld) -> anyhow::Result<Original> {
     Original::lcd(&headless.gl, PixelFormat::Xrgb8888, handheld)
@@ -515,6 +519,37 @@ fn a_game_boy_color_subpixel_has_a_notch() -> anyhow::Result<()> {
     let (left, right) = (1, 3);
     assert!(green(left, LINE - 1) < 0.8 * green(left, 0));
     assert_eq!(green(right, LINE - 1), green(right, 0));
+    Ok(())
+}
+
+/// The colours of each LCD, computed from the matrix of its shader: full red
+/// and full white, in linear light, times the matrix and the brightness.
+#[test]
+fn each_handheld_shows_the_colours_of_its_own_lcd() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    for (handheld, red, white) in [
+        (
+            Handheld::GameBoyAdvance,
+            [233.5, 85.8, 105.4],
+            [244.3, 244.3, 244.3],
+        ),
+        (
+            Handheld::NintendoDs,
+            [224.5, 85.4, 87.3],
+            [243.7, 243.7, 243.7],
+        ),
+    ] {
+        for (colour, expected) in [([255, 0, 0], red), ([255, 255, 255], white)] {
+            let frame = headless.frame(|_, _| colour)?;
+            let mut chain = lcd(&headless, handheld)?;
+            let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
+            let seen = picture.pixel(600, 600);
+            assert!(
+                seen.iter().zip(expected).all(|(s, e)| (s - e).abs() < 2.0),
+                "{handheld:?}: {colour:?} is drawn as {seen:?}, not {expected:?}"
+            );
+        }
+    }
     Ok(())
 }
 

@@ -220,7 +220,7 @@ fn scan_finds_games_anywhere_and_lists_them_by_title() -> TestResult {
         .ok_or("interrupted")?;
     let titles: Vec<_> = contents.games.iter().map(Candidate::title).collect();
     assert_eq!(titles, ["advance wars", "Super Mario World"]);
-    assert_eq!(checked, 3);
+    assert_eq!(checked, 4);
     assert!(contents.refused.is_empty());
     assert!(contents.games.iter().all(|game| !game.already_on_console()));
     Ok(())
@@ -330,7 +330,7 @@ fn import_copies_games_and_names_them_from_the_catalog() -> TestResult {
         .import(&contents.games, &Interrupt::new(), |event| {
             events.push(match event {
                 ImportEvent::Copying { index, .. } => format!("copying {index}"),
-                ImportEvent::Progress { copied, total } => format!("{copied}/{total}"),
+                ImportEvent::Progress { copied, total, .. } => format!("{copied}/{total}"),
                 ImportEvent::Imported(game) => format!("imported {}", game.id),
             });
         });
@@ -777,6 +777,26 @@ fn damaged_packages_never_panic_and_never_import_other_content() -> TestResult {
 }
 
 #[test]
+fn the_games_of_an_import_are_added_at_the_same_time() -> TestResult {
+    let console = Console::new()?;
+    console.put("a.gba", b"a")?;
+    console.put("b.gba", b"b")?;
+    let contents = console.scan()?;
+    console
+        .library
+        .import(&contents.games, &Interrupt::new(), |event| {
+            if let ImportEvent::Copying { index: 1, .. } = event {
+                // Times are kept in whole seconds.
+                std::thread::sleep(Duration::from_millis(1_100));
+            }
+        });
+    let games = console.library.games()?;
+    assert_eq!(games.len(), 2);
+    assert_eq!(games[0].added, games[1].added);
+    Ok(())
+}
+
+#[test]
 fn stopping_discards_the_game_being_copied() -> TestResult {
     let console = Console::new()?;
     console.put("a.gba", b"a")?;
@@ -899,6 +919,7 @@ fn opening_completes_an_import_interrupted_after_the_move() -> TestResult {
         fs::write(root.join("incoming/left-over"), b"x")?;
         Ok(())
     })?;
+    console.library.clear_leftovers()?;
     assert_eq!(console.titles()?, ["a"]);
     assert!(console.incoming_is_empty()?);
     Ok(())
@@ -916,6 +937,7 @@ fn opening_completes_a_removal_interrupted_after_the_move() -> TestResult {
         fs::rename(game, root.join("incoming/removed"))?;
         Ok(())
     })?;
+    console.library.clear_leftovers()?;
     assert_eq!(console.titles()?, ["a"]);
     assert_eq!(console.library.game(&b.id)?, None);
     assert!(console.incoming_is_empty()?);

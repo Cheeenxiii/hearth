@@ -3,13 +3,16 @@
 //! One game at a time, one import at a time: the game file is copied into
 //! `incoming/copy/` while its SHA-256 (the game id) and SHA-1 (the catalog key) are
 //! computed, synced, then the directory is moved into `games/` and recorded, as
-//! [`crate::library`] describes. A game is never visible half-copied, and a game found
-//! identical to an installed one is discarded. Runs on the caller's thread, which should
-//! have an idle I/O priority so that a game played meanwhile is not slowed.
+//! [`crate::library`] describes. Games of several files are copied by [`crate::kept`]. A
+//! game is never visible half-copied, and a game found identical to an installed one is
+//! discarded. Runs on the caller's thread, which should have an idle I/O priority so that a
+//! game played meanwhile is not slowed.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::SystemTime;
 
 use hearth_games::GameId;
 use rustix::fs::statvfs;
@@ -38,8 +41,9 @@ pub enum ImportEvent<'a> {
         index: usize,
         candidate: &'a Candidate,
     },
-    /// `copied` of `total` bytes of the whole import are copied.
-    Progress { copied: u64, total: u64 },
+    /// `copied` of `total` bytes of the whole import are copied, `kept` of which by an
+    /// earlier import that was cut short.
+    Progress { copied: u64, kept: u64, total: u64 },
     /// A game was moved into the library.
     Imported(&'a Game),
 }
@@ -49,7 +53,8 @@ pub enum ImportEvent<'a> {
 pub enum ImportEnd {
     /// Every candidate was handled.
     Completed,
-    /// Interrupted; the game being copied was discarded.
+    /// Interrupted; the game being copied was discarded, or kept for the next import of the
+    /// same files if it has several and the drive went.
     Interrupted(Interruption),
     /// The console's storage filled up during a copy.
     StorageFull,
@@ -65,7 +70,7 @@ pub struct ImportReport {
 }
 
 /// Why one candidate's copy stopped.
-enum Failure {
+pub(crate) enum Failure {
     /// The candidate cannot be imported; the import goes on.
     Skip(Reason),
     /// The import ends, with the candidate counted as not imported for `Reason`.
@@ -86,10 +91,20 @@ impl From<Error> for Failure {
     }
 }
 
-/// A file copied into the staging directory.
-struct Copied {
-    sha256: [u8; 32],
-    sha1: [u8; 20],
+/// The digests of a file copied into a staging directory.
+#[derive(Clone, Copy)]
+pub(crate) struct Copied {
+    pub sha256: [u8; 32],
+    pub sha1: [u8; 20],
+}
+
+/// A game copied into its staging directory.
+pub(crate) struct Staged {
+    pub id: GameId,
+    /// Of its first data file, which the catalog knows it by.
+    pub sha1: [u8; 20],
+    pub cover: Option<ArtFormat>,
+    pub staging: Staging,
 }
 
 impl Library {
@@ -105,12 +120,16 @@ impl Library {
         mut on_event: impl FnMut(ImportEvent<'_>),
     ) -> ImportReport {
         let _import = lock(&self.import_lock);
+        self.importing.store(true, Ordering::Relaxed);
         let mut catalog = Catalog::new(self.catalog_dir());
+        // One time for all of them, so that they come by title among the last ones added.
+        let added = SystemTime::now();
         let total = candidates
             .iter()
             .map(Candidate::size)
             .fold(0, u64::saturating_add);
         let mut copied = 0u64;
+        let mut kept = 0u64;
         let mut report = ImportReport {
             end: ImportEnd::Completed,
             imported: Vec::new(),
@@ -126,11 +145,24 @@ impl Library {
             }
             on_event(ImportEvent::Copying { index, candidate });
             let start = copied;
-            let outcome = self.import_one(candidate, &mut catalog, interrupt, &mut |bytes| {
-                copied = start.saturating_add(bytes);
-                waited_for_removal = false;
-                on_event(ImportEvent::Progress { copied, total });
-            });
+            let mut kept_here = 0;
+            let outcome = self.import_one(
+                candidate,
+                added,
+                &mut catalog,
+                interrupt,
+                &mut |bytes, there| {
+                    copied = start.saturating_add(bytes);
+                    kept_here = there;
+                    waited_for_removal = false;
+                    on_event(ImportEvent::Progress {
+                        copied,
+                        kept: kept + there,
+                        total,
+                    });
+                },
+            );
+            kept += kept_here;
             copied = start.saturating_add(candidate.size());
             let not_imported = |reason| NotImported {
                 file: candidate.file_name(),
@@ -170,6 +202,7 @@ impl Library {
                 }
             }
         }
+        self.importing.store(false, Ordering::Relaxed);
         info!(
             end = ?report.end,
             imported = report.imported.len(),
@@ -180,59 +213,111 @@ impl Library {
         report
     }
 
-    /// Bytes free on the console's storage, [`STORAGE_RESERVE`] included.
+    /// Bytes free on the console's storage, [`STORAGE_RESERVE`] included, and those of a
+    /// copy cut short, which is given up when they are needed.
     pub fn free_space(&self) -> Result<u64> {
-        Ok(free_space(self.root())?)
+        Ok(space(self.root())?.free.saturating_add(self.kept_size()?))
     }
 
-    /// Imports one candidate: its game, or `None` when it is already installed.
+    /// Imports one candidate: its game, or `None` when it is already installed. `progress`
+    /// gets the bytes copied, and how many of them an earlier copy left.
     fn import_one(
         &self,
         candidate: &Candidate,
+        added: SystemTime,
         catalog: &mut Catalog,
         interrupt: &Interrupt,
-        progress: &mut dyn FnMut(u64),
+        progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Option<Game>, Failure> {
-        if free_space(self.root())? < candidate.size().saturating_add(STORAGE_RESERVE) {
-            return Err(Failure::Skip(Reason::NotEnoughSpace));
-        }
-        let format = candidate.format();
-        let source = candidate.path();
-        let staging = Staging::create(&self.incoming_dir())?;
-        let game_file = staging.path.join(format!("game.{}", format.extension));
-        let fail = |failure: CopyFailure| failure.at(source);
-
-        let (copied, cover) = match &candidate.source {
-            Source::File { .. } => {
-                let cover = install_cover(candidate, None, &staging.path).map_err(fail)?;
-                let mut file =
-                    File::open(source).map_err(|error| fail(CopyFailure::Read(error)))?;
-                let copied = copy(&mut file, &game_file, candidate.size(), interrupt, progress)
-                    .map_err(fail)?;
-                (copied, cover)
-            }
-            Source::ZipEntry { entry: game, .. }
-            | Source::Package {
-                package: Package { game, .. },
-                ..
-            } => {
-                let mut archive = package::open(source).map_err(|error| fail(error.into()))?;
-                let cover =
-                    install_cover(candidate, Some(&mut archive), &staging.path).map_err(fail)?;
-                let mut file = archive
-                    .by_index(game.index)
-                    .map_err(|error| fail(package::from_zip(error).into()))?;
-                let copied =
-                    copy(&mut file, &game_file, game.size, interrupt, progress).map_err(fail)?;
-                (copied, cover)
-            }
+        let several = !candidate.files.is_empty();
+        let staged = if several {
+            self.stage_several(candidate, interrupt, progress)?
+        } else {
+            self.stage_one(candidate, interrupt, &mut |bytes| progress(bytes, 0))?
         };
+        let game = self.install(candidate, added, catalog, staged);
+        // The copy left its staging directory, whatever the outcome.
+        if several && let Err(error) = self.forget_kept() {
+            warn!(%error, "the record of a copy that ended stays until the next start");
+        }
+        game
+    }
+
+    /// Copies a game of one file into its staging directory.
+    fn stage_one(
+        &self,
+        candidate: &Candidate,
+        interrupt: &Interrupt,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Staged, Failure> {
+        let needed = candidate.size().saturating_add(STORAGE_RESERVE);
+        if space(self.root())?.free < needed {
+            self.discard_kept()?;
+            if space(self.root())?.free < needed {
+                return Err(Failure::Skip(Reason::NotEnoughSpace));
+            }
+        }
+        let source = candidate.path();
+        let fail = |failure: CopyFailure| failure.at(source);
+        let mut archive = candidate
+            .open_archive()
+            .map_err(|error| fail(error.into()))?;
+        let staging = Staging::create(&self.incoming_dir())?;
+        let cover = install_cover(candidate, archive.as_mut(), &staging.path).map_err(fail)?;
+        let game_file = staging
+            .path
+            .join(format!("game.{}", candidate.format().extension));
+        let mut destination = File::create_new(game_file)?;
+        let mut copy_from =
+            |file: &mut dyn Read, size| copy(file, &mut destination, size, interrupt, progress);
+        let copied = match (&candidate.source, &mut archive) {
+            (
+                Source::ZipEntry { entry: game, .. }
+                | Source::Package {
+                    package: Package { game, .. },
+                    ..
+                },
+                Some(archive),
+            ) => archive
+                .by_index(game.index)
+                .map_err(|error| package::from_zip(error).into())
+                .and_then(|mut file| copy_from(&mut file, game.size)),
+            _ => File::open(source)
+                .map_err(CopyFailure::Read)
+                .and_then(|mut file| copy_from(&mut file, candidate.size())),
+        }
+        .map_err(fail)?;
+        destination
+            .sync_all()
+            .map_err(|error| fail(CopyFailure::Write(error)))?;
+        Ok(Staged {
+            id: GameId::from_digest(copied.sha256),
+            sha1: copied.sha1,
+            cover,
+            staging,
+        })
+    }
+
+    /// Moves a game copied into the library: the game, or `None` when it is already
+    /// installed.
+    fn install(
+        &self,
+        candidate: &Candidate,
+        added: SystemTime,
+        catalog: &mut Catalog,
+        staged: Staged,
+    ) -> Result<Option<Game>, Failure> {
+        let Staged {
+            id,
+            sha1,
+            cover,
+            staging,
+        } = staged;
+        let format = candidate.format();
         let package_title = match &candidate.source {
             Source::Package { package, .. } => Some(package.title.as_str()),
             Source::File { .. } | Source::ZipEntry { .. } => None,
         };
-
-        let id = GameId::from_digest(copied.sha256);
         let (source_name, source_size) = candidate.source_key();
         let _commit = lock(&self.commit_lock);
         if self.is_installed(&id)? {
@@ -242,16 +327,18 @@ impl Library {
         let title = match package_title {
             Some(title) => title.to_owned(),
             None => catalog
-                .title(format.system, &copied.sha1)
+                .title(format.system, &sha1)
                 .unwrap_or_else(|| candidate.title().to_owned()),
         };
-        self.record_pending(&Installed {
+        self.record(&Installed {
             id,
             system: format.system,
             title: &title,
             extension: format.extension,
+            entry: candidate.files.first().map(|file| file.path.as_str()),
             cover,
             size: candidate.size(),
+            added,
         })?;
         staging.commit(&self.game_dir(&id), &self.incoming_dir())?;
         Ok(Some(self.mark_installed(&id, (&source_name, source_size))?))
@@ -259,22 +346,27 @@ impl Library {
 }
 
 /// The staging directory of the import in progress, deleted unless committed.
-struct Staging {
+pub(crate) struct Staging {
     path: PathBuf,
     committed: bool,
 }
 
 impl Staging {
+    /// The staging directory at `path`, filled already.
+    pub(crate) fn of(path: PathBuf) -> Self {
+        Self {
+            path,
+            committed: false,
+        }
+    }
+
     fn create(incoming: &Path) -> io::Result<Self> {
         let path = incoming.join("copy");
         if path.exists() {
             fs::remove_dir_all(&path)?;
         }
         fs::create_dir(&path)?;
-        Ok(Self {
-            path,
-            committed: false,
-        })
+        Ok(Self::of(path))
     }
 
     /// Syncs the staging directory and moves it to `destination` durably. A directory
@@ -309,7 +401,7 @@ impl Drop for Staging {
 }
 
 /// Why a copy stopped, before the import knows whether the drive is still there.
-enum CopyFailure {
+pub(crate) enum CopyFailure {
     Interrupted(Interruption),
     /// The source could not be read.
     Read(io::Error),
@@ -319,6 +411,8 @@ enum CopyFailure {
     Damaged,
     /// The console's storage refused the write.
     Write(io::Error),
+    /// The library could not record the copy.
+    Library(Error),
 }
 
 impl From<PackageError> for CopyFailure {
@@ -329,7 +423,7 @@ impl From<PackageError> for CopyFailure {
 
 impl CopyFailure {
     /// The failure of copying from `source`. A file that is gone went with its drive.
-    fn at(self, source: &Path) -> Failure {
+    pub(crate) fn at(self, source: &Path) -> Failure {
         match self {
             Self::Interrupted(interruption) => {
                 Failure::End(ImportEnd::Interrupted(interruption), None)
@@ -344,20 +438,20 @@ impl CopyFailure {
                 Failure::End(ImportEnd::StorageFull, Some(Reason::NotEnoughSpace))
             }
             Self::Write(error) => Failure::Library(error.into()),
+            Self::Library(error) => Failure::Library(error),
         }
     }
 }
 
-/// Copies `size` bytes from `reader` into a new file at `destination`, synced, hashing
-/// them; `progress` gets the bytes copied so far.
-fn copy(
+/// Copies `size` bytes from `reader` into `destination`, not synced, hashing them;
+/// `progress` gets the bytes copied so far.
+pub(crate) fn copy(
     reader: &mut dyn Read,
-    destination: &Path,
+    destination: &mut File,
     size: u64,
     interrupt: &Interrupt,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Copied, CopyFailure> {
-    let mut file = File::create_new(destination).map_err(CopyFailure::Write)?;
     let mut sha256 = Sha256::new();
     let mut sha1 = Sha1::new();
     let mut buffer = vec![0; BUFFER];
@@ -377,7 +471,7 @@ fn copy(
         if copied > size {
             return Err(CopyFailure::Damaged);
         }
-        file.write_all(bytes).map_err(CopyFailure::Write)?;
+        destination.write_all(bytes).map_err(CopyFailure::Write)?;
         sha256.update(bytes);
         sha1.update(bytes);
         progress(copied);
@@ -385,7 +479,6 @@ fn copy(
     if copied != size {
         return Err(CopyFailure::Damaged);
     }
-    file.sync_all().map_err(CopyFailure::Write)?;
     Ok(Copied {
         sha256: sha256.finalize().into(),
         sha1: sha1.finalize().into(),
@@ -395,7 +488,7 @@ fn copy(
 /// Writes the candidate's cover into `staging`, reading it from `archive` when it is an
 /// entry of it. A package's own cover must be valid; an image beside a game that cannot
 /// be used is left out, and the game imported without it.
-fn install_cover(
+pub(crate) fn install_cover(
     candidate: &Candidate,
     archive: Option<&mut Archive>,
     staging: &Path,
@@ -429,10 +522,27 @@ fn is_storage_full(error: &io::Error) -> bool {
     )
 }
 
-/// Bytes available to the session user on the file system holding `path`.
-fn free_space(path: &Path) -> io::Result<u64> {
+/// The space of a file system.
+pub(crate) struct Space {
+    /// Bytes available to the session user.
+    pub free: u64,
+    block: u64,
+}
+
+impl Space {
+    /// Bytes that a file of `size` bytes takes.
+    pub(crate) fn taken_by(&self, size: u64) -> u64 {
+        size.checked_next_multiple_of(self.block).unwrap_or(size)
+    }
+}
+
+/// The space of the file system holding `path`.
+pub(crate) fn space(path: &Path) -> io::Result<Space> {
     let stats = statvfs(path)?;
-    Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
+    Ok(Space {
+        free: stats.f_bavail.saturating_mul(stats.f_frsize),
+        block: stats.f_frsize.max(1),
+    })
 }
 
 #[cfg(test)]

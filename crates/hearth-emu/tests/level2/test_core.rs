@@ -18,6 +18,10 @@ pub const TALL_CONTENT: &[u8] = b"HEARTH-TEST content TALL";
 /// after two seconds, and turns the top-right quadrant blue.
 pub const DOUBLED_CONTENT: &[u8] = b"HEARTH-TEST content DOUBLED";
 
+/// Contents of a game that turns the console off at frame [`OFF_FRAME`].
+pub const OFF_CONTENT: &[u8] = b"HEARTH-TEST content OFF";
+pub const OFF_FRAME: u32 = 150;
+
 /// Launches games with the test core, by default as a game of the Game Boy
 /// Advance.
 pub trait TestGames {

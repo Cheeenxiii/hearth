@@ -21,6 +21,7 @@ Item {
     default property alias content: card.content
 
     anchors.fill: parent
+    enabled: shown
     opacity: shown ? 1 : 0
     visible: opacity > 0
 
@@ -48,6 +49,7 @@ Item {
         }
 
         metrics: root.metrics
+        shown: root.shown
         transform: Nudge {
             id: nudge
 

@@ -44,6 +44,7 @@ Item {
         }
     }
 
+    enabled: open
     opacity: open ? 1 : 0
     visible: opacity > 0
 
@@ -62,14 +63,25 @@ Item {
     Rectangle {
         width: root.metrics.overlayPanelWidth
         height: parent.height
-        x: root.open || root.shell.reducedMotion ? 0 : -root.metrics.panelSlide
+        x: root.open || Motion.reduced ? 0 : -root.metrics.panelSlide
         color: Tokens.bgOverlay
 
         Behavior on x {
-            NumberAnimation {
-                duration: Tokens.durationBase
-                easing.type: root.open ? Tokens.easingEnter : Tokens.easingExit
+            enabled: !Motion.reduced
+
+            SpringAnimation {
+                spring: Tokens.panelSpring
+                damping: Tokens.panelDamping
+                epsilon: root.metrics.travelEpsilon
             }
+        }
+
+        // Behind the edge of the screen, for the spring to pass it.
+        Rectangle {
+            anchors.right: parent.left
+            width: root.metrics.panelSlide
+            height: parent.height
+            color: parent.color
         }
 
         PanelGameHeader {
@@ -100,14 +112,6 @@ Item {
             metrics: root.metrics
             shell: root.shell
             focusIndex: root.shell.optionFocus
-            // Closing the game stands apart.
-            places: root.shell.optionEntries.map((entry, i) => {
-                const y = i * metrics.rowHeight + (entry === Shell.CloseOption ? metrics.space4 : 0);
-                return {
-                    top: y,
-                    stop: y
-                };
-            })
             endRoom: root.metrics.panelFade + root.metrics.space4
             transform: Nudge {
                 id: nudge
@@ -122,6 +126,8 @@ Item {
                     required property int index
                     required property int modelData
 
+                    // Closing the game stands apart.
+                    gapAbove: modelData === Shell.CloseOption ? root.metrics.space4 : 0
                     y: entries.places[index]?.top ?? 0
                     width: entries.width
                     metrics: root.metrics

@@ -20,11 +20,9 @@ use hearth_test_inputplumber::{DEFAULT_PROFILE, FakeInputPlumber, ProfileLoad, S
 const SHELL_MODE: u32 = 3;
 /// `InterceptMode` while a game has focus: events pass through to it.
 const GAME_MODE: u32 = 1;
-/// `InterceptMode` InputPlumber switches a device in `GAME_MODE` to when
-/// Guide is pressed.
-const CAPTURED_MODE: u32 = 2;
-/// How long the compositor waits after such a press before writing the
-/// mode its focus requires (ADR 0011).
+/// How long the compositor waits before writing the mode its focus requires
+/// after a Guide press, on which InputPlumber switches a device in
+/// `GAME_MODE` to `SHELL_MODE` (ADR 0011).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// The buttons of `set_game_buttons` with south and east exchanged.
@@ -264,7 +262,7 @@ fn guide_in_pass_mode_gets_the_game_mode_written_back() -> anyhow::Result<()> {
 
     let pressed_at = Instant::now();
     let mode = rig.send(&[("ui_guide", 1.0), ("ui_guide", 0.0)])?;
-    ensure!(mode == CAPTURED_MODE, "guide in pass mode left mode {mode}");
+    ensure!(mode == SHELL_MODE, "guide in pass mode left mode {mode}");
     shell.wait_shell_event("guide during the game", |event| {
         *event == pressed(Action::Guide)
     })?;
@@ -354,6 +352,83 @@ fn an_action_held_as_a_game_takes_focus_is_released_though_the_mode_write_fails(
             .count()
             == 2
     })
+}
+
+/// The shell tells a press of HOME from a hold by the times of its two events.
+#[test]
+fn a_guide_held_during_a_game_is_released_when_the_button_is() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+    let writes = rig.plumber.mode_writes(rig.controller).len();
+
+    rig.emit("ui_guide", 1.0)?;
+    shell.wait_shell_event("guide held during the game", |event| {
+        *event == pressed(Action::Guide)
+    })?;
+    std::thread::sleep(REASSERT_DELAY + REASSERT_DELAY / 2);
+    shell.roundtrip()?;
+    ensure!(
+        rig.plumber.mode_writes(rig.controller).len() == writes,
+        "the mode was written while guide was held"
+    );
+    ensure!(
+        count(&shell, &released(Action::Guide)) == 0,
+        "guide was released while held: {:?}",
+        shell.state.shell_events
+    );
+
+    // The menu of a hold maps while the button is down.
+    let overlay = show_overlay(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    shell.roundtrip()?;
+    ensure!(
+        count(&shell, &released(Action::Guide)) == 0,
+        "the menu released guide: {:?}",
+        shell.state.shell_events
+    );
+    rig.emit("ui_guide", 0.0)?;
+    shell.wait_shell_event("guide released under the menu", |event| {
+        *event == released(Action::Guide)
+    })?;
+
+    shell.unmap(&overlay)?;
+    rig.wait_mode(GAME_MODE)?;
+    shell.roundtrip()?;
+    ensure!(
+        presses(&shell, Action::Guide) == 1 && count(&shell, &released(Action::Guide)) == 1,
+        "one press and one release: {:?}",
+        shell.state.shell_events
+    );
+    Ok(())
+}
+
+#[test]
+fn a_held_guide_released_during_a_game_gets_the_game_mode_written_back() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    let mut game = connect_game(&mut shell, "game-a")?;
+    game.client.show(WindowSpec::opaque(GAME_A))?;
+    foreground_game(&mut shell, "game-a")?;
+    rig.wait_mode(GAME_MODE)?;
+    let writes = rig.plumber.mode_writes(rig.controller).len();
+
+    rig.emit("ui_guide", 1.0)?;
+    std::thread::sleep(REASSERT_DELAY + REASSERT_DELAY / 2);
+    let released_at = Instant::now();
+    rig.emit("ui_guide", 0.0)?;
+    rig.plumber.wait_writes(rig.controller, writes + 1)?;
+    ensure!(
+        released_at.elapsed() >= REASSERT_DELAY,
+        "the mode was written back {:?} after the release",
+        released_at.elapsed()
+    );
+    rig.wait_mode(GAME_MODE)
 }
 
 #[test]

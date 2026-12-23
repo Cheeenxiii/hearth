@@ -45,6 +45,26 @@ QtObject {
     readonly property int easingMove: Easing.InOutCubic
     readonly property real idleDimLevel: 0.3
     readonly property int spinnerPeriod: 1000
-    readonly property real scrollSpring: 4.0
-    readonly property real scrollDamping: 0.45
+
+    // Springs, in the units of SpringAnimation
+    readonly property real scrollSpring: 6.7
+    readonly property real scrollDamping: 0.54
+    readonly property real liftSpring: 9.9
+    readonly property real liftDamping: 0.49
+    readonly property real liftEpsilon: 0.0005
+    readonly property real panelSpring: 9.9
+    readonly property real panelDamping: 0.62
+    readonly property real nudgeSpring: 14.4
+    readonly property real nudgeDamping: 0.48
+
+    // Size of an element that answers the player, over its size at rest
+    readonly property real tileFocusScale: 1.04
+    readonly property real buttonFocusScale: 1.08
+    readonly property real pressScale: 0.96
+    readonly property real rowPressScale: 0.985
+    readonly property real launchScale: 1.1
+    readonly property real dialogScale: 0.94
+    readonly property real knobScale: 1.22
+    readonly property int pressTime: 75
+    readonly property real launchDimLevel: 0.4
 }

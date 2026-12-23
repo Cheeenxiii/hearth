@@ -1,21 +1,25 @@
 //! Hearth's game library: the games on the console, their titles and covers, import from
 //! USB drives, and the player profiles with their play history and saves.
 //!
-//! A game is identified by its game id, the SHA-256 of its game file
+//! A game is identified by its game id, the SHA-256 of its data
 //! (`protocols/engine-manifest.md`). Games come from a mounted drive as raw game files,
 //! game files inside ZIP archives, or `.hearth` packages; titles come from a package, from
 //! the catalog files of the image, or from the file name. Decisions are recorded in
 //! `docs/adr/0018-game-library.md`, covers in `docs/adr/0021-game-visuals.md`,
+//! games of several files in `docs/adr/0031-games-of-several-files.md`,
 //! profiles in `docs/adr/0029-player-profiles.md`.
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
 mod catalog;
 mod cover;
+mod cue;
 mod database;
+mod files;
 mod format;
 mod import;
 mod interrupt;
+mod kept;
 mod library;
 mod package;
 mod profiles;

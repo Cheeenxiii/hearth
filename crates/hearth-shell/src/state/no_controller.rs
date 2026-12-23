@@ -12,7 +12,7 @@ use hearth_wireless::bluetooth::{Adapter, Command, Device, DeviceId, Event};
 
 use super::controllers::{Connection, Controller};
 
-/// After the first frame and after waking, controllers have this long to
+/// After the first screen shows and after waking, controllers have this long to
 /// come back before one is missed, or announced.
 pub const GRACE_MS: u64 = 5000;
 /// The same when InputPlumber went away: its unit starts it again within 15 s.
@@ -85,7 +85,7 @@ struct Failed {
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct NoController {
-    /// Until the first frame, no controller is missed.
+    /// Until the first screen, no controller is missed.
     started: bool,
     grace_until_ms: Option<u64>,
     /// The controllers that drive the interface, with their player numbers.
@@ -108,8 +108,8 @@ pub(super) struct NoController {
 }
 
 impl NoController {
-    /// The view has shown its first frame.
-    pub(super) fn first_frame(&mut self, now_ms: u64) {
+    /// The first screen shows.
+    pub(super) fn start(&mut self, now_ms: u64) {
         self.started = true;
         self.grace_until_ms = Some(now_ms + GRACE_MS);
     }
@@ -131,11 +131,14 @@ impl NoController {
         !self.started || self.grace_until_ms.is_some()
     }
 
-    /// Whether nothing drives the interface.
+    /// Whether a controller or a keyboard drives the interface.
+    pub(super) fn is_driven(&self) -> bool {
+        !self.drivers.is_empty() || self.keyboards.values().any(|&drives| drives)
+    }
+
+    /// Whether nothing drives the interface, nor is waited for.
     pub(super) fn is_alone(&self) -> bool {
-        !self.in_grace()
-            && self.drivers.is_empty()
-            && !self.keyboards.values().any(|&drives| drives)
+        !self.in_grace() && !self.is_driven()
     }
 
     pub(super) fn is_listening(&self) -> bool {

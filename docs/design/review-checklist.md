@@ -36,7 +36,7 @@ Language models converge on the most frequent choices in their training data, so
 17. Does a picture break [Art and icons, or text alone](design-system.md#art-and-icons-or-text-alone): missing where the rule asks for one, present where it asks for text, or on some rows of a group only? The rule's exceptions apply, and each icon comes from the [icon table](design-system.md#icons).
 18. Are there emojis, sparkles, arrows on buttons, decorative dots, lines or badges that carry no state?
 19. Is there a pulsing or blinking element that does not represent a changing state?
-20. Is there bounce or elastic easing, or animation on appearance for its own sake, beyond the short fades of [design-system.md](design-system.md#motion)?
+20. Does anything move without answering the player, overshoot where [design-system.md](design-system.md#motion) does not say so, or make the player wait? A spring on an ambient or decorative element is a defect.
 
 ### Words
 
@@ -53,9 +53,9 @@ Language models converge on the most frequent choices in their training data, so
 28. Is there a cursor, a desktop-style window, a mouse-sized target or a hover state?
 29. Can every element be reached with the D-pad, with focus visible by shape and not by colour alone?
 30. Does a destructive choice default to the safe button?
-31. Does HOME answer on this screen, by opening the HOME menu?
+31. Does HOME answer on this screen: a press goes home, a hold opens the quick menu?
 32. Is a value hard-coded instead of taken from `Tokens` or `Metrics`?
-33. Can any setting be changed in two places? Only a link to its one place is allowed, except for the display mode, which has two places ([experience.md](experience.md#principles), principle 6).
+33. Can any setting be changed in two places? Only a link to its one place is allowed, except for the display mode and the arrangement of the on-screen keyboard, which have two places ([experience.md](experience.md#principles), principle 6).
 34. Does any step of the journey need something other than a controller: a keyboard, a mouse, touch, a phone or a computer? Every journey completes with a controller alone ([experience.md](experience.md#principles), principle 7).
 35. Does a button mean something else on this screen than its meaning in the [button grammar](navigation.md#button-grammar)? One button, one meaning, everywhere; B never confirms, destroys, powers off or opens anything.
 36. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing ([principle 3](navigation.md#principles) names the three exceptions)? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?

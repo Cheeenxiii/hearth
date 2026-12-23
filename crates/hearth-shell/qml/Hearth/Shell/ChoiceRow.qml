@@ -2,25 +2,26 @@ import QtQuick
 import Hearth.Design
 
 // A row of a list the player chooses from: a label, smaller under it what
-// tells it from its like, and on the right a value and a check, if any. A
-// value too long to stand beside its label goes under it, still at the
-// right, where nothing else is.
+// tells it from its like, and on the right a value and a check, if any. They go
+// down to the second line when the label needs the room.
 RowFrame {
     id: root
 
     // The player whose dot leads the row; 0 for none.
     property int player: 0
     property alias text: label.text
-    property string detail: ""
-    property string value: ""
+    property alias detail: detail.text
+    property alias value: value.text
     property bool checked: false
     property color checkColor: tint
 
-    // What the label and the value share, beside the check.
-    readonly property real room: width - contentX - metrics.rowPadding - (checked ? metrics.chevronSize + trailing.spacing : 0)
-    readonly property bool stacked: value !== "" && detail === "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth > room
+    readonly property real room: width - contentX - metrics.rowPadding
+    readonly property real besideTrailing: room - trailing.width - metrics.space3
+    // With the value at the size it has beside the label.
+    readonly property bool stacked: value !== "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth + (checked ? trailing.spacing + metrics.chevronSize : 0) > room
 
     leadingWidth: player > 0 ? metrics.iconRow : 0
+    textHeight: metrics.bodyLine + (detail.visible || stacked ? metrics.captionLine : 0)
 
     TextMetrics {
         id: valueSize
@@ -37,29 +38,32 @@ RowFrame {
         player: root.player
     }
 
-    Column {
+    Item {
         x: root.contentX
         anchors.verticalCenter: parent.verticalCenter
-        width: root.room - (root.value !== "" && !root.stacked ? root.metrics.space3 + valueSize.advanceWidth : 0)
+        height: root.textHeight
 
         UiText {
             id: label
 
-            width: parent.width
+            width: root.stacked ? root.room : root.besideTrailing
+            height: root.metrics.bodyLine
             metrics: root.metrics
             elide: Text.ElideRight
             color: root.tint
         }
 
         UiText {
+            id: detail
+
+            anchors.top: label.bottom
             visible: text !== ""
-            width: parent.width
+            width: root.besideTrailing
+            height: root.metrics.captionLine
             metrics: root.metrics
             textStyle: UiText.Caption
             elide: Text.ElideRight
-            horizontalAlignment: root.stacked ? Text.AlignRight : Text.AlignLeft
-            color: root.stacked && root.focused ? root.tint : Tokens.textSecondary
-            text: root.stacked ? root.value : root.detail
+            color: Tokens.textSecondary
         }
     }
 
@@ -69,14 +73,16 @@ RowFrame {
         anchors.right: parent.right
         anchors.rightMargin: root.metrics.rowPadding
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: root.stacked ? root.metrics.bodyLine / 2 : 0
         spacing: root.metrics.space2
 
         UiText {
-            visible: root.value !== "" && !root.stacked
+            id: value
+
             anchors.verticalCenter: parent.verticalCenter
             metrics: root.metrics
+            textStyle: root.stacked ? UiText.Caption : UiText.Body
             color: root.focused ? root.tint : Tokens.textSecondary
-            text: root.value
         }
 
         Icon {

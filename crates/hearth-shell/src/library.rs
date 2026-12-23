@@ -12,12 +12,15 @@ use std::collections::HashMap;
 use hearth_games::{ConsoleButtons, Engines, GameId, ProfileId, SystemId};
 use hearth_library::{Game, Play};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
-    profile: ProfileId,
+    /// None until the library is open.
+    profile: Option<ProfileId>,
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
+    /// The systems whose games the console runs.
+    systems: Vec<SystemId>,
     /// What the profile did with each game it played or marked, listed or
     /// not: a game added later has its history here.
     history: HashMap<GameId, Play>,
@@ -35,9 +38,10 @@ impl Library {
         games.sort_by_cached_key(title_order);
         let rows = (0..games.len()).collect();
         Self {
-            profile,
+            profile: Some(profile),
             games,
             rows,
+            systems: Vec::new(),
             history,
             buttons: HashMap::new(),
         }
@@ -50,22 +54,27 @@ impl Library {
         history: HashMap<GameId, Play>,
         engines: &Engines,
     ) -> Self {
-        games.retain(|game| engines.for_system(game.system).is_some());
-        let buttons = SystemId::ALL
+        let systems: Vec<_> = SystemId::ALL
             .into_iter()
-            .filter_map(|system| {
+            .filter(|&system| engines.for_system(system).is_some())
+            .collect();
+        games.retain(|game| systems.contains(&game.system));
+        let buttons = systems
+            .iter()
+            .filter_map(|&system| {
                 let buttons = engines.for_system(system)?.buttons(system)?;
                 Some((system, buttons.clone()))
             })
             .collect();
         Self {
+            systems,
             buttons,
             ..Self::new(profile, games, history)
         }
     }
 
     /// The profile whose history the library has, and which plays the games.
-    pub fn profile(&self) -> ProfileId {
+    pub fn profile(&self) -> Option<ProfileId> {
         self.profile
     }
 
@@ -79,6 +88,11 @@ impl Library {
 
     pub fn get(&self, index: usize) -> Option<&Game> {
         self.games.get(index)
+    }
+
+    /// The systems whose games the console runs.
+    pub fn systems(&self) -> &[SystemId] {
+        &self.systems
     }
 
     /// The profile's history of the game at `index`.
@@ -180,6 +194,7 @@ pub(crate) mod tests {
             system: SystemId::Gba,
             title: format!("{index:04}"),
             content: PathBuf::from(format!("/library/games/{index:04}/game.gba")),
+            content_dir: None,
             cover: None,
             size: 0,
             added: SystemTime::UNIX_EPOCH,
