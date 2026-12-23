@@ -14,9 +14,10 @@ use std::{
     os::unix::fs::symlink,
     path::Path,
     thread,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use rustix::mount::{MountFlags, mount};
 
 use crate::xpad::REPORT_LEN;
@@ -26,6 +27,13 @@ const NAME: &str = "hearth-test-gamepad";
 const FUNCTION: &str = "ffs.xpad";
 const FUNCTIONFS: &str = "/run/hearth-test-gamepad";
 const DEVICE_CONTROLLERS: &str = "/sys/class/udc";
+const INPUT_DEVICES: &str = "/sys/class/input";
+/// The USB host controller of `dummy_hcd`, in the paths of the devices on it.
+const HOST_CONTROLLER: &str = "/dummy_hcd.";
+
+/// Waits until the guest's driver has taken the controller.
+const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The device descriptor fields and strings of the wired controller.
 const DEVICE: [(&str, &str); 7] = [
@@ -145,6 +153,32 @@ impl Gadget {
             _control: control,
             input,
         })
+    }
+
+    /// Waits until the guest's driver has made an evdev node for the controller.
+    pub fn wait_driver(&self) -> Result<()> {
+        let deadline = Instant::now() + DRIVER_TIMEOUT;
+        while !self.nodes()?.iter().any(|node| node.contains("event")) {
+            ensure!(Instant::now() < deadline, "no driver took the gamepad");
+            thread::sleep(POLL_INTERVAL);
+        }
+        Ok(())
+    }
+
+    /// The device nodes that the guest has for the controller.
+    pub fn nodes(&self) -> Result<Vec<String>> {
+        let context = || format!("listing {INPUT_DEVICES}");
+        let mut nodes = Vec::new();
+        for entry in fs::read_dir(INPUT_DEVICES).with_context(context)? {
+            let entry = entry.with_context(context)?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_ours = fs::canonicalize(entry.path())
+                .is_ok_and(|device| device.to_string_lossy().contains(HOST_CONTROLLER));
+            if is_ours && (name.starts_with("event") || name.starts_with("js")) {
+                nodes.push(format!("/dev/input/{name}"));
+            }
+        }
+        Ok(nodes)
     }
 
     pub fn send(&mut self, report: &[u8; REPORT_LEN]) -> io::Result<()> {
