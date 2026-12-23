@@ -1,0 +1,596 @@
+From 889385a80cf3f8dd0ff170967fa088a6bcd1e447 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:19:59 +0000
+Subject: [PATCH 2/4] Fail to load a game that cannot start
+
+The core drew a screen of its own, with its name and advice about its
+settings, when a game needed another configuration, such as an encrypted
+dump without the console's BIOS or a game for the DSi only. Loading now
+fails and the frontend tells the player.
+
+The screen's pictures, its fonts and pntr, which drew it, leave the build.
+---
+ cmake/FetchDependencies.cmake    |   3 +-
+ cmake/GenerateAttributions.cmake |   1 -
+ cmake/melondsds-LICENSE.txt.in   | 100 -------------------------------
+ src/libretro/CMakeLists.txt      |  25 +-------
+ src/libretro/core/core.cpp       |  93 +---------------------------
+ src/libretro/core/core.hpp       |   9 ---
+ src/libretro/exceptions.hpp      |   3 -
+ src/libretro/render/render.cpp   |  10 ----
+ src/libretro/render/render.hpp   |   5 --
+ src/libretro/render/software.cpp |  16 -----
+ src/libretro/render/software.hpp |  10 ----
+ 11 files changed, 3 insertions(+), 272 deletions(-)
+
+diff --git a/cmake/FetchDependencies.cmake b/cmake/FetchDependencies.cmake
+index 5a9e5e2..3af8e24 100644
+--- a/cmake/FetchDependencies.cmake
++++ b/cmake/FetchDependencies.cmake
+@@ -51,7 +51,6 @@ fetch_dependency(libretro-common "https://github.com/libretro/libretro-common" "
+ fetch_dependency("embed-binaries" "https://github.com/andoalon/embed-binaries" "078b62b")
+ fetch_dependency(glm "https://github.com/g-truc/glm" "6f14f47")
+ fetch_dependency(libslirp "https://github.com/JesseTG/libslirp-mirror" "e61dbd4")
+-fetch_dependency(pntr "https://github.com/robloach/pntr" "a47fe16")
+ fetch_dependency(fmt "https://github.com/fmtlib/fmt" "12.2.0")
+ fetch_dependency(yamc "https://github.com/yohhoy/yamc" "4e015a7")
+ fetch_dependency(span-lite "https://github.com/martinmoene/span-lite" "f63fe29")
+@@ -90,7 +89,7 @@ if (${CMAKE_MAJOR_VERSION} VERSION_GREATER_EQUAL 4)
+     # lets us fix this without having to fork yamc.
+     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+ endif ()
+-FetchContent_MakeAvailable(melonDS libretro-common embed-binaries glm zlib libslirp pntr fmt yamc span-lite date)
++FetchContent_MakeAvailable(melonDS libretro-common embed-binaries glm zlib libslirp fmt yamc span-lite date)
+ 
+ if (TRACY_ENABLE)
+     set(BUILD_SHARED_LIBS OFF)
+diff --git a/cmake/GenerateAttributions.cmake b/cmake/GenerateAttributions.cmake
+index 1052c51..60b2188 100644
+--- a/cmake/GenerateAttributions.cmake
++++ b/cmake/GenerateAttributions.cmake
+@@ -6,7 +6,6 @@ file(READ "${melonDS_SOURCE_DIR}/src/teakra/LICENSE" TEAKRA_LICENSE)
+ file(READ "${melonDS_SOURCE_DIR}/freebios/drastic_bios_readme.txt" FREEBIOS_LICENSE)
+ file(READ "${fmt_SOURCE_DIR}/LICENSE" FMT_LICENSE)
+ file(READ "${glm_SOURCE_DIR}/copying.txt" GLM_LICENSE)
+-file(READ "${pntr_SOURCE_DIR}/LICENSE.md" PNTR_LICENSE)
+ file(READ "${yamc_SOURCE_DIR}/LICENSE" YAMC_LICENSE)
+ file(READ "${libslirp_SOURCE_DIR}/COPYRIGHT" SLIRP_LICENSE)
+ file(READ "${span-lite_SOURCE_DIR}/LICENSE.txt" SPAN_LITE_LICENSE)
+diff --git a/cmake/melondsds-LICENSE.txt.in b/cmake/melondsds-LICENSE.txt.in
+index 1cf02ff..b7af2ab 100644
+--- a/cmake/melondsds-LICENSE.txt.in
++++ b/cmake/melondsds-LICENSE.txt.in
+@@ -82,102 +82,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
+ 
+ ${GLM_LICENSE}
+ 
+-# Open Sans ############################################################################################################
+-
+-Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)
+-
+-This Font Software is licensed under the SIL Open Font License, Version 1.1.
+-This license is copied below, and is also available with a FAQ at:
+-http://scripts.sil.org/OFL
+-
+-
+------------------------------------------------------------
+-SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+------------------------------------------------------------
+-
+-PREAMBLE
+-The goals of the Open Font License (OFL) are to stimulate worldwide
+-development of collaborative font projects, to support the font creation
+-efforts of academic and linguistic communities, and to provide a free and
+-open framework in which fonts may be shared and improved in partnership
+-with others.
+-
+-The OFL allows the licensed fonts to be used, studied, modified and
+-redistributed freely as long as they are not sold by themselves. The
+-fonts, including any derivative works, can be bundled, embedded,
+-redistributed and/or sold with any software provided that any reserved
+-names are not used by derivative works. The fonts and derivatives,
+-however, cannot be released under any other type of license. The
+-requirement for fonts to remain under this license does not apply
+-to any document created using the fonts or their derivatives.
+-
+-DEFINITIONS
+-"Font Software" refers to the set of files released by the Copyright
+-Holder(s) under this license and clearly marked as such. This may
+-include source files, build scripts and documentation.
+-
+-"Reserved Font Name" refers to any names specified as such after the
+-copyright statement(s).
+-
+-"Original Version" refers to the collection of Font Software components as
+-distributed by the Copyright Holder(s).
+-
+-"Modified Version" refers to any derivative made by adding to, deleting,
+-or substituting -- in part or in whole -- any of the components of the
+-Original Version, by changing formats or by porting the Font Software to a
+-new environment.
+-
+-"Author" refers to any designer, engineer, programmer, technical
+-writer or other person who contributed to the Font Software.
+-
+-PERMISSION & CONDITIONS
+-Permission is hereby granted, free of charge, to any person obtaining
+-a copy of the Font Software, to use, study, copy, merge, embed, modify,
+-redistribute, and sell modified and unmodified copies of the Font
+-Software, subject to the following conditions:
+-
+-1) Neither the Font Software nor any of its individual components,
+-in Original or Modified Versions, may be sold by itself.
+-
+-2) Original or Modified Versions of the Font Software may be bundled,
+-redistributed and/or sold with any software, provided that each copy
+-contains the above copyright notice and this license. These can be
+-included either as stand-alone text files, human-readable headers or
+-in the appropriate machine-readable metadata fields within text or
+-binary files as long as those fields can be easily viewed by the user.
+-
+-3) No Modified Version of the Font Software may use the Reserved Font
+-Name(s) unless explicit written permission is granted by the corresponding
+-Copyright Holder. This restriction only applies to the primary font name as
+-presented to the users.
+-
+-4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+-Software shall not be used to promote, endorse or advertise any
+-Modified Version, except to acknowledge the contribution(s) of the
+-Copyright Holder(s) and the Author(s) or with their explicit written
+-permission.
+-
+-5) The Font Software, modified or unmodified, in part or in whole,
+-must be distributed entirely under this license, and must not be
+-distributed under any other license. The requirement for fonts to
+-remain under this license does not apply to any document created
+-using the Font Software.
+-
+-TERMINATION
+-This license becomes null and void if any of the above conditions are
+-not met.
+-
+-DISCLAIMER
+-THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+-OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+-COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+-INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+-DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+-FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+-OTHER DEALINGS IN THE FONT SOFTWARE.
+-
+ # pcap #################################################################################################################
+ 
+ /*
+@@ -247,10 +151,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
+  *
+  */
+ 
+-# pntr #################################################################################################################
+-
+-${PNTR_LICENSE}
+-
+ # SHA-1 in C ###########################################################################################################
+ 
+ By Steve Reid <steve@edmweb.com>
+diff --git a/src/libretro/CMakeLists.txt b/src/libretro/CMakeLists.txt
+index d8b1062..181a85f 100644
+--- a/src/libretro/CMakeLists.txt
++++ b/src/libretro/CMakeLists.txt
+@@ -77,8 +77,6 @@ add_library(melondsds_libretro ${LIBRARY_TYPE}
+     libretro.cpp
+     libretro.hpp
+     math.hpp
+-    message/error.cpp
+-    message/error.hpp
+     microphone.cpp
+     microphone.hpp
+     net/pcap.hpp
+@@ -130,7 +128,6 @@ add_library(melondsds_libretro ${LIBRARY_TYPE}
+     tracy/opengl.hpp
+     utils.cpp
+     utils.hpp
+-    ../pntr/pntr.c
+ )
+ 
+ target_include_directories(melondsds_libretro SYSTEM PUBLIC
+@@ -138,7 +135,6 @@ target_include_directories(melondsds_libretro SYSTEM PUBLIC
+     "${libretro-common_SOURCE_DIR}/include"
+     "${melonDS_SOURCE_DIR}/src"
+     glm::glm
+-    pntr
+     "${yamc_SOURCE_DIR}/include"
+     nonstd::span-lite
+     date
+@@ -162,18 +158,6 @@ embed_binaries(libretro-assets
+         PATH "assets/wfc.cfg"
+         BYTE_TYPE char
+         NULL_TERMINATE
+-    ASSET
+-        NAME "melondsds_graphic_error"
+-        PATH "assets/melon-error.png"
+-    ASSET
+-        NAME "melondsds_graphic_sorry"
+-        PATH "assets/melon-sorry.png"
+-    ASSET
+-        NAME "melondsds_error_title_font"
+-        PATH "assets/OpenSans-ExtraBold.ttf"
+-    ASSET
+-        NAME "melondsds_error_body_font"
+-        PATH "assets/OpenSans_Condensed-SemiBold.ttf"
+ )
+ 
+ add_common_definitions(melondsds_libretro)
+@@ -287,13 +271,6 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/version.hpp.in" "${CMAKE_CURRENT_BIN
+ 
+ target_compile_definitions(melondsds_libretro PUBLIC
+     GLM_ENABLE_EXPERIMENTAL
+-    PNTR_ENABLE_DEFAULT_FONT
+-    PNTR_ENABLE_FILTER_SMOOTH
+-    PNTR_ENABLE_TTF
+-    PNTR_ENABLE_VARGS
+-    PNTR_PIXELFORMAT_ARGB
+-    PNTR_ENABLE_MATH
+-    STB_IMAGE_STATIC # To avoid using any dynamically-linked STB implementations
+ )
+ 
+ target_compile_definitions(melondsds_libretro PUBLIC MELONDS_GL_HEADER="PlatformOGLPrivate.h")
+@@ -306,7 +283,7 @@ if (WIN32)
+     target_compile_definitions(melondsds_libretro PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+ endif ()
+ 
+-target_link_libraries(melondsds_libretro PUBLIC libretro-common core libretro-assets glm::glm pntr fmt::fmt date nonstd::span-lite)
++target_link_libraries(melondsds_libretro PUBLIC libretro-common core libretro-assets glm::glm fmt::fmt date nonstd::span-lite)
+ 
+ if (HAVE_NETWORKING)
+     target_compile_definitions(melondsds_libretro PUBLIC BUILDING_LIBSLIRP)
+diff --git a/src/libretro/core/core.cpp b/src/libretro/core/core.cpp
+index df32f07..0d7eef3 100644
+--- a/src/libretro/core/core.cpp
++++ b/src/libretro/core/core.cpp
+@@ -34,7 +34,6 @@
+ #include "../format.hpp"
+ #include "../info.hpp"
+ #include "../microphone.hpp"
+-#include "../message/error.hpp"
+ #include "../render/render.hpp"
+ #include "../retro/task_queue.hpp"
+ #include "render/software.hpp"
+@@ -105,9 +104,7 @@ MelonDsDs::CoreState::~CoreState() noexcept {
+ 
+ retro_system_av_info MelonDsDs::CoreState::GetSystemAvInfo() const noexcept {
+ #ifndef NDEBUG
+-    if (!_messageScreen) {
+-        retro_assert(Console != nullptr);
+-    }
++    retro_assert(Console != nullptr);
+ #endif
+ 
+     retro_system_av_info av {
+@@ -193,11 +190,6 @@ void MelonDsDs::CoreState::Run() noexcept {
+         return;
+     }
+ 
+-    if (_messageScreen) [[unlikely]] {
+-        RenderErrorScreen();
+-        return;
+-    }
+-
+     retro_assert(Console != nullptr);
+     melonDS::NDS& nds = *Console;
+ 
+@@ -287,13 +279,6 @@ void MelonDsDs::CoreState::Run() noexcept {
+ void MelonDsDs::CoreState::Reset() {
+     ZoneScopedN(TracyFunction);
+ 
+-    if (_messageScreen) {
+-        retro::set_error_message("Please follow the advice on this screen, then unload/reload the core.");
+-        return;
+-        // TODO: Allow the game to be reset from the error screen
+-        // (gotta reinitialize the DS here)
+-    }
+-
+     // Flush all data before resetting
+     _timeToFirmwareFlush = 0;
+     _timeToGbaFlush = 0;
+@@ -390,13 +375,6 @@ bool MelonDsDs::CoreState::RunDeferredInitialization() noexcept {
+ 
+         retro::debug("Completed deferred initialization");
+     }
+-    catch (const config_exception& e) {
+-        retro::error("Deferred initialization failed; displaying error screen");
+-        retro::error("{}", e.what());
+-        retro::set_error_message(e.user_message());
+-        if (!InitErrorScreen(e))
+-            return false;
+-    }
+     catch (const emulator_exception& e) {
+         retro::error("Deferred initialization failed; exiting core");
+         retro::error("{}", e.what());
+@@ -417,54 +395,6 @@ bool MelonDsDs::CoreState::RunDeferredInitialization() noexcept {
+     return true;
+ }
+ 
+-bool MelonDsDs::CoreState::InitErrorScreen(const config_exception& e) noexcept {
+-    ZoneScopedN(TracyFunction);
+-    retro_assert(_messageScreen == nullptr);
+-    if (getenv("MELONDSDS_SKIP_ERROR_SCREEN")) {
+-        // This part is for the test suite
+-        retro::error("Skipping error screen due to the environment variable MELONDSDS_SKIP_ERROR_SCREEN");
+-        return false;
+-    }
+-
+-    retro::task::reset();
+-    _messageScreen = std::make_unique<error::ErrorScreen>(e);
+-    Config.SetConfiguredRenderer(RenderMode::Software);
+-    _renderState.Apply(Config, Console.get());
+-    _screenLayout.Apply(Config, _renderState);
+-    _screenLayout.Update();
+-    retro::error("Error screen initialized");
+-    return true;
+-}
+-
+-void MelonDsDs::CoreState::RenderErrorScreen() noexcept {
+-    assert(_messageScreen != nullptr);
+-
+-    if (retro::is_variable_updated()) [[unlikely]] {
+-        // The error screen follows the same layout settings as the emulated screens,
+-        // so keep it in step with whatever the player changes while it's shown.
+-        ParseConfig(Config);
+-        Config.SetConfiguredRenderer(RenderMode::Software);
+-        _renderState.Apply(Config, Console.get());
+-        _screenLayout.Apply(Config, _renderState);
+-        _inputState.SetConfig(Config);
+-        _screenLayout.SetDirty();
+-    }
+-
+-    // The screen layout hotkey works here too, even though there's no console to drive
+-    _inputState.Update(Config, _screenLayout);
+-    _inputState.Apply(_screenLayout);
+-
+-    if (_screenLayout.Dirty()) {
+-        _screenLayout.Update();
+-
+-        if (!retro::set_geometry(_screenLayout.Geometry())) {
+-            retro::warn("Failed to update geometry after screen layout change");
+-        }
+-    }
+-
+-    _renderState.Render(*_messageScreen, Config, _screenLayout);
+-}
+-
+ std::chrono::system_clock::time_point ToSystemTime(std::chrono::local_seconds time) noexcept {
+     return std::chrono::system_clock::from_time_t(time.time_since_epoch().count());
+ }
+@@ -698,11 +628,6 @@ bool MelonDsDs::CoreState::LoadGame(unsigned type, std::span<const retro_game_in
+ 
+     return true;
+ }
+-catch (const config_exception& e) {
+-    retro::error("{}", e.what());
+-
+-    return InitErrorScreen(e);
+-}
+ catch (const content_exception& e) {
+     // Thrown for invalid ROMs
+     retro::error("{}", e.what());
+@@ -955,10 +880,6 @@ bool MelonDsDs::CoreState::UpdateOptionVisibility() noexcept {
+ /// if rewind mode is enabled
+ size_t MelonDsDs::CoreState::SerializeSize() const noexcept {
+     ZoneScopedN(TracyFunction);
+-    if (_messageScreen)
+-        return 0;
+-    // If there's an error, there's nothing to serialize
+-
+     if (!_savestateSize.has_value()) {
+         // If we haven't yet figured out how big the savestate should be...
+ 
+@@ -1002,9 +923,6 @@ size_t MelonDsDs::CoreState::SerializeSize() const noexcept {
+ 
+ bool MelonDsDs::CoreState::Serialize(std::span<std::byte> data) const noexcept {
+     ZoneScopedN(TracyFunction);
+-    if (_messageScreen)
+-        return false;
+-
+     retro_assert(Console != nullptr);
+ 
+ #ifndef NDEBUG
+@@ -1042,9 +960,6 @@ bool MelonDsDs::CoreState::Serialize(std::span<std::byte> data) const noexcept {
+ 
+ bool MelonDsDs::CoreState::Unserialize(std::span<const std::byte> data) noexcept {
+     ZoneScopedN(TracyFunction);
+-    if (_messageScreen)
+-        return false;
+-
+     retro_assert(Console != nullptr);
+ 
+ #ifndef NDEBUG
+@@ -1165,9 +1080,6 @@ void MelonDsDs::CoreState::RegisterMemoryMap() const noexcept {
+ 
+ std::byte* MelonDsDs::CoreState::GetMemoryData(unsigned id) noexcept {
+     ZoneScopedN(TracyFunction);
+-    if (_messageScreen)
+-        return nullptr;
+-
+     switch (id) {
+         case RETRO_MEMORY_SYSTEM_RAM:
+             retro_assert(Console != nullptr);
+@@ -1180,9 +1092,6 @@ std::byte* MelonDsDs::CoreState::GetMemoryData(unsigned id) noexcept {
+ }
+ 
+ size_t MelonDsDs::CoreState::GetMemorySize(unsigned id) const noexcept {
+-    if (_messageScreen)
+-        return 0;
+-
+     switch (id) {
+         case RETRO_MEMORY_SYSTEM_RAM: {
+             retro_assert(Console != nullptr);
+diff --git a/src/libretro/core/core.hpp b/src/libretro/core/core.hpp
+index bb52319..1ad7286 100644
+--- a/src/libretro/core/core.hpp
++++ b/src/libretro/core/core.hpp
+@@ -26,7 +26,6 @@
+ 
+ #include "../config/config.hpp"
+ #include "../config/visibility.hpp"
+-#include "../message/error.hpp"
+ #include "../microphone.hpp"
+ #include "../render/render.hpp"
+ #include "../retro/info.hpp"
+@@ -56,11 +55,6 @@ namespace melonDS {
+ 
+ namespace MelonDsDs {
+     class RenderState;
+-    class config_exception;
+-
+-    namespace error {
+-        class ErrorScreen;
+-    }
+ 
+     class CoreState {
+     public:
+@@ -147,8 +141,6 @@ namespace MelonDsDs {
+             int type
+         ) noexcept;
+         [[gnu::hot]] static void RenderAudio(melonDS::NDS& nds) noexcept;
+-        [[gnu::cold]] bool InitErrorScreen(const config_exception& e) noexcept;
+-        [[gnu::cold]] void RenderErrorScreen() noexcept;
+         [[gnu::cold]] void InitContent(unsigned type, std::span<const retro_game_info> game);
+ 
+         const melonDS::AdapterData* SelectNetworkInterface(std::span<const melonDS::AdapterData> adapters) const noexcept;
+@@ -181,7 +173,6 @@ namespace MelonDsDs {
+         std::optional<int> _timeToFirmwareFlush = std::nullopt;
+         mutable std::optional<size_t> _savestateSize = std::nullopt;
+         bool _syncClock = false;
+-        std::unique_ptr<error::ErrorScreen> _messageScreen = nullptr;
+         // TODO: Switch to compile time regular expressions (see https://compile-time.re)
+         std::regex _cheatSyntax { "^\\s*[0-9A-Fa-f]{8}([+\\s-]*[0-9A-Fa-f]{8})*$", REGEX_OPTIONS };
+         std::regex _tokenSyntax { "[0-9A-Fa-f]{8}", REGEX_OPTIONS };
+diff --git a/src/libretro/exceptions.hpp b/src/libretro/exceptions.hpp
+index f27209d..1405e6f 100644
+--- a/src/libretro/exceptions.hpp
++++ b/src/libretro/exceptions.hpp
+@@ -62,9 +62,6 @@ namespace MelonDsDs
+     };
+ 
+     /// Thrown when a game cannot be loaded with the current configuration.
+-    /// This should not stop the core;
+-    /// instead, it should lead to an error screen
+-    /// so that the user has a chance to make corrections.
+     class config_exception : public emulator_exception {
+     public:
+         using emulator_exception::emulator_exception;
+diff --git a/src/libretro/render/render.cpp b/src/libretro/render/render.cpp
+index 290c678..4d196fe 100644
+--- a/src/libretro/render/render.cpp
++++ b/src/libretro/render/render.cpp
+@@ -27,7 +27,6 @@
+ #include "config/config.hpp"
+ #include "exceptions.hpp"
+ #include "format.hpp"
+-#include "message/error.hpp"
+ #include "render/software.hpp"
+ #include "screenlayout.hpp"
+ 
+@@ -81,15 +80,6 @@ static void ReleaseOpenGlRenderer(melonDS::NDS* nds) noexcept {
+ #endif
+ }
+ 
+-void MelonDsDs::RenderStateWrapper::Render(
+-    const error::ErrorScreen& error,
+-    const CoreConfig& config,
+-    const ScreenLayoutData& screenLayout
+-) noexcept {
+-    SetRenderer(config, nullptr);
+-    static_cast<SoftwareRenderState*>(_renderState.get())->Render(error, config, screenLayout);
+-}
+-
+ void MelonDsDs::RenderStateWrapper::RequestSoftwareFallback(std::string message) noexcept {
+     _fallbackMessage = std::move(message);
+     _softwareFallbackRequested = true;
+diff --git a/src/libretro/render/render.hpp b/src/libretro/render/render.hpp
+index ad6a3dd..2d0bd92 100644
+--- a/src/libretro/render/render.hpp
++++ b/src/libretro/render/render.hpp
+@@ -34,10 +34,6 @@ namespace MelonDsDs {
+     class ScreenLayoutData;
+     class CoreConfig;
+ 
+-    namespace error {
+-        class ErrorScreen;
+-    }
+-
+     /// Applies \c config's renderer settings to whichever renderer \c nds is currently using.
+     /// melonDS accepts all renderers' settings through one struct,
+     /// then forwards each field to whichever renderer cares about it.
+@@ -77,7 +73,6 @@ namespace MelonDsDs {
+     public:
+         bool Ready() const noexcept { return _renderState && _renderState->Ready(); }
+         void Render(melonDS::NDS& nds, const InputState& input, const CoreConfig& config, const ScreenLayoutData& screenLayout) noexcept;
+-        void Render(const error::ErrorScreen& error, const CoreConfig& config, const ScreenLayoutData& screenLayout) noexcept;
+         void RequestRefresh() noexcept {
+             if (_renderState) {
+                 _renderState->RequestRefresh();
+diff --git a/src/libretro/render/software.cpp b/src/libretro/render/software.cpp
+index 0884b70..fad497e 100644
+--- a/src/libretro/render/software.cpp
++++ b/src/libretro/render/software.cpp
+@@ -26,7 +26,6 @@
+ #include "config/config.hpp"
+ #include "config/types.hpp"
+ #include "input/input.hpp"
+-#include "message/error.hpp"
+ #include "screenlayout.hpp"
+ #include "tracy.hpp"
+ 
+@@ -112,21 +111,6 @@ void MelonDsDs::SoftwareRenderState::Render(
+ #endif
+ }
+ 
+-void MelonDsDs::SoftwareRenderState::Render(
+-    const error::ErrorScreen& error,
+-    const CoreConfig& config,
+-    const ScreenLayoutData& screenLayout
+-) noexcept {
+-    ZoneScopedN(TracyFunction);
+-
+-    // The error screen is laid out exactly like the emulated screens,
+-    // so it needs the same staging buffers that the happy path does.
+-    PrepareBuffers(config, screenLayout);
+-    CombineScreens(error.TopScreen(), error.BottomScreen(), screenLayout);
+-
+-    retro::video_refresh(buffer[0], buffer.Width(), buffer.Height(), buffer.Stride());
+-}
+-
+ void MelonDsDs::SoftwareRenderState::PrepareBuffers(const CoreConfig& config, const ScreenLayoutData& screenLayout) noexcept {
+     ZoneScopedN(TracyFunction);
+ 
+diff --git a/src/libretro/render/software.hpp b/src/libretro/render/software.hpp
+index c08c753..c29d27d 100644
+--- a/src/libretro/render/software.hpp
++++ b/src/libretro/render/software.hpp
+@@ -29,10 +29,6 @@
+ #include "retro/scaler.hpp"
+ 
+ namespace MelonDsDs {
+-    namespace error {
+-        class ErrorScreen;
+-    }
+-
+     class CoreConfig;
+ 
+     class SoftwareRenderState final : public RenderState {
+@@ -46,12 +42,6 @@ namespace MelonDsDs {
+             const ScreenLayoutData& screenLayout
+         ) noexcept override;
+ 
+-        void Render(
+-            const error::ErrorScreen& error,
+-            const CoreConfig& config,
+-            const ScreenLayoutData& screenLayout
+-        ) noexcept;
+-
+         unsigned BufferWidth() const noexcept { return buffer.Width(); }
+         unsigned BufferHeight() const noexcept { return buffer.Height(); }
+         glm::uvec2 BufferSize() const noexcept { return buffer.Size(); }

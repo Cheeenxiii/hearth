@@ -243,7 +243,7 @@ impl<R: Fn(Input)> Supervisor<R> {
     ) -> Option<RecoveredGame> {
         let index = games
             .position(&game.id())
-            .filter(|_| self.current.is_none() && game.profile() == games.profile());
+            .filter(|_| self.current.is_none() && Some(game.profile()) == games.profile());
         let Some(index) = index else {
             warn!(unit = %game.unit(), "stopping a game the shell cannot show");
             match game.stop().await {

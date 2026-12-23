@@ -28,9 +28,14 @@ use hearth_shell::importer::Report;
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
-use hearth_shell::state::{Action, ControllerEvent, Input, PowerRequest, ScanId, TextSubject};
+use hearth_shell::state::{
+    Action, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+};
+use hearth_shell::updates::{self, Update};
 
-use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, first_boot, found};
+use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
+
+use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, found};
 
 const CHECK: &str = include_str!("check.qml");
 /// Which of `UiScale::ALL` a process checks.
@@ -52,6 +57,8 @@ const MENU_ENTRIES: usize = 6;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
 const LEFT_BUTTONS: usize = 4;
+/// The version that an update brings.
+const VERSION: &str = "2027.12.28.1234";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -88,12 +95,14 @@ fn at_this_scale() -> Result<()> {
     let mut check = Check::new(dir.path())?;
     home(&mut check, scale)?;
     settings(&mut check, scale)?;
+    system_update(&mut check, scale)?;
     options(&mut check, scale)?;
     home_menu(&mut check, scale)?;
     importing(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
+    no_controller(&mut check, scale)?;
     assert_eq!(check.faults, 0);
     Ok(())
 }
@@ -228,9 +237,10 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
         ("Display", 7),
+        ("Sound", 1),
         ("Controllers", 2),
-        ("Language and region", 4),
-        ("System", 3),
+        ("Language and region", 5),
+        ("System", 4),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -261,13 +271,83 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     region(check, scale)
 }
 
+/// Settings > System > System update, from a drive without any to an end.
+fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
+    let version = || VERSION.to_owned();
+    let found = || {
+        updates::Report::Found(Update {
+            drive: DriveId(1),
+            version: version(),
+            source: "/run/media/drive".into(),
+        })
+    };
+    let open = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.presses(&[Action::Down, Action::Right, Action::Accept]);
+        console.presses(&[Action::Down; 4]);
+        console.presses(&[Action::Right, Action::Down, Action::Accept]);
+        console.plug(1);
+        Ok(console)
+    };
+    let mut console = open()?;
+    // Nothing to focus there, nor while the update is applied.
+    check.home(&mut console, "UiText", "system update, no update");
+    console.input(Input::Update(updates::Report::Untrusted(DriveId(1))));
+    check.home(&mut console, "UiText", "system update, a damaged one");
+
+    let mut console = open()?;
+    console.input(Input::Update(found()));
+    check.home(&mut console, "UpdatePage", "system update, one found");
+    console.press(Action::Accept);
+    check.home(&mut console, "UpdateStage", "the update found");
+    console.press(Action::Accept);
+    console.input(Input::Update(updates::Report::Applying {
+        version: version(),
+        source: "/run/media/drive".into(),
+        progress: 100,
+    }));
+    check.home(&mut console, "ProgressBar", "the update being applied");
+    console.press(Action::Back);
+    check.home(&mut console, "UpdatePage", "system update, being applied");
+    console.press(Action::Accept);
+    console.input(Input::Update(updates::Report::Ready { version: version() }));
+    check.home(&mut console, "UpdateStage", "the update ready");
+    console.press(Action::Back);
+    check.home(&mut console, "UpdatePage", "system update, ready");
+    console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "FactoryResetStage",
+        "factory reset with an update ready",
+    );
+
+    for failure in [updates::Failure::Damaged, updates::Failure::NotWritten] {
+        for shows in ["UpdateStage", "UpdatePage"] {
+            let mut console = open()?;
+            console.input(Input::Update(found()));
+            console.presses(&[Action::Accept, Action::Accept]);
+            if shows == "UpdatePage" {
+                console.press(Action::Back);
+            }
+            console.input(Input::Update(updates::Report::Stopped(failure)));
+            check.home(
+                &mut console,
+                shows,
+                &format!("an update that stopped, {failure:?}, {shows}"),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The pages of Settings > Language and region.
 fn region(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(1, scale)?;
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
-    console.presses(&[Action::Down, Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Right, Action::Accept]);
     check.home(&mut console, "ChoicePage", "settings, languages");
-    console.presses(&[Action::Back, Action::Down, Action::Accept]);
+    console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     console.read_clock()?;
     check.home(
         &mut console,
@@ -488,7 +568,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
 }
 
 fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
-    let at = |step| Console::prepared(0, scale, first_boot(step));
+    let at = |step| Console::first_boot(step, scale);
 
     check.home(
         &mut at(Step::Language)?,
@@ -668,6 +748,27 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         notice(&mut console, &format!("notice of a refused {request:?}"));
     }
 
+    let version = || VERSION.to_owned();
+    let drive = DriveId(1);
+    let update = Update {
+        drive,
+        version: version(),
+        source: "/run/media/drive".into(),
+    };
+    for report in [
+        updates::Report::Found(update),
+        updates::Report::Untrusted(drive),
+        updates::Report::Ready { version: version() },
+        updates::Report::Stopped(updates::Failure::NotWritten),
+        updates::Report::Updated { version: version() },
+        updates::Report::RolledBack { version: version() },
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.plug(1);
+        console.input(Input::Update(report.clone()));
+        notice(&mut console, &format!("notice of {report:?}"));
+    }
+
     let mut console = Console::new(3, scale)?;
     console.input(Input::ResetRefused);
     notice(&mut console, "notice of a refused factory reset");
@@ -681,5 +782,74 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         found: Some(found(ScanId(1))?),
     });
     notice(&mut console, "notices of a display and a drive");
+
+    let mut console = Console::new(3, scale)?;
+    console.input(Input::LevelKey {
+        key: LevelKey::Step {
+            level: Level::Volume,
+            up: false,
+        },
+        pressed: true,
+    });
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "LevelIndicator",
+        "level indicator, muted",
+    );
+    Ok(())
+}
+
+fn no_controller(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut shows = |console: &mut Console, shows: &str, scene: &str| {
+        check.view(
+            console,
+            "NoController",
+            shows,
+            &format!("no controller, {scene}"),
+        );
+    };
+    let gamepad = DeviceId("gamepad".to_owned());
+    let found = Device {
+        id: gamepad.clone(),
+        name: CONTROLLER.to_owned(),
+        address: "gamepad".to_owned(),
+        kind: bluetooth::Kind::Gamepad,
+        connected: false,
+        trusted: false,
+    };
+    let ended = |result| Event::PairingEnded {
+        device: gamepad.clone(),
+        result,
+    };
+    let mut console = Console::new(1, scale)?;
+    console.lose_controllers();
+    shows(&mut console, "DialogCard", "without Bluetooth");
+    console.input(Input::Bluetooth(Event::Adapter(bluetooth::Adapter::On)));
+    shows(&mut console, "Spinner", "searching");
+    console.input(Input::Bluetooth(Event::Found(vec![found.clone()])));
+    console.input(Input::Bluetooth(Event::PairingStarted(gamepad.clone())));
+    shows(&mut console, "Spinner", "connecting");
+    console.input(Input::Bluetooth(ended(Err(Failure::NoAnswer))));
+    shows(&mut console, "DialogCard", "failed");
+    console.input(Input::Bluetooth(Event::PairingStarted(gamepad.clone())));
+    console.input(Input::Bluetooth(Event::Paired(vec![found.clone()])));
+    console.input(Input::Bluetooth(ended(Ok(()))));
+    for event in [
+        ControllerEvent::Connected { id: 3 },
+        ControllerEvent::Connection {
+            id: 3,
+            connection: Connection::Bluetooth,
+        },
+        ControllerEvent::Address {
+            id: 3,
+            address: found.address,
+        },
+        ControllerEvent::Player { id: 3, number: 1 },
+        ControllerEvent::Done,
+    ] {
+        console.input(Input::Controller(event));
+    }
+    shows(&mut console, "DialogCard", "waiting for a press");
     Ok(())
 }

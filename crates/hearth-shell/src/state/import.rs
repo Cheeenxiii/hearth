@@ -463,6 +463,17 @@ impl Import {
         }
     }
 
+    /// Why the games chosen cannot be imported.
+    fn refusal(&self) -> Option<NoticeKind> {
+        if self.selection().0 == 0 {
+            Some(NoticeKind::NothingSelected)
+        } else if !self.selection_fits() {
+            Some(NoticeKind::NotEnoughSpace)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn accepts(&self) -> Option<ImportAccept> {
         Some(match self.step()? {
             ImportStep::NoDrive | ImportStep::Unreadable | ImportStep::NothingFound => {
@@ -565,12 +576,6 @@ impl Shell {
         self.import.copying()?.remaining_seconds(self.now_ms)
     }
 
-    /// Whether an import writes to the console's storage: until it ends, the
-    /// console offers neither sleep nor power off.
-    pub fn writing(&self) -> bool {
-        self.import.copying.is_some()
-    }
-
     pub(super) fn open_import(&mut self) -> Vec<Effect> {
         self.import.step = Some(self.import.opening());
         self.screen = Screen::Import { dialog: None };
@@ -631,22 +636,15 @@ impl Shell {
                     dialog: Some(Dialog::new(Confirm::StopImport)),
                 };
             }
-            ImportAccept::GoHome => self.enter_home(0),
+            ImportAccept::GoHome => self.enter_home(),
         }
         Vec::new()
     }
 
     fn start_import(&mut self) -> Vec<Effect> {
-        let (games, total) = self.import.selection();
-        let refusal = if games == 0 {
-            Some(NoticeKind::NothingSelected)
-        } else if !self.import.selection_fits() {
-            Some(NoticeKind::NotEnoughSpace)
-        } else {
-            None
-        };
-        if let Some(kind) = refusal {
-            self.notices.push(kind, Subject::Import, self.now_ms);
+        let (_, total) = self.import.selection();
+        if let Some(kind) = self.import.refusal() {
+            self.notify(kind, Subject::Import);
             return Vec::new();
         }
         let (Some(Step::Drive { id, choice }), Some(found)) =
@@ -753,8 +751,7 @@ impl Shell {
             Some(Step::Drive { id, .. }) if !connected(*id) => {
                 let id = *id;
                 self.leave_import();
-                self.notices
-                    .push(NoticeKind::DriveRemoved, Subject::Drive(id), self.now_ms);
+                self.notify(NoticeKind::DriveRemoved, Subject::Drive(id));
             }
             Some(Step::NoDrive) if !ids.is_empty() => {
                 self.import.help = false;
@@ -793,6 +790,12 @@ impl Shell {
         if waits {
             self.import.step = Some(self.import.reading(id));
         }
+        self.announce_scan(id);
+    }
+
+    /// Tells what the scan of a drive that was plugged in found, unless the
+    /// screen does. A drive without games may be one that holds an update.
+    pub(super) fn announce_scan(&mut self, id: DriveId) {
         // The last step of the first boot shows a button for the games.
         let offered = self.focused_games_button().is_some()
             && self
@@ -800,19 +803,29 @@ impl Shell {
                 .source(id)
                 .is_some_and(|source| source.new_games() > 0);
         let shown = self.import.shows(id) || offered;
+        let holds_update = self.update.holds_one(id);
         let Some(source) = self.import.source_mut(id) else {
             return;
         };
-        if !std::mem::take(&mut source.announce) || shown {
-            return;
-        }
         let kind = match &source.scan {
             Scan::Running { .. } => return,
-            Scan::Unreadable => NoticeKind::DriveUnreadable,
-            Scan::Ended(found) if found.contents.games.is_empty() => NoticeKind::NoGamesFound,
-            Scan::Ended(found) => NoticeKind::GamesToImport(found.contents.new_games().count()),
+            Scan::Unreadable => Some(NoticeKind::DriveUnreadable),
+            Scan::Ended(found) if found.contents.games.is_empty() => match holds_update {
+                None if !shown => return,
+                Some(false) => Some(NoticeKind::NoGamesFound),
+                _ => None,
+            },
+            Scan::Ended(found) => {
+                let new = found.contents.new_games().count();
+                Some(NoticeKind::GamesToImport(new))
+            }
         };
-        self.notices.push(kind, Subject::Drive(id), self.now_ms);
+        if std::mem::take(&mut source.announce)
+            && !shown
+            && let Some(kind) = kind
+        {
+            self.notify(kind, Subject::Drive(id));
+        }
     }
 
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
@@ -860,12 +873,14 @@ impl Shell {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
-        self.idle.write_ended(self.now_ms);
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
+        }
+        if outcome.end == End::DriveRemoved {
+            self.forget_update_drive(copying.drive);
         }
         if self.import_open() {
             self.dismiss_import_dialog();
@@ -888,7 +903,7 @@ impl Shell {
                     not_imported: outcome.not_imported.len(),
                 },
             };
-            self.notices.push(kind, Subject::Import, self.now_ms);
+            self.notify(kind, Subject::Import);
         }
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
@@ -918,6 +933,7 @@ impl Shell {
     pub(super) fn import_accepts(&self) -> Accepts {
         self.import
             .accepts()
+            .filter(|&accept| accept != ImportAccept::Start || self.import.refusal().is_none())
             .map_or(Accepts::Nothing, Accepts::Import)
     }
 }

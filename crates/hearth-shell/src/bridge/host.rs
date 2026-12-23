@@ -8,7 +8,7 @@ use cxx_qt::{CxxQtThread, Threading};
 
 use crate::bridge::controller::ShellController;
 use crate::importer::Finds;
-use crate::service::{notify_ready, notify_watchdog};
+use crate::service::notify_watchdog;
 use crate::state::ScanId;
 
 #[cxx::bridge(namespace = "hearth")]
@@ -46,9 +46,6 @@ mod ffi {
         #[cxx_name = "cover"]
         fn cover_file(self: &Finds, scan: u32, position: u32) -> Vec<u8>;
 
-        /// Once, on the first frame of home.
-        #[cxx_name = "notifyReady"]
-        fn notify_ready();
         /// On each tick of the watchdog timer.
         #[cxx_name = "notifyWatchdog"]
         fn notify_watchdog();
@@ -114,8 +111,9 @@ impl Host {
         }
     }
 
-    /// Loads the views; the home screen shows once the compositor names the
-    /// primary output, and readiness is reported on its first frame.
+    /// Loads the boot scene, which shows once the compositor names the
+    /// primary output; the first screen follows once the library is open, and
+    /// readiness is reported on its first frame.
     pub fn load(&mut self) -> Result<(), HostError> {
         if self.host.as_mut().is_some_and(|host| host.load()) {
             Ok(())

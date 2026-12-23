@@ -41,9 +41,6 @@ const PRIMARY_OUTPUT_PREFIX: &str = "primary-output output=";
 /// `MESSAGE_ID` of the entry systemd-coredump logs for each core dump.
 const COREDUMP_MESSAGE_ID: &str = "fc2e22bc6ee647b6b90729ab34a250b1";
 
-/// `MESSAGE_ID`s of the user manager's entries about a unit: starting, started (the unit
-/// signalled readiness), failed, and restart scheduled.
-const UNIT_STARTING_MESSAGE_ID: &str = "7d4958e842da4a758f6c1cdc7b36dcc5";
 const UNIT_STARTED_MESSAGE_ID: &str = "39f53479d3a045ac8e11786248231fbf";
 const UNIT_FAILED_MESSAGE_ID: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 const UNIT_RESTART_MESSAGE_ID: &str = "5eb03494b6584870a536b337290809b3";
@@ -59,9 +56,6 @@ pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
 /// `SYSLOG_IDENTIFIER` it logs under.
 pub const VERSION_UNIT: &str = "hearth-vm-version.service";
 pub const VERSION_IDENTIFIER: &str = "hearth-vm-version";
-
-/// User unit of the update scenarios that applies the update.
-pub const UPDATE_UNIT: &str = "hearth-vm-update.service";
 
 /// System unit that waits for the first screen of a version on trial, and restarts the
 /// machine when the shell fails.
@@ -100,8 +94,15 @@ const SHELL_IDENTIFIER: &str = "hearth-shell";
 /// The shell's `MESSAGE` when it reads the system locale, with the interface's language
 /// in `LANGUAGE`.
 const SYSTEM_LOCALE: &str = "system locale";
+/// The shell's `MESSAGE` when nothing drives it, then when the pairing of a gamepad that
+/// it paired by itself lasts, which takes a press on that gamepad.
+const NO_CONTROLLER: &str = "no controller";
+const GAMEPAD_KEPT: &str = "gamepad kept";
 /// The language the services scenario chooses.
 const CHOSEN_LANGUAGE: &str = "fr_FR";
+const APPLYING_UPDATE: &str = "applying the update";
+const UPDATED: &str = "the system is updated";
+const ROLLED_BACK: &str = "the update did not start";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
@@ -129,6 +130,8 @@ const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when it learns of a keyboard.
+const KEYBOARD_CONNECTED: &str = "keyboard connected";
 /// What the compositor logs when it learns a controller's button labels, the journal field
 /// that holds them, and the labels of the virtual gamepad, an Xbox 360 controller.
 const CONTROLLER_LABELS: &str = "controller labels";
@@ -210,9 +213,9 @@ pub enum Scenario {
     /// the language, which the shell follows, and mounts a USB drive without a prompt,
     /// read-only, after a writable mount is refused.
     Services,
-    /// The compositor boots as in `boot`, and over simulated radios the player's session
-    /// pairs a Bluetooth gamepad, which InputPlumber hands to the compositor, then joins and
-    /// forgets Wi-Fi networks.
+    /// The compositor boots as in `boot` on a machine without a keyboard. The shell misses a
+    /// controller, pairs a Bluetooth gamepad over a simulated radio and is driven by it at its
+    /// first press; over another one, the player's session joins and forgets Wi-Fi networks.
     Wireless,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
@@ -371,6 +374,7 @@ pub struct Observations {
     pub services: Option<bool>,
     /// The same for the wireless scenario's unit.
     pub wireless: Option<bool>,
+    pub first_controller: FirstController,
     /// The language the shell last took from the system locale.
     pub language: Option<String>,
     /// The shell changed to the language the services scenario chose.
@@ -378,15 +382,24 @@ pub struct Observations {
     /// The same for the install scenario's unit of each system.
     pub install: Option<bool>,
     pub installed: Option<bool>,
-    /// The update scenarios' unit started to apply the update.
+    /// The shell started to apply the update.
     pub update_started: bool,
-    /// The update could not be applied.
-    pub update_failed: bool,
     /// The firmware refused to start the kernel image.
     pub kernel_refused: bool,
     pub play: Play,
     /// Boot ids seen, in order.
     boot_ids: Vec<String>,
+}
+
+/// How the shell comes to its first controller when nothing else drives it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FirstController {
+    #[default]
+    NotMissed,
+    Missed,
+    /// The shell paired it, and it was pressed.
+    Kept,
 }
 
 /// What the shell, the game host and logind reported of play.
@@ -525,10 +538,20 @@ pub struct Boot {
     pub confirmed: bool,
     /// The version on trial was refused because its shell failed.
     pub refused: bool,
+    /// The shell told the player how the trial of an update ended.
+    pub told: Option<Trial>,
     /// What became of the player's data, in the power cuts scenario.
     pub data: Option<PlayerData>,
     /// The system was installed on the internal disk.
     pub installed: bool,
+}
+
+/// How the trial of an update ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Trial {
+    Updated,
+    RolledBack,
 }
 
 /// What the power cuts scenario's unit reports of the player's data in one boot.
@@ -652,6 +675,7 @@ impl Observations {
                         version: None,
                         confirmed: false,
                         refused: false,
+                        told: None,
                         data: None,
                         installed: false,
                     });
@@ -667,6 +691,7 @@ impl Observations {
                 SystemEvent::Version(version) => boot.version = Some(version.to_owned()),
                 SystemEvent::Confirmed => boot.confirmed = true,
                 SystemEvent::Refused => boot.refused = true,
+                SystemEvent::Told(trial) => boot.told = Some(trial),
                 SystemEvent::Data(data) => boot.data = Some(data),
                 SystemEvent::Installed => boot.installed = true,
             }
@@ -691,14 +716,18 @@ impl Observations {
             let before = self.language.replace(language.to_owned());
             self.language_followed |=
                 language == CHOSEN_LANGUAGE && before.is_some_and(|before| before != language);
+        } else if shell_message(entry) == Some(NO_CONTROLLER) {
+            self.first_controller = FirstController::Missed;
+        } else if shell_message(entry) == Some(GAMEPAD_KEPT) {
+            if self.first_controller == FirstController::Missed {
+                self.first_controller = FirstController::Kept;
+            }
         } else if let Some(finished) = unit_end(INSTALL_UNIT, entry) {
             self.install.get_or_insert(finished);
         } else if let Some(finished) = unit_end(INSTALLED_UNIT, entry) {
             self.installed.get_or_insert(finished);
         } else if update_started(entry) {
             self.update_started = true;
-        } else if update_failed(entry) {
-            self.update_failed = true;
         } else if let Some(message) = games_check_message(entry) {
             self.games.record(message);
         } else if games_check_failed(entry) {
@@ -817,8 +846,8 @@ fn boot_and_unit(
 ///   compositor cannot set a controller's intercept mode.
 /// - Services passes once Boot passes, its unit finished and the shell took the language it
 ///   chose; it fails if the unit failed.
-/// - Wireless passes as Boot does, once its unit finished and the compositor also saw the
-///   gamepad connected.
+/// - Wireless passes as Boot does, once its unit finished, the compositor saw the gamepad
+///   connected, and the shell, which had missed a controller, kept it.
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
@@ -904,7 +933,10 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         }
         Scenario::Wireless => {
             match boot_and_unit(machine, observations, WIRELESS_UNIT, observations.wireless) {
-                Verdict::Passed if observations.controllers_connected <= machine.controllers => {
+                Verdict::Passed
+                    if observations.first_controller != FirstController::Kept
+                        || observations.controllers_connected <= machine.controllers =>
+                {
                     Verdict::Pending
                 }
                 verdict => verdict,
@@ -912,8 +944,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         }
         Scenario::Boot => session(machine, observations, &complete, 1),
         Scenario::FactoryReset => {
-            // The restart may stop the unit of a drive that is done.
-            if observations.gamepad.failed && !observations.gamepad.done {
+            if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             match reset(observations) {
@@ -923,8 +954,8 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Update | Scenario::Rollback | Scenario::PowerCuts => {
-            if observations.update_failed {
-                return Verdict::Failed(format!("{UPDATE_UNIT} failed"));
+            if observations.gamepad.failed {
+                return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let update = match scenario {
                 Scenario::PowerCuts => interrupted(observations),
@@ -1061,6 +1092,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
 /// Decides the boots of the update scenarios. In update: the installed version twice, as the
 /// first update is lost, then the new one with its trial ended. In rollback: the installed
 /// version, then the new one as often as its trial allows, before the installed one is back.
+/// The last boot tells the player which it is.
 fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
     let versions: Vec<&str> = boots
         .iter()
@@ -1099,11 +1131,18 @@ fn trial(scenario: Scenario, boots: &[Boot]) -> Verdict {
                 "{refused} of {TRIAL_BOOTS} attempts ended with the failure of the shell"
             ));
         }
-        Verdict::Passed
-    } else if confirmed {
-        Verdict::Passed
+    } else if !confirmed {
+        return Verdict::Pending;
+    }
+    let expected = if scenario == Scenario::Rollback {
+        Trial::RolledBack
     } else {
-        Verdict::Pending
+        Trial::Updated
+    };
+    match boots.last().and_then(|boot| boot.told) {
+        Some(told) if told == expected => Verdict::Passed,
+        Some(told) => Verdict::Failed(format!("the shell told the player {told:?}")),
+        None => Verdict::Pending,
     }
 }
 
@@ -1328,12 +1367,13 @@ enum SystemEvent<'a> {
     Version(&'a str),
     Confirmed,
     Refused,
+    Told(Trial),
     Data(PlayerData),
     Installed,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
-/// refused, the version unit logs the version, the data unit reports on the data, or the
+/// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, or the
 /// system manager reports that the injected unit failed, that emergency or rescue mode
 /// started, or that a trial ended or its attempt failed.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
@@ -1342,6 +1382,14 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     {
         let version = SystemEvent::Version(entry.text("MESSAGE")?);
         return Some((entry.text("_BOOT_ID")?, version));
+    }
+    if from_shell(entry) {
+        let trial = match entry.text("MESSAGE")? {
+            UPDATED => Trial::Updated,
+            ROLLED_BACK => Trial::RolledBack,
+            _ => return None,
+        };
+        return Some((entry.text("_BOOT_ID")?, SystemEvent::Told(trial)));
     }
     // journald cannot always tell the unit of a process that logs one line and exits.
     if entry.text("SYSLOG_IDENTIFIER") == Some(DATA_IDENTIFIER) {
@@ -1376,16 +1424,14 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     Some((entry.text("_BOOT_ID")?, event))
 }
 
-/// Whether `entry` reports that the update scenarios' unit is starting.
+/// Whether `entry` reports that the shell starts to apply the update.
 fn update_started(entry: &Entry) -> bool {
-    entry.text("USER_UNIT") == Some(UPDATE_UNIT)
-        && entry.text("MESSAGE_ID") == Some(UNIT_STARTING_MESSAGE_ID)
+    from_shell(entry) && entry.text("MESSAGE") == Some(APPLYING_UPDATE)
 }
 
-/// Whether `entry` reports that the update scenarios' unit failed.
-fn update_failed(entry: &Entry) -> bool {
-    entry.text("USER_UNIT") == Some(UPDATE_UNIT)
-        && entry.text("MESSAGE_ID") == Some(UNIT_FAILED_MESSAGE_ID)
+fn from_shell(entry: &Entry) -> bool {
+    entry.text("_SYSTEMD_USER_UNIT") == Some(SHELL_UNIT)
+        && entry.text("SYSLOG_IDENTIFIER") == Some(SHELL_IDENTIFIER)
 }
 
 /// Whether `entry` is the system manager's about restarting the session's unit.
@@ -1410,6 +1456,12 @@ pub fn refuses_kernel(console: &str) -> bool {
     console
         .lines()
         .any(|line| line.contains(r"\EFI\Linux\hearth_") && line.contains("Access denied"))
+}
+
+/// Whether the compositor reports a keyboard in `entry`.
+pub fn connects_keyboard(entry: &Entry) -> bool {
+    entry.text("SYSLOG_IDENTIFIER") == Some(COMPOSITOR_IDENTIFIER)
+        && entry.text("MESSAGE") == Some(KEYBOARD_CONNECTED)
 }
 
 /// Name of the screen the virtual gamepad asks a picture of, if `entry` asks for one with
@@ -1462,13 +1514,20 @@ fn unit_end(unit: &str, entry: &Entry) -> Option<bool> {
 
 /// The language an entry reports that the shell took from the system locale.
 fn shell_language(entry: &Entry) -> Option<&str> {
-    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
-        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
-        || entry.text("MESSAGE")? != SYSTEM_LOCALE
-    {
+    if shell_message(entry)? != SYSTEM_LOCALE {
         return None;
     }
     entry.text("LANGUAGE")
+}
+
+/// The message of an entry logged by the shell.
+fn shell_message(entry: &Entry) -> Option<&str> {
+    if entry.text("_SYSTEMD_USER_UNIT")? != SHELL_UNIT
+        || entry.text("SYSLOG_IDENTIFIER")? != SHELL_IDENTIFIER
+    {
+        return None;
+    }
+    entry.text("MESSAGE")
 }
 
 /// The message of an entry logged by the game unit checks.
@@ -2374,7 +2433,7 @@ mod tests {
     }
 
     #[test]
-    fn wireless_also_needs_the_gamepad_in_the_compositor() {
+    fn wireless_also_needs_the_shell_to_keep_the_gamepad_it_missed() {
         let wireless = |entries: &[Entry]| {
             evaluate(Scenario::Wireless, machine(&outputs()), &observe(entries))
         };
@@ -2389,7 +2448,18 @@ mod tests {
         let mut entries = session();
         entries.push(unit(UNIT_STARTED_MESSAGE_ID, "done"));
         assert_eq!(wireless(&entries), Verdict::Pending);
+        let shell = |message: &str| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("MESSAGE", message),
+            ])
+        };
+        entries.push(shell(GAMEPAD_KEPT));
+        entries.push(shell(NO_CONTROLLER));
         entries.push(compositor(P1, CONTROLLER_CONNECTED));
+        assert_eq!(wireless(&entries), Verdict::Pending);
+        entries.push(shell(GAMEPAD_KEPT));
         assert_eq!(wireless(&entries), Verdict::Passed);
 
         let mut entries = session();
@@ -2550,6 +2620,14 @@ mod tests {
         let decide = |scenario, boots: Vec<Vec<Entry>>| {
             evaluate(scenario, machine(&outputs()), &observe(&boots.concat()))
         };
+        let told = |boot_id: &str, message: &str| {
+            entry(&[
+                ("_SYSTEMD_USER_UNIT", SHELL_UNIT),
+                ("SYSLOG_IDENTIFIER", SHELL_IDENTIFIER),
+                ("_BOOT_ID", boot_id),
+                ("MESSAGE", message),
+            ])
+        };
         let installed = [vec![version("a", "1")], up()].concat();
         let new = |boot_id: &str| vec![version(boot_id, "2")];
 
@@ -2564,8 +2642,10 @@ mod tests {
             Verdict::Pending,
             "the sessions of other boots do not count for the last"
         );
+        let ended = [new("c"), up(), vec![confirmed("c")]].concat();
+        assert_eq!(update(ended.clone()), Verdict::Pending, "nothing tells it");
         assert_eq!(
-            update([new("c"), up(), vec![confirmed("c")]].concat()),
+            update([ended, vec![told("c", UPDATED)]].concat()),
             Verdict::Passed
         );
         assert!(matches!(
@@ -2600,6 +2680,8 @@ mod tests {
         };
         let back = [vec![version("e", "1")], up()].concat();
         assert_eq!(rollback(&["b", "c", "d"], vec![]), Verdict::Pending);
+        assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Pending);
+        let back = [back, vec![told("e", ROLLED_BACK)]].concat();
         assert_eq!(rollback(&["b", "c", "d"], back.clone()), Verdict::Passed);
         assert!(matches!(
             rollback(&["b", "c"], back.clone()),
@@ -2624,15 +2706,13 @@ mod tests {
     }
 
     #[test]
-    fn the_update_starts_with_its_unit() {
-        let starting = |unit| {
-            observe(&[entry(&[
-                ("USER_UNIT", unit),
-                ("MESSAGE_ID", "7d4958e842da4a758f6c1cdc7b36dcc5"),
-            ])])
+    fn the_update_starts_when_the_shell_applies_it() {
+        let started = |unit, message| {
+            observe(&[logged(unit, SHELL_IDENTIFIER, "700", message)]).update_started
         };
-        assert!(starting(UPDATE_UNIT).update_started);
-        assert!(!starting(DATA_UNIT).update_started);
+        assert!(started(SHELL_UNIT, APPLYING_UPDATE));
+        assert!(!started(SHELL_UNIT, GAME_LAUNCHED));
+        assert!(!started(DATA_UNIT, APPLYING_UPDATE));
     }
 
     #[test]
@@ -2646,6 +2726,7 @@ mod tests {
             version: Some(version.to_owned()),
             confirmed,
             refused: false,
+            told: None,
             data,
             installed: false,
         };

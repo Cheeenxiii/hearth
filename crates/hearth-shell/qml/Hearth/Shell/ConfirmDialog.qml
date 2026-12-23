@@ -88,6 +88,6 @@ DialogTemplate {
         width: parent.width
         metrics: root.metrics
         labels: [qsTr("Cancel"), root.confirmation]
-        focusIndex: root.focusIndex
+        focusIndex: root.active ? root.focusIndex : -1
     }
 }

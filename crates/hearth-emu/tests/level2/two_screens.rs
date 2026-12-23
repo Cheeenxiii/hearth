@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use anyhow::ensure;
 
-use crate::support::harness::{self, Frame, Game, Session};
-use crate::test_core::{TALL_CONTENT, TestGames as _};
-use crate::{BLACK, BLUE, EXTERNAL, EXTERNAL_SPEC, GREEN, NES, RED, SERIAL, WHITE, settled_states};
+use crate::support::harness::{self, EXTERNAL, EXTERNAL_SIZE, Frame, Game, Session};
+use crate::test_core::{TALL_CONTENT, TALL_GPU_CONTENT, TestGames as _};
+use crate::{BLACK, BLUE, GREEN, RED, SERIAL, WHITE, runs_on, settled_states};
 
 const SCREENS: [&str; 4] = ["--screen", "0,0,240x140", "--screen", "0,140,240x140"];
 /// The size of each screen, in game pixels.
@@ -65,6 +65,23 @@ impl Place {
         self.color(frame, 60, 80) == BLUE && self.color(frame, 180, 80) == WHITE
     }
 
+    /// Whether a flat part of the screen, at the left, shows the grid of an
+    /// LCD in `channel`: some quarters of the game's pixels are lighter than
+    /// others.
+    fn shows_a_grid(self, frame: &Frame, channel: usize) -> bool {
+        let (_, y) = self.pixel(0, 80);
+        let light = [0, 1, 2, 3].map(|quarter| -> u32 {
+            (30..110)
+                .map(|column| (4 * column + quarter) * self.size.0 / (4 * SIZE.0))
+                .map(|x| u32::from(frame.pixel(self.at.0 + x, y)[channel]))
+                .sum()
+        });
+        let (darkest, lightest) = light.into_iter().fold((u32::MAX, 0), |(d, l), quarter| {
+            (d.min(quarter), l.max(quarter))
+        });
+        lightest * 20 > darkest * 21
+    }
+
     /// The frame count on screen 1.
     fn frame_count(self, frame: &Frame) -> u32 {
         (0..24)
@@ -78,14 +95,10 @@ fn side_by_side(frame: &Frame) -> bool {
     LEFT_HALF.shows_screen_0(frame) && RIGHT_HALF.shows_screen_1(frame)
 }
 
-fn launch(session: &Session, picture: &str) -> anyhow::Result<Game> {
-    launch_as(session, "nds", picture)
-}
-
-fn launch_as(session: &Session, system: &str, picture: &str) -> anyhow::Result<Game> {
+fn launch(session: &Session, content: &[u8], picture: &str) -> anyhow::Result<Game> {
     let mut options = vec!["--picture", picture];
     options.extend(SCREENS);
-    session.launch_as(system, TALL_CONTENT, &options)
+    session.launch_as("nds", content, &options)
 }
 
 /// Waits until screen 1, at `place` on `output`, counts frames.
@@ -100,9 +113,18 @@ fn wait_running(session: &Session, output: &str, place: Place) -> anyhow::Result
 
 #[test]
 fn a_two_screen_game_shares_the_only_output() -> anyhow::Result<()> {
+    shares_the_only_output(TALL_CONTENT)
+}
+
+#[test]
+fn a_two_screen_game_drawn_with_the_gpu_shares_the_only_output() -> anyhow::Result<()> {
+    shares_the_only_output(TALL_GPU_CONTENT)
+}
+
+fn shares_the_only_output(content: &[u8]) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    let game = launch(&session, "sharp")?;
+    let game = launch(&session, content, "sharp")?;
     let client = game.connect()?;
     let frame = session.capture_until(side_by_side)?;
     // Neither screen shows a line of the other.
@@ -126,15 +148,18 @@ fn a_two_screen_game_shares_the_only_output() -> anyhow::Result<()> {
 fn each_screen_settles_once_on_its_own_output() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
-    // A system that has an "Original screen".
-    let game = launch_as(&session, NES, "original")?;
+    session.connect_external()?;
+    let game = launch(&session, TALL_CONTENT, "original")?;
     game.spread_over(harness::OUTPUT, EXTERNAL)?;
     let client = game.connect()?;
     let settled = settled_states(&game)?;
     let on_built_in: Vec<_> = settled.iter().map(|state| state.built_in_panel).collect();
     ensure!(on_built_in == [true, false], "log:\n{}", game.log());
-    ensure!(client.state()? == "running");
+    session.capture_until(|frame| WHOLE.shows_a_grid(frame, 0))?;
+    runs_on(&session, EXTERNAL, |frame| {
+        WHOLE_EXTERNAL.shows_a_grid(frame, 2)
+    })?;
+    ensure!(client.state()? == "running", "log:\n{}", game.log());
     Ok(())
 }
 
@@ -142,11 +167,11 @@ fn each_screen_settles_once_on_its_own_output() -> anyhow::Result<()> {
 fn a_second_output_is_added_and_removed_during_a_two_screen_game() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    let game = launch(&session, "sharp")?;
+    let game = launch(&session, TALL_CONTENT, "sharp")?;
     let client = game.connect()?;
     session.capture_until(side_by_side)?;
     for _ in 0..2 {
-        session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+        session.connect_external()?;
         game.spread_over(harness::OUTPUT, EXTERNAL)?;
         session.capture_until(|frame| WHOLE.shows_screen_0(frame))?;
         wait_running(&session, EXTERNAL, WHOLE_EXTERNAL)?;
@@ -214,7 +239,7 @@ fn a_finger_touches_screen_1_where_it_is_shown() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     session.control(&format!("touchscreen {}", harness::OUTPUT))?;
-    let game = launch(&session, "sharp")?;
+    let game = launch(&session, TALL_CONTENT, "sharp")?;
     let client = game.connect()?;
     session.capture_until(side_by_side)?;
     touch(&session, harness::OUTPUT, harness::OUTPUT_SIZE, RIGHT_HALF)?;
@@ -238,11 +263,11 @@ fn a_finger_touches_screen_1_where_it_is_shown() -> anyhow::Result<()> {
 
     // A touch screen that comes while the game runs, on another output.
     session.control(&format!("no-touchscreen {}", harness::OUTPUT))?;
-    session.control(&format!("connect {EXTERNAL_SPEC}"))?;
+    session.connect_external()?;
     session.control(&format!("touchscreen {EXTERNAL}"))?;
     game.spread_over(harness::OUTPUT, EXTERNAL)?;
     wait_running(&session, EXTERNAL, WHOLE_EXTERNAL)?;
-    touch(&session, EXTERNAL, (1920, 960), WHOLE_EXTERNAL)?;
+    touch(&session, EXTERNAL, EXTERNAL_SIZE, WHOLE_EXTERNAL)?;
     ensure!(client.state()? == "running", "log:\n{}", game.log());
     Ok(())
 }

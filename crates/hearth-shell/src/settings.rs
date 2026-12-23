@@ -65,6 +65,8 @@ pub struct Preferences {
     pub sleep_after: SleepAfter,
     pub picture: PictureSettings,
     pub buttons_in_games: ButtonLayout,
+    /// Whether the interface has sounds.
+    pub interface_sounds: bool,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
     /// Whether the interface fades where it would move.
@@ -84,6 +86,7 @@ impl Default for Preferences {
             sleep_after: SleepAfter::ThirtyMinutes,
             picture: PictureSettings::default(),
             buttons_in_games: ButtonLayout::default(),
+            interface_sounds: true,
             vibration: true,
             reduced_motion: false,
             hour_cycle: None,
@@ -103,6 +106,7 @@ struct Stored {
     around_the_picture: Surround,
     fill_the_screen: bool,
     buttons_in_games: ButtonLayout,
+    interface_sounds: bool,
     vibration: bool,
     reduced_motion: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -179,6 +183,7 @@ impl Settings {
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
             buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
+            interface_sounds: reader.take("interface-sounds", default.interface_sounds),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
             hour_cycle: reader.take("time-format", default.hour_cycle),
@@ -211,8 +216,7 @@ impl Settings {
         }
     }
 
-    /// Replaces `file` in one step, so that a power cut leaves the settings
-    /// from before or after.
+    /// Replaces `file`.
     pub fn store(&self, file: &Path) -> io::Result<()> {
         let Preferences {
             ui_scale,
@@ -220,6 +224,7 @@ impl Settings {
             sleep_after,
             picture,
             buttons_in_games,
+            interface_sounds,
             vibration,
             reduced_motion,
             hour_cycle,
@@ -233,6 +238,7 @@ impl Settings {
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
             buttons_in_games,
+            interface_sounds,
             vibration,
             reduced_motion,
             time_format: hour_cycle,
@@ -251,8 +257,7 @@ impl Settings {
                 .map(|(game, layout)| (game.to_string(), layout.clone()))
                 .collect(),
         };
-        let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        files::replace(file, &text)
+        files::replace(file, &stored)
     }
 }
 
@@ -374,6 +379,7 @@ mod tests {
                 fill_screen: true,
             },
             buttons_in_games: ButtonLayout::Matching,
+            interface_sounds: false,
             vibration: false,
             reduced_motion: true,
             hour_cycle: Some(HourCycle::Twelve),
@@ -432,6 +438,7 @@ picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
 buttons-in-games = "matching"
+interface-sounds = false
 vibration = false
 reduced-motion = true
 keyboard = "azerty"
@@ -472,6 +479,7 @@ layout = "original"
                     fill_screen: true,
                 },
                 buttons_in_games: ButtonLayout::Matching,
+                interface_sounds: false,
                 vibration: false,
                 reduced_motion: true,
                 hour_cycle: None,

@@ -22,6 +22,7 @@ Item {
     readonly property bool inRows: shell.settingsPlace === Shell.AtRows && !inZones
     readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
     readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
+    readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
@@ -36,7 +37,7 @@ Item {
         };
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || opensPage(focusedRow))
+        if (inSections || inZones || inLanguages || opensPage(focusedRow) || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -65,6 +66,8 @@ Item {
         switch (section) {
         case Shell.DisplaySection:
             return "monitor";
+        case Shell.SoundSection:
+            return "speaker-high";
         case Shell.ControllersSection:
             return "game-controller";
         case Shell.RegionSection:
@@ -79,6 +82,8 @@ Item {
         case Shell.DisplaySection:
             //: The section of the settings of the picture and the screens.
             return qsTr("Display");
+        case Shell.SoundSection:
+            return qsTr("Sound");
         case Shell.ControllersSection:
             return qsTr("Controllers");
         case Shell.RegionSection:
@@ -108,10 +113,14 @@ Item {
             return qsTr("Screen");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Interface sounds");
         case Shell.VibrationRow:
             return qsTr("Vibration");
         case Shell.LanguageRow:
             return qsTr("Language");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Keyboard layout");
         case Shell.ZoneRow:
             return qsTr("Time zone");
         case Shell.DateAndTimeRow:
@@ -120,6 +129,8 @@ Item {
             return qsTr("Time format");
         case Shell.ReducedMotionRow:
             return qsTr("Reduced motion");
+        case Shell.SystemUpdateRow:
+            return qsTr("System update");
         case Shell.AboutRow:
             return qsTr("About");
         case Shell.FactoryResetRow:
@@ -149,10 +160,16 @@ Item {
             return qsTr("Chooses which screens are on while an external display is connected.");
         case Shell.ButtonsInGamesRow:
             return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Where the letters are on the on-screen keyboard.");
         case Shell.ReducedMotionRow:
-            return qsTr("Replaces slides with short fades.");
+            return qsTr("Replaces movement with short fades.");
+        case Shell.SystemUpdateRow:
+            return qsTr("Update from a USB drive.");
         case Shell.FactoryResetRow:
             return qsTr("Deletes games, saves and settings.");
         default:
@@ -170,7 +187,7 @@ Item {
             return qsTr("Screens");
         case Shell.ReducedMotionRow:
             return qsTr("Accessibility");
-        case Shell.AboutRow:
+        case Shell.SystemUpdateRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
         case Shell.FactoryResetRow:
@@ -198,6 +215,8 @@ Item {
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
             return shell.languages[shell.languageIndex] ?? "";
+        case Shell.KeyboardLayoutRow:
+            return shell.keyboardLayout;
         case Shell.ZoneRow:
             return Strings.timeZone(shell, WallClock.today);
         case Shell.HourCycleRow:
@@ -208,13 +227,15 @@ Item {
     }
 
     function toggles(row) {
-        return row === Shell.FillScreenRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
+        return row === Shell.FillScreenRow || row === Shell.InterfaceSoundsRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
     }
 
     function isOn(row) {
         switch (row) {
         case Shell.FillScreenRow:
             return shell.fillScreen;
+        case Shell.InterfaceSoundsRow:
+            return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
         case Shell.ReducedMotionRow:
@@ -225,7 +246,7 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.AboutRow,
+        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow,
             Shell.FactoryResetRow].includes(row);
     }
 
@@ -351,6 +372,18 @@ Item {
                 visible: root.showsFocus
                 text: root.description(root.focusedRow)
             }
+        }
+
+        UpdatePage {
+            y: root.metrics.contentTop
+            width: parent.width
+            shell: root.shell
+            metrics: root.metrics
+            showsFocus: root.showsFocus && root.onUpdatePage
+            opacity: root.onUpdatePage ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
         }
 
         Loader {

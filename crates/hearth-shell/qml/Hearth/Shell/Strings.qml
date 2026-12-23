@@ -5,6 +5,15 @@ import Hearth.Shell
 
 // Interface strings built from state values.
 QtObject {
+    id: root
+
+    // In percent; empty while there is nothing to adjust.
+    function level(percent, muted) {
+        if (percent < 0)
+            return "";
+        return muted ? root.muted : String(percent);
+    }
+
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
@@ -90,6 +99,20 @@ QtObject {
             return qsTr("Nintendo DS");
         case Shell.Nintendo3ds:
             return qsTr("Nintendo 3DS");
+        default:
+            return "";
+        }
+    }
+
+    // Why an update stopped; empty for one that did not.
+    function updateEnd(end) {
+        switch (end) {
+        case Shell.UpdateDriveRemoved:
+            return qsTr("The USB drive was removed. This console is unchanged.");
+        case Shell.UpdateFilesDamaged:
+            return qsTr("The update on this USB drive is damaged. This console is unchanged.");
+        case Shell.UpdateNotWritten:
+            return qsTr("The update couldn't be written. This console is unchanged.");
         default:
             return "";
         }
@@ -376,8 +399,8 @@ QtObject {
         }
     }
 
-    // `name` is the game's title or the display's name; `count` and `others`
-    // are games.
+    // `name` is the game's title, the display's name or a version; `count` and
+    // `others` are games, or `count` is a player number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -404,6 +427,23 @@ QtObject {
             return qsTr("Turn on a game to import it");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
+        case Shell.WaitForUpdate:
+            return qsTr("Wait until the update finishes");
+        case Shell.UpdateFound:
+            //: %1 is the version of the system that the update brings.
+            return qsTr("Version %1 is on the USB drive, ready to install from Settings > System").arg(name);
+        case Shell.UpdateDamaged:
+            return qsTr("The update on this USB drive is damaged");
+        case Shell.UpdateReady:
+            return qsTr("The system update is ready: restart to finish");
+        case Shell.UpdateStopped:
+            return qsTr("The system update stopped, and this console is unchanged");
+        case Shell.Updated:
+            //: %1 is the version of the system that the update brings.
+            return qsTr("Updated to version %1").arg(name);
+        case Shell.RolledBack:
+            //: %1 is the version of the system that the update brings.
+            return qsTr("The update to version %1 didn't start, so this console is back on the version before it").arg(name);
         case Shell.Crashed:
             //: %1 is the title of a game.
             return qsTr("%1 stopped unexpectedly, and your last save is safe").arg(name);
@@ -464,6 +504,12 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.ControllerConnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 connected").arg(count);
+        case Shell.ControllerDisconnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 disconnected").arg(count);
         default:
             return "";
         }

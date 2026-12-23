@@ -26,6 +26,13 @@ Rectangle {
     // Width over height of the cover; 1 without one.
     readonly property real coverRatio: art.drawn ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
     property int titleStyle: UiText.Heading
+    // Whether the cover is on its way.
+    readonly property bool loading: art.status === Image.Loading
+
+    onPausedChanged: {
+        if (paused && !Motion.reduced)
+            badgeGrowth.restart();
+    }
 
     radius: metrics.radiusLarge
     color: hue < 0 ? Tokens.stroke : Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
@@ -96,6 +103,17 @@ Rectangle {
         height: badge.implicitHeight + root.metrics.space1
         radius: root.metrics.radiusSmall
         color: Tokens.accent
+
+        SpringAnimation on scale {
+            id: badgeGrowth
+
+            running: false
+            from: 0
+            to: 1
+            spring: Tokens.liftSpring
+            damping: Tokens.liftDamping
+            epsilon: Tokens.liftEpsilon
+        }
 
         UiText {
             id: badge

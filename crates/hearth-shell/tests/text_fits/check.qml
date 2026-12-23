@@ -207,7 +207,7 @@ Item {
                 height: height
             };
             // As once its window shows.
-            if (view === "HomeMenu")
+            if (["HomeMenu", "NoController"].includes(view))
                 properties.mapped = true;
             const item = component.createObject(root, properties);
             if (item === null) {

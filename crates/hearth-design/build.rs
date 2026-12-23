@@ -13,7 +13,8 @@ fn main() {
         .qml_file("qml/Metrics.qml")
         .qml_file("qml/PathShape.qml")
         .qml_file("qml/Icon.qml")
-        .qml_file("qml/ButtonGlyph.qml");
+        .qml_file("qml/ButtonGlyph.qml")
+        .qml_file("qml/Wordmark.qml");
     CxxQtBuilder::new_qml_module(module)
         // The crate has no C++ header. cxx-qt-build would watch the whole crate for
         // some, and writes `.qmlls.ini` there, so the second build would start over.

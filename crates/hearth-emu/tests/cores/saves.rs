@@ -32,7 +32,7 @@ fn check(core: &Core, file_name: &str, rom: Vec<u8>, offsets: &[usize]) -> anyho
             .get_mut(offset)
             .with_context(|| format!("no byte {offset:#x}"))? = RESTORED;
     }
-    machine.run(FRAMES);
+    machine.run(FRAMES)?;
     let memory = machine
         .core
         .memory(Memory::SaveRam)

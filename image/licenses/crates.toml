@@ -1,0 +1,43 @@
+# The licence texts of crates that are published without one, which `cargo xtask
+# licenses` installs with those of the others. `source` says where a text was
+# taken from.
+
+[[text]]
+file = "cookie-factory.txt"
+crates = ["cookie-factory"]
+source = "https://github.com/rust-bakery/cookie-factory/blob/d36b805dbd7dd65f2df947235c5bcc573afe2c76/LICENSES/MIT.txt"
+
+[[text]]
+file = "cxx-qt.txt"
+crates = ["cxx-qt", "cxx-qt-gen", "cxx-qt-lib", "cxx-qt-macro"]
+source = "https://github.com/KDAB/cxx-qt/blob/61562797ba25558a7c7dba8017deca038f3ee9e4/LICENSES/MIT.txt, with the copyright line of the crates' sources"
+
+[[text]]
+file = "drm-fourcc.txt"
+crates = ["drm-fourcc"]
+source = "https://github.com/danielzfranklin/drm-fourcc-rs/blob/1ad1a978a9aaa78ff0016cc7013787e4d1d68682/LICENSE"
+
+[[text]]
+file = "gbm.txt"
+crates = ["gbm-sys"]
+source = "https://github.com/Drakulix/gbm.rs/blob/2b4047f8e5ab4d050d4ed88f5ee2515069478fac/LICENSE"
+
+[[text]]
+file = "libdisplay-info.txt"
+crates = ["libdisplay-info", "libdisplay-info-derive", "libdisplay-info-sys"]
+source = "the MIT licence and the author that the crates' manifests declare: their repository has no text"
+
+[[text]]
+file = "libseat.txt"
+crates = ["libseat", "libseat-sys"]
+source = "the MIT licence and the author that the crates' manifests declare: their repository has no text"
+
+[[text]]
+file = "pixman.txt"
+crates = ["pixman", "pixman-sys"]
+source = "the MIT licence and the author that the crates' manifests declare: their repository has no text"
+
+[[text]]
+file = "profiling.txt"
+crates = ["profiling", "profiling-procmacros"]
+source = "https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT"

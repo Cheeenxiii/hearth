@@ -1311,11 +1311,15 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
+ "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",
+ "hearth-wireless",
+ "hound",
  "libc",
  "pipewire",
  "pkg-config",
+ "rtrb",
  "rustix 1.1.6",
  "sd-notify",
  "serde",
@@ -1326,6 +1330,17 @@ dependencies = [
  "tracing",
  "tracing-journald",
  "tracing-subscriber",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-test-bluez"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "serde",
  "zbus 6.8.0",
 ]
 
@@ -1391,6 +1406,14 @@ name = "hearth-test-save"
 version = "0.0.0"
 
 [[package]]
+name = "hearth-test-sysupdate"
+version = "0.0.0"
+dependencies = [
+ "async-io",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-test-timedated"
 version = "0.0.0"
 dependencies = [
@@ -1412,6 +1435,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "futures-util",
+ "hearth-test-bluez",
  "hearth-test-inputplumber",
  "serde",
  "tempfile",
@@ -1444,6 +1468,12 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
 
 [[package]]
 name = "hybrid-array"
@@ -3452,9 +3482,11 @@ dependencies = [
  "goblin",
  "hearth-games",
  "hearth-library",
+ "hearth-test-bluez",
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-save",
+ "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",
  "memchr",
@@ -3466,6 +3498,7 @@ dependencies = [
  "tempfile",
  "toml",
  "vsock",
+ "zbus 5.19.0",
 ]
 
 [[package]]

@@ -60,7 +60,7 @@ DialogTemplate {
         width: parent.width
         metrics: root.metrics
         labels: [qsTr("Cancel"), qsTr("Erase")]
-        focusIndex: root.focusIndex
+        focusIndex: root.active ? root.focusIndex : -1
         held: root.shell.requestPending
         lastHeld: root.shell.writing
     }

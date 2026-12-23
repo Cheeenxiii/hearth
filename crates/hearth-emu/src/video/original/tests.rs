@@ -7,6 +7,7 @@ use std::time::Duration;
 use glow::HasContext as _;
 
 use super::*;
+use crate::libretro::PixelFormat;
 use crate::video::headless::Headless;
 use crate::video::rendering::{Handheld, Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
 use crate::video::screen::{Screen, Subpixel};
@@ -140,7 +141,12 @@ fn television(level: Level, mask: Mask, scanlines: Scanlines) -> Rendering {
 }
 
 fn original(headless: &Headless, level: Level) -> anyhow::Result<Original> {
-    Original::television(&headless.gl, PixelFormat::Xrgb8888, 1.0 / 3.0, level)
+    Original::television(
+        &headless.gl,
+        FrameFormat::Memory(PixelFormat::Xrgb8888),
+        1.0 / 3.0,
+        level,
+    )
 }
 
 /// The rows in the middle of the picture, where no edge reaches.
@@ -389,10 +395,18 @@ fn soft_scanlines_are_less_deep_than_crisp_ones() -> anyhow::Result<()> {
     Ok(())
 }
 
-const HANDHELDS: [Handheld; 2] = [Handheld::GameBoyColor, Handheld::GameBoyAdvance];
+const HANDHELDS: [Handheld; 3] = [
+    Handheld::GameBoyColor,
+    Handheld::GameBoyAdvance,
+    Handheld::NintendoDs,
+];
 
 fn lcd(headless: &Headless, handheld: Handheld) -> anyhow::Result<Original> {
-    Original::lcd(&headless.gl, PixelFormat::Xrgb8888, handheld)
+    Original::lcd(
+        &headless.gl,
+        FrameFormat::Memory(PixelFormat::Xrgb8888),
+        handheld,
+    )
 }
 
 #[test]
@@ -518,6 +532,37 @@ fn a_game_boy_color_subpixel_has_a_notch() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The colours of each LCD, computed from the matrix of its shader: full red
+/// and full white, in linear light, times the matrix and the brightness.
+#[test]
+fn each_handheld_shows_the_colours_of_its_own_lcd() -> anyhow::Result<()> {
+    let headless = Headless::new()?;
+    for (handheld, red, white) in [
+        (
+            Handheld::GameBoyAdvance,
+            [233.5, 85.8, 105.4],
+            [244.3, 244.3, 244.3],
+        ),
+        (
+            Handheld::NintendoDs,
+            [224.5, 85.4, 87.3],
+            [243.7, 243.7, 243.7],
+        ),
+    ] {
+        for (colour, expected) in [([255, 0, 0], red), ([255, 255, 255], white)] {
+            let frame = headless.frame(|_, _| colour)?;
+            let mut chain = lcd(&headless, handheld)?;
+            let picture = headless.draw(&mut chain, frame, Rendering::Lcd(Lcd { grid: false }))?;
+            let seen = picture.pixel(600, 600);
+            assert!(
+                seen.iter().zip(expected).all(|(s, e)| (s - e).abs() < 2.0),
+                "{handheld:?}: {colour:?} is drawn as {seen:?}, not {expected:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// An LCD whose frame turned from white to black, and the brightness of a row
 /// of its picture.
 struct Response<'a> {
@@ -624,7 +669,12 @@ fn settle_with(headless: &Headless, kind: Kind) -> anyhow::Result<Settled> {
             .map_err(anyhow::Error::msg)?;
         headless.gl.bind_vertex_array(Some(vertex_array));
     }
-    Ok(settle(&headless.gl, PixelFormat::Xrgb8888, kind, &probe))
+    Ok(settle(
+        &headless.gl,
+        FrameFormat::Memory(PixelFormat::Xrgb8888),
+        kind,
+        &probe,
+    ))
 }
 
 #[test]

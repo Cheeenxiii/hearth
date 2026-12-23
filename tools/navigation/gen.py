@@ -166,10 +166,15 @@ EVENTS = [
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
     GlobalEvent("idle", SETUP, target="Idle", when="not game-in-front, not launching"),
+    # Nobody plays a game under the no-controller state.
+    GlobalEvent("idle", SETUP, target="Idle", when="no-controller, game-in-front, not launching"),
     GlobalEvent("sleep-timer", [SHELL], when="sleep-available, not game-in-front, not launching, not write-in-progress",
                 effect=REQUEST_SLEEP),
+    GlobalEvent("sleep-timer", [SHELL],
+                when="sleep-available, no-controller, game-in-front, not launching, not write-in-progress",
+                effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state",
-                effect="never within 5 s of the shell's first frame or of waking"),
+                effect="never within 5 s of the first screen or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front"),
     GlobalEvent("suspended-game-ended", [SHELL],
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
@@ -200,8 +205,8 @@ EVENTS = [
 BOOT = [
     screen("Boot", "boot", "lifecycle.md#boot", "none", "none", back="none", home="none", menu="none", phase="boot",
            event="power on or restart",
-           back_reason="No shell is on screen; presses are not queued.",
-           home_reason="No shell is on screen to draw the menu.",
+           back_reason="Nothing acts on the boot scene; presses are not queued.",
+           home_reason="Nothing acts on the boot scene.",
            actions=[event("first-screen-ready", ROOT),
                     event("first-boot-incomplete", "first-incomplete-step:First boot",
                           effect="no record: Language; after a USB install, whose installer wrote step 1's record "
@@ -228,7 +233,7 @@ BOOT = [
     screen(SHUTTING_DOWN, "boot", "lifecycle.md#power-off-and-restart", "none", "none", back="none", home="none",
            menu="none", phase="shutdown", event="prepare-for-shutdown",
            back_reason="No effect once the sequence has started.",
-           home_reason="No shell is on screen to draw the menu.",
+           home_reason="Nothing acts on the boot scene.",
            actions=[event("restart", START),
                     event("shutdown-cancelled", ROOT, when="not first-boot", clears_stack=True,
                           effect="logind gave up; a game not stopped yet is suspended"),
@@ -386,7 +391,12 @@ HOME = [
            actions=[event("input", "pop",
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
-                    event("gamepad-found", "pop", effect="the no-controller state shows again and pairs it"),
+                    event("gamepad-found", "No-controller state", effect="the screen comes back, and the gamepad is paired"),
+                    event("no-controller",
+                          effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
+                                 "mode, or the power key where it asks for no sleep, shows the no-controller state"),
+                    event("power-key-short", "No-controller state",
+                          when="no-controller, not sleep-available, not write-in-progress"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
@@ -522,7 +532,7 @@ SETTINGS = [
                    press("A", "Keep", "pop", effect="write the value through timedated"),
                    event("network-time-set", "pop", effect="the previous value; the network sets the clock")]),
     page("Update page", "lifecycle.md#update",
-         accept("row:Install version", "Choose", "Update (found)", when="not update-running, not update-ready"),
+         accept("row:Install version", "Choose", "Update (found)", when="update-found, not update-running, not update-ready"),
          accept("row:Install version", "Choose", "Update (applying)", when="update-running"),
          accept("row:Restart", "Choose", "Update (ready)", when="update-ready")),
     page("About", "content.md#about",

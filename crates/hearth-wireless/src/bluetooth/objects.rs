@@ -191,6 +191,7 @@ impl DeviceObject {
             address: self.address.clone(),
             kind,
             connected: self.connected,
+            trusted: self.trusted,
         }
     }
 }
@@ -336,6 +337,20 @@ impl Objects {
     pub fn forget_sighting(&mut self, device: &OwnedObjectPath) {
         if let Some(device) = self.devices.get_mut(device) {
             device.forget_sightings(None);
+        }
+    }
+
+    /// Whether the adapter that knows the device at `device` is on.
+    pub fn is_on(&self, device: &OwnedObjectPath) -> bool {
+        self.adapters.iter().any(|(path, adapter)| {
+            adapter.powered && DeviceId::of(device).path(path).as_ref() == Some(device)
+        })
+    }
+
+    /// What BlueZ just accepted: its signal comes later.
+    pub fn set_trusted(&mut self, device: &OwnedObjectPath) {
+        if let Some(device) = self.devices.get_mut(device) {
+            device.trusted = true;
         }
     }
 

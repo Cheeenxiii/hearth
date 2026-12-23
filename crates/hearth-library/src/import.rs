@@ -12,6 +12,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::time::SystemTime;
 
 use hearth_games::GameId;
 use rustix::fs::statvfs;
@@ -121,6 +122,8 @@ impl Library {
         let _import = lock(&self.import_lock);
         self.importing.store(true, Ordering::Relaxed);
         let mut catalog = Catalog::new(self.catalog_dir());
+        // One time for all of them, so that they come by title among the last ones added.
+        let added = SystemTime::now();
         let total = candidates
             .iter()
             .map(Candidate::size)
@@ -143,8 +146,12 @@ impl Library {
             on_event(ImportEvent::Copying { index, candidate });
             let start = copied;
             let mut kept_here = 0;
-            let outcome =
-                self.import_one(candidate, &mut catalog, interrupt, &mut |bytes, there| {
+            let outcome = self.import_one(
+                candidate,
+                added,
+                &mut catalog,
+                interrupt,
+                &mut |bytes, there| {
                     copied = start.saturating_add(bytes);
                     kept_here = there;
                     waited_for_removal = false;
@@ -153,7 +160,8 @@ impl Library {
                         kept: kept + there,
                         total,
                     });
-                });
+                },
+            );
             kept += kept_here;
             copied = start.saturating_add(candidate.size());
             let not_imported = |reason| NotImported {
@@ -216,22 +224,18 @@ impl Library {
     fn import_one(
         &self,
         candidate: &Candidate,
+        added: SystemTime,
         catalog: &mut Catalog,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Option<Game>, Failure> {
         let several = !candidate.files.is_empty();
-        let Staged {
-            id,
-            sha1,
-            cover,
-            staging,
-        } = if several {
+        let staged = if several {
             self.stage_several(candidate, interrupt, progress)?
         } else {
             self.stage_one(candidate, interrupt, &mut |bytes| progress(bytes, 0))?
         };
-        let game = self.install(candidate, catalog, id, &sha1, cover, staging);
+        let game = self.install(candidate, added, catalog, staged);
         // The copy left its staging directory, whatever the outcome.
         if several && let Err(error) = self.forget_kept() {
             warn!(%error, "the record of a copy that ended stays until the next start");
@@ -295,16 +299,20 @@ impl Library {
     }
 
     /// Moves a game copied into the library: the game, or `None` when it is already
-    /// installed. `sha1` is that of its first data file.
+    /// installed.
     fn install(
         &self,
         candidate: &Candidate,
+        added: SystemTime,
         catalog: &mut Catalog,
-        id: GameId,
-        sha1: &[u8; 20],
-        cover: Option<ArtFormat>,
-        staging: Staging,
+        staged: Staged,
     ) -> Result<Option<Game>, Failure> {
+        let Staged {
+            id,
+            sha1,
+            cover,
+            staging,
+        } = staged;
         let format = candidate.format();
         let package_title = match &candidate.source {
             Source::Package { package, .. } => Some(package.title.as_str()),
@@ -319,10 +327,10 @@ impl Library {
         let title = match package_title {
             Some(title) => title.to_owned(),
             None => catalog
-                .title(format.system, sha1)
+                .title(format.system, &sha1)
                 .unwrap_or_else(|| candidate.title().to_owned()),
         };
-        self.record_pending(&Installed {
+        self.record(&Installed {
             id,
             system: format.system,
             title: &title,
@@ -330,6 +338,7 @@ impl Library {
             entry: candidate.files.first().map(|file| file.path.as_str()),
             cover,
             size: candidate.size(),
+            added,
         })?;
         staging.commit(&self.game_dir(&id), &self.incoming_dir())?;
         Ok(Some(self.mark_installed(&id, (&source_name, source_size))?))

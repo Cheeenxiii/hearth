@@ -254,7 +254,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         fill_screen: cli.fill_screen,
     };
     let presentation = Presentation {
-        format: core.pixel_format(),
+        format: core.frame_format(),
         geometry,
         split,
         settings: picture,
@@ -312,6 +312,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         timing,
         publisher,
     );
+    app.start_hardware().status(Exit::Gpu.status())?;
     wayland::insert_source(&handle, &connection).status(STATUS_FAILURE)?;
     handle
         .insert_source(signals, |event, _, app| {
@@ -320,7 +321,6 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 return;
             }
             tracing::info!(signal = ?event.signal(), "stopping");
-            notify(NotifyState::Stopping);
             app.stop(Exit::Stopped);
         })
         .map_err(|e| e.error)
@@ -357,6 +357,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     } else {
         event_loop.run(None, &mut app, App::after_dispatch)
     };
+    notify(NotifyState::Stopping);
     // The save comes first: the control socket stays open until it is
     // written, so a pending call only ends with the process.
     let exit = app

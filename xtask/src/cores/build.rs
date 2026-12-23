@@ -4,13 +4,14 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{Core, LIBRARY_DIR, MULTITAPS_DIR, Recipe, linked};
+use super::{Core, LIBRARY_DIR, MULTITAPS_DIR, Recipe, compiled, linked};
+use crate::licenses::files::copy;
+use crate::licenses::notice;
 use crate::{recreate_dir, repo_root, run_command};
 
 #[derive(clap::Args)]
@@ -49,8 +50,8 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
             let source = build_dir.join("sources").join(&core.name);
             fetch(&core.recipe, &source)?;
             apply(&core.patches, &source)?;
-            check_files(&core.recipe, &source)?;
             build(&core.recipe, &source, jobs)?;
+            check_files(&core.recipe, &source)?;
             keep(&core.recipe, &source, &built, &inputs)?;
             fs::remove_dir_all(&source)
                 .with_context(|| format!("failed to remove {}", source.display()))?;
@@ -66,6 +67,9 @@ fn inputs(toolchain: &str, recipe: &str, patches: &[PathBuf]) -> Result<Vec<u8>>
     let mut inputs = vec![
         toolchain.as_bytes().to_owned(),
         include_bytes!("build.rs").to_vec(),
+        include_bytes!("compiled.rs").to_vec(),
+        include_bytes!("../licenses/files.rs").to_vec(),
+        include_bytes!("../licenses/notice.rs").to_vec(),
         recipe.as_bytes().to_owned(),
     ];
     for patch in patches {
@@ -82,8 +86,9 @@ fn is_built(built: &Path, inputs: &[u8]) -> bool {
     fs::read(built.join(INPUTS)).is_ok_and(|kept| kept == inputs)
 }
 
-/// Copies what [`install`] takes from `source` to `built`. The inputs are written
-/// last, so that an interrupted copy is not taken for a built core.
+/// Copies what [`install`] takes from `source` to `built`, with the notices of the
+/// files the library is compiled from. The inputs are written last, so that an
+/// interrupted copy is not taken for a built core.
 fn keep(recipe: &Recipe, source: &Path, built: &Path, inputs: &[u8]) -> Result<()> {
     recreate_dir(built)?;
     let library = source.join(&recipe.output);
@@ -96,6 +101,9 @@ fn keep(recipe: &Recipe, source: &Path, built: &Path, inputs: &[u8]) -> Result<(
     for file in &recipe.license_files {
         copy(&source.join(file), &built.join(LICENSES).join(file), 0o644)?;
     }
+    let notices = notice::collect(source, &compiled::sources(source)?)?;
+    let path = built.join(LICENSES).join(NOTICES);
+    fs::write(&path, notices).with_context(|| format!("failed to write {}", path.display()))?;
     let path = built.join(INPUTS);
     fs::write(&path, inputs).with_context(|| format!("failed to write {}", path.display()))
 }
@@ -105,6 +113,9 @@ const LIBRARY: &str = "core.so";
 
 /// The directory of a kept core's licence files.
 const LICENSES: &str = "licenses";
+
+/// The file of [`LICENSES`] with the notices found in the core's sources.
+const NOTICES: &str = "NOTICES";
 
 /// The cores named, or all of them when none is.
 fn select<'a>(cores: &'a [Core], names: &[String]) -> Result<Vec<&'a Core>> {
@@ -151,12 +162,14 @@ fn apply(patches: &[PathBuf], source: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Checks that the files the recipe names exist in the fetched source.
+/// Checks that the files the recipe names exist once the core is built: a
+/// build may fetch dependencies of its own, pinned by the recipe's commands,
+/// and their licence files with them.
 fn check_files(recipe: &Recipe, source: &Path) -> Result<()> {
     for file in recipe.license_files.iter().chain(&recipe.unverified) {
         ensure!(
             source.join(file).is_file(),
-            "the recipe names {}, which the source at {} does not have",
+            "the recipe names {}, which the built source at {} does not have",
             file.display(),
             recipe.commit
         );
@@ -216,7 +229,14 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
         0o755,
     )?;
     let licenses = destdir.join("usr/share/licenses").join(&core.name);
-    for file in &core.recipe.license_files {
+    let notices = Path::new(NOTICES);
+    for file in core
+        .recipe
+        .license_files
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([notices])
+    {
         copy(
             &built.join(LICENSES).join(file),
             &licenses.join(file),
@@ -239,15 +259,6 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
         copy(multitaps, &to.join(format!("{}.toml", core.name)), 0o644)?;
     }
     Ok(())
-}
-
-fn copy(from: &Path, to: &Path, mode: u32) -> Result<()> {
-    let parent = to.parent().context("an install path has no parent")?;
-    fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
-    fs::copy(from, to)
-        .with_context(|| format!("failed to copy {} to {}", from.display(), to.display()))?;
-    fs::set_permissions(to, fs::Permissions::from_mode(mode))
-        .with_context(|| format!("failed to set the mode of {}", to.display()))
 }
 
 #[cfg(test)]
@@ -326,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn the_files_a_recipe_names_must_exist_in_the_source() -> Result<()> {
+    fn the_files_a_recipe_names_must_exist_in_the_built_source() -> Result<()> {
         let recipe = Recipe::parse(RECIPE)?;
         let source = tempfile::tempdir()?;
         let error = |source: &Path| {
@@ -383,12 +394,19 @@ mod tests {
         assert!(!is_built(&built, &current), "the library is missing");
 
         fs::write(source.path().join("core.so"), "library")?;
+        fs::write(source.path().join("core.c"), "// Copyright Someone\n")?;
+        fs::write(source.path().join("core.o"), "")?;
+        fs::write(source.path().join("core.d"), "core.o: core.c\n")?;
         keep(&recipe, source.path(), &built, &current)?;
         assert!(is_built(&built, &current));
         assert_eq!(fs::read_to_string(built.join(LIBRARY))?, "library");
         assert_eq!(
             fs::read_to_string(built.join(LICENSES).join("LICENSE"))?,
             "licence"
+        );
+        assert_eq!(
+            fs::read_to_string(built.join(LICENSES).join(NOTICES))?,
+            "core.c\n\n// Copyright Someone\n"
         );
 
         let changed = RECIPE.replace("0756", "0757");
