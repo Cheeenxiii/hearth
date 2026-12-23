@@ -62,6 +62,8 @@ The database and the container do not change: sets of ids and the play time of o
 - `saves/.arriving/`, for saves being received;
 - `history/<profile id>/<game id>/` beside `saves/`, for earlier saves. A profile removed by a version that does not know it leaves its history, which the next version that does deletes.
 
+**The saves of the beta work with sync and with a home service from the day they come**, as they are, with nothing to convert: a save without a record gets one the first time it is compared or sent. Tests hold to it: before the release, a save of each system written by that version is kept as test data, and every later version must read it. Only a game already played on two consoles before they meet asks its one question.
+
 One format gains a key, since a recipe with an unknown key is refused. A native game keeps its settings among its saves, and those of the picture suit one machine only:
 
 ```toml
