@@ -48,12 +48,13 @@ use crate::settings::{LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, ButtonsFocus, ButtonsPage, Class, Configuration, Confirm, Connection, ControllerEvent,
-    Copying, Dialog, DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons,
-    GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level, Light,
-    LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Place,
-    PowerRequest, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
-    Shell, Side, Stop, Subject, SystemButton, UpdateRow, UpdateStep,
+    self, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
+    ControllerEvent, Copying, CriticalButton, Dialog, DialogButton, Display, DisplayEvent,
+    DisplayName, Edited, Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep,
+    Input, KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice,
+    NoticeKind, NoticeTone, Outcome, Place, PowerRequest, Progress, Prompt, ResetButton, Screen,
+    Section, SettingsRow, SettingsScreen, Shell, Side, Stop, Subject, SystemButton, UpdateRow,
+    UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -190,7 +191,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 86] = [
+        let changes: [(bool, Notify); 94] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -322,8 +323,37 @@ impl ShellController {
                 before.power_focus != after.power_focus,
                 Self::power_focus_changed,
             ),
+            (
+                before.critical_focus != after.critical_focus,
+                Self::critical_focus_changed,
+            ),
+            (
+                before.critical_in_front != after.critical_in_front,
+                Self::critical_in_front_changed,
+            ),
+            (
+                before.critical_seconds != after.critical_seconds,
+                Self::critical_seconds_changed,
+            ),
+            (
+                before.critical_request != after.critical_request,
+                Self::critical_request_changed,
+            ),
+            (
+                before.critical_over_game != after.critical_over_game,
+                Self::critical_over_game_changed,
+            ),
+            (
+                before.layers_over_game != after.layers_over_game,
+                Self::layers_over_game_changed,
+            ),
+            (
+                before.no_controller_open != after.no_controller_open,
+                Self::no_controller_open_changed,
+            ),
             (before.volume != after.volume, Self::volume_changed),
             (before.muted != after.muted, Self::muted_changed),
+            (before.battery != after.battery, Self::battery_changed),
             (
                 before.brightness != after.brightness,
                 Self::brightness_changed,
@@ -965,6 +995,10 @@ impl ShellController {
         self.handle_now(Input::Tick);
     }
 
+    pub(crate) fn no_controller_open(&self) -> bool {
+        self.view.no_controller_open
+    }
+
     pub(crate) fn controller_prompt(&self) -> ffi::ControllerPrompt {
         self.view.controller_prompt
     }
@@ -1222,12 +1256,63 @@ impl ShellController {
         self.view.power_focus
     }
 
+    pub(crate) fn critical_focus(&self) -> i32 {
+        self.view.critical_focus
+    }
+
+    pub(crate) fn critical_in_front(&self) -> bool {
+        self.view.critical_in_front
+    }
+
+    pub(crate) fn critical_seconds(&self) -> i32 {
+        self.view.critical_seconds
+    }
+
+    pub(crate) fn critical_request(&self) -> i32 {
+        self.view.critical_request
+    }
+
+    pub(crate) fn critical_over_game(&self) -> bool {
+        self.view.critical_over_game
+    }
+
+    pub(crate) fn layers_over_game(&self) -> bool {
+        self.view.layers_over_game
+    }
+
     pub(crate) fn volume(&self) -> i32 {
         self.view.volume
     }
 
     pub(crate) fn muted(&self) -> bool {
         self.view.muted
+    }
+
+    pub(crate) fn battery_percent(&self) -> i32 {
+        self.view
+            .battery
+            .map_or(-1, |battery| i32::from(battery.percent))
+    }
+
+    pub(crate) fn battery_charging(&self) -> bool {
+        self.view
+            .battery
+            .is_some_and(|battery| battery.charge == Charge::Charging)
+    }
+
+    pub(crate) fn battery_tone(&self) -> ffi::Tone {
+        match self.view.battery {
+            Some(Battery {
+                charge: Charge::Discharging,
+                warning,
+                ..
+            }) => match warning {
+                Warning::None => ffi::Tone::InfoTone,
+                Warning::Low => ffi::Tone::WarningTone,
+                Warning::Critical => ffi::Tone::DangerTone,
+            },
+            _ => ffi::Tone::InfoTone,
+        }
     }
 
     pub(crate) fn brightness(&self) -> i32 {
@@ -1255,10 +1340,7 @@ impl ShellController {
         for shown in &self.view.notices {
             let mut notice = QMap::<QMapPair_QString_QVariant>::default();
             notice.insert(QString::from("kind"), QVariant::from(&shown.kind.repr));
-            notice.insert(
-                QString::from("noticeClass"),
-                QVariant::from(&shown.class.repr),
-            );
+            notice.insert(QString::from("tone"), QVariant::from(&shown.tone.repr));
             notice.insert(QString::from("subject"), QVariant::from(&shown.subject));
             notice.insert(
                 QString::from("name"),
@@ -1679,8 +1761,15 @@ struct View {
     writing: bool,
     power_rows: Vec<ffi::PowerRow>,
     power_focus: i32,
+    critical_focus: i32,
+    critical_in_front: bool,
+    critical_seconds: i32,
+    critical_request: i32,
+    critical_over_game: bool,
+    layers_over_game: bool,
     volume: i32,
     muted: bool,
+    battery: Option<Battery>,
     brightness: i32,
     session_seconds: i32,
     played_seconds: i32,
@@ -1953,7 +2042,7 @@ fn update_step(step: UpdateStep) -> ffi::UpdateStep {
 #[derive(Clone, PartialEq)]
 struct NoticeView {
     kind: ffi::NoticeKind,
-    class: ffi::NoticeClass,
+    tone: ffi::Tone,
     subject: i32,
     name: String,
     /// The games the notice counts, or the number of a player, and the games
@@ -1966,6 +2055,12 @@ impl NoticeView {
     fn of(notice: &Notice, library: &Library) -> Self {
         let name = match (&notice.kind, notice.subject) {
             (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (
+                NoticeKind::BatteryLow(percent)
+                | NoticeKind::BatteryAlmostEmpty(percent)
+                | NoticeKind::Charging(percent),
+                _,
+            ) => percent.to_string(),
             (
                 NoticeKind::UpdateFound(version)
                 | NoticeKind::Updated(version)
@@ -1989,19 +2084,16 @@ impl NoticeView {
         };
         Self {
             kind: notice_kind(&notice.kind),
-            class: match notice.kind.class() {
-                Class::Failure => ffi::NoticeClass::FailureNotice,
-                Class::Warning => ffi::NoticeClass::WarningNotice,
-                Class::Info => ffi::NoticeClass::InfoNotice,
-            },
+            tone: tone(notice.kind.tone()),
             subject: match notice.subject {
                 Subject::Game(game) => index(game),
                 Subject::Console => -1,
                 Subject::Displays => -2,
                 Subject::Import => -3,
                 Subject::Update => -4,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -5),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -6),
+                Subject::Battery => -5,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -6),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -7),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2046,6 +2138,7 @@ impl View {
         let option_entries = shell.option_entries();
         let menu_entries = shell.menu_entries();
         let power_rows = shell.power_rows();
+        let critical = shell.critical_dialog();
         let volume = shell.volume();
         let settings = shell.settings_screen();
         let settings_rows = shell.settings_rows();
@@ -2127,8 +2220,22 @@ impl View {
                     .and_then(|focused| power_rows.iter().position(|&row| row == focused)),
             ),
             power_rows: power_rows.into_iter().map(power_row).collect(),
+            critical_focus: critical.map_or(-1, |dialog| match dialog.focus {
+                CriticalButton::Dismiss if dialog.request.is_some() => 1,
+                CriticalButton::Power(_) | CriticalButton::Dismiss => 0,
+            }),
+            critical_in_front: shell.critical_dialog_in_front(),
+            critical_request: critical
+                .and_then(|dialog| dialog.request)
+                .map_or(-1, |request| power_row(request).repr),
+            critical_seconds: shell
+                .critical_seconds()
+                .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
+            critical_over_game: shell.game_held(),
+            layers_over_game: shell.layers_over_game(),
             volume: percent,
             muted,
+            battery: shell.battery(),
             brightness,
             session_seconds: seconds(shell.session_length()),
             played_seconds: seconds(shell.play_time()),
@@ -2196,8 +2303,9 @@ impl View {
     }
 
     /// This view as it follows `before`: what a menu, an options panel, the
-    /// Import screen, the no-controller layer or the level indicator shows
-    /// stands from its end until the next one, since it is still fading out.
+    /// Import screen, the critical battery dialog, the no-controller layer or
+    /// the level indicator shows stands from its end until the next one, since
+    /// it is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
@@ -2234,6 +2342,11 @@ impl View {
             self.indicator_muted = before.indicator_muted;
         }
         self.game_buttons = self.game_buttons.or(before.game_buttons);
+        if self.critical_focus < 0 {
+            self.critical_seconds = before.critical_seconds;
+            self.critical_request = before.critical_request;
+            self.critical_over_game = before.critical_over_game;
+        }
         self
     }
 }
@@ -2589,6 +2702,15 @@ fn save_error(error: Option<SaveError>) -> ffi::SaveError {
     }
 }
 
+fn tone(tone: NoticeTone) -> ffi::Tone {
+    match tone {
+        NoticeTone::Info => ffi::Tone::InfoTone,
+        NoticeTone::Success => ffi::Tone::SuccessTone,
+        NoticeTone::Warning => ffi::Tone::WarningTone,
+        NoticeTone::Danger => ffi::Tone::DangerTone,
+    }
+}
+
 fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
     match kind {
         NoticeKind::Crashed => ffi::NoticeKind::Crashed,
@@ -2623,6 +2745,10 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
+        NoticeKind::BatteryLow(_) => ffi::NoticeKind::BatteryLow,
+        NoticeKind::BatteryAlmostEmpty(_) => ffi::NoticeKind::BatteryAlmostEmpty,
+        NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
+        NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
@@ -2900,7 +3026,7 @@ mod tests {
             ended.notices
                 == [NoticeView {
                     kind: ffi::NoticeKind::DisplayFailed,
-                    class: ffi::NoticeClass::FailureNotice,
+                    tone: ffi::Tone::DangerTone,
                     subject: 6,
                     name: "0006".into(),
                     count: 0,

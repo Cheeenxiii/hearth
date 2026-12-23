@@ -13,10 +13,13 @@
 //! design orders after a foreground change (resuming a game once it shows,
 //! stopping a game once home shows) wait for the compositor's `foreground`
 //! event naming the requested foreground. Whether the HOME menu is mapped
-//! follows from the screen: it is mapped on the `HomeMenu` screen, and after
-//! leaving it for another foreground until that foreground is in front.
+//! follows from the screen: it is mapped on the `HomeMenu` screen, while the
+//! dialog of a critical battery is over the game, which its window shows too,
+//! and after leaving either for another foreground until that foreground is in
+//! front.
 //! The notice layer is mapped while notices or the level indicator show.
 
+mod battery;
 mod clock;
 #[cfg(test)]
 mod conformance;
@@ -56,6 +59,7 @@ use crate::language::Language;
 use crate::library::Library;
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
 use crate::updates::{self, Update};
+use battery::{BatteryStatus, Change};
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
@@ -65,6 +69,7 @@ use options::GameConditions;
 use settings::Conditions;
 use text_entry::{Arrangement, Reply, Request, TextEntry};
 
+pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
 pub use displays::{
@@ -79,8 +84,8 @@ pub use no_controller::{
     CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
 };
 pub use notices::{
-    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
-    Subject,
+    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, NoticeTone, Notices,
+    SAVE_ERROR_EVERY_MS, Subject,
 };
 pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
 pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
@@ -292,6 +297,8 @@ pub enum Input {
     /// The brightness of the console's panel changed, in percent; none
     /// without a backlight.
     Brightness(Option<u8>),
+    /// UPower reported the battery; none without one.
+    Battery(Option<Battery>),
     /// The language of the system changed.
     Language(Language),
     /// `hearth_shell_v1.button_labels`: the marks on the controller last used.
@@ -827,6 +834,9 @@ struct Pending {
     /// Unanswered then, it counts as refused; none for a request that may
     /// still succeed.
     until_ms: Option<u64>,
+    /// Whether the critical battery dialog asked: closed by the charger, it
+    /// leaves nothing that waits.
+    by_critical_dialog: bool,
 }
 
 /// A foreground the shell asked for and the compositor has not reported
@@ -893,6 +903,12 @@ enum Accepts {
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
+    /// A button of the critical battery dialog: what it asks of logind, or
+    /// whether closing the dialog goes back to a game.
+    CriticalPower(PowerRequest),
+    CriticalDismiss {
+        resumes: bool,
+    },
 }
 
 /// A spinner that has shown on a game's tile.
@@ -1004,6 +1020,9 @@ pub struct Shell {
     menu_entry: Option<MenuEntry>,
     /// The power menu's focused row while it is open, over any other layer.
     power_menu: Option<PowerRequest>,
+    /// The dialog of a critical battery, over any other layer but a power menu
+    /// that opened later.
+    critical_dialog: Option<CriticalDialog>,
     /// What a choice in a menu or a dialog asked of the system, which has not
     /// answered: until it does, the menu or the dialog offers nothing else.
     pending: Option<Pending>,
@@ -1017,6 +1036,7 @@ pub struct Shell {
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
+    battery: BatteryStatus,
     indicator: Option<Indicator>,
     language: Language,
     session: Option<Session>,
@@ -1091,6 +1111,7 @@ impl Shell {
             asked_text: None,
             menu_entry: None,
             power_menu: None,
+            critical_dialog: None,
             pending: None,
             release_due: false,
             scene_due_ms: None,
@@ -1098,6 +1119,7 @@ impl Shell {
             sleep_available: false,
             volume: None,
             brightness: None,
+            battery: BatteryStatus::default(),
             indicator: None,
             language: Language::default(),
             session: None,
@@ -1186,7 +1208,7 @@ impl Shell {
     pub fn is_typing(&self) -> bool {
         self.asked_text.is_some()
             && !self.no_controller.is_open()
-            && self.power_menu.is_none()
+            && !self.system_layer_open()
             && matches!(
                 self.screen,
                 Screen::Home { dialog: None, .. } | Screen::Settings { dialog: None }
@@ -1503,6 +1525,54 @@ impl Shell {
         self.power_menu
     }
 
+    /// Whether the power menu or the critical battery dialog is open, over the
+    /// screen and its own layers.
+    fn system_layer_open(&self) -> bool {
+        self.power_menu.is_some() || self.critical_dialog.is_some()
+    }
+
+    /// The dialog of a critical battery; none while it is closed.
+    pub fn critical_dialog(&self) -> Option<CriticalDialog> {
+        self.critical_dialog
+    }
+
+    /// Whether the critical battery dialog is the topmost layer.
+    pub fn critical_dialog_in_front(&self) -> bool {
+        self.critical_dialog
+            .is_some_and(|dialog| dialog.over_power_menu || self.power_menu.is_none())
+    }
+
+    /// Whether that dialog pauses the game in front.
+    pub fn game_held(&self) -> bool {
+        self.critical_dialog.is_some()
+            && self.screen.shows_the_game()
+            && self.shown_instance().is_some()
+    }
+
+    /// The seconds before the console sleeps or powers off; none without a
+    /// count.
+    pub fn critical_seconds(&self) -> Option<u64> {
+        self.critical_dialog?.seconds(self.now_ms)
+    }
+
+    /// What a critical battery leads to: a sleep, or a power off where the
+    /// console cannot sleep; nothing during a write.
+    fn critical_request(&self) -> Option<PowerRequest> {
+        if self.writing() {
+            None
+        } else if self.sleep_offered() {
+            Some(PowerRequest::Sleep)
+        } else {
+            Some(PowerRequest::PowerOff)
+        }
+    }
+
+    /// Whether the power menu or the critical battery dialog is over the game
+    /// without the HOME menu, whose window then shows them.
+    pub fn layers_over_game(&self) -> bool {
+        self.screen == Screen::Playing && self.system_layer_open()
+    }
+
     /// Whether the menu or the dialog that asked something of the system waits
     /// for the answer.
     pub fn request_pending(&self) -> bool {
@@ -1520,6 +1590,11 @@ impl Shell {
         self.brightness.filter(|_| self.displays.panel_enabled())
     }
 
+    /// The console's battery; none on a console without one.
+    pub fn battery(&self) -> Option<Battery> {
+        self.battery.current()
+    }
+
     /// The level the indicator shows; none while it is hidden.
     pub fn level_indicator(&self) -> Option<Level> {
         self.indicator.map(|indicator| indicator.level)
@@ -1535,7 +1610,7 @@ impl Shell {
 
     /// Whether a Screen row, of the HOME menu or of Settings, has the focus.
     fn screen_row_focused(&self) -> bool {
-        self.power_menu.is_none()
+        !self.system_layer_open()
             && match self.screen {
                 Screen::HomeMenu { dialog: None, .. } => {
                     self.menu_entry() == Some(MenuEntry::Screen)
@@ -1618,7 +1693,7 @@ impl Shell {
                 spinner: Spinner::Shown,
                 ..
             })
-        ) && self.power_menu().is_none()
+        ) && !self.system_layer_open()
     }
 
     fn current_launch_mut(&mut self) -> Option<&mut Launch> {
@@ -1732,6 +1807,8 @@ impl Shell {
             stop,
             wait,
             self.pending.and_then(|pending| pending.until_ms),
+            self.critical_dialog
+                .and_then(|dialog| dialog.next_second_ms(self.now_ms)),
             self.scene_due_ms,
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
             self.held.map(|held| held.repeat.next_ms),
@@ -1774,6 +1851,7 @@ impl Shell {
                     | Input::Recovered(_)
                     | Input::Display(_)
                     | Input::SleepAvailable(_)
+                    | Input::Battery(_)
                     | Input::Drives(_)
                     | Input::Import(_)
                     | Input::Update(_)
@@ -1784,7 +1862,9 @@ impl Shell {
         let layers = self.layers();
         let was_writing = self.writing();
         let mut effects = self.dispatch(input);
+        self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
+        effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
         if was_writing && !self.writing() {
             self.idle.write_ended(now_ms);
@@ -1837,8 +1917,9 @@ impl Shell {
         if !self.import_open() {
             self.import.close();
         }
-        let menu_wanted =
-            matches!(self.screen, Screen::HomeMenu { .. }) || self.menu_until.is_some();
+        let menu_wanted = matches!(self.screen, Screen::HomeMenu { .. })
+            || self.layers_over_game()
+            || self.menu_until.is_some();
         if menu_wanted != self.menu_mapped {
             self.menu_mapped = menu_wanted;
             // The menu maps before anything else, so it answers at once.
@@ -1850,7 +1931,7 @@ impl Shell {
         }
         // A key held when the shell's window loses keyboard focus is never
         // released to it.
-        if !self.screen.takes_input() && self.power_menu.is_none() {
+        if !self.screen.takes_input() && !self.system_layer_open() {
             self.held = None;
         }
         // Nor are a button and a finger, once another layer takes them.
@@ -1868,7 +1949,7 @@ impl Shell {
         self.notices.set_hidden(hidden, self.now_ms);
         let appeared = self.notices.show_waiting(self.now_ms);
         if let Some(class) = appeared
-            && self.screen != Screen::Playing
+            && !self.playing()
         {
             self.sound = Some(class.sound());
         }
@@ -1883,12 +1964,12 @@ impl Shell {
         }
         self.home
             .clamp(self.recent().elements(), self.library.len());
-        if self.power_menu.is_none() {
+        if !self.system_layer_open() {
             self.menu_entry = self.menu_entry();
         }
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
-        let settings_in_front = self.screen == Screen::SETTINGS && self.power_menu.is_none();
+        let settings_in_front = self.screen == Screen::SETTINGS && !self.system_layer_open();
         if settings_in_front && self.sleep != Sleep::Asleep {
             self.settings_screen.settle_row(self.conditions());
         }
@@ -1907,18 +1988,18 @@ impl Shell {
 
     /// Pairs any gamepad found while nothing drives the interface, under a
     /// layer that takes every input. The layer does not light a screen that
-    /// idle has dimmed: a controller that turns itself off is not a player.
+    /// idle has dimmed: a controller that turns itself off is not a player. It
+    /// waits for the critical battery dialog to close, which is more urgent.
     fn follow_controllers(&mut self) -> Vec<Effect> {
         let listening = self.no_controller.is_alone()
             && !self.recovering
             && self.sleep != Sleep::Asleep
             && !self.screen.is_boot_scene();
         let mut effects = bluetooth_effects(self.no_controller.listen(listening));
-        let open = listening && (self.no_controller.is_open() || !self.idle.is_idle());
+        let open = listening
+            && (self.no_controller.is_open()
+                || !self.idle.is_idle() && self.critical_dialog.is_none());
         let changed = self.no_controller.set_open(open);
-        if open && self.screen.shows_the_game() {
-            effects.extend(self.pause_until_due());
-        }
         if changed {
             effects.push(if open {
                 Effect::MapNoController
@@ -1983,8 +2064,9 @@ impl Shell {
 
     /// Which layers are open: the options panel, a page over it, the list of
     /// what a button does over that, a dialog over home, the HOME menu, a dialog
-    /// over it, the power menu, and the no-controller layer.
-    fn layers(&self) -> [bool; 8] {
+    /// over it, the power menu, the no-controller layer, and the critical
+    /// battery dialog.
+    fn layers(&self) -> [bool; 9] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
@@ -2012,6 +2094,7 @@ impl Shell {
             over_menu,
             self.power_menu.is_some(),
             self.no_controller.is_open(),
+            self.critical_dialog.is_some(),
         ]
     }
 
@@ -2033,15 +2116,21 @@ impl Shell {
             | Screen::HomeMenu {
                 over: MenuOver::Game,
                 ..
-            } => self.no_controller.is_open(),
+            } => self.no_controller.is_listening(),
             Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching(_)),
             Screen::Starting | Screen::Launching(_) | Screen::ShuttingDown => false,
         }
     }
 
-    /// Whether the HOME menu or the power menu is open.
+    /// Whether the HOME menu, the power menu or the critical battery dialog
+    /// is open.
     fn menu_open(&self) -> bool {
-        matches!(self.screen, Screen::HomeMenu { .. }) || self.power_menu.is_some()
+        matches!(self.screen, Screen::HomeMenu { .. }) || self.system_layer_open()
+    }
+
+    /// Whether the game in front has the controllers: nothing is over it.
+    fn playing(&self) -> bool {
+        self.screen == Screen::Playing && !self.system_layer_open()
     }
 
     fn dispatch(&mut self, input: Input) -> Vec<Effect> {
@@ -2197,6 +2286,10 @@ impl Shell {
                 self.brightness = brightness;
                 Vec::new()
             }
+            Input::Battery(battery) => {
+                self.battery_changed(battery);
+                Vec::new()
+            }
             Input::GameLost => self.lost(),
             Input::Controller(event) => {
                 let done = event == ControllerEvent::Done;
@@ -2264,6 +2357,77 @@ impl Shell {
         };
         if let Some(place) = place {
             self.home.recent_focus = place;
+        }
+    }
+
+    /// The charger closes the critical battery dialog, and leaves a power menu
+    /// that opened over it.
+    fn battery_changed(&mut self, battery: Option<Battery>) {
+        let playing = self.playing();
+        if battery.is_none() {
+            self.notices.remove(Subject::Battery);
+        }
+        if battery.is_none_or(|battery| battery.charge != Charge::Discharging)
+            && self.critical_dialog.take().is_some()
+        {
+            self.pending.take_if(|pending| pending.by_critical_dialog);
+            if self.layers_over_game() {
+                self.screen = Screen::MENU_OVER_GAME;
+            } else if self.playing() {
+                self.forget_held_home();
+            }
+        }
+        let notice = match self.battery.update(battery) {
+            Some(Change::Warn(notice)) => notice,
+            Some(Change::Tell(notice)) if !playing => notice,
+            Some(Change::Tell(_)) => return self.notices.remove(Subject::Battery),
+            None => return,
+        };
+        self.notify(notice, Subject::Battery);
+    }
+
+    /// A critical battery that the player has not answered opens its dialog
+    /// over whatever shows, once the console is awake and the game a previous
+    /// shell left is known. The dialog starts anew when what it leads to
+    /// changes.
+    fn settle_critical_dialog(&mut self) {
+        let request = self.critical_request();
+        if let Some(dialog) = &mut self.critical_dialog {
+            if dialog.request != request {
+                *dialog = CriticalDialog::new(request, dialog.over_power_menu, self.now_ms);
+                self.idle.activity(self.now_ms);
+                // Also while a request holds the dialog, whose answer lets A
+                // act again.
+                self.swallow_accept();
+            }
+        } else if self.battery.is_unanswered()
+            && !self.recovering
+            && self.sleep != Sleep::Asleep
+            && !self.screen.is_boot_scene()
+        {
+            self.notices.remove(Subject::Battery);
+            self.idle.activity(self.now_ms);
+            self.guide_pressed_ms = None;
+            self.sound = Some(Sound::Error);
+            self.critical_dialog = Some(CriticalDialog::new(
+                request,
+                self.power_menu.is_some(),
+                self.now_ms,
+            ));
+        }
+        let is_pending = self.request_pending();
+        if let Some(dialog) = &mut self.critical_dialog {
+            dialog.follow_request(is_pending, self.now_ms);
+        }
+    }
+
+    /// The critical battery dialog and the no-controller layer pause the game
+    /// in front, under the HOME menu or not, until they close.
+    fn pause_under_layers(&mut self) -> Vec<Effect> {
+        if self.game_held() || self.no_controller.is_open() && self.screen.shows_the_game() {
+            self.pause_until_due()
+        } else {
+            Vec::new()
         }
     }
 
@@ -2439,6 +2603,17 @@ impl Shell {
     fn accepts(&self) -> Accepts {
         if self.request_pending() {
             return Accepts::Nothing;
+        }
+        if let Some(dialog) = self
+            .critical_dialog
+            .filter(|_| self.critical_dialog_in_front())
+        {
+            return match dialog.focus {
+                CriticalButton::Power(request) => Accepts::CriticalPower(request),
+                CriticalButton::Dismiss => Accepts::CriticalDismiss {
+                    resumes: self.game_held(),
+                },
+            };
         }
         if let Some(row) = self.power_menu {
             return Accepts::Power(row);
@@ -2629,7 +2804,7 @@ impl Shell {
             level,
             until_ms: self.now_ms + INDICATOR_MS,
         });
-        if self.screen != Screen::Playing {
+        if !self.playing() {
             let sound = match &change {
                 Some(Effect::SetVolume(volume)) if volume.muted => None,
                 Some(_) => self.move_sound(repeat),
@@ -2677,10 +2852,10 @@ impl Shell {
         if self.power_menu.is_some() {
             return Vec::new();
         }
-        self.open_power_menu();
-        if self.screen == Screen::Playing {
+        if self.playing() {
             self.screen = Screen::MENU_OVER_GAME;
         }
+        self.open_power_menu();
         Vec::new()
     }
 
@@ -2696,8 +2871,18 @@ impl Shell {
         self.pending = Some(Pending {
             asked: Asked::Power(request),
             until_ms: Some(self.now_ms + REQUEST_TIMEOUT_MS),
+            by_critical_dialog: false,
         });
         vec![Effect::Request(request)]
+    }
+
+    /// As [`Shell::request`], for the critical battery dialog.
+    fn request_critical(&mut self, request: PowerRequest) -> Vec<Effect> {
+        let effects = self.request(request);
+        if let Some(pending) = &mut self.pending {
+            pending.by_critical_dialog = true;
+        }
+        effects
     }
 
     /// The menu or the dialog waits no longer for the answer to `asked`. The
@@ -2809,11 +2994,12 @@ impl Shell {
         effects
     }
 
-    /// The power menu and an editor close, nothing is held any more, and no
-    /// screen waits for an answer: logind has given its own, and a reset still
-    /// goes on.
+    /// The power menu, the critical battery dialog and an editor close,
+    /// nothing is held any more, and no screen waits for an answer: logind has
+    /// given its own, and a reset still goes on.
     fn release_all(&mut self) {
         self.power_menu = None;
+        self.critical_dialog = None;
         self.editor = None;
         self.pending = None;
         self.held = None;
@@ -2827,13 +3013,12 @@ impl Shell {
     /// stopped once home hides it. The shell then lets the system go on.
     fn shutting_down(&mut self) -> Vec<Effect> {
         let mut effects = self.woke();
-        let paused = std::mem::take(&mut self.resume_due);
         effects.extend(match self.screen {
             Screen::Playing
             | Screen::HomeMenu {
                 over: MenuOver::Game,
                 ..
-            } if !paused => self.pause(),
+            } => self.pause(),
             Screen::Launching(_)
             | Screen::HomeMenu {
                 over: MenuOver::Launching(_),
@@ -2841,6 +3026,7 @@ impl Shell {
             } => self.cancel_launch(),
             _ => Vec::new(),
         });
+        self.resume_due = false;
         self.release_all();
         self.sleep = Sleep::Awake;
         self.notices.withdraw(self.now_ms);
@@ -2944,6 +3130,11 @@ impl Shell {
             self.tell_save_error();
         }
         let mut effects = self.closing_deadlines();
+        if let Some(dialog) = self.critical_dialog
+            && let Some(request) = dialog.due(now_ms)
+        {
+            effects.extend(self.request_critical(request));
+        }
         effects.extend(bluetooth_effects(self.no_controller.tick(self.now_ms)));
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
@@ -3036,6 +3227,11 @@ impl Shell {
 
     /// Acts on the layer in front.
     fn act_on_front(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.critical_dialog_in_front()
+            && let Some(dialog) = self.critical_dialog
+        {
+            return self.act_critical_dialog(dialog, action, repeat);
+        }
         if let Some(row) = self.power_menu {
             return self.act_power_menu(row, action, repeat);
         }
@@ -3069,7 +3265,9 @@ impl Shell {
             return Vec::new();
         }
         self.held = None;
-        let power_menu = self.power_menu.take();
+        let covered = self.system_layer_open();
+        self.power_menu = None;
+        self.dismiss_critical_dialog();
         match self.screen {
             Screen::Launching(launch)
             | Screen::HomeMenu {
@@ -3083,7 +3281,7 @@ impl Shell {
                 Vec::new()
             }
             Screen::HOME
-                if power_menu.is_none()
+                if !covered
                     && self.asked_text.is_none()
                     && self.home.view == HomeView::Recent
                     && self.home.system_focus.is_none()
@@ -3119,13 +3317,15 @@ impl Shell {
     }
 
     /// A hold of HOME, or `quick`: opens the HOME menu over the place, or
-    /// closes it. A dialog that also opens over the menu, the power menu or
-    /// the close dialog, closes with it, and never stays under it.
+    /// closes it. A dialog that also opens over the menu, the power menu, the
+    /// critical battery dialog or the close dialog, closes with it, and never
+    /// stays under it.
     fn toggle_menu(&mut self) -> Vec<Effect> {
         if self.request_pending() {
             return Vec::new();
         }
         self.power_menu = None;
+        self.dismiss_critical_dialog();
         let over = match self.screen {
             Screen::HomeMenu { over, .. } => {
                 self.close_menu(over);
@@ -3144,6 +3344,49 @@ impl Shell {
         };
         self.screen = Screen::HomeMenu { over, dialog: None };
         Vec::new()
+    }
+
+    /// "Keep playing" closes every layer; B, "Close" and "OK" close the
+    /// dialog.
+    fn act_critical_dialog(
+        &mut self,
+        mut dialog: CriticalDialog,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => {
+                let Some(focus) = dialog.focus_after(direction) else {
+                    return self.boundary(Some(direction), repeat);
+                };
+                dialog.focus = focus;
+                self.critical_dialog = Some(dialog);
+                Vec::new()
+            }
+            Act::Accept | Act::Back if self.request_pending() => Vec::new(),
+            Act::Accept => match dialog.focus {
+                CriticalButton::Power(request) => self.request_critical(request),
+                CriticalButton::Dismiss => {
+                    let over_game = self.game_held();
+                    self.dismiss_critical_dialog();
+                    if over_game && dialog.request.is_some() {
+                        self.power_menu = None;
+                        self.screen = Screen::Playing;
+                    }
+                    Vec::new()
+                }
+            },
+            Act::Back => {
+                self.dismiss_critical_dialog();
+                Vec::new()
+            }
+        }
+    }
+
+    fn dismiss_critical_dialog(&mut self) {
+        if self.critical_dialog.take().is_some() {
+            self.battery.dismiss();
+        }
     }
 
     fn act_power_menu(&mut self, row: PowerRequest, action: Act, repeat: bool) -> Vec<Effect> {
@@ -3192,7 +3435,7 @@ impl Shell {
             options,
             dialog: None,
         } = self.screen
-            && self.power_menu.is_none()
+            && !self.system_layer_open()
         {
             match options {
                 Some(options) if options.page.is_some() => {}
@@ -3623,7 +3866,7 @@ impl Shell {
 
     /// Whether the first boot or Settings shows, with no menu over it.
     fn choices_in_front(&self) -> bool {
-        matches!(self.screen, Screen::FirstBoot | Screen::SETTINGS) && self.power_menu.is_none()
+        matches!(self.screen, Screen::FirstBoot | Screen::SETTINGS) && !self.system_layer_open()
     }
 
     /// The first boot or Settings shows again once a menu over it closes: a
@@ -3961,18 +4204,19 @@ impl Shell {
     /// The game in front pauses, if it is not already, until
     /// [`Self::resume_if_due`] resumes it.
     fn pause_until_due(&mut self) -> Vec<Effect> {
-        if std::mem::replace(&mut self.resume_due, true) {
-            return Vec::new();
-        }
-        self.pause()
+        let effects = self.pause();
+        self.resume_due = true;
+        effects
     }
 
-    /// The paused game that a sleep, a restart of the shell or the end of the
-    /// last controller left in front resumes once the console is awake and
-    /// something drives it, unless what happened meanwhile took it away.
+    /// The paused game that a sleep, a restart of the shell, the end of the
+    /// last controller or a critical battery left in front resumes once the
+    /// console is awake, something drives it and no dialog holds it, unless
+    /// what happened meanwhile took it away.
     fn resume_if_due(&mut self) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep
             || !self.no_controller.is_driven()
+            || self.critical_dialog.is_some()
             || !std::mem::take(&mut self.resume_due)
         {
             return Vec::new();
@@ -4076,6 +4320,7 @@ impl Shell {
                 self.pending = Some(Pending {
                     asked: Asked::Reset,
                     until_ms: None,
+                    by_critical_dialog: false,
                 });
                 vec![Effect::RequestReset]
             }
@@ -4189,8 +4434,12 @@ impl Shell {
         }
     }
 
-    /// Pauses the game in front. One shown but not yet resumed stays paused.
+    /// Pauses the game in front, unless it is already, until a resume that is
+    /// due. One shown but not yet resumed stays paused.
     fn pause(&mut self) -> Vec<Effect> {
+        if std::mem::take(&mut self.resume_due) {
+            return Vec::new();
+        }
         match &mut self.awaited {
             Some(awaited) if awaited.effects.contains(&Effect::ResumeGame) => {
                 awaited.effects.clear();
@@ -4468,9 +4717,9 @@ impl Shell {
     }
 
     /// The launched game has mapped its first toplevel: it comes to the
-    /// front, under the HOME menu if it is open over the launch or if the
-    /// power menu is. After HOME, it pauses behind home instead, under the
-    /// menus that are open.
+    /// front, under the HOME menu if it is open over the launch, or if the
+    /// power menu or the critical battery dialog is. After HOME, it pauses
+    /// behind home instead, under the menus that are open.
     fn launched(&mut self) -> Vec<Effect> {
         let Some(launch) = self.current_launch() else {
             return Vec::new();
@@ -4499,7 +4748,7 @@ impl Shell {
         }
         let mut effects = self.show_game(instance, Vec::new());
         effects.extend(self.first_shown());
-        if menu_open || self.power_menu.is_some() {
+        if menu_open || self.system_layer_open() {
             self.screen = Screen::MENU_OVER_GAME;
         } else {
             self.forget_held_home();

@@ -352,15 +352,6 @@ pub mod ffi {
         NotCopied,
     }
 
-    /// How much a notice matters.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum NoticeClass {
-        InfoNotice,
-        WarningNotice,
-        FailureNotice,
-    }
-
     /// Why the open game's last save failed.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -411,6 +402,10 @@ pub mod ffi {
         NotEnoughSpace,
         NothingSelected,
         WaitForImport,
+        BatteryLow,
+        BatteryAlmostEmpty,
+        Charging,
+        Charged,
         WaitForUpdate,
         UpdateFound,
         UpdateDamaged,
@@ -420,6 +415,16 @@ pub mod ffi {
         RolledBack,
         ControllerConnected,
         ControllerDisconnected,
+    }
+
+    /// What the colour of an icon says.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum Tone {
+        InfoTone,
+        SuccessTone,
+        WarningTone,
+        DangerTone,
     }
 
     /// The row of the System update page.
@@ -614,8 +619,17 @@ pub mod ffi {
         #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
         #[qproperty(i32, power_focus, READ = power_focus, NOTIFY = power_focus_changed)]
+        #[qproperty(i32, critical_focus, READ = critical_focus, NOTIFY = critical_focus_changed)]
+        #[qproperty(bool, critical_in_front, READ = critical_in_front, NOTIFY = critical_in_front_changed)]
+        #[qproperty(i32, critical_seconds, READ = critical_seconds, NOTIFY = critical_seconds_changed)]
+        #[qproperty(i32, critical_request, READ = critical_request, NOTIFY = critical_request_changed)]
+        #[qproperty(bool, critical_over_game, READ = critical_over_game, NOTIFY = critical_over_game_changed)]
+        #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
+        #[qproperty(i32, battery_percent, READ = battery_percent, NOTIFY = battery_changed)]
+        #[qproperty(bool, battery_charging, READ = battery_charging, NOTIFY = battery_changed)]
+        #[qproperty(Tone, battery_tone, READ = battery_tone, NOTIFY = battery_changed)]
         #[qproperty(i32, brightness, READ = brightness, NOTIFY = brightness_changed)]
         #[qproperty(i32, session_seconds, READ = session_seconds, NOTIFY = session_seconds_changed)]
         #[qproperty(i32, played_seconds, READ = played_seconds, NOTIFY = played_seconds_changed)]
@@ -627,6 +641,7 @@ pub mod ffi {
         #[qproperty(bool, indicator_muted, READ = indicator_muted, NOTIFY = indicator_muted_changed)]
         #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
+        #[qproperty(bool, no_controller_open, READ = no_controller_open, NOTIFY = no_controller_open_changed)]
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
@@ -791,9 +806,29 @@ pub mod ffi {
         fn power_rows(self: &ShellController) -> QList_i32;
         /// The focused row of `powerRows`; -1 while the power menu is closed.
         fn power_focus(self: &ShellController) -> i32;
+        /// The focused button of the critical battery dialog; -1 while it is
+        /// closed.
+        fn critical_focus(self: &ShellController) -> i32;
+        /// Whether that dialog is the topmost layer.
+        fn critical_in_front(self: &ShellController) -> bool;
+        /// The seconds before the console sleeps or powers off.
+        fn critical_seconds(self: &ShellController) -> i32;
+        /// What the dialog leads to, as a `PowerRow` value; -1 during a write,
+        /// when it leads to nothing and only its last button shows.
+        fn critical_request(self: &ShellController) -> i32;
+        /// Whether a game is paused under the dialog.
+        fn critical_over_game(self: &ShellController) -> bool;
+        /// Whether the power menu or the critical battery dialog is over the
+        /// game without the HOME menu, in whose window they show.
+        fn layers_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
         fn muted(self: &ShellController) -> bool;
+        /// The charge of the console's battery; -1 on a console without one.
+        fn battery_percent(self: &ShellController) -> i32;
+        fn battery_charging(self: &ShellController) -> bool;
+        /// Warns of a low battery, then of one almost empty.
+        fn battery_tone(self: &ShellController) -> Tone;
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
         /// How long the open game has been played since it started, as
@@ -806,10 +841,10 @@ pub mod ffi {
         fn screen_choice(self: &ShellController) -> DisplayMode;
         /// The mode the screens are in.
         fn display_mode(self: &ShellController) -> DisplayMode;
-        /// As they stack, from the top, each `{ kind: NoticeKind, failure:
-        /// bool, subject: int, name: string }`: `failure` marks a notice of
-        /// something that failed, `subject` identifies the notice, and `name`
-        /// is the game's title or the display's name, empty without one.
+        /// As they stack, from the top, each `{ kind: NoticeKind, tone:
+        /// Tone, subject: int, name: string, count: int, others: int }`:
+        /// `subject` identifies the notice, and `name` is the game's title,
+        /// the display's name or the battery's percentage, empty without one.
         fn notices(self: &ShellController) -> QList_QVariant;
         /// The level of the indicator, or the one it last showed.
         fn indicator_level(self: &ShellController) -> Level;
@@ -821,6 +856,9 @@ pub mod ffi {
         fn indicator_shown(self: &ShellController) -> bool;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
+        /// Whether the no-controller layer is open, in whose window the critical
+        /// battery dialog then shows.
+        fn no_controller_open(self: &ShellController) -> bool;
         fn controller_prompt(self: &ShellController) -> ControllerPrompt;
         /// The name of the controller that the prompt is about; empty without
         /// one.
@@ -1037,9 +1075,23 @@ pub mod ffi {
         #[qsignal]
         fn power_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn critical_focus_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_in_front_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_seconds_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_request_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn critical_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn layers_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn volume_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn muted_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn battery_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn brightness_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1062,6 +1114,8 @@ pub mod ffi {
         fn indicator_shown_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn players_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn no_controller_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn controller_prompt_changed(self: Pin<&mut ShellController>);
         #[qsignal]

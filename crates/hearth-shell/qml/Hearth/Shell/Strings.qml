@@ -401,8 +401,9 @@ QtObject {
         }
     }
 
-    // `name` is the game's title, the display's name or a version; `count` and
-    // `others` are games, or `count` is a player number.
+    // `name` is the game's title, the display's name, the battery's percentage
+    // or a version; `count` and `others` are games, or `count` is a player
+    // number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -506,6 +507,17 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.BatteryLow:
+            //: %1 is a percentage.
+            return qsTr("Battery low: %1 %").arg(name);
+        case Shell.BatteryAlmostEmpty:
+            //: %1 is a percentage.
+            return qsTr("Battery almost empty: %1 %").arg(name);
+        case Shell.Charging:
+            //: %1 is a percentage.
+            return qsTr("Charging: %1 %").arg(name);
+        case Shell.Charged:
+            return qsTr("Battery charged");
         case Shell.ControllerConnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 connected").arg(count);

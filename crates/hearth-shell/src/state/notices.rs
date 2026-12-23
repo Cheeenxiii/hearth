@@ -18,8 +18,8 @@ pub const SAVE_ERROR_EVERY_MS: u64 = 5 * 60 * 1000;
 /// Notices shown at once.
 pub const MAX_NOTICES: usize = 3;
 
-/// The classes of notices (`docs/design/feedback.md`, "Classes, durations
-/// and sound").
+/// The classes of notices, the most serious first
+/// (`docs/design/feedback.md`, "Classes, durations and sound").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
     Failure,
@@ -117,6 +117,21 @@ pub enum NoticeKind {
     RolledBack(String),
     ControllerConnected,
     ControllerDisconnected,
+    /// In percent, as for the next two.
+    BatteryLow(u8),
+    BatteryAlmostEmpty(u8),
+    Charging(u8),
+    Charged,
+}
+
+/// How a notice reads: the colour of its icon
+/// (`docs/design/feedback.md`, "Anatomy").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeTone {
+    Info,
+    Success,
+    Warning,
+    Danger,
 }
 
 impl NoticeKind {
@@ -144,8 +159,14 @@ impl NoticeKind {
             | Self::UpdateReady
             | Self::Updated(_)
             | Self::ControllerConnected
-            | Self::ControllerDisconnected => Class::Info,
-            Self::DriveUnreadable | Self::UpdateDamaged | Self::RolledBack(_) => Class::Warning,
+            | Self::ControllerDisconnected
+            | Self::Charging(_)
+            | Self::Charged => Class::Info,
+            Self::DriveUnreadable
+            | Self::UpdateDamaged
+            | Self::RolledBack(_)
+            | Self::BatteryLow(_)
+            | Self::BatteryAlmostEmpty(_) => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -169,6 +190,17 @@ impl NoticeKind {
         }
     }
 
+    pub fn tone(&self) -> NoticeTone {
+        match self.class() {
+            Class::Failure => NoticeTone::Danger,
+            Class::Warning => NoticeTone::Warning,
+            Class::Info if matches!(self, Self::Updated(_) | Self::Charging(_) | Self::Charged) => {
+                NoticeTone::Success
+            }
+            Class::Info => NoticeTone::Info,
+        }
+    }
+
     /// How long it shows: an info notice of two parts takes as long to read
     /// as a failure.
     fn duration_ms(&self) -> u64 {
@@ -181,7 +213,9 @@ impl NoticeKind {
             | Self::WaitForUpdate
             | Self::Updated(_)
             | Self::ControllerConnected
-            | Self::ControllerDisconnected => INFO_MS,
+            | Self::ControllerDisconnected
+            | Self::Charging(_)
+            | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
         }
     }
@@ -224,6 +258,7 @@ pub enum Subject {
     UpdateOn(DriveId),
     /// A USB drive.
     Drive(DriveId),
+    Battery,
     /// A controller, by its player number.
     Controller(u32),
 }
@@ -523,6 +558,44 @@ mod tests {
         assert_eq!(
             subjects(&notices),
             [Subject::Game(2), Subject::Game(1), Subject::Game(0)]
+        );
+    }
+
+    #[test]
+    fn a_warning_stacks_by_age_and_only_info_makes_room() {
+        let mut notices = Notices::default();
+        push(&mut notices, moved(), Subject::Displays, 0);
+        push(
+            &mut notices,
+            NoticeKind::BatteryLow(15),
+            Subject::Battery,
+            0,
+        );
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(0), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(0), Subject::Battery, Subject::Displays]
+        );
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(1), 0);
+        let full = [Subject::Game(1), Subject::Game(0), Subject::Battery];
+        assert_eq!(subjects(&notices), full);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(2), 0);
+        assert_eq!(subjects(&notices), full, "it waits");
+
+        let mut notices = Notices::default();
+        push(
+            &mut notices,
+            NoticeKind::BatteryLow(15),
+            Subject::Battery,
+            0,
+        );
+        push(&mut notices, moved(), Subject::Displays, 0);
+        push(&mut notices, moved(), Subject::Game(0), 0);
+        push(&mut notices, NoticeKind::Crashed, Subject::Game(1), 0);
+        assert_eq!(
+            subjects(&notices),
+            [Subject::Game(1), Subject::Game(0), Subject::Battery],
+            "the oldest info goes, not the older warning"
         );
     }
 
