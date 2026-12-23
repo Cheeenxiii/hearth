@@ -47,7 +47,6 @@ use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
-use crate::service;
 use crate::settings::{LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
@@ -63,6 +62,7 @@ use crate::state::{
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
 use crate::updates::{self, Failure};
+use hearth_system::service;
 
 pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;

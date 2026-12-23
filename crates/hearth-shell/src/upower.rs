@@ -10,8 +10,8 @@ use zbus::fdo::PropertiesProxy;
 use zbus::names::InterfaceName;
 use zbus::{Connection, OwnedVariant};
 
-use crate::bus::{RECONNECT_AFTER, system};
 use crate::state::{Battery, Charge, Input, Warning};
+use hearth_system::bus::{RECONNECT_AFTER, system};
 
 const DESTINATION: &str = "org.freedesktop.UPower";
 /// The device that stands for every battery of the console.
