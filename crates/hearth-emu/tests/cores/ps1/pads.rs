@@ -9,11 +9,13 @@
 //! that is held, and its right stick sets the strength of the large one, from
 //! left to right.
 
-use super::disc::{Disc, LOAD_ADDRESS};
-use super::game::{
+use hearth_test_ps1::disc::{Disc, LOAD_ADDRESS};
+use hearth_test_ps1::game::{
     self, BLACK, GPU_DISPLAY_ON, IO, Rgb, Television, WHITE, bgr, gpu_control, pair,
 };
-use super::mips::{A0, A1, A2, Assembler, Label, S0, S1, S2, S3, S4, S5, T0, T1, T2, V0, ZERO};
+use hearth_test_ps1::mips::{
+    A0, A1, A2, Assembler, Label, S0, S1, S2, S3, S4, S5, T0, T1, T2, V0, ZERO,
+};
 
 /// What the game knows of the console's controllers.
 #[derive(Clone, Copy)]

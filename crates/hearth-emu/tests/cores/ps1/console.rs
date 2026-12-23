@@ -8,9 +8,9 @@ use std::path::Path;
 use anyhow::{Context as _, ensure};
 use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet};
+use hearth_test_ps1::disc::{Disc, IMAGE_NAME};
+use hearth_test_ps1::game::{BLACK, Rgb, WIDTH};
 
-use crate::disc::{Disc, IMAGE_NAME};
-use crate::game::{BLACK, Rgb, WIDTH};
 use crate::input::layout::{Button, Layout, Side};
 use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{

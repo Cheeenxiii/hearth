@@ -74,6 +74,9 @@ enum Mode {
     /// Imports the games of the USB drive into the empty console, starts the first one and
     /// plays it.
     Import { recording: PathBuf },
+    /// Imports the game of two discs of the USB drive into the empty console, starts it and
+    /// changes to its second disc.
+    TwoDiscs,
     /// Applies the update of the USB drive from Settings, then restarts the console.
     Update {
         /// Asks for a picture of the update that is ready.
@@ -170,6 +173,14 @@ fn main() -> Result<()> {
             driver.import_games()?;
             driver.launch_first_game()?;
             driver.replay(&recording)?;
+        }
+        Mode::TwoDiscs => {
+            let mut driver = Driver::start_with_drive(handheld)?;
+            driver.import_games()?;
+            driver.launch_first_game()?;
+            driver.capture_disc("first-disc")?;
+            driver.change_to_second_disc()?;
+            driver.capture_disc("second-disc")?;
         }
         Mode::Update { pictured } => {
             let mut driver = Driver::start_with_update(handheld)?;

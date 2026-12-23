@@ -1,11 +1,12 @@
 //! `cargo xtask test-rom`: builds the test ROMs of `tests/roms/` with the `arm-none-eabi`
-//! toolchain.
+//! toolchain, and writes the discs of the PlayStation test game.
 
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use hearth_test_ps1::two_discs;
 
 use crate::{repo_root, run_command};
 
@@ -40,7 +41,20 @@ pub fn run() -> Result<()> {
     fs::create_dir_all(&build_dir)
         .with_context(|| format!("failed to create {}", build_dir.display()))?;
     build_one_screen(&sources.join("hearth-test"), &build_dir)?;
-    build_two_screens(&sources.join("two-screens"), &build_dir)
+    build_two_screens(&sources.join("two-screens"), &build_dir)?;
+    write_discs(&build_dir)
+}
+
+/// Writes the discs of the PlayStation game, each under a name that tells its number, by which
+/// the import finds the discs of one game.
+fn write_discs(build_dir: &Path) -> Result<()> {
+    for (number, disc) in (1..).zip(two_discs::discs()?) {
+        let path = build_dir.join(format!("two-discs (Disc {number}).chd"));
+        fs::write(&path, disc.chd())
+            .with_context(|| format!("failed to write {}", path.display()))?;
+        println!("test disc: {}", path.display());
+    }
+    Ok(())
 }
 
 /// Builds the Game Boy Advance ROM.

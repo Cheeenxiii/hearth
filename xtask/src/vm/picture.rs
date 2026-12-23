@@ -8,10 +8,13 @@ use std::io::{BufReader, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
+use hearth_test_ps1::two_discs;
 use png::{BitDepth, ColorType};
 
 use super::output::{Output, PanelOrientation, expected_primary, lit_by_shell};
-use super::scenario::{GAME_PICTURE, PANEL_ALONE_PICTURE, Scenario};
+use super::scenario::{
+    FIRST_DISC_PICTURE, GAME_PICTURE, PANEL_ALONE_PICTURE, SECOND_DISC_PICTURE, Scenario,
+};
 
 /// Percentage of the pixels from which one colour makes a picture flat. The commonest
 /// colour takes some 70% of home without games, and 92% of the test game.
@@ -107,6 +110,8 @@ pub enum Content {
     },
     /// Both screens of the two-screen test game side by side, upright, with a button held.
     BothScreens,
+    /// The test game of two discs, with the disc of this colour in the drive.
+    Disc(Colour),
 }
 
 impl Content {
@@ -134,6 +139,12 @@ impl Content {
             }
         } else if !lit_by_shell(outputs, output) {
             Self::Off
+        } else if scenario == Scenario::TwoDiscs && name == Some(FIRST_DISC_PICTURE) {
+            Self::Disc(two_discs::COLOURS[0])
+        } else if scenario == Scenario::TwoDiscs
+            && name.is_none_or(|name| name == SECOND_DISC_PICTURE)
+        {
+            Self::Disc(two_discs::COLOURS[1])
         } else if scenario.plays()
             && name.is_none_or(|name| name == GAME_PICTURE)
             && expected_primary(outputs) == Some(output)
@@ -296,6 +307,10 @@ impl Picture {
             Content::BothScreens => (
                 self.shows_both_screens(),
                 "it does not show both screens of the test game side by side, with a button held",
+            ),
+            Content::Disc(colour) => (
+                self.mostly(MIDDLE, [2, 98], |pixel| !differ(pixel, colour)),
+                "it does not show the test game with the right disc",
             ),
         };
         ensure!(shown, problem);
@@ -702,6 +717,15 @@ mod tests {
     }
 
     #[test]
+    fn the_right_disc_must_be_in_the_drive() {
+        let [first, second] = two_discs::COLOURS;
+        // The picture is 4:3, between black sides.
+        let shown = upright(BLACK, &[([14, 0, 146, 100], first)]);
+        assert!(shown.check(Content::Disc(first)).is_ok());
+        assert!(shown.check(Content::Disc(second)).is_err());
+    }
+
+    #[test]
     fn screens_differ_and_pictures_of_one_screen_do_not() {
         let screens = [
             game(BAND),
@@ -766,6 +790,15 @@ mod tests {
             contents(Scenario::TwoScreens, &docked, Some(PANEL_ALONE_PICTURE)),
             [Content::BothScreens, Content::Off]
         );
+        let [first, second] = two_discs::COLOURS.map(Content::Disc);
+        for (name, content) in [
+            (Some(FIRST_DISC_PICTURE), first),
+            (Some("disc-menu"), Content::Screen),
+            (Some(SECOND_DISC_PICTURE), second),
+            (None, second),
+        ] {
+            assert_eq!(contents(Scenario::TwoDiscs, &docked[1..], name), [content]);
+        }
         let monitors = [parse("Virtual-1=1280x720"), parse("Virtual-2=1280x720")];
         assert_eq!(
             contents(Scenario::Play, &monitors, None),

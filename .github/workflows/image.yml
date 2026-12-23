@@ -229,6 +229,9 @@ jobs:
           cargo --locked xtask test-rom
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
           install -D --mode=0644 out/roms/two-screens.nds out/payload/two-screens/hearth-test.nds
+          for disc in 1 2; do
+            install -D --mode=0644 "out/roms/two-discs (Disc $disc).chd" "out/payload/two-discs/hearth-test (Disc $disc).chd"
+          done
 
       - name: Build the payload of the wireless scenario
         if: ${{ github.event_name != 'pull_request' }}
@@ -389,6 +392,10 @@ jobs:
       - name: The failure screen erases a console whose shell cannot start
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario recovery --label recovery --payload out/payload --timeout 600
+
+      - name: A PlayStation game of two discs is imported, then played with one and the other
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario two-discs --label two-discs --payload out/payload --timeout 600
 
       - name: A sentence tells that no session can run
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
