@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use hearth_games::SystemId;
-use hearth_library::{ImportEnd, Interrupt, Library};
+use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library};
 
 /// Game titles, as file names on the drive; the first `PLAYED` imported are
 /// played, the first most recently.
@@ -71,7 +71,7 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     let drive = data.with_file_name("drive");
     fs::create_dir_all(&drive)?;
     fs::create_dir_all(catalog)?;
-    let library = Library::open(data, catalog)
+    let library = Library::open(data, catalog, Path::new(DISC_READER))
         .with_context(|| format!("cannot open a library in {}", data.display()))?;
     if titles.is_empty() {
         return Ok(());

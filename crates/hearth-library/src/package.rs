@@ -19,7 +19,7 @@ use zip::result::ZipError;
 
 use crate::cover::{ArtFormat, COVER_LIMIT, Cover, Images};
 use crate::files::{At, Found, Names};
-use crate::format::{self, GameFormat};
+use crate::format::{self, FileType};
 use crate::title;
 
 /// Name of the manifest inside a package.
@@ -75,6 +75,7 @@ struct Manifest {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Package {
     pub title: String,
+    pub system: SystemId,
     pub game: Entry,
     pub cover: Option<Cover>,
 }
@@ -85,7 +86,7 @@ pub(crate) struct Entry {
     pub index: usize,
     /// The entry's name, as written in the archive.
     pub name: String,
-    pub format: GameFormat,
+    pub kind: FileType,
     /// Uncompressed size declared by the archive; the copy checks it.
     pub size: u64,
 }
@@ -150,7 +151,7 @@ pub(crate) fn read_package(
         .index_for_name(&manifest.game)
         .ok_or(PackageError::Damaged)?;
     let game = entry(archive, index)?;
-    if game.format.system != system {
+    if !game.kind.may_be_for(&[system]) {
         return Err(PackageError::NotRecognised);
     }
     let cover = match manifest.cover {
@@ -170,7 +171,12 @@ pub(crate) fn read_package(
             })
         }
     };
-    Ok(Package { title, game, cover })
+    Ok(Package {
+        title,
+        system,
+        game,
+        cover,
+    })
 }
 
 /// The game files of a ZIP archive that is not a package, for `systems`, each with the
@@ -200,11 +206,11 @@ pub(crate) fn games(
         }
         let size = file.size();
         drop(file);
-        match format::game_format(&name) {
-            Some(format) if systems.contains(&format.system) => games.push(Entry {
+        match format::file_type(&name) {
+            Some(kind) if kind.may_be_for(systems) => games.push(Entry {
                 index,
                 name,
-                format,
+                kind,
                 size,
             }),
             Some(_) => {}
@@ -265,10 +271,10 @@ fn entry(archive: &mut Archive, index: usize) -> Result<Entry, PackageError> {
     let file = archive.by_index_raw(index).map_err(from_zip)?;
     check_readable(&file)?;
     let name = file.name().map_err(from_zip)?.into_owned();
-    let format = format::game_format(&name).ok_or(PackageError::NotRecognised)?;
+    let kind = format::file_type(&name).ok_or(PackageError::NotRecognised)?;
     Ok(Entry {
         index,
-        format,
+        kind,
         size: file.size(),
         name,
     })
