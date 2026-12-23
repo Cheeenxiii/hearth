@@ -71,8 +71,6 @@ Item {
 
             anchors.fill: parent
             active: root.visible && Math.abs(index - root.shell.avatarTab) <= 1
-            // The tab that shows never waits.
-            asynchronous: !current
             visible: current
 
             // The pictures of the tab. When they do not all fit they scroll by

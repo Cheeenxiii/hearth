@@ -8,6 +8,10 @@ import Hearth.Design
 // leaves stays as it was and fades out, whatever its elements have become,
 // then the next page fades in. The picture must exist before the change, so the
 // pages are always drawn through one.
+//
+// Nothing inside may be created asynchronously: a picture prepares hidden
+// elements too, and a shape prepared before it is complete is never drawn
+// (Qt 6.8).
 Item {
     id: root
 
