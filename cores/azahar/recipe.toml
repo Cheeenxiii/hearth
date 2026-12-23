@@ -23,6 +23,7 @@ submodules = true
 #
 # USING_GLES makes the core ask for OpenGL ES 3.2, the client API of the host's
 # own contexts, instead of OpenGL 4.3: EGL shares textures within one API only.
+# ENABLE_OPENGL is on by default everywhere but on Linux for ARM.
 license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause AND 0BSD AND Apache-2.0 AND BSL-1.0 AND OFL-1.1 AND Zlib AND LicenseRef-public-domain"
 build = [
     [
@@ -34,6 +35,7 @@ build = [
         "-DENABLE_BUILTIN_CONSOLE_DATA=OFF",
         "-DENABLE_DYNCOM=OFF",
         "-DENABLE_TLS=OFF",
+        "-DENABLE_OPENGL=ON",
         "-DENABLE_VULKAN=OFF",
         "-DENABLE_QT=OFF",
         "-DENABLE_SDL2=OFF",
