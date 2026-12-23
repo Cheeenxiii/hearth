@@ -15,7 +15,8 @@ pub struct DiscStatus {
     pub discs: u32,
     /// The disc in the drive, or going in.
     pub disc: u32,
-    /// The last change failed: the disc before it is back.
+    /// The last change failed: the disc before it is back, or the lid stays open when
+    /// that one cannot be read either.
     pub error: bool,
 }
 
@@ -39,8 +40,17 @@ pub struct Changer {
 struct Change {
     /// The disc that was in the drive.
     from: u32,
-    /// The time left before the lid closes; none while it has not been opened.
-    left: Option<Duration>,
+    lid: Lid,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lid {
+    /// Not opened yet: the disc is still in the drive.
+    Closed,
+    /// To close after this time.
+    Open(Duration),
+    /// Open until another disc is chosen: neither disc could be read.
+    Stuck,
 }
 
 impl Changer {
@@ -59,15 +69,25 @@ impl Changer {
     /// the lid, if open, stays open for its whole time again.
     pub fn choose(&mut self, disc: u32) {
         self.status.error = false;
-        if disc == self.status.disc {
+        let stuck = self
+            .change
+            .as_ref()
+            .is_some_and(|change| change.lid == Lid::Stuck);
+        if disc == self.status.disc && !stuck {
             return;
         }
         let from = std::mem::replace(&mut self.status.disc, disc);
         match &mut self.change {
-            None => self.change = Some(Change { from, left: None }),
+            None => {
+                self.change = Some(Change {
+                    from,
+                    lid: Lid::Closed,
+                })
+            }
             // The disc never left the drive.
-            Some(change) if change.left.is_none() && change.from == disc => self.change = None,
-            Some(change) => change.left = change.left.map(|_| LID_OPEN),
+            Some(change) if change.lid == Lid::Closed && change.from == disc => self.change = None,
+            Some(change) if change.lid == Lid::Closed => {}
+            Some(change) => change.lid = Lid::Open(LID_OPEN),
         }
     }
 
@@ -78,20 +98,25 @@ impl Changer {
             return false;
         };
         let from = change.from;
-        match change.left {
-            None if drive.open() => change.left = Some(LID_OPEN),
-            None => {
+        match change.lid {
+            Lid::Stuck => {}
+            Lid::Closed if drive.open() => change.lid = Lid::Open(LID_OPEN),
+            Lid::Closed => {
+                self.change = None;
                 self.fail(from);
                 return true;
             }
-            Some(left) if left > period => change.left = Some(left - period),
-            Some(_) if drive.close(self.status.disc) => {
+            Lid::Open(left) if left > period => change.lid = Lid::Open(left - period),
+            Lid::Open(_) if drive.close(self.status.disc) => {
                 self.change = None;
                 tracing::info!(disc = self.status.disc, "disc changed");
             }
-            Some(_) => {
-                if !drive.close(from) {
+            Lid::Open(_) => {
+                if drive.close(from) {
+                    self.change = None;
+                } else {
                     tracing::error!(disc = from, "the disc before cannot be read again");
+                    change.lid = Lid::Stuck;
                 }
                 self.fail(from);
                 return true;
@@ -102,7 +127,6 @@ impl Changer {
 
     fn fail(&mut self, from: u32) {
         tracing::error!(disc = self.status.disc, "cannot change the disc");
-        self.change = None;
         self.status.disc = from;
         self.status.error = true;
     }
@@ -121,6 +145,8 @@ mod tests {
         /// What was done to it: the lid opened, or closed on a disc.
         done: Vec<Option<u32>>,
         stuck: bool,
+        /// The discs are gone.
+        gone: bool,
     }
 
     impl Drive for Fake {
@@ -141,7 +167,7 @@ mod tests {
 
         fn close(&mut self, disc: u32) -> bool {
             self.done.push(Some(disc));
-            disc != 3
+            disc != 3 && !self.gone
         }
     }
 
@@ -209,6 +235,19 @@ mod tests {
         assert_eq!(drive.done, [None, Some(3), Some(1)]);
         assert_eq!(changer.status(), status(1, true));
         changer.choose(1);
+        assert_eq!(changer.status(), status(1, false));
+
+        drive.gone = true;
+        changer.choose(2);
+        changer.run(&mut drive, FRAMES + 1);
+        assert_eq!(changer.status(), status(1, true));
+        let tried = drive.done.len();
+        changer.run(&mut drive, FRAMES + 1);
+        assert_eq!(drive.done.len(), tried, "the lid stays open");
+        drive.gone = false;
+        changer.choose(1);
+        changer.run(&mut drive, FRAMES + 1);
+        assert_eq!(drive.done.last(), Some(&Some(1)));
         assert_eq!(changer.status(), status(1, false));
 
         drive.stuck = true;

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 
 use crate::console::Console;
 use crate::disc::{DATA, Disc, EXECUTABLE, LOAD_ADDRESS};
@@ -14,7 +14,7 @@ use crate::mips::{A0, A1, A2, Assembler, Label, S0, S2, T0, T1, V0, ZERO};
 use crate::{SERIAL, close};
 
 /// The colours of the discs, and the one of the open lid.
-const DISCS: [Rgb; 2] = [game::FIRST, game::AGAIN];
+const COLOURS: [Rgb; 2] = [game::FIRST, game::AGAIN];
 const OPEN: Rgb = [0x00, 0x00, 0xFF];
 
 /// Frames for the drive to start and to read the disc.
@@ -56,12 +56,13 @@ const COLOUR_AT: [u32; 3] = {
     [0x00, 0x02, 0x24]
 };
 
-fn disc(colour: Rgb) -> anyhow::Result<Disc> {
+/// A disc, whose executable has another name on each as with the discs of real games.
+fn disc(name: &str, colour: Rgb) -> anyhow::Result<Disc> {
     let mut data = program()?;
     ensure!(data.len() <= DATA, "the program takes more than a sector");
     data.resize(DATA, 0);
     data.extend(game::bgr(colour).to_le_bytes());
-    Ok(Disc::new(Television::Ntsc.executable(), &data))
+    Ok(Disc::new(name, &data))
 }
 
 fn program() -> anyhow::Result<Vec<u8>> {
@@ -176,6 +177,13 @@ fn fill(a: &mut Assembler, rectangle: Label) {
     a.jal(rectangle);
 }
 
+fn discs() -> anyhow::Result<[Disc; 2]> {
+    Ok([
+        disc("SLUS_000.00", COLOURS[0])?,
+        disc("SLUS_000.01", COLOURS[1])?,
+    ])
+}
+
 fn shows(console: &Console, colour: Rgb) -> anyhow::Result<()> {
     let shown = console.players.picture.pixel((4, 16));
     ensure!(close(shown, colour), "{shown:?} in place of {colour:?}");
@@ -193,11 +201,7 @@ fn run(console: &mut Console, changer: &mut Changer, frames: usize) -> anyhow::R
 #[test]
 fn a_game_reads_the_disc_the_player_changes_to() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let discs = DISCS
-        .map(disc)
-        .into_iter()
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let mut console = Console::load_set(&discs, 1)?;
+    let mut console = Console::load_set(&discs()?, 1)?;
     let mut changer = Changer::new(DiscStatus::of(&mut console.core));
     let status = |disc, error| DiscStatus {
         discs: 2,
@@ -206,34 +210,36 @@ fn a_game_reads_the_disc_the_player_changes_to() -> anyhow::Result<()> {
     };
     assert_eq!(changer.status(), status(1, false));
     run(&mut console, &mut changer, READ_FRAMES)?;
-    shows(&console, DISCS[0])?;
-    let card = console.core.memory(Memory::SaveRam).map(<[u8]>::to_vec);
-    assert!(card.is_some());
+    shows(&console, COLOURS[0])?;
+    let card = console
+        .core
+        .memory_mut(Memory::SaveRam)
+        .context("no memory card")?;
+    for (byte, value) in card.iter_mut().zip((0..=u8::MAX).cycle()) {
+        *byte = value;
+    }
+    let card = card.to_vec();
 
     changer.choose(2);
     run(&mut console, &mut changer, LID_FRAMES - 10)?;
     shows(&console, OPEN)?;
     run(&mut console, &mut changer, READ_FRAMES)?;
-    shows(&console, DISCS[1])?;
+    shows(&console, COLOURS[1])?;
     assert_eq!(changer.status(), status(2, false));
-    assert_eq!(console.core.memory(Memory::SaveRam), card.as_deref());
+    assert_eq!(console.core.memory(Memory::SaveRam), Some(card.as_slice()));
     Ok(())
 }
 
 #[test]
 fn a_disc_that_is_gone_gives_way_to_the_one_before() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let discs = DISCS
-        .map(disc)
-        .into_iter()
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let mut console = Console::load_set(&discs, 1)?;
+    let mut console = Console::load_set(&discs()?, 1)?;
     let mut changer = Changer::new(DiscStatus::of(&mut console.core));
     run(&mut console, &mut changer, READ_FRAMES)?;
     console.remove_disc(2)?;
     changer.choose(2);
     run(&mut console, &mut changer, LID_FRAMES + READ_FRAMES)?;
-    shows(&console, DISCS[0])?;
+    shows(&console, COLOURS[0])?;
     let status = changer.status();
     assert_eq!((status.disc, status.error), (1, true));
     Ok(())

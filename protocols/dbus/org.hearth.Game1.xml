@@ -149,15 +149,16 @@
       write before the lid opens replaces the last one, and the disc in the
       drive cancels it; one while it is open starts the 3 seconds again. Any
       other number than 1 to Discs is refused with InvalidArgs; the current
-      value changes and announces nothing, but for DiscError. Announced with
+      value changes and announces nothing, but for DiscError (see there). Announced with
       PropertiesChanged like Vibration, and when a change fails.
     -->
     <property name="Disc" type="u" access="readwrite"/>
 
     <!--
       The last change failed, for instance because the disc could not be read:
-      the one before it is back in the drive, and Disc says so. The game goes
-      on. False again at the next write of Disc. Changes are announced with
+      the one before it is back in the drive, and Disc says so. When that one
+      cannot be read either, the lid stays open until the next write of Disc,
+      which may be the same value. The game goes on. False again at the next write of Disc. Changes are announced with
       PropertiesChanged.
     -->
     <property name="DiscError" type="b" access="read"/>

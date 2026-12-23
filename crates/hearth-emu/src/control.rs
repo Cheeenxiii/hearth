@@ -320,11 +320,11 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     if changes.vibration {
         property_changed(&iface, "Vibration", game.shared.status().vibration).await?;
     }
-    if changes.disc_error {
-        game.disc_error_changed(iface.signal_emitter()).await?;
-    }
     if changes.disc {
         property_changed(&iface, "Disc", game.shared.status().discs.disc).await?;
+    }
+    if changes.disc_error {
+        game.disc_error_changed(iface.signal_emitter()).await?;
     }
     Ok(())
 }
