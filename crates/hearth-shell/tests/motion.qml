@@ -39,7 +39,7 @@ Item {
             holds: () => least === 1 && most === 1
         },
         {
-            act: () => nudge.play(Shell.Right),
+            act: () => nudge.play(Controller.Right),
             holds: () => nudge.x === 0 && nudge.y === 0 && Math.abs(furthest - metrics.boundaryNudge) < 0.01
         },
         {
@@ -47,7 +47,7 @@ Item {
                 Motion.reduced = true;
                 element.focused = true;
                 Motion.pressed();
-                nudge.play(Shell.Right);
+                nudge.play(Controller.Right);
             },
             holds: () => least === 1 && most === 1 && furthest === 0
         }

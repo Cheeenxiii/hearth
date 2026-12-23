@@ -66,7 +66,7 @@ use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings
 use crate::updates::{self, Update};
 use battery::{BatteryStatus, Change};
 use displays::{DisplayEffect, Displays};
-use idle::Idle;
+use idle::{Delays, Idle};
 use import::ImportAccept;
 use installer::Installer;
 use levels::Indicator;
@@ -99,7 +99,7 @@ pub use notices::{
 pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
 pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
-pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateRow, UpdateStep};
+pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -120,6 +120,11 @@ pub const CLOSING_WAIT_MS: u64 = 15_000;
 /// HOME still held after this long opens or closes the HOME menu; released
 /// before, it goes home.
 pub const HOME_HOLD_MS: u64 = 500;
+/// The power key held this long opens the power menu. logind powers off after
+/// 5 s, whatever the shell does.
+pub const POWER_HOLD_MS: u64 = 3000;
+/// The console goes to sleep once the power menu is left alone this long.
+pub const POWER_MENU_SLEEP_MS: u64 = 10_000;
 /// A menu waits this long for logind to refuse or announce what it was
 /// asked: longer than the calls to logind may take.
 pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
@@ -211,8 +216,8 @@ pub enum Input {
     Released(Action),
     /// A finger, or a key of a hardware keyboard, on text entry.
     Typing(text_entry::Input),
-    /// `hearth_shell_v1.system_key` for the power key. Its long press
-    /// belongs to logind, which powers off without the shell.
+    /// `hearth_shell_v1.system_key` for the power key. After 5 s, logind
+    /// powers off without the shell.
     PowerKey {
         pressed: bool,
     },
@@ -941,6 +946,15 @@ impl Saves {
     }
 }
 
+/// The power menu while it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PowerMenu {
+    focus: PowerRequest,
+    /// When the console goes to sleep if the menu is left alone; none once it
+    /// has asked to.
+    sleep_at_ms: Option<u64>,
+}
+
 /// A request that a menu or a dialog waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
@@ -1019,7 +1033,6 @@ enum Accepts {
     Profiles(ProfilesAccept),
     Reset(ResetButton),
     Update(UpdateStep, UpdateButton),
-    UpdateRow(UpdateRow),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
@@ -1144,8 +1157,8 @@ pub struct Shell {
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
-    /// The power menu's focused row while it is open, over any other layer.
-    power_menu: Option<PowerRequest>,
+    /// The power menu while it is open, over any other layer.
+    power_menu: Option<PowerMenu>,
     /// The dialog of a critical battery, over any other layer but a power menu
     /// that opened later.
     critical_dialog: Option<CriticalDialog>,
@@ -1198,8 +1211,9 @@ pub struct Shell {
     /// When HOME was pressed, until it acts: on its release, or once held for
     /// `HOME_HOLD_MS`.
     guide_pressed_ms: Option<u64>,
-    /// The power key acts on a release that follows its press.
-    power_pressed: bool,
+    /// When the power key was pressed, until it acts: on its release, or once
+    /// held for `POWER_HOLD_MS`.
+    power_pressed_ms: Option<u64>,
     sleep: Sleep,
     idle: Idle,
     /// The reports that wait, in order.
@@ -1271,7 +1285,7 @@ impl Shell {
             held_level_key: None,
             accept_from_ms: None,
             guide_pressed_ms: None,
-            power_pressed: false,
+            power_pressed_ms: None,
             sleep: Sleep::Awake,
             idle: Idle::default(),
             waiting_reports: Vec::new(),
@@ -1554,6 +1568,9 @@ impl Shell {
         Conditions {
             screen_choice: self.displays.mode().is_some(),
             can_sleep: self.sleep_available,
+            volume: self.volume.is_some(),
+            panel: self.displays.has_panel(),
+            screen_filled: self.preferences.picture.fill_screen,
             wired: self.networks.has_wired(),
             wifi: self.networks.wifi().is_some(),
             networks: self.networks.listed(),
@@ -1679,9 +1696,50 @@ impl Shell {
         .collect()
     }
 
+    fn idle_delays(&self) -> Delays {
+        let sleep_minutes = if !self.sleep_offered() {
+            None
+        } else if self.displays.picture_on_panel() {
+            self.preferences.sleep_after.minutes()
+        } else {
+            self.preferences.sleep_after_on_tv.minutes()
+        };
+        Delays {
+            screen_off: self.preferences.screen_off,
+            sleep_minutes,
+        }
+    }
+
+    /// When the console goes to sleep under the power menu, left alone.
+    fn power_menu_sleep_ms(&self) -> Option<u64> {
+        self.power_menu?.sleep_at_ms.filter(|_| {
+            self.sleep_offered()
+                && !self.request_pending()
+                && self.power_menu_in_front()
+                && self.power_pressed_ms.is_none()
+        })
+    }
+
+    /// Whether the player can answer the power menu.
+    fn power_menu_in_front(&self) -> bool {
+        self.power_menu.is_some()
+            && !self.critical_dialog_in_front()
+            && !self.no_controller.is_open()
+    }
+
+    /// The player answers the power menu, or sees it again: its sleep counts
+    /// from now, unless a choice made there waits for logind.
+    fn renew_power_menu(&mut self) {
+        if !self.request_pending()
+            && let Some(menu) = &mut self.power_menu
+        {
+            menu.sleep_at_ms = Some(self.now_ms + POWER_MENU_SLEEP_MS);
+        }
+    }
+
     /// The focused row of the power menu; none while it is closed.
     pub fn power_menu(&self) -> Option<PowerRequest> {
-        self.power_menu
+        self.power_menu.map(|menu| menu.focus)
     }
 
     /// Whether the power menu or the critical battery dialog is open, over the
@@ -1982,6 +2040,8 @@ impl Shell {
                 .and_then(|dialog| dialog.next_second_ms(self.now_ms)),
             self.scene_due_ms,
             self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
+            self.power_pressed_ms.map(|at| at + POWER_HOLD_MS),
+            self.power_menu_sleep_ms(),
             self.held.map(|held| held.repeat.next_ms),
             self.held_level_key.map(|held| held.repeat.next_ms),
             self.indicator.map(|indicator| indicator.until_ms),
@@ -2005,7 +2065,7 @@ impl Shell {
                 .next_deadline_ms()
                 .filter(|_| self.sleep != Sleep::Asleep),
             self.idle
-                .next_deadline_ms(&self.preferences, self.sleep_offered())
+                .next_deadline_ms(self.idle_delays())
                 .filter(|_| self.sleep != Sleep::Asleep),
         ]
         .into_iter()
@@ -2038,14 +2098,21 @@ impl Shell {
         let menu_was_open = self.menu_open();
         let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
-        let was_writing = self.writing();
+        let sleep_offered = self.sleep_offered();
+        let on_panel = self.displays.picture_on_panel();
+        let power_menu_was_in_front = self.power_menu_in_front();
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
         effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
-        if was_writing && !self.writing() {
-            self.idle.write_ended(now_ms);
+        if (self.sleep_offered() && !sleep_offered) || self.displays.picture_on_panel() != on_panel
+        {
+            self.idle.restart_sleep(now_ms);
+            self.renew_power_menu();
+        }
+        if self.power_menu_in_front() && !power_menu_was_in_front {
+            self.renew_power_menu();
         }
         // Sleep closes a menu too, but waking shows the focus as it was.
         if choices_were_covered && self.choices_in_front() && self.sleep != Sleep::Asleep {
@@ -2445,10 +2512,10 @@ impl Shell {
             Input::Woke => self.woke(),
             Input::SleepAvailable(available) => {
                 self.sleep_available = available;
-                if let Some(row) = &mut self.power_menu
+                if let Some(menu) = &mut self.power_menu
                     && !available
                 {
-                    *row = (*row).max(PowerRequest::Restart);
+                    menu.focus = menu.focus.max(PowerRequest::Restart);
                 }
                 Vec::new()
             }
@@ -2859,7 +2926,7 @@ impl Shell {
                 },
             };
         }
-        if let Some(row) = self.power_menu {
+        if let Some(row) = self.power_menu() {
             return Accepts::Power(row);
         }
         match self.screen {
@@ -2927,7 +2994,11 @@ impl Shell {
                 dialog: None,
             } => {
                 if let (HomeView::Recent, Some(button)) = (self.home.view, self.home.system_focus) {
-                    return Accepts::System(button);
+                    return if button == SystemButton::Power && self.writing() {
+                        Accepts::Nothing
+                    } else {
+                        Accepts::System(button)
+                    };
                 }
                 match self.focused_slot() {
                     Some(Slot::Game(game)) => Accepts::Game {
@@ -2944,10 +3015,6 @@ impl Shell {
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
-                Place::Update => self
-                    .update
-                    .row()
-                    .map_or(Accepts::Nothing, Accepts::UpdateRow),
                 Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
                 Place::DateAndTime(edited) => Accepts::Clock(edited),
                 Place::Language(_) | Place::About => Accepts::Nothing,
@@ -2993,25 +3060,34 @@ impl Shell {
 
     /// A short press asks for sleep, or opens the power menu where the
     /// console cannot sleep; it does not light a console left alone by
-    /// itself. A long press is logind's: it powers off before the key is
-    /// released, and the sleep asked for then is refused as already under way.
-    /// During a write, a notice asks to wait.
+    /// itself. A hold opens the power menu, over that console too. During a
+    /// write, a notice asks to wait.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
         }
         if pressed {
-            self.power_pressed = true;
+            self.power_pressed_ms = Some(self.now_ms);
+            self.renew_power_menu();
             Vec::new()
-        } else if !std::mem::take(&mut self.power_pressed)
-            || self.request_pending()
-            || self.screen.is_boot_scene()
-        {
+        } else if let Some(at) = self.power_pressed_ms.take() {
+            self.act_power_key(self.now_ms >= at + POWER_HOLD_MS)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn act_power_key(&mut self, held: bool) -> Vec<Effect> {
+        if self.request_pending() || self.screen.is_boot_scene() {
             Vec::new()
         } else if self.writing() {
             self.ask_to_wait()
-        } else if self.sleep_offered() {
-            vec![Effect::Request(PowerRequest::Sleep)]
+        } else if self.sleep_offered() && !held {
+            if self.power_menu.is_some() {
+                self.request(PowerRequest::Sleep)
+            } else {
+                vec![Effect::Request(PowerRequest::Sleep)]
+            }
         } else if self.no_controller.is_listening() {
             // No menu can be used: the key shows what the console waits for.
             self.idle.activity(self.now_ms);
@@ -3128,12 +3204,18 @@ impl Shell {
     fn open_power_menu(&mut self) {
         self.sound = Some(Sound::PanelOpen);
         self.idle.activity(self.now_ms);
-        self.power_menu = self.power_rows().first().copied();
+        self.power_menu = self.power_rows().first().map(|&focus| PowerMenu {
+            focus,
+            sleep_at_ms: Some(self.now_ms + POWER_MENU_SLEEP_MS),
+        });
     }
 
     /// A choice asks something of logind: the menu it was made in waits for
     /// the answer.
     fn request(&mut self, request: PowerRequest) -> Vec<Effect> {
+        if let Some(menu) = &mut self.power_menu {
+            menu.sleep_at_ms = None;
+        }
         self.pending = Some(Pending {
             asked: Asked::Power(request),
             until_ms: Some(self.now_ms + REQUEST_TIMEOUT_MS),
@@ -3152,8 +3234,8 @@ impl Shell {
     }
 
     /// The menu or the dialog waits no longer for the answer to `asked`. The
-    /// power key asks without waiting: its answer may come while a choice
-    /// waits for another.
+    /// power key asks without waiting, but over the power menu: its answer may
+    /// come while a choice waits for another.
     fn answered(&mut self, asked: Asked) {
         self.pending.take_if(|pending| pending.asked == asked);
     }
@@ -3288,7 +3370,7 @@ impl Shell {
         self.held = None;
         self.held_level_key = None;
         self.guide_pressed_ms = None;
-        self.power_pressed = false;
+        self.power_pressed_ms = None;
     }
 
     /// logind is about to restart or power off, whatever asked for it. A game
@@ -3429,12 +3511,18 @@ impl Shell {
         {
             effects.extend(self.answer_home(Self::toggle_menu));
         }
-        effects.extend(self.type_text(text_entry::Input::Tick));
-        if self.sleep != Sleep::Asleep
-            && self
-                .idle
-                .tick(self.now_ms, &self.preferences, self.sleep_offered())
+        if self
+            .power_pressed_ms
+            .take_if(|at| now_ms >= *at + POWER_HOLD_MS)
+            .is_some()
         {
+            effects.extend(self.act_power_key(true));
+        }
+        if self.power_menu_sleep_ms().is_some_and(|at| now_ms >= at) {
+            effects.extend(self.request(PowerRequest::Sleep));
+        }
+        effects.extend(self.type_text(text_entry::Input::Tick));
+        if self.sleep != Sleep::Asleep && self.idle.tick(self.now_ms, self.idle_delays()) {
             effects.push(Effect::Request(PowerRequest::Sleep));
         }
         if self.idle.is_idle() {
@@ -3515,8 +3603,8 @@ impl Shell {
         {
             return self.act_critical_dialog(dialog, action, repeat);
         }
-        if let Some(row) = self.power_menu {
-            return self.act_power_menu(row, action, repeat);
+        if let Some(menu) = self.power_menu {
+            return self.act_power_menu(menu, action, repeat);
         }
         if self.screen.dialog_mut().is_some() {
             return self.act_dialog(action, repeat);
@@ -3682,12 +3770,15 @@ impl Shell {
         }
     }
 
-    fn act_power_menu(&mut self, row: PowerRequest, action: Act, repeat: bool) -> Vec<Effect> {
+    fn act_power_menu(&mut self, menu: PowerMenu, action: Act, repeat: bool) -> Vec<Effect> {
+        self.renew_power_menu();
         match action {
             Act::Move(direction @ (Direction::Up | Direction::Down)) => {
-                match step_in(&self.power_rows(), Some(row), direction) {
-                    Some(row) => {
-                        self.power_menu = Some(row);
+                match step_in(&self.power_rows(), Some(menu.focus), direction) {
+                    Some(focus) => {
+                        if let Some(menu) = &mut self.power_menu {
+                            menu.focus = focus;
+                        }
                         Vec::new()
                     }
                     None => self.boundary(Some(direction), repeat),
@@ -3695,7 +3786,7 @@ impl Shell {
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
             Act::Accept | Act::Back if self.request_pending() => Vec::new(),
-            Act::Accept => self.request(row),
+            Act::Accept => self.request(menu.focus),
             Act::Back => {
                 self.power_menu = None;
                 Vec::new()
@@ -4020,12 +4111,14 @@ impl Shell {
         }
     }
 
-    /// On a button of home, A opens its screen and B goes back to the recent
-    /// row.
+    /// On a button of home, A opens its screen or its menu and B goes back to
+    /// the recent row.
     fn act_system_row(&mut self, button: SystemButton, action: Act) -> Vec<Effect> {
         match (action, button) {
             (Act::Accept, SystemButton::Profile) => self.open_profiles(),
             (Act::Accept, SystemButton::Import) => return self.open_import(),
+            (Act::Accept, SystemButton::Power) if self.writing() => return self.ask_to_wait(),
+            (Act::Accept, SystemButton::Power) => self.open_power_menu(),
             (Act::Accept, SystemButton::Settings) => {
                 self.settings_screen = SettingsScreen::default();
                 self.screen = Screen::SETTINGS;
@@ -4064,7 +4157,6 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
-            (Place::Update, _) => self.act_update_page(action, repeat),
             (Place::UpdateStage { step, focus }, _) => {
                 self.act_update_stage(step, focus, action, repeat)
             }
@@ -4124,6 +4216,9 @@ impl Shell {
                     self.boundary(Some(direction), repeat)
                 }
             }
+            (Act::Move(direction), Some(RowKind::Value)) if row == Some(SettingsRow::Volume) => {
+                self.adjust_level(Level::Volume, direction, repeat)
+            }
             (Act::Move(direction), Some(RowKind::Value)) => {
                 self.change_setting(row, direction == Direction::Right)
             }
@@ -4134,6 +4229,10 @@ impl Shell {
                 Vec::new()
             }
             (Act::Accept, Some(RowKind::TimeZones)) => vec![Effect::ReadTimeZones],
+            (Act::Accept, Some(RowKind::SystemUpdate)) => {
+                self.open_update_stage();
+                Vec::new()
+            }
             (Act::Accept, Some(RowKind::Network)) => self.act_network(),
             (Act::Accept, Some(RowKind::OtherNetwork)) => self.act_other_network(),
             (Act::Back | Act::Move(Direction::Left), _) => {
@@ -4219,7 +4318,6 @@ impl Shell {
                 | Place::Language(_)
                 | Place::About
                 | Place::FactoryReset(_)
-                | Place::Update
                 | Place::UpdateStage { .. } => None,
             };
         }
@@ -4774,18 +4872,22 @@ impl Shell {
         direction: Direction,
         repeat: bool,
     ) -> Vec<Effect> {
-        let up = direction == Direction::Right;
-        let change = match entry {
-            Some(MenuEntry::Volume) => self.step_level(Level::Volume, up),
-            Some(MenuEntry::Brightness) => self.step_level(Level::Brightness, up),
+        match entry {
+            Some(MenuEntry::Volume) => self.adjust_level(Level::Volume, direction, repeat),
+            Some(MenuEntry::Brightness) => self.adjust_level(Level::Brightness, direction, repeat),
             Some(MenuEntry::Screen) if !self.request_pending() => {
-                self.displays.step(up, self.now_ms);
+                self.displays
+                    .step(direction == Direction::Right, self.now_ms);
                 self.stop_repeat();
-                return Vec::new();
+                Vec::new()
             }
-            _ => None,
-        };
-        match change {
+            _ => self.boundary(Some(direction), repeat),
+        }
+    }
+
+    /// Left or right on the row of a level.
+    fn adjust_level(&mut self, level: Level, direction: Direction, repeat: bool) -> Vec<Effect> {
+        match self.step_level(level, direction == Direction::Right) {
             Some(effect) => vec![effect],
             None => self.boundary(Some(direction), repeat),
         }

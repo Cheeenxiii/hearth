@@ -10,7 +10,7 @@ pub const FACTORY_RESET: &str = "systemd-factory-reset-request.service";
 /// A unit as systemd lists it: its name, its description, whether it is loaded,
 /// its state, its state in the terms of its kind, the unit it follows, its
 /// path, then its job.
-pub(crate) type Listed = (
+pub type Listed = (
     String,
     String,
     String,

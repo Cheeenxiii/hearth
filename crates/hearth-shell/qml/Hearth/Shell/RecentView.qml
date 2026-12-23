@@ -198,6 +198,15 @@ Item {
                 text: qsTr("Settings")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
             }
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "power"
+                //: The button that opens the menu to sleep, restart or power off.
+                text: qsTr("Power")
+                held: root.shell.writing
+                focused: root.showsFocus && root.shell.systemFocus === Shell.PowerButton
+            }
         }
     }
 

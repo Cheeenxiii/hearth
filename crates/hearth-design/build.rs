@@ -3,15 +3,12 @@
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 
-use std::env;
 use std::error::Error;
-use std::io::ErrorKind;
-use std::path::PathBuf;
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    forget_types_of_last_build()?;
+    hearth_qt_build::forget_types_of_last_build("Hearth.Design")?;
     let module = QmlModule::new("Hearth.Design")
         .depend("QtQuick")
         .depend("QtQuick.Shapes")
@@ -27,7 +24,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/CrossFade.qml")
         .qml_file("qml/RowList.qml")
         .qml_file("qml/ControllerGlyph.qml")
-        .qml_file("qml/HintBar.qml");
+        .qml_file("qml/HintBar.qml")
+        .qml_file("qml/Lift.qml")
+        .qml_file("qml/Nudge.qml")
+        .qml_file("qml/Spinner.qml")
+        .qml_file("qml/RowFrame.qml")
+        .qml_file("qml/PillButton.qml")
+        .qml_file("qml/DialogCard.qml")
+        .qml_file("qml/DialogButtons.qml")
+        .qml_file("qml/DialogLayer.qml")
+        .qml_file("qml/BootScene.qml");
     CxxQtBuilder::new_qml_module(module)
         // The crate has no C++ header. cxx-qt-build would watch the whole crate for
         // some, and writes `.qmlls.ini` there, so the second build would start over.
@@ -39,16 +45,4 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=qml");
     println!("cargo:rerun-if-changed=assets");
     Ok(())
-}
-
-/// Removes the description of the module's types that the last build left:
-/// cxx-qt-build 0.10 compiles the QML before it writes this file, so a later
-/// build would give other code than a first one. The build script of
-/// hearth-shell does the same.
-fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
-    let modules = PathBuf::from(env::var("OUT_DIR")?).join("qt-build-utils/qml_modules");
-    match std::fs::remove_file(modules.join("Hearth/Design/plugin.qmltypes")) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
-        _ => Ok(()),
-    }
 }
