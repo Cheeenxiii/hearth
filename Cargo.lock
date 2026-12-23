@@ -1281,9 +1281,9 @@ dependencies = [
  "clap",
  "crc32fast",
  "evdev",
- "futures-channel",
  "futures-util",
  "glow",
+ "hearth-engine",
  "hearth-games",
  "hearth-test-pipewire",
  "hearth-test-save",
@@ -1296,20 +1296,36 @@ dependencies = [
  "rtrb",
  "rubato",
  "rustix 1.1.6",
- "sd-notify",
  "serde",
  "sha1",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
  "tracing",
- "tracing-journald",
- "tracing-subscriber",
  "wayland-backend",
  "wayland-client",
  "wayland-egl",
  "wayland-protocols",
  "wayland-scanner",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-engine"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "calloop",
+ "clap",
+ "futures-channel",
+ "futures-util",
+ "libc",
+ "rustix 1.1.6",
+ "sd-notify",
+ "tempfile",
+ "tracing",
+ "tracing-journald",
+ "tracing-subscriber",
  "zbus 6.8.0",
 ]
 

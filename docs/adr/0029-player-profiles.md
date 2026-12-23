@@ -1,6 +1,6 @@
 # 0029: Player profiles: saves in a directory per profile, play history in the library database
 
-Status: accepted (2026-12-22)
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (data that several games share)
 
 ## Context
 Several people share a console. Each expects their own saves, and a home that shows what they play. On the Switch a console holds up to eight users, most games keep one save per user, and starting a game asks who plays ([Nintendo Support](https://www.nintendo.com/sg/support/switch/user/index.html)).
