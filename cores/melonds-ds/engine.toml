@@ -42,7 +42,7 @@ exec = [
     # stick moves it.
     "--stylus", "r2",
     "--button", "r3=none",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
     "{content}",
 ]
 

@@ -25,7 +25,7 @@ fn now() -> anyhow::Result<u64> {
 /// clock the host would save.
 fn run_with_clock(rom: Vec<u8>, saved: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let mut machine = Machine::load(&SAMEBOY, "game.gb", rom, Vec::new())?;
+    let mut machine = Machine::load(SAMEBOY.name, "game.gb", rom, Vec::new())?;
     let clock = machine
         .core
         .memory_mut(Memory::Rtc)
@@ -152,7 +152,12 @@ fn a_game_boy_color_game_starts_at_once() -> anyhow::Result<()> {
     const FRAMES: usize = 5;
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let game = games::game_boy_color();
-    let mut machine = Machine::load(&SAMEBOY_COLOR, game.file_name, game.rom.clone(), Vec::new())?;
+    let mut machine = Machine::load(
+        SAMEBOY_COLOR.name,
+        game.file_name,
+        game.rom.clone(),
+        Vec::new(),
+    )?;
     machine.run(FRAMES)?;
     let ram = machine
         .core

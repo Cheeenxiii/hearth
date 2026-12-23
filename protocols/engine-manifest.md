@@ -15,7 +15,7 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
     "{content}",
 ]
 ```
@@ -96,10 +96,11 @@ the same position unless the manifest says otherwise:
   button and the right shoulder, as
   [Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) places
   them.
-- `"--stick-moves-dpad", "true"` (default `false`) lets the left stick move the
-  D-pad too, in eight directions, for the consoles whose controller has no
-  stick. A direction held on the D-pad wins over the stick. The
-  stick's own position is still reported to a core that asks for it.
+- `"--dpad-stick", "left"` lets the left stick move the D-pad too, in eight
+  directions, for the consoles whose controller has no stick; `"right"` lets the
+  right one, for those that have a single stick, such as the PSP. A direction
+  held on the D-pad wins over the stick. The stick's own position is still
+  reported to a core that asks for it.
 
 And so are the controllers of the emulated console:
 
@@ -121,6 +122,11 @@ stick move the D-pad. A game that reads the sticks but expects the player to
 press the controller's Analog button is played with the D-pad: Hearth has no
 such button, and analog mode from the start would leave the older games without
 a controller.
+
+`"--system-dir", "<path>"` names the directory of the files a core reads beside
+its library, `/usr/share/hearth/cores/<core>` for the cores Hearth ships (the
+`[data]` of `cores/<core>/recipe.toml` in the repository). The core cannot write
+there. Without it a core gets an empty directory, in which it can.
 
 For more than two players, `"--multitaps", "<path>"` names the file of the games
 made for an adapter that connects more than two controllers,
@@ -186,6 +192,7 @@ and reads controllers as described in [engine input](engine-input.md).
 | `ps1` | PlayStation | 1 | M6 |
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
+| `psp` | PlayStation Portable | 1 | M6 |
 
 ## Buttons
 
@@ -307,7 +314,7 @@ The shell drives game units through the `hearth-games` library.
      shell has read it and calls `Unref` (and `ResetFailedUnit` if it failed),
      or until the shell leaves the bus;
    - `RuntimeDirectory=<unit name>` for the control socket and the empty
-     `system` directory that cores are given as their firmware directory;
+     `system` directory given to a core whose manifest has no `--system-dir`;
    - `CacheDirectory=hearth/engines/<engine id>`, which systemd creates under
      the user manager's cache root and names in `$CACHE_DIRECTORY`;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context

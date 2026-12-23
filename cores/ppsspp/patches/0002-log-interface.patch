@@ -1,0 +1,19 @@
+Run in a frontend without a log interface
+
+GET_LOG_INTERFACE is optional, and the core called the function it did not get.
+
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 3b2f10317..4fb6aa8c5 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -107,3 +107,4 @@
+    static retro_input_state_t input_state_cb;
+-   static retro_log_printf_t log_cb;
++   static void no_log(enum retro_log_level, const char *, ...) {}
++   static retro_log_printf_t log_cb = no_log;
+ 
+@@ -1306,3 +1307,3 @@
+    g_logManager.Shutdown();
+-   log_cb = NULL;
++   log_cb = no_log;
+ 

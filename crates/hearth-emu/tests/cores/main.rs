@@ -14,6 +14,7 @@
 mod controls;
 mod game_boy;
 mod games;
+mod graphics;
 #[path = "../../src/libretro/mod.rs"]
 #[allow(
     dead_code,
@@ -26,6 +27,7 @@ mod machine;
 #[allow(dead_code, reason = "the tests name a game by its digest")]
 mod multitap;
 mod nds;
+mod psp;
 mod saves;
 #[path = "../../src/touch.rs"]
 #[allow(
@@ -33,16 +35,19 @@ mod saves;
     reason = "the host's touch screen, of which the test uses the stylus"
 )]
 mod touch;
-// The paths below are relative to this file rather than to directories.
-#[path = "."]
+#[path = "../../src/video"]
+#[allow(
+    dead_code,
+    reason = "where the host puts a core's picture, and the context it gives a core that draws with \
+              the GPU, but its windows"
+)]
 mod video {
-    //! Where the host puts the picture, without drawing it.
-    #![allow(dead_code, reason = "the tests place pictures and pointers only")]
-    #[path = "../../src/video/layout.rs"]
+    pub mod hardware;
+    pub mod headless;
     pub mod layout;
-    #[path = "../../src/video/split.rs"]
     pub mod split;
 }
+// The paths below are relative to this file rather than to a directory.
 #[path = "."]
 mod input {
     //! The host's controller code, without the evdev devices.
@@ -164,12 +169,30 @@ const MELONDS_DS: Core = Core {
     pixel_aspect: (1, 1),
 };
 
+/// The directory of the built cores, `usr/lib/libretro` under the one that
+/// `cargo xtask cores build` installs them in.
+fn cores_directory() -> anyhow::Result<PathBuf> {
+    std::env::var_os("HEARTH_CORES_DIR")
+        .map(PathBuf::from)
+        .context("HEARTH_CORES_DIR is not set: it names the directory of the built cores")
+}
+
 fn core_library(name: &str) -> anyhow::Result<PathBuf> {
-    let directory = std::env::var_os("HEARTH_CORES_DIR")
-        .context("HEARTH_CORES_DIR is not set: it names the directory of the built cores")?;
-    let library = PathBuf::from(directory).join(format!("{name}_libretro.so"));
+    let library = cores_directory()?.join(format!("{name}_libretro.so"));
     ensure!(library.is_file(), "{} is missing", library.display());
     Ok(library)
+}
+
+/// Where the build installed the directory `path` of the image.
+fn built_directory(path: &str) -> anyhow::Result<PathBuf> {
+    let cores = cores_directory()?;
+    let root = cores
+        .ancestors()
+        .nth(3)
+        .with_context(|| format!("{} is not usr/lib/libretro", cores.display()))?;
+    let directory = root.join(path.trim_start_matches('/'));
+    ensure!(directory.is_dir(), "{} is missing", directory.display());
+    Ok(directory)
 }
 
 /// The directory `cores/<name>` of the repository.
@@ -198,14 +221,19 @@ fn manifest(name: &str) -> anyhow::Result<Engine> {
 }
 
 /// Everything the core's engine manifest always passes to the game host, but
-/// for the core itself, which the test takes from where it was built. What the
-/// shell fills in is the harness's to give.
+/// for the core itself; its data is taken from where they were both built. What
+/// the shell fills in is the harness's to give.
 fn manifest_arguments(name: &str) -> anyhow::Result<Vec<String>> {
-    Ok(manifest(name)?
-        .fixed_flags()
-        .filter(|(flag, _)| *flag != "--core")
-        .flat_map(|(flag, value)| [flag.to_owned(), value.to_owned()])
-        .collect())
+    let mut arguments = Vec::new();
+    for (flag, value) in manifest(name)?.fixed_flags() {
+        let value = match flag {
+            "--core" => continue,
+            "--system-dir" => built_directory(value)?.display().to_string(),
+            _ => value.to_owned(),
+        };
+        arguments.extend([flag.to_owned(), value]);
+    }
+    Ok(arguments)
 }
 
 /// Where the core's engine manifest says the screens of a console with two of

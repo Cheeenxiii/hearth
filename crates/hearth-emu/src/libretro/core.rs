@@ -3,7 +3,8 @@
 //! libretro callbacks carry no user data, so the core reaches the host
 //! through a thread-local pointer that is set only while the host calls into
 //! the core on this thread. A callback that arrives outside such a call, or
-//! from another thread, finds no context and is answered as unsupported.
+//! from another thread, finds no context and is answered as unsupported; the one
+//! for the framebuffer alone is answered from any thread.
 #![allow(unsafe_code)]
 
 use std::cell::Cell;
@@ -11,6 +12,7 @@ use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char, c_uint, c_void};
 use std::path::Path;
 use std::ptr;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Context as _, bail, ensure};
 use libloading::Library;
@@ -24,6 +26,11 @@ use super::{Frame, FrameFormat, Frontend, Geometry, Memory, RumbleEffect, Timing
 thread_local! {
     static ACTIVE: Cell<*mut Session<'static>> = const { Cell::new(ptr::null_mut()) };
 }
+
+/// The framebuffer of the core's rendering context, 0 without one. It is not
+/// in the session: a core may ask for it from a thread of its own, as PPSSPP
+/// does from the one that runs the console.
+static FRAMEBUFFER: AtomicU32 = AtomicU32::new(0);
 
 /// What callbacks may reach during one call into the core.
 struct Session<'a> {
@@ -215,6 +222,7 @@ impl CoreLibrary {
             // SAFETY: the context is current and goes after this call.
             self.call(None, || unsafe { destroy() });
         }
+        FRAMEBUFFER.store(0, Ordering::Relaxed);
         let hardware = self.hardware.take();
         entered?;
         hardware.map_or(Ok(()), |mut hardware| hardware.context.leave())
@@ -287,6 +295,7 @@ impl Core {
         let request = self.library.environment.hardware;
         let request = request.context("the core asked for no rendering context")?;
         context.enter()?;
+        FRAMEBUFFER.store(context.framebuffer().get(), Ordering::Relaxed);
         self.library.environment.framebuffer = Some(context.size());
         self.library.hardware = Some(Hardware {
             context,
@@ -538,15 +547,9 @@ pub(super) unsafe extern "C" fn set_rumble_state(
     .unwrap_or(false)
 }
 
-/// The `get_current_framebuffer` given to a core that draws with the GPU: 0,
-/// the default framebuffer, outside a call into the core.
+/// The `get_current_framebuffer` given to a core that draws with the GPU.
 pub(super) unsafe extern "C" fn current_framebuffer() -> usize {
-    with_session(|session| {
-        let hardware = session.hardware.as_deref()?;
-        usize::try_from(hardware.context.framebuffer().get()).ok()
-    })
-    .flatten()
-    .unwrap_or(0)
+    FRAMEBUFFER.load(Ordering::Relaxed) as usize
 }
 
 /// The `get_proc_address` given to a core that draws with the GPU.

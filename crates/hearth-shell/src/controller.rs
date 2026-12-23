@@ -2340,6 +2340,7 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::Ps1 => ffi::System::FirstPlayStation,
         SystemId::Nds => ffi::System::NintendoDs,
         SystemId::N3ds => ffi::System::Nintendo3ds,
+        SystemId::Psp => ffi::System::PlayStationPortable,
     }
 }
 

@@ -116,6 +116,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "Meta Platforms, Inc. and affiliates"
 SPDX-License-Identifier = "BSD-3-Clause"
 
+# The licence of the font PPSSPP's dialogs are drawn in, which its source leaves out.
+[[annotations]]
+path = "cores/ppsspp/licenses/roboto-condensed.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2011 The Roboto Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
 # Changes to BlastEm, whose licence they take.
 [[annotations]]
 path = "cores/blastem/patches/**"
@@ -129,6 +136,13 @@ path = ["cores/melonds-ds/patches/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["melonDS DS and melonDS contributors", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Changes to PPSSPP, whose licence they take.
+[[annotations]]
+path = ["cores/ppsspp/patches/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2012 PPSSPP Project", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
 
 # Captures of the interface, with the art of the games they show, credited one
 # by one in docs/images/README.md.

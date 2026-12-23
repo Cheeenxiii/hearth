@@ -287,6 +287,7 @@ pub mod ffi {
         FirstPlayStation,
         NintendoDs,
         Nintendo3ds,
+        PlayStationPortable,
     }
 
     /// The rows of the power menu.

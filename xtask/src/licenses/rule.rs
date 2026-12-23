@@ -4,8 +4,9 @@
 use anyhow::{Result, bail};
 use spdx::{Expression, LicenseItem, ParseMode};
 
-/// The SPDX identifiers a core's licence expression may rely on.
-const ALLOWED: [&str; 18] = [
+/// The SPDX identifiers a core's licence expression may rely on. That OFL-1.1 is for
+/// fonts alone is for the review to see: an expression does not say what it covers.
+const ALLOWED: [&str; 20] = [
     "GPL-3.0-only",
     "GPL-3.0-or-later",
     "AGPL-3.0-only",
@@ -24,6 +25,8 @@ const ALLOWED: [&str; 18] = [
     "Apache-2.0",
     "BSL-1.0",
     "BSD-1-Clause",
+    "Libpng",
+    "OFL-1.1",
 ];
 
 /// The identifiers a crate may rely on besides: the licence of Unicode's data
