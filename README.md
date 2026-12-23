@@ -9,7 +9,7 @@ No desktop, no keyboard, no account, no network needed.
 
 [What it does](#what-it-does) · [Project status](#project-status) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
-<img src="docs/images/home.png" width="860" alt="The home screen of Hearth: a row of game covers, with buttons for importing games and for settings below it">
+<img src="docs/images/home.png" width="860" alt="The home screen of Hearth: a row of game covers, the picture of the current player above it, and buttons for importing games and for settings below it">
 
 </div>
 
@@ -18,7 +18,7 @@ Hearth turns a PC into a games console. It replaces the whole system, from the f
 Classic games are its first library. They start from the home screen, wait for you when you go back to it, and keep their saves, as games made for the machine would. Hearth never asks you to configure an emulator, or to know that there is one.
 
 > [!IMPORTANT]
-> Hearth is in development and **cannot be installed yet**. So far it has only run in virtual machines, never on a real PC or handheld.
+> Hearth is in development, and **there is nothing to download yet**. It installs from a USB drive in virtual machines, and has never been tried on a real PC or handheld. Until the first release, the only way to get it is to [build it from source](CONTRIBUTING.md#build-and-test).
 
 ## What it does
 
@@ -33,19 +33,20 @@ Classic games are its first library. They start from the home screen, wait for y
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/first-boot.png" alt="The date and time step of the first boot, the third of six"></td>
-<td width="50%"><img src="docs/images/settings.png" alt="The settings, open on Display, with Controllers, Language and region, and System below it"></td>
+<td width="50%"><img src="docs/images/settings.png" alt="The settings, open on Display, with Sound, Controllers, Network, Language and region, and System below it"></td>
 </tr>
 <tr>
 <td valign="top"><b>Ready in six steps.</b> Language, controller, clock, interface size, profile, games: the first boot takes you to the home screen.</td>
-<td valign="top"><b>Settings in plain words.</b> The picture, the controllers, the language and the clock, without a technical menu.</td>
+<td valign="top"><b>Settings in plain words.</b> The picture, the sound, the controllers and the language, without a technical menu.</td>
 </tr>
 </table>
 
-- **Six systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color and Game Boy Advance.
+- **Ten systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, PSP, Nintendo DS and Nintendo 3DS. Games made for two screens can use two.
 - **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
-- **Offline by design.** Everything works without a network. Going online will only ever be an extra.
-- **Hard to break.** The system is read-only and verified at startup, and a game that crashes does not take the console down with it.
+- **A profile for each player,** with its own saves and its own recent games.
+- **Offline by design.** Everything works without a network, installation and updates included. Going online will only ever be an extra.
+- **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it.
 - **English and French,** with more languages to come.
 
 Hearth comes without games: you bring your own.
@@ -54,10 +55,12 @@ Hearth comes without games: you bring your own.
 
 | Stage | What |
 |---|---|
-| **Works today,** in automated tests | First boot, home, library, USB import, settings, the six systems above, saves, several controllers, a second display |
-| **In progress** | Installing and updating from a USB drive, player profiles, Bluetooth controllers and Wi-Fi |
-| **Next** | Windows games, PlayStation, Nintendo DS and 3DS, on one or two screens |
-| **Later** | PC game stores, and more consoles |
+| **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, the ten systems above, saves, several controllers, a second display |
+| **In progress** | PlayStation games of several discs, Windows games, Wi-Fi, Bluetooth controllers, updates over the network |
+| **Next** | A developer mode for the engines players bring themselves, then the beta |
+| **Later** | PC game stores, NVIDIA graphics, and more consoles |
+
+PlayStation, PSP, DS and 3DS have only run test games written for Hearth so far, not games bought in a shop.
 
 The target is any PC with a 64-bit Intel or AMD processor, desktop or handheld, that starts with UEFI and has a graphics chip supported by Mesa. The [roadmap](ARCHITECTURE.md#milestones) says what each step must prove before it counts as done.
 

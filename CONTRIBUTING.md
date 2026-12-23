@@ -30,9 +30,12 @@ This tests the logic, and also starts the real programs on a display held in mem
 The complete system is built and started by CI, in virtual machines. To do the same yourself you need mkosi, QEMU and KVM:
 
 ```sh
-cargo xtask image   # build the system image
-cargo xtask vm      # start it and check that it boots
+cargo xtask image       # build the system image
+cargo xtask vm          # start it and check that it boots
+cargo xtask installer   # make the installation drive from it
 ```
+
+The last command makes `out/installer/hearth-installer.raw`, a disk image to write to a USB drive. A PC started from that drive installs Hearth on the disk you choose, and erases everything on it. So far this has only been done in virtual machines.
 
 ## Propose a change
 
