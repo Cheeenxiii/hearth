@@ -282,7 +282,8 @@ pub enum Scenario {
     /// `play`.
     Import,
     /// As `import`, with a PlayStation game of two discs, which shows the one it reads: from
-    /// quick access, the player changes to the second, and the same game carries on with it. The game has no sound and keeps no save.
+    /// quick access, the player changes to the second, and the same game carries on with it.
+    /// The game has no sound and keeps no save.
     TwoDiscs,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
