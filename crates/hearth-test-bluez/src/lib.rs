@@ -1,11 +1,15 @@
 //! A fake BlueZ on a private bus: adapters, devices in range that a search finds, and a
-//! pairing that goes as each device's script says. It answers as BlueZ 5.88 does by its
-//! documentation and source, for the part that the client uses.
+//! pairing that goes as each device's script says. Test support only: no product binary
+//! depends on it.
+//!
+//! It answers as BlueZ 5.88 does by its documentation and source, for the part that
+//! `hearth-wireless` uses.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use anyhow::bail;
 use async_channel::{Receiver, Sender};
 use async_io::{Timer, block_on};
 use serde::Serialize;
@@ -15,9 +19,9 @@ use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, DynamicType, OwnedObjectPath, OwnedVariant};
 
-use super::super::bluez::DESTINATION;
-use super::{TIMEOUT, TestResult};
-
+const BUS_NAME: &str = "org.bluez";
+/// Longest wait for a state of the fake.
+const TIMEOUT: Duration = Duration::from_secs(10);
 pub const ADAPTER: &str = "/org/bluez/hci0";
 pub const OTHER_ADAPTER: &str = "/org/bluez/hci1";
 /// How long a removed device that is still in range takes to be found again.
@@ -519,7 +523,7 @@ impl FakeBluez {
                 .serve_at("/", ObjectManager)
                 .serve_at("/org/bluez", Manager(shared.clone()))
                 .serve_at(ADAPTER, adapter)
-                .name(DESTINATION)
+                .name(BUS_NAME)
                 .build(),
         )?;
         Ok(FakeBluez { bus, shared })
@@ -626,12 +630,12 @@ impl FakeBluez {
     }
 
     /// The capability of the default agent, once there is one.
-    pub fn wait_for_agent(&self) -> TestResult<String> {
+    pub fn wait_for_agent(&self) -> anyhow::Result<String> {
         self.wait(|world| world.default_agent.then(|| world.capability.clone()))
     }
 
     /// Waits until this adapter alone is pairable, or none.
-    pub fn wait_pairable(&self, only: Option<&str>) -> TestResult {
+    pub fn wait_pairable(&self, only: Option<&str>) -> anyhow::Result<()> {
         self.wait(|world| {
             let mut adapters = world.adapters.iter();
             adapters
@@ -640,12 +644,12 @@ impl FakeBluez {
         })
     }
 
-    pub fn wait_for_call(&self, method: &str, subject: &str) -> TestResult {
+    pub fn wait_for_call(&self, method: &str, subject: &str) -> anyhow::Result<()> {
         let call = format!("{method} {subject}");
         self.wait(|world| world.calls.contains(&call).then_some(()))
     }
 
-    fn wait<T>(&self, state: impl Fn(&World) -> Option<T>) -> TestResult<T> {
+    fn wait<T>(&self, state: impl Fn(&World) -> Option<T>) -> anyhow::Result<T> {
         let deadline = Instant::now() + TIMEOUT;
         while Instant::now() < deadline {
             if let Some(found) = state(&self.shared.world()) {
@@ -653,6 +657,6 @@ impl FakeBluez {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        Err("the fake BlueZ did not reach the state".into())
+        bail!("the fake BlueZ did not reach the state")
     }
 }

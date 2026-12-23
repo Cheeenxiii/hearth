@@ -226,7 +226,7 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Any screen or layer, Playing and Launching included | logind `PrepareForSleep(true)` | as [System events](navigation.md#system-events) | pause the game or stop the launch; release the delay inhibitor ([lifecycle.md](lifecycle.md#sleep-and-wake)) |
 | Settings | B from navigation | Home Recent, Settings button focused | |
 | First boot | HOME held or `quick` | HOME menu, without Sleep | |
-| Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the shell's first frame or of waking) | No-controller state, over the screen | over a game: `Pause()`, `FreezeUnit` |
+| Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the first screen or of waking) | No-controller state, over the screen | over a game: `Pause()`, `FreezeUnit` |
 | Controller lost | no gamepad and no keyboard remain | No-controller state, replacing the dialog | |
 | No-controller state | a gamepad or keyboard connects | the place as it was, focus as it was | unmap the state; over a game: thaw, `Resume()` |
 

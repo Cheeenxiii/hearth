@@ -2,8 +2,9 @@
 //! headless backend, captured at the output sizes the design targets, with
 //! geometric checks of home on the captures.
 //!
-//! A console starts for the first time, and goes through its first boot. Then,
-//! for each library (no game, 3 games, and more than the recent row holds)
+//! A console that has no controller asks for one, until two are connected.
+//! One starts for the first time, and goes through its first boot. Then, for
+//! each library (no game, 3 games, and more than the recent row holds)
 //! and each size, a fresh compositor drives one virtual output, beside which
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
@@ -33,6 +34,7 @@ mod fixture;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
+mod no_controller;
 mod sink;
 
 use std::ffi::OsString;
@@ -191,18 +193,10 @@ pub fn run(args: &Args) -> Result<()> {
     let engine = Engine::install(&root, &bin, games_dir.path())?;
 
     let bus = SystemBus::start(work.path())?;
-    let mut plumber = FakeInputPlumber::start(&bus)?;
-    plumber.add_device()?;
-    plumber.add_device()?;
     let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
     let timedated = FakeTimedated::start(bus.address())?;
     let upower = FakeUPower::start(&bus, BATTERY)?;
-    let stand_ins = StandIns {
-        plumber: &plumber,
-        udisks: &udisks,
-        upower: &upower,
-    };
 
     let sizes = if args.sizes.is_empty() {
         &SIZES[..]
@@ -246,6 +240,21 @@ pub fn run(args: &Args) -> Result<()> {
         Ok(())
     };
 
+    at_each_size(
+        "no-controller",
+        PLAYED_LIBRARY,
+        &|session, data, catalog| {
+            no_controller::capture_all(session, &upower, data, catalog, engine.manifests())
+        },
+    )?;
+    let mut plumber = FakeInputPlumber::start(&bus)?;
+    plumber.add_device()?;
+    plumber.add_device()?;
+    let stand_ins = StandIns {
+        plumber: &plumber,
+        udisks: &udisks,
+        upower: &upower,
+    };
     at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         lifecycle::capture(session, &engine, data, catalog)

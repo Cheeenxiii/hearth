@@ -205,6 +205,8 @@ Item {
                 case Shell.NowOnDisplay:
                 case Shell.SwitchFailed:
                     return "monitor";
+                case Shell.ControllerDisconnected:
+                    return "game-controller";
                 case Shell.NotSavedStorageFull:
                     return "hard-drive";
                 case Shell.GamesToImport:
@@ -270,13 +272,28 @@ Item {
                     x: metrics.space4
                     spacing: metrics.space3
 
-                    ToneIcon {
+                    Item {
                         id: icon
 
                         anchors.verticalCenter: parent.verticalCenter
-                        size: metrics.iconSize
-                        name: slot.iconName
-                        tone: slot.tone
+                        width: metrics.iconSize
+                        height: width
+
+                        ToneIcon {
+                            visible: !player.visible
+                            size: metrics.iconSize
+                            name: slot.iconName
+                            tone: slot.tone
+                        }
+
+                        PlayerDot {
+                            id: player
+
+                            visible: slot.kind === Shell.ControllerConnected
+                            anchors.centerIn: parent
+                            metrics: metrics
+                            player: slot.count
+                        }
                     }
 
                     UiText {

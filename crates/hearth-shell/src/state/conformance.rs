@@ -22,12 +22,12 @@
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, the options of a game, the
-//! first boot, a critical battery, and the idle timers each have walks of
-//! their own.
+//! first boot, a critical battery, the idle timers, and the controllers that
+//! go and come back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
-//! no-controller state and the pairing, are absent from [`IMPLEMENTED`].
+//! pairing page, are absent from [`IMPLEMENTED`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -40,6 +40,7 @@ use hearth_library::{
 };
 
 use super::settings::CLOCK_ROWS;
+use super::tests::KEYBOARD;
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
@@ -53,7 +54,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 44] = [
+const IMPLEMENTED: [&str; 45] = [
     ABOUT,
     LANGUAGE,
     DATE_AND_TIME,
@@ -91,6 +92,7 @@ const IMPLEMENTED: [&str; 44] = [
     IDLE,
     LAUNCHING,
     LAUNCHING_SPINNER,
+    NO_CONTROLLER,
     "Playing",
     POWER_MENU,
     SETTINGS,
@@ -178,11 +180,14 @@ struct Plan {
     battery: bool,
     /// The values of the idle timers.
     timers: (ScreenOff, SleepAfter),
+    /// Whether the only controller goes and comes back, and gamepads are
+    /// paired meanwhile.
+    controllers: bool,
 }
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 18] = [
+const PLANS: [Plan; 21] = [
     Plan {
         games: 2,
         first_boot: None,
@@ -195,6 +200,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -225,6 +231,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -245,6 +252,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -266,6 +274,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -290,6 +299,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -307,6 +317,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -336,6 +347,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -370,6 +382,7 @@ const PLANS: [Plan; 18] = [
         options: true,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -384,6 +397,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: DEFAULT_TIMERS,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -397,6 +411,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: DEFAULT_TIMERS,
+        controllers: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -411,6 +426,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -435,6 +451,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 0,
@@ -452,6 +469,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: ATTENDED,
+        controllers: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -470,6 +488,37 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: false,
         timers: DEFAULT_TIMERS,
+        controllers: false,
+    },
+    // The only controller goes and comes back, where the console can sleep and
+    // where it cannot.
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: false,
+        timers: DEFAULT_TIMERS,
+        controllers: true,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: false,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: false,
+        timers: DEFAULT_TIMERS,
+        controllers: true,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -492,6 +541,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: true,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -512,6 +562,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: true,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -536,6 +587,7 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: true,
         timers: ATTENDED,
+        controllers: false,
     },
     Plan {
         games: 1,
@@ -553,6 +605,22 @@ const PLANS: [Plan; 18] = [
         options: false,
         battery: true,
         timers: ATTENDED,
+        controllers: false,
+    },
+    // With no controller left, where it cannot sleep.
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: false,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: true,
+        timers: DEFAULT_TIMERS,
+        controllers: true,
     },
 ];
 
@@ -713,6 +781,7 @@ const POWER_MENU: &str = "Power menu";
 const BATTERY_CRITICAL: &str = "Battery critical";
 const BOOT: &str = "Boot";
 const SHUTTING_DOWN: &str = "Shutting down";
+const NO_CONTROLLER: &str = "No-controller state";
 const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
@@ -768,6 +837,8 @@ struct Node {
     ends_with_game: bool,
     /// Whether an event that opens a node over it closes it first.
     ended_by_events: bool,
+    /// The only events that open a node over it; none when every one does.
+    admits: Option<Vec<String>>,
     any_button: bool,
     /// The flow it is a state of, and the step it shows there.
     flow: Option<String>,
@@ -902,6 +973,7 @@ impl Graph {
                     menu_else: string(node, "menu_else"),
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
+                    admits: node.get("admits").map(|admits| strings(Some(admits))),
                     any_button: flag(node, "any_button"),
                     flow: string(node, "flow"),
                     step: node.get("step").and_then(toml::Value::as_integer),
@@ -978,6 +1050,13 @@ impl Graph {
 
     fn is(&self, id: &str, kind: &str) -> bool {
         self.nodes.get(id).is_some_and(|node| node.kind == kind)
+    }
+
+    /// Whether `layer` opens over the HOME menu when the game shows.
+    fn opens_over_menu(&self, layer: &str) -> bool {
+        self.globals
+            .iter()
+            .any(|global| global.over_menu_if_playing && global.target.as_deref() == Some(layer))
     }
 
     /// Shows `target` on top of `stack`, in place of another state of its
@@ -1185,6 +1264,13 @@ fn view(shell: &Shell) -> View {
         .filter(|_| shell.critical_dialog_in_front())
     {
         return critical_view(shell, dialog);
+    }
+    if shell.no_controller().is_some() {
+        return View {
+            node: NO_CONTROLLER,
+            elements: Vec::new(),
+            focus: None,
+        };
     }
     if shell.power_menu().is_some() {
         let row = |row| match row {
@@ -1728,6 +1814,8 @@ struct Expect<'a> {
     confirmed: bool,
     /// The controller that pressed the button.
     presser: u32,
+    /// Whether nothing drives the interface.
+    alone: bool,
     /// The USB drives connected, after a removal those left.
     drives: usize,
     /// Whether the drive that a removal takes is the one the node reads.
@@ -1805,6 +1893,7 @@ impl Expect<'_> {
             "drive-with-games" => self.drive_with_games,
             // The languages fit on a screen.
             "long-list" => false,
+            "no-controller" => self.alone,
             "write-in-progress" | "copy-running" => self.copying,
             "import-on-stack" => self
                 .stack
@@ -2149,6 +2238,10 @@ impl Expect<'_> {
         else {
             return Ok(self.same());
         };
+        let admits = self.graph.node(self.top())?.admits.as_ref();
+        if admits.is_some_and(|admits| !admits.contains(&global.event)) {
+            return Ok(self.same());
+        }
         let mut stack = self.stack.to_vec();
         if self.graph.node(self.top())?.ended_by_events
             && self.graph.node(target)?.kind != "overlay"
@@ -2235,11 +2328,19 @@ impl Expect<'_> {
             }
         };
         if !kept.is_empty() {
-            // A game that maps under a layer shows under the HOME menu.
-            if stack
-                .last()
-                .is_some_and(|top| top.node == self.graph.playing)
-                && kept[0].node != self.graph.home_menu
+            let layer = &kept[0].node;
+            // A game that maps under a layer shows under the HOME menu, if it
+            // can open there; one already there does under the layers that open
+            // over that menu.
+            let under_menu = if matches!(entered, Entered::Fresh) {
+                *layer != self.graph.home_menu && self.graph.node(layer)?.menu != "none"
+            } else {
+                self.graph.opens_over_menu(layer)
+            };
+            if under_menu
+                && stack
+                    .last()
+                    .is_some_and(|top| top.node == self.graph.playing)
             {
                 stack.push(Entry::new(&self.graph.home_menu));
             }
@@ -2423,6 +2524,9 @@ struct World {
     /// not asked to stop.
     let_go_running: bool,
     question: Option<Question>,
+    /// The controller connected, on a console whose controllers go and come
+    /// back.
+    controller: Option<Option<u32>>,
 }
 
 /// A drive of the walk.
@@ -2624,11 +2728,36 @@ enum Symbol {
     Scanned(Scanned),
     CopyDone,
     StorageFull,
+    /// The only controller goes.
+    ControllerGone,
+    /// It comes back.
+    ControllerBack,
+    /// Nothing drives the interface, and a gamepad in pairing mode is found.
+    GamepadFound,
+    /// The gamepad being paired is connected and pressed.
+    GamepadAnswers,
+    PairFailed,
     /// The battery becomes critical, or the charger is connected.
     Battery,
 }
 
-const SYMBOLS: [Symbol; 36] = [
+impl Symbol {
+    fn is_button(self) -> bool {
+        matches!(
+            self,
+            Self::A
+                | Self::OtherA
+                | Self::B
+                | Self::Home
+                | Self::Hold
+                | Self::Quick
+                | Self::Options
+                | Self::Move(_)
+        )
+    }
+}
+
+const SYMBOLS: [Symbol; 41] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -2664,6 +2793,11 @@ const SYMBOLS: [Symbol; 36] = [
     Symbol::Scanned(Scanned::Unreadable),
     Symbol::CopyDone,
     Symbol::StorageFull,
+    Symbol::ControllerGone,
+    Symbol::ControllerBack,
+    Symbol::GamepadFound,
+    Symbol::GamepadAnswers,
+    Symbol::PairFailed,
     Symbol::Battery,
 ];
 
@@ -2753,7 +2887,6 @@ impl State {
             menu_entry,
             power_menu,
             critical_dialog,
-            game_held,
             pending,
             release_due,
             // None once `feed` returns: the scene shows at once.
@@ -2778,6 +2911,7 @@ impl State {
             notices: _,
             saves: _,
             controllers,
+            no_controller,
             displays,
             held,
             held_level_key: _,
@@ -2870,9 +3004,11 @@ impl State {
         (menu_until, menu_mapped, controllers, held).hash(&mut hasher);
         (spinner_shown.map(|shown| shown.game), sleep, resume_due).hash(&mut hasher);
         (idle.light, idle.sleep_requested).hash(&mut hasher);
+        (no_controller.is_open(), no_controller.is_listening()).hash(&mut hasher);
+        (no_controller.in_grace(), no_controller.prompt()).hash(&mut hasher);
         (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
         let critical = critical_dialog.map(|it| (it.focus, it.request, it.over_power_menu));
-        (critical, game_held, battery.is_unanswered()).hash(&mut hasher);
+        (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         // The world tells the rest of the import.
@@ -2926,6 +3062,7 @@ impl State {
             toggled: self.toggled(),
             confirmed: self.confirmed(),
             presser: CONTROLLERS[0],
+            alone: self.shell.awaits_controller(),
             drives: self.world.drives.as_ref().map_or(0, Vec::len),
             read_drive: self
                 .first_drive()
@@ -3020,6 +3157,19 @@ impl State {
     fn accept_of(&mut self, id: u32) {
         self.handle(Input::Controller(ControllerEvent::Active { id }));
         self.press(Action::Accept);
+    }
+
+    /// Whether a gamepad is being paired.
+    fn pairing(&self) -> bool {
+        matches!(self.shell.no_controller(), Some(Prompt::Connecting(_)))
+    }
+
+    /// A controller connects, over Bluetooth at `address` or by cable.
+    fn connect_controller(&mut self, id: u32, address: Option<String>) {
+        self.world.controller = Some(Some(id));
+        for event in connected(id, address) {
+            self.handle(Input::Controller(event));
+        }
     }
 
     /// The last row the walk goes to in a list of time zones.
@@ -3188,8 +3338,28 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
+        // Nothing presses a button.
+        if self.world.controller == Some(None)
+            && matches!(
+                symbol,
+                Symbol::A
+                    | Symbol::OtherA
+                    | Symbol::B
+                    | Symbol::Home
+                    | Symbol::Hold
+                    | Symbol::Quick
+                    | Symbol::Options
+                    | Symbol::Move(_)
+            )
+        {
+            return None;
+        }
         let in_first_boot = self.shell.first_boot().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
+        // Nobody can answer the critical battery dialog.
+        if self.shell.awaits_controller() && self.on_stack(BATTERY_CRITICAL) && symbol.is_button() {
+            return None;
+        }
         match symbol {
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
             Symbol::OtherA if view(&self.shell).node != FIRST_BOOT_CONTROLLER => return None,
@@ -3231,6 +3401,7 @@ impl State {
                 }
                 self.now = self.now.max(now);
                 let due = self.due(self.now);
+                let no_controller = self.shell.no_controller().is_some();
                 let choosing = self.shell.choosing_for().is_some();
                 let asked_before = self.world.request.is_some();
                 self.handle(Input::Tick);
@@ -3238,7 +3409,9 @@ impl State {
                 if !self.shell.request_pending() {
                     self.world.request = None;
                 }
-                return Some(if !asleep && !idle && self.shell.idle.is_idle() {
+                return Some(if !no_controller && self.shell.no_controller().is_some() {
+                    Happening::Event(&["no-controller"])
+                } else if !asleep && !idle && self.shell.idle.is_idle() {
                     Happening::Event(&["idle"])
                 } else if due.is_none() && asked && self.world.request.is_none() {
                     Happening::Event(&["sleep-timer"])
@@ -3299,8 +3472,12 @@ impl State {
             }
             Symbol::ShutdownCancelled => {
                 // In a first boot, the graph names no target: the step that
-                // showed is not on its stack any more.
-                if in_first_boot || self.shell.screen != Screen::ShuttingDown {
+                // showed is not on its stack any more. Without a controller, two
+                // events happen at once: the no-controller state opens too.
+                if in_first_boot
+                    || self.shell.screen != Screen::ShuttingDown
+                    || self.world.controller == Some(None)
+                {
                     return None;
                 }
                 self.handle(Input::ShutdownCancelled);
@@ -3382,6 +3559,68 @@ impl State {
                     &["notice"]
                 }));
             }
+            Symbol::ControllerGone => {
+                let id = self.world.controller?.take()?;
+                self.world.controller = Some(None);
+                self.handle(Input::Controller(ControllerEvent::Removed { id }));
+                self.handle(Input::Controller(ControllerEvent::Done));
+                return Some(if self.shell.awaits_controller() {
+                    Happening::Event(&["no-controller"])
+                } else {
+                    Happening::Unseen
+                });
+            }
+            Symbol::ControllerBack => {
+                if self.world.controller?.is_some() {
+                    return None;
+                }
+                let missed = self.on_stack(NO_CONTROLLER);
+                self.connect_controller(CONTROLLERS[0], None);
+                self.handle(Input::Bluetooth(bluetooth::Event::Paired(Vec::new())));
+                return Some(if missed {
+                    Happening::Event(&["controller-connected"])
+                } else {
+                    Happening::Unseen
+                });
+            }
+            Symbol::GamepadFound => {
+                // Under the critical battery dialog, the pairing shows nothing
+                // but in the layer.
+                let shows = idle || self.on_stack(NO_CONTROLLER);
+                if !self.shell.awaits_controller() || self.pairing() || !shows {
+                    return None;
+                }
+                let gamepad = gamepad();
+                // Only its first try lights the screen.
+                if idle && !self.shell.no_controller.is_new(&gamepad.id) {
+                    return None;
+                }
+                let id = gamepad.id.clone();
+                self.handle(Input::Bluetooth(bluetooth::Event::Found(vec![gamepad])));
+                self.handle(Input::Bluetooth(bluetooth::Event::PairingStarted(id)));
+                return Some(Happening::Event(&["gamepad-found"]));
+            }
+            Symbol::GamepadAnswers | Symbol::PairFailed => {
+                if !self.pairing() || idle {
+                    return None;
+                }
+                let answers = symbol == Symbol::GamepadAnswers;
+                let gamepad = gamepad();
+                let ended = bluetooth::Event::PairingEnded {
+                    device: gamepad.id.clone(),
+                    result: answers.then_some(()).ok_or(bluetooth::Failure::Refused),
+                };
+                if !answers {
+                    self.handle(Input::Bluetooth(ended));
+                    return Some(Happening::Event(&["pair-failed"]));
+                }
+                let address = gamepad.address.clone();
+                self.handle(Input::Bluetooth(bluetooth::Event::Paired(vec![gamepad])));
+                self.handle(Input::Bluetooth(ended));
+                self.connect_controller(CONTROLLERS[1], Some(address));
+                self.accept_of(CONTROLLERS[1]);
+                return Some(Happening::Event(&["gamepad-answers"]));
+            }
             Symbol::Wake => {
                 if !asleep {
                     return None;
@@ -3390,6 +3629,11 @@ impl State {
                 self.asks_again();
                 // The press that woke the console is past.
                 self.now += WAKE_SWALLOW_MS;
+                // Where none goes, the wait for the controllers changes only
+                // notices, which the walk does not follow.
+                if self.world.controller.is_none() {
+                    self.shell.no_controller.tick(self.now + GRACE_MS);
+                }
                 return Some(Happening::Event(&["wake"]));
             }
             Symbol::Battery => {
@@ -3552,6 +3796,35 @@ fn battery(critical: bool) -> Battery {
     }
 }
 
+/// What the compositor says of the controller `id`, the first player, that
+/// connects over Bluetooth at `address` or by cable.
+fn connected(id: u32, address: Option<String>) -> impl Iterator<Item = ControllerEvent> {
+    let connection = match address {
+        Some(_) => Connection::Bluetooth,
+        None => Connection::Usb,
+    };
+    [
+        ControllerEvent::Connected { id },
+        ControllerEvent::Connection { id, connection },
+        ControllerEvent::Player { id, number: 1 },
+    ]
+    .into_iter()
+    .chain(address.map(|address| ControllerEvent::Address { id, address }))
+    .chain([ControllerEvent::Done])
+}
+
+/// The gamepad that the walk pairs.
+fn gamepad() -> bluetooth::Device {
+    bluetooth::Device {
+        id: bluetooth::DeviceId("gamepad".into()),
+        name: "Gamepad".into(),
+        address: "00:00:00:00:00:01".into(),
+        kind: bluetooth::Kind::Gamepad,
+        connected: false,
+        trusted: false,
+    }
+}
+
 /// The result of a walk.
 struct Walk {
     states: usize,
@@ -3659,16 +3932,25 @@ fn walk(
         }
         shell.handle(0, Input::Controller(ControllerEvent::Done));
     }
+    if plan.controllers {
+        for event in connected(CONTROLLERS[0], None) {
+            shell.handle(0, Input::Controller(event));
+        }
+    } else {
+        shell.handle(0, Input::Keyboard(KEYBOARD));
+    }
+    // The first A is no longer swallowed, and no controller is waited for.
+    let now = shell.accept_from_ms.unwrap_or_default() + GRACE_MS;
+    shell.handle(now, Input::Tick);
     let first = view(&shell);
     let origin = State {
         stack: vec![Entry {
             focus: Focused::of(&first),
             ..Entry::new(first.node)
         }],
-        // The first A is no longer swallowed.
-        now: shell.accept_from_ms.unwrap_or_default(),
         shell,
         zones: zones.clone(),
+        now,
         sessions: 0,
         world: World {
             external: plan.displays.then_some(false),
@@ -3678,6 +3960,7 @@ fn walk(
             drives: plan.drives.then(Vec::new),
             options: plan.options,
             battery_critical: plan.battery.then_some(false),
+            controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
             ..World::default()
         },
         behind_home: false,
@@ -3803,8 +4086,8 @@ fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), 
     Ok(())
 }
 
-/// The open game runs while it is in front of an awake console, and only then,
-/// but under the critical battery dialog.
+/// The open game runs while it is in front of an awake console that something
+/// drives, and only then, but under the critical battery dialog.
 /// What happens to it during a sleep waits for the wake.
 fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let Some(unit) = &state.world.unit else {
@@ -3817,8 +4100,15 @@ fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     if asleep && symbol != Symbol::Sleep {
         return Ok(());
     }
-    let runs =
-        state.shell.screen.shows_the_game() && !asleep && state.shell.critical_dialog.is_none();
+    let controllers = &state.shell.no_controller;
+    if controllers.in_grace() && !controllers.is_driven() {
+        // It goes on, or stays paused, until they are back.
+        return Ok(());
+    }
+    let runs = state.shell.screen.shows_the_game()
+        && !asleep
+        && state.shell.critical_dialog.is_none()
+        && state.shell.no_controller().is_none();
     if state.world.open().is_some() && unit.paused == runs {
         return Err(format!("the game paused: {}, wrongly", unit.paused));
     }
@@ -3862,6 +4152,12 @@ fn step(
     let mut outcome = expect.outcome(happening, symbol)?;
     let later = if matches!(symbol, Symbol::Wake | Symbol::ShutdownCancelled) {
         std::mem::take(&mut next.asleep)
+    } else if symbol == Symbol::Battery
+        && next.shell.no_controller().is_some()
+        && !state.on_stack(NO_CONTROLLER)
+    {
+        // It waited for the dialog to close.
+        vec![Happening::Event(&["no-controller"])]
     } else {
         // The result of a scan that has ended replaces Reading at once.
         outcome

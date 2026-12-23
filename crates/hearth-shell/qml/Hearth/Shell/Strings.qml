@@ -388,7 +388,8 @@ QtObject {
     }
 
     // `name` is the game's title, the display's name or the battery's
-    // percentage; `count` and `others` are games.
+    // percentage; `count` and `others` are games, or `count` is a player
+    // number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -486,6 +487,12 @@ QtObject {
             return qsTr("Charging: %1 %").arg(name);
         case Shell.Charged:
             return qsTr("Battery charged");
+        case Shell.ControllerConnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 connected").arg(count);
+        case Shell.ControllerDisconnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 disconnected").arg(count);
         default:
             return "";
         }

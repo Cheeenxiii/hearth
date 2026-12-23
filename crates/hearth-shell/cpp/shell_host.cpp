@@ -20,6 +20,7 @@
 #include <QtWaylandClient/private/qwaylandscreen_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iterator>
 #include <map>
@@ -106,6 +107,7 @@ public:
 protected:
     void hearth_controller_v1_name(const QString &name) override;
     void hearth_controller_v1_connection(std::uint32_t connection) override;
+    void hearth_controller_v1_device(const QString &syspath) override;
     void hearth_controller_v1_active() override;
     void hearth_controller_v1_player(std::uint32_t number) override;
     void hearth_controller_v1_removed() override;
@@ -240,9 +242,24 @@ protected:
         m_host.m_controller.controllerConnected(id);
     }
 
+    void hearth_shell_v1_controllers_interrupted() override
+    {
+        m_host.m_controller.controllersInterrupted();
+    }
+
     void hearth_shell_v1_controllers_done() override
     {
         m_host.m_controller.controllersDone();
+    }
+
+    void hearth_shell_v1_keyboard(std::uint32_t id, const QString &syspath) override
+    {
+        m_host.m_controller.keyboardConnected(id, syspath);
+    }
+
+    void hearth_shell_v1_keyboard_removed(std::uint32_t id) override
+    {
+        m_host.m_controller.keyboardRemoved(id);
     }
 
     void hearth_shell_v1_display(::hearth_display_v1 *display, std::uint32_t id) override
@@ -284,9 +301,18 @@ protected:
         m_host.m_controller.gameGone(instance_id);
     }
 
-    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time) override
+    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time,
+                                ::hearth_controller_v1 *controller) override
     {
-        m_host.m_controller.action(static_cast<ShellAction>(action), state == state_pressed, time);
+        const auto shellAction = static_cast<ShellAction>(action);
+        const bool pressed = state == state_pressed;
+        const auto source = std::find_if(
+            m_controllers.cbegin(), m_controllers.cend(), [&](const auto &it) { return it.second->object() == controller; });
+        if (source == m_controllers.cend()) {
+            m_host.m_controller.action(shellAction, pressed, time);
+        } else {
+            m_host.m_controller.controllerAction(source->first, shellAction, pressed, time);
+        }
     }
 
     void hearth_shell_v1_system_key(std::uint32_t key, std::uint32_t state, std::uint32_t time) override
@@ -340,6 +366,11 @@ void ControllerProxy::hearth_controller_v1_connection(std::uint32_t connection)
     m_controller.controllerConnection(m_id, static_cast<Shell::ControllerConnection>(connection));
 }
 
+void ControllerProxy::hearth_controller_v1_device(const QString &syspath)
+{
+    m_controller.controllerDevice(m_id, syspath);
+}
+
 void ControllerProxy::hearth_controller_v1_active()
 {
     m_controller.controllerActive(m_id);
@@ -364,6 +395,7 @@ ShellHost::ShellHost(ShellController &controller, ::rust::Box<Finds> finds)
     : m_controller(controller)
     , m_home(m_engine)
     , m_menu(&m_engine, nullptr)
+    , m_noController(&m_engine, nullptr)
     , m_notices(&m_engine, nullptr)
 {
     // The engine owns the provider.
@@ -384,7 +416,7 @@ ShellHost::ShellHost(ShellController &controller, ::rust::Box<Finds> finds)
     // no output with the primary output. Qt names one when it asks for
     // fullscreen itself, so the windows are shown as ordinary ones, without
     // the decorations Qt would draw.
-    for (QQuickView *layer : { &m_menu, &m_notices }) {
+    for (QQuickView *layer : { &m_menu, &m_noController, &m_notices }) {
         QSurfaceFormat format = layer->format();
         format.setAlphaBufferSize(8);
         layer->setFormat(format);
@@ -426,6 +458,8 @@ bool ShellHost::bind()
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::menuRequested, this, &ShellHost::showMenu,
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::noControllerRequested, this,
+            &ShellHost::showNoController, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::noticesRequested, this, &ShellHost::showNotices,
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::displaysRequested, this,
@@ -484,13 +518,16 @@ void ShellHost::open()
         companion->open();
     }
     if (!prepare(m_menu, "HomeMenu", Protocol::role_overlay)
+        || !prepare(m_noController, "NoController", Protocol::role_overlay)
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
         fail();
         return;
     }
-    // The menu window leaves once its panel has slid out, and the notice
-    // window once its last notice or the level indicator has faded out.
+    // The menu window leaves once its panel has slid out, the no-controller
+    // window once its card has faded out, and the notice window once its last
+    // notice or the level indicator has.
     connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
+    connect(m_noController.rootObject(), SIGNAL(dismissed()), this, SLOT(hideNoController()));
     connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
 }
 
@@ -673,7 +710,9 @@ void ShellHost::lightScreens()
 void ShellHost::showMenu(bool mapped)
 {
     m_menuMapped = mapped;
-    if (mapped) {
+    // The compositor puts the overlay shown last on top: the menu waits for the
+    // no-controller state to go.
+    if (mapped && !m_noControllerMapped) {
         m_menu.show();
     }
     m_menu.rootObject()->setProperty("mapped", mapped);
@@ -683,6 +722,24 @@ void ShellHost::hideMenu()
 {
     if (!m_menuMapped) {
         m_menu.hide();
+    }
+}
+
+void ShellHost::showNoController(bool mapped)
+{
+    m_noControllerMapped = mapped;
+    if (mapped) {
+        m_noController.show();
+    } else if (m_menuMapped) {
+        m_menu.show();
+    }
+    m_noController.rootObject()->setProperty("mapped", mapped);
+}
+
+void ShellHost::hideNoController()
+{
+    if (!m_noControllerMapped) {
+        m_noController.hide();
     }
 }
 

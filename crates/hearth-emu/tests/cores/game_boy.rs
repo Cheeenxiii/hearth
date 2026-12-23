@@ -37,7 +37,7 @@ fn run_with_clock(rom: Vec<u8>, saved: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8
         saved.len()
     );
     clock.copy_from_slice(saved);
-    machine.run(START_FRAMES);
+    machine.run(START_FRAMES)?;
     let memory = |memory| machine.core.memory(memory).map(<[u8]>::to_vec);
     Ok((
         memory(Memory::SaveRam).context("the game has no battery RAM")?,
@@ -153,7 +153,7 @@ fn a_game_boy_color_game_starts_at_once() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let game = games::game_boy_color();
     let mut machine = Machine::load(&SAMEBOY_COLOR, game.file_name, game.rom.clone(), Vec::new())?;
-    machine.run(FRAMES);
+    machine.run(FRAMES)?;
     let ram = machine
         .core
         .memory(Memory::SaveRam)

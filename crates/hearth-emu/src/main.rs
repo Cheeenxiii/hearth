@@ -254,7 +254,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         fill_screen: cli.fill_screen,
     };
     let presentation = Presentation {
-        format: core.pixel_format(),
+        format: core.frame_format(),
         geometry,
         split,
         settings: picture,
@@ -312,6 +312,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         timing,
         publisher,
     );
+    app.start_hardware().status(Exit::Gpu.status())?;
     wayland::insert_source(&handle, &connection).status(STATUS_FAILURE)?;
     handle
         .insert_source(signals, |event, _, app| {

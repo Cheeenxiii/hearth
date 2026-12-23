@@ -29,8 +29,10 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
-    Action, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+    Action, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
 };
+
+use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
 
 use console::{ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, OTHER_GAME, found};
 
@@ -94,6 +96,7 @@ fn at_this_scale() -> Result<()> {
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
+    no_controller(&mut check, scale)?;
     assert_eq!(check.faults, 0);
     Ok(())
 }
@@ -683,5 +686,59 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         "LevelIndicator",
         "level indicator, muted",
     );
+    Ok(())
+}
+
+fn no_controller(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut shows = |console: &mut Console, shows: &str, scene: &str| {
+        check.view(
+            console,
+            "NoController",
+            shows,
+            &format!("no controller, {scene}"),
+        );
+    };
+    let gamepad = DeviceId("gamepad".to_owned());
+    let found = Device {
+        id: gamepad.clone(),
+        name: CONTROLLER.to_owned(),
+        address: "gamepad".to_owned(),
+        kind: bluetooth::Kind::Gamepad,
+        connected: false,
+        trusted: false,
+    };
+    let ended = |result| Event::PairingEnded {
+        device: gamepad.clone(),
+        result,
+    };
+    let mut console = Console::new(1, scale)?;
+    console.lose_controllers();
+    shows(&mut console, "DialogCard", "without Bluetooth");
+    console.input(Input::Bluetooth(Event::Adapter(bluetooth::Adapter::On)));
+    shows(&mut console, "Spinner", "searching");
+    console.input(Input::Bluetooth(Event::Found(vec![found.clone()])));
+    console.input(Input::Bluetooth(Event::PairingStarted(gamepad.clone())));
+    shows(&mut console, "Spinner", "connecting");
+    console.input(Input::Bluetooth(ended(Err(Failure::NoAnswer))));
+    shows(&mut console, "DialogCard", "failed");
+    console.input(Input::Bluetooth(Event::PairingStarted(gamepad.clone())));
+    console.input(Input::Bluetooth(Event::Paired(vec![found.clone()])));
+    console.input(Input::Bluetooth(ended(Ok(()))));
+    for event in [
+        ControllerEvent::Connected { id: 3 },
+        ControllerEvent::Connection {
+            id: 3,
+            connection: Connection::Bluetooth,
+        },
+        ControllerEvent::Address {
+            id: 3,
+            address: found.address,
+        },
+        ControllerEvent::Player { id: 3, number: 1 },
+        ControllerEvent::Done,
+    ] {
+        console.input(Input::Controller(event));
+    }
+    shows(&mut console, "DialogCard", "waiting for a press");
     Ok(())
 }

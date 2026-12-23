@@ -11,6 +11,7 @@ pub mod drives;
 mod files;
 pub mod first_boot;
 mod first_boot_view;
+pub mod hid;
 pub mod importer;
 pub mod input;
 mod io_priority;

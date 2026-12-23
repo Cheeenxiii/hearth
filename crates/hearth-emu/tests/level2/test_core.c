@@ -33,6 +33,11 @@
  * When the game's content ends with OFF_SUFFIX, the game turns the console off
  * at frame OFF_FRAME, by a request to the frontend.
  *
+ * When the content ends with GPU_SUFFIX, the core draws the same picture, tall
+ * after TALL_GPU_SUFFIX, with OpenGL ES 3 in the rendering context of the
+ * frontend, and tells when it is given the context and when it loses it. After
+ * LARGE_GPU_SUFFIX its frame OFF_FRAME is larger than the framebuffer.
+ *
  * At frame SAVE_FRAME the core also writes CORE_FILE in the save directory
  * the frontend gives it, as cores that keep their own files do, and
  * UNLOAD_FILE, with the same bytes, as it unloads the game.
@@ -49,11 +54,14 @@
 #define RETRO_API_VERSION 1
 #define RETRO_ENVIRONMENT_SHUTDOWN 7
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
+#define RETRO_ENVIRONMENT_SET_HW_RENDER 14
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
 #define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
 #define RETRO_ENVIRONMENT_SET_GEOMETRY 37
 #define RETRO_PIXEL_FORMAT_RGB565 2
+#define RETRO_HW_CONTEXT_OPENGLES3 4
+#define RETRO_HW_FRAME_BUFFER_VALID ((const void *)-1)
 #define RETRO_MEMORY_SAVE_RAM 0
 #define RETRO_RUMBLE_STRONG 0
 #define RETRO_DEVICE_POINTER 6
@@ -69,6 +77,9 @@
 #define DOUBLED_FRAME 120
 #define OFF_SUFFIX "OFF"
 #define OFF_FRAME 150
+#define GPU_SUFFIX "GPU"
+#define TALL_GPU_SUFFIX "TALL GPU"
+#define LARGE_GPU_SUFFIX "LARGE GPU"
 #define SLOW_SUFFIX "SLOW"
 #define SLOW_SECONDS 8
 #define FPS 60.0
@@ -128,6 +139,23 @@ struct retro_rumble_interface {
     bool (*set_rumble_state)(unsigned port, unsigned effect, uint16_t strength);
 };
 
+struct retro_hw_render_callback {
+    unsigned context_type;
+    void (*context_reset)(void);
+    uintptr_t (*get_current_framebuffer)(void);
+    void (*(*get_proc_address)(const char *name))(void);
+    bool depth, stencil, bottom_left_origin;
+    unsigned version_major, version_minor;
+    bool cache_context;
+    void (*context_destroy)(void);
+    bool debug_context;
+};
+
+#define GL_VERSION 0x1F02
+#define GL_SCISSOR_TEST 0x0C11
+#define GL_COLOR_BUFFER_BIT 0x4000
+#define GL_FRAMEBUFFER 0x8D40
+
 typedef bool (*retro_environment_t)(unsigned cmd, void *data);
 typedef void (*retro_video_refresh_t)(const void *data, unsigned width, unsigned height,
                                       size_t pitch);
@@ -159,6 +187,16 @@ static bool rumble_refused;
 static char core_file[4096];
 static char unload_file[4096];
 
+static bool uses_gpu;
+static bool draws_too_large;
+static struct retro_hw_render_callback hardware;
+static const unsigned char *(*gl_get_string)(unsigned name);
+static void (*gl_bind_framebuffer)(unsigned target, unsigned framebuffer);
+static void (*gl_enable)(unsigned capability);
+static void (*gl_scissor)(int x, int y, int width, int height);
+static void (*gl_clear_color)(float red, float green, float blue, float alpha);
+static void (*gl_clear)(unsigned mask);
+
 static uint8_t save_byte(size_t i) { return (uint8_t)(i * 7 + 1); }
 
 static bool save_complete(void)
@@ -178,8 +216,30 @@ static void write_body(const char *path)
     }
 }
 
+static void context_reset(void)
+{
+    gl_get_string = (void *)hardware.get_proc_address("glGetString");
+    gl_bind_framebuffer = (void *)hardware.get_proc_address("glBindFramebuffer");
+    gl_enable = (void *)hardware.get_proc_address("glEnable");
+    gl_scissor = (void *)hardware.get_proc_address("glScissor");
+    gl_clear_color = (void *)hardware.get_proc_address("glClearColor");
+    gl_clear = (void *)hardware.get_proc_address("glClear");
+    fprintf(stderr, "context given: %s\n", (const char *)gl_get_string(GL_VERSION));
+}
+
+static void context_destroy(void)
+{
+    fprintf(stderr, "context lost: %s\n", (const char *)gl_get_string(GL_VERSION));
+}
+
 static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t color)
 {
+    if (uses_gpu) {
+        gl_scissor((int)x, (int)(height - y - h), (int)w, (int)h);
+        gl_clear_color((color >> 11) / 31.0f, (color >> 5 & 63) / 63.0f, (color & 31) / 31.0f, 1);
+        gl_clear(GL_COLOR_BUFFER_BIT);
+        return;
+    }
     for (unsigned row = y; row < y + h; row++)
         for (unsigned col = x; col < x + w; col++)
             picture[row * WIDTH + col] = color;
@@ -207,6 +267,11 @@ static bool is_doubled(void) { return doubles && frames >= DOUBLED_FRAME; }
 
 static void send_picture(void)
 {
+    if (uses_gpu) {
+        unsigned scale = draws_too_large && frames == OFF_FRAME ? 2 : 1;
+        video_refresh(RETRO_HW_FRAME_BUFFER_VALID, scale * WIDTH, scale * height, 0);
+        return;
+    }
     if (!is_doubled()) {
         video_refresh(picture, WIDTH, height, WIDTH * sizeof(uint16_t));
         return;
@@ -267,10 +332,23 @@ bool retro_load_game(const struct retro_game_info *game)
     const char *save_directory = NULL;
     if (ends_with(game, SLOW_SUFFIX))
         sleep(SLOW_SECONDS);
-    if (ends_with(game, TALL_SUFFIX))
+    if (ends_with(game, TALL_SUFFIX) || ends_with(game, TALL_GPU_SUFFIX))
         height = TALL_HEIGHT;
     doubles = ends_with(game, DOUBLED_SUFFIX);
     turns_off = ends_with(game, OFF_SUFFIX);
+    uses_gpu = ends_with(game, GPU_SUFFIX);
+    draws_too_large = ends_with(game, LARGE_GPU_SUFFIX);
+    if (uses_gpu) {
+        hardware = (struct retro_hw_render_callback){
+            .context_type = RETRO_HW_CONTEXT_OPENGLES3,
+            .context_reset = context_reset,
+            .bottom_left_origin = true,
+            .version_major = 3,
+            .context_destroy = context_destroy,
+        };
+        if (!environment(RETRO_ENVIRONMENT_SET_HW_RENDER, &hardware))
+            return false;
+    }
     if (!environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
         return false;
     if (!environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_directory) || !save_directory)
@@ -308,7 +386,11 @@ static void draw_pointer(void)
              pointed(RETRO_DEVICE_ID_POINTER_Y, height), POINTER_SIZE, POINTER_SIZE, 0xF81F);
 }
 
-void retro_unload_game(void) { write_body(unload_file); }
+void retro_unload_game(void)
+{
+    fprintf(stderr, "game unloaded\n");
+    write_body(unload_file);
+}
 
 void retro_run(void)
 {
@@ -317,6 +399,10 @@ void retro_run(void)
         loaded_save = save_complete();
         rumble_refused = rumble.set_rumble_state &&
                          !rumble.set_rumble_state(0, RETRO_RUMBLE_STRONG, 0xFFFF);
+    }
+    if (uses_gpu) {
+        gl_bind_framebuffer(GL_FRAMEBUFFER, (unsigned)hardware.get_current_framebuffer());
+        gl_enable(GL_SCISSOR_TEST);
     }
     draw_quadrants();
     draw_pointer();

@@ -389,6 +389,8 @@ pub mod ffi {
         BatteryAlmostEmpty,
         Charging,
         Charged,
+        ControllerConnected,
+        ControllerDisconnected,
     }
 
     /// What the colour of an icon says.
@@ -399,6 +401,19 @@ pub mod ffi {
         SuccessTone,
         WarningTone,
         DangerTone,
+    }
+
+    /// What the no-controller layer tells the player.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ControllerPrompt {
+        /// Only a cable can bring a controller.
+        CableController,
+        SearchingController,
+        ConnectingController,
+        /// Paired, it waits for its first press.
+        PressController,
+        ControllerFailed,
     }
 
     #[qenum]
@@ -569,6 +584,9 @@ pub mod ffi {
         #[qproperty(bool, indicator_muted, READ = indicator_muted, NOTIFY = indicator_muted_changed)]
         #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
+        #[qproperty(bool, no_controller_open, READ = no_controller_open, NOTIFY = no_controller_open_changed)]
+        #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
+        #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
@@ -769,6 +787,13 @@ pub mod ffi {
         fn indicator_shown(self: &ShellController) -> bool;
         /// The player numbers of the connected controllers, in order.
         fn players(self: &ShellController) -> QList_i32;
+        /// Whether the no-controller layer is open, in whose window the critical
+        /// battery dialog then shows.
+        fn no_controller_open(self: &ShellController) -> bool;
+        fn controller_prompt(self: &ShellController) -> ControllerPrompt;
+        /// The name of the controller that the prompt is about; empty without
+        /// one.
+        fn prompted_controller(self: &ShellController) -> QString;
         fn button_labels(self: &ShellController) -> ButtonLabels;
         /// The focused button of home's system row; `NoButton` while the focus is
         /// elsewhere.
@@ -1003,6 +1028,12 @@ pub mod ffi {
         #[qsignal]
         fn players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn no_controller_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn controller_prompt_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn prompted_controller_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn system_focus_changed(self: Pin<&mut ShellController>);
@@ -1094,6 +1125,10 @@ pub mod ffi {
         /// `Effect::MapMenu` (true) and `Effect::UnmapMenu` (false).
         #[qsignal]
         fn menu_requested(self: Pin<&mut ShellController>, mapped: bool);
+        /// `Effect::MapNoController` (true) and `Effect::UnmapNoController`
+        /// (false).
+        #[qsignal]
+        fn no_controller_requested(self: Pin<&mut ShellController>, mapped: bool);
         /// `Effect::MapNotices` (true) and `Effect::UnmapNotices` (false).
         #[qsignal]
         fn notices_requested(self: Pin<&mut ShellController>, mapped: bool);
@@ -1203,6 +1238,15 @@ pub mod ffi {
 
         /// `hearth_shell_v1.action`.
         fn action(self: Pin<&mut ShellController>, action: ShellAction, pressed: bool, time: u32);
+        /// An action of the controller `id`.
+        #[cxx_name = "controllerAction"]
+        fn controller_action(
+            self: Pin<&mut ShellController>,
+            id: u32,
+            action: ShellAction,
+            pressed: bool,
+            time: u32,
+        );
         /// A key of a keyboard, without auto-repeat, and the text it types.
         fn key(self: Pin<&mut ShellController>, key: Key, text: &QString, pressed: bool, time: u32);
         /// `hearth_shell_v1.system_key`.
@@ -1225,14 +1269,22 @@ pub mod ffi {
             id: u32,
             connection: ControllerConnection,
         );
+        /// `hearth_controller_v1.device`.
+        fn controller_device(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
         /// `hearth_controller_v1.active`.
         fn controller_active(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_controller_v1.player`.
         fn controller_player(self: Pin<&mut ShellController>, id: u32, number: u32);
         /// `hearth_controller_v1.removed`.
         fn controller_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.controllers_interrupted`.
+        fn controllers_interrupted(self: Pin<&mut ShellController>);
         /// `hearth_shell_v1.controllers_done`.
         fn controllers_done(self: Pin<&mut ShellController>);
+        /// `hearth_shell_v1.keyboard`.
+        fn keyboard_connected(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
+        /// `hearth_shell_v1.keyboard_removed`.
+        fn keyboard_removed(self: Pin<&mut ShellController>, id: u32);
         /// `hearth_shell_v1.display`, with the events of its object.
         fn display_connected(self: Pin<&mut ShellController>, display: &DisplayInfo);
         /// `hearth_display_v1.removed`.

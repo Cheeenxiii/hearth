@@ -344,7 +344,7 @@ Item {
         shell: root.shell
         metrics: metrics
         panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
-        here: root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame
+        here: (root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame) && !root.shell.noControllerOpen
     }
 
     PowerMenu {

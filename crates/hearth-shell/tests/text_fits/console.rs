@@ -151,6 +151,21 @@ impl Console {
         if let Some(step) = first_step {
             shell.handle(0, Input::FirstBoot(step));
         }
+        for (id, connection) in [(1, Connection::Bluetooth), (2, Connection::BuiltIn)] {
+            for event in [
+                ControllerEvent::Connected { id },
+                ControllerEvent::Named {
+                    id,
+                    name: CONTROLLER.to_owned(),
+                },
+                ControllerEvent::Connection { id, connection },
+                ControllerEvent::Player { id, number: id },
+                ControllerEvent::Active { id },
+                ControllerEvent::Done,
+            ] {
+                shell.handle(0, Input::Controller(event));
+            }
+        }
         shell.handle(0, Input::LibraryOpened(library));
         shell.handle(0, Input::ScreenReady);
         prepare(&mut shell);
@@ -164,11 +179,14 @@ impl Console {
             language: async_channel::unbounded().0,
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
+            bluetooth: async_channel::unbounded().0,
         };
         let mut console = Self {
             controller: ShellController::create(shell, services),
             now: 10_000,
         };
+        // The controllers are no longer waited for.
+        console.input(Input::Tick);
         console.input(Input::Recovered(None));
         console.input(Input::Foreground(None));
         console.input(Input::SleepAvailable(true));
@@ -181,21 +199,6 @@ impl Console {
         console.input(Input::TimeZone(
             "America/Argentina/ComodRivadavia".to_owned(),
         ));
-        for (id, connection) in [(1, Connection::Bluetooth), (2, Connection::BuiltIn)] {
-            for event in [
-                ControllerEvent::Connected { id },
-                ControllerEvent::Named {
-                    id,
-                    name: CONTROLLER.to_owned(),
-                },
-                ControllerEvent::Connection { id, connection },
-                ControllerEvent::Player { id, number: id },
-                ControllerEvent::Active { id },
-                ControllerEvent::Done,
-            ] {
-                console.input(Input::Controller(event));
-            }
-        }
         Ok(console)
     }
 
@@ -217,6 +220,14 @@ impl Console {
         for &action in actions {
             self.press(action);
         }
+    }
+
+    /// The controllers go, and do not come back.
+    pub fn lose_controllers(&mut self) {
+        for id in [1, 2] {
+            self.input(Input::Controller(ControllerEvent::Removed { id }));
+        }
+        self.input(Input::Controller(ControllerEvent::Done));
     }
 
     /// Connects a television beside the console's own panel.

@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::ensure;
 
 use crate::support::harness::{self, EXTERNAL, EXTERNAL_SIZE, Frame, Game, Session};
-use crate::test_core::{TALL_CONTENT, TestGames as _};
+use crate::test_core::{TALL_CONTENT, TALL_GPU_CONTENT, TestGames as _};
 use crate::{BLACK, BLUE, GREEN, RED, SERIAL, WHITE, runs_on, settled_states};
 
 const SCREENS: [&str; 4] = ["--screen", "0,0,240x140", "--screen", "0,140,240x140"];
@@ -95,10 +95,10 @@ fn side_by_side(frame: &Frame) -> bool {
     LEFT_HALF.shows_screen_0(frame) && RIGHT_HALF.shows_screen_1(frame)
 }
 
-fn launch(session: &Session, picture: &str) -> anyhow::Result<Game> {
+fn launch(session: &Session, content: &[u8], picture: &str) -> anyhow::Result<Game> {
     let mut options = vec!["--picture", picture];
     options.extend(SCREENS);
-    session.launch_as("nds", TALL_CONTENT, &options)
+    session.launch_as("nds", content, &options)
 }
 
 /// Waits until screen 1, at `place` on `output`, counts frames.
@@ -113,9 +113,18 @@ fn wait_running(session: &Session, output: &str, place: Place) -> anyhow::Result
 
 #[test]
 fn a_two_screen_game_shares_the_only_output() -> anyhow::Result<()> {
+    shares_the_only_output(TALL_CONTENT)
+}
+
+#[test]
+fn a_two_screen_game_drawn_with_the_gpu_shares_the_only_output() -> anyhow::Result<()> {
+    shares_the_only_output(TALL_GPU_CONTENT)
+}
+
+fn shares_the_only_output(content: &[u8]) -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    let game = launch(&session, "sharp")?;
+    let game = launch(&session, content, "sharp")?;
     let client = game.connect()?;
     let frame = session.capture_until(side_by_side)?;
     // Neither screen shows a line of the other.
@@ -140,7 +149,7 @@ fn each_screen_settles_once_on_its_own_output() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     session.connect_external()?;
-    let game = launch(&session, "original")?;
+    let game = launch(&session, TALL_CONTENT, "original")?;
     game.spread_over(harness::OUTPUT, EXTERNAL)?;
     let client = game.connect()?;
     let settled = settled_states(&game)?;
@@ -158,7 +167,7 @@ fn each_screen_settles_once_on_its_own_output() -> anyhow::Result<()> {
 fn a_second_output_is_added_and_removed_during_a_two_screen_game() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    let game = launch(&session, "sharp")?;
+    let game = launch(&session, TALL_CONTENT, "sharp")?;
     let client = game.connect()?;
     session.capture_until(side_by_side)?;
     for _ in 0..2 {
@@ -230,7 +239,7 @@ fn a_finger_touches_screen_1_where_it_is_shown() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     session.control(&format!("touchscreen {}", harness::OUTPUT))?;
-    let game = launch(&session, "sharp")?;
+    let game = launch(&session, TALL_CONTENT, "sharp")?;
     let client = game.connect()?;
     session.capture_until(side_by_side)?;
     touch(&session, harness::OUTPUT, harness::OUTPUT_SIZE, RIGHT_HALF)?;

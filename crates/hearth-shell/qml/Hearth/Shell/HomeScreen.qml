@@ -392,7 +392,7 @@ WindowContent {
     CriticalBattery {
         shell: root.shell
         metrics: metrics
-        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame
+        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
     }
 
     PowerMenu {

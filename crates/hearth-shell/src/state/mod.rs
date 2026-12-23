@@ -30,6 +30,7 @@ mod home;
 mod idle;
 mod import;
 mod levels;
+mod no_controller;
 mod notices;
 mod options;
 mod settings;
@@ -48,6 +49,7 @@ use hearth_games::{
     SeenButtons,
 };
 use hearth_library::Play;
+use hearth_wireless::bluetooth;
 
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
@@ -60,6 +62,7 @@ use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
 use levels::Indicator;
+use no_controller::NoController;
 use options::GameConditions;
 use settings::Conditions;
 use text_entry::{Arrangement, Reply, Request, TextEntry};
@@ -75,6 +78,9 @@ pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
+pub use no_controller::{
+    CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
+};
 pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
     Subject, Tone,
@@ -322,6 +328,12 @@ pub enum Input {
     },
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
+    /// Every controller goes, and comes back by itself.
+    ControllersInterrupted,
+    /// It reported a change of the keyboards.
+    Keyboard(KeyboardEvent),
+    /// BlueZ reported a change of the Bluetooth devices, or of a pairing.
+    Bluetooth(bluetooth::Event),
     /// The compositor reported a change of the displays, or logind one of
     /// the lid.
     Display(DisplayEvent),
@@ -441,6 +453,11 @@ pub enum Effect {
     StopImport,
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    Bluetooth(bluetooth::Command),
+    /// Maps the no-controller layer, an `overlay` toplevel over the HOME
+    /// menu.
+    MapNoController,
+    UnmapNoController,
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
@@ -952,6 +969,10 @@ fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direc
     list.get(next).copied()
 }
 
+fn bluetooth_effects(commands: Vec<bluetooth::Command>) -> Vec<Effect> {
+    commands.into_iter().map(Effect::Bluetooth).collect()
+}
+
 /// What a game sees for each button of the controllers with some marks.
 pub type GameButtons = [(ButtonMarks, SeenButtons); ButtonMarks::ALL.len()];
 
@@ -990,8 +1011,6 @@ pub struct Shell {
     /// The dialog of a critical battery, over any other layer but a power menu
     /// that opened later.
     critical_dialog: Option<CriticalDialog>,
-    /// Whether that dialog paused the game in front.
-    game_held: bool,
     /// What a choice in a menu or a dialog asked of the system, which has not
     /// answered: until it does, the menu or the dialog offers nothing else.
     pending: Option<Pending>,
@@ -1031,6 +1050,7 @@ pub struct Shell {
     notices: Notices,
     saves: Saves,
     controllers: Controllers,
+    no_controller: NoController,
     displays: Displays,
     held: Option<Held<Direction>>,
     /// The level key that repeats; it does so whatever has the focus.
@@ -1079,7 +1099,6 @@ impl Shell {
             menu_entry: None,
             power_menu: None,
             critical_dialog: None,
-            game_held: false,
             pending: None,
             release_due: false,
             scene_due_ms: None,
@@ -1103,6 +1122,7 @@ impl Shell {
             notices: Notices::default(),
             saves: Saves::default(),
             controllers: Controllers::default(),
+            no_controller: NoController::default(),
             displays: Displays::new(settings.displays),
             held: None,
             held_level_key: None,
@@ -1173,6 +1193,7 @@ impl Shell {
     /// over it.
     pub fn is_typing(&self) -> bool {
         self.asked_text.is_some()
+            && !self.no_controller.is_open()
             && !self.system_layer_open()
             && matches!(
                 self.screen,
@@ -1513,7 +1534,9 @@ impl Shell {
 
     /// Whether that dialog pauses the game in front.
     pub fn game_held(&self) -> bool {
-        self.game_held
+        self.critical_dialog.is_some()
+            && self.screen.shows_the_game()
+            && self.shown_instance().is_some()
     }
 
     /// The seconds before the console sleeps or powers off; none without a
@@ -1738,6 +1761,19 @@ impl Shell {
         &self.controllers
     }
 
+    /// What the no-controller layer tells the player, while it is open.
+    pub fn no_controller(&self) -> Option<Prompt> {
+        self.no_controller
+            .is_open()
+            .then(|| self.no_controller.prompt())
+    }
+
+    /// Whether nothing drives the interface: it waits for the first press of
+    /// a controller, and a key comes from a keyboard that does not count.
+    pub fn awaits_controller(&self) -> bool {
+        self.no_controller.is_listening()
+    }
+
     /// When the main loop must send the next `Tick`, if ever.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         let spinner = self
@@ -1782,6 +1818,9 @@ impl Shell {
             self.saves
                 .due_ms()
                 .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
+            self.no_controller
+                .next_deadline_ms()
+                .filter(|_| self.sleep != Sleep::Asleep),
             self.idle
                 .next_deadline_ms(&self.preferences, self.sleep_offered())
                 .filter(|_| self.sleep != Sleep::Asleep),
@@ -1814,7 +1853,8 @@ impl Shell {
         let layers = self.layers();
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
-        effects.extend(self.hold_game());
+        effects.extend(self.follow_controllers());
+        effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
         // Sleep closes a menu too, but waking shows the focus as it was.
         if choices_were_covered && self.choices_in_front() && self.sleep != Sleep::Asleep {
@@ -1822,7 +1862,7 @@ impl Shell {
         }
         // What covers an editor ends it, and a time zone is chosen under a
         // menu only.
-        if !self.choices_in_front() {
+        if !self.choices_in_front() || self.no_controller.is_open() {
             self.editor = None;
         }
         if !self.settings_open() && self.first_boot.is_none() {
@@ -1933,10 +1973,87 @@ impl Shell {
         effects
     }
 
+    /// Pairs any gamepad found while nothing drives the interface, under a
+    /// layer that takes every input. The layer does not light a screen that
+    /// idle has dimmed: a controller that turns itself off is not a player. It
+    /// waits for the critical battery dialog to close, which is more urgent.
+    fn follow_controllers(&mut self) -> Vec<Effect> {
+        let listening = self.no_controller.is_alone()
+            && !self.recovering
+            && self.sleep != Sleep::Asleep
+            && !self.screen.is_boot_scene();
+        let mut effects = bluetooth_effects(self.no_controller.listen(listening));
+        let open = listening
+            && (self.no_controller.is_open()
+                || !self.idle.is_idle() && self.critical_dialog.is_none());
+        let changed = self.no_controller.set_open(open);
+        if changed {
+            effects.push(if open {
+                Effect::MapNoController
+            } else {
+                Effect::UnmapNoController
+            });
+        }
+        effects
+    }
+
+    /// Announces the controllers that came and went, but for those that come
+    /// back after the start or the wake.
+    fn controllers_changed(&mut self) {
+        let changes = self
+            .no_controller
+            .controllers_changed(self.controllers.as_slice(), self.now_ms);
+        if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
+            return;
+        }
+        for number in changes.disconnected {
+            self.controller_notice(NoticeKind::ControllerDisconnected, number);
+        }
+        for number in changes.connected {
+            self.controller_notice(NoticeKind::ControllerConnected, number);
+        }
+    }
+
+    fn controller_notice(&mut self, kind: NoticeKind, number: u32) {
+        self.notices
+            .push(kind, Subject::Controller(number), self.now_ms);
+    }
+
+    /// Whether the controller `id` does not drive the interface, which another
+    /// one or a keyboard does: a gamepad paired here that nobody pressed in
+    /// time, until it is gone.
+    pub fn ignores_controller(&self, id: u32) -> bool {
+        !self.awaits_controller() && self.no_controller.is_stranger(id)
+    }
+
+    /// The controller used last.
+    fn active_controller(&self) -> Option<&Controller> {
+        let active = self.controllers.active()?;
+        let mut connected = self.controllers.as_slice().iter();
+        connected.find(|controller| controller.id == active)
+    }
+
+    /// A press while nothing drives the interface: the controller drives it
+    /// from now on, and the press does nothing else.
+    fn first_press(&mut self) -> Vec<Effect> {
+        let Some(pressed) = self.active_controller() else {
+            return Vec::new();
+        };
+        let number = pressed.number;
+        let pressed = pressed.clone();
+        let Some(commands) = self.no_controller.adopt(&pressed) else {
+            return Vec::new();
+        };
+        self.idle.activity(self.now_ms);
+        self.controller_notice(NoticeKind::ControllerConnected, number);
+        bluetooth_effects(commands)
+    }
+
     /// Which layers are open: the options panel, a page over it, the choice of
     /// a button over that, a dialog over home, the HOME menu, a dialog over it,
-    /// the power menu, and the critical battery dialog.
-    fn layers(&self) -> [bool; 8] {
+    /// the power menu, the no-controller layer, and the critical battery
+    /// dialog.
+    fn layers(&self) -> [bool; 9] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
@@ -1963,6 +2080,7 @@ impl Shell {
             menu,
             over_menu,
             self.power_menu.is_some(),
+            self.no_controller.is_open(),
             self.critical_dialog.is_some(),
         ]
     }
@@ -1980,12 +2098,14 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::FirstBoot
             | Screen::Import { .. } => true,
-            Screen::HomeMenu { over, .. } => {
-                !matches!(over, MenuOver::Game | MenuOver::Launching(_))
-            }
-            Screen::Starting | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
-                false
-            }
+            // Nobody plays a game that waits for a controller.
+            Screen::Playing
+            | Screen::HomeMenu {
+                over: MenuOver::Game,
+                ..
+            } => self.no_controller.is_listening(),
+            Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching(_)),
+            Screen::Starting | Screen::Launching(_) | Screen::ShuttingDown => false,
         }
     }
 
@@ -2159,8 +2279,28 @@ impl Shell {
             }
             Input::GameLost => self.lost(),
             Input::Controller(event) => {
+                let done = event == ControllerEvent::Done;
                 self.controllers.apply(event);
+                if done {
+                    self.controllers_changed();
+                }
                 Vec::new()
+            }
+            Input::ControllersInterrupted => {
+                self.no_controller.interrupted(self.now_ms);
+                Vec::new()
+            }
+            Input::Keyboard(event) => {
+                self.no_controller.keyboard(event);
+                Vec::new()
+            }
+            Input::Bluetooth(event) => {
+                if self.no_controller.finds_gamepad(&event) {
+                    self.idle.activity(self.now_ms);
+                }
+                let command = self.no_controller.bluetooth(event, self.now_ms);
+                self.controllers_changed();
+                command.map(Effect::Bluetooth).into_iter().collect()
             }
             Input::Display(event) => self.display_changed(event),
             Input::Drives(drives) => self.drives_changed(drives),
@@ -2260,24 +2400,14 @@ impl Shell {
         }
     }
 
-    /// The critical battery dialog pauses the game in front, under the HOME
-    /// menu or not, until it closes.
-    fn hold_game(&mut self) -> Vec<Effect> {
-        let holds = self.critical_dialog.is_some()
-            && self.screen.shows_the_game()
-            && self.shown_instance().is_some();
-        if holds == self.game_held {
-            return Vec::new();
+    /// The critical battery dialog and the no-controller layer pause the game
+    /// in front, under the HOME menu or not, until they close.
+    fn pause_under_layers(&mut self) -> Vec<Effect> {
+        if self.game_held() || self.no_controller.is_open() && self.screen.shows_the_game() {
+            self.pause_until_due()
+        } else {
+            Vec::new()
         }
-        if !holds {
-            self.game_held = false;
-            self.resume_due = true;
-            return Vec::new();
-        }
-        let paused = std::mem::take(&mut self.resume_due);
-        let effects = if paused { Vec::new() } else { self.pause() };
-        self.game_held = true;
-        effects
     }
 
     fn screen_ready(&mut self) -> Vec<Effect> {
@@ -2296,6 +2426,7 @@ impl Shell {
     /// begun before it does not act on it.
     fn show_first_screen(&mut self) -> Vec<Effect> {
         self.first_screen = FirstScreen::Shown;
+        self.no_controller.start(self.now_ms);
         self.release_all();
         self.enter_first_screen();
         let mut effects = Vec::new();
@@ -2360,7 +2491,13 @@ impl Shell {
     }
 
     fn pressed(&mut self, action: Action) -> Vec<Effect> {
-        if self.swallowed() || self.idle.activity(self.now_ms) {
+        if self.swallowed() {
+            return Vec::new();
+        }
+        if self.no_controller.is_listening() {
+            return self.first_press();
+        }
+        if self.idle.activity(self.now_ms) {
             return Vec::new();
         }
         match action {
@@ -2459,7 +2596,7 @@ impl Shell {
             return match dialog.focus {
                 CriticalButton::Power(request) => Accepts::CriticalPower(request),
                 CriticalButton::Dismiss => Accepts::CriticalDismiss {
-                    resumes: self.game_held,
+                    resumes: self.game_held(),
                 },
             };
         }
@@ -2589,6 +2726,10 @@ impl Shell {
             self.ask_to_wait()
         } else if self.sleep_offered() {
             vec![Effect::Request(PowerRequest::Sleep)]
+        } else if self.no_controller.is_listening() {
+            // No menu can be used: the key shows what the console waits for.
+            self.idle.activity(self.now_ms);
+            Vec::new()
         } else {
             self.power_key_menu()
         }
@@ -2740,8 +2881,7 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::Playing;
-                self.resume_due = true;
-                self.pause()
+                self.pause_until_due()
             }
             Screen::Launching(_)
             | Screen::HomeMenu {
@@ -2920,6 +3060,7 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
+        self.no_controller.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
@@ -2969,6 +3110,7 @@ impl Shell {
         {
             effects.extend(self.request_critical(request));
         }
+        effects.extend(bluetooth_effects(self.no_controller.tick(self.now_ms)));
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
@@ -3201,8 +3343,9 @@ impl Shell {
             Act::Accept => match dialog.focus {
                 CriticalButton::Power(request) => self.request_critical(request),
                 CriticalButton::Dismiss => {
+                    let over_game = self.game_held();
                     self.dismiss_critical_dialog();
-                    if self.game_held && dialog.request.is_some() {
+                    if over_game && dialog.request.is_some() {
                         self.power_menu = None;
                         self.screen = Screen::Playing;
                     }
@@ -3655,7 +3798,11 @@ impl Shell {
     /// The row of the clock that has the focus, in the first boot or in
     /// Settings, with nothing over it.
     fn focused_clock_row(&self) -> Option<ClockRow> {
-        if !self.choices_in_front() || self.zone_lists.is_some() || self.editor.is_some() {
+        if !self.choices_in_front()
+            || self.no_controller.is_open()
+            || self.zone_lists.is_some()
+            || self.editor.is_some()
+        {
             return None;
         }
         if self.screen == Screen::SETTINGS {
@@ -3962,11 +4109,24 @@ impl Shell {
         effects
     }
 
-    /// The paused game that a sleep or a restart of the shell left in front
-    /// resumes once the console is awake, unless what happened meanwhile took
-    /// it away.
+    /// The game in front pauses, if it is not already, until
+    /// [`Self::resume_if_due`] resumes it.
+    fn pause_until_due(&mut self) -> Vec<Effect> {
+        let effects = self.pause();
+        self.resume_due = true;
+        effects
+    }
+
+    /// The paused game that a sleep, a restart of the shell, the end of the
+    /// last controller or a critical battery left in front resumes once the
+    /// console is awake, something drives it and no dialog holds it, unless
+    /// what happened meanwhile took it away.
     fn resume_if_due(&mut self) -> Vec<Effect> {
-        if self.sleep == Sleep::Asleep || !std::mem::take(&mut self.resume_due) {
+        if self.sleep == Sleep::Asleep
+            || !self.no_controller.is_driven()
+            || self.critical_dialog.is_some()
+            || !std::mem::take(&mut self.resume_due)
+        {
             return Vec::new();
         }
         if !self.screen.shows_the_game() || self.shown_instance().is_none() {
@@ -4182,10 +4342,10 @@ impl Shell {
         }
     }
 
-    /// Pauses the game in front, unless the critical battery dialog has. One
-    /// shown but not yet resumed stays paused.
+    /// Pauses the game in front, unless it is already, until a resume that is
+    /// due. One shown but not yet resumed stays paused.
     fn pause(&mut self) -> Vec<Effect> {
-        if std::mem::take(&mut self.game_held) {
+        if std::mem::take(&mut self.resume_due) {
             return Vec::new();
         }
         match &mut self.awaited {

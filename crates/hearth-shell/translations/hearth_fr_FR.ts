@@ -782,6 +782,56 @@
     </message>
 </context>
 <context>
+    <name>NoController</name>
+    <message>
+        <source>Connecting %1</source>
+        <extracomment>%1 is the name of a controller.</extracomment>
+        <translation>Connexion de %1</translation>
+    </message>
+    <message>
+        <source>Press a button on %1</source>
+        <extracomment>%1 is the name of a controller, just paired.</extracomment>
+        <translation>Appuyez sur un bouton de %1</translation>
+    </message>
+    <message>
+        <source>Press a button on your controller</source>
+        <translation>Appuyez sur un bouton de votre manette</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t connect %1</source>
+        <extracomment>%1 is the name of a controller.</extracomment>
+        <translation>Impossible de connecter %1</translation>
+    </message>
+    <message>
+        <source>No controller</source>
+        <translation>Aucune manette</translation>
+    </message>
+    <message>
+        <source>Keep the controller near the console.</source>
+        <translation>Gardez la manette près de la console.</translation>
+    </message>
+    <message>
+        <source>Any button starts using this controller.</source>
+        <translation>N’importe quel bouton suffit pour utiliser cette manette.</translation>
+    </message>
+    <message>
+        <source>Hold its pairing button again until its light flashes quickly, or connect it with a cable.</source>
+        <translation>Maintenez à nouveau son bouton d’association jusqu’à ce que son voyant clignote rapidement, ou branchez-la avec un câble.</translation>
+    </message>
+    <message>
+        <source>Turn on your controller or connect one with a cable. To add a wireless one, hold its pairing button until its light flashes quickly.</source>
+        <translation>Allumez votre manette ou branchez-en une avec un câble. Pour ajouter une manette sans fil, maintenez son bouton d’association jusqu’à ce que son voyant clignote rapidement.</translation>
+    </message>
+    <message>
+        <source>Connect a controller with a cable.</source>
+        <translation>Branchez une manette avec un câble.</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Recherche…</translation>
+    </message>
+</context>
+<context>
     <name>PowerMenu</name>
     <message>
         <source>Sleep</source>
@@ -1576,6 +1626,16 @@
     <message>
         <source>The console couldn&apos;t change its language</source>
         <translation>La console n’a pas pu changer de langue</translation>
+    </message>
+    <message>
+        <source>Controller %L1 connected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1 connectée</translation>
+    </message>
+    <message>
+        <source>Controller %L1 disconnected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1 déconnectée</translation>
     </message>
     <message>
         <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>

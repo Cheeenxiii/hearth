@@ -7,6 +7,7 @@ use std::time::Duration;
 use glow::HasContext as _;
 
 use super::*;
+use crate::libretro::PixelFormat;
 use crate::video::headless::Headless;
 use crate::video::rendering::{Handheld, Inputs, Kind, Lcd, Mask, Scanlines, State, Television};
 use crate::video::screen::{Screen, Subpixel};
@@ -140,7 +141,12 @@ fn television(level: Level, mask: Mask, scanlines: Scanlines) -> Rendering {
 }
 
 fn original(headless: &Headless, level: Level) -> anyhow::Result<Original> {
-    Original::television(&headless.gl, PixelFormat::Xrgb8888, 1.0 / 3.0, level)
+    Original::television(
+        &headless.gl,
+        FrameFormat::Memory(PixelFormat::Xrgb8888),
+        1.0 / 3.0,
+        level,
+    )
 }
 
 /// The rows in the middle of the picture, where no edge reaches.
@@ -396,7 +402,11 @@ const HANDHELDS: [Handheld; 3] = [
 ];
 
 fn lcd(headless: &Headless, handheld: Handheld) -> anyhow::Result<Original> {
-    Original::lcd(&headless.gl, PixelFormat::Xrgb8888, handheld)
+    Original::lcd(
+        &headless.gl,
+        FrameFormat::Memory(PixelFormat::Xrgb8888),
+        handheld,
+    )
 }
 
 #[test]
@@ -659,7 +669,12 @@ fn settle_with(headless: &Headless, kind: Kind) -> anyhow::Result<Settled> {
             .map_err(anyhow::Error::msg)?;
         headless.gl.bind_vertex_array(Some(vertex_array));
     }
-    Ok(settle(&headless.gl, PixelFormat::Xrgb8888, kind, &probe))
+    Ok(settle(
+        &headless.gl,
+        FrameFormat::Memory(PixelFormat::Xrgb8888),
+        kind,
+        &probe,
+    ))
 }
 
 #[test]

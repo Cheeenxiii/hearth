@@ -154,8 +154,11 @@ EVENTS = [
     GlobalEvent("power-key-short", [SHELL], when="sleep-available, not write-in-progress, not request-pending",
                 effect=REQUEST_SLEEP),
     GlobalEvent("power-key-short", SETUP, target="Power menu",
-                when="not sleep-available, not write-in-progress, not request-pending",
+                when="not sleep-available, not write-in-progress, not request-pending, not no-controller",
                 over=MENU_IF_PLAYING),
+    GlobalEvent("power-key-short", SETUP,
+                when="not sleep-available, not write-in-progress, not request-pending, no-controller",
+                effect="nothing: nobody can use the power menu"),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
     GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress",
@@ -167,10 +170,15 @@ EVENTS = [
                 effect="during play, deferred until HOME or the game's end; "
                        "the recovery client takes the shell's place"),
     GlobalEvent("idle", SETUP, target="Idle", when="not game-in-front, not launching"),
+    # Nobody plays a game under the no-controller state.
+    GlobalEvent("idle", SETUP, target="Idle", when="no-controller, game-in-front, not launching"),
     GlobalEvent("sleep-timer", [SHELL], when="sleep-available, not game-in-front, not launching, not write-in-progress",
                 effect=REQUEST_SLEEP),
+    GlobalEvent("sleep-timer", [SHELL],
+                when="sleep-available, no-controller, game-in-front, not launching, not write-in-progress",
+                effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state",
-                effect="never within 5 s of the shell's first frame or of waking"),
+                effect="never within 5 s of the first screen or of waking"),
     GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front"),
     GlobalEvent("suspended-game-ended", [SHELL],
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
@@ -387,7 +395,12 @@ HOME = [
            actions=[event("input", "pop",
                           effect="show the screen that was there; the press is swallowed and reaches no button. The "
                                  "power key is not such an input: its global event acts"),
-                    event("gamepad-found", "pop", effect="the no-controller state shows again and pairs it"),
+                    event("gamepad-found", "No-controller state", effect="the screen comes back, and the gamepad is paired"),
+                    event("no-controller",
+                          effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
+                                 "mode, or the power key where it asks for no sleep, shows the no-controller state"),
+                    event("power-key-short", "No-controller state",
+                          when="no-controller, not sleep-available, not write-in-progress"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
@@ -744,6 +757,8 @@ SYSTEM_LAYERS = [
                    event("countdown-end", when="not write-in-progress",
                          effect="request sleep, or power off where sleep is unavailable"),
                    event("request-refused", effect="the matching notice; the dialog stays"),
+                   event("no-controller",
+                         effect="nothing: gamepads are paired, and the no-controller state opens once the dialog closes"),
                    event("charger-connected", "pop",
                          effect="Charging notice; the place under it shows, focus as it was")]),
     overlay("Companion", "T7", "multi-screen.md", "secondary-output", "secondary-output-gone",
