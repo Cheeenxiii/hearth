@@ -49,7 +49,7 @@ The record is then cleared. The notice appears on whatever screen is first (home
 
 **Trigger.** The first screen after an installation or a factory reset: the shell finds no completed first-boot record under `/var/lib/hearth/`.
 
-**Template.** T4 Stage on the primary output, one step per screen, [StepDots](design-system.md#components) at the bottom left, one per step. The status bar shows the controllers on the left, since T4 has no title there ([templates.md](templates.md#frame)). Secondary outputs show the boot scene (wordmark only) until home.
+**Template.** T4 Stage on the primary output, one step per screen, [StepDots](design-system.md#components) at the bottom left, one per step. Secondary outputs show the boot scene (wordmark only) until home.
 
 **Steps.** Each step's result is written as soon as the step is left, so a console powered off half way resumes at the first step not completed. A console installed from a USB drive starts at step 2, since the installer writes step 1's result ([Installation](#installation)).
 
@@ -93,9 +93,10 @@ Details:
 
 | Trigger | Source |
 |---|---|
-| Power key, short press | `hearth_shell_v1.system_key` power, released before logind's long press; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
+| Power key, short press | `hearth_shell_v1.system_key` power, released within 3 s; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
 | Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the menu or dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
+| Power menu left alone for 10 s | the shell calls logind `Suspend` ([Power menu](#power-menu)) |
 | Lid closed with no external display connected and no docking station attached, battery critical | logind or UPower act on their own (the lid not during a write, which logind waits for); the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). logind also counts a docking station as docked (unverified on target devices). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
@@ -122,7 +123,7 @@ Details:
 
 **What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under the quick menu or not, it goes on and its picture is watched, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over. A game paused under the [no-controller state](feedback.md#no-controller) has no player: the timers run.
 
-**Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are both in Settings > Display, with their values and defaults ([content.md](content.md#display)).
+**Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are in Settings > Display, with their values and defaults ([content.md](content.md#display)). As on the Switch, the console sleeps after one delay while its own screen shows the picture, and after another, longer, while an external display does.
 
 **States.**
 
@@ -131,7 +132,7 @@ Details:
 | Active | any input | normal | — |
 | Dimmed | 30 s before screen off | The compositor dims the picture of every output to `idleDimLevel` in `durationSlow`. The backlight stays as the player set it. Nothing moves underneath | any input: restored in `durationFast`; the input is swallowed |
 | Screen off | the "Screen off after" delay | Outputs fade to black in `durationSlow` and turn off (compositor). Audio continues (a paused game makes none) | any input: outputs on in `durationSlow`; the input is swallowed |
-| Asleep | the "Sleep after" delay, counted from the last input | as [Sleep and wake](#sleep-and-wake) | wake |
+| Asleep | the "Sleep after" delay, counted from the last input, or from when the picture moved between the console's screen and a television, if later | as [Sleep and wake](#sleep-and-wake) | wake |
 
 A notice that appears while dimmed or off does not wake the screen; a gamepad found by the no-controller state does ([feedback.md](feedback.md#pairing-without-a-controller)); a system event that opens a layer or a screen, such as [critical battery](feedback.md#critical-battery), restores it and opens over the screen. The power key acts only as its system event ([Idle and the no-controller state](navigation.md#system-events)). While a [write is in progress](navigation.md#system-events), dimming and screen off apply, sleep does not; "Sleep after" then counts from the end of the write, if later than the last input, so that its result can be seen.
 
@@ -139,7 +140,7 @@ A notice that appears while dimmed or off does not wake the screen; a gamepad fo
 
 ## Power menu
 
-**Trigger.** A on Power in the [HOME menu](experience.md#the-home-menu); the power key's short press where sleep is unavailable (it opens over the current screen). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the HOME menu's Sleep entry, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
+**Trigger.** A on Home's [power button](experience.md#home) or on Power in the [HOME menu](experience.md#the-home-menu); the power key held for 3 s, and its short press where sleep is unavailable (it opens over the current screen, a game included). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the HOME menu's Sleep entry and the power key's short press, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
 **Template.** T6 Dialog over the current screen, on the primary output; from the HOME menu, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
 
@@ -151,7 +152,9 @@ A notice that appears while dimmed or off does not wake the screen; a gamepad fo
 
 Focus starts on Sleep, which keeps everything, including the game. Where Sleep is absent (first boot, the installer, devices that cannot sleep), focus starts on "Restart": neither entry loses anything, and Restart is first. No second confirmation: the warning shows when something would be lost.
 
-**Back.** Closes the menu; focus returns to the Power entry of the HOME menu, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** Goes home. Held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
+**Left alone.** After 10 s without a press on it, the menu requests sleep, over a game too, where sleep is available. The power key counts as a press, and nothing is counted while the key is held, or while the critical battery dialog or the no-controller state covers the menu; the count starts again once the player sees it. It asks once: after a refusal the menu stays, and the count starts again at the next press. Both follow the Switch, whose power menu opens when the power button is held for 3 s and puts the console to sleep by itself ([Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22319)).
+
+**Back.** Closes the menu; focus returns to Home's power button, to the Power entry of the HOME menu, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** Goes home. Held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
 
 **Sound.** `panel open` on open, `accept` on a button, `back` on B.
 
@@ -174,7 +177,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 **Sound.** `accept` on the button that started it; nothing after. No shutdown sound.
 
-**Long press during a hang.** logind acts even if the shell is frozen; the compositor's last frame stays until the session stops. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.
+**Long press during a hang.** The key held 2 s past the power menu powers off through logind, which acts even if the shell is frozen; the compositor's last frame stays until the session stops. A long press while logind itself is stuck falls to the firmware's forced power off (about 10 s, device-dependent, unverified), which shows nothing: the screen goes dark.
 
 **Back, HOME.** No effect once the sequence has started.
 
@@ -184,12 +187,13 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 System update from a USB drive (M2), the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Updates over the network join it in M7 and are not specified yet. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
 
-**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The page shows "Version <current>". When a USB drive mounted by udisks2 holds an update newer than the running version, it also shows the row "Install version", with <new> as its value, which opens the stage: Found, or Applying while that update is being applied. With several such drives, it is the update of the one connected last. Once the update is ready, the row is replaced by "Restart", which opens Ready. When the only update there is, on a drive, is damaged, the page says so: "The update on this USB drive is damaged. This console is unchanged." With no update and nothing to tell of the last one, it says "Plug in a USB drive that holds an update." Inserting the drive never opens the stage: it shows only a notice ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
+**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The row opens the stage on the step the update is at: Applying while one is applied, Ready once it waits for the restart, Stopped until the player has seen why the last one ended, Found when a USB drive mounted by udisks2 holds an update newer than the running version, otherwise Waiting. With several such drives, Found offers the update of the one connected last. Inserting the drive never opens the stage: it shows only a notice, but the stage in Waiting goes to Found ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
 
-**Template.** T4 Stage for every state, on the primary output. Status bar left: controllers ([templates.md](templates.md#frame)). No step indicator.
+**Template.** T4 Stage for every state, on the primary output. No step indicator.
 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
+| Waiting | "System update", `usb` icon | "Plug in a USB drive that holds an update. This console has version <current>." When the only update there is, on a drive, is damaged: "The update on this USB drive is damaged. This console is unchanged." | None | B Back |
 | Found | "System update" | "Version <new> is on the USB drive. This console has version <current>. Games, saves and settings are kept." | Buttons "Update" (focused) and "Later" | B Later, A Update |
 | Found, battery low (under 30 % and not charging) | "System update" | as Found | "Update" greyed in `textDisabled`, still focusable, with the line "Connect the charger to update." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to update"; it stays focused ([Unavailable elements](navigation.md#within-a-screen)) | B Later, A Update |
 | Applying | "Updating" | "Keep the USB drive connected until the update is ready." | Progress bar with the percentage beneath, in tabular figures | B Back |
@@ -204,13 +208,14 @@ System update from a USB drive (M2), the reference path, which never needs a net
 |---|---|---|---|
 | Found | Update | Applying | record version <new> in `/var/lib/hearth/update.toml`; start the sysupdate job for the drive's version; take the sleep block inhibitor |
 | Found | Later, B | the screen that opened the update | |
-| Found | drive removed | the screen that opened the update | notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)), omitted when the copy's notice wins ([Drive removal](navigation.md#system-events)) |
+| Waiting | a drive holds an update | Found | |
+| Found | drive removed | Waiting, or Found with the update of another drive | an A pressed within 500 ms does nothing: it was meant for the update that went |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
-| Applying | B | the screen that opened the update | the job continues; Settings > System > System update shows the bar |
+| Applying | B | the screen that opened the update | the job continues; Settings > System > System update opens Applying again |
 | Applying | job done | Ready, replacing Applying, while Applying is on the stack; otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | the record of version <new> says that it is ready; release the inhibitor |
-| Applying | drive removed, verification or write error | Stopped, replacing Applying, while Applying is on the stack. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and, on Settings > System > System update, the status line "Update stopped" with its reason, until a drive brings another update, damaged or not; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
+| Applying | drive removed, verification or write error | Stopped, replacing Applying, while Applying is on the stack. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and Settings > System > System update opens Stopped, until the player closes it or a drive brings another update, damaged or not; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
 | Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; [greyed](navigation.md#within-a-screen) during a write ([Power off and restart](#power-off-and-restart)) |
-| Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings shows "Ready, restart to finish" with a "Restart" row, which opens Ready again (with its warning about an open game) and never restarts directly |
+| Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings > System > System update opens Ready again (with its warning about an open game) |
 | Stopped | OK, B | the screen that opened the update | |
 
 A power cut during Applying leaves the running version untouched; its record does not say that the update is ready, so the next boot shows no notice and the drive offers the update again. A power cut in the half minute or so after Ready can lose the update as well: the running version starts again and the drive offers the update again.
@@ -252,7 +257,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 **Trigger.** The console booted from the installation medium, which its kernel command line tells ([technical-needs.md](technical-needs.md#installer-detection)). The USB image is an installer only; it does not offer play. With no controller connected, the [no-controller state](feedback.md#no-controller) shows over the installer, whatever its state.
 
-**Flow**, T4 Stage on the primary output, status bar left: controllers; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot scene.
+**Flow**, T4 Stage on the primary output; [StepDots](design-system.md#components) at the bottom left (three dots: language, install, done). Secondary outputs show the boot scene.
 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
@@ -260,7 +265,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 | Choose | "Install Hearth" | "Hearth will be installed on this console's internal storage. Everything on it will be erased, including any other system." | One row per internal drive large enough (its model, "Internal storage" when it is unknown, with its size as the value), then button "Install". Focus starts on the first drive row, or on "Install" when there is a single drive; that single drive row then shows its check in `textSecondary` and is not focusable | B Back, A Choose (a drive) or Install |
 | Choose, battery low (under 50 % and not charging) | "Install Hearth" | as Choose | "Install" greyed in `textDisabled`, still focusable, with the line "Connect the charger to install." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to install" ([Unavailable elements](navigation.md#within-a-screen)) | B Back, A Install |
 | No drive | "Install Hearth" | "No internal storage large enough was found. Hearth needs at least 32 GB." (minimum unverified) | Button "Power off" | B Back, A Power off |
-| Confirm | T6 Dialog: "Erase <model> · <size>?" | "Everything on it will be deleted. This can't be undone." | "Cancel" (focused), "Erase and install"; if the battery got low meanwhile, "Erase and install" leads back to Choose with the notice "Connect the charger to install" | B Cancel |
+| Confirm | T6 Dialog: "Erase <model> · <size>?" | "Everything on it will be erased. This can't be undone." | "Cancel" (focused), "Erase and install"; if the battery got low meanwhile, "Erase and install" leads back to Choose with the notice "Connect the charger to install" | B Cancel |
 | Installing | "Installing" | "Keep the USB drive connected and the console turned on." | Progress bar and percentage | none |
 | Done | "Installation complete" | "Power off the console, remove the USB drive, then turn the console on." | Button "Power off" (focused) | A Power off |
 | Failed | "Installation failed" | "The internal storage couldn't be written." | Buttons "Try again" (focused), "Power off"; with the battery low, "Try again" is greyed as "Install" in Choose | B Back, A Try again |
