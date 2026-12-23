@@ -681,9 +681,9 @@
         <translation>Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
     </message>
     <message>
-        <source>Copy your games anywhere on the drive: .hearth packages, game files (%1), or the whole folder of a Windows game.</source>
+        <source>Copy your games to the drive: .hearth packages, game files (%1), or whole folders of Windows games.</source>
         <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
-        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth, des fichiers de jeu (%1) ou le dossier complet d’un jeu Windows.</translation>
+        <translation>Copiez vos jeux sur la clé&#xa0;: paquets .hearth, fichiers (%1) ou dossiers entiers de jeux Windows.</translation>
     </message>
 </context>
 <context>
