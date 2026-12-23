@@ -6,7 +6,8 @@ import Hearth.Shell
 
 // What an output beside the primary one shows: the game focused on home,
 // or the time and date when home has none; while a game plays, the time and
-// that game's title. It takes no input, and changes with a cross-fade.
+// that game's title. It takes no input, and what leaves fades out before the
+// next fades in.
 WindowContent {
     id: root
 

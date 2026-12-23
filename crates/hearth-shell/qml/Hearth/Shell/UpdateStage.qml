@@ -9,10 +9,9 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step, its version and its failure show until the stage has faded out.
-    property int step: Shell.UpdateStageFound
-    property string version
-    property int end: Shell.NoEnd
+    readonly property int step: shell.updateStep
+    readonly property string version: shell.updateVersion
+    readonly property int end: shell.updateEnd
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -78,24 +77,6 @@ StageTemplate {
             return "";
         //: %1 is the title of a game.
         return qsTr("Restarting closes %1. Progress since the game's last save will be lost.").arg(shell.titleName(shell.suspendedGame));
-    }
-
-    Binding on step {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateStep
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on version {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateVersion
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on end {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateEnd
-        restoreMode: Binding.RestoreNone
     }
 
     Column {
