@@ -70,6 +70,8 @@ cargo xtask installer             # the installation medium, from the built imag
 2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
 3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
 
+Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from. After a merge that changes the Rust toolchain or the Arch snapshot, run both by hand on `main`, or every run compiles everything until the night.
+
 Two PRs that pass alone may not compile together, so merge only on a result newer than the last merge into `main`. One of these is enough:
 
 - `Checks` and `Ready to merge` come from a push, or from marking the PR ready, after that merge. A re-run does not count: it tests the same merge again.
