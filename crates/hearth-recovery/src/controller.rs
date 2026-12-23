@@ -100,6 +100,8 @@ impl RecoveryController {
                 Effect::StopGames => self.command(Command::StopGames),
                 Effect::Restart => self.command(Command::Restart),
                 Effect::Reset => self.command(Command::Reset),
+                Effect::AllowShutdown => self.command(Command::AllowShutdown),
+                Effect::DelayShutdown => self.command(Command::DelayShutdown),
                 Effect::Press => self.as_mut().element_pressed(),
                 Effect::Boundary(direction) => {
                     self.as_mut().boundary_reached(match direction {

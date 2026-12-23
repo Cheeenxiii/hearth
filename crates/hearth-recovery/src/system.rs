@@ -1,6 +1,7 @@
 //! What the failure screen asks of the system: to stop the games, to restart,
 //! to erase everything. It also hears of a restart or a power off that
-//! something else asks for, such as a long press of the power key.
+//! something else asks for, such as a long press of the power key, and holds it
+//! back while a game writes its save.
 
 use std::path::Path;
 
@@ -12,7 +13,7 @@ use hearth_games::{Game, Games, Recovered};
 use hearth_system::bus::{RECONNECT_AFTER, system, system_waiting};
 use hearth_system::system_units;
 use tracing::{error, info, warn};
-use zbus::Connection;
+use zbus::{Connection, OwnedFd};
 
 use crate::state::Input;
 
@@ -22,6 +23,8 @@ pub enum Command {
     StopGames,
     Restart,
     Reset,
+    AllowShutdown,
+    DelayShutdown,
 }
 
 #[zbus::proxy(
@@ -31,6 +34,9 @@ pub enum Command {
 )]
 trait Login {
     fn reboot(&self, interactive: bool) -> zbus::Result<()>;
+
+    /// Holds `what` back until the descriptor is closed.
+    fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<OwnedFd>;
 
     #[zbus(property(emits_changed_signal = "false"))]
     fn preparing_for_shutdown(&self) -> zbus::Result<bool>;
@@ -44,6 +50,8 @@ trait Login {
 pub async fn serve(player_data: &Path, commands: Receiver<Command>, report: impl Fn(Input)) {
     let report = &report;
     let games = &Mutex::new(GamesLeft::default());
+    let delay = &Mutex::new(None);
+    let commands = stream::once(future::ready(Command::DelayShutdown)).chain(commands);
     future::join(
         commands.for_each_concurrent(None, |command| async move {
             let answer = match command {
@@ -75,6 +83,20 @@ pub async fn serve(player_data: &Path, commands: Receiver<Command>, report: impl
                         Input::RequestRefused
                     }
                 }),
+                Command::AllowShutdown => {
+                    delay.lock().await.take();
+                    None
+                }
+                Command::DelayShutdown => {
+                    let mut delay = delay.lock().await;
+                    if delay.is_none() {
+                        *delay = delay_shutdown()
+                            .await
+                            .inspect_err(|error| error!(%error, "cannot delay a shutdown"))
+                            .ok();
+                    }
+                    None
+                }
             };
             if let Some(answer) = answer {
                 report(answer);
@@ -137,6 +159,19 @@ async fn restart() -> zbus::Result<()> {
     LoginProxy::new(&system().await?)
         .await?
         .reboot(interactive)
+        .await
+}
+
+/// For logind's `InhibitDelayMaxSec` at most.
+async fn delay_shutdown() -> zbus::Result<OwnedFd> {
+    LoginProxy::new(&system().await?)
+        .await?
+        .inhibit(
+            "shutdown",
+            "Hearth",
+            "Save the game before the console stops",
+            "delay",
+        )
         .await
 }
 

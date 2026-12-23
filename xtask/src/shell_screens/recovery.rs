@@ -46,11 +46,13 @@ pub fn capture_all(
     capture("home", &Home::shows_home)?;
     let mut contract = ServiceContract::default();
     contract.read(&notify, &session.log_path("shell"))?;
+    logind.inhibitor(TIMEOUT)?;
     drop(shell);
 
     let log = session.log_path("recovery");
     let recovery = session.start_recovery(data, &log)?;
     capture("failure", &failure(0))?;
+    let inhibitor = logind.inhibitor(TIMEOUT)?;
     let mut contract = ServiceContract::default();
     contract.read(&notify, &log)?;
     ensure!(
@@ -65,6 +67,7 @@ pub fn capture_all(
     press(plumber, "ui_right")?;
     press(plumber, "ui_accept")?;
     capture("reset", &Home::shows_boot_scene)?;
+    inhibitor.wait_release(TIMEOUT)?;
     drop(recovery);
     let mut failures = qml_warnings(&read_log(&log)?);
 
@@ -72,6 +75,7 @@ pub fn capture_all(
     let log = session.log_path("recovery-french");
     let recovery = session.start_recovery(data, &log)?;
     capture("failure-french", &failure(0))?;
+    let inhibitor = logind.inhibitor(TIMEOUT)?;
     press(plumber, "ui_down")?;
     press(plumber, "ui_accept")?;
     capture("erase-french", &dialog(0))?;
@@ -80,8 +84,13 @@ pub fn capture_all(
     press(plumber, "ui_up")?;
     press(plumber, "ui_accept")?;
     logind.wait_restart(TIMEOUT)?;
+    ensure!(
+        inhibitor.is_held(),
+        "the recovery client does not wait for the shutdown it asked for"
+    );
     logind.shut_down()?;
     capture("restart", &Home::shows_boot_scene)?;
+    inhibitor.wait_release(TIMEOUT)?;
     drop(recovery);
     failures.extend(qml_warnings(&read_log(&log)?));
     Ok(failures)
