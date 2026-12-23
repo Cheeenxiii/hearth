@@ -24,7 +24,7 @@ license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT A
 build = [
     [
         "cmake", "-S", ".", "-B", "build",
-        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_ASM_FLAGS=-MMD",
         "-DENABLE_LIBRETRO=ON",
         "-DENABLE_BUILTIN_KEYBLOB=OFF",
         "-DENABLE_BUILTIN_CERTIFICATES=OFF",

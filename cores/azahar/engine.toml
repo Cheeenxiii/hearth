@@ -42,3 +42,13 @@ exec = [
 [saves.3ds]
 media = ["system-storage"]
 resume_points = false
+
+[buttons.3ds.original]
+a = "east"
+b = "south"
+x = "north"
+y = "west"
+l = "l1"
+r = "r1"
+select = "select"
+start = "start"
