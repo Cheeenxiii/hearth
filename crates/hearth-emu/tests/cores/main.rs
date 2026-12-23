@@ -26,6 +26,7 @@ mod machine;
 #[path = "../../src/multitap.rs"]
 #[allow(dead_code, reason = "the tests name a game by its digest")]
 mod multitap;
+mod n3ds;
 mod nds;
 mod psp;
 mod saves;

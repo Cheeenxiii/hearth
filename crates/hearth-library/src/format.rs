@@ -17,6 +17,10 @@ const TYPES: &[FileType] = &[
     FileType::of("md", SystemId::Md),
     FileType::of("gen", SystemId::Md),
     FileType::of("nds", SystemId::Nds),
+    FileType::n3ds_title("3ds"),
+    FileType::n3ds_title("cci"),
+    FileType::n3ds_title("cxi"),
+    FileType::n3ds_title("3dsx"),
     FileType::disc("chd", Image::Chd),
     FileType::disc("cue", Image::Cue),
     FileType::disc("cso", Image::Cso),
@@ -35,6 +39,9 @@ pub(crate) struct FileType {
 pub(crate) enum System {
     /// Its extension.
     Of(SystemId),
+    /// Its extension, for the Nintendo 3DS. Its headers say whether its console's keys
+    /// protect it.
+    N3dsTitle,
     /// The disc it holds.
     InDisc(Image),
 }
@@ -44,6 +51,13 @@ impl FileType {
         Self {
             extension,
             system: System::Of(system),
+        }
+    }
+
+    const fn n3ds_title(extension: &'static str) -> Self {
+        Self {
+            extension,
+            system: System::N3dsTitle,
         }
     }
 
@@ -58,6 +72,7 @@ impl FileType {
     pub(crate) fn may_be_for(self, systems: &[SystemId]) -> bool {
         match self.system {
             System::Of(system) => systems.contains(&system),
+            System::N3dsTitle => systems.contains(&SystemId::N3ds),
             System::InDisc(image) => image.systems().iter().any(|one| systems.contains(one)),
         }
     }
@@ -157,6 +172,7 @@ mod tests {
     fn system(name: &str) -> Option<SystemId> {
         match file_type(name)?.system {
             System::Of(system) => Some(system),
+            System::N3dsTitle => Some(SystemId::N3ds),
             System::InDisc(_) => None,
         }
     }
@@ -167,6 +183,7 @@ mod tests {
         assert_eq!(system("a\\b\\game.gen"), Some(SystemId::Md));
         assert_eq!(file_type("x.Gba").map(|kind| kind.extension), Some("gba"));
         assert_eq!(system("GAME.NDS"), Some(SystemId::Nds));
+        assert_eq!(system("Game.3DSX"), Some(SystemId::N3ds));
         assert_eq!(system("game.bin"), None);
         assert_eq!(system("gba"), None);
         assert_eq!(system(".gba"), None);

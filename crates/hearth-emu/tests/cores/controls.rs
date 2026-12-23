@@ -18,7 +18,7 @@ use crate::{
     BLASTEM, Core, MELONDS_DS, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL,
     core_directory, manifest, manifest_values,
 };
-use crate::{nds, psp};
+use crate::{n3ds, nds, psp};
 
 /// Frames for the game to start, its sound included. A Game Boy first shows the
 /// logo of the cartridge for about two seconds.
@@ -637,7 +637,8 @@ fn manifests_name_the_buttons_where_games_read_them() -> anyhow::Result<()> {
         check_marks(console.core.name, console.marks, console.controls)?;
     }
     let psp = psp::CONTROLS.map(|(control, buttons, _)| (control, buttons.into()));
-    check_marks(psp::CORE, &psp::MARKS, &psp)
+    check_marks(psp::CORE, &psp::MARKS, &psp)?;
+    check_marks(n3ds::CORE, &n3ds::MARKS, &n3ds::CONTROLS)
 }
 
 #[test]
