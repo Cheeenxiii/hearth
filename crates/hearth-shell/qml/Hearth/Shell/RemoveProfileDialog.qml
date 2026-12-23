@@ -9,13 +9,13 @@ QuestionDialog {
     shown: shell.homeDialog === Shell.RemoveProfileDialog
     focusIndex: shell.homeDialogFocus
     //: A button: deletes the profile.
-    confirmation: qsTr("Remove")
+    confirmation: qsTr("Delete")
 
     DialogHeader {
         width: parent.width
         metrics: root.metrics
         //: %1 is the name of a profile.
-        title: qsTr("Remove %1?").arg(Strings.profileName(root.shell.chosenProfile))
+        title: qsTr("Delete %1?").arg(Strings.profileName(root.shell.chosenProfile))
 
         Avatar {
             width: root.metrics.dialogArt

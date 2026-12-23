@@ -54,7 +54,7 @@ Item {
                             //: The picture that stands for a player.
                             return qsTr("Picture");
                         default:
-                            return qsTr("Remove profile");
+                            return qsTr("Delete profile");
                         }
                     }
                     icon: {

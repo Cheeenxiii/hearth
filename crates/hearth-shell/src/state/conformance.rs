@@ -1155,7 +1155,7 @@ const PROFILES: &str = "Profiles";
 const PROFILE_PAGE: &str = "Profile page";
 const PROFILE_PICTURE: &str = "Profile picture";
 const ADD_PROFILE: &str = "Add a profile";
-const REMOVE_PROFILE: &str = "Remove profile";
+const REMOVE_PROFILE: &str = "Delete profile";
 const CONFIRM_SWITCH_PROFILE: &str = "Confirm (switch profile)";
 const TEXT_ENTRY: &str = "Text entry";
 const WHO_PLAYS: &str = "Who's playing";
@@ -1614,7 +1614,7 @@ fn view(shell: &Shell) -> View {
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
-            Confirm::RemoveProfile => (REMOVE_PROFILE, "Remove"),
+            Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
         };
         let confirm = Element::named("button", confirm);
@@ -1986,7 +1986,7 @@ fn profiles_view(shell: &Shell) -> View {
             let elements = rows.into_iter().map(|row| match row {
                 ProfileRow::Name => Element::named("row", "Name"),
                 ProfileRow::Picture => Element::named("row", "Picture"),
-                ProfileRow::Remove => Element::named("row", "Remove profile"),
+                ProfileRow::Remove => Element::named("row", "Delete profile"),
             });
             (PROFILE_PAGE, elements.collect(), focus.unwrap_or(0))
         }
@@ -4682,7 +4682,7 @@ fn walk(
     // Each tab of the pictures in one row.
     let pictures = COLLECTIONS.map(|collection| collection.pictures.len());
     shell.handle(0, Input::AvatarColumns(pictures.into_iter().sum()));
-    shell.handle(0, Input::DefaultName("Player %1".into()));
+    shell.handle(0, Input::DefaultName("Profile %1".into()));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));

@@ -124,7 +124,7 @@ impl Console {
             lights: Vec::new(),
         };
         console.input(Input::LibraryColumns(COLUMNS));
-        console.input(Input::DefaultName("Player %1".into()));
+        console.input(Input::DefaultName("Profile %1".into()));
         console.input(Input::Foreground(None));
         console.input(Input::Recovered(None));
         console.input(Input::SleepAvailable(true));
@@ -6557,9 +6557,9 @@ fn a_new_profile_takes_the_focus_of_the_tile_that_adds_it() -> TestResult {
     assert_eq!(console.listed(), [profile(0).id, profile(1).id]);
     assert_eq!(console.current(), 0, "not the current one");
 
-    assert_eq!(console.text().as_deref(), Some("Player 2"));
+    assert_eq!(console.text().as_deref(), Some("Profile 2"));
     assert_eq!(console.press(Action::Accept), [], "a press come too late");
-    assert_eq!(console.text().as_deref(), Some("Player 2"));
+    assert_eq!(console.text().as_deref(), Some("Profile 2"));
     assert_eq!(console.press(Action::Back), []);
     assert_eq!(console.text(), None);
     assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
@@ -6617,7 +6617,7 @@ fn the_name_row_renames_the_profile_whose_page_shows() -> TestResult {
     console.open_profiles();
     console.open_page_after(1);
     assert_eq!(console.press(Action::Accept), []);
-    assert_eq!(console.text().as_deref(), Some("Player 2"));
+    assert_eq!(console.text().as_deref(), Some("Profile 2"));
     console.presses(Action::Context, 9);
     assert_eq!(
         console.press(Action::Option),
@@ -6656,7 +6656,7 @@ fn a_default_name_left_as_it_is_goes_on_following_the_language() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_profiles();
     console.open_page_after(0);
-    for (wording, shown) in [("Player %1", "Player 1"), ("Joueur %1", "Joueur 1")] {
+    for (wording, shown) in [("Profile %1", "Profile 1"), ("Profil %1", "Profil 1")] {
         console.input(Input::DefaultName(wording.into()));
         console.press(Action::Accept);
         assert_eq!(console.text().as_deref(), Some(shown));
@@ -6674,7 +6674,7 @@ fn leaving_the_name_of_a_profile_with_home_keeps_the_one_it_has() -> TestResult 
     console.typing(text_entry::Input::Typed('x'));
     console.press(Action::Quick);
     console.press(Action::Back);
-    assert_eq!(console.text().as_deref(), Some("Player 1x"));
+    assert_eq!(console.text().as_deref(), Some("Profile 1x"));
     assert_eq!(console.press(Action::Guide), []);
     assert_eq!((console.screen(), console.text()), (&home(), None));
     Ok(())

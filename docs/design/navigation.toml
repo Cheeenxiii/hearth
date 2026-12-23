@@ -1109,9 +1109,9 @@ target = "Profile picture"
 hint = "Choose"
 [[node.action]]
 button = "A"
-on = "row:Remove profile"
+on = "row:Delete profile"
 when = "several-profiles, not profile-in-game"
-target = "Remove profile"
+target = "Delete profile"
 hint = "Choose"
 
 [[node]]
@@ -1173,10 +1173,10 @@ hint = ""
 hint_in = "header"
 
 [[node]]
-id = "Remove profile"
+id = "Delete profile"
 kind = "layer"
 template = "T6"
-spec = "content.md#remove-a-profile"
+spec = "content.md#delete-a-profile"
 entry.fresh = "safe-choice"
 entry.return = "stable-id"
 back = "pop"
@@ -1185,10 +1185,10 @@ home = "clear"
 menu = "open"
 [[node.action]]
 button = "A"
-on = "button:Remove"
+on = "button:Delete"
 target = "pop-to:Profiles"
-effect = "delete the profile, its saves and its play history; the oldest profile left becomes the current one when the current one was removed; stable focus among the profiles"
-hint = "Remove"
+effect = "delete the profile, its saves and its play history; the oldest profile left becomes the current one when the current one was deleted; stable focus among the profiles"
+hint = "Delete"
 [[node.action]]
 button = "A"
 on = "button:Cancel"

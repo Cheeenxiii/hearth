@@ -46,39 +46,45 @@ Item {
         x: root.ends
         width: Math.min(row.width, root.width - 2 * root.ends)
         height: parent.height
-        clip: root.overflow > 0
 
-        Row {
-            id: row
+        Flickable {
+            anchors.fill: parent
+            contentWidth: row.width
+            contentX: root.scroll
+            interactive: false
+            clip: root.overflow > 0
 
-            x: -root.scroll
-            spacing: root.metrics.space2
+            Row {
+                id: row
 
-            Repeater {
-                id: tabs
+                spacing: root.metrics.space2
 
-                model: root.labels
+                Repeater {
+                    id: tabs
 
-                delegate: Rectangle {
-                    id: tab
+                    model: root.labels
 
-                    required property int index
-                    required property string modelData
-                    readonly property bool active: index === root.current
+                    delegate: Rectangle {
+                        id: tab
 
-                    width: label.implicitWidth + 2 * root.metrics.tabPaddingX
-                    height: label.implicitHeight + 2 * root.metrics.tabPaddingY
-                    radius: height / 2
-                    color: active ? Tokens.bgElevated : "transparent"
+                        required property int index
+                        required property string modelData
+                        readonly property bool active: index === root.current
 
-                    UiText {
-                        id: label
+                        width: label.implicitWidth + 2 * root.metrics.tabPaddingX
+                        height: label.implicitHeight + 2 * root.metrics.tabPaddingY
+                        radius: height / 2
+                        color: active ? Tokens.bgElevated : "transparent"
 
-                        anchors.centerIn: parent
-                        metrics: root.metrics
-                        textStyle: UiText.Label
-                        color: tab.active ? Tokens.textPrimary : Tokens.textSecondary
-                        text: tab.modelData
+                        UiText {
+                            id: label
+
+                            anchors.centerIn: parent
+                            metrics: root.metrics
+                            textStyle: UiText.Label
+                            color: tab.active ? Tokens.textPrimary : Tokens.textSecondary
+                            text: tab.modelData
+                        }
                     }
                 }
             }

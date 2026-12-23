@@ -43,7 +43,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Home, recent row | Resume or start a game; reach the library, import and settings | `Home { view: Recent }` |
 | Home, library | All games, as a grid, past 12 games | `Home { view: Library }` |
 | Game options | Actions on one game | T5 Panel over Home |
-| Profiles, and a profile's page | Choose the player whose home shows; add, edit and remove profiles | T2 Grid, T3 List (M5) |
+| Profiles, and a profile's page | Choose the player whose home shows; add, edit and delete profiles | T2 Grid, T3 List (M5) |
 | Who's playing? | The player of the game about to start, with two profiles or more | T6 Dialog over the current screen (M5) |
 | Confirm | Destructive or exclusive choice | dialog over the current screen |
 | Launching | From A on a tile to the game's first frame; the tile stays on home | `Launching { game }` |
@@ -222,7 +222,7 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Profiles | Y on a profile | Profile page | |
 | Profiles | A on "Add a profile", then on a picture | Text entry on the new profile's name | create the profile |
 | Text entry on a profile's name | Done, or B | Profiles after adding, its page otherwise; the same element focused | Done stores the name |
-| Remove profile | Remove | Profiles, stable focus among the profiles | delete the profile, its saves and its history |
+| Delete profile | Delete | Profiles, stable focus among the profiles | delete the profile, its saves and its history |
 | Profiles | B | Home Recent, the profile button focused | |
 | Confirm (switch) | Close and play | Launching | stop suspended game; once it has ended, make the profile chosen in Who's playing current, then start |
 | Confirm (close), from the game options panel | Close | the screen under the panel, the closed game's tile focused (stable id) | stop game |

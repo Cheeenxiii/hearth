@@ -969,10 +969,6 @@
 <context>
     <name>ProfilePage</name>
     <message>
-        <source>Remove profile</source>
-        <translation>Supprimer le profil</translation>
-    </message>
-    <message>
         <source>Picture</source>
         <extracomment>The picture that stands for a player.</extracomment>
         <translation>Image</translation>
@@ -981,6 +977,10 @@
         <source>Name</source>
         <extracomment>What a player is called.</extracomment>
         <translation>Nom</translation>
+    </message>
+    <message>
+        <source>Delete profile</source>
+        <translation>Supprimer le profil</translation>
     </message>
 </context>
 <context>
@@ -1044,18 +1044,18 @@
 <context>
     <name>RemoveProfileDialog</name>
     <message>
-        <source>Remove</source>
+        <source>Its saves and play history will be deleted. This can&apos;t be undone.</source>
+        <translation>Ses sauvegardes et son historique de jeu seront supprimés. Cette action est irréversible.</translation>
+    </message>
+    <message>
+        <source>Delete</source>
         <extracomment>A button: deletes the profile.</extracomment>
         <translation>Supprimer</translation>
     </message>
     <message>
-        <source>Remove %1?</source>
+        <source>Delete %1?</source>
         <extracomment>%1 is the name of a profile.</extracomment>
         <translation>Supprimer %1&#xa0;?</translation>
-    </message>
-    <message>
-        <source>Its saves and play history will be deleted. This can&apos;t be undone.</source>
-        <translation>Ses sauvegardes et son historique de jeu seront supprimés. C’est irréversible.</translation>
     </message>
 </context>
 <context>
@@ -1716,10 +1716,6 @@
         <translation>Le profil n’a pas pu être modifié</translation>
     </message>
     <message>
-        <source>The profile couldn&apos;t be removed</source>
-        <translation>Le profil n’a pas pu être supprimé</translation>
-    </message>
-    <message>
         <source>Game Boy Advance</source>
         <translation>Game Boy Advance</translation>
     </message>
@@ -1770,11 +1766,6 @@
     <message>
         <source>Not enough space on the console</source>
         <translation>Pas assez d’espace sur la console</translation>
-    </message>
-    <message>
-        <source>Player %1</source>
-        <extracomment>The name of a player who chose none: %1 is a number, from 1.</extracomment>
-        <translation>Joueur %1</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
@@ -1954,6 +1945,15 @@
         <source>The update to version %1 didn&apos;t start, so this console is back on the version before it</source>
         <extracomment>%1 is the version of the system that the update brings.</extracomment>
         <translation>La mise à jour vers la version %1 n’a pas démarré, la console est revenue à la version précédente</translation>
+    </message>
+    <message>
+        <source>Profile %1</source>
+        <extracomment>The name of a player who chose none: %1 is a number, from 1.</extracomment>
+        <translation>Profil %1</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be deleted</source>
+        <translation>Le profil n’a pas pu être supprimé</translation>
     </message>
 </context>
 <context>

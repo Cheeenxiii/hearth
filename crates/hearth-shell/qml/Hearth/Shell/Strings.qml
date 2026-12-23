@@ -19,7 +19,7 @@ QtObject {
     readonly property string cancel: qsTr("Cancel")
     readonly property string close: qsTr("Close")
     //: The name of a player who chose none: %1 is a number, from 1.
-    readonly property string defaultName: qsTr("Player %1")
+    readonly property string defaultName: qsTr("Profile %1")
     readonly property string enterName: qsTr("Enter a name")
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
@@ -519,7 +519,7 @@ QtObject {
         case Shell.ProfileNotChanged:
             return qsTr("The profile couldn't be changed");
         case Shell.ProfileNotRemoved:
-            return qsTr("The profile couldn't be removed");
+            return qsTr("The profile couldn't be deleted");
         case Shell.BatteryLow:
             //: %1 is a percentage.
             return qsTr("Battery low: %1 %").arg(name);

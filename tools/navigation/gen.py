@@ -451,7 +451,7 @@ PROFILES = [
     screen("Profile page", "T3", "content.md#profile-page", ret="opener",
            actions=[accept("row:Name", "Choose", "Text entry"),
                     accept("row:Picture", "Choose", "Profile picture"),
-                    accept("row:Remove profile", "Choose", "Remove profile",
+                    accept("row:Delete profile", "Choose", "Delete profile",
                            when="several-profiles, not profile-in-game")]),
     screen("Profile picture", "T2", "content.md#pictures", "current-value",
            actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture"), *PICTURE_TABS]),
@@ -463,10 +463,10 @@ PROFILES = [
                           effect="the entry starts with the default name; the profile's tile is the stored focus of "
                                  "Profiles (stable-id)"),
                     *PICTURE_TABS]),
-    dialog("Remove profile", "content.md#remove-a-profile",
-           accept("button:Remove", "Remove", "pop-to:Profiles",
+    dialog("Delete profile", "content.md#delete-a-profile",
+           accept("button:Delete", "Delete", "pop-to:Profiles",
                   effect="delete the profile, its saves and its play history; the oldest profile left becomes the "
-                         "current one when the current one was removed; stable focus among the profiles")),
+                         "current one when the current one was deleted; stable focus among the profiles")),
 ]
 
 SETTINGS_ROWS = [

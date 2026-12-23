@@ -24,7 +24,7 @@ pub const MAX_PROFILE_NAME: usize = 16;
 /// What a profile is called.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ProfileName {
-    /// The player chose none: the shell shows "Player <n>" in its language.
+    /// The player chose none: the shell shows "Profile <n>" in its language.
     Default(u32),
     Chosen(String),
 }

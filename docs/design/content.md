@@ -91,7 +91,7 @@ T2 Grid of one row, status bar title "Profiles". Opened by [Home's profile butto
 
 Hints: B Back, Y Edit, A Choose on a profile; B Back, A Open on "Add a profile". Back: B returns to Home with the profile button focused.
 
-A change that the library cannot store leaves everything as it was, with a failure notice, 6 s: "The profile couldn't be added", "The profile couldn't be changed" or "The profile couldn't be removed".
+A change that the library cannot store leaves everything as it was, with a failure notice, 6 s: "The profile couldn't be added", "The profile couldn't be changed" or "The profile couldn't be deleted".
 
 ### Profile page
 
@@ -99,7 +99,7 @@ T3 List without a navigation column, status bar title "Profile", laid out as [Ga
 
 - **Name** `pencil-simple`, the name as its value, `caret-right`: opens [text entry](keyboard.md#text-entry) with the title "Name", the name shown as its starting text, one character at least and 16 at most. The text becomes the name; B, or the name as it was, changes nothing. A name the player wrote is never translated; a [default one](#pictures) follows the interface language. Two profiles may share a name.
 - **Picture** `user`, `caret-right`: opens the [pictures](#pictures).
-- **Remove profile** `trash`: opens [Remove a profile](#remove-a-profile). [Hidden](navigation.md#within-a-screen) for the last profile, and for the current one while a game is starting, open or [closing](navigation.md#end-of-a-game).
+- **Delete profile** `trash`: opens [Delete a profile](#delete-a-profile). [Hidden](navigation.md#within-a-screen) for the last profile, and for the current one while a game is starting, open or [closing](navigation.md#end-of-a-game).
 
 Hints: B Back, A Choose. Back: B returns to Profiles with the profile focused.
 
@@ -114,11 +114,11 @@ T2 Grid, status bar title "Choose a picture": the avatars of [assets.md](assets.
 Hints: B Back, A Choose.
 
 - **From a profile's page**: the tab of the current picture opens, focus on that picture, which has the mark; the first picture of the first tab when the profile has none that this version knows. A applies the picture and returns to the page with Picture focused. B changes nothing.
-- **From "Add a profile"**: focus starts on the first picture of the first tab and none has the mark, so a new profile always has the picture that its player chose. A creates the profile: the picture takes the mark, and once the library has stored the profile, text entry opens on its name, over Profiles with the new profile focused. Done names it; B, or the name as it was, keeps the default one, so no step requires typing. The current profile stays. Its default name is "Player <n>", n being the lowest number from 1 that no profile's default name uses: the library keeps the number, and the shell writes the name in the interface language, so it follows a change of language ([ADR 0029](../adr/0029-player-profiles.md)). When the library cannot store the profile, the pictures stay, to try again. A player who left the pictures before the profile was stored gets no text entry. B adds nothing and returns to "Add a profile".
+- **From "Add a profile"**: focus starts on the first picture of the first tab and none has the mark, so a new profile always has the picture that its player chose. A creates the profile: the picture takes the mark, and once the library has stored the profile, text entry opens on its name, over Profiles with the new profile focused. Done names it; B, or the name as it was, keeps the default one, so no step requires typing. The current profile stays. Its default name is "Profile <n>", n being the lowest number from 1 that no profile's default name uses: the library keeps the number, and the shell writes the name in the interface language, so it follows a change of language ([ADR 0029](../adr/0029-player-profiles.md)). When the library cannot store the profile, the pictures stay, to try again. A player who left the pictures before the profile was stored gets no text entry. B adds nothing and returns to "Add a profile".
 
-### Remove a profile
+### Delete a profile
 
-T6 Dialog over the profile's page: its avatar, "Remove <name>?", "Its saves and play history will be deleted. This can't be undone.", buttons Cancel (focused) and Remove. Remove closes the dialog and the page: Profiles shows, with focus on the next profile, otherwise the previous one, never on "Add a profile". When the profile was the current one, the oldest one left becomes the current one and takes the mark ([ADR 0029](../adr/0029-player-profiles.md)). Games stay on the console. No notice on success. B or Cancel returns to the page with "Remove profile" focused.
+T6 Dialog over the profile's page: its avatar, "Delete <name>?", "Its saves and play history will be deleted. This can't be undone.", buttons Cancel (focused) and Delete, since nothing brings them back, unlike [Remove game](#remove-a-game). Delete closes the dialog and the page: Profiles shows, with focus on the next profile, otherwise the previous one, never on "Add a profile". When the profile was the current one, the oldest one left becomes the current one and takes the mark ([ADR 0029](../adr/0029-player-profiles.md)). Games stay on the console. No notice on success. B or Cancel returns to the page with "Delete profile" focused.
 
 ## Buttons of a game
 

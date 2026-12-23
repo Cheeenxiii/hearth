@@ -771,7 +771,7 @@ impl Session<'_> {
         )?;
         press(plumber, "ui_back")?;
         if profiles > 1 {
-            for _ in ["Picture", "Remove profile"] {
+            for _ in ["Picture", "Delete profile"] {
                 press(plumber, "ui_down")?;
             }
             press(plumber, "ui_accept")?;

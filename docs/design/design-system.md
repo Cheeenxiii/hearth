@@ -201,18 +201,18 @@ Sizes are `Metrics` names; colours are `Tokens` names.
 | **StepDots** | First boot and import steps: `stepDot` circles in `strokeStrong`, the current one a pill `stepDotActive` wide in `accent`. |
 | **Wordmark** | The word "Hearth" in the interface typeface, `wordmarkSize`, `textPrimary`. It is the only brand element: Hearth has no logo. |
 
-Column and disc of a ProfileTile, computed from the formula above, in units:
+Column and disc of a ProfileTile, computed from the formula above with the room around the disc rounded up to a whole pixel, in units:
 
 | Window | Interface size | Profiles: column, disc | "Who's playing?": column, disc | Card with eight profiles, of the width between the margins |
 |---|---|---|---|---|
-| 1280x800 | Standard | 186, 168 | 174, 156 | 1582 of 1600 |
-| 1280x800 | Large | 158, 140 | 146, 128 | 1357 of 1375 |
-| 1280x800 | Larger | 136, 118 | 124, 106 | 1183 of 1201 |
-| 1280x720, 1920x1080 | Standard | 192, 174 | 192, 174 | 1726 of 1792 |
-| 1280x720, 1920x1080 | Large | 179, 161 | 167, 149 | 1524 of 1542 |
-| 1280x720, 1920x1080 | Larger | 155, 137 | 143, 125 | 1331 of 1349 |
+| 1280x800 | Standard | 185, 158 | 173, 146 | 1565 of 1600 |
+| 1280x800 | Large | 157, 131 | 144, 119 | 1340 of 1375 |
+| 1280x800 | Larger | 136, 111 | 124, 99 | 1169 of 1201 |
+| 1280x720, 1920x1080 | Standard | 192, 166 | 192, 166 | 1720 of 1792 |
+| 1280x720, 1920x1080 | Large | 179, 152 | 167, 141 | 1515 of 1542 |
+| 1280x720, 1920x1080 | Larger | 154, 129 | 142, 118 | 1321 of 1349 |
 
-The default name fits on one line in the narrowest of them: "Player 8" is 112 wide in label type, "Spieler 8" 122 (measured in Manrope).
+The default name fits on one line in the narrowest of them: "Profile 8" is 117 wide in label type (measured in Manrope).
 
 ## Icons
 
@@ -241,7 +241,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Avatar of a profile without a known picture | `user` |
 | Add a profile | `plus` |
-| A profile's page: Name, Picture, Remove profile | `pencil-simple`, `user`, `trash` |
+| A profile's page: Name, Picture, Delete profile | `pencil-simple`, `user`, `trash` |
 | Settings > Language and region | `globe` |
 | Battery in five steps, charging | `battery-empty`, `battery-low`, `battery-medium`, `battery-high`, `battery-full`; `battery-charging` |
 | Volume, muted; Settings > Sound | `speaker-high`, `speaker-x` |
