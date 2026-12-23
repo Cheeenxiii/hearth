@@ -170,6 +170,7 @@ WindowContent {
         metrics: metrics
         active: root.takesFocus && root.shell.installerOpen
         showsFocus: root.showsFocus
+        enabled: root.shell.installerOpen
         opacity: root.shell.installerOpen ? 1 : 0
         visible: opacity > 0
 
