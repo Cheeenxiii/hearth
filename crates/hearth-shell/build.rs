@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -230,17 +231,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// Removes the description of the module's types that the last build left.
 ///
-/// cxx-qt-build compiles the QML files before it describes the types of the
-/// module, so only a build that is not the first would compile them against
-/// types, those of the last one: it would give other code than a clean build,
-/// and `qmlcachegen` 6.12.1 crashes on some of it.
+/// cxx-qt-build 0.10 runs `qmlcachegen` before it writes this file. A first
+/// build therefore compiles the QML without the module's types, and a later one
+/// with those of the build before: the output differs, and `qmlcachegen` 6.12.1
+/// crashes on CriticalBattery.qml.
 fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
-    let types = PathBuf::from(env::var("OUT_DIR")?)
-        .join("qt-build-utils/qml_modules/Hearth/Shell/plugin.qmltypes");
-    if types.exists() {
-        std::fs::remove_file(types)?;
+    let modules = PathBuf::from(env::var("OUT_DIR")?).join("qt-build-utils/qml_modules");
+    match std::fs::remove_file(modules.join("Hearth/Shell/plugin.qmltypes")) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Compiles each `translations/hearth_<locale>.ts`, and lists the locales
