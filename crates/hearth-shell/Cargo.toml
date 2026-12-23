@@ -20,27 +20,24 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
+hearth-system = { path = "../hearth-system" }
 hearth-wireless = { path = "../hearth-wireless" }
 libc = "0.2"
 hound = "3"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rtrb = "0.4"
 rustix = { version = "1", features = ["time"] }
-sd-notify = "0.5"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true
-tracing-journald = "0.3"
-tracing-subscriber.workspace = true
 zbus = "6"
 
 [build-dependencies]
-cc = "1"
 cxx-qt-build = "0.10"
-hearth-linguist = { path = "../hearth-linguist" }
+hearth-qt-build = { path = "../hearth-qt-build" }
 pkg-config = "0.3"
 
 [dev-dependencies]

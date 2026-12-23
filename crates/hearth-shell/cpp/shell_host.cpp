@@ -59,10 +59,10 @@ static_assert(static_cast<std::uint32_t>(SystemKey::Power) == Protocol::system_k
 static_assert(static_cast<std::uint32_t>(SystemKey::Mute) == Protocol::system_key_mute);
 static_assert(static_cast<std::uint32_t>(SystemKey::BrightnessUp) == Protocol::system_key_brightness_up);
 static_assert(static_cast<std::uint32_t>(SystemKey::BrightnessDown) == Protocol::system_key_brightness_down);
-static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Position) == Protocol::button_labels_position);
-static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
-static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
-static_assert(static_cast<std::uint32_t>(Shell::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
+static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::Position) == Protocol::button_labels_position);
+static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
+static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
+static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::Nintendo) == Protocol::button_labels_nintendo);
 static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::UnknownConnection) == ControllerProtocol::connection_type_unknown);
 static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::BuiltIn) == ControllerProtocol::connection_type_built_in);
 static_assert(static_cast<std::uint32_t>(Shell::ControllerConnection::Usb) == ControllerProtocol::connection_type_usb);
@@ -196,7 +196,7 @@ public:
         configure_outputs(serial, words(enabled), primary);
     }
 
-    void setGameButtons(Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons)
+    void setGameButtons(Controller::ButtonLabels labels, const QList<std::uint32_t> &buttons)
     {
         set_game_buttons(static_cast<std::uint32_t>(labels), words(buttons));
     }
@@ -286,7 +286,7 @@ protected:
 
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
     {
-        m_host.m_controller.setButtonLabels(static_cast<Shell::ButtonLabels>(labels));
+        m_host.m_controller.setButtonLabels(static_cast<Controller::ButtonLabels>(labels));
     }
 
     void hearth_shell_v1_game_mapped(const QString &instance_id) override
@@ -469,7 +469,7 @@ bool ShellHost::bind()
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::startFailed, this, &ShellHost::fail);
     connect(&m_controller, &ShellController::gameButtonsRequested, this,
-            [this](Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons) {
+            [this](Controller::ButtonLabels labels, const QList<std::uint32_t> &buttons) {
                 m_protocol->setGameButtons(labels, buttons);
             },
             Qt::QueuedConnection);
@@ -516,7 +516,7 @@ void ShellHost::open()
     for (const auto &[screen, companion] : m_companions) {
         companion->open();
     }
-    if (!prepare(m_menu, "HomeMenu", Protocol::role_overlay)
+    if (!prepare(m_menu, "QuickAccess", Protocol::role_overlay)
         || !prepare(m_noController, "NoController", Protocol::role_overlay)
         || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
         fail();

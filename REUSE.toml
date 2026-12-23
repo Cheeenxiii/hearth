@@ -257,3 +257,9 @@ path = ["cores/azahar/patches/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["Citra Emulator Project / Azahar Emulator Project", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = "crates/hearth-controller/assets/sdl/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Valve Corporation"
+SPDX-License-Identifier = "Zlib"

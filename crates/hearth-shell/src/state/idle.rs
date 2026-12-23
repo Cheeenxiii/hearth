@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::settings::Preferences;
+use crate::settings::ScreenOff;
 
 /// The picture dims this long before the displays turn off.
 pub const DIM_LEAD_MS: u64 = 30_000;
@@ -32,14 +32,22 @@ pub struct LightChange {
 pub(super) struct Idle {
     /// The last activity; none while the timers do not run.
     since_ms: Option<u64>,
-    /// The end of the last write, which the sleep waits for.
-    written_ms: u64,
+    /// The sleep does not count from before this.
+    sleep_from_ms: u64,
     pub(super) light: Light,
     /// Whether the sleep was asked for since the last activity: a refusal is
     /// not followed by another request.
     pub(super) sleep_requested: bool,
     /// The light last asked of each enabled display.
     displays: BTreeMap<u32, Light>,
+}
+
+/// How long the timers run.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Delays {
+    pub(super) screen_off: ScreenOff,
+    /// None when the console does not sleep by itself.
+    pub(super) sleep_minutes: Option<u16>,
 }
 
 /// When the timers fire next.
@@ -70,10 +78,10 @@ impl Idle {
         self.light = Light::Off;
     }
 
-    /// A write ended: the sleep counts from now, and leaves the time to see its
-    /// result.
-    pub(super) fn write_ended(&mut self, now_ms: u64) {
-        self.written_ms = now_ms;
+    /// The sleep has its whole delay from now on: a write ended, whose result
+    /// is to be seen, or another delay applies.
+    pub(super) fn restart_sleep(&mut self, now_ms: u64) {
+        self.sleep_from_ms = now_ms;
     }
 
     /// Runs the timers from now on, unless they run already.
@@ -88,26 +96,23 @@ impl Idle {
         self.sleep_requested = false;
     }
 
-    fn deadlines(&self, preferences: &Preferences, can_sleep: bool) -> Deadlines {
-        let after = |since_ms: Option<u64>, minutes: Option<u8>| {
+    fn deadlines(&self, delays: Delays) -> Deadlines {
+        let after = |since_ms: Option<u64>, minutes: Option<u16>| {
             Some(since_ms? + u64::from(minutes?) * MINUTE_MS)
         };
-        let off = after(self.since_ms, preferences.screen_off.minutes());
-        let unattended_ms = self.since_ms.map(|since_ms| since_ms.max(self.written_ms));
-        let sleep = after(unattended_ms, preferences.sleep_after.minutes());
+        let off = after(self.since_ms, delays.screen_off.minutes());
+        let unattended_ms = self
+            .since_ms
+            .map(|since_ms| since_ms.max(self.sleep_from_ms));
         Deadlines {
             dim: off.map(|off| off.saturating_sub(DIM_LEAD_MS)),
             off,
-            sleep: sleep.filter(|_| can_sleep),
+            sleep: after(unattended_ms, delays.sleep_minutes),
         }
     }
 
-    pub(super) fn next_deadline_ms(
-        &self,
-        preferences: &Preferences,
-        can_sleep: bool,
-    ) -> Option<u64> {
-        let Deadlines { dim, off, sleep } = self.deadlines(preferences, can_sleep);
+    pub(super) fn next_deadline_ms(&self, delays: Delays) -> Option<u64> {
+        let Deadlines { dim, off, sleep } = self.deadlines(delays);
         let light = match self.light {
             Light::Lit => dim,
             Light::Dimmed => off,
@@ -119,8 +124,8 @@ impl Idle {
 
     /// Dims the picture and turns the displays off when it is time; returns
     /// whether it is time to sleep.
-    pub(super) fn tick(&mut self, now_ms: u64, preferences: &Preferences, can_sleep: bool) -> bool {
-        let Deadlines { dim, off, sleep } = self.deadlines(preferences, can_sleep);
+    pub(super) fn tick(&mut self, now_ms: u64, delays: Delays) -> bool {
+        let Deadlines { dim, off, sleep } = self.deadlines(delays);
         let due = |at: Option<u64>| at.is_some_and(|at| at <= now_ms);
         if due(off) {
             self.light = Light::Off;
@@ -152,63 +157,53 @@ impl Idle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{ScreenOff, SleepAfter};
 
-    fn preferences(screen_off: ScreenOff, sleep_after: SleepAfter) -> Preferences {
-        Preferences {
+    fn delays(screen_off: ScreenOff, sleep_minutes: Option<u16>) -> Delays {
+        Delays {
             screen_off,
-            sleep_after,
-            ..Preferences::default()
+            sleep_minutes,
         }
     }
 
     #[test]
     fn the_timers_count_from_the_last_activity() {
-        let preferences = preferences(ScreenOff::TwoMinutes, SleepAfter::TenMinutes);
+        let awake = delays(ScreenOff::TwoMinutes, None);
+        let delays = delays(ScreenOff::TwoMinutes, Some(10));
         let mut idle = Idle::default();
-        assert_eq!(idle.next_deadline_ms(&preferences, true), None);
+        assert_eq!(idle.next_deadline_ms(delays), None);
         idle.run(MINUTE_MS);
         idle.run(2 * MINUTE_MS);
         assert!(!idle.activity(3 * MINUTE_MS));
         let dim = 5 * MINUTE_MS - DIM_LEAD_MS;
-        assert_eq!(idle.next_deadline_ms(&preferences, true), Some(dim));
-        assert!(!idle.tick(dim - 1, &preferences, true));
+        assert_eq!(idle.next_deadline_ms(delays), Some(dim));
+        assert!(!idle.tick(dim - 1, delays));
         assert_eq!(idle.light, Light::Lit);
-        assert!(!idle.tick(dim, &preferences, true));
+        assert!(!idle.tick(dim, delays));
         assert_eq!(idle.light, Light::Dimmed);
-        assert_eq!(
-            idle.next_deadline_ms(&preferences, true),
-            Some(5 * MINUTE_MS)
-        );
-        assert!(!idle.tick(5 * MINUTE_MS, &preferences, true));
+        assert_eq!(idle.next_deadline_ms(delays), Some(5 * MINUTE_MS));
+        assert!(!idle.tick(5 * MINUTE_MS, delays));
         assert_eq!(idle.light, Light::Off);
         let sleep = 13 * MINUTE_MS;
-        assert_eq!(idle.next_deadline_ms(&preferences, true), Some(sleep));
-        assert_eq!(idle.next_deadline_ms(&preferences, false), None);
-        assert!(!idle.tick(sleep, &preferences, false));
-        assert!(idle.tick(sleep, &preferences, true));
-        assert!(
-            !idle.tick(sleep + 1, &preferences, true),
-            "asked for only once"
-        );
-        assert_eq!(idle.next_deadline_ms(&preferences, true), None);
+        assert_eq!(idle.next_deadline_ms(delays), Some(sleep));
+        assert_eq!(idle.next_deadline_ms(awake), None);
+        assert!(!idle.tick(sleep, awake));
+        assert!(idle.tick(sleep, delays));
+        assert!(!idle.tick(sleep + 1, delays), "asked for only once");
+        assert_eq!(idle.next_deadline_ms(delays), None);
         assert!(idle.activity(sleep + 2));
         assert_eq!(idle.light, Light::Lit);
-        assert!(idle.next_deadline_ms(&preferences, true).is_some());
+        assert!(idle.next_deadline_ms(delays).is_some());
     }
 
     #[test]
     fn never_stops_a_timer() {
         let mut idle = Idle::default();
         idle.run(0);
-        let never = preferences(ScreenOff::Never, SleepAfter::Never);
-        assert_eq!(idle.next_deadline_ms(&never, true), None);
-        let sleep_only = preferences(ScreenOff::Never, SleepAfter::OneHour);
-        assert_eq!(
-            idle.next_deadline_ms(&sleep_only, true),
-            Some(60 * MINUTE_MS)
-        );
-        assert!(idle.tick(60 * MINUTE_MS, &sleep_only, true));
+        let never = delays(ScreenOff::Never, None);
+        assert_eq!(idle.next_deadline_ms(never), None);
+        let sleep_only = delays(ScreenOff::Never, Some(60));
+        assert_eq!(idle.next_deadline_ms(sleep_only), Some(60 * MINUTE_MS));
+        assert!(idle.tick(60 * MINUTE_MS, sleep_only));
         assert_eq!(idle.light, Light::Lit);
     }
 

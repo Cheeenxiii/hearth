@@ -4,14 +4,14 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 
 | No. | Title | Status |
 |---|---|---|
-| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended, also by 0019, 0022, 0027 and 0028 |
+| [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended, also by 0019, 0022, 0027, 0028 and 0045 |
 | [0002](0002-logind-session-labwc-kanshi.md) | logind session, labwc and kanshi | superseded by 0006 |
 | [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg in M0 instead of Skia | superseded by 0010 |
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
 | [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended |
 | [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015, 0016 and 0032 |
 | [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
-| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015 and 0028 |
+| [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015, 0028 and 0045 |
 | [0009](0009-inputplumber-and-standard-hardware-knowledge.md) | InputPlumber owns controllers; hardware knowledge in standard places | accepted, amended by 0011 |
 | [0010](0010-ui-toolkit-by-prototype.md) | UI toolkit decided by prototype: Qt Quick | accepted, amended by 0016 |
 | [0011](0011-input-focus-in-the-compositor.md) | Input focus policy lives in the compositor | accepted, amended, also by 0038 and 0041, extended by 0023 and 0035 |
@@ -32,7 +32,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
 | [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
-| [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041 |
+| [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041 and 0046 |
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041 |
 | [0032](0032-windows-games-through-proton.md) | Windows games run in Proton, drawn straight on the compositor | accepted |
@@ -41,8 +41,11 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041 |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 |
-| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens the quick menu over a game that goes on | accepted, amended by 0041 |
+| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens quick access over a game that goes on | accepted, amended by 0041 |
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted, amended by 0043 |
-| [0041](0041-recipes.md) | Recipes: native games, apps and player engines, in developer mode | accepted, amended |
+| [0041](0041-recipes.md) | Recipes: native games, apps and player engines, in developer mode | accepted, amended, also by 0046 |
+| [0042](0042-a-shared-interface-library.md) | Hearth's interface library is shared from its repository | accepted |
 | [0043](0043-cores-that-draw-with-vulkan.md) | Cores may draw with Vulkan, and the host copies their picture into its own texture | accepted |
+| [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted |
+| [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |

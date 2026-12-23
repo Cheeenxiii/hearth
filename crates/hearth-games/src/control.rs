@@ -35,6 +35,18 @@ pub(crate) trait Game1 {
 
     #[zbus(property)]
     fn set_vibration(&self, value: bool) -> zbus::Result<()>;
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn discs(&self) -> zbus::Result<u32>;
+
+    #[zbus(property)]
+    fn disc(&self) -> zbus::Result<u32>;
+
+    #[zbus(property)]
+    fn set_disc(&self, value: u32) -> zbus::Result<()>;
+
+    #[zbus(property)]
+    fn disc_error(&self) -> zbus::Result<bool>;
 }
 
 /// Why the engine's last attempt to write the game's save failed. The game keeps running
@@ -57,6 +69,17 @@ impl SaveError {
             _ => Some(Self::Failed),
         }
     }
+}
+
+/// The disc drive of the console of an open game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DiscDrive {
+    /// How many discs the game has; 0 or 1 when there is none to change to.
+    pub discs: u32,
+    /// The disc in the drive, or going in, from 1.
+    pub disc: u32,
+    /// The last change failed.
+    pub failed: bool,
 }
 
 #[cfg(test)]

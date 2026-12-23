@@ -335,6 +335,7 @@ fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<
                 vibration: false,
             },
             play: Arc::clone(&play),
+            disc: 1,
         };
         let connection = zbus::block_on(
             zbus::connection::Builder::unix_stream(stream)
@@ -356,6 +357,8 @@ struct Game1 {
     pause_received: PathBuf,
     settings: Settings,
     play: Arc<Mutex<Play>>,
+    /// The disc in the drive.
+    disc: u32,
 }
 
 /// The settings the shell wrote, copied to `file` at every write.
@@ -482,5 +485,25 @@ impl Game1 {
     fn set_vibration(&mut self, value: bool) -> zbus::fdo::Result<()> {
         self.settings.vibration = value;
         self.settings.write()
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn discs(&self) -> u32 {
+        2
+    }
+
+    #[zbus(property)]
+    fn disc(&self) -> u32 {
+        self.disc
+    }
+
+    #[zbus(property)]
+    fn set_disc(&mut self, value: u32) {
+        self.disc = value;
+    }
+
+    #[zbus(property)]
+    fn disc_error(&self) -> bool {
+        false
     }
 }

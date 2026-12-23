@@ -2,37 +2,31 @@
 //! host, the `hearth_shell_v1` client generated from the protocol XML, and
 //! the `Hearth.Shell` QML module.
 //!
-//! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
-//! ICU, which formats the time and date and knows the time zones, through
-//! pkg-config.
+//! ICU, which formats the time and date and knows the time zones, is found
+//! through pkg-config.
 
-use std::env;
 use std::error::Error;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
-use hearth_linguist::Translation;
+use hearth_qt_build::Qt;
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 101] = [
+const QML_FILES: [&str; 89] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
-    "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/InstallerView.qml",
     "qml/Hearth/Shell/InstallDialog.qml",
-    "qml/Hearth/Shell/HomeMenu.qml",
+    "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
     "qml/Hearth/Shell/NoController.qml",
     "qml/Hearth/Shell/Companion.qml",
-    "qml/Hearth/Shell/CrossFade.qml",
     "qml/Hearth/Shell/RecentView.qml",
     "qml/Hearth/Shell/LibraryView.qml",
     "qml/Hearth/Shell/SettingsView.qml",
@@ -47,7 +41,6 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",
-    "qml/Hearth/Shell/UpdatePage.qml",
     "qml/Hearth/Shell/UpdateStage.qml",
     "qml/Hearth/Shell/ProfilesView.qml",
     "qml/Hearth/Shell/ProfileTiles.qml",
@@ -59,10 +52,8 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/StepDots.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
-    "qml/Hearth/Shell/DialogCard.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
     "qml/Hearth/Shell/DialogHeader.qml",
-    "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/QuestionDialog.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
@@ -77,7 +68,6 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/Keyboard.qml",
     "qml/Hearth/Shell/KeyboardKey.qml",
     "qml/Hearth/Shell/KeyGlyph.qml",
-    "qml/Hearth/Shell/ControllerGlyph.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",
     "qml/Hearth/Shell/ButtonCallout.qml",
@@ -93,18 +83,16 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/ProfileTile.qml",
     "qml/Hearth/Shell/Avatar.qml",
     "qml/Hearth/Shell/FocusRing.qml",
-    "qml/Hearth/Shell/Nudge.qml",
-    "qml/Hearth/Shell/HintBar.qml",
     "qml/Hearth/Shell/Tabs.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/StatusGroup.qml",
     "qml/Hearth/Shell/BatteryLevel.qml",
     "qml/Hearth/Shell/Clock.qml",
     "qml/Hearth/Shell/ControllerStatus.qml",
+    "qml/Hearth/Shell/DiscMenu.qml",
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",
     "qml/Hearth/Shell/ToneIcon.qml",
-    "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/MenuRuler.qml",
     "qml/Hearth/Shell/LevelRow.qml",
@@ -114,44 +102,13 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",
     "qml/Hearth/Shell/EditedRow.qml",
-    "qml/Hearth/Shell/RowList.qml",
     "qml/Hearth/Shell/Toggle.qml",
-    "qml/Hearth/Shell/PillButton.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
-    "qml/Hearth/Shell/Spinner.qml",
-    "qml/Hearth/Shell/UiText.qml",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let qmake = qmake()?;
-    let headers = PathBuf::from(query(&qmake, "QT_INSTALL_HEADERS")?);
-    let version = query(&qmake, "QT_VERSION")?;
-    let libexecs = PathBuf::from(query(&qmake, "QT_HOST_LIBEXECS")?);
-
-    let generated = PathBuf::from(env::var("OUT_DIR")?).join("wayland");
-    std::fs::create_dir_all(&generated)?;
-    let protocol = Path::new(PROTOCOL);
-    let qt_scanner = libexecs.join("qtwaylandscanner");
-    for (mode, file) in [
-        ("client-header", "wayland-hearth-shell-v1-client-protocol.h"),
-        ("private-code", "hearth-shell-v1-protocol.c"),
-    ] {
-        let mut scanner = Command::new("wayland-scanner");
-        scanner.arg(mode).arg(protocol).arg(generated.join(file));
-        run(&mut scanner)?;
-    }
-    for (mode, file) in [
-        ("client-header", "qwayland-hearth-shell-v1.h"),
-        ("client-code", "qwayland-hearth-shell-v1.cpp"),
-    ] {
-        let mut scanner = Command::new(&qt_scanner);
-        scanner.arg(mode).arg(protocol);
-        std::fs::write(generated.join(file), run(&mut scanner)?)?;
-    }
-    cc::Build::new()
-        .file(generated.join("hearth-shell-v1-protocol.c"))
-        .compile("hearth-shell-v1-protocol");
-    println!("cargo:rustc-link-lib=wayland-client");
+    let qt = Qt::find()?;
+    let protocol = qt.wayland_client(Path::new(PROTOCOL))?;
     // Probed without its link flags, which follow Qt's below: a system
     // directory in ICU's flags must not take precedence over Qt's own.
     let icu = ["icu-i18n", "icu-uc"]
@@ -163,26 +120,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    compile_translations()?;
-
-    // QtWaylandClient's window and screen classes are private API; their
-    // headers include those of QtGui, QtCore and QtWaylandGlobal.
-    let private_includes: Vec<PathBuf> = ["QtCore", "QtGui", "QtWaylandGlobal", "QtWaylandClient"]
-        .iter()
-        .flat_map(|module| {
-            let private = headers.join(module).join(&version);
-            [private.join(module), private]
-        })
-        .collect();
-
-    forget_types_of_last_build()?;
+    hearth_qt_build::compile_translations()?;
+    hearth_qt_build::forget_types_of_last_build("Hearth.Shell")?;
     let module = QmlModule::new("Hearth.Shell")
         .depend("QtQuick")
         .depend("Hearth.Design")
         .depend("QtQuick.Shapes")
-        .qml_file(QmlFile::from("qml/Hearth/Shell/Motion.qml").singleton(true))
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
-        .qml_file(QmlFile::from("qml/Hearth/Shell/ControllerGlyphs.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
         // Only the directory of the headers: cxx-qt-build watches it for changes, and
@@ -217,9 +161,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         builder.cc_builder(|cc| {
             // Not a `cpp_file`, which cxx-qt-build watches: this script writes the
             // file, so every build would run it again.
-            cc.file(generated.join("qwayland-hearth-shell-v1.cpp"));
-            cc.include(&generated);
-            cc.includes(&private_includes);
+            cc.file(&protocol.source);
+            cc.includes(&protocol.includes);
             for library in &icu {
                 cc.includes(&library.include_paths);
             }
@@ -235,81 +178,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    println!("cargo:rerun-if-changed={PROTOCOL}");
     println!("cargo:rerun-if-changed=qml");
-    println!("cargo:rerun-if-env-changed=QMAKE");
     Ok(())
-}
-
-/// Removes the description of the module's types that the last build left.
-///
-/// cxx-qt-build 0.10 runs `qmlcachegen` before it writes this file. A first
-/// build therefore compiles the QML without the module's types, and a later one
-/// with those of the build before: the output differs, and `qmlcachegen` 6.12.1
-/// crashes on CriticalBattery.qml.
-fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
-    let modules = PathBuf::from(env::var("OUT_DIR")?).join("qt-build-utils/qml_modules");
-    match std::fs::remove_file(modules.join("Hearth/Shell/plugin.qmltypes")) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
-        _ => Ok(()),
-    }
-}
-
-/// Compiles the translations, and lists the locales with theirs for
-/// `src/language.rs`.
-fn compile_translations() -> Result<(), Box<dyn Error>> {
-    let out = PathBuf::from(env::var("OUT_DIR")?);
-    let translations = hearth_linguist::compile(Path::new(""), &out)?;
-    let source = translations
-        .iter()
-        .position(Translation::is_source)
-        .ok_or("the source text has no translation file")?;
-    let list: String = translations
-        .iter()
-        .map(|Translation { locale, file }| format!("({locale:?}, include_bytes!({file:?})),\n"))
-        .collect();
-    std::fs::write(
-        out.join("translations.rs"),
-        format!(
-            "static TRANSLATIONS: &[(&str, &[u8])] = &[\n{list}];\nconst SOURCE: usize = {source};\n"
-        ),
-    )?;
-    Ok(())
-}
-
-fn qmake() -> Result<PathBuf, Box<dyn Error>> {
-    if let Some(qmake) = env::var_os("QMAKE") {
-        return Ok(qmake.into());
-    }
-    ["qmake6", "qmake"]
-        .into_iter()
-        .find(|qmake| {
-            Command::new(qmake)
-                .arg("-v")
-                .output()
-                .is_ok_and(|out| out.status.success())
-        })
-        .map(PathBuf::from)
-        .ok_or_else(|| "qmake not found: set QMAKE or put qmake6 on PATH".into())
-}
-
-fn query(qmake: &Path, variable: &str) -> Result<String, Box<dyn Error>> {
-    let mut command = Command::new(qmake);
-    command.args(["-query", variable]);
-    Ok(String::from_utf8(run(&mut command)?)?.trim().to_owned())
-}
-
-/// Runs a build tool and returns its standard output.
-fn run(command: &mut Command) -> Result<Vec<u8>, Box<dyn Error>> {
-    let output = command
-        .output()
-        .map_err(|error| format!("cannot run {command:?}: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "{command:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
-    }
-    Ok(output.stdout)
 }

@@ -1,3 +1,4 @@
+import Hearth.Design
 import Hearth.Shell
 
 // The controller button that presses a key of the on-screen keyboard; no
@@ -8,19 +9,19 @@ ControllerGlyph {
     place: {
         switch (kind) {
         case TextEntryView.BackspaceKey:
-            return Shell.LeftButton;
+            return Controller.LeftButton;
         case TextEntryView.SpaceKey:
-            return Shell.TopButton;
+            return Controller.TopButton;
         case TextEntryView.LeftKey:
-            return Shell.L1Button;
+            return Controller.L1Button;
         case TextEntryView.RightKey:
-            return Shell.R1Button;
+            return Controller.R1Button;
         case TextEntryView.ShiftKey:
-            return Shell.L2Button;
+            return Controller.L2Button;
         case TextEntryView.PageKey:
-            return Shell.R2Button;
+            return Controller.R2Button;
         case TextEntryView.DoneKey:
-            return Shell.StartButton;
+            return Controller.StartButton;
         default:
             return -1;
         }

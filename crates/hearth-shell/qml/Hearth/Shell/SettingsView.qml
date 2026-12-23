@@ -28,7 +28,6 @@ Item {
     readonly property int firstNetwork: shell.settingsRows.findIndex(row => row === Shell.NetworkRow || row === Shell.OtherNetworkRow)
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
-    readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
@@ -43,7 +42,7 @@ Item {
         };
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
+        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -156,7 +155,10 @@ Item {
         case Shell.ScreenOffRow:
             return qsTr("Screen off after");
         case Shell.SleepAfterRow:
-            return qsTr("Sleep after");
+            //: "This screen" is the console's own.
+            return qsTr("Sleep after on this screen");
+        case Shell.SleepAfterOnTvRow:
+            return shell.settingsRows.includes(Shell.SleepAfterRow) ? qsTr("Sleep after on a TV") : qsTr("Sleep after");
         case Shell.PictureRow:
             //: The look of the picture of games.
             return qsTr("Picture");
@@ -169,6 +171,8 @@ Item {
             return qsTr("Screen");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
+        case Shell.VolumeSettingRow:
+            return qsTr("Volume");
         case Shell.InterfaceSoundsRow:
             return qsTr("Interface sounds");
         case Shell.VibrationRow:
@@ -209,6 +213,7 @@ Item {
         case Shell.ScreenOffRow:
             return qsTr("The screen dims, then turns off when the console isn't used. Any button wakes it.");
         case Shell.SleepAfterRow:
+        case Shell.SleepAfterOnTvRow:
             return qsTr("The console goes to sleep when it isn't used. A paused game stays paused.");
         case Shell.PictureRow:
             //: The choices of the picture are named as in their own strings:
@@ -244,16 +249,9 @@ Item {
         switch (row) {
         case Shell.PictureRow:
             return qsTr("Game picture");
-        case Shell.DisplayModeRow:
-            //: The header of the settings of the console's and external displays.
-            return qsTr("Screens");
-        case Shell.ReducedMotionRow:
-            return qsTr("Accessibility");
         case Shell.SystemUpdateRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
-        case Shell.FactoryResetRow:
-            return qsTr("Reset");
         default:
             return "";
         }
@@ -271,12 +269,16 @@ Item {
             return Strings.delay(shell.screenOffMinutes);
         case Shell.SleepAfterRow:
             return Strings.delay(shell.sleepMinutes);
+        case Shell.SleepAfterOnTvRow:
+            return Strings.delay(shell.sleepOnTvMinutes);
         case Shell.PictureRow:
             return Strings.picture(shell.picture);
         case Shell.SurroundRow:
             return Strings.surround(shell.surround);
         case Shell.DisplayModeRow:
             return Strings.displayMode(shell.screenChoice);
+        case Shell.VolumeSettingRow:
+            return Strings.level(shell.volume, shell.muted);
         case Shell.ButtonsInGamesRow:
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
@@ -360,227 +362,206 @@ Item {
         color: Tokens.stroke
     }
 
-    Item {
-        id: content
-
-        anchors.left: parent.left
-        anchors.leftMargin: root.contentX
-        anchors.right: parent.right
-        anchors.rightMargin: root.metrics.marginX
-        height: parent.height
-        transform: Nudge {
-            id: contentNudge
-
-            metrics: root.metrics
+    Pages {
+        anchors.fill: parent
+        page: {
+            if (root.shell.zoneRegion >= 0)
+                return root.shell.zoneCity < 0 ? "regions" : "cities";
+            return [Shell.AtSections, Shell.AtRows].includes(root.shell.settingsPlace) ? "rows" : `place ${root.shell.settingsPlace}`;
         }
 
         Item {
-            anchors.fill: parent
-            opacity: root.inSections || root.inRows ? 1 : 0
-            visible: opacity > 0
+            id: content
 
-            CrossFade on opacity {}
+            anchors.left: parent.left
+            anchors.leftMargin: root.contentX
+            anchors.right: parent.right
+            anchors.rightMargin: root.metrics.marginX
+            height: parent.height
+            transform: Nudge {
+                id: contentNudge
 
-            RowList {
-                id: rows
-
-                // A header's own height, and the space under it.
-                readonly property real headerRoom: root.metrics.captionLine + root.metrics.space2
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                // The first row is level with the first section, its header
-                // above.
-                y: root.metrics.contentTop - headerRoom
-                height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
                 metrics: root.metrics
-                shell: root.shell
-                focusIndex: root.shell.settingsFocus
+            }
 
-                Repeater {
-                    model: root.shell.settingsRows
+            Item {
+                anchors.fill: parent
+                visible: root.inSections || root.inRows
 
-                    delegate: MenuRow {
-                        id: row
+                RowList {
+                    id: rows
 
-                        required property int index
-                        required property int modelData
-                        readonly property string header: index === root.firstNetwork ? qsTr("Networks") : root.header(modelData)
-                        readonly property bool headed: header !== ""
-                        readonly property var network: root.networkAt(index)
-                        // Whether the search stands in the place of the networks.
-                        readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
+                    // A header's own height, and the space under it.
+                    readonly property real headerRoom: root.metrics.captionLine + root.metrics.space2
 
-                        gapAbove: index > 0 && headed ? root.metrics.space4 : 0
-                        headerHeight: (index === 0 || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
-                        y: rows.places[index]?.top ?? 0
-                        width: rows.width
-                        metrics: root.metrics
-                        icon: network ? root.signalIcon(network) : ""
-                        text: root.label(modelData, network)
-                        textElide: Text.ElideRight
-                        value: root.value(modelData, network)
-                        cycles: value !== "" && !toggles && !opensPage && !network
-                        aligned: network !== null
-                        mark: network?.secured ? "lock-simple" : ""
-                        held: root.isGreyed(modelData, network)
-                        toggles: root.toggles(modelData)
-                        on: root.isOn(modelData)
-                        opensPage: network ? network.known && !held : root.opensPage(modelData)
-                        focused: root.inRows && index === root.shell.settingsFocus && root.showsFocus
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    // The first row is level with the first section, its header
+                    // above.
+                    y: root.metrics.contentTop - headerRoom
+                    height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
+                    metrics: root.metrics
+                    focusIndex: root.shell.settingsFocus
 
-                        UiText {
-                            x: root.metrics.rowPadding
-                            y: -row.headerHeight
+                    Repeater {
+                        model: root.shell.settingsRows
+
+                        delegate: MenuRow {
+                            id: row
+
+                            required property int index
+                            required property int modelData
+                            readonly property string header: index === root.firstNetwork ? qsTr("Networks") : root.header(modelData)
+                            readonly property bool headed: header !== ""
+                            readonly property var network: root.networkAt(index)
+                            // Whether the search stands in the place of the networks.
+                            readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
+
+                            gapAbove: index > 0 && headed ? root.metrics.space4 : 0
+                            headerHeight: (index === 0 || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
+                            y: rows.places[index]?.top ?? 0
+                            width: rows.width
                             metrics: root.metrics
-                            textStyle: UiText.Caption
-                            color: Tokens.textTertiary
-                            text: row.header
-                        }
-
-                        Row {
-                            visible: row.searches
-                            x: root.metrics.rowPadding
-                            y: -height
-                            height: root.metrics.rowHeight
-                            spacing: root.metrics.iconGap
-
-                            Spinner {
-                                visible: row.searches && root.shell.networkSearch === Shell.SearchingNetworks
-                                anchors.verticalCenter: parent.verticalCenter
-                                metrics: root.metrics
-                                size: root.metrics.iconRow
-                                color: Tokens.textTertiary
-                            }
+                            icon: network ? root.signalIcon(network) : ""
+                            text: root.label(modelData, network)
+                            textElide: Text.ElideRight
+                            value: root.value(modelData, network)
+                            cycles: value !== "" && !toggles && !opensPage && !network
+                            aligned: network !== null
+                            mark: network?.secured ? "lock-simple" : ""
+                            held: root.isGreyed(modelData, network)
+                            toggles: root.toggles(modelData)
+                            on: root.isOn(modelData)
+                            opensPage: network ? network.known && !held : root.opensPage(modelData)
+                            focused: root.inRows && index === root.shell.settingsFocus && root.showsFocus
 
                             UiText {
-                                anchors.verticalCenter: parent.verticalCenter
+                                x: root.metrics.rowPadding
+                                y: -row.headerHeight
                                 metrics: root.metrics
+                                textStyle: UiText.Caption
                                 color: Tokens.textTertiary
-                                text: root.shell.networkSearch === Shell.SearchingNetworks ? qsTr("Searching…") : qsTr("No Wi-Fi network in range.")
+                                text: row.header
+                            }
+
+                            Row {
+                                visible: row.searches
+                                x: root.metrics.rowPadding
+                                y: -height
+                                height: root.metrics.rowHeight
+                                spacing: root.metrics.iconGap
+
+                                Spinner {
+                                    visible: row.searches && root.shell.networkSearch === Shell.SearchingNetworks
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    metrics: root.metrics
+                                    size: root.metrics.iconRow
+                                    color: Tokens.textTertiary
+                                }
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    metrics: root.metrics
+                                    color: Tokens.textTertiary
+                                    text: root.shell.networkSearch === Shell.SearchingNetworks ? qsTr("Searching…") : qsTr("No Wi-Fi network in range.")
+                                }
                             }
                         }
                     }
                 }
+
+                UiText {
+                    id: description
+
+                    x: root.metrics.rowPadding
+                    y: root.contentBottom - height
+                    width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+                    metrics: root.metrics
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
+                    visible: root.showsFocus
+                    text: root.description(root.focusedRow)
+                }
             }
 
-            UiText {
-                id: description
+            Loader {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                // Only the screen that shows builds the lists.
+                active: root.visible
 
-                x: root.metrics.rowPadding
-                y: root.contentBottom - height
-                width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+                sourceComponent: TimeZonePages {
+                    shell: root.shell
+                    metrics: root.metrics
+                    showsFocus: root.showsFocus
+                }
+            }
+
+            NetworkPage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
                 metrics: root.metrics
-                color: Tokens.textSecondary
-                wrapMode: Text.Wrap
-                visible: root.showsFocus
-                text: root.description(root.focusedRow)
+                network: root.network
+                focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
+                visible: root.inNetwork
             }
-        }
 
-        UpdatePage {
-            y: root.metrics.contentTop
-            width: parent.width
-            shell: root.shell
-            metrics: root.metrics
-            showsFocus: root.showsFocus && root.onUpdatePage
-            opacity: root.onUpdatePage ? 1 : 0
-            visible: opacity > 0
+            ChoicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                metrics: root.metrics
+                title: qsTr("Language")
+                rows: root.shell.languages.map((name, i) => ({
+                            text: name,
+                            checked: i === root.shell.languageIndex
+                        }))
+                focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
+                showsFocus: root.showsFocus
+                visible: root.inLanguages
+            }
 
-            CrossFade on opacity {}
-        }
+            Item {
+                y: root.metrics.contentTop
+                width: parent.width
+                visible: root.inClock
 
-        Loader {
-            y: root.metrics.contentTop
-            width: parent.width
-            height: root.contentBottom - y
-            // Only the screen that shows builds the lists.
-            active: root.visible
+                UiText {
+                    x: root.metrics.rowPadding
+                    metrics: root.metrics
+                    textStyle: UiText.Heading
+                    text: qsTr("Date and time")
+                }
 
-            sourceComponent: TimeZonePages {
+                Column {
+                    y: root.metrics.headingLine + root.metrics.space4
+                    width: parent.width
+
+                    DateRow {
+                        width: parent.width
+                        shell: root.shell
+                        metrics: root.metrics
+                        focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
+                    }
+
+                    TimeRow {
+                        width: parent.width
+                        shell: root.shell
+                        metrics: root.metrics
+                        focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
+                    }
+                }
+            }
+
+            AboutPage {
+                y: root.metrics.contentTop
+                width: parent.width
                 shell: root.shell
                 metrics: root.metrics
-                showsFocus: root.showsFocus
+                visible: root.shell.settingsPlace === Shell.AtAbout
             }
-        }
-
-        NetworkPage {
-            y: root.metrics.contentTop
-            width: parent.width
-            height: root.contentBottom - y
-            metrics: root.metrics
-            shown: root.inNetwork
-            network: root.network
-            focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
-            opacity: root.inNetwork ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
-        }
-
-        ChoicePage {
-            y: root.metrics.contentTop
-            width: parent.width
-            height: root.contentBottom - y
-            shell: root.shell
-            metrics: root.metrics
-            title: qsTr("Language")
-            rows: root.shell.languages.map((name, i) => ({
-                        text: name,
-                        checked: i === root.shell.languageIndex
-                    }))
-            focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
-            showsFocus: root.showsFocus
-            opacity: root.inLanguages ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
-        }
-
-        Item {
-            y: root.metrics.contentTop
-            width: parent.width
-            opacity: root.inClock ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
-
-            UiText {
-                x: root.metrics.rowPadding
-                metrics: root.metrics
-                textStyle: UiText.Heading
-                text: qsTr("Date and time")
-            }
-
-            Column {
-                y: root.metrics.headingLine + root.metrics.space4
-                width: parent.width
-
-                DateRow {
-                    width: parent.width
-                    shell: root.shell
-                    metrics: root.metrics
-                    focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
-                }
-
-                TimeRow {
-                    width: parent.width
-                    shell: root.shell
-                    metrics: root.metrics
-                    focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
-                }
-            }
-        }
-
-        AboutPage {
-            y: root.metrics.contentTop
-            width: parent.width
-            shell: root.shell
-            metrics: root.metrics
-            opacity: root.shell.settingsPlace === Shell.AtAbout ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
         }
     }
 

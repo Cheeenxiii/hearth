@@ -41,6 +41,9 @@ const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
+const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
+const DISPLAY_DISCONNECTED: Event = compositor("display disconnected", &[]);
+
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
 /// input went before.
 const INPUT_TO_GAME: Event = compositor("intercept mode set", &[GAMEPAD_NAME, ("F_MODE", "1")]);
@@ -55,6 +58,12 @@ const GAMEPAD_NAME: (&str, &str) = ("F_NAME", "Microsoft X-Box 360 pad");
 const CONTROLLERS_REORDERED: Event = Event {
     identifier: "inputplumber",
     message: "Finished reordering target devices",
+    fields: &[],
+};
+
+const FAILURE_SHOWN: Event = Event {
+    identifier: "hearth-recovery",
+    message: "failure screen shown",
     fields: &[],
 };
 
@@ -188,6 +197,11 @@ impl Driver {
         Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
     }
 
+    /// As `start`, on a console whose shell cannot start, up to the failure screen.
+    pub fn start_on_failure(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[FAILURE_SHOWN], handheld)
+    }
+
     fn plug_in_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(events, BOOT_TIMEOUT)?;
@@ -261,7 +275,7 @@ impl Driver {
         self.controller.press(Press::A)?;
         self.wait(&[IMPORT_FINISHED])?;
         self.capture("import-done")?;
-        // Go to home.
+        // OK.
         self.controller.press(Press::A)?;
         self.capture("home-imported")
     }
@@ -294,7 +308,7 @@ impl Driver {
         self.controller.hold(Press::Home)?;
         self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
             .context("the menu did not open over the running game")?;
-        self.capture("home-menu")?;
+        self.capture("quick-access")?;
         self.journal
             .refuse(&[ENGINE_PAUSED])
             .context("the game stopped under the menu")?;
@@ -304,6 +318,36 @@ impl Driver {
         // The suspended game has the focus when home shows.
         self.controller.press(Press::A)?;
         self.wait_for_the_game()
+    }
+
+    /// From a game on the television, chooses Both in the menu's Screen row, which is under
+    /// the volume, and goes back to the game, which applies the choice.
+    pub fn use_both_displays(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // From External, past This screen.
+        self.press_all(&[Press::Down, Press::Right, Press::Right])?;
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_GAME])
+    }
+
+    /// As `capture`, with A held, which the game shows.
+    pub fn capture_play(&mut self, name: &str) -> Result<()> {
+        self.controller.set(Press::A, true)?;
+        self.capture(name)?;
+        self.controller.set(Press::A, false)
+    }
+
+    /// Has the harness unplug the television, and waits until the console has seen it.
+    pub fn unplug_television(&mut self) -> Result<()> {
+        println!("unplug the television");
+        self.wait(&[DISPLAY_DISCONNECTED])
+    }
+
+    /// Has the harness plug the television in again, and waits until the console has seen it.
+    pub fn plug_television_in(&mut self) -> Result<()> {
+        println!("plug the television in");
+        self.wait(&[DISPLAY_CONNECTED])
     }
 
     /// Waits until the suspended game is back in front and running.
@@ -323,8 +367,8 @@ impl Driver {
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, its row, then Update on the stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A, Press::A])?;
+        // Over Factory reset and About: System update, then Update on its stage.
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }
@@ -358,6 +402,15 @@ impl Driver {
 
     /// A on the button of the dialog that erases.
     pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
+    }
+
+    /// From the failure screen, whose first row has the focus, has the console erase
+    /// everything.
+    pub fn erase_after_failure(&mut self) -> Result<()> {
+        self.capture("failure")?;
+        self.press_all(&[Press::Down, Press::A, Press::Right])?;
+        self.capture("failure-dialog")?;
         self.controller.press(Press::A)
     }
 

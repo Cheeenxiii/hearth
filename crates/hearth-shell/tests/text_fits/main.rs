@@ -33,8 +33,8 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
-    Action, Battery, Charge, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest,
-    ScanId, TextSubject, Warning,
+    Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
+    PowerRequest, ScanId, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -65,7 +65,7 @@ const NAMES: [&str; 9] = [
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
-/// The entries of the HOME menu over a game, on a console with every one.
+/// The entries of quick access over a game, on a console with every one.
 const MENU_ENTRIES: usize = 6;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
@@ -112,7 +112,7 @@ fn at_this_scale() -> Result<()> {
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
     profiles(&mut check, scale)?;
-    home_menu(&mut check, scale)?;
+    quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
@@ -186,7 +186,7 @@ impl Check {
     }
 
     fn menu(&mut self, console: &mut Console, shows: &str, scene: &str) {
-        self.view(console, "HomeMenu", shows, scene);
+        self.view(console, "QuickAccess", shows, scene);
     }
 
     fn companion(&mut self, console: &mut Console, scene: &str) {
@@ -252,11 +252,11 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.connect_display();
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
-        ("Display", 7),
-        ("Sound", 1),
+        ("Display", 9),
+        ("Sound", 2),
         ("Controllers", 2),
         ("Language and region", 5),
-        ("System", 4),
+        ("System", 3),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -301,7 +301,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
         let mut console = Console::new(1, scale)?;
         console.presses(&[Action::Down, Action::Right, Action::Accept]);
         console.presses(&[Action::Down; 4]);
-        console.presses(&[Action::Right, Action::Down, Action::Accept]);
+        console.presses(&[Action::Right, Action::Accept]);
         console.plug(1);
         Ok(console)
     };
@@ -313,8 +313,6 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let mut console = open()?;
     console.input(Input::Update(found()));
-    check.home(&mut console, "UpdatePage", "system update, one found");
-    console.press(Action::Accept);
     check.home(&mut console, "UpdateStage", "the update found");
     refuse_without_charger(check, &mut console, "UpdateStage", "the update found");
     console.press(Action::Accept);
@@ -324,13 +322,8 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
         progress: 100,
     }));
     check.home(&mut console, "ProgressBar", "the update being applied");
-    console.press(Action::Back);
-    check.home(&mut console, "UpdatePage", "system update, being applied");
-    console.press(Action::Accept);
     console.input(Input::Update(updates::Report::Ready { version: version() }));
     check.home(&mut console, "UpdateStage", "the update ready");
-    console.press(Action::Back);
-    check.home(&mut console, "UpdatePage", "system update, ready");
     console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     check.home(
         &mut console,
@@ -339,20 +332,15 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     );
 
     for failure in [updates::Failure::Damaged, updates::Failure::NotWritten] {
-        for shows in ["UpdateStage", "UpdatePage"] {
-            let mut console = open()?;
-            console.input(Input::Update(found()));
-            console.presses(&[Action::Accept, Action::Accept]);
-            if shows == "UpdatePage" {
-                console.press(Action::Back);
-            }
-            console.input(Input::Update(updates::Report::Stopped(failure)));
-            check.home(
-                &mut console,
-                shows,
-                &format!("an update that stopped, {failure:?}, {shows}"),
-            );
-        }
+        let mut console = open()?;
+        console.input(Input::Update(found()));
+        console.press(Action::Accept);
+        console.input(Input::Update(updates::Report::Stopped(failure)));
+        check.home(
+            &mut console,
+            "UpdateStage",
+            &format!("an update that stopped, {failure:?}"),
+        );
     }
     Ok(())
 }
@@ -666,7 +654,7 @@ fn profiles(check: &mut Check, scale: UiScale) -> Result<()> {
     Ok(())
 }
 
-fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
+fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.connect_display();
     console.play();
@@ -675,13 +663,13 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
         check.menu(
             &mut console,
             "RowList",
-            &format!("HOME menu, entry {entry}"),
+            &format!("Quick access, entry {entry}"),
         );
         console.press(Action::Right);
         check.menu(
             &mut console,
             "RowList",
-            &format!("HOME menu, entry {entry} changed"),
+            &format!("Quick access, entry {entry} changed"),
         );
         console.press(Action::Down);
     }
@@ -696,6 +684,20 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
         "ConfirmDialog",
         "closing a game that cannot save",
     );
+
+    let mut console = Console::new(3, scale)?;
+    console.play();
+    console.input(Input::Discs(Discs {
+        numbers: vec![1, 2, 3, 4],
+        current: 1,
+        failed: false,
+    }));
+    console.press(Action::Quick);
+    // Change disc, after Volume.
+    console.press(Action::Down);
+    check.menu(&mut console, "RowList", "Quick access on Change disc");
+    console.press(Action::Accept);
+    check.menu(&mut console, "DiscMenu", "discs of a game");
     Ok(())
 }
 
@@ -998,7 +1000,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         console.press(Action::Quick);
         notice(
             &mut console,
-            &format!("the same beside the HOME menu, {exit:?}"),
+            &format!("the same beside quick access, {exit:?}"),
         );
         let mut console = Console::new(3, scale)?;
         console.play();

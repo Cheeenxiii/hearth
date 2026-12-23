@@ -222,6 +222,27 @@
     </message>
 </context>
 <context>
+    <name>DiscMenu</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Change disc</source>
+        <extracomment>The title of the list of the discs of a game that comes on several.</extracomment>
+        <translation>Changer de disque</translation>
+    </message>
+    <message>
+        <source>Disc %L1</source>
+        <extracomment>%1 is the number written on a disc of a game.</extracomment>
+        <translation>Disque %L1</translation>
+    </message>
+</context>
+<context>
     <name>FactoryResetStage</name>
     <message>
         <source>Erase everything</source>
@@ -560,51 +581,6 @@
     </message>
 </context>
 <context>
-    <name>HomeMenu</name>
-    <message>
-        <source>Close game</source>
-        <translation>Fermer le jeu</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <extracomment>Which screens are on.</extracomment>
-        <translation>Écran</translation>
-    </message>
-    <message>
-        <source>Sleep</source>
-        <extracomment>Puts the console to sleep.</extracomment>
-        <translation>Veille</translation>
-    </message>
-    <message>
-        <source>Power</source>
-        <extracomment>Opens the menu to restart or power off.</extracomment>
-        <translation>Alimentation</translation>
-    </message>
-    <message>
-        <source>Adjust</source>
-        <extracomment>What left and right do on the volume.</extracomment>
-        <translation>Régler</translation>
-    </message>
-    <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
-        <source>Played %1</source>
-        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
-        <translation>Temps de jeu&#xa0;: %1</translation>
-    </message>
-    <message>
-        <source>Session %1</source>
-        <extracomment>%1 is how long a game has been played since it started, such as &quot;47 min&quot;.</extracomment>
-        <translation>Session %1</translation>
-    </message>
-    <message>
-        <source>Back</source>
-        <translation>Retour</translation>
-    </message>
-</context>
-<context>
     <name>HomeScreen</name>
     <message>
         <source>Resume</source>
@@ -721,10 +697,6 @@
     <message>
         <source>Open</source>
         <translation>Ouvrir</translation>
-    </message>
-    <message>
-        <source>Go to home</source>
-        <translation>Aller à l’accueil</translation>
     </message>
     <message>
         <source>Choose</source>
@@ -905,6 +877,11 @@
         <extracomment>A file inside another: %1 is its name, %2 the archive&apos;s.</extracomment>
         <translation>%1 dans %2</translation>
     </message>
+    <message>
+        <source>OK</source>
+        <extracomment>Closes a screen that has nothing more to do.</extracomment>
+        <translation>OK</translation>
+    </message>
 </context>
 <context>
     <name>InstallDialog</name>
@@ -922,8 +899,8 @@
         <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
     </message>
     <message>
-        <source>Everything on it will be deleted. This can&apos;t be undone.</source>
-        <translation>Tout son contenu sera supprimé. Cette action est irréversible.</translation>
+        <source>Everything on it will be erased. This can&apos;t be undone.</source>
+        <translation>Tout son contenu sera effacé. Cette action est irréversible.</translation>
     </message>
 </context>
 <context>
@@ -1219,6 +1196,56 @@
     </message>
 </context>
 <context>
+    <name>QuickAccess</name>
+    <message>
+        <source>Change disc</source>
+        <extracomment>Opens the list of the discs of a game that comes on several.</extracomment>
+        <translation>Changer de disque</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <extracomment>Which screens are on.</extracomment>
+        <translation>Écran</translation>
+    </message>
+    <message>
+        <source>Sleep</source>
+        <extracomment>Puts the console to sleep.</extracomment>
+        <translation>Veille</translation>
+    </message>
+    <message>
+        <source>Power</source>
+        <extracomment>Opens the menu to restart or power off.</extracomment>
+        <translation>Alimentation</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <extracomment>What left and right do on the volume.</extracomment>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Played %1</source>
+        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
+        <translation>Temps de jeu&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Session %1</source>
+        <extracomment>%1 is how long a game has been played since it started, such as &quot;47 min&quot;.</extracomment>
+        <translation>Session %1</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+</context>
+<context>
     <name>RecentView</name>
     <message>
         <source>Library</source>
@@ -1232,6 +1259,11 @@
         <source>Import</source>
         <extracomment>A button of home: opens the import of games from a USB drive.</extracomment>
         <translation>Importer</translation>
+    </message>
+    <message>
+        <source>Power</source>
+        <extracomment>The button that opens the menu to sleep, restart or power off.</extracomment>
+        <translation>Alimentation</translation>
     </message>
 </context>
 <context>
@@ -1384,15 +1416,6 @@
         <translation>Image des jeux</translation>
     </message>
     <message>
-        <source>Screens</source>
-        <extracomment>The header of the settings of the console&apos;s and external displays.</extracomment>
-        <translation>Écrans</translation>
-    </message>
-    <message>
-        <source>Accessibility</source>
-        <translation>Accessibilité</translation>
-    </message>
-    <message>
         <source>Software</source>
         <extracomment>The header of what concerns the system itself.</extracomment>
         <translation>Logiciel</translation>
@@ -1468,10 +1491,6 @@
     <message>
         <source>Erases games, profiles, saves and settings.</source>
         <translation>Efface les jeux, les profils, les sauvegardes et les réglages.</translation>
-    </message>
-    <message>
-        <source>Reset</source>
-        <translation>Réinitialiser</translation>
     </message>
     <message>
         <source>Known</source>
@@ -1551,6 +1570,19 @@
     <message>
         <source>No Wi-Fi network in range.</source>
         <translation>Aucun réseau Wi-Fi à portée.</translation>
+    </message>
+    <message>
+        <source>Sleep after on this screen</source>
+        <extracomment>&quot;This screen&quot; is the console&apos;s own.</extracomment>
+        <translation>Mise en veille sur cet écran après</translation>
+    </message>
+    <message>
+        <source>Sleep after on a TV</source>
+        <translation>Mise en veille sur un téléviseur après</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Volume</translation>
     </message>
 </context>
 <context>
@@ -1972,6 +2004,11 @@
         <translation>Attendez la fin de l’importation</translation>
     </message>
     <message>
+        <source>The disc couldn&apos;t be changed</source>
+        <extracomment>The player chose another disc of the open game, which could not be read.</extracomment>
+        <translation>Le disque n’a pas pu être changé</translation>
+    </message>
+    <message>
         <source>The profile couldn&apos;t be added</source>
         <translation>Le profil n’a pas pu être ajouté</translation>
     </message>
@@ -2280,42 +2317,6 @@
     </message>
 </context>
 <context>
-    <name>UpdatePage</name>
-    <message>
-        <source>System update</source>
-        <translation>Mise à jour du système</translation>
-    </message>
-    <message>
-        <source>Version</source>
-        <translation>Version</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>Redémarrer</translation>
-    </message>
-    <message>
-        <source>Keep the USB drive connected until the update is ready.</source>
-        <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
-    </message>
-    <message>
-        <source>Ready, restart to finish</source>
-        <translation>Prête, redémarrez pour terminer</translation>
-    </message>
-    <message>
-        <source>Update stopped</source>
-        <translation>Mise à jour interrompue</translation>
-    </message>
-    <message>
-        <source>Plug in a USB drive that holds an update.</source>
-        <translation>Branchez une clé USB qui contient une mise à jour.</translation>
-    </message>
-    <message>
-        <source>Install version</source>
-        <extracomment>The version of the system that the update brings follows.</extracomment>
-        <translation>Installer la version</translation>
-    </message>
-</context>
-<context>
     <name>UpdateStage</name>
     <message>
         <source>Update</source>
@@ -2385,7 +2386,17 @@
     </message>
     <message>
         <source>OK</source>
+        <extracomment>Closes a screen that has nothing more to do.</extracomment>
         <translation>OK</translation>
+    </message>
+    <message>
+        <source>Plug in a USB drive that holds an update.</source>
+        <translation>Branchez une clé USB qui contient une mise à jour.</translation>
+    </message>
+    <message>
+        <source>Plug in a USB drive that holds an update. This console has version %1.</source>
+        <extracomment>%1 is the version of the system of the console.</extracomment>
+        <translation>Branchez une clé USB qui contient une mise à jour. Cette console a la version %1.</translation>
     </message>
 </context>
 <context>

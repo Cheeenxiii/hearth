@@ -1,4 +1,5 @@
-//! Wi-Fi from its first use: turned on, joined, left and forgotten.
+//! A cable that connects from the first start, turned off and on, then Wi-Fi from its first
+//! use: turned on, joined, left and forgotten.
 
 use std::fs;
 use std::path::Path;
@@ -10,7 +11,8 @@ use anyhow::{Context, Result, bail};
 use async_io::Timer;
 use futures_util::future::{self, Either};
 use hearth_wireless::network::{
-    Command, Event, Failure, Link, Network, NetworkId, Passphrase, Security, Ssid, Wifi, serve,
+    Command, Event, Failure, Link, Network, NetworkId, Passphrase, Security, Ssid, State, Wifi,
+    Wired, WiredLink, serve,
 };
 
 use crate::service::Service;
@@ -22,6 +24,8 @@ const HIDDEN: &str = "Hearth hidden";
 const PASSWORD: &str = "correct horse battery";
 /// A name that no network has.
 const NOWHERE: &str = "Hearth nowhere";
+/// NetworkManager restarts when this file appears (`xtask/src/vm/guest.rs`).
+const RESTART: &str = "/run/hearth/vm-restart-network";
 /// NetworkManager joins a known network within seconds of finding it.
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
 
@@ -39,8 +43,8 @@ pub async fn check() -> Result<()> {
 }
 
 async fn join(service: Service<Command, Event>) -> Result<()> {
-    wait_wifi(&service, "wifi-off-at-first", |wifi| !wifi.enabled).await?;
     let name = hostname()?;
+    check_cable(&service).await?;
     service.send(Command::SetWifi(true)).await?;
     service.send(Command::Scan(true)).await?;
     let secured = |name: &str| -> Result<NetworkId> {
@@ -143,6 +147,47 @@ async fn join(service: Service<Command, Event>) -> Result<()> {
     wait_wifi(&service, "wifi-off", |wifi| !wifi.enabled).await
 }
 
+/// The cable that is plugged in from the start.
+async fn check_cable(service: &Service<Command, Event>) -> Result<()> {
+    let is = |event: &Event, enabled, link| {
+        state(event).and_then(|state| state.wired) == Some(Wired { enabled, link })
+    };
+    let connected = |event: &Event| is(event, true, WiredLink::Connected).then_some(());
+    let off = |event: &Event| is(event, false, WiredLink::Disconnected).then_some(());
+
+    let wifi_on = service
+        .wait("cable-connected-at-first", |event| {
+            connected(event)?;
+            Some(wifi(event)?.enabled)
+        })
+        .await?;
+    if wifi_on {
+        bail!("Wi-Fi is on at first");
+    }
+    println!("check=wifi-off-at-first");
+
+    service.send(Command::SetWired(false)).await?;
+    service.wait("cable-off", off).await?;
+    fs::write(RESTART, "").context(RESTART)?;
+    service
+        .wait("network-service-gone", |event| {
+            matches!(event, Event::State(None)).then_some(())
+        })
+        .await?;
+    service.wait("cable-off-after-restart", off).await?;
+    service
+        .stays("cable-off-for-good", LONG_ENOUGH, |event| {
+            state(event).is_none_or(|state| state.wired.is_some_and(|wired| wired.enabled))
+        })
+        .await?;
+
+    service.send(Command::SetWired(true)).await?;
+    service.wait("cable-on-again", connected).await?;
+    // The checks of Wi-Fi go without it.
+    service.send(Command::SetWired(false)).await?;
+    service.wait("cable-off-again", off).await
+}
+
 fn join_with(network: &NetworkId, password: &str) -> Result<Command> {
     Ok(Command::Join {
         network: network.clone(),
@@ -224,11 +269,15 @@ fn join_known(network: &NetworkId) -> Command {
     }
 }
 
-fn wifi(event: &Event) -> Option<&Wifi> {
+fn state(event: &Event) -> Option<&State> {
     match event {
-        Event::State(state) => state.as_ref()?.wifi.as_ref(),
+        Event::State(state) => state.as_ref(),
         _ => None,
     }
+}
+
+fn wifi(event: &Event) -> Option<&Wifi> {
+    state(event)?.wifi.as_ref()
 }
 
 fn find<'a>(wifi: &'a Wifi, id: &NetworkId) -> Option<&'a Network> {

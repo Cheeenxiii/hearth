@@ -1,6 +1,6 @@
 //! The C++ host of the shell's windows (`cpp/shell_host.h`): the
-//! `hearth_shell_v1` connection on Qt's own `wl_display`, the home, HOME
-//! menu and notice windows with their roles, keyboard input, the tick
+//! `hearth_shell_v1` connection on Qt's own `wl_display`, the home, quick
+//! access and notice windows with their roles, keyboard input, the tick
 //! timer and the service manager's readiness and watchdog.
 
 use cxx::UniquePtr;
@@ -8,8 +8,8 @@ use cxx_qt::{CxxQtThread, Threading};
 
 use crate::bridge::controller::ShellController;
 use crate::importer::Finds;
-use crate::service::notify_watchdog;
 use crate::state::ScanId;
+use hearth_system::service::notify_watchdog;
 
 #[cxx::bridge(namespace = "hearth")]
 mod ffi {

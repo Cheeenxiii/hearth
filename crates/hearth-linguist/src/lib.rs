@@ -101,6 +101,14 @@ pub fn check(root: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// The locales that the crate at `root` has translations for.
+pub fn locales(root: &Path) -> Result<Vec<String>> {
+    Ok(translations(root)?
+        .into_iter()
+        .map(|translation| translation.locale)
+        .collect())
+}
+
 /// The translation files of the crate at `root`, in the order of their locales.
 fn translations(root: &Path) -> Result<Vec<Translation>> {
     let directory = root.join("translations");

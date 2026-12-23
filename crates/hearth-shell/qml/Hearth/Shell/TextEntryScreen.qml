@@ -4,7 +4,7 @@ import Hearth.Shell
 
 // T8 Text entry: asks for one line of text, with the on-screen keyboard.
 // Specification: docs/design/keyboard.md.
-Rectangle {
+Item {
     id: root
 
     required property ShellController shell
@@ -12,19 +12,8 @@ Rectangle {
     // Whether no layer is over text entry.
     required property bool active
     readonly property TextEntryView entry: shell.textEntry
-    // Whether nothing behind it shows, so that it need not be drawn.
-    readonly property bool covers: opacity === 1
 
-    color: Tokens.bgBase
-    opacity: entry.open ? 1 : 0
-    visible: opacity > 0
-
-    Behavior on opacity {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
+    visible: entry.open
 
     StatusBar {
         metrics: root.metrics
@@ -124,7 +113,7 @@ Rectangle {
         enabled: root.entry.open && root.active
 
         function onBoundaryReached(direction) {
-            if (direction === Shell.InPlace)
+            if (direction === Controller.InPlace)
                 field.nudge();
             else
                 keyboard.nudge(direction);

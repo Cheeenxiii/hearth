@@ -12,20 +12,13 @@ Item {
     required property bool showsFocus
 
     component Page: ChoicePage {
-        required property bool open
-
         anchors.fill: parent
-        shell: root.shell
         metrics: root.metrics
         showsFocus: root.showsFocus
-        opacity: open ? 1 : 0
-        visible: opacity > 0
-
-        CrossFade on opacity {}
     }
 
     Page {
-        open: root.shell.zoneRegion >= 0 && root.shell.zoneCity < 0
+        visible: root.shell.zoneRegion >= 0 && root.shell.zoneCity < 0
         title: qsTr("Time zone")
         rows: root.shell.zoneRegions.map(region => ({
                     text: Strings.zoneRegion(region)
@@ -34,17 +27,8 @@ Item {
     }
 
     Page {
-        // Kept while the page fades out.
-        property int region
-
-        Binding on region {
-            when: root.shell.zoneRegion >= 0
-            value: root.shell.zoneRegions[root.shell.zoneRegion] ?? -1
-            restoreMode: Binding.RestoreNone
-        }
-
-        open: root.shell.zoneCity >= 0
-        title: Strings.zoneRegion(region)
+        visible: root.shell.zoneCity >= 0
+        title: Strings.zoneRegion(root.shell.zoneRegions[root.shell.zoneRegion] ?? -1)
         rows: root.shell.zoneCities.map((city, i) => ({
                     text: city.name,
                     value: Strings.offset(city.offset),

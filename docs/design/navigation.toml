@@ -6,7 +6,7 @@
 version = 17
 root = "Home Recent"
 start = "Boot"
-home_menu = "HOME menu"
+quick_access = "Quick access"
 playing = "Playing"
 writes = ["Installer: Installing", "Update (applying)", "Import: Copy"]
 sections = ["Display", "Sound", "Controllers", "Network", "Games", "Storage", "Language and region", "System"]
@@ -22,7 +22,7 @@ event = "power-key-short"
 phases = ["shell", "first-boot", "installer"]
 when = "not sleep-available, not write-in-progress, not request-pending, not no-controller"
 target = "Power menu"
-over = "home-menu-if-playing"
+over = "quick-access-if-playing"
 
 [[global_event]]
 event = "power-key-short"
@@ -32,6 +32,26 @@ effect = "nothing: nobody can use the power menu"
 
 [[global_event]]
 event = "power-key-short"
+phases = ["shell", "installer"]
+when = "write-in-progress"
+target = "Notice"
+effect = "the notice Wait until <operation> finishes; nothing else"
+
+[[global_event]]
+event = "power-key-held"
+phases = ["shell", "first-boot", "installer"]
+when = "not write-in-progress, not request-pending, not no-controller"
+target = "Power menu"
+over = "quick-access-if-playing"
+
+[[global_event]]
+event = "power-key-held"
+phases = ["shell", "first-boot", "installer"]
+when = "not write-in-progress, not request-pending, no-controller"
+effect = "nothing: nobody can use the power menu"
+
+[[global_event]]
+event = "power-key-held"
 phases = ["shell", "installer"]
 when = "write-in-progress"
 target = "Notice"
@@ -134,13 +154,13 @@ effect = "the copy stops as when the drive is removed mid-copy; notice USB drive
 event = "update-ready"
 phases = ["shell"]
 target = "Notice"
-effect = "Settings > System > System update shows Ready with its Restart row"
+effect = "Settings > System > System update opens Ready"
 
 [[global_event]]
 event = "update-stopped"
 phases = ["shell"]
 target = "Notice"
-effect = "Settings > System > System update shows the status line Update stopped"
+effect = "Settings > System > System update opens Stopped"
 
 [[global_event]]
 event = "notice"
@@ -151,7 +171,7 @@ effect = "any other event that has a notice"
 [[global_event]]
 event = "level-key"
 phases = ["shell", "first-boot", "installer"]
-when = "not home-menu-open"
+when = "not quick-access-open"
 target = "Level indicator"
 
 [[global_event]]
@@ -399,6 +419,18 @@ hint = "Import"
 button = "A"
 on = "button:Settings"
 target = "Settings"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "button:Power"
+when = "not write-in-progress"
+target = "Power menu"
+hint = "Open"
+[[node.action]]
+button = "A"
+on = "button:Power"
+when = "write-in-progress"
+effect = "greyed: notice Wait until <operation> finishes"
 hint = "Open"
 
 [[node]]
@@ -855,11 +887,11 @@ hint = ""
 clears_stack = true
 
 [[node]]
-id = "HOME menu"
+id = "Quick access"
 kind = "layer"
 template = "T5"
 phase = ["shell", "first-boot", "installer"]
-spec = "experience.md#the-home-menu"
+spec = "experience.md#quick-access"
 entry.fresh = "fixed:row:Volume"
 entry.return = "opener"
 back = "pop"
@@ -871,6 +903,12 @@ on = "entry:Sleep"
 when = "sleep-available, not write-in-progress, not request-pending"
 effect = "request sleep from logind"
 request = "sleep"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "entry:Change disc"
+when = "game-in-front, several-discs, not request-pending"
+target = "Change disc"
 hint = "Choose"
 [[node.action]]
 button = "A"
@@ -913,6 +951,32 @@ effect = "the matching notice; the menu stays"
 hint = ""
 
 [[node]]
+id = "Change disc"
+kind = "layer"
+template = "T6"
+spec = "experience.md#change-disc"
+entry.fresh = "current-value"
+entry.return = "stable-id"
+back = "pop"
+home = "clear"
+menu = "close-all"
+ends_with_game = true
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "disc-in-drive"
+target = "pop"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:choice"
+when = "not disc-in-drive"
+target = "Playing"
+effect = "put the disc in the drive of the game's console"
+hint = "Choose"
+clears_stack = true
+
+[[node]]
 id = "Power menu"
 kind = "layer"
 template = "T6"
@@ -945,6 +1009,11 @@ when = "not write-in-progress, not request-pending"
 effect = "request power off"
 request = "power-off"
 hint = "Choose"
+[[node.action]]
+button = "event:sleep-timer"
+when = "sleep-available, not write-in-progress, not request-pending"
+effect = "request sleep from logind, after 10 s without a press"
+hint = ""
 [[node.action]]
 button = "event:request-refused"
 effect = "the matching notice; the menu stays"
@@ -998,11 +1067,16 @@ effect = "the screen comes back, and the gamepad is paired"
 hint = ""
 [[node.action]]
 button = "event:no-controller"
-effect = "nothing: controllers that turn themselves off light no screen; a gamepad in pairing mode, or the power key where it asks for no sleep, shows the no-controller state"
+effect = "nothing: controllers that turn themselves off light no screen; a gamepad in pairing mode, or the power key where it does not ask for sleep, shows the no-controller state"
 hint = ""
 [[node.action]]
 button = "event:power-key-short"
 when = "no-controller, not sleep-available, not write-in-progress"
+target = "No-controller state"
+hint = ""
+[[node.action]]
+button = "event:power-key-held"
+when = "no-controller, not write-in-progress"
 target = "No-controller state"
 hint = ""
 [[node.action]]
@@ -1267,11 +1341,6 @@ target = "Date and time page"
 hint = "Choose"
 [[node.action]]
 button = "A"
-on = "row:System update"
-target = "Update page"
-hint = "Choose"
-[[node.action]]
-button = "A"
 on = "row:About"
 target = "About"
 hint = "Choose"
@@ -1279,6 +1348,36 @@ hint = "Choose"
 button = "A"
 on = "row:Factory reset"
 target = "Factory reset (explain)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:System update"
+when = "update-running"
+target = "Update (applying)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:System update"
+when = "update-ready, not update-running"
+target = "Update (ready)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:System update"
+when = "update-stopped, not update-running, not update-ready"
+target = "Update (stopped)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:System update"
+when = "update-found, not update-running, not update-ready, not update-stopped"
+target = "Update (found)"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:System update"
+when = "not update-found, not update-running, not update-ready, not update-stopped"
+target = "Update (none)"
 hint = "Choose"
 [[node.action]]
 button = "A"
@@ -2016,35 +2115,6 @@ effect = "the previous value; the network sets the clock"
 hint = ""
 
 [[node]]
-id = "Update page"
-kind = "screen"
-template = "T3"
-spec = "lifecycle.md#update"
-entry.fresh = "first"
-entry.return = "opener"
-back = "pop"
-home = "clear"
-menu = "open"
-[[node.action]]
-button = "A"
-on = "row:Install version"
-when = "update-found, not update-running, not update-ready"
-target = "Update (found)"
-hint = "Choose"
-[[node.action]]
-button = "A"
-on = "row:Install version"
-when = "update-running"
-target = "Update (applying)"
-hint = "Choose"
-[[node.action]]
-button = "A"
-on = "row:Restart"
-when = "update-ready"
-target = "Update (ready)"
-hint = "Choose"
-
-[[node]]
 id = "About"
 kind = "screen"
 template = "T3"
@@ -2395,6 +2465,7 @@ hint = "Stop importing"
 [[node.action]]
 button = "event:copy-done"
 target = "Import: Done"
+effect = "home's focus goes to the first game imported, for when the import closes; so do the other ends of a copy on screen"
 hint = ""
 [[node.action]]
 button = "event:drive-removed"
@@ -2416,14 +2487,14 @@ spec = "content.md#import"
 entry.fresh = "primary-action"
 entry.return = "opener"
 back = "flow-opener"
+back_hint = "OK"
 home = "clear"
 menu = "open"
 [[node.action]]
 button = "A"
-on = "button:Go to home"
-target = "Home Recent"
-hint = "Go to home"
-clears_stack = true
+on = "button:OK"
+target = "flow-opener"
+hint = "OK"
 [[node.action]]
 button = "up-down"
 when = "long-list"
@@ -2449,14 +2520,14 @@ spec = "content.md#import"
 entry.fresh = "primary-action"
 entry.return = "opener"
 back = "flow-opener"
+back_hint = "OK"
 home = "clear"
 menu = "open"
 [[node.action]]
 button = "A"
-on = "button:Go to home"
-target = "Home Recent"
-hint = "Go to home"
-clears_stack = true
+on = "button:OK"
+target = "flow-opener"
+hint = "OK"
 [[node.action]]
 button = "event:drive-present"
 target = "Import: Choose"
@@ -2472,6 +2543,7 @@ spec = "content.md#import"
 entry.fresh = "first"
 entry.return = "opener"
 back = "flow-opener"
+back_hint = "OK"
 home = "clear"
 menu = "open"
 [[node.action]]
@@ -2482,10 +2554,9 @@ target = "Storage games"
 hint = "Choose"
 [[node.action]]
 button = "A"
-on = "button:Go to home"
-target = "Home Recent"
-hint = "Go to home"
-clears_stack = true
+on = "button:OK"
+target = "flow-opener"
+hint = "OK"
 [[node.action]]
 button = "event:drive-removed"
 when = "read-drive"
@@ -2934,6 +3005,23 @@ effect = "notice The console couldn't power off"
 hint = ""
 
 [[node]]
+id = "Update (none)"
+kind = "step"
+template = "T4"
+flow = "Update"
+spec = "lifecycle.md#update"
+entry.fresh = "none"
+entry.return = "opener"
+back = "flow-opener"
+home = "clear"
+menu = "open"
+[[node.action]]
+button = "event:update-found"
+target = "Update (found)"
+effect = "a drive that is connected holds an update"
+hint = ""
+
+[[node]]
 id = "Update (found)"
 kind = "step"
 template = "T4"
@@ -2964,9 +3052,14 @@ target = "flow-opener"
 hint = "Later"
 [[node.action]]
 button = "event:drive-removed"
-when = "read-drive"
-target = "flow-opener"
-effect = "the drive it reads is gone; notice USB drive removed"
+when = "read-drive, not other-update"
+target = "Update (none)"
+hint = ""
+[[node.action]]
+button = "event:drive-removed"
+when = "read-drive, other-update"
+target = "Update (found)"
+effect = "the update of another drive"
 hint = ""
 
 [[node]]

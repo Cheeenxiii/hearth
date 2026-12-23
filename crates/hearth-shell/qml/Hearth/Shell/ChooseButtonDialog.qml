@@ -9,35 +9,9 @@ import Hearth.Shell
 DialogTemplate {
     id: root
 
-    // Kept while the dialog fades out.
-    property int place: -1
-    property int mark: -1
-    property var choices: []
-    property int choiceFocus: -1
-
-    Binding on place {
-        when: root.shown
-        value: root.shell.controllerButtons[root.shell.buttonsFocus]?.place ?? -1
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on mark {
-        when: root.shown
-        value: root.shell.controllerButtons[root.shell.buttonsFocus]?.mark ?? -1
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on choices {
-        when: root.shown
-        value: root.shell.gameButtonChoices
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on choiceFocus {
-        when: root.shown
-        value: root.shell.buttonChoiceFocus
-        restoreMode: Binding.RestoreNone
-    }
+    readonly property var button: shell.controllerButtons[shell.buttonsFocus]
+    readonly property int place: button?.place ?? -1
+    readonly property int mark: button?.mark ?? -1
 
     shown: shell.choosingButton
     cardWidth: metrics.choiceWidth
@@ -86,11 +60,10 @@ DialogTemplate {
 
             anchors.fill: parent
             metrics: root.metrics
-            shell: root.shell
-            focusIndex: root.choiceFocus
+            focusIndex: root.shell.buttonChoiceFocus
 
             Repeater {
-                model: root.choices
+                model: root.shell.gameButtonChoices
 
                 delegate: RowFrame {
                     id: row
@@ -102,7 +75,7 @@ DialogTemplate {
                     y: list.places[index]?.top ?? 0
                     width: list.width
                     metrics: root.metrics
-                    focused: index === root.choiceFocus && root.active
+                    focused: index === root.shell.buttonChoiceFocus && root.active
 
                     UiText {
                         anchors.left: parent.left

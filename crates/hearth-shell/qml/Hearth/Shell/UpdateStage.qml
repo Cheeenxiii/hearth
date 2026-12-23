@@ -9,10 +9,9 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step, its version and its failure show until the stage has faded out.
-    property int step: Shell.UpdateStageFound
-    property string version
-    property int end: Shell.NoEnd
+    readonly property int step: shell.updateStep
+    readonly property string version: shell.updateVersion
+    readonly property int end: shell.updateEnd
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -21,6 +20,7 @@ StageTemplate {
         case Shell.UpdateStageReady:
             return [qsTr("Restart"), qsTr("Later")];
         case Shell.UpdateStageStopped:
+            //: Closes a screen that has nothing more to do.
             return [qsTr("OK")];
         default:
             return [];
@@ -42,8 +42,17 @@ StageTemplate {
         ];
     }
 
-    // The subject of the failure.
-    icon: step !== Shell.UpdateStageStopped ? "" : end === Shell.UpdateNotWritten ? "hard-drive" : "usb"
+    // What the stage waits for, or the subject of the failure.
+    icon: {
+        switch (step) {
+        case Shell.UpdateStageWaiting:
+            return "usb";
+        case Shell.UpdateStageStopped:
+            return end === Shell.UpdateNotWritten ? "hard-drive" : "usb";
+        default:
+            return "";
+        }
+    }
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:
@@ -58,6 +67,13 @@ StageTemplate {
     }
     body: {
         switch (step) {
+        case Shell.UpdateStageWaiting:
+            if (shell.updateDamaged)
+                return Strings.updateEnd(Shell.UpdateFilesDamaged);
+            if (shell.consoleVersion === "")
+                return qsTr("Plug in a USB drive that holds an update.");
+            //: %1 is the version of the system of the console.
+            return qsTr("Plug in a USB drive that holds an update. This console has version %1.").arg(shell.consoleVersion);
         case Shell.UpdateStageApplying:
             return qsTr("Keep the USB drive connected until the update is ready.");
         case Shell.UpdateStageReady:
@@ -78,24 +94,6 @@ StageTemplate {
             return "";
         //: %1 is the title of a game.
         return qsTr("Restarting closes %1. Progress since the game's last save will be lost.").arg(shell.titleName(shell.suspendedGame));
-    }
-
-    Binding on step {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateStep
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on version {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateVersion
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on end {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateEnd
-        restoreMode: Binding.RestoreNone
     }
 
     Column {

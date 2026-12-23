@@ -15,7 +15,7 @@ Rectangle {
     signal caretRequested(int position)
 
     function nudge() {
-        push.play(Shell.InPlace);
+        push.play(Controller.InPlace);
     }
 
     implicitHeight: Math.max(metrics.textFieldHeight, line.implicitHeight + 2 * metrics.space3)

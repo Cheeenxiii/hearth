@@ -25,7 +25,7 @@ use crate::library::Library;
 use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
-use crate::settings::{ScreenOff, SleepAfter, UiScale};
+use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -104,6 +104,7 @@ fn attended() -> Settings {
     let mut settings = Settings::default();
     settings.preferences.screen_off = ScreenOff::Never;
     settings.preferences.sleep_after = SleepAfter::Never;
+    settings.preferences.sleep_after_on_tv = SleepAfterOnTv::Never;
     settings
 }
 
@@ -354,14 +355,14 @@ fn home() -> Screen {
 }
 
 fn menu_over_game() -> Screen {
-    Screen::HomeMenu {
+    Screen::QuickAccess {
         over: MenuOver::Game,
         dialog: None,
     }
 }
 
 fn menu_over_home() -> Screen {
-    Screen::HomeMenu {
+    Screen::QuickAccess {
         over: MenuOver::Home {
             options: None,
             dialog: None,
@@ -551,7 +552,7 @@ fn a_hold_and_quick_open_the_menu_over_home_and_closing_it_gives_focus_back() ->
     assert_eq!(console.hold_home(), [Effect::MapMenu, Effect::ReadConsole]);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
@@ -1016,6 +1017,148 @@ fn resuming_before_home_is_in_front_keeps_the_menu_until_the_game_is() -> TestRe
     Ok(())
 }
 
+/// The discs numbered `numbers`, the one at `current` in the drive.
+fn drive(numbers: &[u32], current: usize) -> Discs {
+    Discs {
+        numbers: numbers.to_vec(),
+        current,
+        failed: false,
+    }
+}
+
+/// Discs 1 and 3 of game 3, in front, the first one in the drive.
+fn playing_two_discs() -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(20)?;
+    console.play(3, UNIT);
+    console.input(Input::Discs(drive(&[1, 3], 0)));
+    Ok(console)
+}
+
+#[test]
+fn the_menu_offers_other_discs_only_over_a_game_that_has_some() -> TestResult {
+    let offers = |console: &Console| {
+        console
+            .shell
+            .menu_entries()
+            .contains(&MenuEntry::ChangeDisc)
+    };
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    assert_eq!(console.screen(), &menu_over_game());
+    assert!(offers(&console));
+
+    console.input(Input::Discs(drive(&[1], 0)));
+    assert!(!offers(&console));
+    console.input(Input::Discs(drive(&[1, 3], 0)));
+    console.press(Action::Quick);
+
+    console.press(Action::Guide);
+    console.input(Input::Foreground(None));
+    console.press(Action::Quick);
+    assert_eq!(console.screen(), &menu_over_home());
+    assert!(!offers(&console), "the game is not in front");
+    Ok(())
+}
+
+#[test]
+fn another_disc_goes_in_and_the_game_goes_on() -> TestResult {
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    assert_eq!(console.choose(MenuEntry::ChangeDisc), []);
+    assert_eq!(console.shell.disc_menu(), Some(0));
+    assert_eq!(
+        console.press(Action::Up),
+        [Effect::Boundary(Some(Direction::Up))]
+    );
+    assert_eq!(console.press(Action::Down), []);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&Effect::ChangeDisc(1)), "{effects:?}");
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.shell.disc_menu(), None);
+
+    console.input(Input::Discs(drive(&[1, 3], 1)));
+    console.press(Action::Quick);
+    console.choose(MenuEntry::ChangeDisc);
+    assert_eq!(console.shell.disc_menu(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn the_disc_in_the_drive_and_back_lead_back_to_the_menu() -> TestResult {
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    for action in [Action::Accept, Action::Back] {
+        console.choose(MenuEntry::ChangeDisc);
+        assert_eq!(console.press(action), []);
+        assert_eq!(console.shell.disc_menu(), None);
+        assert_eq!(console.screen(), &menu_over_game());
+        assert_eq!(console.shell.menu_entry(), Some(MenuEntry::ChangeDisc));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_disc_that_cannot_go_in_is_told_and_can_be_put_in_again() -> TestResult {
+    let mut console = playing_two_discs()?;
+    let failed = Discs {
+        failed: true,
+        ..drive(&[1, 3], 0)
+    };
+    console.input(Input::Discs(drive(&[1, 3], 1)));
+    console.input(Input::Discs(failed.clone()));
+    assert_eq!(console.notices(), [(NoticeKind::DiscNotChanged, 3)]);
+    console.wait(FAILURE_MS);
+    console.input(Input::Discs(failed));
+    assert_eq!(console.notices(), [], "it was told");
+
+    console.press(Action::Quick);
+    console.choose(MenuEntry::ChangeDisc);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&Effect::ChangeDisc(0)), "{effects:?}");
+
+    console.input(Input::DiscNotTaken);
+    assert_eq!(console.notices(), [(NoticeKind::DiscNotChanged, 3)]);
+    Ok(())
+}
+
+#[test]
+fn the_discs_told_before_a_recovered_game_is_adopted_are_offered_then() -> TestResult {
+    let mut shell = opened(library(10)?, Settings::default());
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Discs(drive(&[1, 3], 0)));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::Pressed(Action::Quick));
+    assert_eq!(shell.screen(), &menu_over_game());
+    assert!(shell.menu_entries().contains(&MenuEntry::ChangeDisc));
+    Ok(())
+}
+
+#[test]
+fn the_list_of_discs_closes_with_its_game() -> TestResult {
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    console.choose(MenuEntry::ChangeDisc);
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(console.shell.disc_menu(), None);
+    assert_eq!(console.screen(), &menu_over_home());
+    console.press(Action::Quick);
+
+    console.play(4, OTHER_UNIT);
+    console.press(Action::Quick);
+    assert!(
+        !console
+            .shell
+            .menu_entries()
+            .contains(&MenuEntry::ChangeDisc)
+    );
+    Ok(())
+}
+
 #[test]
 fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
     let mut console = Console::new(20)?;
@@ -1027,7 +1170,7 @@ fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Game,
             dialog: Some(Dialog {
                 confirm: Confirm::Close,
@@ -1134,7 +1277,7 @@ fn home_over_the_switch_dialog_opens_the_menu_and_gives_the_dialog_back() -> Tes
     );
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: switch
@@ -1203,7 +1346,7 @@ fn a_game_that_ends_under_the_menu_over_home_leaves_it_open() -> TestResult {
     );
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
@@ -1304,14 +1447,14 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
     assert_eq!(console.exit(Exit::DisplayLost, UNIT), []);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
             },
             dialog: None
         },
-        "the HOME menu stays, over home"
+        "quick access stays, over home"
     );
     assert_eq!(console.notices()[0], (NoticeKind::DisplayLost, 3));
     console.press(Action::Back);
@@ -1528,7 +1671,7 @@ fn a_game_lost_track_of_during_play_brings_home_to_the_front() -> TestResult {
     assert_eq!(console.input(Input::GameLost), [Effect::ShowHome]);
     assert!(matches!(
         console.screen(),
-        Screen::HomeMenu {
+        Screen::QuickAccess {
             over: MenuOver::Home { .. },
             ..
         }
@@ -1964,7 +2107,7 @@ fn the_menu_over_the_spinner_lets_the_launch_go_on() -> TestResult {
     );
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Launching(Launch {
                 game: 2,
                 spinner: Spinner::Shown,
@@ -2000,7 +2143,7 @@ fn a_launch_that_fails_under_the_menu_leaves_the_menu_over_its_screen() -> TestR
     console.input(Input::GameStartFailed(None));
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
@@ -2476,7 +2619,7 @@ fn home_again_before_home_is_in_front_keeps_the_menu() -> TestResult {
     assert_eq!(console.input(Input::Foreground(None)), []);
     assert!(matches!(
         console.screen(),
-        Screen::HomeMenu {
+        Screen::QuickAccess {
             over: MenuOver::Home { .. },
             ..
         }
@@ -2504,7 +2647,7 @@ fn home_again_while_a_closed_game_leaves_keeps_the_menu() -> TestResult {
         "the game stops once home is in front; the menu stays"
     );
     assert_eq!(console.end(Exit::Normal), []);
-    assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+    assert!(matches!(console.screen(), Screen::QuickAccess { .. }));
     assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
     Ok(())
 }
@@ -2689,7 +2832,7 @@ fn a_launch_is_cancellable_by_its_own_spinner_only() -> TestResult {
     console.wait(SPINNER_AFTER_MS);
     assert!(console.shell.launch_cancellable());
     console.press(Action::Quick);
-    assert!(!console.shell.launch_cancellable(), "under the HOME menu");
+    assert!(!console.shell.launch_cancellable(), "under quick access");
     Ok(())
 }
 
@@ -3144,7 +3287,7 @@ fn a_row_of_the_menu_that_goes_and_returns_under_the_power_menu_keeps_its_focus(
     Ok(())
 }
 
-/// Opens the power menu from the HOME menu, over home.
+/// Opens the power menu from quick access, over home.
 fn power_menu_over_home() -> Result<Console, InvalidGameId> {
     let mut console = Console::new(3)?;
     console.press(Action::Quick);
@@ -4087,7 +4230,7 @@ fn a_setting_changes_once_a_press_and_is_stored() -> TestResult {
 }
 
 #[test]
-fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
+fn quick_access_over_settings_gives_them_back_or_leads_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(1, UNIT);
     console.open_settings();
@@ -4099,7 +4242,10 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), place);
-    assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::ReducedMotion)
+    );
 
     console.press(Action::Quick);
     console.press(Action::Guide);
@@ -4190,7 +4336,7 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     );
 
     console.press(Action::Quick);
-    assert_eq!(console.shell.options(), details, "under the HOME menu");
+    assert_eq!(console.shell.options(), details, "under quick access");
     console.press(Action::Quick);
     console.press(Action::Back);
     assert_eq!(
@@ -4260,7 +4406,7 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
     console.press(Action::Quick);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: Some(on_close),
                 dialog: None
@@ -4632,6 +4778,23 @@ fn a_copy_stops_only_once_confirmed() -> ImportResult {
     console.press(Action::Accept);
     assert_eq!(*console.screen(), home());
     assert_eq!(console.shell.home().system_focus, None, "on the new games");
+    Ok(())
+}
+
+#[test]
+fn an_import_leads_to_its_games_beside_a_paused_one() -> ImportResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.copy(&three_games()?);
+    let imported = console.recent()[3];
+    let mut report = report_of(ImportEnd::Completed, 0)?;
+    report.imported = vec![game(imported)?.id];
+    console.import(Report::Finished(report));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().system_focus, None);
+    assert_eq!(console.shell.home().recent_focus, 3);
     Ok(())
 }
 
@@ -5263,7 +5426,7 @@ fn whatever_opens_over_an_edited_field_drops_its_value() -> TestResult {
     };
     dropped(|console| {
         console.press(Action::Quick);
-        assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+        assert!(matches!(console.screen(), Screen::QuickAccess { .. }));
         assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     })?;
     dropped(|console| {
@@ -5807,7 +5970,7 @@ fn a_volume_key_acts_during_a_launch() -> TestResult {
 }
 
 #[test]
-fn the_rows_of_the_home_menu_stand_for_the_indicator() -> TestResult {
+fn the_rows_of_quick_access_stand_for_the_indicator() -> TestResult {
     let mut console = console_at(heard(90))?;
     console.press_level_key(VOLUME_UP);
     assert_eq!(
@@ -5830,7 +5993,7 @@ fn the_rows_of_the_home_menu_stand_for_the_indicator() -> TestResult {
 }
 
 #[test]
-fn a_held_volume_key_goes_on_as_the_home_menu_opens() -> TestResult {
+fn a_held_volume_key_goes_on_as_quick_access_opens() -> TestResult {
     let mut console = console_at(heard(50))?;
     console.hold_level_key(VOLUME_UP);
     console.press(Action::Quick);
@@ -7262,6 +7425,143 @@ fn the_power_key_does_not_light_the_screen_unless_it_opens_its_menu() -> TestRes
 }
 
 #[test]
+fn the_console_sleeps_later_while_a_television_shows_the_picture() -> TestResult {
+    let mut console = left_alone()?;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::TwoHours;
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    console.dock();
+    console.press(Action::Right);
+    assert_eq!(console.wait(120 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), sleep);
+    Ok(())
+}
+
+#[test]
+fn another_screen_gives_its_whole_delay() -> TestResult {
+    let mut console = left_alone()?;
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::OneHour;
+    console.dock();
+    console.press(Action::Right);
+    assert_eq!(console.wait(20 * MINUTE_MS), []);
+    console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
+    console.configured(2, &[PANEL], PANEL);
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    assert!(!console.wait(10 * MINUTE_MS - 1).contains(&sleep));
+    assert!(console.wait(1).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_key_held_opens_the_power_menu() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS - 1);
+    assert_eq!(console.shell.power_menu(), None);
+    console.wait(1);
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(
+        console.input(Input::PowerKey { pressed: false }),
+        [],
+        "the hold has acted"
+    );
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_menu_left_alone_puts_the_console_to_sleep() -> TestResult {
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    let mut console = Console::new(20)?;
+    console.play(1, UNIT);
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false });
+    console.wait(POWER_MENU_SLEEP_MS - 1);
+    console.press(Action::Down);
+    assert_eq!(console.wait(POWER_MENU_SLEEP_MS - 1), []);
+    assert_eq!(console.wait(1), sleep, "over a game too");
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert!(!console.wait(60_000).contains(&sleep[0]), "asked only once");
+
+    let mut console = Console::new(3)?;
+    console.input(Input::SleepAvailable(false));
+    short_power_press(&mut console);
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    Ok(())
+}
+
+#[test]
+fn the_power_menu_does_not_sleep_while_no_controller_can_answer_it() -> TestResult {
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    let mut console = power_menu_over_home()?;
+    console.wait(POWER_MENU_SLEEP_MS - 1);
+    console.unplug_keyboard();
+    assert!(console.shell.no_controller().is_some());
+    assert!(!console.wait(POWER_MENU_SLEEP_MS).contains(&sleep));
+    console.connect(1, None);
+    console.controller(ControllerEvent::Active { id: 1 });
+    assert_eq!(console.shell.no_controller(), None);
+    assert!(!console.wait(POWER_MENU_SLEEP_MS - 1).contains(&sleep));
+    assert!(console.wait(1).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_key_answers_the_power_menu() -> TestResult {
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    let mut console = power_menu_over_home()?;
+    console.wait(POWER_MENU_SLEEP_MS - 1);
+    console.input(Input::PowerKey { pressed: true });
+    assert_eq!(console.wait(POWER_HOLD_MS), []);
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(short_power_press(&mut console), sleep);
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert!(!console.wait(60_000).contains(&sleep[0]), "asked only once");
+    Ok(())
+}
+
+#[test]
+fn a_choice_refused_in_the_power_menu_does_not_become_a_sleep() -> TestResult {
+    let mut console = power_menu_over_home()?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.wait(POWER_MENU_SLEEP_MS + 1);
+    let refused = console.input(Input::RequestRefused(PowerRequest::Restart));
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    assert!(!refused.contains(&sleep));
+    assert!(!console.wait(POWER_MENU_SLEEP_MS).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_button_of_home_opens_the_power_menu() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.press(Action::Down);
+    console.presses(Action::Right, 2);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    console.press(Action::Back);
+    assert_eq!(console.shell.power_menu(), None);
+    assert_eq!(console.shell.home().system_focus, Some(SystemButton::Power));
+
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.presses(Action::Right, 2);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.power_menu(), None);
+    assert!(console.kinds().contains(&NoticeKind::WaitForImport));
+    Ok(())
+}
+
+#[test]
 fn a_display_that_turns_on_takes_the_light_of_the_console() -> TestResult {
     let mut console = left_alone()?;
     console.wait(2 * MINUTE_MS);
@@ -7299,7 +7599,7 @@ fn the_boot_scene_never_dims_and_goes_dark_with_a_sleep() -> TestResult {
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, opening(library(10)?));
     assert_eq!(shell.idle.light, Light::Lit);
-    let timers = |shell: &Shell| shell.idle.next_deadline_ms(&shell.preferences, true);
+    let timers = |shell: &Shell| shell.idle.next_deadline_ms(shell.idle_delays());
     assert_eq!(timers(&shell), None);
 
     shell.handle(0, Input::GoingToSleep);
@@ -7816,7 +8116,7 @@ fn a_factory_reset_refused_while_the_console_slept_is_told() -> TestResult {
 }
 
 #[test]
-fn the_home_menu_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
+fn quick_access_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_factory_reset();
     console.press(Action::Down);
@@ -7967,7 +8267,7 @@ fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
 }
 
 #[test]
-fn the_home_menu_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
+fn quick_access_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
     let mut console = Console::new(20)?;
     console.ask_name();
     console.press(Action::Accept);
@@ -8260,20 +8560,20 @@ impl Console {
         self.settle();
     }
 
-    /// Opens the System update page from Settings.
-    fn open_update_page(&mut self) {
+    /// Opens the stage of the update from Settings.
+    fn open_update(&mut self) {
         self.open_settings();
         self.open_section(Section::System);
         self.focus_setting(SettingsRow::SystemUpdate);
         self.press(Action::Accept);
-        assert_eq!(self.place(), (Section::System, Place::Update));
+        assert!(self.update_step().is_some());
     }
 
     /// Connects drive 1, which holds an update, and opens its stage.
     fn open_update_stage(&mut self) {
-        self.open_update_page();
+        self.open_update();
+        assert_eq!(self.update_step(), Some(UpdateStep::Waiting));
         self.offer_update(1);
-        self.press(Action::Accept);
         assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
     }
 
@@ -8308,8 +8608,12 @@ impl Console {
         }
     }
 
-    fn update_row(&self) -> Option<UpdateRow> {
-        self.shell.system_update().row()
+    /// The step the stage shows once closed and opened again.
+    fn reopened_step(&mut self) -> Option<UpdateStep> {
+        self.press(Action::Back);
+        assert_eq!(self.place().1, Place::Rows);
+        self.press(Action::Accept);
+        self.update_step()
     }
 }
 
@@ -8344,7 +8648,7 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     }
     console.input(Input::RequestRefused(PowerRequest::Restart));
     console.press(Action::Back);
-    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.place().1, Place::Rows);
     Ok(())
 }
 
@@ -8382,20 +8686,15 @@ fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
 fn an_update_goes_on_while_its_stage_is_closed() -> TestResult {
     let mut console = Console::new(3)?;
     console.apply_update();
-    console.press(Action::Back);
-    assert_eq!(console.place().1, Place::Update);
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
-    console.press(Action::Accept);
-    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    assert_eq!(console.reopened_step(), Some(UpdateStep::Applying));
     console.press(Action::Back);
     assert_eq!(console.input(Input::PowerKey { pressed: true }), []);
     console.input(Input::PowerKey { pressed: false });
     assert_eq!(console.kinds(), [NoticeKind::WaitForUpdate]);
 
     console.update_ready();
-    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.place().1, Place::Rows);
     assert!(console.kinds().contains(&NoticeKind::UpdateReady));
-    assert_eq!(console.update_row(), Some(UpdateRow::Restart));
     assert!(!console.shell.writing());
     console.press(Action::Accept);
     assert_eq!(console.update_step(), Some(UpdateStep::Ready));
@@ -8403,19 +8702,19 @@ fn an_update_goes_on_while_its_stage_is_closed() -> TestResult {
 }
 
 #[test]
-fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_page() -> TestResult {
+fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_stage() -> TestResult {
     let mut console = Console::new(3)?;
     console.offer_update(1);
     let found = NoticeKind::UpdateFound(NEXT.into());
     assert_eq!(console.kinds(), std::slice::from_ref(&found));
     console.drives(&[]);
     assert!(!console.kinds().contains(&found), "it left with the drive");
-    assert_eq!(console.update_row(), None);
 
-    console.open_update_page();
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     console.offer_update(2);
     assert!(!console.kinds().contains(&found));
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
     Ok(())
 }
 
@@ -8428,7 +8727,8 @@ fn a_drive_there_at_the_start_is_not_announced() -> TestResult {
     }]));
     console.update(updates::Report::Found(update_on(1)));
     assert_eq!(console.kinds(), []);
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
     Ok(())
 }
 
@@ -8438,19 +8738,30 @@ fn an_update_that_is_not_for_the_console_is_told_and_not_offered() -> TestResult
     console.drives(&[1]);
     console.update(updates::Report::Untrusted(DriveId(1)));
     assert_eq!(console.kinds(), [NoticeKind::UpdateDamaged]);
-    assert_eq!(console.update_row(), None);
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     Ok(())
 }
 
 #[test]
-fn the_stage_of_an_update_found_closes_with_its_drive() -> TestResult {
+fn the_stage_waits_for_a_drive_again_once_its_own_is_gone() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
+    console.drives(&[1, 2]);
+    console.update(updates::Report::Found(update_on(2)));
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.drives(&[2]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
+    assert_eq!(
+        console.press(Action::Accept),
+        [],
+        "a press meant for the update that was offered"
+    );
     console.drives(&[]);
-    assert_eq!(console.place().1, Place::Update);
-    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.kinds(), [], "the stage tells it");
     Ok(())
 }
 
@@ -8469,9 +8780,8 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
     assert_eq!(console.update_stop(), Some(Stop::DriveRemoved));
     console.press(Action::Accept);
-    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.place().1, Place::Rows);
     assert_eq!(console.update_stop(), None, "the stage has told it");
-    assert_eq!(console.update_row(), None);
 
     console.offer_update(2);
     console.press(Action::Accept);
@@ -8479,14 +8789,36 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     console.press(Action::Back);
     console.update(updates::Report::Stopped(Failure::Damaged));
     assert!(console.kinds().contains(&NoticeKind::UpdateStopped));
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
-    assert!(console.update_stop().is_some(), "the page tells it");
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
+    assert!(console.update_stop().is_some());
     console.drives(&[2, 3]);
     console.update(updates::Report::NotFound(DriveId(3)));
     assert!(console.update_stop().is_some());
     console.drives(&[2, 3, 4]);
     console.update(updates::Report::Untrusted(DriveId(4)));
+    assert!(console.update_stop().is_some(), "until it is closed");
+    console.press(Action::Back);
     assert_eq!(console.update_stop(), None);
+    Ok(())
+}
+
+#[test]
+fn a_stage_opened_before_the_first_report_follows_the_update() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    console.update(updates::Report::Applying {
+        version: NEXT.into(),
+        source: update_on(1).source,
+        progress: 40,
+    });
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+
+    let mut console = Console::new(3)?;
+    console.open_update();
+    console.update_ready();
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
     Ok(())
 }
 
@@ -8543,13 +8875,13 @@ fn the_removal_of_the_drive_leaves_the_notice_of_the_end() -> TestResult {
 }
 
 #[test]
-fn a_damaged_update_shows_on_its_page() -> TestResult {
+fn a_damaged_update_shows_on_the_stage() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.drives(&[1]);
     console.update(updates::Report::Untrusted(DriveId(1)));
     assert!(console.shell.system_update().damaged());
-    assert_eq!(console.kinds(), [], "the page tells it");
+    assert_eq!(console.kinds(), [], "the stage tells it");
 
     console.drives(&[1, 2]);
     console.update(updates::Report::Found(update_on(2)));
@@ -8581,15 +8913,14 @@ fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
         console.copy(&three_games()?);
         console.update(updates::Report::Found(update_on(1)));
         console.press(Action::Back);
-        console.open_update_page();
-        console.press(Action::Accept);
+        console.open_update();
         assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
         if removal_first {
             console.drives(&[]);
         }
         console.import(Report::Finished(report_of(removed, 1)?));
-        assert_eq!(console.place().1, Place::Update);
         console.drives(&[]);
+        assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
         assert_eq!(
             console.kinds(),
             [NoticeKind::RemovedDuringImport {
@@ -8606,8 +8937,7 @@ fn an_update_that_starts_withdraws_its_offer() -> TestResult {
     let mut console = Console::new(3)?;
     console.offer_update(1);
     assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
-    console.open_update_page();
-    console.press(Action::Accept);
+    console.open_update();
     console.press(Action::Accept);
     assert_eq!(console.update_step(), Some(UpdateStep::Applying));
     assert_eq!(console.kinds(), []);
@@ -8617,9 +8947,8 @@ fn an_update_that_starts_withdraws_its_offer() -> TestResult {
 #[test]
 fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
     console.drives(&[1, 2]);
     console.update(updates::Report::Found(Update {
         version: "0.3.0".into(),
@@ -8634,26 +8963,24 @@ fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
 }
 
 #[test]
-fn the_stage_closes_while_its_drive_is_looked_at_again() -> TestResult {
+fn the_stage_waits_while_its_drive_is_looked_at_again() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
     let mut drive = usb(1);
     drive.mounts.push("/run/media/1/late".into());
     console.input(Input::Drives(vec![drive]));
-    assert_eq!(console.place().1, Place::Update);
-    assert_eq!(console.kinds(), [], "the drive is still there");
-    assert_eq!(console.update_row(), None);
-    console.drives(&[]);
-    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    console.update(updates::Report::Found(update_on(1)));
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    assert_eq!(console.kinds(), []);
     Ok(())
 }
 
 #[test]
 fn the_console_stays_awake_to_show_the_end_of_an_update() -> TestResult {
     let mut console = Console::new(3)?;
-    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::OneHour;
     let sleep = Effect::Request(PowerRequest::Sleep);
     console.apply_update();
     assert!(!console.wait(3_600_000).contains(&sleep));
@@ -8884,9 +9211,9 @@ fn the_list_opens_on_what_the_button_does() -> Result<(), Box<dyn std::error::Er
     console.press(Action::Accept);
     let list = *console.screen();
     console.press(Action::Quick);
-    assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+    assert!(matches!(console.screen(), Screen::QuickAccess { .. }));
     console.press(Action::Quick);
-    assert_eq!(*console.screen(), list, "it stays under the HOME menu");
+    assert_eq!(*console.screen(), list, "it stays under quick access");
     assert_eq!(console.press(Action::Guide), []);
     assert_on_home(&console);
     Ok(())
@@ -8903,7 +9230,7 @@ fn y_gives_the_layout_of_the_console_back() -> Result<(), Box<dyn std::error::Er
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Custom);
 
     console.press(Action::Quick);
-    assert_eq!(console.press(Action::Action), [], "nor under the HOME menu");
+    assert_eq!(console.press(Action::Action), [], "nor under quick access");
     console.press(Action::Quick);
     assert_eq!(console.press(Action::Action), [Effect::StoreSettings]);
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
@@ -9043,6 +9370,7 @@ fn each_press_on_home_and_in_the_menus_has_its_sound() -> TestResult {
 #[test]
 fn each_press_in_settings_has_its_sound() -> TestResult {
     let mut console = Console::new(3)?;
+    console.input(Input::Volume(Some(heard(50))));
     console.hears(&[
         (Action::Down, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
@@ -9055,6 +9383,7 @@ fn each_press_in_settings_has_its_sound() -> TestResult {
         (Action::Back, Some(Sound::Back)),
         (Action::Down, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
         (Action::Left, Some(Sound::Move)),
         (Action::Back, Some(Sound::Back)),
     ]);
@@ -9196,15 +9525,15 @@ fn a_press_that_acts_presses_the_focused_element() -> TestResult {
 fn interface_sounds_can_be_turned_off() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_settings();
-    console.press(Action::Down);
-    console.press(Action::Right);
+    console.open_section(Section::Sound);
+    console.focus_setting(SettingsRow::InterfaceSounds);
     assert_eq!(
         console.shell.settings_row(),
         Some(SettingsRow::InterfaceSounds)
     );
     console.hears(&[
         (Action::Accept, None),
-        (Action::Up, None),
+        (Action::Down, None),
         (Action::Back, None),
         (Action::Accept, None),
         (Action::Accept, Some(Sound::Toggle)),
@@ -9519,8 +9848,7 @@ fn the_restart_of_an_update_is_refused_while_an_import_copies() -> ImportResult 
     console.copy(&three_games()?);
     console.press(Action::Back);
     console.update_ready();
-    console.open_update_page();
-    console.press(Action::Accept);
+    console.open_update();
     assert_eq!(console.update_step(), Some(UpdateStep::Ready));
     console.press(Action::Accept);
     assert!(console.kinds().contains(&NoticeKind::WaitForImport));
@@ -9541,11 +9869,10 @@ fn an_update_that_stops_on_its_stage_sounds_as_an_error() -> TestResult {
 }
 
 #[test]
-fn a_held_direction_stops_when_the_update_page_opens_its_stage() -> TestResult {
+fn a_held_direction_stops_when_the_stage_of_the_update_opens() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
     console.input(Input::Pressed(Action::Down));
     console.press(Action::Back);
     console.press(Action::Accept);
@@ -10497,7 +10824,7 @@ fn the_charger_leaves_nothing_that_waits_for_the_critical_dialog() -> TestResult
 }
 
 #[test]
-fn the_critical_dialog_holds_a_game_under_the_home_menu_until_it_closes() -> TestResult {
+fn the_critical_dialog_holds_a_game_under_quick_access_until_it_closes() -> TestResult {
     for (answer, screen) in [
         (Action::Back, menu_over_game()),
         (Action::Accept, Screen::Playing),
@@ -11267,7 +11594,7 @@ fn an_adapter_removed_closes_what_its_networks_opened() -> NetworkResult {
 }
 
 #[test]
-fn a_wrong_password_under_the_quick_menu_is_asked_again() -> NetworkResult {
+fn a_wrong_password_under_quick_access_is_asked_again() -> NetworkResult {
     let home = secured("Home")?;
     let in_range = wifi(std::slice::from_ref(&home));
     let mut console = Console::on_networks(in_range.clone())?;
@@ -11277,5 +11604,51 @@ fn a_wrong_password_under_the_quick_menu_is_asked_again() -> NetworkResult {
     console.press(Action::Quick);
     console.join_fails(in_range, &home, wireless::Failure::WrongPassphrase);
     assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+    Ok(())
+}
+
+#[test]
+fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
+    let volume = |percent| Volume {
+        percent,
+        muted: false,
+    };
+    let mut console = Console::new(3)?;
+    console.input(Input::Volume(Some(volume(95))));
+    console.open_settings();
+    console.open_section(Section::Sound);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Volume));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::SetVolume(volume(100))]
+    );
+    console.input(Input::Volume(Some(volume(100))));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    Ok(())
+}
+
+#[test]
+fn nothing_surrounds_a_picture_that_fills_the_screen() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_settings();
+    console.open_section(Section::Display);
+    console.focus_setting(SettingsRow::FillScreen);
+    assert!(
+        console
+            .shell
+            .settings_rows()
+            .contains(&SettingsRow::Surround)
+    );
+    console.press(Action::Accept);
+    assert!(
+        !console
+            .shell
+            .settings_rows()
+            .contains(&SettingsRow::Surround)
+    );
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::FillScreen));
     Ok(())
 }
