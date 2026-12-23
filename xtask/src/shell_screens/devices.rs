@@ -93,10 +93,11 @@ pub fn capture_all(
         &[Script::Type(CODE), Script::Confirm(CODE)],
     )?;
     bluez.wait_for_call("StartDiscovery", "")?;
+    take("found", MOVING, &|layout, frame| {
+        layout.shows_found_devices(frame, 3)
+    })?;
     // The paired one, in pairing mode too, comes first.
-    press(plumber, "ui_down")?;
-    take("found", MOVING, &shows_stage)?;
-    press(plumber, "ui_accept")?;
+    presses(&["ui_down", "ui_accept"])?;
     bluez.wait_for_call("Pair", GAMEPAD)?;
     take("failed", MOVING, &shows_stage)?;
     // A was for what showed before the end of the pairing.

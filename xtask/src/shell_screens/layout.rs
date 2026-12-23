@@ -980,6 +980,16 @@ impl Home {
             && frame.lines_in(self.px(MARGIN_X), top, controls - INSET, bottom, BG_BASE) >= 2
     }
 
+    /// The stage that pairs a controller, once it lists `devices`: between its
+    /// header and the state of the search.
+    pub fn shows_found_devices(&self, frame: &Frame, devices: usize) -> bool {
+        let controls = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET);
+        let right = self.width - self.px(MARGIN_X);
+        let (top, bottom) = (self.px(CONTENT_TOP), self.px(CONTENT_BOTTOM));
+        self.shows_stage(frame)
+            && frame.lines_in(controls, top, right, bottom, BG_BASE) == devices + 2
+    }
+
     /// A stage of two buttons: the title in the left column, the buttons
     /// stacked in the right one, both centred between the status bar and the
     /// hints, the button `focused` inverted.
