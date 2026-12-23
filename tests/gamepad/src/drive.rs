@@ -312,7 +312,7 @@ impl Driver {
         self.controller.hold(Press::Home)?;
         self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
             .context("the menu did not open over the running game")?;
-        self.capture("home-menu")?;
+        self.capture("quick-access")?;
         self.journal
             .refuse(&[ENGINE_PAUSED])
             .context("the game stopped under the menu")?;
@@ -335,8 +335,8 @@ impl Driver {
         self.wait(&[INPUT_TO_GAME])
     }
 
-    /// From the game of two discs on its first one, puts the second in the drive, from the
-    /// menu's Change disc, which is under the volume.
+    /// From the game of two discs on its first one, puts the second in the drive, from
+    /// Change disc of quick access, which is under the volume.
     pub fn change_to_second_disc(&mut self) -> Result<()> {
         self.controller.hold(Press::Home)?;
         self.wait(&[INPUT_TO_SHELL])?;

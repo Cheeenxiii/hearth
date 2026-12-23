@@ -65,15 +65,7 @@ Item {
         shell: root.shell
         metrics: root.metrics
         active: root.active && root.shell.installerStep === stage.stage
-        opacity: root.shell.installerStep === stage.stage ? 1 : 0
-        visible: opacity > 0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationSlow
-                easing.type: Tokens.easingMove
-            }
-        }
+        visible: root.shell.installerStep === stage.stage
     }
 
     component Buttons: ButtonStack {
@@ -167,21 +159,10 @@ Item {
     }
 
     Stage {
-        id: writing
-
         stage: Shell.InstallerWriting
         step: 2
         title: qsTr("Installing")
         body: qsTr("Keep the USB drive connected and the console turned on.")
-
-        // Kept while the step fades out.
-        property int percent: 0
-
-        Binding on percent {
-            when: root.shell.installerStep === Shell.InstallerWriting
-            value: root.shell.installerPercent
-            restoreMode: Binding.RestoreNone
-        }
 
         Column {
             anchors.verticalCenter: parent.verticalCenter
@@ -191,7 +172,7 @@ Item {
             ProgressBar {
                 width: parent.width
                 metrics: root.metrics
-                share: writing.percent / 100
+                share: root.shell.installerPercent / 100
             }
 
             UiText {
@@ -202,7 +183,7 @@ Item {
                     "tnum": 1
                 }
                 //: %L1 is how much of the system is written, from 0 to 100.
-                text: qsTr("%L1 %").arg(writing.percent)
+                text: qsTr("%L1 %").arg(root.shell.installerPercent)
             }
         }
     }

@@ -1205,7 +1205,7 @@ mod tests {
         assert!(check(Scenario::Boot).contains("wrong picture"));
         write(None, &game)?;
         write(Some("game"), &game)?;
-        write(Some("home-menu"), &menu)?;
+        write(Some("quick-access"), &menu)?;
         write(Some("home"), &home)?;
         assert_eq!(check(Scenario::Boot), "");
         assert_eq!(check(Scenario::RoundTrips), "");
@@ -1213,7 +1213,7 @@ mod tests {
         write(Some("home"), &menu)?;
         assert_eq!(
             check(Scenario::RoundTrips),
-            "the pictures of home-menu and home on Virtual-1 show the same screen"
+            "the pictures of quick-access and home on Virtual-1 show the same screen"
         );
         write(None, &[(100, [0x10, 0x11, 0x13])])?;
         assert!(check(Scenario::Boot).contains("a single colour"));

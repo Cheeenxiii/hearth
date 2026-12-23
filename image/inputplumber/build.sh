@@ -18,7 +18,7 @@
 #   controller are exchanged.
 # - 0006: the default profile, which InputPlumber loads for every controller,
 #   sends the quick button to the compositor in every intercept mode, and never
-#   to the virtual gamepad, so that it opens the HOME menu during a game too
+#   to the virtual gamepad, so that it opens quick access during a game too
 #   (ADR 0012).
 # - 0007: a D-pad reported as a hat axis that goes straight from one direction
 #   to the opposite one never releases the first, whose next press is then

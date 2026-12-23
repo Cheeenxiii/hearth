@@ -2,29 +2,29 @@
 
 ## Principles
 
-1. **The player forgets the games are emulated.** A game in Hearth behaves like a native game on a console or a PC. The interface never names a platform, a format or an emulation concept: no system names, codes or logos on tiles, in the HOME menu or in notices; none of the words ROM, core, BIOS, emulator, save state, shader, dump, or region applied to a game. The import help is the one place that names the file types Hearth accepts, because the player prepares those files. The original platform appears in two places only: the game's details and the library's platform filter. Saving is the game's own; closing a game is closing a game. Deliberate exceptions, where technical names appear because they belong to the player or the law:
+1. **The player forgets the games are emulated.** A game in Hearth behaves like a native game on a console or a PC. The interface never names a platform, a format or an emulation concept: no system names, codes or logos on tiles, in quick access or in notices; none of the words ROM, core, BIOS, emulator, save state, shader, dump, or region applied to a game. The import help is the one place that names the file types Hearth accepts, because the player prepares those files. The original platform appears in two places only: the game's details and the library's platform filter. Saving is the game's own; closing a game is closing a game. Deliberate exceptions, where technical names appear because they belong to the player or the law:
    - the import summary shows the names of the files it could not import, which are the player's own files ([content.md](content.md#import));
    - the open-source licence list names each emulator core, a legal requirement ([content.md](content.md#about));
    - controller names, display names and [network names](content.md#the-network-list) are shown as the devices report them, which includes Bluetooth pairing ([feedback.md](feedback.md#bluetooth-pairing), [feedback.md](feedback.md#displays), [content.md](content.md#controllers)).
 2. **Content first.** Game art carries the colour; the interface is a neutral, dark frame around it. The one other colour is a player's own [avatar](design-system.md#components).
 3. **One obvious action.** Every screen has at most one focused element, and A does the expected thing to it ([Focus on entry](navigation.md#focus-on-entry)).
 4. **Nothing waits for the user to understand the system.** No loading screen without progress, no error code, no dialog that asks a technical question.
-5. **Console, not desktop** ([AGENTS.md](../../AGENTS.md)): no cursor, no window, no black frame, and HOME always answers: a press goes home, a hold opens the [quick menu](#the-home-menu) (during first boot and the installer, which have no home, only the hold acts, and the menu has no Sleep, so the console can always be powered off); its exceptions are listed in [navigation.md](navigation.md#exceptions-to-home). The screen is black while [asleep](lifecycle.md#sleep-and-wake) and during a forced power off.
+5. **Console, not desktop** ([AGENTS.md](../../AGENTS.md)): no cursor, no window, no black frame, and HOME always answers: a press goes home, a hold opens [quick access](#quick-access) (during first boot and the installer, which have no home, only the hold acts, and the menu has no Sleep, so the console can always be powered off); its exceptions are listed in [navigation.md](navigation.md#exceptions-to-home). The screen is black while [asleep](lifecycle.md#sleep-and-wake) and during a forced power off.
 6. **One place per setting.** Every setting can be changed in exactly one place in the interface. Any other place may only link to it, with a row that opens that page, and never shows its own control. The hardware keys (volume, brightness, power) are not places of the interface. The setup steps of [first boot](lifecycle.md#first-boot) and of the [installer](lifecycle.md#installation) set a value once, as the initial setup flow, and are not a second place. A status (battery, time and Wi-Fi in the status area) is not a setting. Three settings have two places that show the same value: the volume and the display mode, because each is a quick action as well as a setting ([ADR 0026](../adr/0026-display-switching-without-dialogs.md)), and the arrangement of the on-screen keyboard, because a player who meets the wrong letters changes them there, and one who prepares the console looks for it in Settings. The places:
 
    | Setting | Its one place |
    |---|---|
-   | Volume | HOME menu and Settings > Sound, the same setting |
-   | Brightness | HOME menu |
-   | Display mode (External, This screen, Both) | HOME menu (Screen) and Settings > Display (Screen), the same setting |
+   | Volume | Quick access and Settings > Sound, the same setting |
+   | Brightness | Quick access |
+   | Display mode (External, This screen, Both) | Quick access (Screen) and Settings > Display (Screen), the same setting |
    | Audio output, interface sounds | Settings > Sound |
    | Interface size, reduced motion, screen off, sleep after, game picture, screen arrangement | Settings > Display |
    | Language, time zone, date and time, time format | Settings > Language and region |
    | Controllers: pairing, player order, test, button layout, vibration | Settings > Controllers |
    | Arrangement of the on-screen keyboard | Its key on the keyboard and Settings > Language and region (Keyboard layout), the same setting |
    | Wi-Fi, known networks, wired connection | Settings > Network |
-   | Power actions (sleep, restart, power off) | The power menu (Sleep, Restart, Power off), opened from Home's power button, from the HOME menu, which also has Sleep, and by holding the power key, whose short press sleeps; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
-   | Layout of an open two-screen game | HOME menu (Layout) |
+   | Power actions (sleep, restart, power off) | The power menu (Sleep, Restart, Power off), opened from Home's power button, from quick access, which also has Sleep, and by holding the power key, whose short press sleeps; dialogs that ask for one in context (critical battery, installer, end of an update or reset) keep their own buttons |
+   | Layout of an open two-screen game | Quick access (Layout) |
    | Favourite, the current profile's | Game options panel |
    | Profiles: the current one, name, picture, adding, removing | [Profiles](content.md#profiles), opened from Home's profile button. Starting a game as another player also makes that profile the current one ([Who's playing?](#whos-playing)) |
    | Sort | Sort and filter panel |
@@ -49,7 +49,7 @@ Interface strings quoted here are the English source text; translations live wit
 | Confirm | Destructive or exclusive choice | dialog over the current screen |
 | Launching | From A on a tile to the game's first frame; the tile stays on home | `Launching { game }` |
 | Playing | The game, nothing else | `Playing` |
-| HOME menu | The [quick menu](#the-home-menu), the one menu of the console, opened with a hold of HOME or `quick` over any screen | `HomeMenu { entry }`: a T5 Panel over any screen; the game under it goes on |
+| Quick access | [Quick access](#quick-access), the one menu of the console, opened with a hold of HOME or `quick` over any screen | `QuickAccess { entry }`: a T5 Panel over any screen; the game under it goes on |
 | Settings | Everything that persists | `Settings` |
 | First boot | Language, controller, date and time, interface size, first profile, first games | `FirstBoot` |
 
@@ -59,7 +59,7 @@ Notices (errors, controllers, battery) never take focus; see [Notices](#notices)
 
 From top to bottom, on every output size:
 
-- **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected by Wi-Fi (M7, [feedback.md](feedback.md#network)), then the battery (hidden on devices without one) and the time. Home and the [HOME menu](#the-home-menu) are the only places that show them: every other screen leaves that corner empty, as the Settings of the Switch do ([capture](https://press-start.com.au/news/nintendo/2017/02/27/heres-all-the-settings-on-the-nintendo-switch/)), since HOME shows them from anywhere. A low battery is announced on every screen by its [notice](feedback.md#battery). No date appears on Home.
+- **Status area**, top right, left to right: the Wi-Fi icon, shown only while the console is connected by Wi-Fi (M7, [feedback.md](feedback.md#network)), then the battery (hidden on devices without one) and the time. Home and [quick access](#quick-access) are the only places that show them: every other screen leaves that corner empty, as the Settings of the Switch do ([capture](https://press-start.com.au/news/nintendo/2017/02/27/heres-all-the-settings-on-the-nintendo-switch/)), since HOME shows them from anywhere. A low battery is announced on every screen by its [notice](feedback.md#battery). No date appears on Home.
 - **Profile button** (M5), top left: the current profile's [avatar](design-system.md#components), a round button always shown, also with one profile. Its disc is `profileButton` wide, its left edge at `marginX` and its top at `marginTop`: it fills the height of the status bar, so its centre is on the line of the time, and at every size and interface size it stays inside the margins and clear of the title of the focused tile, which starts right under it at the largest interface size. It is a container of its own above the recent row: up from any slot of the recent row focuses it, down goes back to the slot left, and B goes to the recent row, with the hint "Back"; left, right and up meet an edge. While it is focused, the focus ring surrounds it and the profile's name shows beside it, `space3` from the ring, centred on its line, in label type, `textPrimary`, one line, fading in `durationFast`. A opens [Profiles](content.md#profiles), with the hint "Open"; ≡ and Y do nothing.
 - **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space3` above its focus ring; it shows only while a game tile or the Library tile, which reads "Library", has focus, and is hidden on a tile without art, which shows its title inside, on empty slots, on the system row and on the profile button. It follows the focus and cross-fades in `durationFast`. There is no hero and no context line: the current profile's play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the later of the current profile's last play and the time the game was added, so a game just imported comes first for every player ([ADR 0029](../adr/0029-player-profiles.md)). The games of one import are all added at the time it started: they come by title, after a game played since. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
@@ -89,7 +89,7 @@ A grid of every game, under the status bar, which shows "Library" and the game c
 1. A on a tile that is not the suspended game, or Play in its game options panel. With two profiles or more, ["Who's playing?"](#whos-playing) opens first. Then, if a game is suspended, the confirm dialog opens (see [Switch games](#switch-games)).
 2. `Launching`: the launch happens where the tile is, on home or in the library. A launch from a layer (Play in the game options panel, a profile in "Who's playing?", "Close and play" in the switch dialog) closes the layers first, and the spinner shows on the tile underneath. The focused tile keeps its place and nothing else moves; on home the row shows no suspended game and no "Paused" badge, because a suspended game is closed before another launches ([Switch games](#switch-games)). The game unit starts at the same time.
 3. When the game maps its first toplevel (`game_mapped`), the shell sends `show_game`; the compositor cross-fades the screen to the game. The stack is cleared to Home at that moment (Playing), so Home shows the game first when the player returns. The row keeps its order until then: the game takes the first place, focused, once it hides home, never during the cross-fade.
-4. Before the spinner shows, B does nothing, so a quick launch is never cancelled by a stray press. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. A hold of HOME, or `quick`, opens the quick menu over that screen, before the spinner or after, and the launch continues; if the menu is still open when the game maps, the game starts under it and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
+4. Before the spinner shows, B does nothing, so a quick launch is never cancelled by a stray press. If 1 s passes without a mapped game, a [Spinner](design-system.md#components) appears on the tile, and B cancels: the game is stopped and the screen that launched it stays, the tile focused. A hold of HOME, or `quick`, opens quick access over that screen, before the spinner or after, and the launch continues; if the menu is still open when the game maps, the game starts under it and the menu stays open over Playing, gaining its game entries with focus unchanged. While the spinner shows, the only hint is B Cancel.
 5. A press of HOME during a launch changes nothing on screen: the launch goes on, and the game stays behind Home. When it maps, the shell pauses it at once instead of showing it, and Home shows it first and focused, with its badge; from a launch in the library, Home shows at that moment ([HOME](navigation.md#home)).
 6. If the game exits or fails to start before mapping, the shell returns to the screen that launched it, the tile focused, with the matching notice ([Notices](#notices)).
 
@@ -104,11 +104,11 @@ M5. Playing a game that is not suspended asks who plays when the console has two
 - **B** cancels: nothing starts, nothing closes, and the current profile stays. The focus is back on the game's tile, or on Play in the panel. The dialog closes the same way by itself when its game, which was closing, turns out to be still open ([End of a game](navigation.md#end-of-a-game)): the game is suspended again, and A resumes it.
 - **The launch** keeps the screen as it was, by the rule that nothing moves during one: the profile button shows the new profile as soon as it is the current one, and the order of the row or the grid, the Favourites tab and the play times follow when the launch ends. After a launch that is cancelled or fails, the profile chosen stays the current one, or becomes it once the game that was closing has ended, as a choice in [Profiles](content.md#profiles) does; a change dropped because that game could not be closed leaves the profile as it was. The launch over, focus is on the game's tile, or on what the screen's fresh rule names when that profile's row or tab does not show the game (a library tab that is gone gives way to "All").
 
-### The HOME menu
+### Quick access
 
-The **quick menu** is the panel that holding HOME opens. This design also calls it the HOME menu, after its state (`HomeMenu`) and its node in the graph; on other consoles that name means the home screen, so no text of the interface uses it.
+**Quick access** is the panel that holding HOME opens: the state `QuickAccess` in the shell, and the node "Quick access" in the graph.
 
-A hold of HOME, once it has lasted 500 ms, opens the quick menu on every screen but those listed in [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu): in a game, on home, in the library, in Settings, over a panel or a dialog, during first boot and in the installer. The device's quick button (`quick`) opens the same menu, on press ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); unverified until the image runs the Steam Deck controller twin). There is no second menu. A second hold, `quick` or B closes it; a short press of HOME goes home from it, as from everywhere ([HOME](navigation.md#home), [ADR 0038](../adr/0038-home-goes-home.md)). It is a T5 Panel from the right (`overlayPanelWidth`) on the primary output; its header shows the status bar's right group, the same one (the Wi-Fi icon when connected, the battery, the time), at the same place, covering it on Home, so nothing is shown twice and nothing vanishes; the rest of the status bar stays, dimmed. Back and HOME on each screen are specified in [navigation.md](navigation.md#ways-back-and-exceptions).
+A hold of HOME, once it has lasted 500 ms, opens quick access on every screen but those listed in [Exceptions to quick access](navigation.md#exceptions-to-quick-access): in a game, on home, in the library, in Settings, over a panel or a dialog, during first boot and in the installer. The device's quick button (`quick`) opens the same menu, on press ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); unverified until the image runs the Steam Deck controller twin). There is no second menu. A second hold, `quick` or B closes it; a short press of HOME goes home from it, as from everywhere ([HOME](navigation.md#home), [ADR 0038](../adr/0038-home-goes-home.md)). It is a T5 Panel from the right (`overlayPanelWidth`) on the primary output; its header shows the status bar's right group, the same one (the Wi-Fi icon when connected, the battery, the time), at the same place, covering it on Home, so nothing is shown twice and nothing vanishes; the rest of the status bar stays, dimmed. Back and HOME on each screen are specified in [navigation.md](navigation.md#ways-back-and-exceptions).
 
 1. **Opening.** The shell maps the panel, which fades in as it travels from the right ([design-system.md](design-system.md#motion)), and does nothing else: a game under it goes on, picture and sound ([ADR 0038](../adr/0038-home-goes-home.md)), so the volume is set by ear and closing the menu breaks nothing. The controllers go to the menu: the game sees every button released, and receives nothing until the menu closes. What is under the panel stays visible, lightly dimmed by the compositor (`scrimLight`).
 2. **Contents**, top to bottom:
@@ -135,7 +135,7 @@ A hold of HOME, once it has lasted 500 ms, opens the quick menu on every screen 
 
 ### Change disc
 
-A game that comes on several discs asks for the next one at some point, as on its own console, and waits for the player to put it in. The quick menu over that game has the entry Change disc, which opens a T6 Dialog over the menu, titled "Change disc", with a row for each disc: "Disc 1", "Disc 2", and so on, under the number that the disc has in its name when the set lacks some ([ADR 0031](../adr/0031-games-of-several-files.md)). The disc in the drive has a check and the focus.
+A game that comes on several discs asks for the next one at some point, as on its own console, and waits for the player to put it in. Quick access over that game has the entry Change disc, which opens a T6 Dialog over the menu, titled "Change disc", with a row for each disc: "Disc 1", "Disc 2", and so on, under the number that the disc has in its name when the set lacks some ([ADR 0031](../adr/0031-games-of-several-files.md)). The disc in the drive has a check and the focus.
 
 1. A on another disc closes the dialog and the menu, and the game goes on. The lid opens, stays open for 3 seconds and closes on the disc chosen ([`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml)), which the game notices as it did a player changing discs.
 2. A on the disc in the drive, or B, goes back to the menu. After a change that failed, A on that disc puts it in again.
@@ -145,10 +145,10 @@ The game starts the next time with the disc that was in the drive last. Hearth n
 
 ### Close a game
 
-From the HOME menu (Close game) or the game options panel on the suspended tile:
+From quick access (Close game) or the game options panel on the suspended tile:
 
 1. Confirm dialog: art, "Close <title>?", "Progress since the game's last save will be lost." (another text while a save has failed, [feedback.md](feedback.md#storage)), buttons Cancel (focused) and Close game.
-2. Close game: from the HOME menu, the shell first pauses the game and sends `show_home` if the game is in the foreground, and unmaps the menu on the `foreground` event; then it stops the game. Home's recent row shows with its first tile focused ([navigation.md](navigation.md#focus-on-entry)). When the game was not in the foreground, the screen under the menu stays. From the game options panel, the screen under the panel stays. On "Close failed: the game is still open" ([notices](#notices)) the dialog closes as for a success, and the game stays suspended and first.
+2. Close game: from quick access, the shell first pauses the game and sends `show_home` if the game is in the foreground, and unmaps the menu on the `foreground` event; then it stops the game. Home's recent row shows with its first tile focused ([navigation.md](navigation.md#focus-on-entry)). When the game was not in the foreground, the screen under the menu stays. From the game options panel, the screen under the panel stays. On "Close failed: the game is still open" ([notices](#notices)) the dialog closes as for a success, and the game stays suspended and first.
 
 ### Switch games
 
@@ -156,7 +156,7 @@ A on another game while one is suspended opens the confirm dialog: the art of th
 
 ### First boot (M8)
 
-Six steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on Language, the first) and holding HOME opens the quick menu, with no Sleep entry. Specified in [lifecycle.md](lifecycle.md#first-boot).
+Six steps on a T4 Stage, the first at the first screen after an installation or a factory reset; B goes back one step (nothing on Language, the first) and holding HOME opens quick access, with no Sleep entry. Specified in [lifecycle.md](lifecycle.md#first-boot).
 
 ### Settings
 
@@ -170,7 +170,7 @@ The game fills the output at the largest scale that fits, centred, keeping its a
 
 One global setting group, Settings > Display > "Game picture" ([content.md](content.md#display)), in plain words: "Picture" (Sharp, Soft, Original screen), "Fill the screen" (stretches to the full output; off by default) and, while the picture does not fill it, "Around the picture" (Black bars, Blurred picture).
 
-"Blurred picture" fills the bars with the game's own frame, blurred and darkened. The game's toplevel covers the whole output, so the bars are part of the game host's own frame: `hearth-emu` draws the fill from the game's frame, and the shell passes the settings when it starts the game and, for an open game, through properties of its D-Bus interface ([ADR 0016](../adr/0016-game-host-draws-around-the-picture.md)). The compositor draws no blur; under the HOME menu it only dims the game.
+"Blurred picture" fills the bars with the game's own frame, blurred and darkened. The game's toplevel covers the whole output, so the bars are part of the game host's own frame: `hearth-emu` draws the fill from the game's frame, and the shell passes the settings when it starts the game and, for an open game, through properties of its D-Bus interface ([ADR 0016](../adr/0016-game-host-draws-around-the-picture.md)). The compositor draws no blur; under quick access it only dims the game.
 
 ## Notices
 
@@ -229,7 +229,7 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Profiles | A on another profile, no game open | Profiles, until the change of profile takes effect | make the profile current, once a closing game has ended |
 | Profiles | A on another profile, a game open | Confirm (switch profile) | |
 | Confirm (switch profile) | Close and switch | Profiles, the profile focused, its spinner after 1 s | stop suspended game; once it has ended, make the profile current |
-| Profiles, and pages, dialogs and the HOME menu over it | the change of profile takes effect | Home Recent, the stack cleared, its first slot focused; an open HOME menu stays over it | swallow an A within 500 ms |
+| Profiles, and pages, dialogs and quick access over it | the change of profile takes effect | Home Recent, the stack cleared, its first slot focused; an open quick access stays over it | swallow an A within 500 ms |
 | Any other place but a launch | the change of profile takes effect | the same place; Home takes its fresh focus, except under Who's playing, Game options and what opens from them, where focus stays on the game; the panel and the details show the new profile's play time and last play | swallow an A within 500 ms when it changes what A does |
 | Confirm (switch profile) | Cancel or B | Profiles, the profile focused | |
 | Profiles | Y on a profile | Profile page | |
@@ -239,48 +239,48 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Profiles | B | Home Recent, the profile button focused | |
 | Confirm (switch) | Close and play | Launching | stop suspended game; once it has ended, make the profile chosen in Who's playing current, then start |
 | Confirm (close), from the game options panel | Close game | the screen under the panel, the closed game's tile focused (stable id) | stop game |
-| Confirm (close), from the HOME menu | Close game | Home Recent when the game is in the foreground, otherwise the screen under the menu | `Pause()`, `FreezeUnit` and `show_home` if the game is in the foreground; on `foreground`: unmap menu, stop game |
+| Confirm (close), from quick access | Close game | Home Recent when the game is in the foreground, otherwise the screen under the menu | `Pause()`, `FreezeUnit` and `show_home` if the game is in the foreground; on `foreground`: unmap menu, stop game |
 | Confirm, from home | Cancel or B | the screen or the dialog it opened from | |
-| Confirm, from the HOME menu | Cancel or B | HOME menu | |
-| Confirm, from the HOME menu over a game | HOME held or `quick` | Playing | unmap menu |
+| Confirm, from quick access | Cancel or B | Quick access | |
+| Confirm, from quick access over a game | HOME held or `quick` | Playing | unmap menu |
 | Launching, with or without its spinner | HOME | unchanged; the game will stay behind Home | |
 | Launching, with or without its spinner | game mapped | Playing, the stack cleared to Home | `show_game` |
 | Launching, with or without its spinner, after HOME | game mapped | Home Recent, the stack cleared; the game suspended and focused | `Pause()`, `FreezeUnit` |
 | Launching | 1 s elapsed | Launching (spinner on the tile) | |
 | Launching (spinner) | B | the screen that launched it, tile focused | stop game |
-| Launching, with or without its spinner | HOME held or `quick` | HOME menu over that screen | map menu; the launch continues |
-| Launching, HOME menu open | game mapped | HOME menu over Playing, with the game's entries; focus unchanged. After a HOME during the launch: over Home Recent, the game suspended | `show_game`; after a HOME, `Pause()`, `FreezeUnit` |
+| Launching, with or without its spinner | HOME held or `quick` | Quick access over that screen | map menu; the launch continues |
+| Launching, quick access open | game mapped | Quick access over Playing, with the game's entries; focus unchanged. After a HOME during the launch: over Home Recent, the game suspended | `show_game`; after a HOME, `Pause()`, `FreezeUnit` |
 | Launching, with or without its spinner | game exited or failed to start | the screen that launched it, tile focused | notice |
 | Playing | HOME | Home Recent, the game suspended and focused | `Pause()`, `FreezeUnit` (after 2 s at most); `show_home` |
-| Playing | HOME held or `quick` | HOME menu, Volume focused; the game goes on | map menu |
+| Playing | HOME held or `quick` | Quick access, Volume focused; the game goes on | map menu |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | swallow an A within 500 ms; notice when it is a failure |
 | Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
-| HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the list of its discs and the close and controller lost dialogs closed | as above |
+| Quick access, over a game, and dialogs over it | the game ends in one of the ways above | Quick access over Home Recent, without the game's entries; the list of its discs and the close and controller lost dialogs closed | as above |
 | Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close, switch and switch profile dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
 | Any other place, after Close or "Close and switch" on a suspended game | the stop failed | the same place; the game suspended again and first; a change of profile that waited is dropped | `Pause()`, `FreezeUnit`; notice |
 | Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused, the current profile unchanged | notice; nothing starts |
-| HOME menu, over a game | B, HOME held, `quick` | Playing | unmap menu after the slide |
-| HOME menu | HOME | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `Pause()`, `FreezeUnit`, `show_home`; on `foreground`: unmap menu |
-| HOME menu | Change disc | The list of the game's discs, over the menu | |
+| Quick access, over a game | B, HOME held, `quick` | Playing | unmap menu after the slide |
+| Quick access | HOME | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `Pause()`, `FreezeUnit`, `show_home`; on `foreground`: unmap menu |
+| Quick access | Change disc | The list of the game's discs, over the menu | |
 | List of discs | A on another disc, or on the one in the drive after a change that failed | Playing | unmap menu, put the disc in the drive |
-| List of discs | A on the disc in the drive, or B | HOME menu | |
+| List of discs | A on the disc in the drive, or B | Quick access | |
 | List of discs | HOME held or `quick` | Playing | unmap menu |
-| HOME menu | Close game | Confirm (close), over the menu | |
-| HOME menu | Sleep | Asleep, after logind answers; the menu stays until then ([Sleep and wake](lifecycle.md#sleep-and-wake)) | request sleep |
-| HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
-| HOME menu, over another screen | B, HOME held, `quick` | the screen it opened from | unmap menu |
+| Quick access | Close game | Confirm (close), over the menu | |
+| Quick access | Sleep | Asleep, after logind answers; the menu stays until then ([Sleep and wake](lifecycle.md#sleep-and-wake)) | request sleep |
+| Quick access | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
+| Quick access, over another screen | B, HOME held, `quick` | the screen it opened from | unmap menu |
 | Home Recent | HOME | the first slot of the recent row focused, with boundary feedback when it is already | |
 | Library, Settings, and panels and dialogs over any screen | HOME | Home Recent, the stack cleared, nothing chosen | |
-| Home, Library, Settings, First boot, and panels and dialogs over them | HOME held or `quick` | HOME menu over the screen | map menu |
+| Home, Library, Settings, First boot, and panels and dialogs over them | HOME held or `quick` | Quick access over the screen | map menu |
 | Any screen or layer, Playing included | power key, short press or held | as [System events](navigation.md#system-events) states | |
 | Any screen or layer, Playing and Launching included | logind `PrepareForSleep(true)` | as [System events](navigation.md#system-events) | pause the game or stop the launch; release the delay inhibitor ([lifecycle.md](lifecycle.md#sleep-and-wake)) |
 | Settings | B from navigation | Home Recent, Settings button focused | |
-| First boot | HOME held or `quick` | HOME menu, without Sleep | |
+| First boot | HOME held or `quick` | Quick access, without Sleep | |
 | Any screen, or Playing | no gamepad and no keyboard remain (never within 5 s of the first screen or of waking) | No-controller state, over the screen | over a game: `Pause()`, `FreezeUnit` |
 | Controller lost | no gamepad and no keyboard remain | No-controller state, replacing the dialog | |
 | No-controller state | a gamepad or keyboard connects | the place as it was, focus as it was | unmap the state; over a game: thaw, `Resume()` |
 
-"HOME menu" in the table is the state `HomeMenu`, the [quick menu](#the-home-menu); "HOME" is a press released before 500 ms. The menu opens above a panel or a dialog, and closing it returns to them, except over a dialog that can open over the menu itself ([Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu)).
+[Quick access](#quick-access) in the table is the state `QuickAccess`; "HOME" is a press released before 500 ms. The menu opens above a panel or a dialog, and closing it returns to them, except over a dialog that can open over the menu itself ([Exceptions to quick access](navigation.md#exceptions-to-quick-access)).
 
 After a shell restart the state is rebuilt from what the compositor resends on bind (`game_mapped`, `foreground`), the unit's `FreezerState` and the engine's `org.hearth.Game1` `State` ([engine units](../../protocols/engine-manifest.md#after-a-shell-restart)):
 

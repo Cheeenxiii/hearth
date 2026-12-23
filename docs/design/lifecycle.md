@@ -67,7 +67,7 @@ Details:
 - **Step 2, checking.** A from any controller marks that controller's row "Responds" and moves focus to it; A again from the controller whose row is focused and responds goes to the next step. The hint follows the focused row: "Check" until it shows "Responds", then "Next".
 - **Step 2, no controller.** If no gamepad and no keyboard is connected, the [no-controller state](feedback.md#no-controller) shows over the step, with its text. While it shows, a wireless controller in pairing mode is paired without a question, and its first press closes the state ([feedback.md](feedback.md#pairing-without-a-controller); unverified). A keyboard's Enter counts as the confirm button. When a controller or a keyboard connects, the state closes and the step shows its rows.
 - **Step 3, time zone.** "Time zone" shows "<city> (UTC±hh:mm)", or "UTC" alone. A on it opens the list of regions over Date and time, then A on a region the region's cities, each focused on the current value: the same two pages as in [Settings](content.md#language-and-region), shown without the Settings navigation column, with the same letter jump in the cities. A on a city applies it and closes both lists, Date and time showing with the Time zone row focused. B from the cities returns to the regions with the region focused; B from the regions returns to Date and time with the Time zone row focused, without change.
-- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn with a `focusFill` fill and `textOnFocus` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing, as a hold of HOME, which opens the quick menu, and the dimming of the screen do; each leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the time in the HOME menu follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
+- **Step 3, date and time.** The initial value is the hardware clock, read as UTC. A on "Date" or "Time" enters editing: the field being edited (day, month, year; hours, minutes) is drawn with a `focusFill` fill and `textOnFocus` text within the focused row, the colons with `space2` on each side, up and down change it with navigation repeat, left and right move between fields. A keeps the new value, B restores the value from before editing, as a hold of HOME, which opens quick access, and the dimming of the screen do; each leaves editing ([hints](navigation.md#button-grammar)). The value is written through timedated (`SetTime`, `SetTimezone`) when A leaves editing; the time in quick access follows at once. "Time format" cycles with left and right; its default follows the language. This step is the date and time editor; Settings opens the same editor.
 - **Steps 1 and 4 are list steps** and behave alike: focus starts on the current value, A applies the choice and goes to the next step, and coming back with B restores the current value. A step left by a row or a button focuses that element when returned to: Date and time focuses Next when B comes back from step 4, and the Time zone row when the time zone lists close.
 - **Step 4.** The size applies at once to every output. It sets the same value as [Settings > Display > Interface size](content.md#display), which owns it.
 - **Step 5.** The first player profile exists before the first step, with a picture and a [default name](content.md#pictures) ([ADR 0029](../adr/0029-player-profiles.md)): the step asks for nothing. "Name" and "Picture" open the same [text entry](keyboard.md#text-entry) and [pictures](content.md#pictures) as the [profile page](content.md#profile-page), and return to their row. The pictures have their title in the status bar, in the place of the controllers.
@@ -77,7 +77,7 @@ Details:
 
 **Back.** The previous step ([Navigation stack](navigation.md#navigation-stack)), also when first boot started later in the sequence (after a USB install, or resumed); on Language B does nothing ([Exceptions to B](navigation.md#exceptions-to-b)). In the city list B returns to the regions, and in a field being edited it ends editing first.
 
-**HOME.** A press does nothing, since there is no home yet. Held, or `quick`: the [quick menu](experience.md#the-home-menu) with Volume, Screen (with `screen-choice`), Brightness and Power only. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
+**HOME.** A press does nothing, since there is no home yet. Held, or `quick`: [quick access](experience.md#quick-access) with Volume, Screen (with `screen-choice`), Brightness and Power only. Its power menu has no Sleep (Restart, Power off, focus on Restart, since neither loses anything); no game can be open, so it has no warning body.
 
 **Idle.** Dimming and screen off apply ([Idle](#idle)); sleep does not.
 
@@ -94,14 +94,14 @@ Details:
 | Trigger | Source |
 |---|---|
 | Power key, short press | `hearth_shell_v1.system_key` power, released within 3 s; the shell calls logind `Suspend` ([system event](navigation.md#system-events)) |
-| Sleep in the HOME menu or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the menu or dialog stays until sleep starts |
+| Sleep in quick access or the power menu, or in the critical battery dialog, or the end of that dialog's countdown | the shell calls logind `Suspend`; the menu or dialog stays until sleep starts |
 | Idle timer | the shell calls logind `Suspend` ([Idle](#idle)) |
 | Power menu left alone for 10 s | the shell calls logind `Suspend` ([Power menu](#power-menu)) |
 | Lid closed with no external display connected and no docking station attached, battery critical | logind or UPower act on their own (the lid not during a write, which logind waits for); the shell sees only `PrepareForSleep`. The lid is logind's alone: with an external display connected it does not sleep the console, and logind re-checks it when the last external display disconnects (unverified). logind also counts a docking station as docked (unverified on target devices). The shell's only role is the display mode while the lid is closed and docked ([multi-screen.md](multi-screen.md#lid)) |
 
 **Going to sleep**, on `PrepareForSleep(true)`:
 
-1. The layers close as [Closing layers](navigation.md#navigation-stack) states, whatever asked for sleep. If a game is in the foreground, under the quick menu or not: `Pause()`, then `FreezeUnit` (2 s at most). If a game is launching: stop it, as a cancelled launch.
+1. The layers close as [Closing layers](navigation.md#navigation-stack) states, whatever asked for sleep. If a game is in the foreground, under quick access or not: `Pause()`, then `FreezeUnit` (2 s at most). If a game is launching: stop it, as a cancelled launch.
 2. Every output fades to black in `durationSlow` and turns off (compositor). Notices are withdrawn.
 3. The shell releases its delay inhibitor; the system suspends. logind's `InhibitDelayMaxSec` (5 s) bounds the whole sequence.
 
@@ -113,7 +113,7 @@ Details:
 
 **Failure.** If logind refuses, the node that asked stays as it is; if the kernel returns at once, the outputs fade back in. Either way the notice "The console couldn't go to sleep" shows (Failure class: tone `danger`, 6 s, `error` sound). While a write is in progress ([System events](navigation.md#system-events)), the power key shows "Wait until <operation> finishes" ("Wait until the update finishes", "Wait until the installation finishes" and "Wait until the import finishes"; Info class, 6 s) and does nothing else.
 
-**Wake sources.** HOME on a paired controller wakes the console where the hardware allows it; this is the target for every supported controller, so that a console in a dock needs no reach for the power key. Whether it works depends on the device and its connection (Bluetooth wake from the adapter, USB remote wake from a wired controller), and is unverified on every device until tested on it. The power key always wakes the console and is the fallback; on laptops, opening the lid wakes it too. The HOME press that wakes is the first action after waking and is swallowed (step 2 of Waking), so it neither goes home nor, held longer, opens the quick menu.
+**Wake sources.** HOME on a paired controller wakes the console where the hardware allows it; this is the target for every supported controller, so that a console in a dock needs no reach for the power key. Whether it works depends on the device and its connection (Bluetooth wake from the adapter, USB remote wake from a wired controller), and is unverified on every device until tested on it. The power key always wakes the console and is the fallback; on laptops, opening the lid wakes it too. The HOME press that wakes is the first action after waking and is swallowed (step 2 of Waking), so it neither goes home nor, held longer, opens quick access.
 
 **Sound.** `accept` when Sleep is chosen in a menu; nothing for the power key, nothing on wake.
 
@@ -121,7 +121,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, the HOME menu, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under the quick menu or not, it goes on and its picture is watched, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over. A game paused under the [no-controller state](feedback.md#no-controller) has no player: the timers run.
+**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, quick access, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under quick access or not, it goes on and its picture is watched, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over. A game paused under the [no-controller state](feedback.md#no-controller) has no player: the timers run.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are in Settings > Display, with their values and defaults ([content.md](content.md#display)). As on the Switch, the console sleeps after one delay while its own screen shows the picture, and after another, longer, while an external display does.
 
@@ -140,9 +140,9 @@ A notice that appears while dimmed or off does not wake the screen; a gamepad fo
 
 ## Power menu
 
-**Trigger.** A on Home's [power button](experience.md#home) or on Power in the [HOME menu](experience.md#the-home-menu); the power key held for 3 s, and its short press where sleep is unavailable (it opens over the current screen, a game included). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the HOME menu's Sleep entry and the power key's short press, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
+**Trigger.** A on Home's [power button](experience.md#home) or on Power in [quick access](experience.md#quick-access); the power key held for 3 s, and its short press where sleep is unavailable (it opens over the current screen, a game included). It never opens while a write is in progress ([System events](navigation.md#system-events)). With the quick access Sleep entry and the power key's short press, these are the only places where a player chooses a power action unprompted; dialogs that ask for one in context (critical battery, the installer, the end of an update or a factory reset) are not settings and keep their own buttons.
 
-**Template.** T6 Dialog over the current screen, on the primary output; from the HOME menu, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
+**Template.** T6 Dialog over the current screen, on the primary output; from quick access, it opens over the menu, which keeps Power as its focused entry and draws it unfocused. No art. The body is a vertical list of Rows at `rowHeight`, each with an icon, and there is no button row.
 
 | Part | Text |
 |---|---|
@@ -154,7 +154,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 **Left alone.** After 10 s without a press on it, the menu requests sleep, over a game too, where sleep is available. The power key counts as a press, and nothing is counted while the key is held, or while the critical battery dialog or the no-controller state covers the menu; the count starts again once the player sees it. It asks once: after a refusal the menu stays, and the count starts again at the next press. Both follow the Switch, whose power menu opens when the power button is held for 3 s and puts the console to sleep by itself ([Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22319)).
 
-**Back.** Closes the menu; focus returns to Home's power button, to the Power entry of the HOME menu, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** Goes home. Held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
+**Back.** Closes the menu; focus returns to Home's power button, to the Power entry of quick access, or to the screen it opened over. Once a choice has sent its request, the menu waits for logind's answer ([Power requests](navigation.md#system-events)). **HOME.** Goes home. Held, or `quick`: [Exceptions to quick access](navigation.md#exceptions-to-quick-access).
 
 **Sound.** `panel open` on open, `accept` on a button, `back` on B.
 
@@ -243,7 +243,7 @@ A power cut during Applying leaves the running version untouched; its record doe
 
 The erase at boot recreates a partition rather than overwriting it, so the standby fill and the boot scene show for at most a few seconds longer than usual (unverified on large disks).
 
-**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel, until Erase has sent its request ([Power requests](navigation.md#system-events)). **HOME.** Explain and Confirm: home; held, the quick menu.
+**Back.** Explain: back to Settings > System (the "Back" button does the same). Confirm: Cancel, until Erase has sent its request ([Power requests](navigation.md#system-events)). **HOME.** Explain and Confirm: home; held, quick access.
 
 **Failure.** If the request unit fails, the dialog stays and the notice "The console couldn't be reset" shows (Failure class: tone `danger`, 6 s, `error` sound); nothing is erased. The unit that makes the request also restarts the console, so the erase never waits for a later start. Neither sleep nor a new start of the shell stops a reset that the player confirmed.
 
@@ -274,7 +274,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused; "Try again" leads there too once the drive chosen is gone, so that no other one is erased without being confirmed; both lead to No drive when no drive is left. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** A press does nothing. Held, or `quick`: the quick menu with Volume, Screen (with `screen-choice`), Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused; "Try again" leads there too once the drive chosen is gone, so that no other one is erased without being confirmed; both lead to No drive when no drive is left. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** A press does nothing. Held, or `quick`: quick access with Volume, Screen (with `screen-choice`), Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is unavailable in the installer ([System events](navigation.md#system-events)).
 
@@ -286,7 +286,7 @@ The installer ends with Power off rather than Restart because the running system
 
 Three cases, from most to least likely. In none of them is a log line, unit name or error code shown.
 
-**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 60 s), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
+**1. The shell cannot start** (M2). `hearth-shell.service` restarts after a crash; a restart is invisible ([experience.md](experience.md#states-and-transitions)): the compositor keeps the last shell frame on screen until the new shell's first frame has faded in over it, and the game, if any, continues. When the unit reaches its start limit (4 starts in 150 s, each at most 30 s long), it enters the failed state and `hearth-recovery`, a separate client of the compositor, takes the shell's place and draws the failure screen on the primary output and the boot scene on the others ([ADR 0015](../adr/0015-text-is-a-client-surface.md); its needs are in [technical-needs.md](technical-needs.md#failure-screen)). The compositor draws no text. The recovery client reads the interface language from the system locale, like the shell.
 
 While a game is being played, the recovery client shows nothing and the player keeps playing; a game that the shell left paused under its menu goes on. On HOME, pressed or held, or when the game ends, it stops the game, which lets the engine write its save, then shows the screen. A restart or a power off meanwhile waits for the game to stop, as in [Power off and restart](#power-off-and-restart).
 

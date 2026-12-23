@@ -2,6 +2,12 @@
 Description=Hearth session on tty1
 After=systemd-user-sessions.service getty@tty1.service
 Conflicts=getty@tty1.service
+# A session fails when the compositor cannot start, or neither the shell nor
+# the recovery client can. The interval holds three sessions whose programs all
+# hang until their timeouts.
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+OnFailure=hearth-last-resort.service
 
 [Service]
 # Started once the login session is open, which is when the user manager runs.
@@ -25,4 +31,6 @@ Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=
 # the user's only logind session, which stops the user manager and the target.
 ExecStart=/usr/bin/systemctl --user start --wait hearth-session.target
 Restart=always
+# Only a failure past the start limit counts as one for OnFailure=.
+RestartMode=direct
 RestartSec=1

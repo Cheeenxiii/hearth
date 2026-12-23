@@ -10,13 +10,17 @@ PartOf=hearth-session.target
 # Nothing is left to show then: the session ends, and hearth-session.service
 # starts a fresh one.
 FailureAction=exit
-StartLimitIntervalSec=60
+# The interval holds as many starts that hang until their timeout.
+StartLimitIntervalSec=150
 StartLimitBurst=4
 
 [Service]
 Slice=session.slice
 Type=notify
 WatchdogSec=5
+TimeoutStartSec=30
+# A program that hangs as it starts may not end when it is asked to.
+TimeoutStartFailureMode=kill
 ExecStart=/usr/bin/hearth-recovery
 Restart=on-failure
 # Only a failure past the start limit counts as one for FailureAction=.

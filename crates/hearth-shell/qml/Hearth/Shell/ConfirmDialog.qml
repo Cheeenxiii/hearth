@@ -3,7 +3,7 @@ import Hearth.Design
 import Hearth.Shell
 
 // Closing a game: to play another one, to change profile, or from its options
-// or the HOME menu.
+// or quick access.
 QuestionDialog {
     id: root
 
