@@ -1,7 +1,8 @@
 # A copy of the public repositories on GitLab, should this forge ever lose them.
 # It only adds commits and tags: when `main` was rewritten here, the push is
-# refused, the run fails and the copy keeps the previous history. It runs once
-# the variable GITLAB_NAMESPACE and the secret GITLAB_MIRROR_TOKEN exist.
+# refused, the run fails and the copy keeps the previous history. It does nothing
+# until the variable GITLAB_NAMESPACE exists, next to the secret
+# GITLAB_MIRROR_TOKEN.
 name: Mirror
 
 on:
