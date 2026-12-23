@@ -31,6 +31,7 @@ use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request
 use hearth_shell::state::{
     Action, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
 };
+use hearth_shell::updates::{self, Update};
 
 use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
 
@@ -54,6 +55,8 @@ const ROW_SLOTS: usize = 12;
 /// The entries of the HOME menu over a game, on a console with every one.
 const MENU_ENTRIES: usize = 6;
 const PLAYSTATION_BUTTONS: usize = 12;
+/// The version that an update brings.
+const VERSION: &str = "2027.12.28.1234";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -90,6 +93,7 @@ fn at_this_scale() -> Result<()> {
     let mut check = Check::new(dir.path())?;
     home(&mut check, scale)?;
     settings(&mut check, scale)?;
+    system_update(&mut check, scale)?;
     options(&mut check, scale)?;
     home_menu(&mut check, scale)?;
     importing(&mut check, scale)?;
@@ -234,7 +238,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
         ("Sound", 1),
         ("Controllers", 2),
         ("Language and region", 5),
-        ("System", 3),
+        ("System", 4),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -263,6 +267,75 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Back, Action::Back, Action::Up, Action::Accept]);
     check.home(&mut console, "AboutPage", "settings, About");
     region(check, scale)
+}
+
+/// Settings > System > System update, from a drive without any to an end.
+fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
+    let version = || VERSION.to_owned();
+    let found = || {
+        updates::Report::Found(Update {
+            drive: DriveId(1),
+            version: version(),
+            source: "/run/media/drive".into(),
+        })
+    };
+    let open = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.presses(&[Action::Down, Action::Right, Action::Accept]);
+        console.presses(&[Action::Down; 4]);
+        console.presses(&[Action::Right, Action::Down, Action::Accept]);
+        console.plug(1);
+        Ok(console)
+    };
+    let mut console = open()?;
+    // Nothing to focus there, nor while the update is applied.
+    check.home(&mut console, "UiText", "system update, no update");
+    console.input(Input::Update(updates::Report::Untrusted(DriveId(1))));
+    check.home(&mut console, "UiText", "system update, a damaged one");
+
+    let mut console = open()?;
+    console.input(Input::Update(found()));
+    check.home(&mut console, "UpdatePage", "system update, one found");
+    console.press(Action::Accept);
+    check.home(&mut console, "UpdateStage", "the update found");
+    console.press(Action::Accept);
+    console.input(Input::Update(updates::Report::Applying {
+        version: version(),
+        source: "/run/media/drive".into(),
+        progress: 100,
+    }));
+    check.home(&mut console, "ProgressBar", "the update being applied");
+    console.press(Action::Back);
+    check.home(&mut console, "UpdatePage", "system update, being applied");
+    console.press(Action::Accept);
+    console.input(Input::Update(updates::Report::Ready { version: version() }));
+    check.home(&mut console, "UpdateStage", "the update ready");
+    console.press(Action::Back);
+    check.home(&mut console, "UpdatePage", "system update, ready");
+    console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "FactoryResetStage",
+        "factory reset with an update ready",
+    );
+
+    for failure in [updates::Failure::Damaged, updates::Failure::NotWritten] {
+        for shows in ["UpdateStage", "UpdatePage"] {
+            let mut console = open()?;
+            console.input(Input::Update(found()));
+            console.presses(&[Action::Accept, Action::Accept]);
+            if shows == "UpdatePage" {
+                console.press(Action::Back);
+            }
+            console.input(Input::Update(updates::Report::Stopped(failure)));
+            check.home(
+                &mut console,
+                shows,
+                &format!("an update that stopped, {failure:?}, {shows}"),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The pages of Settings > Language and region.
@@ -656,6 +729,27 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         let mut console = Console::new(3, scale)?;
         console.input(Input::RequestRefused(request));
         notice(&mut console, &format!("notice of a refused {request:?}"));
+    }
+
+    let version = || VERSION.to_owned();
+    let drive = DriveId(1);
+    let update = Update {
+        drive,
+        version: version(),
+        source: "/run/media/drive".into(),
+    };
+    for report in [
+        updates::Report::Found(update),
+        updates::Report::Untrusted(drive),
+        updates::Report::Ready { version: version() },
+        updates::Report::Stopped(updates::Failure::NotWritten),
+        updates::Report::Updated { version: version() },
+        updates::Report::RolledBack { version: version() },
+    ] {
+        let mut console = Console::new(3, scale)?;
+        console.plug(1);
+        console.input(Input::Update(report.clone()));
+        notice(&mut console, &format!("notice of {report:?}"));
     }
 
     let mut console = Console::new(3, scale)?;

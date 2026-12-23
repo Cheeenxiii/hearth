@@ -163,7 +163,15 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     ]
     .map(String::from)
     .into();
-    if !config.restarts {
+    if config.restarts {
+        let log = results.resets_log().display().to_string();
+        args.extend([
+            "-d".to_owned(),
+            "cpu_reset".to_owned(),
+            "-D".to_owned(),
+            log,
+        ]);
+    } else {
         // A guest restart ends QEMU like a power-off, so that it is seen.
         args.push("-no-reboot".to_owned());
     }
@@ -493,6 +501,7 @@ mod tests {
             ["-machine", "q35,smm=on", "-accel", "tcg", "-cpu", "max"]
         );
         assert!(!args.iter().any(|arg| arg == "-no-reboot"));
+        assert_eq!(option_values(&args, "-d"), ["cpu_reset"]);
         assert_eq!(
             option_values(&args, "-device"),
             [

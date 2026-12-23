@@ -179,6 +179,7 @@ impl Console {
             language: async_channel::unbounded().0,
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
+            updates: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,
         };
         let mut console = Self {

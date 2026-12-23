@@ -185,6 +185,12 @@ impl ResultsDir {
         self.0.join("qemu.log")
     }
 
+    /// State of the processors before each reset, in the scenarios whose guest restarts. It
+    /// is the only trace of a reset that is neither the harness's nor the kernel's.
+    fn resets_log(&self) -> PathBuf {
+        self.0.join("resets.log")
+    }
+
     fn bluetooth_socket(&self) -> PathBuf {
         self.0.join("bluetooth.sock")
     }
