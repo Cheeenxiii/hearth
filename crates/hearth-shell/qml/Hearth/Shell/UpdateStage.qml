@@ -11,9 +11,10 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step and its version show until the stage has faded out.
+    // The step, its version and its failure show until the stage has faded out.
     property int step: Shell.UpdateStageFound
     property string version
+    property int end: Shell.NoEnd
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -22,7 +23,7 @@ StageTemplate {
         case Shell.UpdateStageReady:
             return [qsTr("Restart"), qsTr("Later")];
         case Shell.UpdateStageStopped:
-            return [qsTr("Close")];
+            return [qsTr("OK")];
         default:
             return [];
         }
@@ -43,7 +44,8 @@ StageTemplate {
         ];
     }
 
-    icon: step === Shell.UpdateStageStopped ? "download-simple" : ""
+    // The subject of the failure.
+    icon: step !== Shell.UpdateStageStopped ? "" : end === Shell.UpdateNotWritten ? "hard-drive" : "usb"
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:
@@ -64,7 +66,7 @@ StageTemplate {
             //: %1 is the version of the system that the update brings.
             return qsTr("Restart to finish. The console restarts with version %1.").arg(version);
         case Shell.UpdateStageStopped:
-            return Strings.updateEnd(shell.updateEnd);
+            return Strings.updateEnd(end);
         default:
             if (shell.consoleVersion === "")
                 //: %1 is the version of the system that the update brings.
@@ -89,6 +91,12 @@ StageTemplate {
     Binding on version {
         when: root.shell.updateStep !== Shell.NoUpdateStep
         value: root.shell.updateVersion
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding on end {
+        when: root.shell.updateStep !== Shell.NoUpdateStep
+        value: root.shell.updateEnd
         restoreMode: Binding.RestoreNone
     }
 

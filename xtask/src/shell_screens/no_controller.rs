@@ -69,7 +69,7 @@ pub fn capture_all(
     captures.take(
         "battery-critical",
         MOVING,
-        &|frame| Home::new(frame).check_dialog(frame, 1).is_empty(),
+        &|frame| Home::new(frame).check_dialog(frame, 0).is_empty(),
         "the dialog of a critical battery over what the console asks for",
     )?;
 

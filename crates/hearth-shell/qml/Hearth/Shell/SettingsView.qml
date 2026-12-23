@@ -201,7 +201,7 @@ Item {
         case Shell.WiredRow:
             return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
         case Shell.WifiRow:
-            return qsTr("System updates and the clock can use a network. The console works without one.");
+            return qsTr("The console works without a network.");
         case Shell.OtherNetworkRow:
             return qsTr("Joins a network that doesn't show its name.");
         case Shell.InterfaceSizeRow:
@@ -233,7 +233,7 @@ Item {
         case Shell.SystemUpdateRow:
             return qsTr("Update from a USB drive.");
         case Shell.FactoryResetRow:
-            return qsTr("Deletes games, profiles, saves and settings.");
+            return qsTr("Erases games, profiles, saves and settings.");
         default:
             return "";
         }
