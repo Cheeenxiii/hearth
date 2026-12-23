@@ -3,6 +3,7 @@
 //! it, and that the save was written.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -23,11 +24,7 @@ const PRESSES: usize = 12;
 const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
 
-/// What `tests/windows/game.c` writes, below its save directory: a byte in `picture` at each
-/// start, and in the directory of its data one in `played` at each tick and one in `presses`
-/// at each press.
-const WINDOWS_PICTURE: &str = "game/picture";
-const WINDOWS_DATA: &str = "environment/drive_c/users/steamuser/AppData/Roaming/Hearth Test";
+/// Ticks of `tests/windows/game.c`, which adds a byte to `played` at each.
 const TICKS_PER_SECOND: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,17 +62,20 @@ impl Save {
     /// Reads the save of the Windows test game, the one game under `saves`.
     fn read_windows(saves: &Path) -> Result<Self> {
         let game = one_game(saves)?;
-        let length = |file: &Path| -> Result<u32> {
-            let path = game.join(file);
-            let metadata = fs::metadata(&path)
-                .with_context(|| format!("failed to read {}", path.display()))?;
-            Ok(u32::try_from(metadata.len())?)
+        // The game creates each file with its first byte.
+        let length = |path: PathBuf| -> Result<u32> {
+            match fs::metadata(&path) {
+                Ok(metadata) => Ok(u32::try_from(metadata.len())?),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(0),
+                Err(error) => {
+                    Err(error).with_context(|| format!("failed to read {}", path.display()))
+                }
+            }
         };
-        let data = Path::new(WINDOWS_DATA);
         Ok(Self {
-            boots: length(Path::new(WINDOWS_PICTURE))?,
-            seconds: length(&data.join("played"))? / TICKS_PER_SECOND,
-            presses: length(&data.join("presses"))?,
+            boots: length(hearth_test_save::windows_picture(&game))?,
+            seconds: length(hearth_test_save::windows_data(&game, "played"))? / TICKS_PER_SECOND,
+            presses: length(hearth_test_save::windows_data(&game, "presses"))?,
         })
     }
 

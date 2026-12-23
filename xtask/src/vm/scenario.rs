@@ -241,7 +241,7 @@ pub enum Scenario {
     /// `play`.
     Import,
     /// As `import`, but the game is a Windows one, in a folder of several files: it is
-    /// played, stands still at home, is played on, and ends as the console powers off.
+    /// played, left for home, played on, and ends as the console powers off.
     WindowsGame,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.

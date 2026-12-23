@@ -21,9 +21,9 @@ const HEADER_LEN: usize = 44;
 const BLOCK_SAMPLES: usize = SAMPLE_RATE as usize / 10;
 
 /// Samples in a cycle of the square wave of the test ROM and of the Windows test game: 109 at
-/// 440 Hz and, in the ROM while A is held, 55 at 880 Hz. The cycle where the tone changes has a length in between. The margin is for
-/// the pitch, which moves by up to 1.5 % as the game host follows the display and the sound
-/// card.
+/// 440 Hz and, in the ROM while A is held, 55 at 880 Hz. The cycle where the tone changes has
+/// a length in between. The margin is for the pitch of the ROM, which moves by up to 1.5 % as
+/// the game host follows the display and the sound card.
 const CYCLE: std::ops::RangeInclusive<usize> = 52..=112;
 
 /// Smallest swing of the samples that counts as heard, out of 65536: about 60 dB below the

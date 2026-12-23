@@ -1339,6 +1339,7 @@ dependencies = [
  "blocking",
  "clap",
  "futures-util",
+ "hearth-test-save",
  "rustix 1.1.6",
  "sd-notify",
  "serde",

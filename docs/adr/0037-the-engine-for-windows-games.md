@@ -102,7 +102,7 @@ The changes are written in the protocols with the engine, for the system `pc` on
 - [0013](0013-game-saves.md)'s container, generations and checksum do not apply: the files are the game's own.
 - An empty folder of a game is not copied, as [0031](0031-games-of-several-files.md) keeps files only: a game that needs one and does not create it fails.
 - The game layer, `setup/`, comes with the installers that write it: until then the engine mounts the two others.
-- To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound.
+- To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox, and one that connects during a game; a change of Proton's major version under existing saves; sound.
 
 ## What would change it
 The package or its archive disappearing; Proton gaining a verb that starts a game without preparing its environment and still applies its fixes; overlays that copy up files of another user without privileges.
