@@ -123,7 +123,7 @@ pub fn capture_all(
     presses(&["ui_back", "ui_up"])?;
     take("list-airplane-mode", STILL, &shows_settings)?;
     presses(&["ui_quick", "ui_down"])?;
-    take("quick-menu", STILL, &|layout, frame| {
+    take("quick-access", STILL, &|layout, frame| {
         layout.shows_menu(frame)
     })?;
     presses(&["ui_quick", "ui_back"])?;

@@ -333,6 +333,8 @@ WindowContent {
                                 label: qsTr("Cancel")
                             }
                         ];
+                    if (root.pairingOpen)
+                        return pairingStage.hints;
                     if (root.stageOpen)
                         return root.updateOpen ? updateStage.hints : resetStage.hints;
                     if (root.settingsOpen)

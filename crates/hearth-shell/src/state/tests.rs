@@ -12113,7 +12113,7 @@ fn no_controller_is_paired_with_bluetooth_off() -> TestResult {
 }
 
 #[test]
-fn the_quick_menu_switches_airplane_mode_on_a_handheld() -> TestResult {
+fn quick_access_switches_airplane_mode_on_a_handheld() -> TestResult {
     let mut console = Console::new(1)?;
     let offered = |console: &Console| {
         let entries = console.shell.menu_entries();
