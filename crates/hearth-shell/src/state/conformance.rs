@@ -155,7 +155,7 @@ const GAPS: [(&str, &str); 19] = [
     (GAME_OPTIONS, "row:toggle"),
     ("HOME menu", "row:Layout"),
     (CONTROLLER_PAGE, "row:Test buttons"),
-    (SETTINGS, "row:Buttons in menus"),
+    (SETTINGS, "row:Button layout"),
     (SETTINGS, "row:Change player order"),
     (PAIRING, "row:audio-device"),
     (SETTINGS, "row:Pair headphones"),

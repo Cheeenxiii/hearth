@@ -13,9 +13,14 @@ pub(super) struct Radios {
     /// What Bluetooth was last asked to be; none before there is an adapter.
     bluetooth: Option<bool>,
     /// What Wi-Fi is to be, until it says that it is.
-    wifi: Option<bool>,
+    wifi: Option<WifiWish>,
+}
+
+#[derive(Debug, Clone, Copy, Hash)]
+struct WifiWish {
+    on: bool,
     /// Whether the Wi-Fi that is there was asked so.
-    wifi_asked: bool,
+    asked: bool,
 }
 
 impl Shell {
@@ -48,12 +53,13 @@ impl Shell {
 
     /// Whether Wi-Fi is on, or about to be.
     fn wifi_wanted(&self) -> bool {
-        self.radios.wifi.unwrap_or_else(|| self.wifi_on())
+        self.radios
+            .wifi
+            .map_or_else(|| self.wifi_on(), |wish| wish.on)
     }
 
     fn ask_wifi(&mut self, on: bool) {
-        self.radios.wifi = Some(on);
-        self.radios.wifi_asked = false;
+        self.radios.wifi = Some(WifiWish { on, asked: false });
     }
 
     /// Bluetooth stays on for the player who needs it. The radios follow in
@@ -105,11 +111,13 @@ impl Shell {
     /// comes back on: a wireless controller may be the only one left.
     pub(super) fn follow_radios(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
-        let has_wifi = self.networks.wifi().is_some();
-        self.radios.wifi_asked &= has_wifi;
-        if self.radios.wifi_asked && self.radios.wifi == Some(self.wifi_on()) {
-            self.radios.wifi = None;
+        let (has_wifi, wifi_on) = (self.networks.wifi().is_some(), self.wifi_on());
+        if let Some(wish) = &mut self.radios.wifi {
+            wish.asked &= has_wifi;
         }
+        self.radios
+            .wifi
+            .take_if(|wish| wish.asked && wish.on == wifi_on);
         let wifi = self.wifi_wanted();
         if let Some(airplane) = &mut self.preferences.airplane {
             let bluetooth_back = self.no_controller.is_listening() && !airplane.bluetooth;
@@ -123,12 +131,12 @@ impl Shell {
                 effects.push(Effect::StoreSettings);
             }
         }
-        if let Some(wifi) = self.radios.wifi
+        if let Some(wish) = &mut self.radios.wifi
             && has_wifi
-            && !self.radios.wifi_asked
+            && !wish.asked
         {
-            self.radios.wifi_asked = true;
-            effects.push(Effect::Network(wireless::Command::SetWifi(wifi)));
+            wish.asked = true;
+            effects.push(Effect::Network(wireless::Command::SetWifi(wish.on)));
         }
         let bluetooth = self.bluetooth_wanted();
         if self.has_bluetooth() && self.radios.bluetooth != Some(bluetooth) {

@@ -46,7 +46,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Import from USB: detect, choose, copy, done, rejected files | T4 Stage, notice | [content.md](content.md#import) | M3 |
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | M3 |
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | M1 to M8 |
-| Controller page, controller test, forget a device and buttons in menus | T3 List, T6 Dialog | [content.md](content.md#controller-pages) | M1 |
+| Controller page, controller test, forget a device and button layout | T3 List, T6 Dialog | [content.md](content.md#controller-pages) | M1 |
 | Networks: Wi-Fi and wired connection, network list, a known network, forget | T3 List, T6 Dialog | [content.md](content.md#network) | M7 |
 | Airplane mode | T3 List, HOME menu row, status area icon | [content.md](content.md#airplane-mode) | M7 |
 | Joining a network: password or name, connecting, wrong password, failure | Text entry, T6 Dialog | [content.md](content.md#joining-a-network) | M7 |
