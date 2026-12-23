@@ -38,8 +38,8 @@ tracing-subscriber.workspace = true
 zbus = "6"
 
 [build-dependencies]
-cc = "1"
 cxx-qt-build = "0.10"
+hearth-qt-build = { path = "../hearth-qt-build" }
 pkg-config = "0.3"
 
 [dev-dependencies]

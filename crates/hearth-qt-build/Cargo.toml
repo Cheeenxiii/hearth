@@ -1,0 +1,14 @@
+[package]
+name = "hearth-qt-build"
+description = "What the build scripts of Hearth's Qt Quick crates share"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cc = "1"
+
+[lints]
+workspace = true

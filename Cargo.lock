@@ -1270,6 +1270,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "hearth-qt-build",
 ]
 
 [[package]]
@@ -1377,6 +1378,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-qt-build"
+version = "0.0.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "hearth-shell"
 version = "0.0.0"
 dependencies = [
@@ -1384,7 +1392,6 @@ dependencies = [
  "async-channel",
  "async-io",
  "blocking",
- "cc",
  "clap",
  "cxx",
  "cxx-qt",
@@ -1394,6 +1401,7 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "hearth-qt-build",
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
