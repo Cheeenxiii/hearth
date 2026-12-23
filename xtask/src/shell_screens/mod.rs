@@ -123,8 +123,8 @@ pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 pub(crate) const SHELL_MODE: u32 = 3;
-/// `InterceptMode` it gives them while a game is: only HOME and quick
-/// access button reach the shell.
+/// `InterceptMode` it gives them while a game is: only HOME and the
+/// quick button reach the shell.
 const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
 /// end of an import (`ACCEPT_SWALLOW_MS`).
@@ -390,7 +390,7 @@ impl Session<'_> {
         })
     }
 
-    /// Captures home, the quick access choice of screens and the companion
+    /// Captures home, the choice of screens in quick access and the companion
     /// while a display is connected, quick access over home, a game with a
     /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
     /// and off, the profile button and Profiles with a name to type and the

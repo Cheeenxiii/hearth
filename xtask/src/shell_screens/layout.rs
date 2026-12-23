@@ -105,7 +105,8 @@ const CAPTION_LINE: f64 = 32.0;
 const COMPANION_ART: f64 = 420.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
-/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of quick access, a section or a row of Settings.
+/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of quick
+/// access, a section or a row of Settings.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;

@@ -1178,8 +1178,8 @@ pub struct Shell {
     asked_text: Option<AskedText>,
     /// In the installer, whose screens replace home.
     installer: Option<Installer>,
-    /// The quick access focused entry; none while the menu is closed or has
-    /// no entry.
+    /// The focused entry of quick access; none while it is closed or has no
+    /// entry.
     menu_entry: Option<MenuEntry>,
     /// The focused disc of the list that quick access opens over the game in
     /// front; none while it is closed.
@@ -1905,7 +1905,8 @@ impl Shell {
         self.displays.mode_in_effect()
     }
 
-    /// The game that home has given way to: launching, in front, or under quick access.
+    /// The game that home has given way to: launching, in front, or under
+    /// quick access.
     pub fn launched_game(&self) -> Option<usize> {
         match self.screen {
             Screen::Playing
@@ -2379,8 +2380,9 @@ impl Shell {
     }
 
     /// Which layers are open: the options panel, a page over it, the list of
-    /// what a button does over that, "Who's playing?", a dialog over home, quick access, a dialog over it, the power menu, the no-controller layer, and
-    /// the critical battery dialog.
+    /// what a button does over that, "Who's playing?", a dialog over home,
+    /// quick access, a dialog over it, the power menu, the no-controller
+    /// layer, and the critical battery dialog.
     fn layers(&self) -> [bool; 11] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
@@ -3254,7 +3256,8 @@ impl Shell {
         Vec::new()
     }
 
-    /// The power menu over whatever shows; over a game in front, over quick access, which opens first.
+    /// The power menu over whatever shows; over a game in front, over quick
+    /// access, which opens first.
     fn power_key_menu(&mut self) -> Vec<Effect> {
         if self.power_menu.is_some() {
             return Vec::new();

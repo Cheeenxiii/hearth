@@ -727,7 +727,7 @@ def flow_openers(gr, opener):
 
 def openers(gr):
     """The places under each node on the stack, and the place each flow leaves to."""
-    N, hm, playing = gr.nodes, gr.quick_access, gr.playing
+    N, quick, playing = gr.nodes, gr.quick_access, gr.playing
     system = gr.system_layers()
     opener = {i: set(o) for i, o in gr.direct.items()}
     events = [(i, a) for i in N for a in gr.actions(i) if is_event(a)]
@@ -742,7 +742,7 @@ def openers(gr):
         """Where quick access opens when a hold of HOME closes the dialog i that is not over it: the hold acts
         on the node under the dialog, which closes first when it is such a dialog too."""
         out = set()
-        for o in opener[i] - {hm} - set(seen):
+        for o in opener[i] - {quick} - set(seen):
             if N[o].get("menu") in ("open", "replace"):
                 out |= gr.placement(o, opener)
             elif N[o].get("menu_else") == "open":
@@ -777,9 +777,9 @@ def openers(gr):
             land = land | {gr.root}
         for x in (x for x in system if opener[x] & opened):
             here = land - {x}
-            if playing in here and x != hm:
-                opener[x] |= here - {playing} | {hm}
-                opener[hm].add(playing)
+            if playing in here and x != quick:
+                opener[x] |= here - {playing} | {quick}
+                opener[quick].add(playing)
             else:
                 opener[x] |= here
 
@@ -796,9 +796,9 @@ def openers(gr):
                     opener[t] |= place
         for i, n in N.items():
             if n.get("menu") in ("open", "replace"):
-                opener[hm] |= gr.placement(i, opener)
+                opener[quick] |= gr.placement(i, opener)
             if n.get("menu_else") == "open":
-                opener[hm] |= menu_else(i)
+                opener[quick] |= menu_else(i)
             for a in gr.actions(i):
                 t = a.get("target")
                 if a.get("closes_layers") and t in N and not is_event(a):

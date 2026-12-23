@@ -106,7 +106,7 @@ M5. Playing a game that is not suspended asks who plays when the console has two
 
 ### Quick access
 
-**Quick access** is the panel that holding HOME opens: the state `QuickAccess` in the shell, and a node of that name in the graph.
+**Quick access** is the panel that holding HOME opens: the state `QuickAccess` in the shell, and the node "Quick access" in the graph.
 
 A hold of HOME, once it has lasted 500 ms, opens quick access on every screen but those listed in [Exceptions to quick access](navigation.md#exceptions-to-quick-access): in a game, on home, in the library, in Settings, over a panel or a dialog, during first boot and in the installer. The device's quick button (`quick`) opens the same menu, on press ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md); unverified until the image runs the Steam Deck controller twin). There is no second menu. A second hold, `quick` or B closes it; a short press of HOME goes home from it, as from everywhere ([HOME](navigation.md#home), [ADR 0038](../adr/0038-home-goes-home.md)). It is a T5 Panel from the right (`overlayPanelWidth`) on the primary output; its header shows the status bar's right group, the same one (the Wi-Fi icon when connected, the battery, the time), at the same place, covering it on Home, so nothing is shown twice and nothing vanishes; the rest of the status bar stays, dimmed. Back and HOME on each screen are specified in [navigation.md](navigation.md#ways-back-and-exceptions).
 
@@ -280,7 +280,7 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Controller lost | no gamepad and no keyboard remain | No-controller state, replacing the dialog | |
 | No-controller state | a gamepad or keyboard connects | the place as it was, focus as it was | unmap the state; over a game: thaw, `Resume()` |
 
-"Quick access" in the table is the state `QuickAccess`, [quick access](#quick-access); "HOME" is a press released before 500 ms. The menu opens above a panel or a dialog, and closing it returns to them, except over a dialog that can open over the menu itself ([Exceptions to quick access](navigation.md#exceptions-to-quick-access)).
+[Quick access](#quick-access) in the table is the state `QuickAccess`; "HOME" is a press released before 500 ms. The menu opens above a panel or a dialog, and closing it returns to them, except over a dialog that can open over the menu itself ([Exceptions to quick access](navigation.md#exceptions-to-quick-access)).
 
 After a shell restart the state is rebuilt from what the compositor resends on bind (`game_mapped`, `foreground`), the unit's `FreezerState` and the engine's `org.hearth.Game1` `State` ([engine units](../../protocols/engine-manifest.md#after-a-shell-restart)):
 

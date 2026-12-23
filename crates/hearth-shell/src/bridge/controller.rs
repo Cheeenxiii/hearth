@@ -857,7 +857,8 @@ pub mod ffi {
         /// The game that a switch dialog or "Who's playing?" would start; it
         /// stands while they fade out, and is -1 before the first.
         fn dialog_target(self: &ShellController) -> i32;
-        /// Whether the options panel of a game is open over home, under quick access or not.
+        /// Whether the options panel of a game is open over home, under quick
+        /// access or not.
         fn options_open(self: &ShellController) -> bool;
         /// Whether the details page of that game is open over the panel.
         fn details_open(self: &ShellController) -> bool;

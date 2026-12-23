@@ -18,7 +18,7 @@ pub enum Button {
     Down,
     Left,
     Right,
-    /// Pressed or held, or the button of quick access.
+    /// Pressed or held, or the quick button.
     Home,
 }
 

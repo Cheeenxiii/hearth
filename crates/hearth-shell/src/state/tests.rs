@@ -4230,7 +4230,7 @@ fn a_setting_changes_once_a_press_and_is_stored() -> TestResult {
 }
 
 #[test]
-fn the_quick_access_over_settings_gives_them_back_or_leads_home() -> TestResult {
+fn quick_access_over_settings_gives_them_back_or_leads_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(1, UNIT);
     console.open_settings();
@@ -5970,7 +5970,7 @@ fn a_volume_key_acts_during_a_launch() -> TestResult {
 }
 
 #[test]
-fn the_rows_of_the_quick_access_stand_for_the_indicator() -> TestResult {
+fn the_rows_of_quick_access_stand_for_the_indicator() -> TestResult {
     let mut console = console_at(heard(90))?;
     console.press_level_key(VOLUME_UP);
     assert_eq!(
@@ -5993,7 +5993,7 @@ fn the_rows_of_the_quick_access_stand_for_the_indicator() -> TestResult {
 }
 
 #[test]
-fn a_held_volume_key_goes_on_as_the_quick_access_opens() -> TestResult {
+fn a_held_volume_key_goes_on_as_quick_access_opens() -> TestResult {
     let mut console = console_at(heard(50))?;
     console.hold_level_key(VOLUME_UP);
     console.press(Action::Quick);
@@ -8116,7 +8116,7 @@ fn a_factory_reset_refused_while_the_console_slept_is_told() -> TestResult {
 }
 
 #[test]
-fn the_quick_access_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
+fn quick_access_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_factory_reset();
     console.press(Action::Down);
@@ -8267,7 +8267,7 @@ fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
 }
 
 #[test]
-fn the_quick_access_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
+fn quick_access_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
     let mut console = Console::new(20)?;
     console.ask_name();
     console.press(Action::Accept);
@@ -10824,7 +10824,7 @@ fn the_charger_leaves_nothing_that_waits_for_the_critical_dialog() -> TestResult
 }
 
 #[test]
-fn the_critical_dialog_holds_a_game_under_the_quick_access_until_it_closes() -> TestResult {
+fn the_critical_dialog_holds_a_game_under_quick_access_until_it_closes() -> TestResult {
     for (answer, screen) in [
         (Action::Back, menu_over_game()),
         (Action::Accept, Screen::Playing),
@@ -11594,7 +11594,7 @@ fn an_adapter_removed_closes_what_its_networks_opened() -> NetworkResult {
 }
 
 #[test]
-fn a_wrong_password_under_the_quick_access_is_asked_again() -> NetworkResult {
+fn a_wrong_password_under_quick_access_is_asked_again() -> NetworkResult {
     let home = secured("Home")?;
     let in_range = wifi(std::slice::from_ref(&home));
     let mut console = Console::on_networks(in_range.clone())?;
@@ -11608,7 +11608,7 @@ fn a_wrong_password_under_the_quick_access_is_asked_again() -> NetworkResult {
 }
 
 #[test]
-fn the_sound_settings_change_the_volume_as_the_quick_access_does() -> TestResult {
+fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
     let volume = |percent| Volume {
         percent,
         muted: false,

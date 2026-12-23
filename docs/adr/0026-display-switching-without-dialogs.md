@@ -27,7 +27,7 @@ A console in a dock changes screen with no question: the television takes over w
 
 ## Consequences
 - The navigation graph loses the node "New display" and the global events `new-display` and `display-disconnected`, and gains the event `display-changed`, the condition `screen-choice`, the quick access Sleep entry and Screen row.
-- Quick access node now sends a power request (Sleep), so it holds B and HOME while logind answers, as the power menu does; its Screen row is held too, since it changes outputs.
+- The quick access node now sends a power request (Sleep), so it holds B and HOME while logind answers, as the power menu does; its Screen row is held too, since it changes outputs.
 - The power menu lists Sleep where sleep is available, also when it opens from quick access, as the Switch's and PS5's power options do; focus starts on Sleep, which loses nothing.
 - `hearth_shell_v1` gains `take_output_policy`, `configure_outputs`, `output_configuration` and the output objects, `hearth_display_v1`, with their properties; `set_primary_output` goes. The device-profile override of the `built_in` flag is the udev property `HEARTH_BUILT_IN` on the connector's device ([0009](0009-inputplumber-and-standard-hardware-knowledge.md)). Level 2 covers the request, its answer and the order in which clients see the change; the order in which displays light and go off is verified on real drivers, at level 3 or 4.
 - Both displays may be lit briefly during a change. The KMS API can change several outputs in one commit, but smithay 0.7.1 builds each atomic commit for a single CRTC.
