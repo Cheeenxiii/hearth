@@ -158,6 +158,8 @@ A store or an installer that cannot be used with a controller alone is not integ
 - **A curated or community list of runners**:
   - Naming or promoting a runner exposes Hearth to the circumvention offence when that runner needs keys.
   - It also makes Hearth answerable for code it does not review.
+
+  0041 departs from this for a catalogue that the project owner publishes and answers for, outside Hearth.
 - **Recognising particular files among imported ones** (detection, validation, guidance): Hearth would be providing a means of circumvention, whatever the player's own rights. The import stays a copy of files Hearth does not interpret.
 - **Signing player engines, or a registry of developer keys**: a gatekeeper Hearth cannot run offline, standing between the player and their own console. The sandbox is the protection.
 - **Installing player engines as system extensions (`systemd-sysext`) on `/usr`**: merging an extension is privileged, and it would put unverified code beside the verified image.

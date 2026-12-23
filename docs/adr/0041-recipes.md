@@ -190,9 +190,10 @@ Some projects publish nothing the rules above can use: a Flatpak or a distributi
 
 ### A catalogue by the project owner
 The project owner also publishes a public catalogue of recipes, for programs that Hearth does not review. It has a repository of its own, but the same owner, and exists for Hearth: calling it separate would not change who answers for it. The owner agrees to answer for what it lists.
-- **Hearth does not lead to it.** The code, the image, the documentation and this record neither ship, name, suggest nor link to it. It is a source like any other, which the player adds, without any privilege in the format or in the shell.
-- **What it accepts.** Code written independently of the original game, or released by those who hold its rights. An exception is named and justified in the catalogue itself.
-- **What it refuses.** A program that needs or carries a key, a firmware or an encrypted console program, or that circumvents a protection in any other way; a download that holds data of a commercial game, or its code translated by a machine.
+- **Hearth does not lead to it.** The code, the image and the documentation neither ship, name, suggest nor link to it. This record says that it exists, to be honest about it, and no more. It is a source like any other, which the player adds, without any privilege in the format or in the shell.
+- **What it accepts.** Code written independently of the original game, or released by those who hold its rights. Code reconstructed by hand from the original's is neither: it needs an exception, named and justified in the catalogue itself. There is no exception to the refusals below.
+- **What it refuses.** A program that needs or carries a key, a firmware or an encrypted console program, or that circumvents a protection in any other way; a recipe or a download that holds data of a commercial game, or its code translated by a machine. It does not take recipes that name the files of a console game either, which the research [below](#what-changes-in-other-records) does not cover.
+- **Builds made for Hearth** can be published with it, under the rules above and these.
 - **A contested recipe** is removed quickly: the catalogue gives a contact for that.
 
 ### Developer mode
@@ -210,7 +211,7 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **The legal review** behind 0020 did not consider sources, Hearth downloading a program, nor a recipe that names the player's files. Research made since (2026-12-23, kept outside the repository) found no obstacle to sources the player adds, to their downloads, nor to naming files of PC games that nothing protects. It is not a lawyer's opinion, and does not settle how the rules on links apply to a recipe, so none of the three ships in Hearth without one. The catalogue, already public, does not wait for it: that is the risk its owner accepts. A recipe without `[[file]]`, with its downloads on a drive, does not wait for it.
 
 ## Alternatives rejected
-- **A library of recipes that Hearth ships or suggests**: rejected in 0020 for runners, for two reasons. Circumvention is kept out of the catalogue by what it refuses. Answering for code that Hearth does not review remains, and is accepted by the owner for the catalogue alone, not for the console every player receives.
+- **A library of recipes that Hearth ships or suggests**: rejected in 0020 for runners, for two reasons. The catalogue's refusals are there to keep circumvention out, and a mistake is its owner's to answer for. Answering for code that Hearth does not review remains, and is accepted by the owner for the catalogue alone, not for the console every player receives.
 - **Flatpak**, which some projects publish and nothing else: a second sandbox, a second set of system libraries of over a gigabyte, and a store of its own to keep up to date.
 - **A manifest that some native games already ship for desktop launchers**: it covers three systems, asks for console keys by name and edits settings files. A recipe's author can start from one.
 - **Running the project's own launcher**: windows, updates and file dialogs that a controller cannot be relied on to drive.
@@ -235,7 +236,7 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test.
 
 ## What would change it
-- A legal opinion against the catalogue, or a claim that its rules do not settle: it closes, and nothing in Hearth changes.
+- A legal opinion against the catalogue, or a claim that its rules do not settle: it closes. Hearth changes only if the opinion also reaches sources, as the next point says.
 - A legal opinion that adding a source makes Hearth answerable for what it lists: sources and downloads go, recipes with their downloads on a drive stay.
 - Programs published for Windows only that are worth having: the engine of 0037 has the same layers, so a later format could name it.
 - A game made for a USB accessory, which the sandbox does not give: a capability to decide for that kind of device, as 0020 says.
