@@ -1,8 +1,8 @@
-//! A fake NetworkManager on a private bus, with a Wi-Fi adapter and a wired port. It keeps its objects as the properties that the
-//! real one publishes, and connects as `src/core` of NetworkManager 1.58.1 does: the order of
-//! the signals, the fate of volatile profiles and the reasons of the failures are its own. What
-//! it leaves out: timing, retries, autoconnection. Test support only: no product binary depends on
-//! it.
+//! A fake NetworkManager on a private bus, with a Wi-Fi adapter and a wired port. It keeps its
+//! objects as the properties that the real one publishes, and connects as `src/core` of
+//! NetworkManager 1.58.1 does: the order of the signals, the fate of volatile profiles and the
+//! reasons of the failures are its own. What it leaves out: timing, retries, autoconnection. Test
+//! support only: no product binary depends on it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -518,6 +518,13 @@ impl FakeNetworkManager {
         self.world().outcomes.insert(ssid.into(), outcome);
     }
 
+    /// Answers nothing until what it gives is dropped.
+    pub fn pause(&self) -> Pause<'_> {
+        Pause {
+            _world: self.world(),
+        }
+    }
+
     pub fn deny(&self, method: &'static str) {
         self.world().denied.push(method);
     }
@@ -617,6 +624,11 @@ impl FakeNetworkManager {
         let world = self.world();
         world.calls.iter().filter(|call| *call == method).count()
     }
+}
+
+/// NetworkManager while it answers nothing.
+pub struct Pause<'a> {
+    _world: MutexGuard<'a, World>,
 }
 
 /// NetworkManager between two runs.

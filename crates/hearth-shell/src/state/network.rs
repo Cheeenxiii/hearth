@@ -9,8 +9,8 @@ use hearth_wireless::network::{
 
 use super::text_entry::{Charset, Kind, Limit, Request};
 use super::{
-    Confirm, Dialog, Effect, MenuOver, NetworkRow, NoticeKind, Place, Screen, Section, SettingsRow,
-    Shell, Sleep, Subject, TextSubject,
+    Confirm, Dialog, Effect, MenuOver, NetworkRow, NoticeKind, Place, SPINNER_MINIMUM_MS, Screen,
+    Section, SettingsRow, Shell, Sleep, Subject, TextSubject,
 };
 
 /// Without a network in range after this long, the list says that there is
@@ -34,8 +34,7 @@ pub(super) struct Networks {
 /// The rows of the networks. None moves once they are sorted.
 #[derive(Debug, Clone)]
 struct List {
-    /// When the search has found nothing.
-    until_ms: u64,
+    since_ms: u64,
     searched: bool,
     sorted: bool,
     rows: Vec<Network>,
@@ -46,10 +45,12 @@ impl List {
     /// what is under the list stays in place. Gives the rows that went, the
     /// last first: those of networks out of range and forgotten.
     fn update(&mut self, networks: &[Network], hold: bool, now_ms: u64) -> Vec<usize> {
-        self.searched |= now_ms >= self.until_ms;
+        self.searched |= now_ms >= self.since_ms + SEARCH_MS;
         if !self.sorted {
             let found = networks.iter().any(|network| network.signal.is_some());
-            if !hold && (found || self.searched) {
+            // The list opens with the networks known, or its spinner stays.
+            let waits = self.since_ms < now_ms && now_ms < self.since_ms + SPINNER_MINIMUM_MS;
+            if !hold && !waits && (found || self.searched) {
                 self.rows = networks.to_vec();
                 self.sorted = true;
             }
@@ -120,7 +121,20 @@ struct Join {
     /// The one typed; none for an open network and for a known one, whose own
     /// is used.
     passphrase: Option<Passphrase>,
+    since_ms: u64,
+    /// Held while the spinner of the dialog has not shown long enough.
+    end: Option<End>,
     failed: Option<JoinError>,
+}
+
+/// What a join, or the search of its network by name, came to.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum End {
+    Joined,
+    Found(NetworkId),
+    PassphraseNeeded,
+    WrongPassphrase,
+    Failed(JoinError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -198,17 +212,31 @@ impl Networks {
     pub(super) fn hash_place(&self, hasher: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         let list = self.list.as_ref();
-        list.map(|list| (list.searched, list.sorted, &list.rows))
-            .hash(hasher);
+        // The end of the search shows only without a row.
+        list.map(|list| {
+            let nothing_found = list.searched && list.rows.is_empty();
+            (nothing_found, list.sorted, &list.rows)
+        })
+        .hash(hasher);
         self.left.hash(hasher);
         let join = self.join.as_ref();
-        join.map(|join| (&join.target, &join.passphrase, join.failed))
+        join.map(|join| (&join.target, &join.passphrase, &join.end, join.failed))
             .hash(hasher);
     }
 
-    pub(super) fn next_deadline_ms(&self) -> Option<u64> {
-        let list = self.list.as_ref().filter(|list| !list.searched)?;
-        Some(list.until_ms)
+    pub(super) fn next_deadline_ms(&self, now_ms: u64) -> Option<u64> {
+        let list = self.list.as_ref();
+        let join = self.join.as_ref().filter(|join| join.end.is_some());
+        [
+            list.filter(|list| !list.sorted)
+                .map(|list| list.since_ms + SPINNER_MINIMUM_MS),
+            list.map(|list| list.since_ms + SEARCH_MS),
+            join.map(|join| join.since_ms + SPINNER_MINIMUM_MS),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|&deadline| deadline > now_ms)
+        .min()
     }
 }
 
@@ -256,9 +284,10 @@ impl Shell {
     pub fn network_search(&self) -> Option<Search> {
         let list = self.networks.list.as_ref()?;
         let wifi = self.networks.wifi()?;
+        let in_range = wifi.networks.iter().any(|it| it.signal.is_some());
         list.rows
             .is_empty()
-            .then_some(if list.searched && wifi.networks.is_empty() {
+            .then_some(if list.searched && !in_range {
                 Search::NothingInRange
             } else {
                 Search::Searching
@@ -280,6 +309,11 @@ impl Shell {
         Some(join.target.ssid().to_string())
     }
 
+    /// Whether the player waits for a network to be found or joined.
+    pub fn joins_network(&self) -> bool {
+        self.network_dialog() == Some(Confirm::Joining)
+    }
+
     /// Whether the join under way still looks for the name typed.
     pub fn looks_for_name(&self) -> bool {
         self.networks
@@ -292,85 +326,101 @@ impl Shell {
         self.networks.join.as_ref()?.failed
     }
 
-    pub(super) fn network_event(&mut self, event: Event) -> Vec<Effect> {
+    pub(super) fn network_event(&mut self, event: Event) {
         match event {
             Event::State(state) => {
                 let before = std::mem::replace(&mut self.networks.state, state);
-                self.follow_join(before.and_then(|state| state.wifi))
+                self.follow_join(before.and_then(|state| state.wifi));
             }
             Event::Found { ssid, network } => {
-                if self.joins(&Target::Named(ssid)) {
-                    self.found(network)
-                } else {
-                    Vec::new()
-                }
+                let end = network.map_or(End::Failed(JoinError::NameNotFound), End::Found);
+                self.end_join(&Target::Named(ssid), end);
             }
-            Event::Refused(Command::Find(ssid), _) if self.joins(&Target::Named(ssid.clone())) => {
-                self.join_failed(JoinError::Other);
-                Vec::new()
+            Event::Refused(Command::Find(ssid), _) => {
+                self.end_join(&Target::Named(ssid), End::Failed(JoinError::Other));
             }
-            Event::Refused(Command::Join { network, .. }, refusal)
-                if self.joins(&Target::Network(network.clone())) =>
-            {
-                match refusal {
-                    Refusal::PassphraseNeeded => self.ask_passphrase(network, false),
-                    Refusal::OutOfRange => self.join_failed(JoinError::OutOfRange),
-                    Refusal::LessProtected => self.join_failed(JoinError::LessProtected),
+            Event::Refused(Command::Join { network, .. }, refusal) => {
+                let end = match refusal {
+                    Refusal::PassphraseNeeded => End::PassphraseNeeded,
+                    Refusal::OutOfRange => End::Failed(JoinError::OutOfRange),
+                    Refusal::LessProtected => End::Failed(JoinError::LessProtected),
                     Refusal::Unavailable
                     | Refusal::Denied
                     | Refusal::Unsupported
-                    | Refusal::Failed => self.join_failed(JoinError::Other),
-                }
-                Vec::new()
+                    | Refusal::Failed => End::Failed(JoinError::Other),
+                };
+                self.end_join(&Target::Network(network), end);
             }
             // The row still shows what is.
-            Event::Refused(..) => Vec::new(),
+            Event::Refused(..) => {}
         }
     }
 
-    /// Whether the player waits for `target` to be joined or found.
-    fn joins(&self, target: &Target) -> bool {
-        self.network_dialog() == Some(Confirm::Joining)
-            && self
-                .networks
-                .join
-                .as_ref()
-                .is_some_and(|join| join.target == *target)
+    /// Ends the join of `target`, if that is what the player waits for.
+    fn end_join(&mut self, target: &Target, end: End) {
+        if self.joins_network()
+            && let Some(join) = &mut self.networks.join
+            && join.target == *target
+        {
+            join.end.get_or_insert(end);
+        }
     }
 
     /// Ends the join once its network is connected or has failed since
     /// `before`: the failure of the join before it may still show.
-    fn follow_join(&mut self, before: Option<Wifi>) -> Vec<Effect> {
+    fn follow_join(&mut self, before: Option<Wifi>) {
         let Some(Join {
             target: Target::Network(network),
             ..
         }) = &self.networks.join
         else {
-            return Vec::new();
+            return;
         };
         let network = network.clone();
-        if !self.joins(&Target::Network(network.clone())) {
-            return Vec::new();
-        }
-        if self.networks.link(&network) == Some(Link::Connected) {
-            self.joined(&network);
-            return Vec::new();
-        }
-        let failed_before = before.and_then(|wifi| wifi.failure);
-        let failure = self
+        let end = if self.networks.link(&network) == Some(Link::Connected) {
+            End::Joined
+        } else {
+            let failed_before = before.is_some_and(|wifi| wifi.failure.is_some());
+            match self.networks.failure() {
+                Some((failed, reason)) if *failed == network && !failed_before => match reason {
+                    Failure::WrongPassphrase => End::WrongPassphrase,
+                    Failure::OutOfRange => End::Failed(JoinError::OutOfRange),
+                    Failure::NoAddress => End::Failed(JoinError::NoAddress),
+                    Failure::Other => End::Failed(JoinError::Other),
+                },
+                _ => return,
+            }
+        };
+        self.end_join(&Target::Network(network), end);
+    }
+
+    /// Shows what the join came to, once its spinner has shown long enough.
+    fn show_end_of_join(&mut self) -> Vec<Effect> {
+        let now_ms = self.now_ms;
+        let ended = self
             .networks
-            .failure()
-            .filter(|&(failed, _)| *failed == network && failed_before.is_none())
-            .map(|(_, reason)| reason);
-        match failure {
-            None => {}
-            Some(Failure::WrongPassphrase) => {
+            .join
+            .take_if(|join| join.end.is_some() && now_ms >= join.since_ms + SPINNER_MINIMUM_MS);
+        let Some(mut join) = ended else {
+            return Vec::new();
+        };
+        let end = join.end.take();
+        let target = join.target.clone();
+        self.networks.join = Some(join);
+        // A was for the dialog.
+        self.swallow_accept();
+        match (end, target) {
+            (Some(End::Found(network)), _) => return self.found(network),
+            (Some(End::Joined), Target::Network(network)) => self.joined(&network),
+            (Some(End::PassphraseNeeded), Target::Network(network)) => {
+                self.ask_passphrase(network, false);
+            }
+            (Some(End::WrongPassphrase), Target::Network(network)) => {
                 self.ask_passphrase(network, true);
                 self.sound = Some(Sound::Error);
             }
-            Some(Failure::OutOfRange) => self.join_failed(JoinError::OutOfRange),
-            Some(Failure::NoAddress) => self.join_failed(JoinError::NoAddress),
-            Some(Failure::Other) => self.join_failed(JoinError::Other),
+            (Some(End::Failed(error)), _) => self.join_failed(error),
+            _ => {}
         }
         Vec::new()
     }
@@ -397,12 +447,12 @@ impl Shell {
         }
     }
 
-    /// The answer to a name typed.
-    fn found(&mut self, network: Option<NetworkId>) -> Vec<Effect> {
-        let Some(id) = network else {
-            self.join_failed(JoinError::NameNotFound);
+    /// Goes on with the network of the name typed.
+    fn found(&mut self, id: NetworkId) -> Vec<Effect> {
+        if self.networks.link(&id) == Some(Link::Connected) {
+            self.joined(&id);
             return Vec::new();
-        };
+        }
         let network = self
             .networks
             .wifi()
@@ -442,6 +492,8 @@ impl Shell {
         self.networks.join = Some(Join {
             target,
             passphrase,
+            since_ms: self.now_ms,
+            end: None,
             failed: None,
         });
         self.show_network_dialog(Some(Confirm::Joining));
@@ -459,6 +511,8 @@ impl Shell {
         self.networks.join = Some(Join {
             target: Target::Network(network),
             passphrase: None,
+            since_ms: self.now_ms,
+            end: None,
             failed: None,
         });
         self.show_network_dialog(None);
@@ -632,6 +686,7 @@ impl Shell {
             }
         }
         effects.extend(self.end_join_without_dialog());
+        effects.extend(self.show_end_of_join());
         let scanning = self.networks.list.is_some()
             && self.networks.join.is_none()
             && self.sleep != Sleep::Asleep;
@@ -687,7 +742,7 @@ impl Shell {
         let now_ms = self.now_ms;
         let opens = self.networks.list.is_none();
         let list = self.networks.list.get_or_insert_with(|| List {
-            until_ms: now_ms + SEARCH_MS,
+            since_ms: now_ms,
             searched: false,
             sorted: false,
             rows: Vec::new(),

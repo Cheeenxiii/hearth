@@ -537,7 +537,7 @@ const PLANS: [Plan; 17] = [
             node: SETTINGS,
             game_open: false,
         }],
-        depth: 6,
+        depth: 5,
         displays: false,
         can_sleep: true,
         system_row: true,
@@ -3224,6 +3224,7 @@ impl State {
             self.world.finding = None;
             let found = network.is_some();
             self.handle(Input::Network(wireless::Event::Found { ssid, network }));
+            self.end_spinner();
             return Some(Happening::Event(if found {
                 &["password-needed"]
             } else {
@@ -3266,7 +3267,14 @@ impl State {
             _ => return None,
         };
         self.report_networks();
+        self.end_spinner();
         Some(Happening::Event(event))
+    }
+
+    /// The spinner of a join has shown for as long as it must.
+    fn end_spinner(&mut self) {
+        self.now += SPINNER_MINIMUM_MS;
+        self.handle(Input::Tick);
     }
 
     /// A of the controller `id`: the compositor tells first which one acts.

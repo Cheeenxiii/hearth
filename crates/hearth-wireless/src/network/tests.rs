@@ -559,6 +559,26 @@ fn a_known_network_is_forgotten_and_left() -> Result {
 }
 
 #[test]
+fn a_cancelled_join_is_not_refused_later() -> Result {
+    let networks = [
+        ("Home", PSK, Outcome::Works(None)),
+        ("Office", EAP, Outcome::Hangs),
+    ];
+    let (shell, manager) = Shell::with(&networks)?;
+    manager.deny("AddAndActivateConnection2");
+    let paused = manager.pause();
+    let home = network("Home", Security::Passphrase)?;
+    shell.join(&home, Some("correct horse"))?;
+    shell.ask(Command::CancelJoin)?;
+    let office = network("Office", Security::Enterprise)?;
+    shell.join(&office, None)?;
+    drop(paused);
+    assert_eq!(shell.until_refused()?, Refusal::Unsupported);
+    assert_eq!(manager.calls("AddAndActivateConnection2"), 1);
+    Ok(())
+}
+
+#[test]
 fn joins_that_cannot_work_are_refused() -> Result {
     let (shell, manager) = Shell::with(&[HOME, ("Work", EAP, Outcome::Hangs)])?;
     let home = network("Home", Security::Passphrase)?;

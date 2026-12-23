@@ -1798,7 +1798,7 @@ impl Shell {
                 .as_ref()
                 .and_then(|asked| asked.entry.next_deadline_ms()),
             self.networks
-                .next_deadline_ms()
+                .next_deadline_ms(self.now_ms)
                 .filter(|_| self.sleep != Sleep::Asleep),
             self.saves
                 .due_ms()
@@ -1857,7 +1857,6 @@ impl Shell {
                 effects.push(Effect::ReadSession);
             }
         }
-        effects.extend(self.let_go());
         let asker = self.asker();
         if self
             .asked_text
@@ -1867,6 +1866,7 @@ impl Shell {
             effects.extend(self.answer_text(None));
         }
         effects.extend(self.follow_networks());
+        effects.extend(self.let_go());
         if let Some(game) = self.options().map(|options| options.game) {
             let conditions = self.game_conditions(game);
             if let Some(options) = self.options_mut() {
@@ -2273,7 +2273,10 @@ impl Shell {
                 self.controllers_changed();
                 command.map(Effect::Bluetooth).into_iter().collect()
             }
-            Input::Network(event) => self.network_event(event),
+            Input::Network(event) => {
+                self.network_event(event);
+                Vec::new()
+            }
             Input::Display(event) => self.display_changed(event),
             Input::Drives(drives) => self.drives_changed(drives),
             Input::Import(report) => self.import_reported(report),

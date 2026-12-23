@@ -492,6 +492,7 @@ Item {
             width: parent.width
             height: root.contentBottom - y
             metrics: root.metrics
+            shown: root.inNetwork
             network: root.network
             focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
             opacity: root.inNetwork ? 1 : 0

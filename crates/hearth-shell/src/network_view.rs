@@ -19,6 +19,7 @@ pub struct NetworkView {
     search: ffi::NetworkSearch,
     /// Empty without a join.
     joined: String,
+    joins: bool,
     looks_for_name: bool,
     join_error: ffi::JoinError,
 }
@@ -51,6 +52,7 @@ impl NetworkView {
                 Some(Search::NothingInRange) => ffi::NetworkSearch::NoNetworkInRange,
             },
             joined: shell.joined_name().unwrap_or_default(),
+            joins: shell.joins_network(),
             looks_for_name: shell.looks_for_name(),
             join_error: match shell.join_error() {
                 None => ffi::JoinError::NoJoinError,
@@ -68,6 +70,8 @@ impl NetworkView {
     pub fn after(mut self, before: &Self) -> Self {
         if self.joined.is_empty() {
             self.joined.clone_from(&before.joined);
+        }
+        if !self.joins {
             self.looks_for_name = before.looks_for_name;
         }
         if self.join_error == ffi::JoinError::NoJoinError {
