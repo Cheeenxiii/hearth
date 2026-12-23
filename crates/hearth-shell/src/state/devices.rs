@@ -6,8 +6,8 @@ use hearth_design::sounds::Sound;
 use hearth_wireless::bluetooth::{Code, Command, Device, DeviceId, Event, Failure, Kind};
 
 use super::{
-    Confirm, Direction, Effect, NoticeKind, Place, Screen, SettingsRow, Shell, Sleep, Subject,
-    bluetooth_effects,
+    Confirm, Direction, Effect, NoticeKind, Place, Screen, Section, SettingsRow, Shell, Sleep,
+    Subject, bluetooth_effects,
 };
 
 /// Without a device found after this long, the page tells how to be found; the
@@ -112,6 +112,11 @@ impl Shell {
 
     /// The device of the focused row, which is that of the page open from it.
     pub fn focused_device(&self) -> Option<&Device> {
+        self.last_device().filter(|_| self.bluetooth_wanted())
+    }
+
+    /// The device focused last in Controllers, even while its row is hidden.
+    fn last_device(&self) -> Option<&Device> {
         self.settings_screen
             .focused_device()
             .and_then(|row| self.paired_devices().nth(row))
@@ -188,7 +193,7 @@ impl Shell {
         if self.no_controller.finds_gamepad(&event) {
             self.idle.activity(self.now_ms);
         }
-        let listed = self.focused_device().map(|device| device.id.clone());
+        let listed = self.last_device().map(|device| device.id.clone());
         let command = self.no_controller.bluetooth(event, self.now_ms);
         self.devices_listed(listed.as_ref());
         self.controllers_changed();
@@ -207,8 +212,10 @@ impl Shell {
         if let Some(row) = row {
             self.settings_screen.devices_listed(row);
         } else {
-            // A was for the device that went.
-            self.swallow_settings_accept();
+            if self.settings_screen.section() == Section::Controllers {
+                // A was for the device that went.
+                self.swallow_settings_accept();
+            }
             if self.settings_screen.place() == Place::Device {
                 self.close_device_page();
             }

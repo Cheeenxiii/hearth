@@ -1408,6 +1408,9 @@ const FORGET_DEVICE: &str = "Forget device";
 const PAIRING: &str = "Pairing";
 const COMPARE_CODE: &str = "Pairing (confirm)";
 const TYPE_CODE: &str = "Pairing (passkey)";
+/// What the rows of the devices, and of the networks, open.
+const OPENED_BY_DEVICES: [&str; 2] = [CONTROLLER_PAGE, PAIRING];
+const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
 const NETWORK_PAGE: &str = "Network page";
 const FORGET_NETWORK: &str = "Forget network";
 const JOINING: &str = "Joining network";
@@ -3294,15 +3297,20 @@ impl Expect<'_> {
             (Happening::Press, Symbol::R1) => self.press("R1"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
-            (Happening::OpenersGone, _) => self.openers_gone(),
+            (Happening::OpenersGone(opened), _) => self.openers_gone(opened),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
         }
     }
 
-    /// Every page and layer that closes with its opener does.
-    fn openers_gone(&self) -> Result<Outcome, String> {
+    /// Every page and layer that closes with its opener does, if one of
+    /// `opened` is there.
+    fn openers_gone(&self, opened: &[&str]) -> Result<Outcome, String> {
         let mut outcome = self.same();
         loop {
+            let mut nodes = outcome.stack.iter().map(|entry| entry.node.as_str());
+            if !nodes.any(|node| opened.contains(&node)) {
+                return Ok(outcome);
+            }
             let left = Expect {
                 stack: &outcome.stack,
                 ..*self
@@ -3945,8 +3953,8 @@ enum Happening {
     /// The end of a game that the player did not ask for, by its name in the
     /// graph.
     GameEnd(&'static str),
-    /// What the rows on screen opened closes with them, if anything is open.
-    OpenersGone,
+    /// The rows that open these nodes go, and what they opened with them.
+    OpenersGone(&'static [&'static str]),
 }
 
 /// A state of the walk: the shell, the world around it and the graph's
@@ -4954,7 +4962,7 @@ impl State {
                 self.pairing_ends(Err(bluetooth::Failure::Unavailable));
                 self.handle(Input::Bluetooth(bluetooth::Event::Adapter(adapter)));
                 self.report_paired();
-                return Some(Happening::OpenersGone);
+                return Some(Happening::OpenersGone(&OPENED_BY_DEVICES));
             }
             Symbol::RadioSwitch => {
                 let wifi = self.world.network.as_mut()?.wifi.as_mut()?;
@@ -4962,13 +4970,14 @@ impl State {
                 wifi.connection = None;
                 self.world.finding = None;
                 self.report_networks();
-                return Some(Happening::OpenersGone);
+                return Some(Happening::OpenersGone(&OPENED_BY_NETWORKS));
             }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
             // Too many states for the walk over the networks: two others switch it.
             Symbol::A
                 if self.world.network.is_some()
                     && self.world.bluetooth.is_none()
+                    && self.shell.settings_screen().place() == Place::Rows
                     && self.shell.settings_row() == Some(SettingsRow::AirplaneMode) =>
             {
                 return None;
@@ -5957,7 +5966,7 @@ fn step(
         later.push(Happening::Event(&["profile-added"]));
     }
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
-        later.push(Happening::OpenersGone);
+        later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
     }
     for happening in later {
         let later = Expect {
