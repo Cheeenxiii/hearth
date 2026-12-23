@@ -25,7 +25,7 @@ const PASSWORD: &str = "correct horse battery";
 /// A name that no network has.
 const NOWHERE: &str = "Hearth nowhere";
 /// NetworkManager restarts when this file appears (`xtask/src/vm/guest.rs`).
-const RESTART: &str = "/run/user/1000/hearth-vm-restart-network";
+const RESTART: &str = "/run/hearth/vm-restart-network";
 /// NetworkManager joins a known network within seconds of finding it.
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
 
