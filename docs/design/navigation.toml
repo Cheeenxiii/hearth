@@ -1118,6 +1118,7 @@ hint = "Choose"
 id = "Profile picture"
 kind = "screen"
 template = "T2"
+phase = ["shell", "first-boot"]
 spec = "content.md#pictures"
 entry.fresh = "current-value"
 entry.return = "stable-id"
@@ -1616,6 +1617,7 @@ hint = ""
 id = "Text entry"
 kind = "screen"
 template = "T8"
+phase = ["shell", "first-boot"]
 spec = "keyboard.md#text-entry"
 entry.fresh = "fixed:key:G"
 entry.return = "stable-id"
@@ -2644,9 +2646,37 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "row:size"
-target = "First boot: Your games"
+target = "First boot: Your profile"
 effect = "apply the size"
 hint = "Choose"
+
+[[node]]
+id = "First boot: Your profile"
+kind = "step"
+template = "T4"
+phase = "first-boot"
+flow = "First boot"
+step = 5
+spec = "lifecycle.md#first-boot"
+entry.fresh = "primary-action"
+entry.return = "opener"
+back = "previous-step"
+menu = "open"
+[[node.action]]
+button = "A"
+on = "row:Name"
+target = "Text entry"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Picture"
+target = "Profile picture"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "button:Next"
+target = "First boot: Your games"
+hint = "Next"
 
 [[node]]
 id = "First boot: Your games"
@@ -2654,7 +2684,7 @@ kind = "step"
 template = "T4"
 phase = "first-boot"
 flow = "First boot"
-step = 5
+step = 6
 spec = "lifecycle.md#first-boot"
 entry.fresh = "primary-action"
 entry.return = "opener"

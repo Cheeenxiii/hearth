@@ -12,7 +12,9 @@ use crate::controller::{
 };
 use crate::language::Language;
 use crate::settings::{HourCycle, UiScale};
-use crate::state::{ClockRow, Connection, Field, FirstBoot, GamesButton, Shell, Step};
+use crate::state::{
+    ClockRow, Connection, Field, FirstBoot, GamesButton, ProfileElement, Shell, Step,
+};
 
 #[derive(Clone, PartialEq)]
 pub struct FirstBootView {
@@ -116,6 +118,7 @@ fn step(step: Step) -> ffi::FirstBootStep {
         Step::Controller => ffi::FirstBootStep::ControllerStep,
         Step::DateAndTime => ffi::FirstBootStep::DateAndTimeStep,
         Step::InterfaceSize => ffi::FirstBootStep::InterfaceSizeStep,
+        Step::Profile => ffi::FirstBootStep::ProfileStep,
         Step::Games => ffi::FirstBootStep::GamesStep,
     }
 }
@@ -137,6 +140,11 @@ fn focus(shell: &Shell, first_boot: &FirstBoot) -> i32 {
             UiScale::ALL
                 .iter()
                 .position(|&scale| scale == first_boot.ui_scale()),
+        ),
+        Step::Profile => optional_index(
+            ProfileElement::ALL
+                .iter()
+                .position(|&element| element == first_boot.profile_element()),
         ),
         Step::Games => {
             let games = shell.import().new_games();

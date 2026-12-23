@@ -368,6 +368,24 @@
         <source>Set the clock of the console. You can change it later in Settings.</source>
         <translation>Réglez l’horloge de la console. Vous pourrez la régler à nouveau plus tard dans Paramètres.</translation>
     </message>
+    <message>
+        <source>Your profile</source>
+        <translation>Votre profil</translation>
+    </message>
+    <message>
+        <source>Choose a picture and a name. You can change them later from home.</source>
+        <translation>Choisissez une image et un nom. Vous pourrez les changer plus tard depuis l’accueil.</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <extracomment>What a player is called.</extracomment>
+        <translation>Nom</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <extracomment>The picture that stands for a player.</extracomment>
+        <translation>Image</translation>
+    </message>
 </context>
 <context>
     <name>ForgetNetworkDialog</name>

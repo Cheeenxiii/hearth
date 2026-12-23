@@ -1,4 +1,4 @@
-//! The first boot: five steps, one per screen, each recorded once left
+//! The first boot: six steps, one per screen, each recorded once left
 //! (`docs/design/lifecycle.md`, "First boot").
 
 use std::collections::BTreeSet;
@@ -8,6 +8,19 @@ use crate::language::Language;
 use crate::settings::UiScale;
 
 pub use crate::first_boot::Step;
+
+/// An element of the step of the profile, in its order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ProfileElement {
+    Name,
+    Picture,
+    #[default]
+    Next,
+}
+
+impl ProfileElement {
+    pub const ALL: [Self; 3] = [Self::Name, Self::Picture, Self::Next];
+}
 
 /// A button of the last step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,6 +56,7 @@ pub struct FirstBoot {
     responding: BTreeSet<u32>,
     pub(super) clock_row: ClockRow,
     ui_scale: UiScale,
+    profile_element: ProfileElement,
     /// The button the player moved to; none before, when it is the one that
     /// goes on: Import while it shows, or else Home.
     games_button: Option<GamesButton>,
@@ -61,6 +75,7 @@ impl FirstBoot {
             responding: BTreeSet::new(),
             clock_row: ClockRow::default(),
             ui_scale,
+            profile_element: ProfileElement::default(),
             games_button: None,
             help: false,
         }
@@ -82,6 +97,11 @@ impl FirstBoot {
 
     pub fn clock_row(&self) -> ClockRow {
         self.clock_row
+    }
+
+    /// The focused element of the step of the profile.
+    pub fn profile_element(&self) -> ProfileElement {
+        self.profile_element
     }
 
     /// The focused button of the last step, with `games` new games on the
@@ -134,6 +154,7 @@ impl FirstBoot {
                 self.responding.clear();
             }
             Step::DateAndTime => self.clock_row = ClockRow::default(),
+            Step::Profile => self.profile_element = ProfileElement::default(),
             Step::Games => self.games_button = None,
             Step::Language | Step::InterfaceSize => {}
         }
@@ -183,6 +204,9 @@ impl FirstBoot {
                 .is_some(),
             Step::InterfaceSize => step_in(&UiScale::ALL, Some(self.ui_scale), direction)
                 .inspect(|&scale| self.ui_scale = scale)
+                .is_some(),
+            Step::Profile => step_in(&ProfileElement::ALL, Some(self.profile_element), direction)
+                .inspect(|&element| self.profile_element = element)
                 .is_some(),
             Step::Games => {
                 let shown = GamesButton::shown(games);
