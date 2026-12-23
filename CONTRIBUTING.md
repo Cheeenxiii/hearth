@@ -27,7 +27,7 @@ cargo test --workspace --locked
 
 This tests the logic, and also starts the real programs on a display held in memory, so it needs neither a graphics card nor a spare machine.
 
-The complete system is built and started by CI, in virtual machines. To do the same yourself you need mkosi, QEMU and KVM:
+The complete system is built and started by CI, in virtual machines. To do the same yourself you need KVM and the tools that the [image workflow](.github/workflows/image.yml) installs on Arch Linux, mkosi and QEMU among them:
 
 ```sh
 cargo xtask image       # build the system image
@@ -35,7 +35,7 @@ cargo xtask vm          # start it and check that it boots
 cargo xtask installer   # make the installation drive from it
 ```
 
-The last command makes `out/installer/hearth-installer.raw`, a disk image to write to a USB drive. A PC started from that drive installs Hearth on the disk you choose, and erases everything on it. So far this has only been done in virtual machines.
+The last command makes `out/installer/hearth-installer.raw`, a disk image to write to a USB drive, which erases that drive. A PC started from it offers to install Hearth on an internal disk of at least 32 GB, and erases everything on the disk you choose. The image is signed with a test key made on your computer, so Secure Boot must be off. So far this has only been done in virtual machines: do not try it on a PC whose data you need.
 
 ## Propose a change
 

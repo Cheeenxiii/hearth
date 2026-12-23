@@ -41,7 +41,7 @@ Classic games are its first library. They start from the home screen, wait for y
 </tr>
 </table>
 
-- **Ten systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, PSP, Nintendo DS and Nintendo 3DS. Games made for two screens can use two.
+- **Ten systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, PSP, Nintendo DS and Nintendo 3DS. DS and 3DS games can use two displays, one for each screen.
 - **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
 - **A profile for each player,** with its own saves and its own recent games.
@@ -56,13 +56,13 @@ Hearth comes without games: you bring your own.
 | Stage | What |
 |---|---|
 | **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, the ten systems above, saves, several controllers, a second display |
-| **In progress** | PlayStation games of several discs, Windows games, Wi-Fi, Bluetooth controllers, updates over the network |
-| **Next** | A developer mode for the engines players bring themselves, then the beta |
+| **In progress** | Windows games, Wi-Fi, Bluetooth controllers, changing discs in a PlayStation game |
+| **Next** | Updates over the network, a developer mode for the engines players bring themselves, then the beta |
 | **Later** | PC game stores, NVIDIA graphics, and more consoles |
 
-PlayStation, PSP, DS and 3DS have only run test games written for Hearth so far, not games bought in a shop.
+The automated tests play small games written for Hearth. No commercial game has been tested yet, on any system.
 
-The target is any PC with a 64-bit Intel or AMD processor, desktop or handheld, that starts with UEFI and has a graphics chip supported by Mesa. The [roadmap](ARCHITECTURE.md#milestones) says what each step must prove before it counts as done.
+The target is any PC with a 64-bit Intel or AMD processor, desktop or handheld, that starts with UEFI and has AMD or Intel graphics. The [roadmap](ARCHITECTURE.md#milestones) says what each step must prove before it counts as done.
 
 ## Under the hood
 
