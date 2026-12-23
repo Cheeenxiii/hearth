@@ -135,6 +135,16 @@ const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
 /// television is unplugged, while it is, and once it is plugged in again.
 pub const PANEL_ALONE_PICTURE: &str = "panel-alone";
 const TWO_SCREENS_PICTURES: [&str; 3] = ["both-outputs", PANEL_ALONE_PICTURE, "both-outputs-again"];
+/// The pictures it asks for in the two discs scenario: the games to choose from, the game with
+/// its first disc, the choice of the disc over it, then the game with the second.
+pub const FIRST_DISC_PICTURE: &str = "first-disc";
+pub const SECOND_DISC_PICTURE: &str = "second-disc";
+const TWO_DISCS_PICTURES: [&str; 4] = [
+    "import",
+    FIRST_DISC_PICTURE,
+    "disc-menu",
+    SECOND_DISC_PICTURE,
+];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
@@ -260,6 +270,10 @@ pub enum Scenario {
     /// those of a USB drive; then the first one starts, is played and writes its save as in
     /// `play`.
     Import,
+    /// As `import`, with a PlayStation game of two discs, which shows the one it reads: from
+    /// the menu over the game, the player changes to the second, and the same game carries on
+    /// with it. The game has no sound and keeps no save.
+    TwoDiscs,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
     InputPlumberKilled,
@@ -282,8 +296,20 @@ impl Scenario {
                 | Self::RoundTrips
                 | Self::ShellKilled
                 | Self::Import
+                | Self::TwoDiscs
                 | Self::InputPlumberKilled
         )
+    }
+
+    /// Whether the game it plays is given a recording, and keeps in its save and in its sound
+    /// what it saw of it.
+    pub fn plays_recording(self) -> bool {
+        self.plays() && self != Self::TwoDiscs
+    }
+
+    /// Whether the player imports the games of a USB drive.
+    pub fn imports(self) -> bool {
+        matches!(self, Self::Import | Self::TwoDiscs)
     }
 
     /// Names of the pictures taken during the scenario that show each another screen.
@@ -292,6 +318,7 @@ impl Scenario {
             Self::RoundTrips => &ROUND_TRIP_PICTURES,
             Self::Import => &IMPORT_PICTURES,
             Self::TwoScreens => &TWO_SCREENS_PICTURES,
+            Self::TwoDiscs => &TWO_DISCS_PICTURES,
             _ => &[],
         }
     }
@@ -316,7 +343,7 @@ impl Scenario {
 
     /// Whether a USB drive is plugged in.
     pub fn uses_usb_drive(self) -> bool {
-        self.updates() || matches!(self, Self::Services | Self::Install | Self::Import)
+        self.updates() || self.imports() || matches!(self, Self::Services | Self::Install)
     }
 
     /// Whether the guest restarts by itself.
@@ -900,9 +927,9 @@ fn boot_and_unit(
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, two screens, round trips, shell killed, import and InputPlumber killed pass once
-///   the session is up, one game was launched in one game host process, the gamepad's drive is
-///   done and the game was resumed as often as the scenario goes home; the shell starts twice
+/// - Play, two screens, round trips, shell killed, import, two discs and InputPlumber killed
+///   pass once the session is up, one game was launched in one game host process, the
+///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the shell starts twice
 ///   in shell killed, and the television is the primary output again in two screens. They fail
 ///   if the drive or a game unit fails, or the game host exits during play.
 ///
@@ -1033,6 +1060,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Import
+        | Scenario::TwoDiscs
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));

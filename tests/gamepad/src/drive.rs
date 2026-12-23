@@ -24,6 +24,7 @@ const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
+const DISC_CHANGED: Event = engine("disc changed");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
     identifier: "hearth-vm-write-update",
@@ -153,6 +154,9 @@ const INSTALLATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
+/// More than the drive of a PlayStation, some six seconds, takes to start and to read what the
+/// game of two discs shows.
+const DISC_READ_TIME: Duration = Duration::from_secs(15);
 /// More than a list of the settings holds, so that Down as many times ends on its last item.
 const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -329,6 +333,24 @@ impl Driver {
         self.press_all(&[Press::Down, Press::Right, Press::Right])?;
         self.controller.hold(Press::Home)?;
         self.wait(&[INPUT_TO_GAME])
+    }
+
+    /// From the game of two discs on its first one, puts the second in the drive, from the
+    /// menu's Change disc, which is under the volume.
+    pub fn change_to_second_disc(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // The disc in the drive has the focus.
+        self.press_all(&[Press::Down, Press::A, Press::Down])?;
+        self.capture("disc-menu")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[INPUT_TO_GAME, DISC_CHANGED])
+    }
+
+    /// As `capture`, once the game has read the disc in the drive.
+    pub fn capture_disc(&mut self, name: &str) -> Result<()> {
+        thread::sleep(DISC_READ_TIME);
+        self.capture(name)
     }
 
     /// As `capture`, with A held, which the game shows.

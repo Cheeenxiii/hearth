@@ -19,6 +19,7 @@ hearth-test-inputplumber = { path = "../crates/hearth-test-inputplumber" }
 hearth-test-localed = { path = "../crates/hearth-test-localed" }
 hearth-test-networkmanager = { path = "../crates/hearth-test-networkmanager" }
 hearth-test-timedated = { path = "../crates/hearth-test-timedated" }
+hearth-test-ps1 = { path = "../crates/hearth-test-ps1" }
 hearth-test-save = { path = "../crates/hearth-test-save" }
 hearth-test-sysupdate = { path = "../crates/hearth-test-sysupdate" }
 hearth-test-udisks = { path = "../crates/hearth-test-udisks" }
