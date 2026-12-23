@@ -307,6 +307,7 @@ jobs:
           path: &results |
             out/vm/*/summary.json
             out/vm/*/*.png
+            out/vm/*/film/
             out/vm/*/*.wav
             out/vm/*/*.log
             out/vm/*/journal.*

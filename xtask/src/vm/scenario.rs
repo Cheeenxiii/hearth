@@ -161,7 +161,8 @@ pub const GAMES_CHECK_IDENTIFIER: &str = "hearth-games-check";
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Scenario {
-    /// Every output shows a first frame at the expected size and the shell is ready.
+    /// Every output shows a first frame at the expected size and the shell is ready. A film
+    /// of the outputs shows no seam, at the start and at the power-off.
     Boot,
     /// The compositor is aborted once ready, dumps core, restarts and shows every output again.
     Crash,
@@ -275,6 +276,11 @@ impl Scenario {
             Self::Import => &IMPORT_PICTURES,
             _ => &[],
         }
+    }
+
+    /// Whether the outputs are filmed from the start to the power-off.
+    pub fn films(self) -> bool {
+        self == Self::Boot
     }
 
     /// Whether the scenario starts an update, and then restarts the guest.
