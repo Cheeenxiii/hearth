@@ -6,7 +6,6 @@
 //! ICU, which formats the time and date and knows the time zones, through
 //! pkg-config.
 
-use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::io::ErrorKind;
@@ -14,11 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
+use hearth_linguist::Translation;
 
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
-
-/// The locale of the source text of the interface.
-const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
 const QML_FILES: [&str; 96] = [
@@ -161,7 +158,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    compile_translations(Path::new(&query(&qmake, "QT_HOST_BINS")?))?;
+    compile_translations()?;
 
     // QtWaylandClient's window and screen classes are private API; their
     // headers include those of QtGui, QtCore and QtWaylandGlobal.
@@ -233,7 +230,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("cargo:rerun-if-changed={PROTOCOL}");
     println!("cargo:rerun-if-changed=qml");
-    println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
     Ok(())
 }
@@ -252,35 +248,18 @@ fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Compiles each `translations/hearth_<locale>.ts`, and lists the locales
-/// with their translations for `src/language.rs`.
-fn compile_translations(host_bins: &Path) -> Result<(), Box<dyn Error>> {
+/// Compiles the translations, and lists the locales with theirs for
+/// `src/language.rs`.
+fn compile_translations() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(env::var("OUT_DIR")?);
-    let mut translations = BTreeMap::new();
-    for entry in std::fs::read_dir("translations")? {
-        let source = entry?.path();
-        let locale = source
-            .file_name()
-            .and_then(|name| name.to_str()?.strip_prefix("hearth_")?.strip_suffix(".ts"))
-            .ok_or_else(|| format!("{} is not hearth_<locale>.ts", source.display()))?
-            .to_owned();
-        let compiled = out.join(&locale).with_extension("qm");
-        let mut lrelease = Command::new(host_bins.join("lrelease"));
-        lrelease
-            .args(["-silent", "-nounfinished"])
-            .arg(&source)
-            .arg("-qm")
-            .arg(&compiled);
-        run(&mut lrelease)?;
-        translations.insert(locale, compiled);
-    }
+    let translations = hearth_linguist::compile(Path::new(""), &out)?;
     let source = translations
-        .keys()
-        .position(|locale| locale == SOURCE_LOCALE)
-        .ok_or("the source text has no file for its plural forms")?;
+        .iter()
+        .position(Translation::is_source)
+        .ok_or("the source text has no translation file")?;
     let list: String = translations
         .iter()
-        .map(|(locale, compiled)| format!("({locale:?}, include_bytes!({compiled:?})),\n"))
+        .map(|Translation { locale, file }| format!("({locale:?}, include_bytes!({file:?})),\n"))
         .collect();
     std::fs::write(
         out.join("translations.rs"),
