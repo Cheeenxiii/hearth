@@ -26,9 +26,9 @@ use zbus::{
     message,
 };
 
-use crate::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
 use crate::installation::Disk;
 use crate::state::Input;
+use hearth_system::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
 
 const DESTINATION: &str = "org.freedesktop.UDisks2";
 const PATH: &str = "/org/freedesktop/UDisks2";
