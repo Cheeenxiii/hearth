@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/Wordmark.qml")
         .qml_file("qml/UiText.qml")
         .qml_file("qml/CrossFade.qml")
+        .qml_file("qml/Pages.qml")
         .qml_file("qml/RowList.qml")
         .qml_file("qml/ControllerGlyph.qml")
         .qml_file("qml/HintBar.qml")

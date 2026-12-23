@@ -41,7 +41,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0035](0035-on-screen-keyboard.md) | The shell draws the on-screen keyboard; touch goes through the compositor | accepted, amended by 0041 |
 | [0036](0036-networkmanager-for-an-optional-network.md) | NetworkManager for a network that stays optional | accepted |
 | [0037](0037-the-engine-for-windows-games.md) | The engine for Windows games: Proton's own launch script over three layers | accepted, extended by 0041 |
-| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens the quick menu over a game that goes on | accepted, amended by 0041 |
+| [0038](0038-home-goes-home.md) | HOME goes home, holding it opens quick access over a game that goes on | accepted, amended by 0041 |
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted, amended by 0043 |
 | [0041](0041-recipes.md) | Recipes: native games, apps and player engines, in developer mode | accepted, amended, also by 0046 |

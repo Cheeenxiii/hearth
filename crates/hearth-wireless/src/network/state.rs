@@ -183,7 +183,7 @@ pub enum Failure {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Wired {
-    /// The player turned the wired connection on.
+    /// Whether a plugged cable connects, which the player can turn off.
     pub enabled: bool,
     pub link: WiredLink,
 }

@@ -49,9 +49,11 @@ Item {
     visible: opacity > 0
 
     Behavior on opacity {
+        id: fade
+
         NumberAnimation {
-            duration: Tokens.durationBase
-            easing.type: root.open ? Tokens.easingEnter : Tokens.easingExit
+            duration: fade.targetValue > 0 ? Tokens.durationBase : Tokens.durationLeave
+            easing.type: fade.targetValue > 0 ? Tokens.easingEnter : Tokens.easingExit
         }
     }
 
@@ -141,7 +143,7 @@ Item {
         HintBar {
             id: hints
 
-            opacity: root.active ? 1 : 0
+            opacity: root.showsFocus ? 1 : 0
             x: root.metrics.panelPaddingX
             metrics: root.metrics
             buttonLabels: root.shell.buttonLabels

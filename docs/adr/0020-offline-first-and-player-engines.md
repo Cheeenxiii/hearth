@@ -45,7 +45,7 @@ A store or an installer that cannot be used with a controller alone is not integ
   - A feature that is online by nature, such as a store, adds to the console without anything else depending on it. Its games start without the network whenever the store allows.
   - Nothing waits for connectivity, polls for it, or tells the player about its absence.
   - Losing the network during play is never an error screen.
-- **The network is off until the player sets it up.** The production image gains a network stack with the first online feature. That feature's ADR chooses the stack, for example NetworkManager, or iwd with systemd-networkd. The shell drives the stack over D-Bus, authorized by polkit, with no privileged code of Hearth's ([0008](0008-no-in-house-privileged-code.md)). Wi-Fi is set up in Settings, never in first boot.
+- **The network is off until the player sets it up**: Wi-Fi in Settings, a cable by plugging it in ([0036](0036-networkmanager-for-an-optional-network.md), amended 2026-12-23). The production image gains a network stack with the first online feature. That feature's ADR chooses the stack, for example NetworkManager, or iwd with systemd-networkd. The shell drives the stack over D-Bus, authorized by polkit, with no privileged code of Hearth's ([0008](0008-no-in-house-privileged-code.md)). Wi-Fi is set up in Settings, never in first boot.
 - **Online services are system services or units, never the compositor or the shell.**
   - Network updates use systemd-sysupdate with an HTTPS source, and the same signed images and verification as the USB path.
   - When the network is up, systemd-timesyncd keeps the clock. The manual editor stays.

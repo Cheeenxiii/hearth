@@ -11,25 +11,36 @@ use anyhow::{Context, Result, ensure};
 use png::{BitDepth, ColorType};
 
 use super::output::{Output, PanelOrientation, expected_primary, lit_by_shell};
-use super::scenario::{GAME_PICTURE, Scenario};
+use super::scenario::{GAME_PICTURE, PANEL_ALONE_PICTURE, Scenario};
 
 /// Percentage of the pixels from which one colour makes a picture flat. The commonest
 /// colour takes some 70% of home without games, and 92% of the test game.
 const FLAT_SHARE: usize = 99;
 
 /// Percentage of the pixels in which two screens differ at least. Two pictures of the test
-/// game differ by its band, a tenth of the picture; the HOME menu changes over a third.
+/// game differ by its band, a tenth of the picture; quick access changes over a third.
 const SCREEN_CHANGE_SHARE: usize = 20;
 
 /// Percentage of a sampled region that must be as expected, so that a notice over the game
 /// is accepted.
 const REGION_SHARE: usize = 90;
 
+/// The columns of a picture, in percent, that a 4:3 game fills on any screen up to 16:9.
+const MIDDLE: [usize; 2] = [13, 87];
+
+/// Smallest share, in percent, of the row of buttons of the two-screen test game that one held
+/// button takes. Its square takes 6%.
+const HELD_BUTTON_SHARE: usize = 3;
+
 /// Smallest difference of a channel that counts: a step of the 15-bit colours of the test
 /// game.
 const COLOUR_STEP: u8 = 8;
 
 const BLACK: Colour = [0; 3];
+
+/// Ground of the lower screen of the two-screen test game.
+const LOWER_SCREEN_GROUND: Colour = [0, 0, 0x42];
+const WHITE: Colour = [0xff; 3];
 
 /// The compositor's background, `bgBase` of the design system.
 const BG_BASE: Colour = [0x10, 0x11, 0x13];
@@ -77,8 +88,15 @@ pub enum Content {
     Background,
     /// Anything drawn on it.
     Screen,
-    /// The test game, upright.
+    /// The test game, upright. The upper screen of the two-screen one is like it.
     Game,
+    /// The lower screen of the two-screen test game, upright.
+    LowerScreen {
+        /// The game must show that a button is held, which one that has stopped does not.
+        held: bool,
+    },
+    /// Both screens of the two-screen test game side by side, upright, with a button held.
+    BothScreens,
 }
 
 impl Content {
@@ -93,6 +111,15 @@ impl Content {
         if scenario == Scenario::Games {
             // The shell is masked, and the compositor by itself lights every output.
             Self::Background
+        } else if scenario == Scenario::TwoScreens {
+            match (output.built_in, name == Some(PANEL_ALONE_PICTURE)) {
+                (false, false) => Self::Game,
+                (false, true) => Self::Off,
+                (true, false) => Self::LowerScreen {
+                    held: name.is_some(),
+                },
+                (true, true) => Self::BothScreens,
+            }
         } else if !lit_by_shell(outputs, output) {
             Self::Off
         } else if scenario.plays()
@@ -246,6 +273,14 @@ impl Picture {
             ),
             Content::Screen => (self.flat_colour().is_none(), "it is a single colour"),
             Content::Game => (self.shows_game(), "it does not show the test game upright"),
+            Content::LowerScreen { held } => (
+                self.shows_lower_screen() && (!held || self.shows_held_button([9, 91], [46, 54])),
+                "it does not show the lower screen of the test game upright, as it must be played",
+            ),
+            Content::BothScreens => (
+                self.shows_both_screens(),
+                "it does not show both screens of the test game side by side, with a button held",
+            ),
         };
         ensure!(shown, problem);
         Ok(())
@@ -290,24 +325,64 @@ impl Picture {
 
     /// Whether the picture shows the test game (`tests/roms/hearth-test`) upright: a
     /// coloured band over the top tenth and black below, down to the squares of the held
-    /// buttons in the bottom fifth. The game fills the height of any screen wider than its
-    /// 3:2 picture, and at least the middle 80% of the width up to 16:9.
+    /// buttons in the bottom fifth, which the upper screen of `tests/roms/two-screens` does not
+    /// have. Both games fill the height of a 16:9 screen.
     fn shows_game(&self) -> bool {
-        self.mostly([2, 8], |pixel| differ(pixel, BLACK))
-            && self.mostly([12, 80], |pixel| !differ(pixel, BLACK))
+        self.mostly(MIDDLE, [2, 8], |pixel| differ(pixel, BLACK))
+            && self.mostly(MIDDLE, [12, 80], |pixel| !differ(pixel, BLACK))
     }
 
-    /// Whether `expected` holds in most of the middle of the picture between two heights,
-    /// in percent from the top once upright.
-    fn mostly(&self, rows: [usize; 2], expected: impl Fn(Colour) -> bool) -> bool {
+    /// Whether the picture shows the lower screen of the test game (`tests/roms/two-screens`)
+    /// upright: its ground from the top down to the squares of the buttons, halfway.
+    fn shows_lower_screen(&self) -> bool {
+        self.mostly(MIDDLE, [2, 44], is_lower_screen_ground)
+    }
+
+    /// Whether the picture shows the two screens of the test game (`tests/roms/two-screens`)
+    /// upright, each across half the width of a 16:10 panel and between a fifth and four
+    /// fifths of its height.
+    fn shows_both_screens(&self) -> bool {
+        let (left, right) = ([5, 45], [55, 95]);
+        self.mostly(left, [21, 24], |pixel| differ(pixel, BLACK))
+            && self.mostly(left, [26, 78], |pixel| !differ(pixel, BLACK))
+            && self.mostly(right, [21, 46], is_lower_screen_ground)
+            && self.shows_held_button([50, 100], [48, 52])
+    }
+
+    /// Whether the row of buttons of `tests/roms/two-screens`, between two sides and two
+    /// heights in percent, shows one held.
+    fn shows_held_button(&self, columns: [usize; 2], rows: [usize; 2]) -> bool {
+        let is_white = |pixel| !differ(pixel, WHITE);
+        self.share(columns, rows, is_white) >= HELD_BUTTON_SHARE
+    }
+
+    /// Whether `expected` holds in most of the picture between two sides and two heights,
+    /// in percent from the left and from the top once upright.
+    fn mostly(
+        &self,
+        columns: [usize; 2],
+        rows: [usize; 2],
+        expected: impl Fn(Colour) -> bool,
+    ) -> bool {
+        self.share(columns, rows, expected) >= REGION_SHARE
+    }
+
+    /// The share of the pixels there, in percent, in which `expected` holds.
+    fn share(
+        &self,
+        columns: [usize; 2],
+        rows: [usize; 2],
+        expected: impl Fn(Colour) -> bool,
+    ) -> usize {
         let (width, height) = self.upright_size();
         let [top, bottom] = rows.map(|percent| height * percent / 100);
-        let columns = width / 10..width * 9 / 10;
+        let [left, right] = columns.map(|percent| width * percent / 100);
+        let columns = left..right;
         let matching = (top..bottom)
             .flat_map(|y| columns.clone().map(move |x| (x, y)))
             .filter(|&(x, y)| expected(self.upright(x, y)))
             .count();
-        matching * 100 >= (bottom - top) * columns.len() * REGION_SHARE
+        matching * 100 / ((bottom - top) * columns.len())
     }
 
     fn upright_size(&self) -> (usize, usize) {
@@ -329,6 +404,10 @@ impl Picture {
         };
         self.pixels[y * self.width + x]
     }
+}
+
+fn is_lower_screen_ground(pixel: Colour) -> bool {
+    !differ(pixel, LOWER_SCREEN_GROUND)
 }
 
 /// Whether `a` is `b`, but for what a cross-fade leaves.
@@ -400,11 +479,32 @@ mod tests {
         upright(BLACK, &[([5, 0, 155, 10], band)])
     }
 
+    fn lower_screen(button: Colour) -> Picture {
+        upright(
+            BLACK,
+            &[
+                ([13, 0, 147, 100], LOWER_SCREEN_GROUND),
+                ([19, 45, 27, 54], button),
+            ],
+        )
+    }
+
+    fn both_screens(button: Colour) -> Picture {
+        upright(
+            BLACK,
+            &[
+                ([0, 20, 80, 25], BAND),
+                ([80, 20, 160, 80], LOWER_SCREEN_GROUND),
+                ([84, 47, 89, 53], button),
+            ],
+        )
+    }
+
     fn home() -> Picture {
         upright(HOME, &[([6, 36, 160, 70], PANEL)])
     }
 
-    fn home_menu() -> Picture {
+    fn quick_access() -> Picture {
         upright(
             BLACK,
             &[([5, 0, 155, 10], [0x1e, 0x0d, 0]), ([0, 0, 59, 100], PANEL)],
@@ -422,6 +522,9 @@ mod tests {
             Content::Background,
             Content::Screen,
             Content::Game,
+            Content::LowerScreen { held: false },
+            Content::LowerScreen { held: true },
+            Content::BothScreens,
         ]
         .into_iter()
         .filter(|&content| picture.check(content).is_ok())
@@ -437,12 +540,32 @@ mod tests {
             [Content::Background]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);
-        assert_eq!(accepted(&home_menu()), [Content::Screen]);
+        assert_eq!(accepted(&quick_access()), [Content::Screen]);
         assert_eq!(accepted(&game(BAND)), [Content::Screen, Content::Game]);
         // The band can take the colour of QEMU's text.
         assert_eq!(
             accepted(&game(PLACEHOLDER_TEXT)),
             [Content::Screen, Content::Game]
+        );
+        assert_eq!(
+            accepted(&lower_screen(LOWER_SCREEN_GROUND)),
+            [Content::Screen, Content::LowerScreen { held: false }]
+        );
+        assert_eq!(
+            accepted(&lower_screen(WHITE)),
+            [
+                Content::Screen,
+                Content::LowerScreen { held: false },
+                Content::LowerScreen { held: true }
+            ]
+        );
+        assert_eq!(
+            accepted(&both_screens(LOWER_SCREEN_GROUND)),
+            [Content::Screen]
+        );
+        assert_eq!(
+            accepted(&both_screens(WHITE)),
+            [Content::Screen, Content::BothScreens]
         );
     }
 
@@ -538,7 +661,13 @@ mod tests {
 
     #[test]
     fn screens_differ_and_pictures_of_one_screen_do_not() {
-        let screens = [game(BAND), home_menu(), home()];
+        let screens = [
+            game(BAND),
+            quick_access(),
+            home(),
+            lower_screen(WHITE),
+            both_screens(WHITE),
+        ];
         for (index, screen) in screens.iter().enumerate() {
             for (other_index, other) in screens.iter().enumerate() {
                 assert_eq!(screen.shows_other_screen(other), index != other_index);
@@ -582,6 +711,18 @@ mod tests {
         assert_eq!(
             contents(Scenario::Games, &docked, None),
             [Content::Background, Content::Background]
+        );
+        assert_eq!(
+            contents(Scenario::TwoScreens, &docked, None),
+            [Content::LowerScreen { held: false }, Content::Game]
+        );
+        assert_eq!(
+            contents(Scenario::TwoScreens, &docked, Some("both-outputs")),
+            [Content::LowerScreen { held: true }, Content::Game]
+        );
+        assert_eq!(
+            contents(Scenario::TwoScreens, &docked, Some(PANEL_ALONE_PICTURE)),
+            [Content::BothScreens, Content::Off]
         );
         let monitors = [parse("Virtual-1=1280x720"), parse("Virtual-2=1280x720")];
         assert_eq!(

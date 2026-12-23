@@ -1,0 +1,6 @@
+# Connects the console when a cable is plugged in (ADR 0036). Turning the wired
+# connection off deletes this profile: NetworkManager remembers it in /etc.
+[connection]
+id=Wired
+uuid=6d1a3c5e-8f0b-4e57-9d3c-2b7f4a90e618
+type=ethernet

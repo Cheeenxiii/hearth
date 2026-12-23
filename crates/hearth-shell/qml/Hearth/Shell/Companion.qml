@@ -10,7 +10,7 @@ import Hearth.Shell
 WindowContent {
     id: root
 
-    readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
+    readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.QuickAccess && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
         if (playing || shell.firstBootOpen || shell.installerOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)

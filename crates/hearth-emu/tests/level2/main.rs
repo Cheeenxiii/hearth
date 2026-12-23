@@ -27,7 +27,7 @@ use inotify::{EventMask, Inotify, WatchMask};
 use rustix::process::Signal;
 
 use crate::support::game_client::GameClient;
-use crate::support::harness::{self, EXTERNAL, Frame, Session, wait_until};
+use crate::support::harness::{self, EXTERNAL, Frame, Game, Session, wait_until};
 use crate::test_core::TestGames as _;
 use hearth_test_pipewire::{dominant_frequency, rms};
 
@@ -797,7 +797,7 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
 fn a_disc_chosen_while_paused_goes_in_once_resumed() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    let game = session.launch_with(test_core::DISCS_CONTENT)?;
+    let game = session.launch_list(test_core::DISCS_CONTENT)?;
     let client = game.connect()?;
     ensure!((client.discs()?, client.disc()?) == (3, 1));
     for refused in [client.set_disc(0), client.set_disc(4)] {
@@ -831,6 +831,60 @@ fn a_disc_chosen_while_paused_goes_in_once_resumed() -> anyhow::Result<()> {
     ensure!(game.log().matches("lid closed on disc 2").count() == 2);
     client.set_disc(2)?;
     ensure!(!client.disc_error()?);
+    Ok(())
+}
+
+/// Kills the game once its save is written, as a power cut does.
+fn cut_power(game: &mut Game, client: &GameClient) -> anyhow::Result<()> {
+    client.pause()?;
+    game.signal(Signal::KILL)?;
+    game.wait_exit()?;
+    Ok(())
+}
+
+#[test]
+fn a_game_starts_with_the_last_disc_read_in_the_drive() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = session.launch_list(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!(!game.log().contains("starts with disc"), "{}", game.log());
+    client.set_disc(2)?;
+    wait_until(
+        || game.log().contains("lid closed on disc 2"),
+        "disc 2 to go in",
+    )?;
+    client.set_disc(3)?;
+    cut_power(&mut game, &client)?;
+
+    let game = session.launch_list(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!(
+        game.log().contains("starts with disc 2: HEARTH-TEST 2\n"),
+        "{}",
+        game.log()
+    );
+    ensure!(client.disc()? == 2, "disc 3 had not gone in");
+    Ok(())
+}
+
+#[test]
+fn a_game_starts_with_its_first_disc_when_the_last_one_is_damaged() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = session.launch_list(b"HEARTH-TEST 1\nHEARTH-TEST DISCS\nHEARTH-TEST DISCS")?;
+    let client = game.connect()?;
+    client.set_disc(2)?;
+    wait_until(
+        || game.log().contains("lid closed on disc 2"),
+        "disc 2 to go in",
+    )?;
+    cut_power(&mut game, &client)?;
+
+    let game = session.launch_list(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!(game.log().contains("starts with disc 3"), "{}", game.log());
+    ensure!(client.disc()? == 1);
     Ok(())
 }
 

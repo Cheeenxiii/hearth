@@ -38,6 +38,7 @@ QtObject {
 
     // Motion, in milliseconds
     readonly property int durationFast: 100
+    readonly property int durationLeave: 90
     readonly property int durationBase: 160
     readonly property int durationSlow: 240
     readonly property int easingEnter: Easing.OutCubic

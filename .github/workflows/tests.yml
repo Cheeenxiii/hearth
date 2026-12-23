@@ -60,6 +60,16 @@ jobs:
       # Windows games mounts its layers in.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked ${{ matrix.test }}
+      - if: ${{ matrix.crates == 'all others' }}
+        name: Listen to a virtual controller
+        run: |
+          sudo modprobe uinput
+          sudo chmod a+rw /dev/uinput
+          # The session of a real user gets this access to its controllers.
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' |
+            sudo tee /etc/udev/rules.d/99-test-controller.rules
+          sudo udevadm control --reload
+          cargo test --locked --package hearth-controller --test listen -- --ignored
 
   cores:
     name: Libretro cores (level 2)

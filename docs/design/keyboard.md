@@ -24,7 +24,7 @@ Template T8 ([templates.md](templates.md#templates)). A screen opens it with a r
 - **Done** gives the text back and closes the screen. While the text is too short, Done is greyed and the line under the field says why: "At least 8 characters"; "Enter a name" for an empty name.
 - **B** closes the screen, asks nothing and gives nothing back: the text that was there before stays. For a finger, a Cancel button stands at the left of the field while touch was the last to act.
 - A character that the length or the allowed characters refuse is not typed: the field nudges and the boundary sound plays.
-- HOME goes home, which ends the entry with nothing, as B does. The quick menu, sleep and system events behave as on any screen: the text, the caret and the focused key are there on return. Leaving the screen that asked, for a game or for Home, cancels, as does a shutdown.
+- HOME goes home, which ends the entry with nothing, as B does. Quick access, sleep and system events behave as on any screen: the text, the caret and the focused key are there on return. Leaving the screen that asked, for a game or for Home, cancels, as does a shutdown.
 - **Password.** Each character shows as a dot, the one just typed for `passwordReveal` first. The key with an eye shows the whole text, and hides it again.
 
 ## Keys
@@ -136,4 +136,4 @@ What a real touch panel, controller and display add is [unproven](../../ARCHITEC
 
 ## Over a program
 
-To build with the PC games engine ([ADR 0035](../adr/0035-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
+To build with the PC games engine ([ADR 0035](../adr/0035-on-screen-keyboard.md)). The player opens the keyboard from quick access, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
