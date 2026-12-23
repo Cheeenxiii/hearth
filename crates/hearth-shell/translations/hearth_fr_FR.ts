@@ -222,25 +222,6 @@
     </message>
 </context>
 <context>
-    <name>EraseDialog</name>
-    <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
-        <source>Erase</source>
-        <translation>Effacer</translation>
-    </message>
-    <message>
-        <source>Erase everything?</source>
-        <translation>Tout effacer&#xa0;?</translation>
-    </message>
-    <message>
-        <source>Games, profiles, saves and settings will be erased. This can&apos;t be undone.</source>
-        <translation>Les jeux, les profils, les sauvegardes et les réglages seront effacés. Cette action est irréversible.</translation>
-    </message>
-</context>
-<context>
     <name>FactoryResetStage</name>
     <message>
         <source>Erase everything</source>
@@ -267,29 +248,6 @@
         <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.</source>
         <extracomment>%1 is the version of the system.</extracomment>
         <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. Le système reste en version %1.</translation>
-    </message>
-</context>
-<context>
-    <name>FailureScreen</name>
-    <message>
-        <source>The console couldn&apos;t start</source>
-        <translation>La console n’a pas pu démarrer</translation>
-    </message>
-    <message>
-        <source>Restart it. If this keeps happening, a factory reset erases all data and may fix it.</source>
-        <translation>Redémarrez-la. Si le problème persiste, une réinitialisation efface toutes les données et peut le résoudre.</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>Redémarrer</translation>
-    </message>
-    <message>
-        <source>Factory reset</source>
-        <translation>Réinitialisation</translation>
-    </message>
-    <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
     </message>
 </context>
 <context>

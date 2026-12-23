@@ -4,10 +4,10 @@
 
 use cxx::UniquePtr;
 use cxx_qt::{CxxQtThread, Threading};
-use hearth_system::language::Language;
 use hearth_system::service::notify_watchdog;
 
 use crate::bridge::controller::RecoveryController;
+use crate::language::Language;
 
 #[cxx::bridge(namespace = "hearth")]
 mod ffi {
@@ -72,7 +72,7 @@ impl Host {
         if !host.as_mut().bind() {
             return Err(HostError::NoProtocol);
         }
-        if !host.load(language.locale(), language.translation()) {
+        if !host.load(language.locale, language.translation) {
             return Err(HostError::Views);
         }
         Ok(this)

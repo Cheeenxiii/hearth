@@ -14,9 +14,10 @@ Half of the answer exists: the crate `hearth-design` holds the QML module `Heart
 - **What stays apart.**
   - The on-screen keyboard: the shell opens its own over the app, when the app's recipe and a chosen field ask for it ([0041](0041-recipes.md)).
   - Controller input: the shell gets actions from the compositor, an app reads the controller itself, with rules that suit it.
-  - Playing the sounds, and the build step of the translations, until the app has either.
+  - Playing the sounds, until the app has some.
+  - The translations: the build step and the check have a crate of their own, `hearth-linguist` ([0030](0030-interface-translations.md)).
 - **The program gives the settings.** It must set `uiScale`, 1 being Standard, and the button labels, `Controller.Position` when it does not know them; `Motion.reduced` is false unless set. So an app also runs without the console. What the console tells an app of the player's settings belongs to the recipe: [0041](0041-recipes.md) gives it the language, the interface size, reduced motion and the button labels.
-- **An app brings its own Qt**, 6.8 or later, the typeface Manrope, which the library names and does not hold, and fallback fonts for the scripts Manrope lacks: the image offers none of them to a recipe's program.
+- **An app brings its own Qt**, 6.8 or later, and the typeface Manrope, which the library names and does not hold: 0041 promises neither. It promises fonts for the languages of Hearth's interface, so an app brings one only for other scripts.
 - **Licences.** The crate is GPL-3.0-or-later, so a program that links it is distributed under terms compatible with it. The program also carries the notices of the assets it takes in: Phosphor (MIT), Kenney's glyphs (CC0-1.0) and the Material sounds (CC-BY-4.0), each with its licence in `crates/hearth-design/assets/`, and those of what it ships beside them: Qt (LGPLv3) and the fonts (Manrope is under the OFL-1.1).
 
 ## Alternatives rejected

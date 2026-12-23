@@ -11,8 +11,8 @@ use clap::Parser;
 use cxx_qt_lib::QGuiApplication;
 use hearth_recovery::bridge::controller::RecoveryController;
 use hearth_recovery::bridge::host::Host;
+use hearth_recovery::language::Language;
 use hearth_recovery::system;
-use hearth_system::language::{self, Language};
 use hearth_system::{journal, service};
 use tracing::{error, warn};
 
@@ -40,7 +40,7 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let language = block_on(language::current()).unwrap_or_else(|error| {
+    let language = block_on(Language::of_system()).unwrap_or_else(|error| {
         error!(%error, "cannot read the system locale");
         Language::default()
     });

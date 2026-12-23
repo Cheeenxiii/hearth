@@ -18,6 +18,7 @@ use hearth_shell::drives::{Drive, DriveId};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Found, Report};
 use hearth_shell::installation::Found as Installation;
+use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::{Settings, UiScale};
 use hearth_shell::sounds;
@@ -25,7 +26,6 @@ use hearth_shell::state::{
     Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
     ScanId, Shell, Volume,
 };
-use hearth_system::language::Language;
 use hearth_wireless::network::{
     Event, InvalidSsid, Network, NetworkId, Security, Signal, Ssid, State, Wifi, Wired, WiredLink,
 };
