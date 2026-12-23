@@ -55,6 +55,12 @@ const CONTROLLERS_REORDERED: Event = Event {
     fields: &[],
 };
 
+const FAILURE_SHOWN: Event = Event {
+    identifier: "hearth-recovery",
+    message: "failure screen shown",
+    fields: &[],
+};
+
 const fn shell(message: &'static str) -> Event {
     Event {
         identifier: "hearth-shell",
@@ -177,6 +183,11 @@ impl Driver {
     /// shell has found the disk of the console.
     pub fn start_installer(handheld: bool) -> Result<Self> {
         Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
+    }
+
+    /// As `start`, on a console whose shell cannot start, up to the failure screen.
+    pub fn start_on_failure(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[FAILURE_SHOWN], handheld)
     }
 
     fn plug_in_after(events: &[Event], handheld: bool) -> Result<Self> {
@@ -349,6 +360,15 @@ impl Driver {
 
     /// A on the button of the dialog that erases.
     pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
+    }
+
+    /// From the failure screen, whose first row has the focus, has the console erase
+    /// everything.
+    pub fn erase_after_failure(&mut self) -> Result<()> {
+        self.capture("failure")?;
+        self.press_all(&[Press::Down, Press::A, Press::Right])?;
+        self.capture("failure-dialog")?;
         self.controller.press(Press::A)
     }
 

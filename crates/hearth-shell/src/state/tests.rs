@@ -5232,7 +5232,7 @@ fn an_answer_that_comes_once_the_focus_has_left_its_row_opens_nothing() -> TestR
 #[test]
 fn left_and_right_change_the_time_format_once_a_press() -> TestResult {
     let mut console = first_boot(Step::DateAndTime)?;
-    let of_language = Language::default().hour_cycle();
+    let of_language = crate::language::hour_cycle(Language::default());
     assert_eq!(console.shell.hour_cycle(), of_language);
     console.focus_clock_row(ClockRow::TimeFormat);
     assert_eq!(console.press(Action::Accept), []);
@@ -9369,7 +9369,7 @@ fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
 #[test]
 fn the_time_format_changes_from_settings() -> TestResult {
     let mut console = region_setting(SettingsRow::TimeFormat)?;
-    let of_language = Language::default().hour_cycle();
+    let of_language = crate::language::hour_cycle(Language::default());
     assert_eq!(console.press(Action::Right), [Effect::StoreSettings]);
     assert_ne!(console.shell.hour_cycle(), of_language);
     assert_eq!(console.press(Action::Left), [Effect::StoreSettings]);

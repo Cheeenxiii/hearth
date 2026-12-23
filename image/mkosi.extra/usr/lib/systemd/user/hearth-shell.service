@@ -9,6 +9,8 @@ After=hearth-compositor.service
 PartOf=hearth-session.target
 StartLimitIntervalSec=60
 StartLimitBurst=4
+# Only once the limit is reached: a restart to come is not a failure.
+OnFailure=hearth-recovery.service
 
 [Service]
 Slice=session.slice

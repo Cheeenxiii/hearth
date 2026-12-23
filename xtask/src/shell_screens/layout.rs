@@ -113,6 +113,7 @@ const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
+const BOOT_MESSAGE_WIDTH: f64 = 960.0;
 /// `choiceWidth`, the card of a list to choose from.
 const CHOICE_WIDTH: f64 = 640.0;
 /// `panelArt`.
@@ -416,6 +417,35 @@ impl Home {
             && !frame.draws_in(0.0, bottom, self.width, self.height)
             && !frame.draws_in(0.0, top, left, bottom)
             && !frame.draws_in(right, top, self.width, bottom)
+    }
+
+    /// Whether the failure screen shows with its row `focused`, of two: a frame
+    /// around the row, whose label starts inside it, and the other row under
+    /// or above it.
+    pub fn shows_failure(&self, frame: &Frame, focused: usize) -> bool {
+        let middle = self.width / 2.0;
+        let half = (self.px(BOOT_MESSAGE_WIDTH) / 2.0).min(middle - self.px(MARGIN_X));
+        let edges: Vec<f64> = (0..self.height as usize)
+            .map(|y| y as f64)
+            .filter(|&y| frame.is(middle, y, FOCUS_RING) == Some(true))
+            .collect();
+        let (Some(&top), Some(&bottom)) = (edges.first(), edges.last()) else {
+            return false;
+        };
+        let labelled = |top: f64| {
+            let (left, inset) = (middle - half, self.px(ROW_PADDING));
+            frame.lines_in(
+                left + inset,
+                top + INSET,
+                middle - INSET,
+                top + self.px(ROW_HEIGHT) - 2.0 * INSET,
+                BG_BASE,
+            ) > 0
+        };
+        let below = labelled(bottom);
+        self.shows_hint(frame)
+            && bottom - top < self.px(2.0 * ROW_HEIGHT)
+            && below == (focused == 0)
     }
 
     /// The y of the middle of the recent row.

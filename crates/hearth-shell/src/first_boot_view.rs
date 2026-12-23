@@ -10,9 +10,10 @@ use crate::clock::{self, City, Region};
 use crate::controller::{
     ShellController, count, index, interface_size, language_index, list, optional_index,
 };
-use crate::language::Language;
+use crate::language;
 use crate::settings::{HourCycle, UiScale};
 use crate::state::{ClockRow, Connection, Field, FirstBoot, GamesButton, Shell, Step};
+use hearth_system::language::Language;
 
 #[derive(Clone, PartialEq)]
 pub struct FirstBootView {
@@ -231,7 +232,7 @@ impl ShellController {
     pub(crate) fn languages(&self) -> QStringList {
         let mut names = QList::default();
         for language in Language::all() {
-            names.append(QString::from(language.name()));
+            names.append(QString::from(language::name(language)));
         }
         QStringList::from(&names)
     }

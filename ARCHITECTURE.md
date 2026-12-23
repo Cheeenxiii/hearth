@@ -12,7 +12,7 @@ Three isolated first-party processes, with systemd as the process manager, and a
 | `hearth-shell` | Home screen, overlay, library, settings, game supervision. Qt Quick view over Rust state, through cxx-qt; its behaviour and look are specified in [`docs/design/`](docs/design/README.md). (M1, [0010](docs/adr/0010-ui-toolkit-by-prototype.md)) | `hearth-shell.service`, user, `Type=notify` with watchdog |
 | `hearth-emu` | Game host: one libretro core, GPU presentation, PipeWire audio, saves. One process per game. (M1) | transient unit per game |
 | `hearth-disc` | Tells which console the disc of a compressed image is for, and can only crash itself on a damaged one. One process per image, short-lived, with limits of memory and time. (M6, [0018](docs/adr/0018-game-library.md)) | started by the shell |
-| `hearth-recovery` | Failure screens when the shell cannot start: restart and factory reset. Binds `hearth_shell_v1` in the shell's place; shares the design module, typeface, translations and `hearth-games` with it, and no state. (M2, with the factory reset it offers, [0015](docs/adr/0015-text-is-a-client-surface.md)) | `hearth-recovery.service`, user, started by the shell unit's `OnFailure=` |
+| `hearth-recovery` | Failure screens when the shell cannot start: restart and factory reset. Binds `hearth_shell_v1` in the shell's place; shares the design module, typeface, translations, `hearth-games` and `hearth-system` with it, and no state. (M2, with the factory reset it offers, [0015](docs/adr/0015-text-is-a-client-surface.md)) | `hearth-recovery.service`, user, started by the shell unit's `OnFailure=` |
 
 The shell and the game are both Wayland clients of the compositor, which alone touches the display.
 

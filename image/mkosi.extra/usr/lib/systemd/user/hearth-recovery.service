@@ -1,0 +1,19 @@
+[Unit]
+Description=Hearth failure screen
+# In the place of the shell, which has failed for good (ADR 0015): the
+# compositor takes one at a time.
+Conflicts=hearth-shell.service
+After=hearth-shell.service
+Requires=hearth-compositor.service
+After=hearth-compositor.service
+PartOf=hearth-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Slice=session.slice
+Type=notify
+WatchdogSec=5
+ExecStart=/usr/bin/hearth-recovery
+Restart=on-failure
+RestartSec=1

@@ -14,10 +14,9 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 96] = [
+const QML_FILES: [&str; 90] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
-    "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/InstallerView.qml",
     "qml/Hearth/Shell/InstallDialog.qml",
@@ -54,10 +53,8 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/StepDots.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
-    "qml/Hearth/Shell/DialogCard.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
     "qml/Hearth/Shell/DialogHeader.qml",
-    "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/QuestionDialog.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
@@ -87,7 +84,6 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/ProfileTile.qml",
     "qml/Hearth/Shell/Avatar.qml",
     "qml/Hearth/Shell/FocusRing.qml",
-    "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/Tabs.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/StatusGroup.qml",
@@ -97,7 +93,6 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",
     "qml/Hearth/Shell/ToneIcon.qml",
-    "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/MenuRuler.qml",
     "qml/Hearth/Shell/LevelRow.qml",
@@ -108,7 +103,6 @@ const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/ChoicePage.qml",
     "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/Toggle.qml",
-    "qml/Hearth/Shell/PillButton.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
     "qml/Hearth/Shell/Spinner.qml",
 ];
@@ -116,7 +110,6 @@ const QML_FILES: [&str; 96] = [
 fn main() -> Result<(), Box<dyn Error>> {
     let qt = Qt::find()?;
     let protocol = qt.wayland_client(Path::new(PROTOCOL))?;
-    qt.compile_translations()?;
     // Probed without its link flags, which follow Qt's below: a system
     // directory in ICU's flags must not take precedence over Qt's own.
     let icu = ["icu-i18n", "icu-uc"]

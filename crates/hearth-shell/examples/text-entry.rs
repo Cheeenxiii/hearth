@@ -17,12 +17,12 @@ use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::importer::Finds;
 use hearth_shell::input::now_ms;
-use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
 use hearth_shell::state::{Input, Shell, TextSubject};
-use tracing_subscriber::EnvFilter;
+use hearth_system::journal;
+use hearth_system::language::Language;
 
 /// The pictures of the profiles.
 const AVATARS: &str = concat!(
@@ -47,11 +47,7 @@ struct Cli {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::new("info"))
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .init();
+    journal::init();
 
     let (subject, request) = if cli.password {
         (

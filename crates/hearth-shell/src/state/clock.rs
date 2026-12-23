@@ -232,7 +232,7 @@ impl ZoneLists {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::language::Language;
+    use hearth_system::language::Language;
 
     const DATE: Date = Date {
         year: 2027,

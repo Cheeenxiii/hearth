@@ -7,7 +7,7 @@ use super::{
 };
 use crate::first_boot;
 use crate::installation::{Disk, Found, Report};
-use crate::language::Language;
+use hearth_system::language::Language;
 
 /// The charge an installation asks for without the charger, in percent.
 const MIN_CHARGE: u8 = 50;

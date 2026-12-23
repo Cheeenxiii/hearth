@@ -206,6 +206,10 @@ pub enum Scenario {
     /// update is being written; the same version then boots as in `boot`, without the
     /// player's data, and the player goes through the first boot again.
     FactoryReset,
+    /// The shell cannot draw, and reaches its start limit. With a gamepad, the player has the
+    /// recovery client erase everything; the same version then boots as in `boot`, without
+    /// the player's data, with a shell that starts, and the player goes through the first boot.
+    Recovery,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -293,7 +297,7 @@ impl Scenario {
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || self == Self::Install
+            || matches!(self, Self::Install | Self::Recovery)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
 
@@ -963,7 +967,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Boot => session(machine, observations, &complete, 1),
-        Scenario::FactoryReset => {
+        Scenario::FactoryReset | Scenario::Recovery => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -1210,7 +1214,7 @@ fn interrupted(observations: &Observations) -> Verdict {
     Verdict::Passed
 }
 
-/// Decides the boots of the factory reset scenario: the installed version twice, without the
+/// Decides the boots of the scenarios that erase everything: the installed version twice, without the
 /// player's data each time.
 fn reset(observations: &Observations) -> Verdict {
     match observations.boots.as_slice() {

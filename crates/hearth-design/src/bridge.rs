@@ -49,6 +49,18 @@ pub mod ffi {
         Nintendo,
     }
 
+    /// The direction of a move that reached an edge; `InPlace` for a press
+    /// with nothing to do.
+    #[qenum]
+    #[namespace = "hearth::Controller"]
+    enum Direction {
+        Up,
+        Down,
+        Left,
+        Right,
+        InPlace,
+    }
+
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
     // implemented in Rust in this file.
     #[auto_cxx_name]
@@ -89,7 +101,7 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{ButtonLabels, ControllerButton};
+pub use ffi::{ButtonLabels, ControllerButton, Direction};
 
 use cxx_qt_lib::QString;
 

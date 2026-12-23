@@ -1385,6 +1385,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-recovery"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "clap",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "futures-util",
+ "hearth-design",
+ "hearth-games",
+ "hearth-qt-build",
+ "hearth-system",
+ "thiserror 2.0.21",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-shell"
 version = "0.0.0"
 dependencies = [
@@ -1402,8 +1424,8 @@ dependencies = [
  "hearth-games",
  "hearth-library",
  "hearth-qt-build",
+ "hearth-system",
  "hearth-test-inputplumber",
- "hearth-test-localed",
  "hearth-test-pipewire",
  "hearth-test-sysupdate",
  "hearth-test-timedated",
@@ -1415,12 +1437,28 @@ dependencies = [
  "pkg-config",
  "rtrb",
  "rustix 1.1.6",
- "sd-notify",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
+name = "hearth-system"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "futures-util",
+ "hearth-qt-build",
+ "hearth-test-inputplumber",
+ "hearth-test-localed",
+ "sd-notify",
+ "tempfile",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-journald",
  "tracing-subscriber",

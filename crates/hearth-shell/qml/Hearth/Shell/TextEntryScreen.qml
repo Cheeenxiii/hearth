@@ -124,7 +124,7 @@ Rectangle {
         enabled: root.entry.open && root.active
 
         function onBoundaryReached(direction) {
-            if (direction === Shell.InPlace)
+            if (direction === Controller.InPlace)
                 field.nudge();
             else
                 keyboard.nudge(direction);
