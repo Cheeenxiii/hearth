@@ -13,61 +13,87 @@
 //! design orders after a foreground change (resuming a game once it shows,
 //! stopping a game once home shows) wait for the compositor's `foreground`
 //! event naming the requested foreground. Whether the HOME menu is mapped
-//! follows from the screen: it is mapped on the `HomeMenu` screen, and after
-//! leaving it for another foreground until that foreground is in front.
-//! The notice layer is mapped while notices show.
+//! follows from the screen: it is mapped on the `HomeMenu` screen, while the
+//! dialog of a critical battery is over the game, which its window shows too,
+//! and after leaving either for another foreground until that foreground is in
+//! front.
+//! The notice layer is mapped while notices or the level indicator show.
 
+mod battery;
+mod clock;
 #[cfg(test)]
 mod conformance;
 mod controllers;
 mod displays;
+mod first_boot;
 mod home;
 mod idle;
 mod import;
 mod levels;
+mod no_controller;
 mod notices;
 mod options;
 mod profiles;
 mod settings;
+mod sound;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod text_entry;
+mod update;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hearth_games::{ButtonMarks, Exit, GameId, ProfileId, SaveError, SeenButtons};
-use hearth_library::Play;
+use hearth_design::sounds::Sound;
+use hearth_games::{
+    ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
+    SaveError, SeenButtons,
+};
+use hearth_library::{Play, Profile};
+use hearth_wireless::bluetooth;
 
+use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
 use crate::language::Language;
 use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
-use crate::settings::{Preferences, Settings};
+use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
+use crate::updates::{self, Update};
+use battery::{BatteryStatus, Change};
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
+use levels::Indicator;
+use no_controller::NoController;
+use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
 use text_entry::{Arrangement, Reply, Request, TextEntry};
 
-pub use controllers::{ControllerEvent, Controllers};
+pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
+pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
+pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
 };
+pub use first_boot::{FirstBoot, GamesButton, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
 pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
-pub use levels::Volume;
-pub use notices::{
-    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
-    Subject,
+pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
+pub use no_controller::{
+    CONNECT_MS, FAILED_MS, GRACE_MS, INTERRUPTED_GRACE_MS, KeyboardEvent, PRESS_MS, Prompt,
 };
-pub use options::{GameOption, Options};
+pub use notices::{
+    Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, NoticeTone, Notices,
+    SAVE_ERROR_EVERY_MS, Subject,
+};
+pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
 pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
-pub use settings::{Page, Place, RowKind, Section, SettingsRow, SettingsScreen};
+pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
+pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateRow, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -85,11 +111,18 @@ pub const ACCEPT_SWALLOW_MS: u64 = 500;
 pub const GONE_GRACE_MS: u64 = 5000;
 /// A launch waits this long for the game before it to end, then fails.
 pub const CLOSING_WAIT_MS: u64 = 15_000;
+/// HOME still held after this long opens or closes the HOME menu; released
+/// before, it goes home.
+pub const HOME_HOLD_MS: u64 = 500;
 /// A menu waits this long for logind to refuse or announce what it was
 /// asked: longer than the calls to logind may take.
 pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 
-/// A held direction repeats after `REPEAT_DELAY_MS`, then every
+/// A restart or a power off goes on after this long when the boot scene is
+/// not reported to cover the primary output, as when none is on.
+pub const SCENE_WAIT_MS: u64 = 1000;
+
+/// A held direction or level key repeats after `REPEAT_DELAY_MS`, then every
 /// `REPEAT_INTERVAL_MS`, and every `REPEAT_FAST_INTERVAL_MS` once held for
 /// `REPEAT_FAST_AFTER_MS`.
 pub const REPEAT_DELAY_MS: u64 = 400;
@@ -102,21 +135,23 @@ pub const REPEAT_FAST_INTERVAL_MS: u64 = 40;
 pub enum Action {
     Accept,
     Back,
-    /// The screen's single action, `action` in the protocol.
+    /// Y: puts back the buttons of a game, on their page, and opens the page
+    /// of the focused profile. It types, in text entry.
     Action,
     Up,
     Down,
     Left,
     Right,
-    /// HOME: acts on release.
+    /// HOME: goes home on release; held for `HOME_HOLD_MS`, opens or closes
+    /// the HOME menu instead.
     Guide,
-    /// The device's quick button: HOME, acting on press.
+    /// The device's quick button: opens or closes the HOME menu.
     Quick,
     /// ≡: the options of the focused game.
     Option,
-    /// The previous tab; the caret to the left in text entry.
+    /// The previous tab; it moves the caret to the left, in text entry.
     L1,
-    /// The next tab; the caret to the right in text entry.
+    /// The next tab; it moves the caret to the right, in text entry.
     R1,
     /// The buttons that only type, in text entry.
     Context,
@@ -136,16 +171,12 @@ impl Action {
     }
 
     /// What the action does on every screen once it acts, outside text
-    /// entry; none for ≡, which belongs to home, and for the buttons that
-    /// only type. HOME and `quick` differ only in when they act.
+    /// entry; none for ≡ and Y, which belong to home, for HOME and `quick`,
+    /// which act above the screens, and for the buttons that only type.
     fn act(self) -> Option<Act> {
         match self {
             Self::Accept => Some(Act::Accept),
             Self::Back => Some(Act::Back),
-            Self::Action => Some(Act::Edit),
-            Self::Guide | Self::Quick => Some(Act::Home),
-            Self::L1 => Some(Act::PreviousTab),
-            Self::R1 => Some(Act::NextTab),
             _ => self.direction().map(Act::Move),
         }
     }
@@ -156,11 +187,6 @@ impl Action {
 enum Act {
     Accept,
     Back,
-    /// Edits the focused profile, the one such action of the screens yet.
-    Edit,
-    PreviousTab,
-    NextTab,
-    Home,
     Move(Direction),
 }
 
@@ -184,10 +210,32 @@ pub enum Input {
     PowerKey {
         pressed: bool,
     },
+    /// `hearth_shell_v1.system_key` for a volume, mute or brightness key.
+    LevelKey {
+        key: LevelKey,
+        pressed: bool,
+    },
     /// The time given to [`Shell::handle`] has come; drives key repeat,
-    /// the launch spinner, the waits for a game that ends, notice expiry and
-    /// the idle timers.
+    /// the launch spinner, the waits for a game that ends, the expiry of
+    /// notices and of the level indicator, and the idle timers.
     Tick,
+    /// On startup, after the language and before the library, on a console
+    /// whose first boot is not done: its first step not completed.
+    FirstBoot(Step),
+    /// On startup, once: the library is open, with these games and profiles.
+    LibraryOpened {
+        library: Library,
+        /// Oldest first.
+        profiles: Vec<Profile>,
+        /// The one of `profiles` whose history `library` has.
+        current: ProfileId,
+    },
+    /// The first screen is loaded, after [`Effect::LoadScreens`]: it replaces
+    /// the boot scene.
+    ScreenReady,
+    /// The boot scene of a console that restarts or powers off covers the
+    /// primary output.
+    SceneShown,
     /// The number of columns the view gives the library grid.
     LibraryColumns(usize),
     /// The number of columns the view gives the pictures of profiles.
@@ -222,8 +270,8 @@ pub enum Input {
     GameStarted {
         instance: String,
     },
-    /// How long the open game has been played since it started, when a pause
-    /// stops the count.
+    /// How long the open game has been played since it started: answers
+    /// `ReadSession`, and comes with each pause.
     SessionLength {
         length: Duration,
         /// What the library's record does not count yet.
@@ -255,8 +303,10 @@ pub enum Input {
     /// logind dropped what an [`Effect::Request`] asked: a sleep or a power
     /// off is already under way.
     RequestDropped(PowerRequest),
-    /// logind's `PrepareForShutdown(true)`: the console is about to restart
-    /// or power off.
+    /// An [`Effect::RequestReset`] failed: nothing is erased.
+    ResetRefused,
+    /// The console is about to restart or power off: logind's
+    /// `PrepareForShutdown(true)`, or the restart of a factory reset.
     ShuttingDown,
     /// logind's `PrepareForShutdown(false)`: it does not after all.
     ShutdownCancelled,
@@ -265,10 +315,41 @@ pub enum Input {
     /// The brightness of the console's panel changed, in percent; none
     /// without a backlight.
     Brightness(Option<u8>),
+    /// UPower reported the battery; none without one.
+    Battery(Option<Battery>),
     /// The language of the system changed.
     Language(Language),
+    /// `hearth_shell_v1.button_labels`: the marks on the controller last used.
+    Marks(ButtonMarks),
+    /// The time zone of the system, by its id.
+    TimeZone(String),
+    /// Answers [`Effect::SetClock`]: the clock took the change, or stays as
+    /// it was.
+    ClockAnswered {
+        command: ClockCommand,
+        taken: bool,
+    },
+    /// Answers [`Effect::SetLanguage`]: the system took the language, or
+    /// keeps its own.
+    LanguageAnswered {
+        language: Language,
+        taken: bool,
+    },
+    /// Answers [`Effect::ReadTimeZones`].
+    TimeZones(TimeZones),
+    /// Answers [`Effect::ReadClock`].
+    Clock {
+        date: Date,
+        time: Time,
+    },
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
+    /// Every controller goes, and comes back by itself.
+    ControllersInterrupted,
+    /// It reported a change of the keyboards.
+    Keyboard(KeyboardEvent),
+    /// BlueZ reported a change of the Bluetooth devices, or of a pairing.
+    Bluetooth(bluetooth::Event),
     /// The compositor reported a change of the displays, or logind one of
     /// the lid.
     Display(DisplayEvent),
@@ -279,13 +360,14 @@ pub enum Input {
     /// The number of lines the view shows at once of the list of what was
     /// not imported.
     ImportLines(usize),
+    /// What an update of the system comes to.
+    Update(updates::Report),
 }
 
 impl Input {
     /// Whether the input tells what became of the open game, of the
-    /// foreground or of the profiles: such a report waits for the wake while
-    /// asleep.
-    fn waits_for_wake(&self) -> bool {
+    /// foreground or of the profiles: such a report may have to wait.
+    fn is_report(&self) -> bool {
         matches!(
             self,
             Self::Foreground(_)
@@ -333,6 +415,10 @@ pub enum Effect {
     /// Asks logind for a sleep, a restart or a power off. The shell pauses
     /// or closes a game when logind announces it, whoever asked for it.
     Request(PowerRequest),
+    /// Restarts the console, whose next start erases everything the player has;
+    /// `Input::ShuttingDown` or `Input::ResetRefused` answers it, however
+    /// long it takes.
+    RequestReset,
     /// Releases the inhibitor of sleep and shutdown, after the game effects
     /// issued before it: the system may go on.
     ReleaseInhibitor,
@@ -342,10 +428,16 @@ pub enum Effect {
     /// console can sleep, and the brightness. `Input::SleepAvailable` and
     /// `Input::Brightness` answer it.
     ReadConsole,
+    /// Reads how long the open game has been played, for the HOME menu over
+    /// it. `Input::SessionLength` answers it.
+    ReadSession,
     /// An `Input::Volume` answers it once it is in effect.
     SetVolume(Volume),
     /// In percent; an `Input::Brightness` answers it once it is in effect.
     SetBrightness(u8),
+    /// Loads the screens, behind the boot scene. `Input::ScreenReady`
+    /// answers it.
+    LoadScreens,
     ShowHome,
     ShowGame {
         instance: String,
@@ -361,6 +453,16 @@ pub enum Effect {
     /// [`Shell::settings`] changed: they are stored, and the open game takes
     /// those of games.
     StoreSettings,
+    /// Answered by [`Input::LanguageAnswered`].
+    SetLanguage(Language),
+    /// Answered by [`Input::ClockAnswered`].
+    SetClock(ClockCommand),
+    /// Asks for the time zones to choose from, named in the language.
+    ReadTimeZones,
+    /// Asks for the date and time to edit.
+    ReadClock,
+    /// Records that the first boot is done up to this step.
+    RecordFirstBoot(Step),
     /// Scans a USB drive for games.
     ScanDrive {
         drive: DriveId,
@@ -375,17 +477,32 @@ pub enum Effect {
     StopImport,
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    /// Looks for an update of the system on a USB drive; `Input::Update`
+    /// answers it if there is one.
+    LookForUpdate {
+        drive: DriveId,
+        mounts: Vec<PathBuf>,
+    },
+    ApplyUpdate(Update),
+    Bluetooth(bluetooth::Command),
+    /// Maps the no-controller layer, an `overlay` toplevel over the HOME
+    /// menu.
+    MapNoController,
+    UnmapNoController,
     /// Maps the HOME menu, an `overlay` toplevel.
     MapMenu,
     /// The HOME menu leaves once its panel has slid out.
     UnmapMenu,
     /// Maps the notice layer, a `notice` toplevel.
     MapNotices,
-    /// The notice layer leaves once its last notice has faded out.
+    /// The notice layer leaves once what it shows has faded out.
     UnmapNotices,
     /// Focus cannot move this way, or the press has nothing to do: the
     /// focused element nudges, in the direction pressed if any.
     Boundary(Option<Direction>),
+    /// A level key found its level at the limit: the level indicator nudges,
+    /// or the HOME menu's rows while it is open.
+    LevelBoundary(Direction),
     /// A transition the level 3 scenarios wait for in the journal.
     Milestone(Milestone),
 }
@@ -394,13 +511,13 @@ pub enum Effect {
 /// contract").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Milestone {
-    /// The compositor reports home as the foreground, at startup or after
-    /// another foreground.
+    /// The compositor reports home as the foreground, once the first
+    /// screen is ready, at startup or after another foreground.
     HomeShown,
     /// The launched game comes to the front for the first time.
     GameLaunched { game: usize },
-    /// The suspended game resumes in front, from home or from the HOME
-    /// menu.
+    /// The suspended game resumes in front: from home, after a sleep,
+    /// or found paused there by a shell that starts.
     GameResumed { game: usize },
 }
 
@@ -408,15 +525,13 @@ pub enum Milestone {
 /// ([`Shell::menu_entries`]), in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MenuEntry {
-    Resume,
-    Home,
-    CloseGame,
     /// Left and right change it.
     Volume,
     /// Which screens are on: left and right change it.
     Screen,
     /// Of the console's panel: left and right change it.
     Brightness,
+    CloseGame,
     Sleep,
     /// Opens the power menu.
     Power,
@@ -445,6 +560,8 @@ pub enum Confirm {
     SwitchProfile { to: ProfileId },
     /// Remove the profile whose page shows; over it.
     RemoveProfile,
+    /// Erase everything and restart; over Settings.
+    Erase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -469,17 +586,32 @@ impl Dialog {
     }
 }
 
+/// How far the first screen is, on startup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstScreen {
+    Loading,
+    /// Loaded while the console shuts down, which it may still give up.
+    Ready,
+    Shown,
+}
+
 /// The one current-screen type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
+    /// The first screen is not ready yet: the boot scene shows, or the
+    /// picture a previous shell left, and nothing acts.
+    Starting,
     /// Home in front, with the options panel of a game over it or not, and a
     /// confirm dialog over them or not.
     Home {
         options: Option<Options>,
         dialog: Option<Dialog>,
     },
-    /// The Settings screen; [`Shell::settings_screen`] tells where in it.
-    Settings,
+    /// The Settings screen, with a confirm dialog over it or not;
+    /// [`Shell::settings_screen`] tells where in it.
+    Settings { dialog: Option<Dialog> },
+    /// The first boot; [`Shell::first_boot`] tells where in it.
+    FirstBoot,
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -487,13 +619,7 @@ pub enum Screen {
     /// [`Shell::profiles`] tells what it shows.
     Profiles { dialog: Option<Dialog> },
     /// From the chosen game to its first frame.
-    Launching {
-        game: usize,
-        spinner: Spinner,
-        /// HOME was pressed before the spinner: the HOME menu opens as
-        /// soon as the game shows.
-        home_pressed: bool,
-    },
+    Launching(Launch),
     /// The game, nothing else.
     Playing,
     /// The HOME menu over `over`, with the close dialog over it or not.
@@ -505,8 +631,16 @@ pub enum Screen {
     ShuttingDown,
 }
 
-/// The spinner of a launch: once it shows, B cancels the launch and HOME
-/// opens the menu over it.
+/// A launch, on screen or under the HOME menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Launch {
+    pub game: usize,
+    pub spinner: Spinner,
+    /// HOME was pressed: the game stays suspended behind home once it maps.
+    pub behind_home: bool,
+}
+
+/// The spinner of a launch: once it shows, B cancels the launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spinner {
     /// It shows at `at`, unless the game shows first.
@@ -533,8 +667,8 @@ enum Asker {
     Home,
     /// The options panel of a game.
     Options,
-    /// The details page of a game.
-    Details,
+    /// A page over that panel.
+    GamePage,
     Settings,
     Profiles,
 }
@@ -552,7 +686,7 @@ struct AskedText {
 /// What the HOME menu opened over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MenuOver {
-    /// The game in front, paused while the menu shows.
+    /// The game in front, which goes on without the controllers.
     Game,
     /// Home, with what was open over it, which the menu gives back when it
     /// closes.
@@ -560,7 +694,11 @@ pub enum MenuOver {
         options: Option<Options>,
         dialog: Option<Dialog>,
     },
-    Settings,
+    /// Settings, with the dialog it showed, as over home.
+    Settings {
+        dialog: Option<Dialog>,
+    },
+    FirstBoot,
     /// The Import screen, with its dialog, as home.
     Import {
         dialog: Option<Dialog>,
@@ -569,10 +707,8 @@ pub enum MenuOver {
     Profiles {
         dialog: Option<Dialog>,
     },
-    /// A launch showing its spinner, which goes on under the menu.
-    Launching {
-        game: usize,
-    },
+    /// A launch, which goes on under the menu.
+    Launching(Launch),
 }
 
 impl MenuOver {
@@ -584,6 +720,7 @@ impl MenuOver {
 
 impl Screen {
     const HOME: Self = Self::home(None);
+    const SETTINGS: Self = Self::Settings { dialog: None };
     const MENU_OVER_GAME: Self = Self::HomeMenu {
         over: MenuOver::Game,
         dialog: None,
@@ -603,7 +740,8 @@ impl Screen {
         matches!(
             self,
             Self::Home { .. }
-                | Self::Settings
+                | Self::Settings { .. }
+                | Self::FirstBoot
                 | Self::Import { .. }
                 | Self::Profiles { .. }
                 | Self::HomeMenu { .. }
@@ -613,11 +751,21 @@ impl Screen {
     fn dialog_mut(&mut self) -> Option<&mut Dialog> {
         match self {
             Self::Home { dialog, .. }
+            | Self::Settings { dialog }
             | Self::Import { dialog }
             | Self::Profiles { dialog }
             | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
-            Self::Settings | Self::Launching { .. } | Self::Playing | Self::ShuttingDown => None,
+            Self::Starting
+            | Self::FirstBoot
+            | Self::Launching(_)
+            | Self::Playing
+            | Self::ShuttingDown => None,
         }
+    }
+
+    /// Whether the console starts or stops: nothing acts and no layer shows.
+    fn is_boot_scene(&self) -> bool {
+        matches!(self, Self::Starting | Self::ShuttingDown)
     }
 
     /// Whether the game is in front, or under the HOME menu.
@@ -659,10 +807,16 @@ struct Session {
     /// Why the shell stopped a game the player did not close: the notice of
     /// its end.
     failed: Option<NoticeKind>,
-    /// Whether the game has come to the front once; it then leads the
-    /// recent row.
+    /// Whether the launch is over: the game has a picture, in front or behind
+    /// home.
+    launched: bool,
+    /// Whether the game leads the recent row. It takes that place once it
+    /// hides home, which the player still sees during the cross-fade, or once
+    /// home shows again.
+    leads: bool,
+    /// Whether the game has come to the front once.
     shown: bool,
-    /// The time played since the game started, up to its last pause.
+    /// The time played since the game started, as last read.
     length: Duration,
     /// What the library's record does not count of it yet.
     unrecorded: Duration,
@@ -676,11 +830,20 @@ impl Session {
             stopping: None,
             stop_at: None,
             failed: None,
+            launched: false,
             shown: false,
+            leads: false,
             length: Duration::ZERO,
             unrecorded: Duration::ZERO,
         }
     }
+}
+
+/// What a choice asked of the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Asked {
+    Power(PowerRequest),
+    Reset,
 }
 
 /// What became of the open game's saves; also of a recovered game that is
@@ -703,12 +866,16 @@ impl Saves {
     }
 }
 
-/// A request that a menu waits for.
+/// A request that a menu or a dialog waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Pending {
-    request: PowerRequest,
-    /// Unanswered then, it counts as refused.
-    until_ms: u64,
+    asked: Asked,
+    /// Unanswered then, it counts as refused; none for a request that may
+    /// still succeed.
+    until_ms: Option<u64>,
+    /// Whether the critical battery dialog asked: closed by the charger, it
+    /// leaves nothing that waits.
+    by_critical_dialog: bool,
 }
 
 /// A foreground the shell asked for and the compositor has not reported
@@ -753,18 +920,35 @@ enum Accepts {
         open: Option<usize>,
     },
     Library,
-    Details,
+    GamePage(GameOption),
+    /// Lists what the button can do.
+    ChooseFor(Position),
+    /// Has the button do that of the game's console.
+    Choose(Position, GameButton),
     Close {
         game: usize,
     },
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
+    /// Edits the date or the time.
+    Clock(Edited),
+    /// With the focused button of its last step.
+    FirstBoot(Option<GamesButton>),
     Import(ImportAccept),
     Profiles(ProfilesAccept),
+    Reset(ResetButton),
+    Update(UpdateStep, UpdateButton),
+    UpdateRow(UpdateRow),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
+    /// A button of the critical battery dialog: what it asks of logind, or
+    /// whether closing the dialog goes back to a game.
+    CriticalPower(PowerRequest),
+    CriticalDismiss {
+        resumes: bool,
+    },
 }
 
 /// A spinner that has shown on a game's tile.
@@ -805,11 +989,25 @@ impl Repeat {
     }
 }
 
-/// A held direction, until it is released or reaches an edge.
+/// A held direction or level key, until it is released or reaches an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Held {
-    direction: Direction,
+struct Held<T> {
+    what: T,
     repeat: Repeat,
+}
+
+impl<T: Copy> Held<T> {
+    fn new(what: T, now_ms: u64) -> Self {
+        Self {
+            what,
+            repeat: Repeat::pressed(now_ms),
+        }
+    }
+
+    /// What repeats now, if its time has come.
+    fn due(&mut self, now_ms: u64) -> Option<T> {
+        self.repeat.due(now_ms).then_some(self.what)
+    }
 }
 
 /// The element of `list` after `focused`, or before it; none at the end.
@@ -822,6 +1020,10 @@ fn step_in<T: Copy + PartialEq>(list: &[T], focused: Option<T>, direction: Direc
     list.get(next).copied()
 }
 
+fn bluetooth_effects(commands: Vec<bluetooth::Command>) -> Vec<Effect> {
+    commands.into_iter().map(Effect::Bluetooth).collect()
+}
+
 /// What a game sees for each button of the controllers with some marks.
 pub type GameButtons = [(ButtonMarks, SeenButtons); ButtonMarks::ALL.len()];
 
@@ -830,13 +1032,29 @@ pub struct Shell {
     library: Library,
     home: Home,
     settings_screen: SettingsScreen,
+    /// None once it is done.
+    first_boot: Option<FirstBoot>,
+    /// The lists of the time zones, while they are open.
+    zone_lists: Option<ZoneLists>,
+    /// The date or the time being edited, over the row that shows it.
+    editor: Option<Editor>,
+    /// The system's.
+    time_zone: String,
+    /// The one the system was asked to take, until it answers.
+    chosen_zone: Option<String>,
+    /// The same, for `language`.
+    chosen_language: Option<Language>,
     import: Import,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or the HOME menu or not.
     who_plays: Option<WhoPlays>,
+    update: SystemUpdate,
     /// The settings but for the memory of the displays, which `displays`
     /// keeps.
     preferences: Preferences,
+    /// The buttons of the games that the player set apart from the console's.
+    game_layouts: BTreeMap<GameId, GameLayout>,
+    marks: ButtonMarks,
     screen: Screen,
     /// Over home and Settings, and under every other layer.
     asked_text: Option<AskedText>,
@@ -845,15 +1063,24 @@ pub struct Shell {
     menu_entry: Option<MenuEntry>,
     /// The power menu's focused row while it is open, over any other layer.
     power_menu: Option<PowerRequest>,
-    /// What a choice in the HOME menu or the power menu asked of logind,
-    /// which has not answered: until it does, the menu offers nothing else.
+    /// The dialog of a critical battery, over any other layer but a power menu
+    /// that opened later.
+    critical_dialog: Option<CriticalDialog>,
+    /// What a choice in a menu or a dialog asked of the system, which has not
+    /// answered: until it does, the menu or the dialog offers nothing else.
     pending: Option<Pending>,
     /// logind announced a sleep or a shutdown, and the shell has yet to let
     /// it go on.
     release_due: bool,
+    /// While the console shuts down, until the boot scene covers the
+    /// primary output: when the shell stops waiting for it.
+    scene_due_ms: Option<u64>,
+    first_screen: FirstScreen,
     sleep_available: bool,
     volume: Option<Volume>,
     brightness: Option<u8>,
+    battery: BatteryStatus,
+    indicator: Option<Indicator>,
     language: Language,
     session: Option<Session>,
     /// Instance ids of the games that have mapped a toplevel.
@@ -878,40 +1105,67 @@ pub struct Shell {
     notices: Notices,
     saves: Saves,
     controllers: Controllers,
+    no_controller: NoController,
     displays: Displays,
-    held: Option<Held>,
+    held: Option<Held<Direction>>,
+    /// The level key that repeats; it does so whatever has the focus.
+    held_level_key: Option<Held<LevelKey>>,
     /// The first A before this time is swallowed.
     accept_from_ms: Option<u64>,
-    /// HOME acts on a release that follows its press.
-    guide_pressed: bool,
+    /// When HOME was pressed, until it acts: on its release, or once held for
+    /// `HOME_HOLD_MS`.
+    guide_pressed_ms: Option<u64>,
     /// The power key acts on a release that follows its press.
     power_pressed: bool,
     sleep: Sleep,
     idle: Idle,
-    /// The reports that arrived while asleep and wait for the wake, in order.
-    asleep_reports: Vec<Input>,
+    /// The reports that wait, in order.
+    waiting_reports: Vec<Input>,
+    /// Whether the game in front was paused by a sleep, or by a shell that
+    /// this one replaces, and is to resume.
+    resume_due: bool,
     now_ms: u64,
+    /// What the input handled last sounds like.
+    sound: Option<Sound>,
+    /// When the focus last moved with a sound.
+    move_sound_ms: Option<u64>,
+    /// Whether the input handled last pressed the focused element.
+    element_pressed: bool,
 }
 
 impl Shell {
-    pub fn new(library: Library, profiles: Profiles, settings: Settings) -> Self {
+    pub fn new(settings: Settings) -> Self {
         Self {
-            library,
+            library: Library::default(),
             home: Home::default(),
             settings_screen: SettingsScreen::default(),
+            first_boot: None,
+            zone_lists: None,
+            editor: None,
+            time_zone: String::new(),
+            chosen_zone: None,
+            chosen_language: None,
             import: Import::default(),
-            profiles,
+            profiles: Profiles::default(),
             who_plays: None,
+            update: SystemUpdate::default(),
             preferences: settings.preferences,
-            screen: Screen::HOME,
+            game_layouts: settings.game_layouts,
+            marks: ButtonMarks::Unknown,
+            screen: Screen::Starting,
             asked_text: None,
             menu_entry: None,
             power_menu: None,
+            critical_dialog: None,
             pending: None,
             release_due: false,
+            scene_due_ms: None,
+            first_screen: FirstScreen::Loading,
             sleep_available: false,
             volume: None,
             brightness: None,
+            battery: BatteryStatus::default(),
+            indicator: None,
             language: Language::default(),
             session: None,
             mapped: BTreeSet::new(),
@@ -926,15 +1180,21 @@ impl Shell {
             notices: Notices::default(),
             saves: Saves::default(),
             controllers: Controllers::default(),
+            no_controller: NoController::default(),
             displays: Displays::new(settings.displays),
             held: None,
+            held_level_key: None,
             accept_from_ms: None,
-            guide_pressed: false,
+            guide_pressed_ms: None,
             power_pressed: false,
             sleep: Sleep::Awake,
             idle: Idle::default(),
-            asleep_reports: Vec::new(),
+            waiting_reports: Vec::new(),
+            resume_due: false,
             now_ms: 0,
+            sound: None,
+            move_sound_ms: None,
+            element_pressed: false,
         }
     }
 
@@ -948,9 +1208,11 @@ impl Shell {
 
     /// Opens text entry over home, Settings or Profiles, which asks for one text at a
     /// time; `answer` gets the text, or none when the player cancels or
-    /// leaves that screen. The letters stand as the player last chose.
+    /// leaves that screen. The list of what a button does closes. The letters
+    /// stand as the player last chose.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
+        self.set_button_choice(None);
         self.asked_text = Some(AskedText {
             subject,
             over: self.asker(),
@@ -961,10 +1223,22 @@ impl Shell {
 
     /// The arrangement of the letters: the language's, until the player
     /// chooses another.
-    fn arrangement(&self) -> Arrangement {
+    pub fn arrangement(&self) -> Arrangement {
         self.preferences
             .keyboard
-            .unwrap_or_else(|| Arrangement::of_locale(self.language.locale()))
+            .unwrap_or_else(|| self.arrangement_of_language())
+    }
+
+    fn arrangement_of_language(&self) -> Arrangement {
+        Arrangement::of_locale(self.language().locale())
+    }
+
+    /// Back on the language's arrangement, the keyboard follows the language
+    /// again.
+    fn arrange_keyboard(&mut self, arrangement: Arrangement) -> Vec<Effect> {
+        let chosen = arrangement != self.arrangement_of_language();
+        self.preferences.keyboard = chosen.then_some(arrangement);
+        vec![Effect::StoreSettings]
     }
 
     /// What text entry asks for, and its state, while it is open.
@@ -978,11 +1252,12 @@ impl Shell {
     /// over it.
     pub fn is_typing(&self) -> bool {
         self.asked_text.is_some()
-            && self.power_menu.is_none()
+            && !self.no_controller.is_open()
+            && !self.system_layer_open()
             && matches!(
                 self.screen,
                 Screen::Home { dialog: None, .. }
-                    | Screen::Settings
+                    | Screen::Settings { dialog: None }
                     | Screen::Profiles { dialog: None }
             )
     }
@@ -991,14 +1266,12 @@ impl Shell {
         let Some(asked) = &mut self.asked_text else {
             return Vec::new();
         };
-        match asked.entry.handle(self.now_ms, input) {
+        let reply = asked.entry.handle(self.now_ms, input);
+        self.sound = Self::text_answer(input, &reply).or(self.sound);
+        match reply {
             Reply::Nothing => Vec::new(),
             Reply::Boundary(direction) => vec![Effect::Boundary(direction)],
-            Reply::Arranged(arrangement) => {
-                let of_language = Arrangement::of_locale(self.language.locale());
-                self.preferences.keyboard = (arrangement != of_language).then_some(arrangement);
-                vec![Effect::StoreSettings]
-            }
+            Reply::Arranged(arrangement) => self.arrange_keyboard(arrangement),
             Reply::Done(text) => self.answer_text(Some(text)),
             Reply::Cancelled => self.answer_text(None),
         }
@@ -1013,13 +1286,13 @@ impl Shell {
                 over: MenuOver::Home { options, .. },
                 ..
             } => Some(match options {
-                Some(options) if options.details => Asker::Details,
+                Some(options) if options.page.is_some() => Asker::GamePage,
                 Some(_) => Asker::Options,
                 None => Asker::Home,
             }),
-            Screen::Settings
+            Screen::Settings { .. }
             | Screen::HomeMenu {
-                over: MenuOver::Settings,
+                over: MenuOver::Settings { .. },
                 ..
             } => Some(Asker::Settings),
             Screen::Profiles { .. }
@@ -1027,7 +1300,9 @@ impl Shell {
                 over: MenuOver::Profiles { .. },
                 ..
             } => Some(Asker::Profiles),
-            Screen::Launching { .. }
+            Screen::Starting
+            | Screen::FirstBoot
+            | Screen::Launching { .. }
             | Screen::Playing
             | Screen::Import { .. }
             | Screen::HomeMenu { .. }
@@ -1073,14 +1348,70 @@ impl Shell {
     /// The entries of the options panel; none while it is closed.
     pub fn option_entries(&self) -> Vec<GameOption> {
         self.options().map_or_else(Vec::new, |options| {
-            Options::entries(self.suspended_game() == Some(options.game))
+            Options::entries(self.game_conditions(options.game))
         })
     }
 
-    /// The details page, which is a screen of its own, stays where the layers
-    /// close; the panel, if it shows, closes with them.
+    fn game_conditions(&self, game: usize) -> GameConditions {
+        GameConditions {
+            suspended: self.suspended_game() == Some(game),
+            has_buttons: self.library.buttons(game).is_some(),
+        }
+    }
+
+    /// A page of the panel, which is a screen of its own, stays where the
+    /// layers close; the panel, if it shows, closes with them.
     fn without_layers(options: Option<Options>) -> Option<Options> {
-        options.filter(|options| options.details)
+        options
+            .filter(|options| options.page.is_some())
+            .map(Options::without_choice)
+    }
+
+    /// Where the buttons of the game's console are, on the open page of its
+    /// buttons.
+    pub fn placed_buttons(&self) -> Option<ButtonPlaces> {
+        let options = self.options()?;
+        let page = options.buttons_page()?;
+        let marks = page.choice.map_or(self.marks, |choice| choice.marks);
+        self.button_places(options.game, marks)
+    }
+
+    /// The layout chosen for the game; the console's when the places kept for
+    /// it are not those of its buttons.
+    pub fn layout_choice(&self, game: usize) -> LayoutChoice {
+        match self.game_layout(game) {
+            Some(layout) if layout.choice != LayoutChoice::Custom => layout.choice,
+            Some(_) if self.custom_places(game).is_some() => LayoutChoice::Custom,
+            _ => LayoutChoice::Console,
+        }
+    }
+
+    fn game_layout(&self, game: usize) -> Option<&GameLayout> {
+        self.game_layouts.get(&self.library.get(game)?.id)
+    }
+
+    /// Where the player last put each button of the game, if they did.
+    fn custom_places(&self, game: usize) -> Option<&ButtonPlaces> {
+        let console = self.library.buttons(game)?;
+        let custom = self.game_layout(game)?.custom.as_ref();
+        custom.filter(|places| console.accepts(places))
+    }
+
+    /// Where the buttons of the game are on a controller with `marks`, if its
+    /// engine places them.
+    fn button_places(&self, game: usize, marks: ButtonMarks) -> Option<ButtonPlaces> {
+        let console = self.library.buttons(game)?;
+        let layout = match self.layout_choice(game) {
+            LayoutChoice::Console => self.preferences.buttons_in_games,
+            LayoutChoice::Original => ButtonLayout::Original,
+            LayoutChoice::Matching => ButtonLayout::Matching,
+            LayoutChoice::Custom => return self.custom_places(game).cloned(),
+        };
+        Some(console.places(layout, marks))
+    }
+
+    pub fn marks(&self) -> ButtonMarks {
+        self.marks
     }
 
     /// What has the focus in the recent row or the library; none in the
@@ -1109,9 +1440,9 @@ impl Shell {
     pub fn settings_open(&self) -> bool {
         matches!(
             self.screen,
-            Screen::Settings
+            Screen::Settings { .. }
                 | Screen::HomeMenu {
-                    over: MenuOver::Settings,
+                    over: MenuOver::Settings { .. },
                     ..
                 }
         )
@@ -1135,6 +1466,32 @@ impl Shell {
         }
     }
 
+    /// The first boot, until it is done.
+    pub fn first_boot(&self) -> Option<&FirstBoot> {
+        self.first_boot.as_ref()
+    }
+
+    pub fn zone_lists(&self) -> Option<&ZoneLists> {
+        self.zone_lists.as_ref()
+    }
+
+    pub fn editor(&self) -> Option<&Editor> {
+        self.editor.as_ref()
+    }
+
+    /// The id of the time zone chosen, or else of the system's; empty until
+    /// it is known.
+    pub fn time_zone(&self) -> &str {
+        self.chosen_zone.as_ref().unwrap_or(&self.time_zone)
+    }
+
+    /// The hour cycle chosen, or else the one of the language.
+    pub fn hour_cycle(&self) -> HourCycle {
+        self.preferences
+            .hour_cycle
+            .unwrap_or_else(|| self.language().hour_cycle())
+    }
+
     pub fn preferences(&self) -> &Preferences {
         &self.preferences
     }
@@ -1144,16 +1501,17 @@ impl Shell {
         Settings {
             preferences: self.preferences,
             displays: self.displays.memory().clone(),
+            game_layouts: self.game_layouts.clone(),
         }
     }
 
-    /// The recent row: the open game once it has shown, then the others
-    /// by most recent activity.
+    /// The recent row: the open game once it leads, then the others by most
+    /// recent activity.
     pub fn recent(&self) -> RecentRow {
         let open = self
             .session
             .as_ref()
-            .filter(|session| session.shown)
+            .filter(|session| session.leads)
             .map(|session| session.game);
         let order = open.into_iter().chain(
             self.library
@@ -1164,35 +1522,20 @@ impl Shell {
         RecentRow::new(order, self.library.len())
     }
 
-    /// The entries of the HOME menu; none while it is closed. A game's
-    /// entries show while one is open, and Home where it leads elsewhere: not
-    /// over home's recent row, nor over a launch. Screen shows while there is
-    /// a choice of screens. Sleep and Power hide while an import copies.
+    /// The entries of the HOME menu; none while it is closed. Close game
+    /// shows while a game is open, Screen while there is a choice of screens.
+    /// Sleep and Power hide while something is written.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
-        let Screen::HomeMenu { over, .. } = self.screen else {
+        if !matches!(self.screen, Screen::HomeMenu { .. }) {
             return Vec::new();
-        };
+        }
         let game_open = self.suspended_game().is_some();
-        let leads_home = match over {
-            MenuOver::Game
-            | MenuOver::Settings
-            | MenuOver::Import { .. }
-            | MenuOver::Profiles { .. } => true,
-            MenuOver::Home { options, .. } => {
-                self.home.view != HomeView::Recent
-                    || options.is_some_and(|options| options.details)
-                    || self.asked_text.is_some()
-            }
-            MenuOver::Launching { .. } => false,
-        };
         [
-            (MenuEntry::Resume, game_open),
-            (MenuEntry::Home, leads_home),
-            (MenuEntry::CloseGame, game_open),
             (MenuEntry::Volume, true),
             (MenuEntry::Screen, self.displays.mode().is_some()),
             (MenuEntry::Brightness, self.brightness().is_some()),
-            (MenuEntry::Sleep, self.sleep_available && !self.writing()),
+            (MenuEntry::CloseGame, game_open),
+            (MenuEntry::Sleep, self.sleep_offered()),
             (MenuEntry::Power, !self.writing()),
         ]
         .into_iter()
@@ -1212,10 +1555,15 @@ impl Shell {
             .copied()
     }
 
+    /// The console does not sleep before its first boot is done, nor during a write.
+    fn sleep_offered(&self) -> bool {
+        self.sleep_available && self.first_boot.is_none() && !self.writing()
+    }
+
     /// The rows of the power menu.
     pub fn power_rows(&self) -> Vec<PowerRequest> {
         [
-            (PowerRequest::Sleep, self.sleep_available),
+            (PowerRequest::Sleep, self.sleep_offered()),
             (PowerRequest::Restart, true),
             (PowerRequest::PowerOff, true),
         ]
@@ -1229,7 +1577,56 @@ impl Shell {
         self.power_menu
     }
 
-    /// Whether the menu that asked something of logind waits for the answer.
+    /// Whether the power menu or the critical battery dialog is open, over the
+    /// screen and its own layers.
+    fn system_layer_open(&self) -> bool {
+        self.power_menu.is_some() || self.critical_dialog.is_some()
+    }
+
+    /// The dialog of a critical battery; none while it is closed.
+    pub fn critical_dialog(&self) -> Option<CriticalDialog> {
+        self.critical_dialog
+    }
+
+    /// Whether the critical battery dialog is the topmost layer.
+    pub fn critical_dialog_in_front(&self) -> bool {
+        self.critical_dialog
+            .is_some_and(|dialog| dialog.over_power_menu || self.power_menu.is_none())
+    }
+
+    /// Whether that dialog pauses the game in front.
+    pub fn game_held(&self) -> bool {
+        self.critical_dialog.is_some()
+            && self.screen.shows_the_game()
+            && self.shown_instance().is_some()
+    }
+
+    /// The seconds before the console sleeps or powers off; none without a
+    /// count.
+    pub fn critical_seconds(&self) -> Option<u64> {
+        self.critical_dialog?.seconds(self.now_ms)
+    }
+
+    /// What a critical battery leads to: a sleep, or a power off where the
+    /// console cannot sleep; nothing during a write.
+    fn critical_request(&self) -> Option<PowerRequest> {
+        if self.writing() {
+            None
+        } else if self.sleep_offered() {
+            Some(PowerRequest::Sleep)
+        } else {
+            Some(PowerRequest::PowerOff)
+        }
+    }
+
+    /// Whether the power menu or the critical battery dialog is over the game
+    /// without the HOME menu, whose window then shows them.
+    pub fn layers_over_game(&self) -> bool {
+        self.screen == Screen::Playing && self.system_layer_open()
+    }
+
+    /// Whether the menu or the dialog that asked something of the system waits
+    /// for the answer.
     pub fn request_pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -1245,14 +1642,32 @@ impl Shell {
         self.brightness.filter(|_| self.displays.panel_enabled())
     }
 
+    /// The console's battery; none on a console without one.
+    pub fn battery(&self) -> Option<Battery> {
+        self.battery.current()
+    }
+
+    /// The level the indicator shows; none while it is hidden.
+    pub fn level_indicator(&self) -> Option<Level> {
+        self.indicator.map(|indicator| indicator.level)
+    }
+
+    /// Whether there is anything to adjust.
+    fn has_level(&self, level: Level) -> bool {
+        match level {
+            Level::Volume => self.volume.is_some(),
+            Level::Brightness => self.brightness().is_some(),
+        }
+    }
+
     /// Whether a Screen row, of the HOME menu or of Settings, has the focus.
     fn screen_row_focused(&self) -> bool {
-        self.power_menu.is_none()
+        !self.system_layer_open()
             && match self.screen {
                 Screen::HomeMenu { dialog: None, .. } => {
                     self.menu_entry() == Some(MenuEntry::Screen)
                 }
-                Screen::Settings => {
+                Screen::Settings { dialog: None } => {
                     self.settings_screen.place() == Place::Rows
                         && self.settings_row() == Some(SettingsRow::Screen)
                 }
@@ -1272,37 +1687,85 @@ impl Shell {
         self.displays.mode_in_effect()
     }
 
-    /// The game whose tile shows the spinner: a launch that takes long, and
-    /// for `SPINNER_MINIMUM_MS` once its spinner has shown.
-    pub fn spinner_game(&self) -> Option<usize> {
+    /// The game that home has given way to: launching, in front, or under the
+    /// HOME menu.
+    pub fn launched_game(&self) -> Option<usize> {
         match self.screen {
-            Screen::Launching {
-                game,
-                spinner: Spinner::Shown,
-                ..
-            }
+            Screen::Playing
             | Screen::HomeMenu {
-                over: MenuOver::Launching { game },
+                over: MenuOver::Game,
                 ..
-            } => Some(game),
-            _ => self
-                .spinner_shown
-                .filter(|shown| self.now_ms < shown.since_ms + SPINNER_MINIMUM_MS)
-                .map(|shown| shown.game),
+            } => self.session_game(),
+            _ => self.current_launch().map(|launch| launch.game),
         }
     }
 
-    fn launching_with_spinner(&self) -> bool {
+    /// The game whose tile shows the spinner: a launch that takes long, and
+    /// for `SPINNER_MINIMUM_MS` once its spinner has shown.
+    pub fn spinner_game(&self) -> Option<usize> {
+        self.launch_with_spinner().or_else(|| {
+            self.spinner_shown
+                .filter(|shown| self.now_ms < shown.since_ms + SPINNER_MINIMUM_MS)
+                .map(|shown| shown.game)
+        })
+    }
+
+    /// The game whose launch shows its spinner.
+    fn launch_with_spinner(&self) -> Option<usize> {
+        self.current_launch()
+            .filter(|launch| launch.spinner == Spinner::Shown)
+            .map(|launch| launch.game)
+    }
+
+    /// The launch in progress, on screen or under the HOME menu.
+    fn current_launch(&self) -> Option<Launch> {
+        match self.screen {
+            Screen::Launching(launch)
+            | Screen::HomeMenu {
+                over: MenuOver::Launching(launch),
+                ..
+            } => Some(launch),
+            Screen::Starting
+            | Screen::Home { .. }
+            | Screen::Settings { .. }
+            | Screen::Profiles { .. }
+            | Screen::FirstBoot
+            | Screen::Import { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => None,
+        }
+    }
+
+    /// Whether B cancels the launch: its own spinner shows, with nothing
+    /// over it.
+    pub fn launch_cancellable(&self) -> bool {
         matches!(
             self.screen,
-            Screen::Launching {
+            Screen::Launching(Launch {
                 spinner: Spinner::Shown,
                 ..
-            } | Screen::HomeMenu {
-                over: MenuOver::Launching { .. },
+            })
+        ) && !self.system_layer_open()
+    }
+
+    fn current_launch_mut(&mut self) -> Option<&mut Launch> {
+        match &mut self.screen {
+            Screen::Launching(launch)
+            | Screen::HomeMenu {
+                over: MenuOver::Launching(launch),
                 ..
-            }
-        )
+            } => Some(launch),
+            Screen::Starting
+            | Screen::Home { .. }
+            | Screen::Settings { .. }
+            | Screen::Profiles { .. }
+            | Screen::FirstBoot
+            | Screen::Import { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. }
+            | Screen::ShuttingDown => None,
+        }
     }
 
     /// The game whose unit is alive, whatever it is doing.
@@ -1313,10 +1776,13 @@ impl Shell {
     /// What the open game sees for each button of a controller, by the marks
     /// on it: the game is told nothing, its controllers are.
     pub fn game_buttons(&self) -> Option<GameButtons> {
-        let console = self.library.buttons(self.session_game()?);
-        let layout = self.preferences.buttons_in_games;
+        let game = self.session_game()?;
+        let console = self.library.buttons(game);
         Some(ButtonMarks::ALL.map(|marks| {
-            let seen = console.map(|console| console.seen(layout, marks));
+            let places = self.button_places(game, marks);
+            let seen = console
+                .zip(places)
+                .map(|(console, places)| console.seen(&places));
             (marks, seen.unwrap_or_default())
         }))
     }
@@ -1345,14 +1811,14 @@ impl Shell {
         self.saves.error
     }
 
-    /// The time played since the open game started, up to its last pause.
+    /// The time played since the open game started, as last read.
     pub fn session_length(&self) -> Duration {
         self.session
             .as_ref()
             .map_or(Duration::ZERO, |session| session.length)
     }
 
-    /// How long the open game has been played in all, up to its last pause.
+    /// How long the open game has been played in all, as last read.
     pub fn play_time(&self) -> Duration {
         self.session.as_ref().map_or(Duration::ZERO, |session| {
             self.library.play(session.game).play_time + session.unrecorded
@@ -1363,20 +1829,31 @@ impl Shell {
         self.notices.as_slice()
     }
 
-    /// The player numbers of the connected controllers, in order.
-    pub fn players(&self) -> &[u32] {
-        self.controllers.players()
+    pub fn controllers(&self) -> &Controllers {
+        &self.controllers
+    }
+
+    /// What the no-controller layer tells the player, while it is open.
+    pub fn no_controller(&self) -> Option<Prompt> {
+        self.no_controller
+            .is_open()
+            .then(|| self.no_controller.prompt())
+    }
+
+    /// Whether nothing drives the interface: it waits for the first press of
+    /// a controller, and a key comes from a keyboard that does not count.
+    pub fn awaits_controller(&self) -> bool {
+        self.no_controller.is_listening()
     }
 
     /// When the main loop must send the next `Tick`, if ever.
     pub fn next_deadline_ms(&self) -> Option<u64> {
-        let spinner = match self.screen {
-            Screen::Launching {
-                spinner: Spinner::Waiting { at },
-                ..
-            } => Some(at),
-            _ => None,
-        };
+        let spinner = self
+            .current_launch()
+            .and_then(|launch| match launch.spinner {
+                Spinner::Waiting { at } => Some(at),
+                Spinner::Shown => None,
+            });
         let session = self
             .session
             .as_ref()
@@ -1391,10 +1868,16 @@ impl Shell {
         [
             stop,
             wait,
-            self.pending.map(|pending| pending.until_ms),
+            self.pending.and_then(|pending| pending.until_ms),
+            self.critical_dialog
+                .and_then(|dialog| dialog.next_second_ms(self.now_ms)),
+            self.scene_due_ms,
+            self.guide_pressed_ms.map(|at| at + HOME_HOLD_MS),
             self.held.map(|held| held.repeat.next_ms),
+            self.held_level_key.map(|held| held.repeat.next_ms),
+            self.indicator.map(|indicator| indicator.until_ms),
             self.spinner_shown
-                .filter(|_| !self.launching_with_spinner())
+                .filter(|_| self.launch_with_spinner().is_none())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
             spinner,
             self.profiles.next_deadline_ms(),
@@ -1405,9 +1888,12 @@ impl Shell {
                 .and_then(|asked| asked.entry.next_deadline_ms()),
             self.saves
                 .due_ms()
-                .filter(|_| self.screen == Screen::Playing && self.sleep != Sleep::Asleep),
+                .filter(|_| self.screen.shows_the_game() && self.sleep != Sleep::Asleep),
+            self.no_controller
+                .next_deadline_ms()
+                .filter(|_| self.sleep != Sleep::Asleep),
             self.idle
-                .next_deadline_ms(&self.preferences, self.may_fall_asleep())
+                .next_deadline_ms(&self.preferences, self.sleep_offered())
                 .filter(|_| self.sleep != Sleep::Asleep),
         ]
         .into_iter()
@@ -1417,23 +1903,52 @@ impl Shell {
 
     pub fn handle(&mut self, now_ms: u64, input: Input) -> Vec<Effect> {
         self.now_ms = now_ms;
-        let accepted = (input.waits_for_wake()
+        self.sound = None;
+        self.element_pressed = false;
+        let accepted = (input.is_report()
             || matches!(
                 input,
                 Input::Woke
                     | Input::ShutdownCancelled
+                    | Input::ScreenReady
                     | Input::Recovered(_)
                     | Input::Display(_)
                     | Input::SleepAvailable(_)
+                    | Input::Battery(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Update(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
+        let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
+        let was_writing = self.writing();
         let mut effects = self.dispatch(input);
+        self.settle_critical_dialog();
+        effects.extend(self.follow_controllers());
+        effects.extend(self.pause_under_layers());
+        effects.extend(self.resume_if_due());
+        if was_writing && !self.writing() {
+            self.idle.write_ended(now_ms);
+        }
+        // Sleep closes a menu too, but waking shows the focus as it was.
+        if choices_were_covered && self.choices_in_front() && self.sleep != Sleep::Asleep {
+            self.return_to_choices();
+        }
+        // What covers an editor ends it, and a time zone is chosen under a
+        // menu only.
+        if !self.choices_in_front() || self.no_controller.is_open() {
+            self.editor = None;
+        }
+        if !self.settings_open() && self.first_boot.is_none() {
+            self.zone_lists = None;
+        }
         if !menu_was_open && self.menu_open() {
             effects.push(Effect::ReadConsole);
+            if self.screen.shows_the_game() {
+                effects.push(Effect::ReadSession);
+            }
         }
         effects.extend(self.let_go());
         effects.extend(self.show_next_history());
@@ -1456,11 +1971,14 @@ impl Shell {
         {
             effects.extend(self.answer_text(None));
         }
-        let suspended = self.suspended_game();
         // The game could not be closed: A resumes it, and Resume never asks.
+        let suspended = self.suspended_game();
         self.who_plays.take_if(|who| suspended == Some(who.game));
-        if let Some(options) = self.options_mut() {
-            options.settle(suspended == Some(options.game));
+        if let Some(game) = self.options().map(|options| options.game) {
+            let conditions = self.game_conditions(game);
+            if let Some(options) = self.options_mut() {
+                options.settle(conditions);
+            }
         }
         if self.layers() != layers {
             self.held = None;
@@ -1477,11 +1995,12 @@ impl Shell {
         if !self.import_open() {
             self.import.close();
         }
-        let menu_wanted =
-            matches!(self.screen, Screen::HomeMenu { .. }) || self.menu_until.is_some();
+        let menu_wanted = matches!(self.screen, Screen::HomeMenu { .. })
+            || self.layers_over_game()
+            || self.menu_until.is_some();
         if menu_wanted != self.menu_mapped {
             self.menu_mapped = menu_wanted;
-            // The menu maps before anything else, so HOME answers at once.
+            // The menu maps before anything else, so it answers at once.
             if menu_wanted {
                 effects.insert(0, Effect::MapMenu);
             } else {
@@ -1490,19 +2009,29 @@ impl Shell {
         }
         // A key held when the shell's window loses keyboard focus is never
         // released to it.
-        if !self.screen.takes_input() && self.power_menu.is_none() {
+        if !self.screen.takes_input() && !self.system_layer_open() {
             self.held = None;
         }
         // Nor are a button and a finger, once another layer takes them.
         if !self.is_typing() || self.sleep == Sleep::Asleep {
             effects.extend(self.type_text(text_entry::Input::ReleaseAll));
         }
-        // Notices that arrive while asleep wait for the wake, and show for
-        // their full time from then.
-        if self.sleep != Sleep::Asleep && self.screen != Screen::ShuttingDown {
-            self.notices.show_waiting(self.now_ms);
+        // Those that arrive while asleep or before the first screen wait for it.
+        let overlays_show = self.sleep != Sleep::Asleep && !self.screen.is_boot_scene();
+        // The rows of the HOME menu show the levels in its place.
+        let indicator_shows = overlays_show && !matches!(self.screen, Screen::HomeMenu { .. });
+        self.indicator = self
+            .indicator
+            .filter(|indicator| indicator_shows && self.has_level(indicator.level));
+        let hidden = !overlays_show || self.indicator.is_some();
+        self.notices.set_hidden(hidden, self.now_ms);
+        let appeared = self.notices.show_waiting(self.now_ms);
+        if let Some(class) = appeared
+            && !self.playing()
+        {
+            self.sound = Some(class.sound());
         }
-        let notices_wanted = !self.notices.as_slice().is_empty();
+        let notices_wanted = !self.notices.as_slice().is_empty() || self.indicator.is_some();
         if notices_wanted != self.notices_mapped {
             self.notices_mapped = notices_wanted;
             effects.push(if notices_wanted {
@@ -1513,30 +2042,113 @@ impl Shell {
         }
         self.home
             .clamp(self.recent().elements(), self.library.len());
-        self.menu_entry = self.menu_entry();
+        if !self.system_layer_open() {
+            self.menu_entry = self.menu_entry();
+        }
         // Under a layer or asleep, the return gives focus back to a row that
         // shows again.
-        let settings_in_front = self.screen == Screen::Settings && self.power_menu.is_none();
+        let settings_in_front = self.screen == Screen::SETTINGS && !self.system_layer_open();
         if settings_in_front && self.sleep != Sleep::Asleep {
             self.settings_screen.settle_row(self.conditions());
         }
         if self.can_idle() {
             self.idle.run(self.now_ms);
-        } else {
+        } else if self.sleep != Sleep::Asleep {
             self.idle.stop();
         }
         let lights = self.idle.light_displays(self.displays.enabled());
         effects.extend(lights.into_iter().map(Effect::LightDisplay));
+        if !self.preferences.interface_sounds {
+            self.sound = None;
+        }
         effects
     }
 
-    /// Which layers are open: the options panel, the details page over it,
-    /// "Who's playing?", a dialog over home, the HOME menu, a dialog over it,
-    /// and the power menu.
-    fn layers(&self) -> [bool; 7] {
+    /// Pairs any gamepad found while nothing drives the interface, under a
+    /// layer that takes every input. The layer does not light a screen that
+    /// idle has dimmed: a controller that turns itself off is not a player. It
+    /// waits for the critical battery dialog to close, which is more urgent.
+    fn follow_controllers(&mut self) -> Vec<Effect> {
+        let listening = self.no_controller.is_alone()
+            && !self.recovering
+            && self.sleep != Sleep::Asleep
+            && !self.screen.is_boot_scene();
+        let mut effects = bluetooth_effects(self.no_controller.listen(listening));
+        let open = listening
+            && (self.no_controller.is_open()
+                || !self.idle.is_idle() && self.critical_dialog.is_none());
+        let changed = self.no_controller.set_open(open);
+        if changed {
+            effects.push(if open {
+                Effect::MapNoController
+            } else {
+                Effect::UnmapNoController
+            });
+        }
+        effects
+    }
+
+    /// Announces the controllers that came and went, but for those that come
+    /// back after the start or the wake.
+    fn controllers_changed(&mut self) {
+        let changes = self
+            .no_controller
+            .controllers_changed(self.controllers.as_slice(), self.now_ms);
+        if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
+            return;
+        }
+        for number in changes.disconnected {
+            self.controller_notice(NoticeKind::ControllerDisconnected, number);
+        }
+        for number in changes.connected {
+            self.controller_notice(NoticeKind::ControllerConnected, number);
+        }
+    }
+
+    fn controller_notice(&mut self, kind: NoticeKind, number: u32) {
+        self.notices
+            .push(kind, Subject::Controller(number), self.now_ms);
+    }
+
+    /// Whether the controller `id` does not drive the interface, which another
+    /// one or a keyboard does: a gamepad paired here that nobody pressed in
+    /// time, until it is gone.
+    pub fn ignores_controller(&self, id: u32) -> bool {
+        !self.awaits_controller() && self.no_controller.is_stranger(id)
+    }
+
+    /// The controller used last.
+    fn active_controller(&self) -> Option<&Controller> {
+        let active = self.controllers.active()?;
+        let mut connected = self.controllers.as_slice().iter();
+        connected.find(|controller| controller.id == active)
+    }
+
+    /// A press while nothing drives the interface: the controller drives it
+    /// from now on, and the press does nothing else.
+    fn first_press(&mut self) -> Vec<Effect> {
+        let Some(pressed) = self.active_controller() else {
+            return Vec::new();
+        };
+        let number = pressed.number;
+        let pressed = pressed.clone();
+        let Some(commands) = self.no_controller.adopt(&pressed) else {
+            return Vec::new();
+        };
+        self.idle.activity(self.now_ms);
+        self.controller_notice(NoticeKind::ControllerConnected, number);
+        bluetooth_effects(commands)
+    }
+
+    /// Which layers are open: the options panel, a page over it, the list of
+    /// what a button does over that, "Who's playing?", a dialog over home, the
+    /// HOME menu, a dialog over it, the power menu, the no-controller layer, and
+    /// the critical battery dialog.
+    fn layers(&self) -> [bool; 10] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
+            | Screen::Settings { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog.is_some(), false, false),
             Screen::HomeMenu { over, dialog } => {
@@ -1545,7 +2157,8 @@ impl Shell {
                     MenuOver::Home {
                         dialog: Some(_),
                         ..
-                    } | MenuOver::Import { dialog: Some(_) }
+                    } | MenuOver::Settings { dialog: Some(_) }
+                        | MenuOver::Import { dialog: Some(_) }
                         | MenuOver::Profiles { dialog: Some(_) }
                 );
                 (under, true, dialog.is_some())
@@ -1554,57 +2167,65 @@ impl Shell {
         };
         [
             options.is_some(),
-            options.is_some_and(|options| options.details),
+            options.is_some_and(|options| options.page.is_some()),
+            self.button_choice().is_some(),
             self.who_plays.is_some(),
             over_home,
             menu,
             over_menu,
             self.power_menu.is_some(),
+            self.no_controller.is_open(),
+            self.critical_dialog.is_some(),
         ]
     }
 
+    /// The language chosen, or else the system's.
     pub fn language(&self) -> Language {
-        self.language
-    }
-
-    pub fn set_language(&mut self, language: Language) {
-        self.language = language;
+        self.chosen_language.unwrap_or(self.language)
     }
 
     /// Whether the idle timers run: not while a game is in front or starting
-    /// or the player waits for a change of profile, nor once the console shuts
-    /// down. Asleep, a change that waits leaves the displays off.
+    /// or the player waits for a change of profile, nor on the boot scene.
+    /// Asleep, a change that waits leaves the displays off.
     fn can_idle(&self) -> bool {
         if self.sleep != Sleep::Asleep && self.profiles.waiting().is_some() {
             return false;
         }
         match self.screen {
             Screen::Home { .. }
-            | Screen::Settings
+            | Screen::Settings { .. }
+            | Screen::FirstBoot
             | Screen::Import { .. }
             | Screen::Profiles { .. } => true,
-            Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching { .. }),
-            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => false,
+            // Nobody plays a game that waits for a controller.
+            Screen::Playing
+            | Screen::HomeMenu {
+                over: MenuOver::Game,
+                ..
+            } => self.no_controller.is_listening(),
+            Screen::HomeMenu { over, .. } => !matches!(over, MenuOver::Launching(_)),
+            Screen::Starting | Screen::Launching(_) | Screen::ShuttingDown => false,
         }
     }
 
-    /// Whether the console left alone goes to sleep: not during a write.
-    fn may_fall_asleep(&self) -> bool {
-        self.sleep_available && !self.writing()
+    /// Whether the HOME menu, the power menu or the critical battery dialog
+    /// is open.
+    fn menu_open(&self) -> bool {
+        matches!(self.screen, Screen::HomeMenu { .. }) || self.system_layer_open()
     }
 
-    /// Whether the HOME menu or the power menu is open.
-    fn menu_open(&self) -> bool {
-        matches!(self.screen, Screen::HomeMenu { .. }) || self.power_menu.is_some()
+    /// Whether the game in front has the controllers: nothing is over it.
+    fn playing(&self) -> bool {
+        self.screen == Screen::Playing && !self.system_layer_open()
     }
 
     fn dispatch(&mut self, input: Input) -> Vec<Effect> {
-        if self.sleep == Sleep::Asleep && input.waits_for_wake() {
-            // A game found on waking is adopted as the compositor has it.
+        if input.is_report() && self.reports_wait() {
+            // A game found meanwhile is adopted as the compositor has it.
             if let Input::GameMapped(instance) = &input {
                 self.mapped.insert(instance.clone());
             }
-            self.asleep_reports.push(input);
+            self.waiting_reports.push(input);
             return Vec::new();
         }
         match input {
@@ -1612,7 +2233,30 @@ impl Shell {
             Input::Released(action) => self.released(action),
             Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
+            Input::LevelKey { key, pressed } => self.level_key(key, pressed),
             Input::Tick => self.tick(),
+            Input::FirstBoot(step) => {
+                self.first_boot = Some(FirstBoot::new(
+                    step,
+                    self.language(),
+                    self.preferences.ui_scale,
+                ));
+                Vec::new()
+            }
+            Input::LibraryOpened {
+                library,
+                profiles,
+                current,
+            } => {
+                self.library = library;
+                self.profiles.load(profiles, current);
+                vec![Effect::LoadScreens]
+            }
+            Input::ScreenReady => self.screen_ready(),
+            Input::SceneShown => {
+                self.scene_due_ms = None;
+                Vec::new()
+            }
             Input::LibraryColumns(columns) => {
                 self.home.columns = columns.max(1);
                 Vec::new()
@@ -1641,14 +2285,16 @@ impl Shell {
                     kind => kind,
                 };
                 if let Some(kind) = kind {
-                    self.notices.push(kind, Subject::Game(game), self.now_ms);
+                    self.notify(kind, Subject::Game(game));
                 }
                 Vec::new()
             }
             Input::Played { game, play } => {
+                let in_row = self.recent().slot(self.home.recent_focus);
                 let Some(game) = self.library.set_play(game, play) else {
                     return Vec::new();
                 };
+                self.follow_in_row(in_row);
                 if let Some(session) = self.session.as_mut().filter(|open| open.game == game) {
                     session.unrecorded = Duration::ZERO;
                 }
@@ -1683,18 +2329,53 @@ impl Shell {
                 Vec::new()
             }
             Input::RequestRefused(request) => {
-                self.answered(request);
-                self.request_failed(request);
+                self.answered(Asked::Power(request));
+                self.request_failed(Asked::Power(request));
                 Vec::new()
             }
             Input::RequestDropped(request) => {
-                self.answered(request);
+                self.answered(Asked::Power(request));
+                Vec::new()
+            }
+            Input::ResetRefused => {
+                self.answered(Asked::Reset);
+                self.request_failed(Asked::Reset);
                 Vec::new()
             }
             Input::ShuttingDown => self.shutting_down(),
             Input::ShutdownCancelled => self.shutdown_cancelled(),
             Input::Language(language) => {
-                self.set_language(language);
+                self.language = language;
+                Vec::new()
+            }
+            Input::Marks(marks) => {
+                self.marks = marks;
+                Vec::new()
+            }
+            Input::TimeZone(id) => {
+                self.time_zone = id;
+                Vec::new()
+            }
+            Input::ClockAnswered { command, taken } => {
+                self.clock_answered(command, taken);
+                Vec::new()
+            }
+            Input::LanguageAnswered { language, taken } => {
+                self.language_answered(language, taken);
+                Vec::new()
+            }
+            Input::TimeZones(zones) => {
+                if self.focused_clock_row() == Some(ClockRow::TimeZone) {
+                    self.zone_lists = Some(ZoneLists::new(zones, self.time_zone()));
+                    self.stop_repeat();
+                }
+                Vec::new()
+            }
+            Input::Clock { date, time } => {
+                if let Some(edited) = self.focused_clock_row().and_then(ClockRow::edited) {
+                    self.editor = Some(Editor::new(edited, date, time));
+                    self.stop_repeat();
+                }
                 Vec::new()
             }
             Input::Volume(volume) => {
@@ -1705,16 +2386,48 @@ impl Shell {
                 self.brightness = brightness;
                 Vec::new()
             }
-            Input::GameLost => self.lost(),
-            Input::Controller(event) => {
-                self.controllers.apply(event);
+            Input::Battery(battery) => {
+                self.battery_changed(battery);
                 Vec::new()
             }
+            Input::GameLost => self.lost(),
+            Input::Controller(event) => {
+                let done = event == ControllerEvent::Done;
+                self.controllers.apply(event);
+                if done {
+                    self.controllers_changed();
+                }
+                Vec::new()
+            }
+            Input::ControllersInterrupted => {
+                self.no_controller.interrupted(self.now_ms);
+                Vec::new()
+            }
+            Input::Keyboard(event) => {
+                self.no_controller.keyboard(event);
+                Vec::new()
+            }
+            Input::Bluetooth(event) => {
+                if self.no_controller.finds_gamepad(&event) {
+                    self.idle.activity(self.now_ms);
+                }
+                let command = self.no_controller.bluetooth(event, self.now_ms);
+                self.controllers_changed();
+                command.map(Effect::Bluetooth).into_iter().collect()
+            }
             Input::Display(event) => self.display_changed(event),
-            Input::Drives(drives) => self.drives_changed(drives),
+            Input::Drives(drives) => {
+                let mut effects = self.follow_update_drives(&drives);
+                effects.extend(self.drives_changed(drives));
+                effects
+            }
             Input::Import(report) => self.import_reported(report),
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
+                Vec::new()
+            }
+            Input::Update(report) => {
+                self.update_reported(report);
                 Vec::new()
             }
         }
@@ -1747,9 +2460,114 @@ impl Shell {
         }
     }
 
+    /// The charger closes the critical battery dialog, and leaves a power menu
+    /// that opened over it.
+    fn battery_changed(&mut self, battery: Option<Battery>) {
+        let playing = self.playing();
+        if battery.is_none() {
+            self.notices.remove(Subject::Battery);
+        }
+        if battery.is_none_or(|battery| battery.charge != Charge::Discharging)
+            && self.critical_dialog.take().is_some()
+        {
+            self.pending.take_if(|pending| pending.by_critical_dialog);
+            if self.layers_over_game() {
+                self.screen = Screen::MENU_OVER_GAME;
+            } else if self.playing() {
+                self.forget_held_home();
+            }
+        }
+        let notice = match self.battery.update(battery) {
+            Some(Change::Warn(notice)) => notice,
+            Some(Change::Tell(notice)) if !playing => notice,
+            Some(Change::Tell(_)) => return self.notices.remove(Subject::Battery),
+            None => return,
+        };
+        self.notify(notice, Subject::Battery);
+    }
+
+    /// A critical battery that the player has not answered opens its dialog
+    /// over whatever shows, once the console is awake and the game a previous
+    /// shell left is known. The dialog starts anew when what it leads to
+    /// changes.
+    fn settle_critical_dialog(&mut self) {
+        let request = self.critical_request();
+        if let Some(dialog) = &mut self.critical_dialog {
+            if dialog.request != request {
+                *dialog = CriticalDialog::new(request, dialog.over_power_menu, self.now_ms);
+                self.idle.activity(self.now_ms);
+                // Also while a request holds the dialog, whose answer lets A
+                // act again.
+                self.swallow_accept();
+            }
+        } else if self.battery.is_unanswered()
+            && !self.recovering
+            && self.sleep != Sleep::Asleep
+            && !self.screen.is_boot_scene()
+        {
+            self.notices.remove(Subject::Battery);
+            self.idle.activity(self.now_ms);
+            self.guide_pressed_ms = None;
+            self.sound = Some(Sound::Error);
+            self.critical_dialog = Some(CriticalDialog::new(
+                request,
+                self.power_menu.is_some(),
+                self.now_ms,
+            ));
+        }
+        let is_pending = self.request_pending();
+        if let Some(dialog) = &mut self.critical_dialog {
+            dialog.follow_request(is_pending, self.now_ms);
+        }
+    }
+
+    /// The critical battery dialog and the no-controller layer pause the game
+    /// in front, under the HOME menu or not, until they close.
+    fn pause_under_layers(&mut self) -> Vec<Effect> {
+        if self.game_held() || self.no_controller.is_open() && self.screen.shows_the_game() {
+            self.pause_until_due()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn screen_ready(&mut self) -> Vec<Effect> {
+        if self.first_screen == FirstScreen::Shown {
+            return Vec::new();
+        }
+        self.first_screen = FirstScreen::Ready;
+        if self.screen == Screen::Starting {
+            self.show_first_screen()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The first boot or home, unless a previous shell left a game. A press
+    /// begun before it does not act on it.
+    fn show_first_screen(&mut self) -> Vec<Effect> {
+        self.first_screen = FirstScreen::Shown;
+        self.no_controller.start(self.now_ms);
+        self.release_all();
+        self.enter_first_screen();
+        let mut effects = Vec::new();
+        if self.foreground == Some(None) {
+            effects.push(Effect::Milestone(Milestone::HomeShown));
+        }
+        if self.sleep != Sleep::Asleep {
+            effects.extend(self.adopt());
+            effects.extend(self.act_on_reports());
+        }
+        effects
+    }
+
     fn display_changed(&mut self, event: DisplayEvent) -> Vec<Effect> {
         let effects = self.displays.handle(event, self.now_ms);
         self.display_effects(effects)
+    }
+
+    fn notify(&mut self, kind: NoticeKind, subject: Subject) {
+        self.notices.push(kind, subject, self.now_ms);
     }
 
     /// Runs what the display policy decided: its notices here, the rest by
@@ -1768,13 +2586,11 @@ impl Shell {
                     primary,
                 }),
                 DisplayEffect::Moved(name) => {
-                    self.notices
-                        .push(NoticeKind::NowShowing(name), Subject::Displays, self.now_ms);
+                    self.notify(NoticeKind::NowShowing(name), Subject::Displays);
                 }
                 DisplayEffect::Returned => self.notices.remove(Subject::Displays),
                 DisplayEffect::Refused => {
-                    self.notices
-                        .push(NoticeKind::SwitchFailed, Subject::Displays, self.now_ms);
+                    self.notify(NoticeKind::SwitchFailed, Subject::Displays);
                 }
                 DisplayEffect::Remember => effects.push(Effect::StoreSettings),
             }
@@ -1796,7 +2612,13 @@ impl Shell {
     }
 
     fn pressed(&mut self, action: Action) -> Vec<Effect> {
-        if self.swallowed() || self.idle.activity(self.now_ms) {
+        if self.swallowed() {
+            return Vec::new();
+        }
+        if self.no_controller.is_listening() {
+            return self.first_press();
+        }
+        if self.idle.activity(self.now_ms) {
             return Vec::new();
         }
         match action {
@@ -1809,29 +2631,37 @@ impl Shell {
                 return Vec::new();
             }
             Action::Guide => {
-                self.guide_pressed = true;
+                self.guide_pressed_ms = Some(self.now_ms);
                 return Vec::new();
             }
-            Action::Quick => return self.act(Act::Home, false),
+            Action::Quick => return self.answer_home(Self::toggle_menu),
             _ => {}
         }
         if self.is_typing() {
             return self.type_text(text_entry::Input::Pressed(action));
         }
         if let Some(direction) = action.direction() {
-            self.held = Some(Held {
-                direction,
-                repeat: Repeat::pressed(self.now_ms),
-            });
+            self.held = Some(Held::new(direction, self.now_ms));
         }
         match action.act() {
             Some(act) => self.act(act, false),
-            None => {
-                if action == Action::Option {
+            None => match action {
+                Action::Option => {
+                    let before = self.scene();
                     self.toggle_options();
+                    self.sound = self.options_answer(&before);
+                    Vec::new()
                 }
-                Vec::new()
-            }
+                Action::Action => {
+                    let effects = self.reset_buttons();
+                    let acted = self.edit_profile() || !effects.is_empty();
+                    self.sound = acted.then_some(Sound::Accept);
+                    effects
+                }
+                Action::L1 => self.change_avatar_tab(Direction::Left),
+                Action::R1 => self.change_avatar_tab(Direction::Right),
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -1840,18 +2670,18 @@ impl Shell {
             return Vec::new();
         }
         if self.idle.activity(self.now_ms) {
-            self.guide_pressed = false;
+            self.guide_pressed_ms = None;
         }
         if action == Action::Guide {
-            return if std::mem::take(&mut self.guide_pressed) {
-                self.act(Act::Home, false)
-            } else {
-                Vec::new()
+            return match self.guide_pressed_ms.take() {
+                Some(at) if self.now_ms >= at + HOME_HOLD_MS => self.answer_home(Self::toggle_menu),
+                Some(_) => self.answer_home(Self::press_home),
+                None => Vec::new(),
             };
         }
         if self
             .held
-            .is_some_and(|held| Some(held.direction) == action.direction())
+            .is_some_and(|held| Some(held.what) == action.direction())
         {
             self.held = None;
         }
@@ -1877,6 +2707,17 @@ impl Shell {
         if self.request_pending() {
             return Accepts::Nothing;
         }
+        if let Some(dialog) = self
+            .critical_dialog
+            .filter(|_| self.critical_dialog_in_front())
+        {
+            return match dialog.focus {
+                CriticalButton::Power(request) => Accepts::CriticalPower(request),
+                CriticalButton::Dismiss => Accepts::CriticalDismiss {
+                    resumes: self.game_held(),
+                },
+            };
+        }
         if let Some(row) = self.power_menu {
             return Accepts::Power(row);
         }
@@ -1888,15 +2729,27 @@ impl Shell {
             | Screen::Import {
                 dialog: Some(dialog),
             }
+            | Screen::Settings {
+                dialog: Some(dialog),
+            }
             | Screen::Profiles {
                 dialog: Some(dialog),
             }
             | Screen::HomeMenu {
                 dialog: Some(dialog),
                 ..
-            } => Accepts::Button(dialog),
+            } => {
+                let refused = dialog.confirm == Confirm::Erase
+                    && dialog.focus == DialogButton::Confirm
+                    && self.writing();
+                if refused {
+                    Accepts::Nothing
+                } else {
+                    Accepts::Button(dialog)
+                }
+            }
             Screen::Home { dialog: None, .. }
-            | Screen::Settings
+            | Screen::Settings { dialog: None }
             | Screen::Profiles { dialog: None }
                 if self.asked_text.is_some() =>
             {
@@ -1909,12 +2762,20 @@ impl Shell {
                 options: Some(options),
                 dialog: None,
             } => match options.focus {
-                _ if options.details => Accepts::Nothing,
+                _ if options.page.is_some() => match options.buttons_page() {
+                    Some(ButtonsPage {
+                        focus: ButtonsFocus::Button(position),
+                        choice,
+                    }) => choice.map_or(Accepts::ChooseFor(position), |choice| {
+                        Accepts::Choose(position, choice.focus)
+                    }),
+                    _ => Accepts::Nothing,
+                },
                 GameOption::Play => Accepts::Game {
                     game: options.game,
                     open: self.suspended_game(),
                 },
-                GameOption::Details => Accepts::Details,
+                GameOption::Details | GameOption::Buttons => Accepts::GamePage(options.focus),
                 GameOption::Close => Accepts::Close { game: options.game },
             },
             Screen::Home {
@@ -1933,13 +2794,20 @@ impl Shell {
                     Some(Slot::Empty) | None => Accepts::Nothing,
                 }
             }
-            Screen::Settings => match self.settings_screen.place() {
+            Screen::Settings { dialog: None } => match self.settings_screen.place() {
                 Place::Sections => Accepts::Section(self.settings_screen.section()),
                 Place::Rows => self
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
-                Place::Page(_) => Accepts::Nothing,
+                Place::Update => self
+                    .update
+                    .row()
+                    .map_or(Accepts::Nothing, Accepts::UpdateRow),
+                Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
+                Place::DateAndTime(edited) => Accepts::Clock(edited),
+                Place::Language(_) | Place::About => Accepts::Nothing,
+                Place::FactoryReset(button) => Accepts::Reset(button),
             },
             Screen::Import { dialog: None } => self.import_accepts(),
             Screen::Profiles { dialog: None } => self.profiles_accepts(),
@@ -1949,7 +2817,16 @@ impl Shell {
                 }
                 Some(entry) => Accepts::Entry(entry),
             },
-            Screen::Launching { .. } | Screen::Playing | Screen::ShuttingDown => Accepts::Nothing,
+            Screen::FirstBoot
+                if self.first_boot.as_ref().is_some_and(FirstBoot::help)
+                    || self.focused_clock_row() == Some(ClockRow::TimeFormat) =>
+            {
+                Accepts::Nothing
+            }
+            Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
+            Screen::Starting | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
+                Accepts::Nothing
+            }
         }
     }
 
@@ -1966,7 +2843,7 @@ impl Shell {
     /// console cannot sleep; it does not light a console left alone by
     /// itself. A long press is logind's: it powers off before the key is
     /// released, and the sleep asked for then is refused as already under way.
-    /// While an import copies, a notice asks to wait.
+    /// While an import copies or an update is applied, a notice asks to wait.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
@@ -1976,38 +2853,126 @@ impl Shell {
             Vec::new()
         } else if !std::mem::take(&mut self.power_pressed)
             || self.request_pending()
-            || self.screen == Screen::ShuttingDown
+            || self.screen.is_boot_scene()
         {
             Vec::new()
         } else if self.writing() {
-            self.notices
-                .push(NoticeKind::WaitForImport, Subject::Import, self.now_ms);
-            Vec::new()
-        } else if self.sleep_available {
+            self.ask_to_wait()
+        } else if self.sleep_offered() {
             vec![Effect::Request(PowerRequest::Sleep)]
+        } else if self.no_controller.is_listening() {
+            // No menu can be used: the key shows what the console waits for.
+            self.idle.activity(self.now_ms);
+            Vec::new()
         } else {
             self.power_key_menu()
         }
     }
 
-    /// The power menu over whatever shows; a game in front pauses under the
-    /// HOME menu first.
+    /// Whether something is written that sleep or a restart would break: an
+    /// import that copies, or an update.
+    pub fn writing(&self) -> bool {
+        self.import.copying().is_some() || self.update.applying()
+    }
+
+    /// A level key acts on every screen, a game in front included, and over
+    /// every layer.
+    fn level_key(&mut self, key: LevelKey, pressed: bool) -> Vec<Effect> {
+        if self.swallowed() || self.screen.is_boot_scene() {
+            return Vec::new();
+        }
+        let was_idle = self.idle.activity(self.now_ms);
+        if !pressed {
+            self.held_level_key.take_if(|held| held.what == key);
+        }
+        if !pressed || was_idle {
+            return Vec::new();
+        }
+        self.held_level_key = match key {
+            LevelKey::Step { .. } => Some(Held::new(key, self.now_ms)),
+            LevelKey::Mute => None,
+        };
+        self.act_level_key(key, false)
+    }
+
+    /// Asks for the change and shows the indicator. At the limit, a press
+    /// nudges it, and a key that is held stops there.
+    fn act_level_key(&mut self, key: LevelKey, repeat: bool) -> Vec<Effect> {
+        let (level, change) = match key {
+            LevelKey::Step { level, up } => (level, self.step_level(level, up)),
+            LevelKey::Mute => (
+                Level::Volume,
+                self.volume
+                    .map(|volume| Effect::SetVolume(volume.toggle_mute())),
+            ),
+        };
+        if change.is_none() {
+            self.held_level_key = None;
+        }
+        if !self.has_level(level) || (repeat && change.is_none()) {
+            return Vec::new();
+        }
+        self.indicator = Some(Indicator {
+            level,
+            until_ms: self.now_ms + INDICATOR_MS,
+        });
+        if !self.playing() {
+            let sound = match &change {
+                Some(Effect::SetVolume(volume)) if volume.muted => None,
+                Some(_) => self.move_sound(repeat),
+                None => Some(Sound::Boundary),
+            };
+            self.sound = sound.or(self.sound);
+        }
+        let up = matches!(key, LevelKey::Step { up: true, .. });
+        vec![change.unwrap_or(Effect::LevelBoundary(if up {
+            Direction::Right
+        } else {
+            Direction::Left
+        }))]
+    }
+
+    /// The change a step of a level asks for; none at the limit, and without
+    /// anything to adjust.
+    fn step_level(&self, level: Level, up: bool) -> Option<Effect> {
+        match level {
+            Level::Volume => self
+                .volume
+                .and_then(|volume| volume.step(up))
+                .map(Effect::SetVolume),
+            Level::Brightness => self
+                .brightness()
+                .and_then(|percent| levels::step_brightness(percent, up))
+                .map(Effect::SetBrightness),
+        }
+    }
+
+    /// The notice that tells to wait for the end of a write.
+    fn ask_to_wait(&mut self) -> Vec<Effect> {
+        let (kind, subject) = if self.update.applying() {
+            (NoticeKind::WaitForUpdate, Subject::Update)
+        } else {
+            (NoticeKind::WaitForImport, Subject::Import)
+        };
+        self.notify(kind, subject);
+        Vec::new()
+    }
+
+    /// The power menu over whatever shows; over a game in front, over the
+    /// HOME menu, which opens first.
     fn power_key_menu(&mut self) -> Vec<Effect> {
         if self.power_menu.is_some() {
             return Vec::new();
         }
-        self.open_power_menu();
-        match &mut self.screen {
-            Screen::Playing => self.pause_to_menu(),
-            Screen::Launching { home_pressed, .. } => {
-                *home_pressed = false;
-                Vec::new()
-            }
-            _ => Vec::new(),
+        if self.playing() {
+            self.screen = Screen::MENU_OVER_GAME;
         }
+        self.open_power_menu();
+        Vec::new()
     }
 
     fn open_power_menu(&mut self) {
+        self.sound = Some(Sound::PanelOpen);
         self.idle.activity(self.now_ms);
         self.power_menu = self.power_rows().first().copied();
     }
@@ -2016,48 +2981,57 @@ impl Shell {
     /// the answer.
     fn request(&mut self, request: PowerRequest) -> Vec<Effect> {
         self.pending = Some(Pending {
-            request,
-            until_ms: self.now_ms + REQUEST_TIMEOUT_MS,
+            asked: Asked::Power(request),
+            until_ms: Some(self.now_ms + REQUEST_TIMEOUT_MS),
+            by_critical_dialog: false,
         });
         vec![Effect::Request(request)]
     }
 
-    /// The menu waits no longer for the answer to `request`. The power key
-    /// asks without waiting: its answer may come while a choice waits for
-    /// another.
-    fn answered(&mut self, request: PowerRequest) {
-        self.pending.take_if(|pending| pending.request == request);
+    /// As [`Shell::request`], for the critical battery dialog.
+    fn request_critical(&mut self, request: PowerRequest) -> Vec<Effect> {
+        let effects = self.request(request);
+        if let Some(pending) = &mut self.pending {
+            pending.by_critical_dialog = true;
+        }
+        effects
     }
 
-    fn request_failed(&mut self, request: PowerRequest) {
-        let kind = match request {
-            PowerRequest::Sleep => NoticeKind::SleepFailed,
-            PowerRequest::Restart => NoticeKind::RestartFailed,
-            PowerRequest::PowerOff => NoticeKind::PowerOffFailed,
+    /// The menu or the dialog waits no longer for the answer to `asked`. The
+    /// power key asks without waiting: its answer may come while a choice
+    /// waits for another.
+    fn answered(&mut self, asked: Asked) {
+        self.pending.take_if(|pending| pending.asked == asked);
+    }
+
+    fn request_failed(&mut self, asked: Asked) {
+        let kind = match asked {
+            Asked::Power(PowerRequest::Sleep) => NoticeKind::SleepFailed,
+            Asked::Power(PowerRequest::Restart) => NoticeKind::RestartFailed,
+            Asked::Power(PowerRequest::PowerOff) => NoticeKind::PowerOffFailed,
+            Asked::Reset => NoticeKind::ResetFailed,
         };
-        self.notices.push(kind, Subject::Console, self.now_ms);
+        self.notify(kind, Subject::Console);
     }
 
-    /// logind is about to suspend, whatever asked for it. A game playing
-    /// is paused under the HOME menu, which greets the player on waking; a
-    /// launch is cancelled. Every layer closes, but the HOME menu over a
-    /// game. The shell then lets the system sleep.
+    /// logind is about to suspend, whatever asked for it. A game in front
+    /// pauses, until the wake; a launch is cancelled. Every layer closes. The
+    /// shell then lets the system sleep.
     fn going_to_sleep(&mut self) -> Vec<Effect> {
         let mut effects = match self.screen {
-            Screen::Playing => self.pause_to_menu(),
-            Screen::Launching { .. }
+            Screen::Playing
             | Screen::HomeMenu {
-                over: MenuOver::Launching { .. },
-                ..
-            } => self.cancel_launch(),
-            Screen::HomeMenu {
                 over: MenuOver::Game,
                 ..
             } => {
-                self.dismiss_dialog();
-                self.menu_entry = None;
-                Vec::new()
+                self.screen = Screen::Playing;
+                self.pause_until_due()
             }
+            Screen::Launching(_)
+            | Screen::HomeMenu {
+                over: MenuOver::Launching(_),
+                ..
+            } => self.cancel_launch(),
             Screen::Home { options, .. }
             | Screen::HomeMenu {
                 over: MenuOver::Home { options, .. },
@@ -2067,12 +3041,20 @@ impl Shell {
                 self.screen = Screen::home(Self::without_layers(options));
                 Vec::new()
             }
-            Screen::Settings
+            Screen::Settings { .. }
             | Screen::HomeMenu {
-                over: MenuOver::Settings,
+                over: MenuOver::Settings { .. },
                 ..
             } => {
-                self.screen = Screen::Settings;
+                self.screen = Screen::SETTINGS;
+                Vec::new()
+            }
+            Screen::FirstBoot
+            | Screen::HomeMenu {
+                over: MenuOver::FirstBoot,
+                ..
+            } => {
+                self.screen = Screen::FirstBoot;
                 Vec::new()
             }
             Screen::Import { .. }
@@ -2091,20 +3073,24 @@ impl Shell {
                 self.screen = Screen::Profiles { dialog: None };
                 Vec::new()
             }
-            Screen::ShuttingDown => Vec::new(),
+            Screen::Starting | Screen::ShuttingDown => Vec::new(),
         };
         self.release_all();
         self.sleep = Sleep::Asleep;
         self.idle.sleep();
-        self.notices.withdraw();
+        self.notices.withdraw(self.now_ms);
         effects.extend(self.display_changed(DisplayEvent::GoingToSleep));
+        if self.recovered.is_some() {
+            effects.extend(self.recovered());
+        }
         self.release_due = true;
         effects
     }
 
     /// Lets a sleep or a shutdown go on, once no game can lose what it has
     /// not saved: the game a previous shell left is known and, before a
-    /// shutdown, home hides the open game, which is then stopped.
+    /// shutdown, home hides the open game, which is then stopped. A shutdown
+    /// also waits for the boot scene, the last picture the console shows.
     fn let_go(&mut self) -> Vec<Effect> {
         if !self.release_due || self.recovering {
             return Vec::new();
@@ -2120,19 +3106,26 @@ impl Shell {
                     effects.push(Effect::StopGame);
                 }
             }
+            if self.scene_due_ms.is_some() {
+                return effects;
+            }
         }
         self.release_due = false;
         effects.push(Effect::ReleaseInhibitor);
         effects
     }
 
-    /// The power menu closes, nothing is held any more, and logind has
-    /// answered.
+    /// The power menu, the critical battery dialog and an editor close,
+    /// nothing is held any more, and no screen waits for an answer: logind has
+    /// given its own, and a reset still goes on.
     fn release_all(&mut self) {
         self.power_menu = None;
+        self.critical_dialog = None;
+        self.editor = None;
         self.pending = None;
         self.held = None;
-        self.guide_pressed = false;
+        self.held_level_key = None;
+        self.guide_pressed_ms = None;
         self.power_pressed = false;
     }
 
@@ -2142,18 +3135,24 @@ impl Shell {
     fn shutting_down(&mut self) -> Vec<Effect> {
         let mut effects = self.woke();
         effects.extend(match self.screen {
-            Screen::Playing => self.pause_to_menu(),
-            Screen::Launching { .. }
+            Screen::Playing
             | Screen::HomeMenu {
-                over: MenuOver::Launching { .. },
+                over: MenuOver::Game,
+                ..
+            } => self.pause(),
+            Screen::Launching(_)
+            | Screen::HomeMenu {
+                over: MenuOver::Launching(_),
                 ..
             } => self.cancel_launch(),
             _ => Vec::new(),
         });
+        self.resume_due = false;
         self.release_all();
         self.sleep = Sleep::Awake;
-        self.notices.withdraw();
+        self.notices.withdraw(self.now_ms);
         self.screen = Screen::ShuttingDown;
+        self.scene_due_ms = Some(self.now_ms + SCENE_WAIT_MS);
         let heading = match &self.awaited {
             Some(awaited) => Some(&awaited.foreground),
             None => self.foreground.as_ref(),
@@ -2163,22 +3162,48 @@ impl Shell {
             self.menu_until = self.menu_mapped.then_some(None);
             effects.extend(self.show_home(Vec::new()));
         }
+        effects.extend(self.adopt());
+        effects.extend(self.act_on_reports());
         self.release_due = true;
         effects
     }
 
-    /// The console stays on: home shows again, with the game suspended if it
-    /// was not stopped yet.
+    /// The console stays on: the first boot shows again, or home with the
+    /// game suspended if it was not stopped yet. A press begun during the
+    /// shutdown does not act on it.
     fn shutdown_cancelled(&mut self) -> Vec<Effect> {
         if self.screen != Screen::ShuttingDown {
             return Vec::new();
         }
         self.release_due = false;
-        self.enter_home(0);
-        vec![Effect::TakeInhibitor]
+        self.scene_due_ms = None;
+        self.release_all();
+        let mut effects = vec![Effect::TakeInhibitor];
+        match self.first_screen {
+            FirstScreen::Loading => self.screen = Screen::Starting,
+            FirstScreen::Ready => effects.extend(self.show_first_screen()),
+            FirstScreen::Shown => self.enter_first_screen(),
+        }
+        effects
     }
 
-    /// What was reported of the game while asleep acts now.
+    /// Whether a game report waits: for the wake while asleep, and for the
+    /// first screen when a previous shell left a game, which is adopted then.
+    fn reports_wait(&self) -> bool {
+        self.sleep == Sleep::Asleep || self.screen == Screen::Starting && self.recovered.is_some()
+    }
+
+    /// Acts on the game reports that no longer wait.
+    fn act_on_reports(&mut self) -> Vec<Effect> {
+        if self.reports_wait() {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.waiting_reports)
+            .into_iter()
+            .flat_map(|report| self.dispatch(report))
+            .collect()
+    }
+
     fn woke(&mut self) -> Vec<Effect> {
         if self.sleep != Sleep::Asleep {
             return Vec::new();
@@ -2188,58 +3213,70 @@ impl Shell {
         };
         self.release_due = false;
         self.idle.activity(self.now_ms);
-        self.notices.woke(self.now_ms);
+        self.no_controller.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
-        for report in std::mem::take(&mut self.asleep_reports) {
-            effects.extend(self.dispatch(report));
-        }
+        effects.extend(self.act_on_reports());
         effects
     }
 
     fn tick(&mut self) -> Vec<Effect> {
         self.notices.expire(self.now_ms);
         let now_ms = self.now_ms;
-        if let Some(unanswered) = self.pending.take_if(|pending| now_ms >= pending.until_ms) {
-            self.request_failed(unanswered.request);
-        }
-        if let Screen::Launching {
-            game,
-            spinner,
-            home_pressed,
-        } = &mut self.screen
-            && let Spinner::Waiting { at } = *spinner
-            && self.now_ms >= at
+        self.scene_due_ms.take_if(|due| now_ms >= *due);
+        self.indicator
+            .take_if(|indicator| now_ms >= indicator.until_ms);
+        if let Some(unanswered) = self
+            .pending
+            .take_if(|pending| pending.until_ms.is_some_and(|until| now_ms >= until))
         {
-            *spinner = Spinner::Shown;
-            let game = *game;
+            self.request_failed(unanswered.asked);
+        }
+        if let Some(launch) = self.current_launch_mut()
+            && let Spinner::Waiting { at } = launch.spinner
+            && now_ms >= at
+        {
+            launch.spinner = Spinner::Shown;
+            let game = launch.game;
             self.spinner_shown = Some(SpinnerShown {
                 game,
-                since_ms: self.now_ms,
+                since_ms: now_ms,
             });
-            // A HOME deferred until the spinner acts now.
-            if *home_pressed {
-                self.open_menu_over_launch(game);
-            }
         }
         if self.spinner_game().is_none() {
             self.spinner_shown = None;
         }
-        if self.screen == Screen::Playing && self.sleep != Sleep::Asleep {
+        if self.screen.shows_the_game() && self.sleep != Sleep::Asleep {
             self.tell_save_error();
         }
         let mut effects = self.closing_deadlines();
+        if let Some(dialog) = self.critical_dialog
+            && let Some(request) = dialog.due(now_ms)
+        {
+            effects.extend(self.request_critical(request));
+        }
+        effects.extend(bluetooth_effects(self.no_controller.tick(self.now_ms)));
         let applied = self.displays.tick(self.now_ms);
         effects.extend(self.display_effects(applied));
         effects.extend(self.repeat());
+        if self
+            .guide_pressed_ms
+            .take_if(|at| now_ms >= *at + HOME_HOLD_MS)
+            .is_some()
+        {
+            effects.extend(self.answer_home(Self::toggle_menu));
+        }
         effects.extend(self.type_text(text_entry::Input::Tick));
         if self.sleep != Sleep::Asleep
             && self
                 .idle
-                .tick(self.now_ms, &self.preferences, self.may_fall_asleep())
+                .tick(self.now_ms, &self.preferences, self.sleep_offered())
         {
             effects.push(Effect::Request(PowerRequest::Sleep));
+        }
+        if self.idle.is_idle() {
+            self.editor = None;
         }
         effects
     }
@@ -2263,8 +3300,7 @@ impl Shell {
             && now_ms >= by
         {
             session.stopping = Some(AfterStop::Home);
-            self.notices
-                .push(NoticeKind::StartFailed, Subject::Game(game), now_ms);
+            self.notify(NoticeKind::StartFailed, Subject::Game(game));
             self.leave_launch();
             self.swallow_accept();
         }
@@ -2275,20 +3311,48 @@ impl Shell {
         }
     }
 
-    /// Repeats a held direction.
+    /// Repeats a held direction and a held level key.
     fn repeat(&mut self) -> Vec<Effect> {
-        let Some(held) = &mut self.held else {
-            return Vec::new();
-        };
-        if !held.repeat.due(self.now_ms) {
-            return Vec::new();
+        let now_ms = self.now_ms;
+        let mut effects = Vec::new();
+        if let Some(direction) = self.held.as_mut().and_then(|held| held.due(now_ms)) {
+            effects.extend(self.act(Act::Move(direction), true));
         }
-        let direction = held.direction;
-        self.act(Act::Move(direction), true)
+        if let Some(key) = self
+            .held_level_key
+            .as_mut()
+            .and_then(|held| held.due(now_ms))
+        {
+            effects.extend(self.act_level_key(key, true));
+        }
+        effects
     }
 
-    /// Acts on a press, or on a repeat of a held direction.
+    /// Acts on a press, or on a repeat of a held direction, with its sound.
     fn act(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        let before = self.scene();
+        let effects = self.act_on_front(action, repeat);
+        self.sound = self.answer(action, repeat, &before, &effects);
+        self.element_pressed =
+            action == Act::Accept && self.sound.is_some_and(|sound| sound != Sound::Boundary);
+        effects
+    }
+
+    /// Acts on HOME or `quick`, with the sound of what it changes.
+    fn answer_home(&mut self, act: fn(&mut Self) -> Vec<Effect>) -> Vec<Effect> {
+        let before = self.scene();
+        let effects = act(self);
+        self.sound = self.home_answer(&before, &effects);
+        effects
+    }
+
+    /// Acts on the layer in front.
+    fn act_on_front(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.critical_dialog_in_front()
+            && let Some(dialog) = self.critical_dialog
+        {
+            return self.act_critical_dialog(dialog, action, repeat);
+        }
         if let Some(row) = self.power_menu {
             return self.act_power_menu(row, action, repeat);
         }
@@ -2299,24 +3363,160 @@ impl Shell {
             Screen::Home { .. } if let Some(who) = self.who_plays => {
                 self.act_who_plays(who, action, repeat)
             }
-            Screen::Home { .. } if action == Act::Home => self.open_menu(),
             Screen::Home {
                 options: Some(options),
                 ..
             } => self.act_options(options, action, repeat),
             Screen::Home { .. } => self.act_home(action, repeat),
-            Screen::Settings => self.act_settings(action, repeat),
+            Screen::Settings { .. } => self.act_settings(action, repeat),
+            Screen::FirstBoot => self.act_first_boot(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Profiles { .. } => self.act_profiles(action, repeat),
-            Screen::Launching { .. } => self.act_launching(action),
-            Screen::Playing if action == Act::Home => self.pause_to_menu(),
-            Screen::Playing | Screen::ShuttingDown => Vec::new(),
+            Screen::Launching(launch) => match (action, launch.spinner) {
+                (Act::Back, Spinner::Shown) => self.cancel_launch(),
+                _ => Vec::new(),
+            },
+            Screen::Starting | Screen::Playing | Screen::ShuttingDown => Vec::new(),
             Screen::HomeMenu { over, .. } => self.act_menu(over, action, repeat),
         }
     }
 
-    /// HOME closes the HOME menu with the power menu over it; without one, it
-    /// acts on what is under the power menu.
+    /// HOME goes home, its row first focused; every layer closes without
+    /// acting. The first boot has no home to go to. Over a launch, it asks for
+    /// the game to stay behind home, and only the layers over the launch
+    /// close.
+    fn press_home(&mut self) -> Vec<Effect> {
+        if self.request_pending() || self.first_boot.is_some() {
+            return Vec::new();
+        }
+        self.held = None;
+        let covered = self.system_layer_open();
+        self.power_menu = None;
+        self.dismiss_critical_dialog();
+        match self.screen {
+            Screen::Launching(launch)
+            | Screen::HomeMenu {
+                over: MenuOver::Launching(launch),
+                ..
+            } => {
+                self.screen = Screen::Launching(Launch {
+                    behind_home: true,
+                    ..launch
+                });
+                Vec::new()
+            }
+            Screen::HOME
+                if !covered
+                    && self.asked_text.is_none()
+                    && self.who_plays.is_none()
+                    && self.home.view == HomeView::Recent
+                    && self.home.system_focus.is_none()
+                    && self.home.recent_focus == 0 =>
+            {
+                self.boundary(None, false)
+            }
+            Screen::Starting | Screen::ShuttingDown => Vec::new(),
+            Screen::Home { .. }
+            | Screen::Settings { .. }
+            | Screen::Profiles { .. }
+            | Screen::FirstBoot
+            | Screen::Import { .. }
+            | Screen::Playing
+            | Screen::HomeMenu { .. } => self.go_home(),
+        }
+    }
+
+    /// The home screen shows, its row first focused, with an open game
+    /// suspended first in it. Over the game, the HOME menu leaves once home
+    /// is in front.
+    fn go_home(&mut self) -> Vec<Effect> {
+        let in_front = self.screen.shows_the_game();
+        let mut effects = self.answer_text(None);
+        if in_front {
+            effects.extend(self.pause());
+        }
+        self.enter_home();
+        if in_front {
+            self.menu_until = self.menu_mapped.then_some(None);
+            effects.extend(self.show_home(Vec::new()));
+        }
+        effects
+    }
+
+    /// A hold of HOME, or `quick`: opens the HOME menu over the place, or
+    /// closes it. A dialog that also opens over the menu, the power menu, the
+    /// critical battery dialog or the close dialog, closes with it, and never
+    /// stays under it.
+    fn toggle_menu(&mut self) -> Vec<Effect> {
+        if self.request_pending() {
+            return Vec::new();
+        }
+        self.power_menu = None;
+        self.dismiss_critical_dialog();
+        let over = match self.screen {
+            Screen::HomeMenu { over, .. } => {
+                self.close_menu(over);
+                return Vec::new();
+            }
+            Screen::Playing => MenuOver::Game,
+            Screen::Starting | Screen::ShuttingDown => return Vec::new(),
+            Screen::Home { options, dialog } => MenuOver::Home {
+                options,
+                dialog: dialog.filter(|dialog| dialog.confirm != Confirm::Close),
+            },
+            Screen::Settings { dialog } => MenuOver::Settings { dialog },
+            Screen::Profiles { dialog } => MenuOver::Profiles { dialog },
+            Screen::FirstBoot => MenuOver::FirstBoot,
+            Screen::Import { dialog } => MenuOver::Import { dialog },
+            Screen::Launching(launch) => MenuOver::Launching(launch),
+        };
+        self.screen = Screen::HomeMenu { over, dialog: None };
+        Vec::new()
+    }
+
+    /// "Keep playing" closes every layer; B, "Close" and "OK" close the
+    /// dialog.
+    fn act_critical_dialog(
+        &mut self,
+        mut dialog: CriticalDialog,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => {
+                let Some(focus) = dialog.focus_after(direction) else {
+                    return self.boundary(Some(direction), repeat);
+                };
+                dialog.focus = focus;
+                self.critical_dialog = Some(dialog);
+                Vec::new()
+            }
+            Act::Accept | Act::Back if self.request_pending() => Vec::new(),
+            Act::Accept => match dialog.focus {
+                CriticalButton::Power(request) => self.request_critical(request),
+                CriticalButton::Dismiss => {
+                    let over_game = self.game_held();
+                    self.dismiss_critical_dialog();
+                    if over_game && dialog.request.is_some() {
+                        self.power_menu = None;
+                        self.screen = Screen::Playing;
+                    }
+                    Vec::new()
+                }
+            },
+            Act::Back => {
+                self.dismiss_critical_dialog();
+                Vec::new()
+            }
+        }
+    }
+
+    fn dismiss_critical_dialog(&mut self) {
+        if self.critical_dialog.take().is_some() {
+            self.battery.dismiss();
+        }
+    }
+
     fn act_power_menu(&mut self, row: PowerRequest, action: Act, repeat: bool) -> Vec<Effect> {
         match action {
             Act::Move(direction @ (Direction::Up | Direction::Down)) => {
@@ -2329,19 +3529,11 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
-            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
-            Act::Accept | Act::Back | Act::Home if self.request_pending() => Vec::new(),
+            Act::Accept | Act::Back if self.request_pending() => Vec::new(),
             Act::Accept => self.request(row),
             Act::Back => {
                 self.power_menu = None;
                 Vec::new()
-            }
-            Act::Home => {
-                self.power_menu = None;
-                match self.screen {
-                    Screen::HomeMenu { over, .. } => self.close_menu(over),
-                    _ => self.act(Act::Home, false),
-                }
             }
         }
     }
@@ -2372,31 +3564,28 @@ impl Shell {
             dialog: None,
         } = self.screen
             && self.who_plays.is_none()
-            && self.power_menu.is_none()
+            && !self.system_layer_open()
         {
             match options {
-                Some(options) if options.details => {}
+                Some(options) if options.page.is_some() => {}
                 Some(_) => self.screen = Screen::HOME,
                 None => self.screen = Screen::home(self.focused_game().map(Options::new)),
             }
         }
     }
 
-    /// The options panel, or the details page over it.
+    /// The options panel, or a page over it.
     fn act_options(&mut self, mut options: Options, action: Act, repeat: bool) -> Vec<Effect> {
+        if let Some(page) = options.page {
+            return self.act_game_page(options, page, action, repeat);
+        }
         match action {
-            Act::Back if options.details => {
-                options.details = false;
-                self.screen = Screen::home(Some(options));
-                Vec::new()
-            }
             Act::Back => {
                 self.screen = Screen::HOME;
                 Vec::new()
             }
-            Act::Move(direction @ (Direction::Up | Direction::Down)) if !options.details => {
-                let suspended = self.suspended_game() == Some(options.game);
-                if options.move_focus(direction, suspended) {
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                if options.move_focus(direction, self.game_conditions(options.game)) {
                     self.screen = Screen::home(Some(options));
                     Vec::new()
                 } else {
@@ -2404,10 +3593,15 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.boundary(Some(direction), repeat),
-            Act::Accept if !options.details => match options.focus {
+            Act::Accept => match options.focus {
                 GameOption::Play => self.activate(options.game),
                 GameOption::Details => {
-                    options.details = true;
+                    options.page = Some(GamePage::Details);
+                    self.screen = Screen::home(Some(options));
+                    Vec::new()
+                }
+                GameOption::Buttons => {
+                    options.page = Some(GamePage::Buttons(ButtonsPage::OPENED));
                     self.screen = Screen::home(Some(options));
                     Vec::new()
                 }
@@ -2416,8 +3610,200 @@ impl Shell {
                     Vec::new()
                 }
             },
-            Act::Accept | Act::Edit | Act::PreviousTab | Act::NextTab | Act::Home => Vec::new(),
         }
+    }
+
+    /// A page over the options panel of a game: B gives the panel back.
+    fn act_game_page(
+        &mut self,
+        mut options: Options,
+        page: GamePage,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match (action, page) {
+            (
+                _,
+                GamePage::Buttons(ButtonsPage {
+                    focus: ButtonsFocus::Button(position),
+                    choice: Some(choice),
+                }),
+            ) => return self.act_button_choice(position, choice, action, repeat),
+            (Act::Back, _) => options.page = None,
+            (Act::Move(direction), GamePage::Buttons(page)) => {
+                return self.move_on_buttons(options, page, direction, repeat);
+            }
+            (Act::Move(direction), GamePage::Details) => {
+                return self.boundary(Some(direction), repeat);
+            }
+            (Act::Accept, GamePage::Buttons(page)) => {
+                let ButtonsFocus::Button(position) = page.focus else {
+                    return Vec::new();
+                };
+                let Some(places) = self.placed_buttons() else {
+                    return Vec::new();
+                };
+                let does = places.at(position);
+                let choice = does
+                    .or(places.iter().map(|(button, _)| button).next())
+                    .map(|focus| ButtonChoice {
+                        focus,
+                        marks: self.marks,
+                    });
+                options.page = Some(GamePage::Buttons(ButtonsPage { choice, ..page }));
+            }
+            (Act::Accept, GamePage::Details) => return Vec::new(),
+        }
+        self.screen = Screen::home(Some(options));
+        Vec::new()
+    }
+
+    /// Up and down go through the buttons, left and right to the other side of
+    /// the controller; on the layout, they change it.
+    fn move_on_buttons(
+        &mut self,
+        mut options: Options,
+        page: ButtonsPage,
+        direction: Direction,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        if page.focus == ButtonsFocus::Layout
+            && matches!(direction, Direction::Left | Direction::Right)
+        {
+            self.stop_repeat();
+            return self.change_layout(options.game, direction == Direction::Right);
+        }
+        let Some(focus) = page.focus.step(direction) else {
+            return self.boundary(Some(direction), repeat);
+        };
+        options.page = Some(GamePage::Buttons(ButtonsPage { focus, ..page }));
+        self.screen = Screen::home(Some(options));
+        Vec::new()
+    }
+
+    /// The list of what the button at `position` can do.
+    fn act_button_choice(
+        &mut self,
+        position: Position,
+        choice: ButtonChoice,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match action {
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                let places = self.placed_buttons();
+                let buttons: Vec<_> = places
+                    .iter()
+                    .flat_map(ButtonPlaces::iter)
+                    .map(|(button, _)| button)
+                    .collect();
+                let Some(focus) = step_in(&buttons, Some(choice.focus), direction) else {
+                    return self.boundary(Some(direction), repeat);
+                };
+                self.set_button_choice(Some(ButtonChoice { focus, ..choice }));
+                Vec::new()
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Accept => self.choose_button(position, choice.focus),
+            Act::Back => {
+                self.set_button_choice(None);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The next layout for the game, or the one before; the player's own is
+    /// one of them once they have made it.
+    fn change_layout(&mut self, game: usize, forward: bool) -> Vec<Effect> {
+        let mut choice = self.layout_choice(game);
+        let choices: &[_] = if self.custom_places(game).is_some() {
+            &LayoutChoice::ALL
+        } else {
+            &LayoutChoice::PRESETS
+        };
+        settings::cycle(&mut choice, choices, forward);
+        let custom = self.custom_places(game).cloned();
+        self.set_game_layout(game, GameLayout { choice, custom })
+    }
+
+    fn set_game_layout(&mut self, game: usize, layout: GameLayout) -> Vec<Effect> {
+        let Some(id) = self.library.get(game).map(|game| game.id) else {
+            return Vec::new();
+        };
+        if layout == GameLayout::default() {
+            self.game_layouts.remove(&id);
+        } else {
+            self.game_layouts.insert(id, layout);
+        }
+        vec![Effect::StoreSettings]
+    }
+
+    /// Y on the page of the buttons of a game gives it the console's layout
+    /// again. The player's own, if any, is kept among the layouts.
+    fn reset_buttons(&mut self) -> Vec<Effect> {
+        let Screen::Home {
+            options: Some(options),
+            dialog: None,
+        } = self.screen
+        else {
+            return Vec::new();
+        };
+        let on_page = options
+            .buttons_page()
+            .is_some_and(|page| page.choice.is_none());
+        let game = options.game;
+        if !on_page
+            || self.power_menu.is_some()
+            || self.layout_choice(game) == LayoutChoice::Console
+        {
+            return Vec::new();
+        }
+        let custom = self.custom_places(game).cloned();
+        self.set_game_layout(
+            game,
+            GameLayout {
+                choice: LayoutChoice::Console,
+                custom,
+            },
+        )
+    }
+
+    /// The list of what a button does, while it is open.
+    pub fn button_choice(&self) -> Option<ButtonChoice> {
+        self.options()?.buttons_page()?.choice
+    }
+
+    fn set_button_choice(&mut self, choice: Option<ButtonChoice>) {
+        if let Some(Options {
+            page: Some(GamePage::Buttons(page)),
+            ..
+        }) = self.options_mut()
+        {
+            page.choice = choice;
+        }
+    }
+
+    /// The button at `position` does `button` of the game's console from now
+    /// on, and what it did goes to the button that did that. The layout becomes
+    /// the player's own, from the places shown; it stays as it is when nothing
+    /// changes.
+    fn choose_button(&mut self, position: Position, button: GameButton) -> Vec<Effect> {
+        let shown = self.placed_buttons();
+        self.set_button_choice(None);
+        let Some((mut places, options)) = shown.zip(self.options()) else {
+            return Vec::new();
+        };
+        if places.get(button) == Some(position) {
+            return Vec::new();
+        }
+        places.put(button, position);
+        self.set_game_layout(
+            options.game,
+            GameLayout {
+                choice: LayoutChoice::Custom,
+                custom: Some(places),
+            },
+        )
     }
 
     /// Opens a confirm dialog over home, and over the options panel if it is
@@ -2477,10 +3863,10 @@ impl Shell {
             (Act::Accept, SystemButton::Import) => return self.open_import(),
             (Act::Accept, SystemButton::Settings) => {
                 self.settings_screen = SettingsScreen::default();
-                self.screen = Screen::Settings;
+                self.screen = Screen::SETTINGS;
             }
             (Act::Back, _) => self.home.system_focus = None,
-            (Act::Home | Act::Edit | Act::PreviousTab | Act::NextTab | Act::Move(_), _) => {}
+            (Act::Move(_), _) => {}
         }
         Vec::new()
     }
@@ -2488,14 +3874,13 @@ impl Shell {
     /// B goes up one place: from a page to the row that opened it, from the
     /// rows to the sections, and from there to home.
     fn act_settings(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.editor.is_some() {
+            return self.act_editor(action, repeat);
+        }
+        if self.zone_lists.is_some() {
+            return self.act_zone_lists(action, repeat);
+        }
         match (self.settings_screen.place(), action) {
-            (_, Act::Home) => {
-                self.screen = Screen::HomeMenu {
-                    over: MenuOver::Settings,
-                    dialog: None,
-                };
-                Vec::new()
-            }
             (Place::Sections, Act::Back) => {
                 self.screen = Screen::HOME;
                 Vec::new()
@@ -2512,19 +3897,48 @@ impl Shell {
                 self.stop_repeat();
                 Vec::new()
             }
-            (Place::Rows, Act::Accept | Act::Back | Act::Move(_)) => {
-                self.act_settings_row(action, repeat)
+            (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Update, _) => self.act_update_page(action, repeat),
+            (Place::UpdateStage { step, focus }, _) => {
+                self.act_update_stage(step, focus, action, repeat)
             }
-            (Place::Page(_), Act::Back) => {
+            (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
+            (
+                Place::Language(_) | Place::DateAndTime(_) | Place::About | Place::FactoryReset(_),
+                _,
+            ) => self.act_settings_page(action, repeat),
+        }
+    }
+
+    /// A language chosen applies at once, and its page closes.
+    fn act_settings_page(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match (action, self.settings_screen.place()) {
+            (Act::Move(direction), _) => {
+                if self.settings_screen.move_on_page(direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            (Act::Accept, Place::Language(language)) => {
                 self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
+                self.chosen_language = Some(language);
+                vec![Effect::SetLanguage(language)]
+            }
+            (Act::Accept, Place::DateAndTime(_)) => vec![Effect::ReadClock],
+            (Act::Back, _) | (Act::Accept, Place::FactoryReset(ResetButton::Back)) => {
+                self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
                 Vec::new()
             }
-            (Place::Page(_), Act::Accept) | (_, Act::Edit | Act::PreviousTab | Act::NextTab) => {
+            (Act::Accept, Place::FactoryReset(ResetButton::Erase)) => {
+                self.screen = Screen::Settings {
+                    dialog: Some(Dialog::new(Confirm::Erase)),
+                };
                 Vec::new()
             }
-            (Place::Sections | Place::Page(_), Act::Move(direction)) => {
-                self.boundary(Some(direction), repeat)
-            }
+            (Act::Accept, _) => Vec::new(),
         }
     }
 
@@ -2544,19 +3958,284 @@ impl Shell {
             }
             (Act::Accept, Some(RowKind::Toggle)) => self.change_setting(row, true),
             (Act::Accept, Some(RowKind::Page(page))) => {
-                self.settings_screen.place = Place::Page(page);
+                self.settings_screen.open(page, self.language());
+                self.stop_repeat();
                 Vec::new()
             }
+            (Act::Accept, Some(RowKind::TimeZones)) => vec![Effect::ReadTimeZones],
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();
                 Vec::new()
             }
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
-            (Act::Accept | Act::Home | Act::Edit | Act::PreviousTab | Act::NextTab, _) => {
+            (Act::Accept, _) => Vec::new(),
+        }
+    }
+
+    fn clock_answered(&mut self, command: ClockCommand, taken: bool) {
+        if let ClockCommand::SetTimeZone(zone) = command {
+            // A later choice still waits for its own answer.
+            self.chosen_zone.take_if(|chosen| *chosen == zone);
+            if taken {
+                self.time_zone = zone;
+            }
+        }
+        if !taken {
+            self.notify(NoticeKind::ClockFailed, Subject::Console);
+        }
+    }
+
+    fn language_answered(&mut self, language: Language, taken: bool) {
+        self.chosen_language.take_if(|chosen| *chosen == language);
+        if taken {
+            self.language = language;
+        } else {
+            self.notify(NoticeKind::LanguageFailed, Subject::Console);
+        }
+    }
+
+    /// Whether the first boot or Settings shows, with no menu over it.
+    fn choices_in_front(&self) -> bool {
+        matches!(self.screen, Screen::FirstBoot | Screen::SETTINGS) && !self.system_layer_open()
+    }
+
+    /// The first boot or Settings shows again once a menu over it closes: a
+    /// list of choices focuses the current one, the rest keeps its focus.
+    fn return_to_choices(&mut self) {
+        let language = self.language();
+        if let Place::Language(focused) = &mut self.settings_screen.place {
+            *focused = language;
+        }
+        if let Some(first_boot) = &mut self.first_boot {
+            first_boot.focus_choices(language, self.preferences.ui_scale);
+        }
+        if let Some(lists) = &mut self.zone_lists {
+            lists.focus_current_city();
+        }
+    }
+
+    /// The row of the clock that has the focus, in the first boot or in
+    /// Settings, with nothing over it.
+    fn focused_clock_row(&self) -> Option<ClockRow> {
+        if !self.choices_in_front()
+            || self.no_controller.is_open()
+            || self.zone_lists.is_some()
+            || self.editor.is_some()
+        {
+            return None;
+        }
+        if self.screen == Screen::SETTINGS {
+            return match self.settings_screen.place() {
+                Place::Rows => self
+                    .settings_row()
+                    .filter(|&row| row == SettingsRow::TimeZone)
+                    .map(|_| ClockRow::TimeZone),
+                Place::DateAndTime(Edited::Date) => Some(ClockRow::Date),
+                Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
+                Place::Sections
+                | Place::Language(_)
+                | Place::About
+                | Place::FactoryReset(_)
+                | Place::Update
+                | Place::UpdateStage { .. } => None,
+            };
+        }
+        self.first_boot
+            .as_ref()
+            .filter(|first_boot| first_boot.step() == Step::DateAndTime)
+            .map(FirstBoot::clock_row)
+    }
+
+    /// The focused button of the last step, a menu over it or not; none under
+    /// the help on preparing a drive.
+    pub(super) fn focused_games_button(&self) -> Option<GamesButton> {
+        let first_boot = self
+            .first_boot
+            .as_ref()
+            .filter(|first_boot| first_boot.step() == Step::Games && !first_boot.help())?;
+        Some(first_boot.games_button(self.import.new_games()))
+    }
+
+    /// The help on preparing a drive has nothing to focus.
+    fn act_first_boot_help(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Back => {
+                if let Some(first_boot) = &mut self.first_boot {
+                    first_boot.help = false;
+                }
+                self.stop_repeat();
+                Vec::new()
+            }
+            Act::Accept => Vec::new(),
+        }
+    }
+
+    fn act_first_boot(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.editor.is_some() {
+            return self.act_editor(action, repeat);
+        }
+        if self.zone_lists.is_some() {
+            return self.act_zone_lists(action, repeat);
+        }
+        if self.first_boot.as_ref().is_some_and(FirstBoot::help) {
+            return self.act_first_boot_help(action, repeat);
+        }
+        let games = self.import.new_games();
+        let clock_row = self.focused_clock_row();
+        let language = self.language();
+        let Some(first_boot) = &mut self.first_boot else {
+            return Vec::new();
+        };
+        match action {
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                if first_boot.move_focus(direction, &self.controllers, games) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            Act::Move(_) if clock_row == Some(ClockRow::TimeFormat) => {
+                self.stop_repeat();
+                self.change_time_format()
+            }
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Back => {
+                if first_boot.back(language, self.preferences.ui_scale) {
+                    self.stop_repeat();
+                    Vec::new()
+                } else {
+                    self.boundary(None, false)
+                }
+            }
+            Act::Accept => self.accept_first_boot(),
+        }
+    }
+
+    /// A on a step: what it chooses applies at once, and the next step shows.
+    fn accept_first_boot(&mut self) -> Vec<Effect> {
+        let mut language = self.language();
+        let games_button = self.focused_games_button();
+        let Some(first_boot) = &mut self.first_boot else {
+            return Vec::new();
+        };
+        let step = first_boot.step();
+        let mut effects = match step {
+            Step::Language => {
+                language = first_boot.language();
+                self.chosen_language = Some(language);
+                vec![Effect::SetLanguage(language)]
+            }
+            Step::Controller => {
+                if !first_boot.check_controller(&self.controllers) {
+                    return Vec::new();
+                }
+                Vec::new()
+            }
+            Step::DateAndTime => match first_boot.clock_row() {
+                ClockRow::TimeZone => return vec![Effect::ReadTimeZones],
+                ClockRow::Date | ClockRow::Time => return vec![Effect::ReadClock],
+                ClockRow::TimeFormat => return Vec::new(),
+                ClockRow::Next => Vec::new(),
+            },
+            Step::InterfaceSize => {
+                self.preferences.ui_scale = first_boot.ui_scale();
+                vec![Effect::StoreSettings]
+            }
+            Step::Games => {
+                if games_button == Some(GamesButton::PrepareDrive) {
+                    first_boot.help = true;
+                    self.stop_repeat();
+                    return Vec::new();
+                }
+                Vec::new()
+            }
+        };
+        effects.extend(first_boot.complete().map(Effect::RecordFirstBoot));
+        if let Some(next) = step.next() {
+            first_boot.enter_next(next, language, self.preferences.ui_scale);
+        } else {
+            self.first_boot = None;
+            self.enter_home();
+            if games_button == Some(GamesButton::Import) {
+                effects.extend(self.open_import());
+            }
+        }
+        self.stop_repeat();
+        effects
+    }
+
+    /// A keeps the value edited, B gives it up.
+    fn act_editor(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => {
+                let moved = self
+                    .editor
+                    .as_mut()
+                    .is_some_and(|editor| editor.act(direction));
+                if moved {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            Act::Accept => {
+                self.stop_repeat();
+                self.editor
+                    .take()
+                    .map(|editor| Effect::SetClock(editor.command()))
+                    .into_iter()
+                    .collect()
+            }
+            Act::Back => {
+                self.stop_repeat();
+                self.editor = None;
                 Vec::new()
             }
         }
+    }
+
+    /// A opens a region, then sets the time zone of a city and closes both
+    /// lists; B goes back from the cities to the regions, then to the row.
+    fn act_zone_lists(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        let Some(lists) = &mut self.zone_lists else {
+            return Vec::new();
+        };
+        match action {
+            Act::Move(direction) => {
+                if lists.step(direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+            Act::Accept => {
+                let zone = lists.accept();
+                self.stop_repeat();
+                let Some(zone) = zone else {
+                    return Vec::new();
+                };
+                self.zone_lists = None;
+                self.chosen_zone = Some(zone.clone());
+                vec![Effect::SetClock(ClockCommand::SetTimeZone(zone))]
+            }
+            Act::Back => {
+                if !lists.back() {
+                    self.zone_lists = None;
+                }
+                self.stop_repeat();
+                Vec::new()
+            }
+        }
+    }
+
+    fn change_time_format(&mut self) -> Vec<Effect> {
+        self.preferences.hour_cycle = Some(match self.hour_cycle() {
+            HourCycle::TwentyFour => HourCycle::Twelve,
+            HourCycle::Twelve => HourCycle::TwentyFour,
+        });
+        vec![Effect::StoreSettings]
     }
 
     /// Applies the next value of a row at once, but for the Screen row, whose
@@ -2568,6 +4247,12 @@ impl Shell {
                 self.displays.step(forward, self.now_ms);
                 Vec::new()
             }
+            Some(SettingsRow::KeyboardLayout) => {
+                let mut arrangement = self.arrangement();
+                settings::cycle(&mut arrangement, &Arrangement::ALL, forward);
+                self.arrange_keyboard(arrangement)
+            }
+            Some(SettingsRow::TimeFormat) => self.change_time_format(),
             Some(row) => {
                 self.preferences.change(row, forward);
                 vec![Effect::StoreSettings]
@@ -2607,13 +4292,13 @@ impl Shell {
 
     fn launch(&mut self, game: usize) {
         self.take_who_plays();
-        self.screen = Screen::Launching {
+        self.screen = Screen::Launching(Launch {
             game,
             spinner: Spinner::Waiting {
                 at: self.now_ms + SPINNER_AFTER_MS,
             },
-            home_pressed: false,
-        };
+            behind_home: false,
+        });
     }
 
     /// Launches `game` once the game that is closing has ended.
@@ -2642,21 +4327,56 @@ impl Shell {
     }
 
     /// The suspended game shows first and resumes once it is in front: a
-    /// game is never hidden while running.
+    /// game is never hidden while running. It then counts as resumed, or as
+    /// launched when it stayed behind home until now.
     fn resume_from_home(&mut self) -> Vec<Effect> {
         let Some(instance) = self.shown_instance() else {
             return Vec::new();
         };
         self.screen = Screen::Playing;
-        self.resume_in_front(instance)
+        let first = self.first_shown();
+        let mut then = vec![Effect::ResumeGame];
+        if first.is_empty() {
+            then.extend(self.resumed());
+        }
+        self.forget_held_home();
+        let mut effects = self.show_game(instance, then);
+        effects.extend(first);
+        effects
     }
 
-    /// Brings the game to the front and resumes it there; it then counts as
-    /// resumed.
-    fn resume_in_front(&mut self, instance: String) -> Vec<Effect> {
+    /// The game in front pauses, if it is not already, until
+    /// [`Self::resume_if_due`] resumes it.
+    fn pause_until_due(&mut self) -> Vec<Effect> {
+        let effects = self.pause();
+        self.resume_due = true;
+        effects
+    }
+
+    /// The paused game that a sleep, a restart of the shell, the end of the
+    /// last controller or a critical battery left in front resumes once the
+    /// console is awake, something drives it and no dialog holds it, unless
+    /// what happened meanwhile took it away.
+    fn resume_if_due(&mut self) -> Vec<Effect> {
+        if self.sleep == Sleep::Asleep
+            || !self.no_controller.is_driven()
+            || self.critical_dialog.is_some()
+            || !std::mem::take(&mut self.resume_due)
+        {
+            return Vec::new();
+        }
+        if !self.screen.shows_the_game() || self.shown_instance().is_none() {
+            return Vec::new();
+        }
         let mut then = vec![Effect::ResumeGame];
         then.extend(self.resumed());
-        self.show_game(instance, then)
+        match &mut self.awaited {
+            Some(awaited) => {
+                awaited.effects = then;
+                Vec::new()
+            }
+            None => then,
+        }
     }
 
     /// The open game resumes in front: its milestone. The wait before the
@@ -2683,6 +4403,12 @@ impl Shell {
         effects
     }
 
+    /// The controllers go to the game, so a HOME still held has no release of
+    /// its own.
+    fn forget_held_home(&mut self) {
+        self.guide_pressed_ms = None;
+    }
+
     /// Asks for home to come to the front, and holds `then` until it is.
     fn show_home(&mut self, then: Vec<Effect>) -> Vec<Effect> {
         let mut effects = self.await_foreground(None, then);
@@ -2691,6 +4417,9 @@ impl Shell {
     }
 
     fn act_dialog(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.request_pending() {
+            return Vec::new();
+        }
         let Some(dialog) = self.screen.dialog_mut() else {
             return Vec::new();
         };
@@ -2709,24 +4438,14 @@ impl Shell {
                 self.dismiss_dialog();
                 Vec::new()
             }
-            (Act::Home, _) => match self.screen {
-                Screen::HomeMenu { over, .. } => self.close_menu(over),
-                _ => {
-                    // The menu has its own way to close the game.
-                    if confirm == Confirm::Close {
-                        self.dismiss_dialog();
-                    }
-                    self.open_menu()
-                }
-            },
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
-            (Act::Edit | Act::PreviousTab | Act::NextTab, _) => Vec::new(),
         }
     }
 
     /// Closes the dialog; focus returns to the screen under it.
     fn dismiss_dialog(&mut self) {
         if let Screen::Home { dialog, .. }
+        | Screen::Settings { dialog }
         | Screen::Import { dialog }
         | Screen::Profiles { dialog }
         | Screen::HomeMenu { dialog, .. } = &mut self.screen
@@ -2743,6 +4462,15 @@ impl Shell {
             (Confirm::StopImport, _) => self.stop_import(),
             (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),
             (Confirm::RemoveProfile, _) => self.remove_profile(),
+            (Confirm::Erase, _) if self.writing() => self.ask_to_wait(),
+            (Confirm::Erase, _) => {
+                self.pending = Some(Pending {
+                    asked: Asked::Reset,
+                    until_ms: None,
+                    by_critical_dialog: false,
+                });
+                vec![Effect::RequestReset]
+            }
         }
     }
 
@@ -2755,66 +4483,20 @@ impl Shell {
         vec![Effect::StopGame]
     }
 
-    /// Before the spinner, HOME is deferred until the launch shows its
-    /// spinner or ends, and a second HOME drops it; with the spinner, B
-    /// cancels the launch and HOME opens the menu over it.
-    fn act_launching(&mut self, action: Act) -> Vec<Effect> {
-        let Screen::Launching {
-            game,
-            spinner,
-            home_pressed,
-            ..
-        } = &mut self.screen
-        else {
-            return Vec::new();
-        };
-        match (action, *spinner) {
-            (Act::Home, Spinner::Waiting { .. }) => {
-                *home_pressed = !*home_pressed;
-                Vec::new()
-            }
-            (Act::Home, Spinner::Shown) => {
-                let game = *game;
-                self.open_menu_over_launch(game);
-                Vec::new()
-            }
-            (Act::Back, Spinner::Shown) => self.cancel_launch(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The HOME menu over a launch, which goes on under it.
-    fn open_menu_over_launch(&mut self, game: usize) {
-        self.screen = Screen::HomeMenu {
-            over: MenuOver::Launching { game },
-            dialog: None,
-        };
-    }
-
     /// The screen that launched a game shows again, its tile focused: the
     /// launch failed, or the game it replaces could not be closed. The HOME
-    /// menu over the launch stays, and a HOME deferred during it acts.
+    /// menu over the launch stays.
     fn leave_launch(&mut self) {
-        match self.screen {
-            Screen::Launching {
-                home_pressed: true, ..
-            } => {
-                self.screen = Screen::HomeMenu {
-                    over: MenuOver::HOME,
-                    dialog: None,
-                };
-            }
+        self.screen = match self.screen {
             Screen::HomeMenu {
-                over: MenuOver::Launching { .. },
+                over: MenuOver::Launching(_),
                 dialog,
-            } => {
-                self.screen = Screen::HomeMenu {
-                    over: MenuOver::HOME,
-                    dialog,
-                };
-            }
-            _ => self.screen = Screen::HOME,
-        }
+            } => Screen::HomeMenu {
+                over: MenuOver::HOME,
+                dialog,
+            },
+            _ => Screen::HOME,
+        };
     }
 
     /// Gives up a launch that takes too long: the game is stopped, or not
@@ -2849,12 +4531,12 @@ impl Shell {
                 }
             }
             Act::Move(direction) => self.adjust(focused, direction, repeat),
-            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
-            Act::Back | Act::Home | Act::Accept if self.request_pending() => Vec::new(),
-            Act::Back | Act::Home => self.close_menu(over),
+            Act::Back | Act::Accept if self.request_pending() => Vec::new(),
+            Act::Back => {
+                self.close_menu(over);
+                Vec::new()
+            }
             Act::Accept => match focused {
-                Some(MenuEntry::Resume) => self.resume_from_menu(over),
-                Some(MenuEntry::Home) => self.menu_home(over),
                 Some(MenuEntry::CloseGame) => {
                     self.screen = Screen::HomeMenu {
                         over,
@@ -2884,14 +4566,8 @@ impl Shell {
     ) -> Vec<Effect> {
         let up = direction == Direction::Right;
         let change = match entry {
-            Some(MenuEntry::Volume) => self
-                .volume
-                .and_then(|volume| volume.step(up))
-                .map(Effect::SetVolume),
-            Some(MenuEntry::Brightness) => self
-                .brightness()
-                .and_then(|percent| levels::step_brightness(percent, up))
-                .map(Effect::SetBrightness),
+            Some(MenuEntry::Volume) => self.step_level(Level::Volume, up),
+            Some(MenuEntry::Brightness) => self.step_level(Level::Brightness, up),
             Some(MenuEntry::Screen) if !self.request_pending() => {
                 self.displays.step(up, self.now_ms);
                 self.stop_repeat();
@@ -2905,23 +4581,12 @@ impl Shell {
         }
     }
 
-    /// HOME over home, the Import screen or Profiles opens the menu over it,
-    /// dialog included.
-    fn open_menu(&mut self) -> Vec<Effect> {
-        let over = match self.screen {
-            Screen::Home { options, dialog } => MenuOver::Home { options, dialog },
-            Screen::Import { dialog } => MenuOver::Import { dialog },
-            Screen::Profiles { dialog } => MenuOver::Profiles { dialog },
-            _ => return Vec::new(),
-        };
-        self.screen = Screen::HomeMenu { over, dialog: None };
-        Vec::new()
-    }
-
-    /// HOME during play: the menu opens over the game, which pauses. A game
-    /// shown but not yet resumed stays paused.
-    fn pause_to_menu(&mut self) -> Vec<Effect> {
-        self.screen = Screen::MENU_OVER_GAME;
+    /// Pauses the game in front, unless it is already, until a resume that is
+    /// due. One shown but not yet resumed stays paused.
+    fn pause(&mut self) -> Vec<Effect> {
+        if std::mem::take(&mut self.resume_due) {
+            return Vec::new();
+        }
         match &mut self.awaited {
             Some(awaited) if awaited.effects.contains(&Effect::ResumeGame) => {
                 awaited.effects.clear();
@@ -2931,61 +4596,18 @@ impl Shell {
         }
     }
 
-    /// B, HOME or `quick` in the menu: the game under it resumes, or the
-    /// screen under it takes the focus back.
-    fn close_menu(&mut self, over: MenuOver) -> Vec<Effect> {
-        match over {
-            MenuOver::Game => {
-                self.screen = Screen::Playing;
-                let mut effects = vec![Effect::ResumeGame];
-                effects.extend(self.resumed());
-                effects
-            }
-            MenuOver::Home { options, dialog } => {
-                self.screen = Screen::Home { options, dialog };
-                Vec::new()
-            }
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
-                Vec::new()
-            }
-            MenuOver::Import { dialog } => {
-                self.screen = Screen::Import { dialog };
-                Vec::new()
-            }
-            MenuOver::Profiles { dialog } => {
-                self.screen = Screen::Profiles { dialog };
-                Vec::new()
-            }
-            MenuOver::Launching { game } => {
-                self.screen = Screen::Launching {
-                    game,
-                    spinner: Spinner::Shown,
-                    home_pressed: false,
-                };
-                Vec::new()
-            }
-        }
-    }
-
-    /// Over home, the game shows first and resumes once in front, and the
-    /// menu leaves when it is.
-    fn resume_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
-        match (over, self.shown_instance()) {
-            (MenuOver::Game, _) => self.close_menu(over),
-            (
-                MenuOver::Home { .. }
-                | MenuOver::Settings
-                | MenuOver::Import { .. }
-                | MenuOver::Profiles { .. },
-                Some(instance),
-            ) => {
-                self.screen = Screen::Playing;
-                self.menu_until = Some(Some(instance.clone()));
-                self.resume_in_front(instance)
-            }
-            (_, _) => Vec::new(),
-        }
+    /// B, `quick` or a hold of HOME in the menu: what is under it takes the
+    /// focus back.
+    fn close_menu(&mut self, over: MenuOver) {
+        self.screen = match over {
+            MenuOver::Game => Screen::Playing,
+            MenuOver::Home { options, dialog } => Screen::Home { options, dialog },
+            MenuOver::Settings { dialog } => Screen::Settings { dialog },
+            MenuOver::FirstBoot => Screen::FirstBoot,
+            MenuOver::Import { dialog } => Screen::Import { dialog },
+            MenuOver::Profiles { dialog } => Screen::Profiles { dialog },
+            MenuOver::Launching(launch) => Screen::Launching(launch),
+        };
     }
 
     /// The suspended game's instance, while it has a toplevel to show.
@@ -2996,44 +4618,27 @@ impl Shell {
             .filter(|instance| self.mapped.contains(instance))
     }
 
-    /// The game stays paused, first in the recent row and focused; over the
-    /// game, the menu leaves once home is in front.
-    fn menu_home(&mut self, over: MenuOver) -> Vec<Effect> {
-        let mut effects = self.answer_text(None);
-        self.enter_home(0);
-        match over {
-            MenuOver::Game => {
-                self.menu_until = Some(None);
-                effects.extend(self.show_home(Vec::new()));
-            }
-            MenuOver::Home { .. }
-            | MenuOver::Settings
-            | MenuOver::Import { .. }
-            | MenuOver::Profiles { .. }
-            | MenuOver::Launching { .. } => {}
-        }
-        effects
-    }
-
-    /// Over the game, home shows first and the game is stopped once home is
-    /// in front, the row keeping its place focused; over another screen, that
-    /// screen stays as it was.
+    /// Over the game, which pauses, home shows first and the game is stopped
+    /// once home is in front, the row keeping its place focused; over another
+    /// screen, that screen stays as it was.
     fn close_from_menu(&mut self, over: MenuOver) -> Vec<Effect> {
         let stop = self.close_suspended();
         match over {
             MenuOver::Game => {
-                self.enter_home(0);
+                let mut effects = self.pause();
+                self.enter_home();
                 self.menu_until = Some(None);
-                self.show_home(stop)
+                effects.extend(self.show_home(stop));
+                effects
             }
             MenuOver::Home { options, .. } => {
                 self.who_plays = None;
                 self.screen = Screen::home(Self::without_layers(options));
                 stop
             }
-            MenuOver::Launching { .. } => stop,
-            MenuOver::Settings => {
-                self.screen = Screen::Settings;
+            MenuOver::Launching(_) => stop,
+            MenuOver::Settings { .. } => {
+                self.screen = Screen::SETTINGS;
                 stop
             }
             MenuOver::Import { .. } => {
@@ -3042,6 +4647,10 @@ impl Shell {
             }
             MenuOver::Profiles { .. } => {
                 self.screen = Screen::Profiles { dialog: None };
+                stop
+            }
+            MenuOver::FirstBoot => {
+                self.screen = Screen::FirstBoot;
                 stop
             }
         }
@@ -3057,10 +4666,28 @@ impl Shell {
         vec![Effect::StopGame]
     }
 
-    fn enter_home(&mut self, recent_focus: usize) {
+    /// The first boot until it is done, then home.
+    fn enter_first_screen(&mut self) {
+        if self.first_boot.is_some() {
+            self.screen = Screen::FirstBoot;
+        } else {
+            self.enter_home();
+        }
+    }
+
+    fn enter_home(&mut self) {
         self.who_plays = None;
         self.screen = Screen::HOME;
-        self.home.show_recent(recent_focus);
+        self.arrange_home();
+    }
+
+    /// Readies home as the player finds it after a game: the open game, if
+    /// it is launched, leads the recent row, whose first tile is focused.
+    fn arrange_home(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.leads = session.launched;
+        }
+        self.home.show_recent(0);
     }
 
     /// Holds `effects` until the compositor reports `foreground`. The
@@ -3084,10 +4711,13 @@ impl Shell {
         let home_shown = foreground.is_none() && self.foreground != Some(None);
         self.foreground = Some(foreground.clone());
         let mut effects = Vec::new();
-        if home_shown {
+        if home_shown && self.first_screen == FirstScreen::Shown {
             effects.push(Effect::Milestone(Milestone::HomeShown));
         }
         effects.extend(self.adopt());
+        if foreground.is_some() && self.screen.shows_the_game() {
+            self.arrange_home();
+        }
         match self
             .awaited
             .take_if(|awaited| awaited.foreground == foreground)
@@ -3160,7 +4790,7 @@ impl Shell {
         if launching {
             self.leave_launch();
         } else if self.screen.shows_the_game() {
-            self.home.show_recent(0);
+            self.arrange_home();
             self.screen = match self.screen {
                 Screen::HomeMenu { .. } => Screen::HomeMenu {
                     over: MenuOver::HOME,
@@ -3184,7 +4814,7 @@ impl Shell {
                 *dialog = None;
             }
             Screen::HomeMenu {
-                over: MenuOver::Settings | MenuOver::Import { .. },
+                over: MenuOver::Settings { .. } | MenuOver::Import { .. },
                 dialog,
             } => *dialog = None,
             Screen::HomeMenu {
@@ -3194,9 +4824,11 @@ impl Shell {
                 close_switch(under);
                 *dialog = None;
             }
-            Screen::Settings
+            Screen::Starting
+            | Screen::Settings { .. }
+            | Screen::Launching(_)
+            | Screen::FirstBoot
             | Screen::Import { .. }
-            | Screen::Launching { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
             | Screen::ShuttingDown => {}
@@ -3255,50 +4887,72 @@ impl Shell {
     }
 
     /// The launched game has mapped its first toplevel: it comes to the
-    /// front, under the HOME menu if it is open over the launch, if the
-    /// power menu is, or if HOME was pressed meanwhile.
+    /// front, under the HOME menu if it is open over the launch, or if the
+    /// power menu or the critical battery dialog is. After HOME, it pauses
+    /// behind home instead, under the menus that are open.
     fn launched(&mut self) -> Vec<Effect> {
-        let (game, under_menu) = match self.screen {
-            Screen::Launching {
-                game, home_pressed, ..
-            } => (game, home_pressed || self.power_menu.is_some()),
-            Screen::HomeMenu {
-                over: MenuOver::Launching { game },
-                ..
-            } => (game, true),
-            _ => return Vec::new(),
+        let Some(launch) = self.current_launch() else {
+            return Vec::new();
         };
-        let Some(instance) = self
+        let Some(session) = self
             .session
-            .as_ref()
-            .filter(|session| session.game == game && session.stopping.is_none())
-            .and_then(|session| session.instance.clone())
+            .as_mut()
+            .filter(|session| session.game == launch.game && session.stopping.is_none())
         else {
             return Vec::new();
         };
-        let mut effects = self.show_game(instance, Vec::new());
-        if self.shown() {
-            effects.push(Effect::GameShown);
-            effects.push(Effect::Milestone(Milestone::GameLaunched { game }));
+        let Some(instance) = session.instance.clone() else {
+            return Vec::new();
+        };
+        session.launched = true;
+        let menu_open = matches!(self.screen, Screen::HomeMenu { .. });
+        if launch.behind_home {
+            self.enter_home();
+            if menu_open {
+                self.screen = Screen::HomeMenu {
+                    over: MenuOver::HOME,
+                    dialog: None,
+                };
+            }
+            return vec![Effect::PauseGame];
         }
-        if under_menu {
+        let mut effects = self.show_game(instance, Vec::new());
+        effects.extend(self.first_shown());
+        if menu_open || self.system_layer_open() {
             self.screen = Screen::MENU_OVER_GAME;
-            effects.push(Effect::PauseGame);
         } else {
+            self.forget_held_home();
             self.screen = Screen::Playing;
         }
         effects
     }
 
-    /// Marks the open game as shown; returns whether this is its first
-    /// time in front, which makes its session count as play.
-    fn shown(&mut self) -> bool {
+    /// The open game comes to the front: the first time, its session starts
+    /// to count as play.
+    fn first_shown(&mut self) -> Vec<Effect> {
         match &mut self.session {
             Some(session) if !session.shown => {
                 session.shown = true;
-                true
+                let game = session.game;
+                vec![
+                    Effect::GameShown,
+                    Effect::Milestone(Milestone::GameLaunched { game }),
+                ]
             }
-            _ => false,
+            _ => Vec::new(),
+        }
+    }
+
+    /// The game a previous shell left has a picture: it was launched, and
+    /// counts as shown.
+    fn adopt_as_shown(&mut self) -> Vec<Effect> {
+        match &mut self.session {
+            Some(session) => {
+                session.launched = true;
+                session.shown = true;
+                vec![Effect::GameShown]
+            }
+            None => Vec::new(),
         }
     }
 
@@ -3318,12 +4972,12 @@ impl Shell {
         }
     }
 
-    /// Rebuilds the state a previous shell left, once both the recovered
-    /// game and the foreground are known (`docs/design/experience.md`,
-    /// recovery table). The compositor sends `game_mapped` for every
-    /// mapped game before the first `foreground`.
+    /// Rebuilds the state a previous shell left, once the first screen is
+    /// ready and both the recovered game and the foreground are known
+    /// (`docs/design/experience.md`, recovery table). The compositor sends
+    /// `game_mapped` for every mapped game before the first `foreground`.
     fn adopt(&mut self) -> Vec<Effect> {
-        if self.foreground.is_none() {
+        if self.foreground.is_none() || self.screen == Screen::Starting {
             return Vec::new();
         }
         let Some(RecoveredGame {
@@ -3338,6 +4992,8 @@ impl Shell {
         let mapped = self.mapped.contains(&instance);
         let in_front = self.foreground.as_ref() == Some(&Some(instance.clone()));
         self.session = Some(Session::new(game, Some(instance)));
+        // A game started: the first boot was done, even if its record was lost.
+        self.first_boot = None;
         self.tell_save_error();
         if self.screen == Screen::ShuttingDown {
             return self.adopt_to_stop(mapped, paused);
@@ -3350,21 +5006,23 @@ impl Shell {
                 Vec::new()
             };
         }
-        let mut effects = Vec::new();
-        if self.shown() {
-            effects.push(Effect::GameShown);
-        }
-        match (in_front, paused) {
-            (true, false) => self.screen = Screen::Playing,
-            (true, true) => {
-                self.screen = Screen::MENU_OVER_GAME;
+        let mut effects = self.adopt_as_shown();
+        self.arrange_home();
+        self.screen = match (in_front, paused) {
+            (true, paused) => {
+                self.resume_due = paused;
+                if self.menu_open() {
+                    Screen::MENU_OVER_GAME
+                } else {
+                    Screen::Playing
+                }
             }
-            (false, true) => self.enter_home(0),
+            (false, true) => Screen::HOME,
             (false, false) => {
-                self.enter_home(0);
                 effects.push(Effect::PauseGame);
+                Screen::HOME
             }
-        }
+        };
         effects
     }
 
@@ -3377,10 +5035,7 @@ impl Shell {
             }
             return vec![Effect::StopGame];
         }
-        let mut effects = Vec::new();
-        if self.shown() {
-            effects.push(Effect::GameShown);
-        }
+        let mut effects = self.adopt_as_shown();
         if !paused {
             effects.push(Effect::PauseGame);
         }
@@ -3395,11 +5050,7 @@ impl Shell {
             Some(AfterStop::Start { game, .. }) => self.begin(game),
             Some(AfterStop::Home) => self.change_profile(),
             None => {
-                self.notices.push(
-                    NoticeKind::of_start(exit),
-                    Subject::Game(session.game),
-                    self.now_ms,
-                );
+                self.notify(NoticeKind::of_start(exit), Subject::Game(session.game));
                 if self.is_launching(session.game) {
                     self.leave_launch();
                 }
@@ -3408,20 +5059,10 @@ impl Shell {
         }
     }
 
+    /// Whether `game` is launching, under the HOME menu or not.
     fn is_launching(&self, game: usize) -> bool {
-        self.launching_game() == Some(game)
-    }
-
-    /// The game that is launching, its spinner under the HOME menu or not.
-    fn launching_game(&self) -> Option<usize> {
-        match self.screen {
-            Screen::Launching { game, .. }
-            | Screen::HomeMenu {
-                over: MenuOver::Launching { game },
-                ..
-            } => Some(game),
-            _ => None,
-        }
+        self.current_launch()
+            .is_some_and(|launch| launch.game == game)
     }
 
     /// The game ended; `exit` is `None` when the supervisor lost track of
@@ -3463,8 +5104,7 @@ impl Shell {
             },
         };
         if let Some(kind) = notice {
-            self.notices
-                .push(kind, Subject::Game(session.game), self.now_ms);
+            self.notify(kind, Subject::Game(session.game));
         }
         self.leave_game(launching);
         match session.stopping {
@@ -3476,16 +5116,12 @@ impl Shell {
     /// Tells the player that the open game could not save, unless they were
     /// told less than [`SAVE_ERROR_EVERY_MS`] ago.
     fn tell_save_error(&mut self) {
-        if let Some(session) = &self.session
+        if let Some(game) = self.session.as_ref().map(|session| session.game)
             && let Some(error) = self.saves.error
             && self.saves.due_ms().is_some_and(|due| due <= self.now_ms)
         {
             self.saves.told_ms = Some(self.now_ms);
-            self.notices.push(
-                NoticeKind::NotSaved(error),
-                Subject::Game(session.game),
-                self.now_ms,
-            );
+            self.notify(NoticeKind::NotSaved(error), Subject::Game(game));
         }
     }
 
@@ -3523,14 +5159,13 @@ impl Shell {
         let Some(session) = &mut self.session else {
             return Vec::new();
         };
-        if !resumable || !session.shown || session.failed.is_some() {
+        if !resumable || !session.launched || session.failed.is_some() {
             return vec![Effect::KillGame];
         }
         let game = session.game;
         let after = session.stopping.take();
         self.profiles.drop_choice();
-        self.notices
-            .push(NoticeKind::CloseFailed, Subject::Game(game), self.now_ms);
+        self.notify(NoticeKind::CloseFailed, Subject::Game(game));
         if matches!(after, Some(AfterStop::Start { .. })) {
             self.leave_launch();
         }

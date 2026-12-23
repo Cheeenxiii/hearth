@@ -20,8 +20,11 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
+hearth-wireless = { path = "../hearth-wireless" }
 libc = "0.2"
+hound = "3"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
+rtrb = "0.4"
 rustix = { version = "1", features = ["time"] }
 sd-notify = "0.5"
 serde.workspace = true
@@ -43,6 +46,8 @@ pkg-config = "0.3"
 hearth-test-inputplumber = { path = "../hearth-test-inputplumber" }
 hearth-test-localed = { path = "../hearth-test-localed" }
 hearth-test-pipewire = { path = "../hearth-test-pipewire" }
+hearth-test-sysupdate = { path = "../hearth-test-sysupdate" }
+hearth-test-timedated = { path = "../hearth-test-timedated" }
 hearth-test-udisks = { path = "../hearth-test-udisks" }
 
 [lints]

@@ -49,6 +49,14 @@ impl Source {
     fn holds_games(&self) -> bool {
         matches!(&self.scan, Scan::Ended(found) if !found.contents.games.is_empty())
     }
+
+    /// How many of its games are not on the console yet.
+    fn new_games(&self) -> usize {
+        match &self.scan {
+            Scan::Ended(found) => found.contents.new_games().count(),
+            Scan::Running { .. } | Scan::Unreadable => 0,
+        }
+    }
 }
 
 /// The games chosen on a drive.
@@ -69,6 +77,8 @@ pub struct Copying {
     games: Vec<usize>,
     index: usize,
     copied: u64,
+    /// Bytes of `copied` that were there when the import started.
+    kept: u64,
     total: u64,
     started_ms: u64,
     /// The player stopped it: it is about to end.
@@ -78,12 +88,9 @@ pub struct Copying {
 }
 
 impl Copying {
-    /// The title of the game being copied.
-    pub fn title(&self) -> &str {
-        self.games
-            .get(self.index)
-            .and_then(|&game| self.found.contents.games.get(game))
-            .map_or("", Candidate::title)
+    /// The game being copied: its position among those found.
+    pub fn game(&self) -> Option<usize> {
+        self.games.get(self.index).copied()
     }
 
     /// Its position, from 0, among the games of the import.
@@ -113,11 +120,12 @@ impl Copying {
     /// The seconds left at the rate so far; none until it is steady.
     fn remaining_seconds(&self, now_ms: u64) -> Option<u64> {
         let elapsed = now_ms.saturating_sub(self.started_ms);
-        if elapsed < REMAINING_AFTER_MS || self.copied == 0 {
+        let read = self.copied.saturating_sub(self.kept);
+        if elapsed < REMAINING_AFTER_MS || read == 0 {
             return None;
         }
         let left = u128::from(self.total.saturating_sub(self.copied));
-        let ms = left * u128::from(elapsed) / u128::from(self.copied);
+        let ms = left * u128::from(elapsed) / u128::from(read);
         u64::try_from(ms / 1000).ok()
     }
 }
@@ -381,6 +389,11 @@ impl Import {
         self.read().map(|source| &source.drive)
     }
 
+    /// How many games not yet on the console the drives hold.
+    pub fn new_games(&self) -> usize {
+        self.drives.iter().map(Source::new_games).sum()
+    }
+
     /// The files examined so far on the drive being read.
     pub fn files_checked(&self) -> u64 {
         match self.read().map(|source| &source.scan) {
@@ -447,6 +460,17 @@ impl Import {
         match &self.step {
             Some(Step::Ended(outcome)) => Some(outcome),
             _ => None,
+        }
+    }
+
+    /// Why the games chosen cannot be imported.
+    fn refusal(&self) -> Option<NoticeKind> {
+        if self.selection().0 == 0 {
+            Some(NoticeKind::NothingSelected)
+        } else if !self.selection_fits() {
+            Some(NoticeKind::NotEnoughSpace)
+        } else {
+            None
         }
     }
 
@@ -552,12 +576,6 @@ impl Shell {
         self.import.copying()?.remaining_seconds(self.now_ms)
     }
 
-    /// Whether an import writes to the console's storage: until it ends, the
-    /// console offers neither sleep nor power off.
-    pub(super) fn writing(&self) -> bool {
-        self.import.copying.is_some()
-    }
-
     pub(super) fn open_import(&mut self) -> Vec<Effect> {
         self.import.step = Some(self.import.opening());
         self.screen = Screen::Import { dialog: None };
@@ -581,7 +599,6 @@ impl Shell {
 
     pub(super) fn act_import(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match action {
-            Act::Home => self.open_menu(),
             Act::Back => {
                 if !std::mem::take(&mut self.import.help) {
                     self.leave_import();
@@ -592,7 +609,6 @@ impl Shell {
                 Some(accept) => self.accept_import(accept),
                 None => Vec::new(),
             },
-            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
             Act::Move(direction) => {
                 if self.import.move_focus(direction) {
                     Vec::new()
@@ -620,22 +636,15 @@ impl Shell {
                     dialog: Some(Dialog::new(Confirm::StopImport)),
                 };
             }
-            ImportAccept::GoHome => self.enter_home(0),
+            ImportAccept::GoHome => self.enter_home(),
         }
         Vec::new()
     }
 
     fn start_import(&mut self) -> Vec<Effect> {
-        let (games, total) = self.import.selection();
-        let refusal = if games == 0 {
-            Some(NoticeKind::NothingSelected)
-        } else if !self.import.selection_fits() {
-            Some(NoticeKind::NotEnoughSpace)
-        } else {
-            None
-        };
-        if let Some(kind) = refusal {
-            self.notices.push(kind, Subject::Import, self.now_ms);
+        let (_, total) = self.import.selection();
+        if let Some(kind) = self.import.refusal() {
+            self.notify(kind, Subject::Import);
             return Vec::new();
         }
         let (Some(Step::Drive { id, choice }), Some(found)) =
@@ -649,6 +658,7 @@ impl Shell {
             games: choice.included.iter().copied().collect(),
             index: 0,
             copied: 0,
+            kept: 0,
             total,
             started_ms: self.now_ms,
             stopping: false,
@@ -741,8 +751,7 @@ impl Shell {
             Some(Step::Drive { id, .. }) if !connected(*id) => {
                 let id = *id;
                 self.leave_import();
-                self.notices
-                    .push(NoticeKind::DriveRemoved, Subject::Drive(id), self.now_ms);
+                self.notify(NoticeKind::DriveRemoved, Subject::Drive(id));
             }
             Some(Step::NoDrive) if !ids.is_empty() => {
                 self.import.help = false;
@@ -781,20 +790,42 @@ impl Shell {
         if waits {
             self.import.step = Some(self.import.reading(id));
         }
-        let shown = self.import.shows(id);
+        self.announce_scan(id);
+    }
+
+    /// Tells what the scan of a drive that was plugged in found, unless the
+    /// screen does. A drive without games may be one that holds an update.
+    pub(super) fn announce_scan(&mut self, id: DriveId) {
+        // The last step of the first boot shows a button for the games.
+        let offered = self.focused_games_button().is_some()
+            && self
+                .import
+                .source(id)
+                .is_some_and(|source| source.new_games() > 0);
+        let shown = self.import.shows(id) || offered;
+        let holds_update = self.update.holds_one(id);
         let Some(source) = self.import.source_mut(id) else {
             return;
         };
-        if !std::mem::take(&mut source.announce) || shown {
-            return;
-        }
         let kind = match &source.scan {
             Scan::Running { .. } => return,
-            Scan::Unreadable => NoticeKind::DriveUnreadable,
-            Scan::Ended(found) if found.contents.games.is_empty() => NoticeKind::NoGamesFound,
-            Scan::Ended(found) => NoticeKind::GamesToImport(found.contents.new_games().count()),
+            Scan::Unreadable => Some(NoticeKind::DriveUnreadable),
+            Scan::Ended(found) if found.contents.games.is_empty() => match holds_update {
+                None if !shown => return,
+                Some(false) => Some(NoticeKind::NoGamesFound),
+                _ => None,
+            },
+            Scan::Ended(found) => {
+                let new = found.contents.new_games().count();
+                Some(NoticeKind::GamesToImport(new))
+            }
         };
-        self.notices.push(kind, Subject::Drive(id), self.now_ms);
+        if std::mem::take(&mut source.announce)
+            && !shown
+            && let Some(kind) = kind
+        {
+            self.notify(kind, Subject::Drive(id));
+        }
     }
 
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
@@ -816,9 +847,14 @@ impl Shell {
                     copying.index = index;
                 }
             }
-            Report::Progress { copied, total } => {
+            Report::Progress {
+                copied,
+                kept,
+                total,
+            } => {
                 if let Some(copying) = &mut self.import.copying {
                     copying.copied = copied;
+                    copying.kept = kept;
                     copying.total = total;
                 }
             }
@@ -837,12 +873,14 @@ impl Shell {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
-        self.idle.write_ended(self.now_ms);
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
+        }
+        if outcome.end == End::DriveRemoved {
+            self.forget_update_drive(copying.drive);
         }
         if self.import_open() {
             self.dismiss_import_dialog();
@@ -865,7 +903,7 @@ impl Shell {
                     not_imported: outcome.not_imported.len(),
                 },
             };
-            self.notices.push(kind, Subject::Import, self.now_ms);
+            self.notify(kind, Subject::Import);
         }
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
@@ -895,6 +933,7 @@ impl Shell {
     pub(super) fn import_accepts(&self) -> Accepts {
         self.import
             .accepts()
+            .filter(|&accept| accept != ImportAccept::Start || self.import.refusal().is_none())
             .map_or(Accepts::Nothing, Accepts::Import)
     }
 }

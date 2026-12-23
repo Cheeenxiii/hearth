@@ -26,26 +26,31 @@ Item {
         x: root.ringRoom
         width: root.width - 2 * x
         metrics: root.metrics
-    }
-
-    Rectangle {
-        anchors.fill: disc
-        radius: disc.radius
-        color: Tokens.scrim
-        opacity: root.spinner ? 1 : 0
-        visible: opacity > 0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Tokens.durationBase
-                easing.type: Tokens.easingEnter
-            }
+        transform: Lift {
+            target: disc
+            focused: disc.focused
+            focusScale: Tokens.tileFocusScale
         }
 
-        Spinner {
-            anchors.centerIn: parent
-            metrics: root.metrics
-            color: Tokens.textPrimary
+        Rectangle {
+            anchors.fill: parent
+            radius: disc.radius
+            color: Tokens.scrim
+            opacity: root.spinner ? 1 : 0
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Tokens.durationBase
+                    easing.type: Tokens.easingEnter
+                }
+            }
+
+            Spinner {
+                anchors.centerIn: parent
+                metrics: root.metrics
+                color: Tokens.textPrimary
+            }
         }
     }
 

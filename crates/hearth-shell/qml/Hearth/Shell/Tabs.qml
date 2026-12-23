@@ -24,7 +24,7 @@ Item {
     implicitHeight: row.height
 
     Behavior on scroll {
-        enabled: !root.shell.reducedMotion
+        enabled: !Motion.reduced
 
         SpringAnimation {
             spring: Tokens.scrollSpring
@@ -34,7 +34,7 @@ Item {
 
     ControllerGlyph {
         anchors.verticalCenter: parent.verticalCenter
-        button: HintBar.L1
+        place: Shell.L1Button
         buttonLabels: root.shell.buttonLabels
         size: root.metrics.glyphSize
         color: Tokens.textPrimary
@@ -100,7 +100,7 @@ Item {
     ControllerGlyph {
         x: viewport.x + viewport.width + root.metrics.space3
         anchors.verticalCenter: parent.verticalCenter
-        button: HintBar.R1
+        place: Shell.R1Button
         buttonLabels: root.shell.buttonLabels
         size: root.metrics.glyphSize
         color: Tokens.textPrimary

@@ -31,6 +31,10 @@ const POLL: Duration = Duration::from_millis(20);
 pub const OUTPUT: &str = "eDP-1";
 pub const OUTPUT_SIZE: (u32, u32) = (1280, 800);
 
+/// The output [`Session::connect_external`] adds.
+pub const EXTERNAL: &str = "HDMI-A-1";
+pub const EXTERNAL_SIZE: (u32, u32) = (1920, 960);
+
 /// What `hearth-emu` is started with, as an engine manifest would: the core,
 /// the system, the game file and the options.
 pub struct Launch<'a> {
@@ -213,6 +217,11 @@ impl Session {
         Ok(())
     }
 
+    pub fn connect_external(&self) -> anyhow::Result<()> {
+        let (width, height) = EXTERNAL_SIZE;
+        self.control(&format!("connect {EXTERNAL}:{width}x{height}"))
+    }
+
     pub fn capture(&self) -> anyhow::Result<Frame> {
         self.capture_output(OUTPUT)
     }
@@ -356,6 +365,28 @@ impl Game {
             }
             thread::sleep(POLL);
         }
+    }
+
+    /// Waits for the end of a game that ends by itself, showing it once it is
+    /// ready: the end may come before or after.
+    pub fn wait_own_exit(&mut self) -> anyhow::Result<ExitStatus> {
+        self.notify.set_read_timeout(Some(POLL))?;
+        let deadline = Instant::now() + START_TIMEOUT;
+        let mut buffer = [0; 4096];
+        while Instant::now() < deadline {
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
+            }
+            let ready = self.notify.recv(&mut buffer).is_ok_and(|len| {
+                String::from_utf8_lossy(&buffer[..len])
+                    .lines()
+                    .any(|line| line == "READY=1")
+            });
+            if ready {
+                lock(&self.shell).ask_to_show_game(&self.instance_id)?;
+            }
+        }
+        bail!("the game did not end; log:\n{}", self.log())
     }
 
     /// The exit status, which must be a normal exit.

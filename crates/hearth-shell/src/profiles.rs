@@ -140,8 +140,9 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::settings::Settings;
+    use crate::state::tests::opened_for;
     use crate::state::text_entry;
-    use crate::state::{Action, Effect, Input, Profiles, Shell};
+    use crate::state::{Action, Effect, Input};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -159,8 +160,8 @@ pub(crate) mod tests {
     }
 
     /// The first `len` profiles, the first one current.
-    pub(crate) fn players(len: usize) -> Profiles {
-        Profiles::new((0..len).map(profile).collect(), profile(0).id)
+    pub(crate) fn players(len: usize) -> Vec<Profile> {
+        (0..len).map(profile).collect()
     }
 
     fn open_at(data: &tempfile::TempDir) -> Result<Library, hearth_library::Error> {
@@ -257,11 +258,9 @@ pub(crate) mod tests {
     fn the_library_takes_every_name_that_text_entry_gives_back() -> TestResult {
         let data = tempfile::tempdir()?;
         let library = open_at(&data)?;
-        let (listed, player) = open(&library)?;
+        let (profiles, _) = open(&library)?;
         let games = crate::library::tests::library(1)?;
-        let profiles = Profiles::new(listed, player.profile);
-        let mut shell = Shell::new(games, profiles, Settings::default());
-        shell.handle(0, Input::Recovered(None));
+        let mut shell = opened_for(profiles, games, Settings::default());
         for action in [Action::Up, Action::Accept, Action::Action] {
             shell.handle(0, Input::Pressed(action));
             shell.handle(0, Input::Released(action));

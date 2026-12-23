@@ -93,7 +93,7 @@ Item {
                 // Scrolls to the focused picture, at once in a tab that comes to show.
                 function followFocus() {
                     const current = root.shell.avatarTab === page.index;
-                    glide.enabled = current && shown && !root.shell.reducedMotion;
+                    glide.enabled = current && shown && !Motion.reduced;
                     shown = current;
                     const row = current ? Math.floor(root.shell.avatarFocus / root.columns) : 0;
                     const target = Math.min(Math.max(first, row + 2 - root.shownRows), row - 1);
@@ -140,6 +140,8 @@ Item {
                             model: pictures.names
 
                             delegate: Avatar {
+                                id: disc
+
                                 required property int index
                                 required property string modelData
 
@@ -148,6 +150,11 @@ Item {
                                 picture: root.shell.avatarSource(modelData)
                                 marked: modelData === root.shell.avatarMarked
                                 focused: root.showsFocus && index === root.shell.avatarFocus
+                                transform: Lift {
+                                    target: disc
+                                    focused: disc.focused
+                                    focusScale: Tokens.tileFocusScale
+                                }
                             }
                         }
                     }

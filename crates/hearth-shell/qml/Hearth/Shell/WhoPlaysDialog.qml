@@ -30,7 +30,7 @@ DialogTemplate {
         title: qsTr("Who's playing?")
         subtitle: root.shell.dialogTarget >= 0 ? root.shell.titleName(root.shell.dialogTarget) : ""
 
-        GameArt {
+        GamePicture {
             width: root.metrics.dialogArt
             radius: root.metrics.radiusMedium
             metrics: root.metrics

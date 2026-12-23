@@ -1,10 +1,11 @@
-//! A private system bus and a fake InputPlumber serving it, for the
-//! compositor's level 2 scenarios and `cargo xtask shell-screens`. Test
-//! support only: no product binary depends on it.
+//! A private system bus, and a fake InputPlumber and a fake UPower serving
+//! it, for the compositor's level 2 scenarios, the shell's tests and
+//! `cargo xtask shell-screens`. Test support only: no product binary depends
+//! on it.
 //!
-//! The fake implements the part of InputPlumber's D-Bus API the compositor
-//! uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1 behaves, except
-//! for one pinned fix:
+//! The fake InputPlumber implements the part of InputPlumber's D-Bus API the
+//! compositor uses (ADR 0011, 0023), as `src/` of InputPlumber 0.86.1
+//! behaves, except for one pinned fix:
 //!
 //! - its bus name, an object manager, and composite devices with a writable
 //!   `InterceptMode` and the `TargetDevices` they list, which InputPlumber
@@ -48,10 +49,10 @@
 //! - `0`, in which a device starts: nothing is intercepted; a debug target
 //!   receives the device's reports;
 //! - `1`: only a Guide press is intercepted, and switches the device to mode
-//!   `2` without any signal; a debug target receives the device's reports;
+//!   `3` without any signal; a debug target receives the device's reports;
 //! - `2`: every event is intercepted;
 //! - `3`: every gamepad event is intercepted. The volume keys are keyboard
-//!   events, so they are not.
+//!   events, which go to a virtual keyboard this fake does not have.
 //!
 //! Quick reaches the D-Bus target in every mode and changes none while the
 //! device's profile maps the quick button to a D-Bus event, as the image's
@@ -59,6 +60,8 @@
 //! mode `0` or `1` releases what the D-Bus target reported pressed, and the load
 //! of a profile does not. The target reports changes only, so it does not report
 //! the release that follows again.
+
+mod upower;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -75,6 +78,8 @@ use zbus::blocking::connection::Builder;
 use zbus::fdo::{self, ObjectManager};
 use zbus::object_server::ObjectServer;
 use zbus::zvariant::{ObjectPath, Value};
+
+pub use crate::upower::{DisplayDevice, FakeUPower};
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
 const MANAGER_PATH: &str = "/org/shadowblip/InputPlumber";
@@ -170,8 +175,6 @@ const GUIDE: &str = "ui_guide";
 const QUICK: &str = "ui_quick";
 /// The target of a profile's mapping that makes Quick a D-Bus event.
 const QUICK_TARGET: &str = "- dbus: ui_quick";
-/// The events of keyboard keys, which mode `3` does not intercept.
-const KEYBOARD_EVENTS: [&str; 2] = ["ui_volume_up", "ui_volume_down"];
 
 /// The intercept mode of a device and every mode written to it.
 #[derive(Default)]
@@ -190,11 +193,10 @@ impl ModeState {
         let intercepted = match self.current {
             _ if event == QUICK && profile.contains(QUICK_TARGET) => true,
             1 if event == GUIDE && pressed => {
-                self.current = 2;
+                self.current = 3;
                 true
             }
-            2 => true,
-            3 => !KEYBOARD_EVENTS.contains(&event),
+            2 | 3 => true,
             _ => false,
         };
         intercepted && self.reported.insert(event.to_owned(), pressed) != Some(pressed)

@@ -59,6 +59,12 @@ impl ButtonLabels {
     }
 }
 
+/// The udev property of a device that has the keys to type with, and not
+/// only a few, as a power button.
+const KEYBOARD_PROPERTY: &str = "ID_INPUT_KEYBOARD";
+/// Where the kernel puts the input devices that programs create.
+const CREATED_BY_PROGRAMS: &str = "/sys/devices/virtual/input";
+
 /// A device of a source device's chain, as the lookup reads it.
 trait Node {
     fn subsystem(&self) -> Option<&OsStr>;
@@ -85,6 +91,17 @@ impl Node for udev::Device {
     }
 }
 
+/// Whether `device` has the keys to type with, and is not one that a program
+/// creates.
+pub fn is_keyboard(device: &udev::Device) -> bool {
+    is_typed_on(device)
+}
+
+fn is_typed_on(device: &impl Node) -> bool {
+    device.property(KEYBOARD_PROPERTY) == Some(OsStr::new("1"))
+        && !device.syspath().starts_with(CREATED_BY_PROGRAMS)
+}
+
 fn is_subsystem(node: &impl Node, subsystem: &str) -> bool {
     node.subsystem() == Some(OsStr::new(subsystem))
 }
@@ -108,9 +125,20 @@ pub fn lookup(paths: &[String]) -> Facts {
     let chains: Vec<Vec<udev::Device>> = paths
         .iter()
         .filter_map(|path| udev_device(path))
-        .map(|device| std::iter::successors(Some(device), udev::Device::parent).collect())
+        .map(chain)
         .collect();
     describe(&chains)
+}
+
+/// The sysfs path of the device the driver of the input device `device` is
+/// bound to.
+pub fn driver_of(device: udev::Device) -> String {
+    driver_device(&chain(device))
+}
+
+/// A device, then its parents.
+fn chain(device: udev::Device) -> Vec<udev::Device> {
+    std::iter::successors(Some(device), udev::Device::parent).collect()
 }
 
 /// The facts read from the chains of the source devices, each a device
@@ -208,10 +236,10 @@ fn connection<N: Node>(chain: &[N]) -> ConnectionType {
 
 /// The udev device of the node at `path`, found by its subsystem and name
 /// rather than by the node itself, which InputPlumber may have moved.
-fn udev_device(path: &str) -> Option<udev::Device> {
+pub fn udev_device(path: &str) -> Option<udev::Device> {
     let (subsystem, sysname) = subsystem_sysname(path)?;
     udev::Device::from_subsystem_sysname(subsystem.to_owned(), sysname.to_owned())
-        .inspect_err(|error| tracing::debug!(path, %error, "no udev device for a controller node"))
+        .inspect_err(|error| tracing::debug!(path, %error, "no udev device for an input node"))
         .ok()
 }
 
@@ -286,6 +314,23 @@ mod tests {
                 .iter()
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| OsStr::new(*value))
+        }
+    }
+
+    #[test]
+    fn a_keyboard_has_the_keys_to_type_with_and_is_not_made_by_a_program() {
+        const USB: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb1/1-1/1-1:1.0/input/input7";
+        const UINPUT: &str = "/sys/devices/virtual/input/input8";
+        // One that BlueZ hands to the kernel.
+        const UHID: &str = "/sys/devices/virtual/misc/uhid/0005:046D:B342.0001/input/input9";
+        for (syspath, property, expected) in [
+            (USB, KEYBOARD_PROPERTY, true),
+            (UHID, KEYBOARD_PROPERTY, true),
+            (USB, "ID_INPUT_KEY", false),
+            (UINPUT, KEYBOARD_PROPERTY, false),
+        ] {
+            let device = TestNode::new("input", syspath).property(property, "1");
+            assert_eq!(is_typed_on(&device), expected, "{syspath} {property}");
         }
     }
 

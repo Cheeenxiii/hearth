@@ -16,16 +16,18 @@ pub(crate) const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 
 /// A connection whose calls wait at most [`CALL_TIMEOUT`] for their answer.
 pub(crate) async fn system() -> zbus::Result<Connection> {
-    system_waiting(CALL_TIMEOUT).await
+    system_waiting(Some(CALL_TIMEOUT)).await
 }
 
-/// A connection whose calls wait at most `method_timeout` for their answer.
-pub(crate) async fn system_waiting(method_timeout: Duration) -> zbus::Result<Connection> {
-    within(
-        CALL_TIMEOUT,
-        Builder::system().method_timeout(method_timeout).build(),
-    )
-    .await
+/// A connection whose calls wait at most `answer_timeout` for their answer, or
+/// as long as it takes.
+pub(crate) async fn system_waiting(answer_timeout: Option<Duration>) -> zbus::Result<Connection> {
+    let builder = Builder::system();
+    let builder = match answer_timeout {
+        Some(timeout) => builder.method_timeout(timeout),
+        None => builder,
+    };
+    within(CALL_TIMEOUT, builder.build()).await
 }
 
 /// Gives up `work` after `limit`.

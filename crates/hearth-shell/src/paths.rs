@@ -21,6 +21,10 @@ pub struct Paths {
     pub avatars: PathBuf,
     /// The console-wide settings the player changed.
     pub settings: PathBuf,
+    /// The update of the system applied last.
+    pub update: PathBuf,
+    /// The record of the first boot.
+    pub first_boot: PathBuf,
 }
 
 impl Paths {
@@ -33,6 +37,8 @@ impl Paths {
             catalog,
             avatars,
             settings: data.join("settings.toml"),
+            update: data.join("update.toml"),
+            first_boot: data.join("first-boot.toml"),
         }
     }
 }

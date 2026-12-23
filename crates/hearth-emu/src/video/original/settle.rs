@@ -9,7 +9,7 @@ use super::Original;
 use super::Picture;
 use super::cache::{Cache, Key};
 use super::timing::{self, Capabilities, Timing};
-use crate::libretro::PixelFormat;
+use crate::libretro::FrameFormat;
 use crate::video::pass::Image;
 use crate::video::rendering::{self, Handheld, Inputs, Kind, Level, State};
 
@@ -64,7 +64,7 @@ impl Settled {
 /// The vertex array that draws a triangle from `gl_VertexID` must be bound.
 pub fn settle(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     kind: Kind,
     probe: &Probe<'_>,
 ) -> Settled {
@@ -85,7 +85,7 @@ pub fn settle(
 /// makes what the chain needs.
 fn lcd(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     handheld: Handheld,
     probe: &Probe<'_>,
 ) -> anyhow::Result<Original> {
@@ -100,7 +100,7 @@ fn lcd(
 /// cannot is found out here.
 fn television_at(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     phase_per_scanline: f32,
     level: Level,
     probe: &Probe<'_>,
@@ -113,7 +113,7 @@ fn television_at(
 
 fn television(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     phase_per_scanline: f32,
     probe: &Probe<'_>,
 ) -> anyhow::Result<(Original, Level)> {

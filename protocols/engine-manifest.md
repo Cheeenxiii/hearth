@@ -15,7 +15,7 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
     "{content}",
 ]
 ```
@@ -35,7 +35,7 @@ there, one per core, and the image installs each as
 
 | Placeholder | Value |
 |---|---|
-| `{content}` | Absolute path of the game file. |
+| `{content}` | Absolute path of the game file; for a game of several files, of the one to open, in the directory that holds them all. |
 | `{system}` | System id, from the table below. |
 | `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
@@ -54,13 +54,13 @@ of [`org.hearth.Game1`](dbus/org.hearth.Game1.xml).
 
 With `original` the engine draws the screen the game's system was made for
 ([ADR 0024](../docs/adr/0024-original-screen.md)); `hearth-emu` does for the
-systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc` and `gba` (an
-LCD), and draws `soft` for the others. It settles that rendering from the output the
-compositor says the game is on and from a short measurement of the GPU,
-before it reports ready if the launch value is `original`, and at the first
-write of `original` otherwise. It settles it again when what it depends on
-changes, such as the output the game is on. The levels
-of the television are in the log line `original screen settled`.
+systems `nes`, `snes`, `md`, `ps1` (a television), `gb`, `gbc`, `gba` and
+`nds` (an LCD), and draws `soft` for the others. It settles that rendering from
+the output the compositor says the game is on and from a short measurement of
+the GPU, before it reports ready if the launch value is `original`, and at the
+first write of `original` otherwise. It settles it again when what it depends on
+changes, such as the output the game is on. The levels of the television are in
+the log line `original screen settled`.
 
 `{vibration}` is the setting "Vibration" (default on): whether the game may
 make controllers vibrate. `hearth-emu` takes it as `--vibration`, as in
@@ -96,10 +96,11 @@ the same position unless the manifest says otherwise:
   button and the right shoulder, as
   [Genesis Plus GX](https://docs.libretro.com/library/genesis_plus_gx/) places
   them.
-- `"--stick-moves-dpad", "true"` (default `false`) lets the left stick move the
-  D-pad too, in eight directions, for the consoles whose controller has no
-  stick. A direction held on the D-pad wins over the stick. The
-  stick's own position is still reported to a core that asks for it.
+- `"--dpad-stick", "left"` lets the left stick move the D-pad too, in eight
+  directions, for the consoles whose controller has no stick; `"right"` lets the
+  right one, for those that have a single stick, such as the PSP. A direction
+  held on the D-pad wins over the stick. The stick's own position is still
+  reported to a core that asks for it.
 
 And so are the controllers of the emulated console:
 
@@ -121,6 +122,11 @@ stick move the D-pad. A game that reads the sticks but expects the player to
 press the controller's Analog button is played with the D-pad: Hearth has no
 such button, and analog mode from the start would leave the older games without
 a controller.
+
+`"--system-dir", "<path>"` names the directory of the files a core reads beside
+its library, `/usr/share/hearth/cores/<core>` for the cores Hearth ships (the
+`[data]` of `cores/<core>/recipe.toml` in the repository). The core cannot write
+there. Without it a core gets an empty directory, in which it can.
 
 For more than two players, `"--multitaps", "<path>"` names the file of the games
 made for an adapter that connects more than two controllers,
@@ -186,6 +192,7 @@ and reads controllers as described in [engine input](engine-input.md).
 | `ps1` | PlayStation | 1 | M6 |
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
+| `psp` | PlayStation Portable | 1 | M6 |
 
 ## Buttons
 
@@ -260,8 +267,10 @@ writes is durable once the core closes it. Both are durable before
 
 ## Game ids
 
-A game id is the SHA-256 of the content file, in lowercase hexadecimal. The
-library keys games by it and computes it while it copies the file.
+A game id is the SHA-256 of the content file, in lowercase hexadecimal, or, for
+a game of several files, a digest over its data files
+([ADR 0031](../docs/adr/0031-games-of-several-files.md)). The library keys games
+by it.
 
 ## Profile ids
 
@@ -273,7 +282,7 @@ the profile that started it until its unit ends.
 
 | Status | Meaning |
 |---|---|
-| 0 | Normal exit (SIGTERM, save written). |
+| 0 | Normal exit, save written: SIGTERM, or the game turned its console off. |
 | 2 | Content unreadable or not recognized. |
 | 4 | GPU or EGL failed. |
 | 6 | Wayland connection lost; save written. |
@@ -305,7 +314,7 @@ The shell drives game units through the `hearth-games` library.
      shell has read it and calls `Unref` (and `ResetFailedUnit` if it failed),
      or until the shell leaves the bus;
    - `RuntimeDirectory=<unit name>` for the control socket and the empty
-     `system` directory that cores are given as their firmware directory;
+     `system` directory given to a core whose manifest has no `--system-dir`;
    - `CacheDirectory=hearth/engines/<engine id>`, which systemd creates under
      the user manager's cache root and names in `$CACHE_DIRECTORY`;
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
@@ -320,7 +329,11 @@ The shell drives game units through the `hearth-games` library.
 The engine is PID 1 of its own PID namespace: it installs a SIGTERM handler,
 since the default action does not apply to PID 1, and reaps any process it
 starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
-status 0.
+status 0. It does the same by itself when the game turns its console off, as a
+Nintendo DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where
+closing the game leads. A core that fails must crash instead, so that the
+player is told. It sends `STOPPING=1` before every exit that writes a
+save.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
@@ -358,7 +371,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
 | Home directory | none (`ProtectHome=tmpfs`) |
-| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file and `{save_dir}` are bound back in ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
+| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 
 ## After a shell restart
 

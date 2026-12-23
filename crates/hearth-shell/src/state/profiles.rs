@@ -10,6 +10,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use hearth_design::avatars::{self, COLLECTIONS};
+use hearth_design::sounds::Sound;
 use hearth_games::{GameId, ProfileId};
 use hearth_library::{MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName};
 
@@ -22,9 +23,10 @@ use super::{
 use crate::profiles::{Player, Report, Request};
 
 /// Where the focus is on the Profiles screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ProfilesPlace {
     /// On the row of profiles.
+    #[default]
     Profiles,
     /// On the page of the profile focused there.
     Page,
@@ -35,17 +37,19 @@ pub enum ProfilesPlace {
 }
 
 /// A row of a profile's page, in its order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ProfileRow {
+    #[default]
     Name,
     Picture,
     Remove,
 }
 
 /// A tile of the row of profiles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 enum Tile {
     Profile(ProfileId),
+    #[default]
     Add,
 }
 
@@ -74,8 +78,10 @@ pub(super) struct WhoPlays {
 /// playing?".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProfilesAccept {
-    /// Goes back to home.
-    Keep,
+    /// Goes back to home, `profile` staying the current one.
+    Keep {
+        profile: ProfileId,
+    },
     /// Makes the profile the current one, which closes the game open, if any.
     Choose {
         profile: ProfileId,
@@ -91,11 +97,12 @@ pub(super) enum ProfilesAccept {
 }
 
 /// The profiles of the console and the Profiles screen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Profiles {
     /// As the library has them, oldest first.
     list: Vec<Profile>,
-    current: ProfileId,
+    /// None until the library is open.
+    current: Option<ProfileId>,
     chosen: Option<Choice>,
     spinner: Option<SpinnerShown>,
     /// Whether the library is making a profile the current one.
@@ -123,24 +130,10 @@ pub struct Profiles {
 
 impl Profiles {
     /// `list` holds `current`, and is in the order the profiles were created.
-    pub fn new(list: Vec<Profile>, current: ProfileId) -> Self {
-        Self {
-            list,
-            current,
-            chosen: None,
-            spinner: None,
-            changing: false,
-            removing: BTreeSet::new(),
-            adding: None,
-            default_name: String::new(),
-            next_history: None,
-            place: ProfilesPlace::Profiles,
-            tile: Tile::Profile(current),
-            row: ProfileRow::Name,
-            collection: 0,
-            picture: 0,
-            picture_columns: 1,
-        }
+    pub(super) fn load(&mut self, list: Vec<Profile>, current: ProfileId) {
+        self.list = list;
+        self.current = Some(current);
+        self.tile = Tile::Profile(current);
     }
 
     /// The profiles shown, oldest first.
@@ -164,18 +157,15 @@ impl Profiles {
 
     /// The current profile: the oldest left while the library removes the
     /// one that was.
-    pub fn current(&self) -> ProfileId {
-        if self.removing.contains(&self.current)
-            && let Some(oldest) = self.listed().next()
-        {
-            return oldest.id;
-        }
+    pub fn current(&self) -> Option<ProfileId> {
         self.current
+            .filter(|current| !self.removing.contains(current))
+            .or_else(|| self.listed().next().map(|oldest| oldest.id))
     }
 
     /// The place of the current profile among those shown.
     pub fn current_index(&self) -> usize {
-        self.position(self.current()).unwrap_or(0)
+        self.current().and_then(|id| self.position(id)).unwrap_or(0)
     }
 
     pub fn place(&self) -> ProfilesPlace {
@@ -243,7 +233,7 @@ impl Profiles {
     }
 
     pub(super) fn set_picture_columns(&mut self, columns: usize) {
-        self.picture_columns = columns.max(1);
+        self.picture_columns = columns;
     }
 
     /// The profile chosen, while it waits to become the current one.
@@ -254,11 +244,11 @@ impl Profiles {
     /// Who plays the next game unless the player says otherwise: the profile
     /// that waits to become the current one, if any.
     pub fn next_index(&self) -> usize {
-        self.position(self.next()).unwrap_or(0)
+        self.next().and_then(|id| self.position(id)).unwrap_or(0)
     }
 
-    fn next(&self) -> ProfileId {
-        self.waiting().unwrap_or_else(|| self.current())
+    fn next(&self) -> Option<ProfileId> {
+        self.waiting().or_else(|| self.current())
     }
 
     /// Chooses who plays from now on, in place of an earlier choice that
@@ -267,7 +257,7 @@ impl Profiles {
         if self.chosen.is_some_and(|choice| choice.profile == profile) {
             return;
         }
-        self.chosen = (self.changing || profile != self.current()).then_some(Choice {
+        self.chosen = (self.changing || Some(profile) != self.current()).then_some(Choice {
             profile,
             since_ms: now_ms,
         });
@@ -281,7 +271,10 @@ impl Profiles {
     /// Whether the current profile is the one chosen, with its history known
     /// and stored in the library: a game may start for it.
     pub(super) fn settled(&self) -> bool {
-        self.chosen.is_none() && !self.changing && !self.removing.contains(&self.current)
+        let leaving = self
+            .current
+            .is_some_and(|current| self.removing.contains(&current));
+        self.chosen.is_none() && !self.changing && !leaving
     }
 
     /// The profile whose tile shows the spinner, by its place in the row: a
@@ -331,7 +324,7 @@ impl Profiles {
     /// Shows the row of profiles, the current one focused.
     fn open(&mut self) {
         self.place = ProfilesPlace::Profiles;
-        self.tile = Tile::Profile(self.current());
+        self.tile = self.current().map_or(Tile::Add, Tile::Profile);
     }
 
     /// Opens the pictures on the one the focused profile has, in its tab, or
@@ -373,7 +366,7 @@ impl Profiles {
             ProfilesPlace::Picture | ProfilesPlace::New => step_in_grid(
                 self.picture,
                 self.pictures().len(),
-                self.picture_columns,
+                self.picture_columns.max(1),
                 direction,
             )
             .inspect(|&picture| self.picture = picture)
@@ -404,7 +397,7 @@ impl Shell {
     pub fn profile_rows(&self) -> Vec<ProfileRow> {
         let focused = self.profiles.focused().map(|profile| profile.id);
         let in_game =
-            focused == Some(self.profiles.current()) && (self.session.is_some() || self.recovering);
+            focused == self.profiles.current() && (self.session.is_some() || self.recovering);
         let mut rows = vec![ProfileRow::Name, ProfileRow::Picture];
         if self.profiles.several() && !in_game {
             rows.push(ProfileRow::Remove);
@@ -436,10 +429,11 @@ impl Shell {
 
     /// Asks who plays `game` before it starts; false with one profile.
     pub(super) fn ask_who_plays(&mut self, game: usize) -> bool {
-        self.who_plays = self.profiles.several().then(|| WhoPlays {
-            game,
-            profile: self.profiles.next(),
-        });
+        self.who_plays = self
+            .profiles
+            .next()
+            .filter(|_| self.profiles.several())
+            .map(|profile| WhoPlays { game, profile });
         self.who_plays.is_some()
     }
 
@@ -460,7 +454,9 @@ impl Shell {
         }
         match self.profiles.place {
             ProfilesPlace::Profiles => match self.profiles.focused().map(|profile| profile.id) {
-                Some(profile) if profile == self.profiles.current() => Some(ProfilesAccept::Keep),
+                Some(profile) if Some(profile) == self.profiles.current() => {
+                    Some(ProfilesAccept::Keep { profile })
+                }
                 Some(profile) => Some(ProfilesAccept::Choose {
                     profile,
                     open: self.open_game(),
@@ -499,8 +495,6 @@ impl Shell {
                 self.who_plays = None;
                 Vec::new()
             }
-            Act::Home => self.open_menu(),
-            Act::Edit | Act::PreviousTab | Act::NextTab => Vec::new(),
         }
     }
 
@@ -508,27 +502,12 @@ impl Shell {
     /// opened them, from the page to the row, and from there to home.
     pub(super) fn act_profiles(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match (action, self.profiles.place) {
-            (Act::Home, _) => return self.open_menu(),
             (Act::Accept, _) => return self.accept_profiles(),
             (Act::Back, ProfilesPlace::Profiles) => self.screen = Screen::HOME,
             (Act::Back, ProfilesPlace::Page | ProfilesPlace::New) => {
                 self.profiles.place = ProfilesPlace::Profiles;
             }
             (Act::Back, ProfilesPlace::Picture) => self.profiles.place = ProfilesPlace::Page,
-            (Act::Edit, ProfilesPlace::Profiles) if self.profiles.focused().is_some() => {
-                self.profiles.row = ProfileRow::Name;
-                self.profiles.place = ProfilesPlace::Page;
-            }
-            (Act::Edit, _) => {}
-            (Act::PreviousTab | Act::NextTab, ProfilesPlace::Profiles | ProfilesPlace::Page) => {}
-            (Act::PreviousTab, _) => {
-                let previous = self.profiles.collection.checked_sub(1);
-                return self.change_collection(previous, Direction::Left);
-            }
-            (Act::NextTab, _) => {
-                let next = self.profiles.collection.checked_add(1);
-                return self.change_collection(next, Direction::Right);
-            }
             (Act::Move(direction), _) => {
                 let rows = self.profile_rows();
                 if !self.profiles.move_focus(direction, &rows) {
@@ -539,17 +518,42 @@ impl Shell {
         Vec::new()
     }
 
-    /// Goes to the tab `collection` of the pictures, which is on the side
-    /// `direction` of the one that shows.
-    fn change_collection(
-        &mut self,
-        collection: Option<usize>,
-        direction: Direction,
-    ) -> Vec<Effect> {
+    /// Whether the Profiles screen has the focus, no dialog nor menu over it.
+    fn profiles_in_front(&self) -> bool {
+        self.screen == Screen::Profiles { dialog: None } && !self.system_layer_open()
+    }
+
+    /// Y on a profile of the row opens its page; false when nothing opens.
+    pub(super) fn edit_profile(&mut self) -> bool {
+        let edits = self.profiles_in_front()
+            && self.profiles.place == ProfilesPlace::Profiles
+            && self.profiles.focused().is_some();
+        if edits {
+            self.profiles.row = ProfileRow::Name;
+            self.profiles.place = ProfilesPlace::Page;
+        }
+        edits
+    }
+
+    /// L1 and R1 on the pictures show the tab on the side `direction`.
+    pub(super) fn change_avatar_tab(&mut self, direction: Direction) -> Vec<Effect> {
+        let on_pictures = matches!(
+            self.profiles.place,
+            ProfilesPlace::Picture | ProfilesPlace::New
+        );
+        if !on_pictures || !self.profiles_in_front() {
+            return Vec::new();
+        }
+        let collection = match direction {
+            Direction::Left => self.profiles.collection.checked_sub(1),
+            _ => self.profiles.collection.checked_add(1),
+        };
         if self.profiles.show_collection(collection) {
             self.stop_repeat();
+            self.sound = self.move_sound(false);
             Vec::new()
         } else {
+            self.sound = Some(Sound::Boundary);
             self.boundary(Some(direction), false)
         }
     }
@@ -559,9 +563,9 @@ impl Shell {
             return Vec::new();
         };
         match accept {
-            ProfilesAccept::Keep => {
-                self.profiles.choose(self.profiles.current(), self.now_ms);
-                self.enter_home(0);
+            ProfilesAccept::Keep { profile } => {
+                self.profiles.choose(profile, self.now_ms);
+                self.enter_home();
             }
             // The game a previous shell left may still be adopted.
             ProfilesAccept::Choose { .. } if self.recovering => {}
@@ -750,7 +754,7 @@ impl Shell {
             effects.extend(self.change_profile());
             return effects;
         }
-        if self.launching_game().is_some() {
+        if self.current_launch().is_some() {
             effects.extend(self.continue_launch());
             return effects;
         }
@@ -792,11 +796,11 @@ impl Shell {
                 NoticeKind::ProfileNotChanged
             }
         };
-        self.notices.push(kind, Subject::Profiles, self.now_ms);
+        self.notify(kind, Subject::Profiles);
         if !self.profiles.settled() {
             return self.change_profile();
         }
-        if self.session.is_none() && self.launching_game().is_some() {
+        if self.session.is_none() && self.current_launch().is_some() {
             self.leave_launch();
         }
         Vec::new()
@@ -804,16 +808,17 @@ impl Shell {
 
     /// Another profile is the current one, with its history of the games.
     fn player_changed(&mut self, player: Player) -> Vec<Effect> {
-        self.profiles.current = player.profile;
+        self.profiles.current = Some(player.profile);
         self.profiles.next_history = Some(player.history);
         self.show_next_history()
     }
 
-    /// Shows the history of a new current profile, once no launch keeps home
-    /// still. The focus of the recent row stays on its game, or goes to the
+    /// Shows the history of a new current profile, once home does not keep
+    /// still for a launch, until the game hides it. The focus of the recent row stays on its game, or goes to the
     /// first slot when the row does not show it any more.
     pub(super) fn show_next_history(&mut self) -> Vec<Effect> {
-        if self.launching_game().is_some() {
+        let game_in_front = matches!(self.foreground, Some(Some(_)));
+        if self.current_launch().is_some() || (self.screen.shows_the_game() && !game_in_front) {
             return Vec::new();
         }
         let Some(history) = self.profiles.next_history.take() else {
@@ -830,8 +835,8 @@ impl Shell {
 
     /// Starts the game that waited for its player to be the current profile.
     fn continue_launch(&mut self) -> Vec<Effect> {
-        match self.launching_game() {
-            Some(game) if self.session.is_none() => self.begin(game),
+        match self.current_launch() {
+            Some(launch) if self.session.is_none() => self.begin(launch.game),
             _ => Vec::new(),
         }
     }

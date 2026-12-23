@@ -26,7 +26,7 @@ use evdev::{
 use inotify::{EventMask, Inotify, WatchMask};
 use tracing::{debug, info, warn};
 
-pub use self::layout::{Button, Layout, Position};
+pub use self::layout::{Button, Layout, Position, Side};
 pub use self::pad::{Pad, Stick};
 pub use self::rumble::Motor;
 use self::{

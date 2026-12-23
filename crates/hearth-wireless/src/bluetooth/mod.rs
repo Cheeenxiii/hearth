@@ -38,9 +38,10 @@ const RECONNECT_AFTER: Duration = Duration::from_secs(1);
 /// Signals waiting to be read. A search in a busy place sends them in bursts.
 const SIGNAL_QUEUE: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
 
-/// A device, for as long as BlueZ knows it: the same on every adapter, and across a pairing.
+/// A device, for as long as BlueZ knows it, by the name BlueZ gives it: the same on every
+/// adapter, and across a pairing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DeviceId(String);
+pub struct DeviceId(pub String);
 
 /// What a device is to the console. Other devices are not reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,9 @@ pub struct Device {
     pub address: String,
     pub kind: Kind,
     pub connected: bool,
+    /// Whether its pairing lasts: not that of a gamepad that automatic pairing paired, before
+    /// [`Command::Keep`].
+    pub trusted: bool,
 }
 
 /// Whether the console has Bluetooth. With several adapters, one is used at a time: a search
@@ -89,15 +93,16 @@ impl fmt::Debug for Code {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
     /// Turns the adapter on and reports the devices found until [`Command::StopSearch`].
     StartSearch,
     /// A pairing under way goes on.
     StopSearch,
     /// Searches, and pairs every gamepad in pairing mode without a question, one at a time and
-    /// the nearest first. Whoever asks for it knows which one the player presses, and forgets
-    /// the others.
+    /// the nearest first. Whoever asks for it knows which one the player presses, keeps it and
+    /// forgets the others. A pairing that is neither kept nor forgotten when the client ends is
+    /// removed when the next one starts.
     StartAutomaticPairing,
     /// A pairing under way goes on: it may be the one that gave the console its input.
     StopAutomaticPairing,
@@ -107,7 +112,11 @@ pub enum Command {
     Confirm(DeviceId),
     /// Refuses a code, or gives up the pairing at any other point.
     CancelPairing(DeviceId),
-    /// Removes the pairing and the trust, on every adapter. Automatic pairing under way then
+    /// The pairing of a gamepad that automatic pairing paired, or is pairing, lasts.
+    Keep(DeviceId),
+    /// Removes the pairing and the trust, on every adapter. Of a gamepad paired automatically
+    /// and not kept, only that pairing goes: it is given up if it is under way, and its removal
+    /// is tried again until it succeeds, without an [`Event::ForgetFailed`]. Automatic pairing under way then
     /// leaves the device alone for 30 s, and prefers any other gamepad to it.
     Forget(DeviceId),
 }
@@ -123,6 +132,8 @@ pub enum Event {
     /// A search cannot start on any adapter. It is tried again until it is stopped; the failure
     /// is reported again only when it changes.
     SearchFailed(Failure),
+    /// The search reported as failed goes on after all, or is not wanted any more.
+    SearchRecovered,
     PairingStarted(DeviceId),
     /// To be answered by [`Command::Confirm`] or [`Command::CancelPairing`].
     Confirm {
@@ -190,6 +201,8 @@ struct Delays {
     pairable: Duration,
     /// Between two attempts to connect a device just paired.
     connect: Duration,
+    /// Before BlueZ is asked again to trust or to remove a gamepad paired automatically.
+    settlement: Duration,
 }
 
 const DELAYS: Delays = Delays {
@@ -203,6 +216,7 @@ const DELAYS: Delays = Delays {
     code: Duration::from_secs(90),
     pairable: Duration::from_secs(2),
     connect: Duration::from_secs(1),
+    settlement: Duration::from_secs(10),
 };
 
 /// Follows BlueZ and serves `commands` until their channel closes. BlueZ and the bus may come
@@ -271,6 +285,7 @@ enum Done {
     SearchStopped(u64),
     PairableSet(OwnedObjectPath, bool, Result<(), Failure>),
     Paired(u64, Result<(), Failure>),
+    Trusted(OwnedObjectPath, Result<(), Failure>),
     Removed(Removal, Result<(), Failure>),
 }
 
@@ -337,14 +352,22 @@ impl Service {
                 let result = bluez.set_pairable(&adapter, on).await;
                 Done::PairableSet(adapter, on, result)
             }),
-            Effect::Pair { serial, device } => {
+            Effect::Pair {
+                serial,
+                device,
+                trust,
+            } => {
                 let (cancel, cancelled) = async_channel::bounded(1);
                 self.pairing = Some(cancel);
-                self.start(
-                    async move { Done::Paired(serial, bluez.pair(&device, cancelled).await) },
-                );
+                self.start(async move {
+                    Done::Paired(serial, bluez.pair(&device, trust, cancelled).await)
+                });
             }
             Effect::CancelPairing => self.pairing = None,
+            Effect::Trust { device } => self.start(async move {
+                let result = bluez.trust(&device).await;
+                Done::Trusted(device, result)
+            }),
             Effect::Remove { device, removal } => self.start(async move {
                 let result = bluez.remove(&device).await;
                 Done::Removed(removal, result)
@@ -378,6 +401,7 @@ impl Service {
                 state.pairable_set(&adapter, on, result, now);
             }
             Done::Paired(serial, result) => state.paired(serial, result, now),
+            Done::Trusted(device, result) => state.trusted(&device, result, now),
             Done::Removed(removal, result) => state.removed(removal, result, now),
         }
     }

@@ -31,8 +31,9 @@ Item {
     readonly property real step: tileWidth + metrics.profileTileGap
     readonly property int fit: metrics.profileColumns(available)
     readonly property bool overflows: tiles > fit
-    // What a column leaves around its disc for the focus ring.
-    readonly property int ringRoom: Math.ceil(metrics.focusGap + metrics.focusRingWidth)
+    // What a column leaves around its disc for the focus ring, at the size the
+    // focused tile grows to.
+    readonly property int ringRoom: Math.ceil(metrics.focusGap + metrics.focusRingWidth + tileWidth * (Tokens.tileFocusScale - 1) / 2)
     // The height with a name on two lines, whatever the names are.
     readonly property real fullHeight: tileWidth - 2 * ringRoom + metrics.space3 + 2 * metrics.labelLine
     property int first: 0
@@ -56,7 +57,7 @@ Item {
     implicitHeight: row.implicitHeight
 
     Behavior on scroll {
-        enabled: !root.shell.reducedMotion
+        enabled: !Motion.reduced
 
         SpringAnimation {
             spring: Tokens.scrollSpring

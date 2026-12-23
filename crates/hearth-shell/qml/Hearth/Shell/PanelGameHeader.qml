@@ -17,7 +17,7 @@ Row {
 
     spacing: metrics.space4
 
-    GameArt {
+    GamePicture {
         width: root.metrics.panelArt
         metrics: root.metrics
         shell: root.shell

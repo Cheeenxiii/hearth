@@ -21,6 +21,7 @@ What each part knows:
 - **The engine manifest places the buttons of each system**: `[buttons.<system>.original]` names the button at each position. The matching layout follows from it and from the labels: a button goes to the one with the same mark. `[buttons.<system>.matching]` places those whose mark no controller has: C and Z of the Mega Drive go to the right and left shoulders.
 - **A controller without the console's marks keeps the original layout**: one with crosses and circles, for a console other than the PlayStation, and one whose family is unknown. Nothing matches there, and guessing would move buttons for no reason.
 - **The setting** is "Buttons in games", in Settings > Controllers: "Original layout" (default) or "Matching labels". It belongs to the console, not to a profile, like every setting of controllers ([0029](0029-player-profiles.md)).
+- **A game may have its own layout**, in its options: the setting (default), either of its two values, or a layout the player makes, which holds one position for each button of the console, whatever the controller. Two buttons never share a position: a button put where another is trades places with it. The player chooses by the buttons of the controller in hand, what each does in the game, and not by those of the console, as the Switch, the PlayStation 5 and the Xbox do. The layout is kept by game id beside the setting. The manifest says which buttons there are; a layout that does not have exactly those is not used.
 
 "The button follows its label" of [0009](0009-inputplumber-and-standard-hardware-knowledge.md) keeps its meaning for the shell: InputPlumber's capability maps give positions, and hints show the label at that position.
 
@@ -44,7 +45,7 @@ InputPlumber reserves a target button for the source button that pressed it unti
 - A change of focus costs one more method call per controller when a layout is in use. The two are ordered for the game: it sees no event under a wrong profile. The shell may see one, in the milliseconds between the change of mode and the profile's return.
 - When InputPlumber refuses a change, or does not answer for two seconds, the change is made again after a second, until it succeeds. A game whose profile is refused gets its events all the same, under the profile before it: a wrong button is better than none. A game whose events cannot be withdrawn keeps its profile until they are. A change nobody answers holds the game's events for as long as InputPlumber hangs, as it did before; level 2 does not cover it.
 - InputPlumber releases every button of its virtual gamepad when a profile is loaded, so nothing stays held in the game.
-- The choice of each button for one game is the same request with other data, and needs nothing more from the compositor.
+- The layout of one game is the same request with other data: the compositor does not know which setting it comes from.
 - A new engine manifest places the buttons of its systems; `cargo xtask cores check` asks for it.
 - Level 1 covers the layouts and the profiles written, level 2 when they are loaded, against a fake InputPlumber. Unverified until level 3: real events through a loaded profile, and the buttons of each controller, which are known from the sources of the kernel and of InputPlumber.
 

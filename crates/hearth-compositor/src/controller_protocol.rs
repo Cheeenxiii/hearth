@@ -49,6 +49,11 @@ impl Hearth {
     /// Takes what the bridge reports.
     pub fn bridge_event(&mut self, event: Event) {
         match event {
+            Event::Interrupted => {
+                if let Some(shell) = &self.shell {
+                    shell.controllers_interrupted();
+                }
+            }
             Event::Controllers { removed, added } => {
                 let deltas = self.controllers.update(&removed, added);
                 self.apply(deltas);
@@ -89,10 +94,11 @@ impl Hearth {
 
     /// The input of the controller at `device` reached the shell: the shell
     /// is told which controller it is, if it is another one than before.
-    pub fn controller_used(&mut self, device: &str) {
+    pub fn controller_used(&mut self, device: &str) -> Option<ControllerId> {
         if let Some(delta) = self.controllers.activate(device) {
             self.apply(vec![delta]);
         }
+        self.controllers.id_of(device)
     }
 
     /// Carries out the changes the registry reports.

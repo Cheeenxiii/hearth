@@ -76,6 +76,13 @@ QtObject {
     readonly property real buttonPadding: 40 * unit
     readonly property real overlayPanelWidth: 640 * unit
     readonly property real dialogWidth: 800 * unit
+    readonly property real choiceWidth: 640 * unit
+    readonly property real calloutWidth: 400 * unit
+    readonly property real calloutHeight: 72 * unit
+    readonly property real calloutGap: 96 * unit
+    readonly property real calloutLine: 2 * unit
+    readonly property real calloutLineLit: 4 * unit
+    readonly property real calloutDot: 14 * unit
     readonly property real panelPaddingX: 32 * unit
     readonly property real panelPaddingY: 40 * unit
     readonly property real panelFade: 48 * unit
@@ -85,6 +92,8 @@ QtObject {
     readonly property real contentBottom: viewHeight - 100 * unit
     readonly property real tabBarTop: 122 * unit
     readonly property real tabbedContentTop: 224 * unit
+    readonly property real tabPaddingX: 26 * unit
+    readonly property real tabPaddingY: 8 * unit
     readonly property real hintFade: 40 * unit
     readonly property real stageTextWidth: 720 * unit
     readonly property real stageControlWidth: 720 * unit
@@ -96,10 +105,7 @@ QtObject {
     readonly property real sliderTrack: 8 * unit
     readonly property real sliderKnob: 28 * unit
     readonly property real sliderValueWidth: 112 * unit
-    readonly property real controlTrack: 240 * unit
     readonly property real meterHeight: 12 * unit
-    readonly property real tabPaddingX: 26 * unit
-    readonly property real tabPaddingY: 8 * unit
     readonly property real hintGlyphGap: 12 * unit
     readonly property real hintGap: 36 * unit
     readonly property real noticeHeight: 80 * unit
@@ -111,7 +117,6 @@ QtObject {
     readonly property real scrollIndicatorRadius: 2 * unit
     readonly property real playerDot: 40 * unit
     readonly property real readingWidth: 1040 * unit
-    readonly property real bootMessageWidth: 960 * unit
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
     readonly property real rowArt: 56 * unit
@@ -122,8 +127,10 @@ QtObject {
     readonly property real textFieldHeight: 96 * unit
     readonly property real textFieldWidth: 960 * unit
     readonly property real textFieldZone: 220 * unit
-    readonly property real boundaryNudge: 8 * unit
-    readonly property real panelSlide: 24 * unit
+    readonly property real boundaryNudge: 15 * unit
+    readonly property real panelSlide: 110 * unit
+    readonly property real noticeDrop: 66 * unit
+    readonly property real travelEpsilon: 0.1 * unit
     readonly property real burnInShift: 24 * unit
     readonly property int wordmarkSize: Math.round(72 * unit)
     readonly property real companionArt: 420 * unit

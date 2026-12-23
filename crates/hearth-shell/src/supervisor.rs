@@ -41,8 +41,9 @@ use hearth_games::{
 };
 use tracing::{error, info, warn};
 
+use crate::first_boot::{self, Step};
 use crate::library::Library;
-use crate::logind;
+use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
 use crate::profiles;
 use crate::settings::Settings;
@@ -62,6 +63,8 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
+    /// Reports how long the open game has been played.
+    ReadSession,
     /// Releases the inhibitor of sleep and shutdown: the system may go on.
     ReleaseInhibitor,
     /// Takes the inhibitor again.
@@ -70,6 +73,8 @@ pub enum Command {
     Profile(profiles::Request),
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
+    /// Records that the first boot is done up to a step.
+    RecordFirstBoot(Step),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -132,8 +137,8 @@ impl Session {
         }
     }
 
-    /// What the session lasts if the game pauses now.
-    fn at_pause(&self) -> Input {
+    /// What the session lasts by now.
+    fn length(&self) -> Input {
         let running = self
             .running_since
             .map_or(Duration::ZERO, |since| since.elapsed());
@@ -376,6 +381,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
                 false
             }
+            Command::ReadSession => {
+                self.report_session();
+                false
+            }
             Command::Pause => self.pause().await,
             Command::Resume => self.resume().await,
             Command::ReleaseInhibitor => {
@@ -391,6 +400,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 false
             }
             Command::StoreSettings(settings) => self.store(settings).await,
+            Command::RecordFirstBoot(step) => {
+                self.record_first_boot(step).await;
+                false
+            }
             Command::Kill => {
                 self.kill().await;
                 false
@@ -439,6 +452,14 @@ impl<R: Fn(Input)> Supervisor<R> {
         let before = std::mem::replace(&mut self.settings, settings);
         let changed = game_settings(&before) != game_settings(&self.settings);
         changed && !self.settings_owed && self.configure().await
+    }
+
+    async fn record_first_boot(&self, completed: Step) {
+        let file = self.paths.first_boot.clone();
+        match blocking::unblock(move || first_boot::record(&file, completed)).await {
+            Ok(()) => info!(?completed, "first boot step"),
+            Err(error) => error!(%error, "cannot record the first boot"),
+        }
     }
 
     /// Gives the open game the settings; returns whether it ended instead.
@@ -509,7 +530,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         if self.inhibitor.is_some() {
             return;
         }
-        match logind::inhibit().await {
+        match logind::inhibit(Inhibit::Delay).await {
             Ok(fd) => self.inhibitor = Some(fd),
             Err(error) => {
                 error!(%error, "cannot delay sleep and shutdown: games are not saved before them")
@@ -553,15 +574,19 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
+    fn report_session(&self) {
+        if let Some(session) = &self.session {
+            (self.report)(session.length());
+        }
+    }
+
     /// Pauses the current game; returns whether it ended instead, as a game
     /// that cannot write its save does. That end is reported like any other.
     async fn pause(&mut self) -> bool {
         let Some(game) = &self.current else {
             return false;
         };
-        if let Some(session) = &self.session {
-            (self.report)(session.at_pause());
-        }
+        self.report_session();
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
@@ -618,6 +643,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     game: title.id,
                     profile,
                     content: &title.content,
+                    content_dir: title.content_dir.as_deref(),
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,

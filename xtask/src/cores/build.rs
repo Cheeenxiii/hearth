@@ -4,20 +4,21 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{Core, LIBRARY_DIR, MULTITAPS_DIR, Recipe, linked};
+use super::{Core, DATA_DIR, LIBRARY_DIR, MULTITAPS_DIR, Recipe, compiled, linked};
+use crate::licenses::files::copy;
+use crate::licenses::notice;
 use crate::{recreate_dir, repo_root, run_command};
 
 #[derive(clap::Args)]
 pub struct Args {
     /// Directory the cores are installed under, laid out like the image:
-    /// `usr/lib/libretro`, `usr/share/licenses`, `usr/share/hearth/engines` and
-    /// `usr/share/hearth/multitaps`.
+    /// `usr/lib/libretro`, `usr/share/licenses`, `usr/share/hearth/engines`,
+    /// `usr/share/hearth/cores` and `usr/share/hearth/multitaps`.
     #[arg(long, value_name = "DIR")]
     destdir: PathBuf,
     /// What the cores are built with, such as the system's name and version. A
@@ -47,10 +48,10 @@ pub fn run(args: &Args, cores: &[Core]) -> Result<()> {
         } else {
             println!("== {}", core.name);
             let source = build_dir.join("sources").join(&core.name);
-            fetch(&core.recipe, &source)?;
+            fetch(&core.recipe, &source, "https")?;
             apply(&core.patches, &source)?;
-            check_files(&core.recipe, &source)?;
             build(&core.recipe, &source, jobs)?;
+            check_files(&core.recipe, &source)?;
             keep(&core.recipe, &source, &built, &inputs)?;
             fs::remove_dir_all(&source)
                 .with_context(|| format!("failed to remove {}", source.display()))?;
@@ -66,6 +67,9 @@ fn inputs(toolchain: &str, recipe: &str, patches: &[PathBuf]) -> Result<Vec<u8>>
     let mut inputs = vec![
         toolchain.as_bytes().to_owned(),
         include_bytes!("build.rs").to_vec(),
+        include_bytes!("compiled.rs").to_vec(),
+        include_bytes!("../licenses/files.rs").to_vec(),
+        include_bytes!("../licenses/notice.rs").to_vec(),
         recipe.as_bytes().to_owned(),
     ];
     for patch in patches {
@@ -82,8 +86,9 @@ fn is_built(built: &Path, inputs: &[u8]) -> bool {
     fs::read(built.join(INPUTS)).is_ok_and(|kept| kept == inputs)
 }
 
-/// Copies what [`install`] takes from `source` to `built`. The inputs are written
-/// last, so that an interrupted copy is not taken for a built core.
+/// Copies what [`install`] takes from `source` to `built`, with the notices of the
+/// files the library is compiled from. The inputs are written last, so that an
+/// interrupted copy is not taken for a built core.
 fn keep(recipe: &Recipe, source: &Path, built: &Path, inputs: &[u8]) -> Result<()> {
     recreate_dir(built)?;
     let library = source.join(&recipe.output);
@@ -96,6 +101,12 @@ fn keep(recipe: &Recipe, source: &Path, built: &Path, inputs: &[u8]) -> Result<(
     for file in &recipe.license_files {
         copy(&source.join(file), &built.join(LICENSES).join(file), 0o644)?;
     }
+    for (from, to) in &recipe.data {
+        copy(&source.join(from), &built.join(DATA).join(to), 0o644)?;
+    }
+    let notices = notice::collect(source, &compiled::sources(source)?)?;
+    let path = built.join(LICENSES).join(NOTICES);
+    fs::write(&path, notices).with_context(|| format!("failed to write {}", path.display()))?;
     let path = built.join(INPUTS);
     fs::write(&path, inputs).with_context(|| format!("failed to write {}", path.display()))
 }
@@ -105,6 +116,12 @@ const LIBRARY: &str = "core.so";
 
 /// The directory of a kept core's licence files.
 const LICENSES: &str = "licenses";
+
+/// The directory of a kept core's data.
+const DATA: &str = "data";
+
+/// The file of [`LICENSES`] with the notices found in the core's sources.
+const NOTICES: &str = "NOTICES";
 
 /// The cores named, or all of them when none is.
 fn select<'a>(cores: &'a [Core], names: &[String]) -> Result<Vec<&'a Core>> {
@@ -125,15 +142,39 @@ fn select<'a>(cores: &'a [Core], names: &[String]) -> Result<Vec<&'a Core>> {
         .collect()
 }
 
-/// Fetches the recipe's commit, and nothing else, into an empty `source`.
-fn fetch(recipe: &Recipe, source: &Path) -> Result<()> {
+/// Fetches the recipe's commit into an empty `source`, and the commits its
+/// submodules are at if the recipe asks for them, and nothing else. Git uses
+/// no other transport than `transport`, wherever a submodule points to.
+fn fetch(recipe: &Recipe, source: &Path, transport: &str) -> Result<()> {
     recreate_dir(source)?;
-    let git = |args: &[&str]| run_command(Command::new("git").arg("-C").arg(source).args(args));
+    let git = |args: &[&str]| {
+        run_command(
+            Command::new("git")
+                .arg("-C")
+                .arg(source)
+                .args(["-c", "protocol.allow=never", "-c"])
+                .arg(format!("protocol.{transport}.allow=always"))
+                .args(args),
+        )
+    };
     git(&["init", "--quiet"])?;
     git(&["remote", "add", "origin", &recipe.source])?;
     git(&["fetch", "--quiet", "--depth", "1", "origin", &recipe.commit])
         .with_context(|| format!("failed to fetch {} from {}", recipe.commit, recipe.source))?;
-    git(&["checkout", "--quiet", "--detach", &recipe.commit])
+    git(&["checkout", "--quiet", "--detach", &recipe.commit])?;
+    if recipe.submodules {
+        git(&[
+            "submodule",
+            "--quiet",
+            "update",
+            "--init",
+            "--recursive",
+            "--depth",
+            "1",
+        ])
+        .with_context(|| format!("failed to fetch the submodules of {}", recipe.commit))?;
+    }
+    Ok(())
 }
 
 /// Applies `patches` in order to the fetched source.
@@ -151,12 +192,19 @@ fn apply(patches: &[PathBuf], source: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Checks that the files the recipe names exist in the fetched source.
+/// Checks that the files the recipe names exist once the core is built: a
+/// build may fetch dependencies of its own, pinned by the recipe's commands,
+/// and their licence files with them.
 fn check_files(recipe: &Recipe, source: &Path) -> Result<()> {
-    for file in recipe.license_files.iter().chain(&recipe.unverified) {
+    for file in recipe
+        .license_files
+        .iter()
+        .chain(&recipe.unverified)
+        .chain(recipe.data.keys())
+    {
         ensure!(
             source.join(file).is_file(),
-            "the recipe names {}, which the source at {} does not have",
+            "the recipe names {}, which the built source at {} does not have",
             file.display(),
             recipe.commit
         );
@@ -216,7 +264,14 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
         0o755,
     )?;
     let licenses = destdir.join("usr/share/licenses").join(&core.name);
-    for file in &core.recipe.license_files {
+    let notices = Path::new(NOTICES);
+    for file in core
+        .recipe
+        .license_files
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([notices])
+    {
         copy(
             &built.join(LICENSES).join(file),
             &licenses.join(file),
@@ -234,20 +289,17 @@ fn install(core: &Core, built: &Path, destdir: &Path) -> Result<()> {
         &engines.join(format!("{}.toml", core.name)),
         0o644,
     )?;
+    let data = destdir
+        .join(DATA_DIR.trim_start_matches('/'))
+        .join(&core.name);
+    for file in core.recipe.data.values() {
+        copy(&built.join(DATA).join(file), &data.join(file), 0o644)?;
+    }
     if let Some(multitaps) = &core.multitaps {
         let to = destdir.join(MULTITAPS_DIR.trim_start_matches('/'));
         copy(multitaps, &to.join(format!("{}.toml", core.name)), 0o644)?;
     }
     Ok(())
-}
-
-fn copy(from: &Path, to: &Path, mode: u32) -> Result<()> {
-    let parent = to.parent().context("an install path has no parent")?;
-    fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
-    fs::copy(from, to)
-        .with_context(|| format!("failed to copy {} to {}", from.display(), to.display()))?;
-    fs::set_permissions(to, fs::Permissions::from_mode(mode))
-        .with_context(|| format!("failed to set the mode of {}", to.display()))
 }
 
 #[cfg(test)]
@@ -326,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn the_files_a_recipe_names_must_exist_in_the_source() -> Result<()> {
+    fn the_files_a_recipe_names_must_exist_in_the_built_source() -> Result<()> {
         let recipe = Recipe::parse(RECIPE)?;
         let source = tempfile::tempdir()?;
         let error = |source: &Path| {
@@ -342,6 +394,84 @@ mod tests {
         fs::create_dir(source.path().join("src"))?;
         fs::write(source.path().join("src/font.c"), "")?;
         check_files(&recipe, source.path())
+    }
+
+    /// A Git repository at `directory` with one commit: a file `name`, and the
+    /// repository `submodule` at `externals/library` if there is one. Returns
+    /// the commit.
+    fn repository(directory: &Path, name: &str, submodule: Option<&Path>) -> Result<String> {
+        let git = |args: &[&str]| -> Result<String> {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(directory)
+                .args(["-c", "protocol.file.allow=always"])
+                .args(["-c", "user.name=test", "-c", "user.email=test@example.org"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()?;
+            ensure!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        };
+        fs::create_dir(directory)?;
+        git(&["init", "--quiet"])?;
+        fs::write(directory.join(name), name)?;
+        git(&["add", name])?;
+        if let Some(submodule) = submodule {
+            let url = submodule.to_str().context("a path that is not UTF-8")?;
+            git(&[
+                "submodule",
+                "--quiet",
+                "add",
+                "--",
+                url,
+                "externals/library",
+            ])?;
+        }
+        git(&["commit", "--quiet", "--message", "test"])?;
+        git(&["rev-parse", "HEAD"])
+    }
+
+    /// A core `core.c` whose submodule holds `library.c`, and the recipe that
+    /// fetches it.
+    fn core_with_a_submodule(directory: &Path) -> Result<Recipe> {
+        let (core, library) = (directory.join("core"), directory.join("library"));
+        repository(&library, "library.c", None)?;
+        let mut recipe = Recipe::parse(RECIPE)?;
+        recipe.commit = repository(&core, "core.c", Some(&library))?;
+        recipe.source = core
+            .to_str()
+            .context("a path that is not UTF-8")?
+            .to_owned();
+        Ok(recipe)
+    }
+
+    #[test]
+    fn submodules_are_fetched_when_the_recipe_asks_for_them() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut recipe = core_with_a_submodule(directory.path())?;
+        let source = directory.path().join("source");
+        let library = source.join("externals/library/library.c");
+
+        fetch(&recipe, &source, "file")?;
+        assert!(source.join("core.c").is_file());
+        assert!(!library.exists());
+
+        recipe.submodules = true;
+        fetch(&recipe, &source, "file")?;
+        assert!(library.is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn a_source_on_another_transport_is_refused() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let recipe = core_with_a_submodule(directory.path())?;
+        assert!(fetch(&recipe, &directory.path().join("source"), "https").is_err());
+        Ok(())
     }
 
     #[test]
@@ -383,12 +513,19 @@ mod tests {
         assert!(!is_built(&built, &current), "the library is missing");
 
         fs::write(source.path().join("core.so"), "library")?;
+        fs::write(source.path().join("core.c"), "// Copyright Someone\n")?;
+        fs::write(source.path().join("core.o"), "")?;
+        fs::write(source.path().join("core.d"), "core.o: core.c\n")?;
         keep(&recipe, source.path(), &built, &current)?;
         assert!(is_built(&built, &current));
         assert_eq!(fs::read_to_string(built.join(LIBRARY))?, "library");
         assert_eq!(
             fs::read_to_string(built.join(LICENSES).join("LICENSE"))?,
             "licence"
+        );
+        assert_eq!(
+            fs::read_to_string(built.join(LICENSES).join(NOTICES))?,
+            "core.c\n\n// Copyright Someone\n"
         );
 
         let changed = RECIPE.replace("0756", "0757");

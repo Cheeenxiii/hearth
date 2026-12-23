@@ -19,12 +19,12 @@ Changes: cropped to a square and scaled to 384 pixels.
 | `hawk.jpg` | Havik op besneeuwde tak van pijnboom | <https://id.rijksmuseum.nl/200413806> |
 | `heron-in-snow.jpg` | Reiger in sneeuw | <https://id.rijksmuseum.nl/200496643> |
 | `kingfisher.jpg` | Kingfisher in snow | <https://id.rijksmuseum.nl/200414631> |
-| `long-eared-owl.jpg` | Ransuil in ginkgo | <https://id.rijksmuseum.nl/200413704> |
 | `macaw.jpg` | Rode en een blauwe papegaai | <https://id.rijksmuseum.nl/200473967> |
 | `mandarin-duck.jpg` | Mandarijneenden | <https://id.rijksmuseum.nl/200413876> |
 | `monkey.jpg` | Aap in kakiboom | <https://id.rijksmuseum.nl/200413744> |
 | `night-heron.jpg` | Kwak op boomstronk | <https://id.rijksmuseum.nl/200413736> |
-| `owl.jpg` | Ransuil op kale boomtak | <https://id.rijksmuseum.nl/200473960> |
+| `owl-in-ginkgo.jpg` | Ransuil in ginkgo | <https://id.rijksmuseum.nl/200413704> |
+| `owl-on-bare-branch.jpg` | Ransuil op kale boomtak | <https://id.rijksmuseum.nl/200473960> |
 | `pigeon.jpg` | Twee duiven op herfsttak | <https://id.rijksmuseum.nl/200413727> |
 | `puppy.jpg` | Jonge hond | <https://id.rijksmuseum.nl/200413735> |
 | `rabbit.jpg` | Konijnen bij volle maan | <https://id.rijksmuseum.nl/200496640> |

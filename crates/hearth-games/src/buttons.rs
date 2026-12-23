@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// A button of a gamepad, in the positions of the Linux gamepad specification.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Position {
     South,
@@ -45,7 +45,7 @@ impl Position {
 }
 
 /// A button of a console's own controller, by the mark on it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GameButton {
     A,
@@ -72,7 +72,7 @@ pub enum GameButton {
 }
 
 /// The marks on the face buttons of the player's controller.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ButtonMarks {
     /// Not known.
     Unknown,
@@ -120,6 +120,47 @@ pub enum ButtonLayout {
     Matching,
 }
 
+/// Where each button of a console is on the player's controller; no two are at
+/// one place.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ButtonPlaces(BTreeMap<GameButton, Position>);
+
+impl ButtonPlaces {
+    /// The console's buttons, each with its place.
+    pub fn iter(&self) -> impl Iterator<Item = (GameButton, Position)> {
+        self.0.iter().map(|(&button, &place)| (button, place))
+    }
+
+    pub fn get(&self, button: GameButton) -> Option<Position> {
+        self.0.get(&button).copied()
+    }
+
+    /// The console's button at `place`, if any.
+    pub fn at(&self, place: Position) -> Option<GameButton> {
+        self.iter()
+            .find_map(|(button, at)| (at == place).then_some(button))
+    }
+
+    /// Moves `button` to `place`; the button that was there takes its old one.
+    pub fn put(&mut self, button: GameButton, place: Position) {
+        let Some(old) = self.get(button) else {
+            return;
+        };
+        for at in self.0.values_mut().filter(|at| **at == place) {
+            *at = old;
+        }
+        self.0.insert(button, place);
+    }
+
+    /// A place that two buttons share.
+    fn shared(&self) -> Option<Position> {
+        Position::ALL
+            .into_iter()
+            .find(|position| self.0.values().filter(|&place| place == position).count() > 1)
+    }
+}
+
 /// What a game sees for each button of the player's controller, in the order of
 /// [`Position::ALL`]; none for a button that does nothing in the game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -137,7 +178,7 @@ impl Default for SeenButtons {
 #[serde(deny_unknown_fields)]
 pub struct ConsoleButtons {
     /// Where the engine reads each button.
-    original: BTreeMap<GameButton, Position>,
+    original: ButtonPlaces,
     /// Where the matching layout has the buttons whose mark no controller has,
     /// when it is not where the original one has them.
     #[serde(default)]
@@ -160,11 +201,11 @@ impl ConsoleButtons {
     /// Checks that no layout has two buttons at one place, and that every
     /// matching place is of use.
     pub(crate) fn check(&self) -> Result<(), ButtonsError> {
-        if let Some(place) = shared_place(&self.original) {
+        if let Some(place) = self.original.shared() {
             return Err(ButtonsError::SharedOriginalPlace(place));
         }
         for &button in self.matching.keys() {
-            if !self.original.contains_key(&button) {
+            if !self.original.0.contains_key(&button) {
                 return Err(ButtonsError::NotAnOriginalButton(button));
             }
             if ButtonMarks::ALL
@@ -175,7 +216,7 @@ impl ConsoleButtons {
             }
         }
         for marks in ButtonMarks::ALL {
-            if let Some(place) = shared_place(&self.places(ButtonLayout::Matching, marks)) {
+            if let Some(place) = self.places(ButtonLayout::Matching, marks).shared() {
                 return Err(ButtonsError::SharedMatchingPlace { place, marks });
             }
         }
@@ -184,55 +225,44 @@ impl ConsoleButtons {
 
     /// The console's buttons, each with its place in the original layout.
     pub fn original(&self) -> impl Iterator<Item = (GameButton, Position)> {
-        self.original
-            .iter()
-            .map(|(&button, &position)| (button, position))
+        self.original.iter()
     }
 
     /// Where `layout` has each button on a controller with `marks`. The
     /// matching layout is the original one on a controller that has the marks
     /// of none of the console's buttons.
-    fn places(&self, layout: ButtonLayout, marks: ButtonMarks) -> BTreeMap<GameButton, Position> {
+    pub fn places(&self, layout: ButtonLayout, marks: ButtonMarks) -> ButtonPlaces {
         let is_marked = self
-            .original
-            .keys()
-            .any(|&button| marks.position(button).is_some());
+            .original()
+            .any(|(button, _)| marks.position(button).is_some());
         if layout == ButtonLayout::Original || !is_marked {
             return self.original.clone();
         }
-        self.original()
-            .map(|(button, original)| {
-                let place = marks
-                    .position(button)
-                    .or_else(|| self.matching.get(&button).copied())
-                    .unwrap_or(original);
-                (button, place)
-            })
-            .collect()
+        let places = self.original().map(|(button, original)| {
+            let place = marks
+                .position(button)
+                .or_else(|| self.matching.get(&button).copied())
+                .unwrap_or(original);
+            (button, place)
+        });
+        ButtonPlaces(places.collect())
     }
 
-    /// What the game sees for each button of a controller with `marks` under
-    /// `layout`. A button with none of the console's on it stays itself, unless
-    /// the game would take it for one of the console's.
-    pub fn seen(&self, layout: ButtonLayout, marks: ButtonMarks) -> SeenButtons {
-        let places = self.places(layout, marks);
-        SeenButtons(Position::ALL.map(|position| {
-            let button = places.iter().find(|&(_, &place)| place == position);
-            match button {
-                Some((button, _)) => self.original.get(button).copied(),
-                None => {
-                    (!self.original.values().any(|&place| place == position)).then_some(position)
-                }
-            }
+    /// Whether `places` has every button of the console, and no other, each at
+    /// a place of its own.
+    pub fn accepts(&self, places: &ButtonPlaces) -> bool {
+        places.0.keys().eq(self.original.0.keys()) && places.shared().is_none()
+    }
+
+    /// What the game sees for each button of a controller with the console's
+    /// buttons at `places`. A button with none of them on it stays itself,
+    /// unless the game would take it for one of the console's.
+    pub fn seen(&self, places: &ButtonPlaces) -> SeenButtons {
+        SeenButtons(Position::ALL.map(|position| match places.at(position) {
+            Some(button) => self.original.get(button),
+            None => (!self.original().any(|(_, place)| place == position)).then_some(position),
         }))
     }
-}
-
-/// A place that two buttons share.
-fn shared_place(places: &BTreeMap<GameButton, Position>) -> Option<Position> {
-    Position::ALL
-        .into_iter()
-        .find(|position| places.values().filter(|&place| place == position).count() > 1)
 }
 
 #[cfg(test)]
@@ -253,6 +283,10 @@ mod tests {
         Ok(buttons)
     }
 
+    fn seen(console: &ConsoleButtons, layout: ButtonLayout, marks: ButtonMarks) -> SeenButtons {
+        console.seen(&console.places(layout, marks))
+    }
+
     /// The buttons that change, with what the game sees for them.
     fn changes(seen: SeenButtons) -> Vec<(Position, Option<Position>)> {
         Position::ALL
@@ -268,7 +302,7 @@ mod tests {
             let console = console(manifest)?;
             for marks in ButtonMarks::ALL {
                 assert_eq!(
-                    console.seen(ButtonLayout::Original, marks),
+                    seen(&console, ButtonLayout::Original, marks),
                     SeenButtons::default()
                 );
             }
@@ -280,11 +314,15 @@ mod tests {
     fn the_matching_layout_puts_a_on_the_button_marked_a() -> TestResult {
         let console = console(NES)?;
         assert_eq!(
-            changes(console.seen(ButtonLayout::Matching, ButtonMarks::Xbox)),
+            changes(seen(&console, ButtonLayout::Matching, ButtonMarks::Xbox)),
             [(South, Some(East)), (East, Some(South))]
         );
         assert_eq!(
-            changes(console.seen(ButtonLayout::Matching, ButtonMarks::Nintendo)),
+            changes(seen(
+                &console,
+                ButtonLayout::Matching,
+                ButtonMarks::Nintendo
+            )),
             []
         );
         Ok(())
@@ -293,7 +331,11 @@ mod tests {
     #[test]
     fn buttons_without_a_counterpart_take_their_matching_place() -> TestResult {
         assert_eq!(
-            changes(console(SIX_BUTTONS)?.seen(ButtonLayout::Matching, ButtonMarks::Xbox)),
+            changes(seen(
+                &console(SIX_BUTTONS)?,
+                ButtonLayout::Matching,
+                ButtonMarks::Xbox
+            )),
             [
                 (South, Some(West)),
                 (East, Some(South)),
@@ -303,7 +345,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            changes(console(SIX_BUTTONS)?.seen(ButtonLayout::Matching, ButtonMarks::Nintendo)),
+            changes(seen(
+                &console(SIX_BUTTONS)?,
+                ButtonLayout::Matching,
+                ButtonMarks::Nintendo
+            )),
             [
                 (East, Some(West)),
                 (North, Some(L1)),
@@ -322,7 +368,11 @@ mod tests {
              cross = \"east\"\ncircle = \"south\"\nsquare = \"north\"\ntriangle = \"west\"\n",
         )?;
         assert_eq!(
-            changes(console.seen(ButtonLayout::Matching, ButtonMarks::PlayStation)),
+            changes(seen(
+                &console,
+                ButtonLayout::Matching,
+                ButtonMarks::PlayStation
+            )),
             [
                 (South, Some(East)),
                 (East, Some(South)),
@@ -338,7 +388,7 @@ mod tests {
         let console = console(SIX_BUTTONS)?;
         for marks in [ButtonMarks::Unknown, ButtonMarks::PlayStation] {
             assert_eq!(
-                console.seen(ButtonLayout::Matching, marks),
+                seen(&console, ButtonLayout::Matching, marks),
                 SeenButtons::default()
             );
         }
@@ -349,9 +399,38 @@ mod tests {
     fn a_place_that_a_button_left_does_nothing() -> TestResult {
         let console = console("[original]\na = \"west\"\nb = \"south\"\n")?;
         assert_eq!(
-            changes(console.seen(ButtonLayout::Matching, ButtonMarks::Xbox)),
+            changes(seen(&console, ButtonLayout::Matching, ButtonMarks::Xbox)),
             [(South, Some(West)), (East, Some(South)), (West, None)]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_button_put_on_another_takes_its_place() -> TestResult {
+        let console = console(NES)?;
+        let mut places = console.places(ButtonLayout::Original, ButtonMarks::Xbox);
+        places.put(GameButton::A, South);
+        assert_eq!(
+            changes(console.seen(&places)),
+            [(South, Some(East)), (East, Some(South))]
+        );
+        places.put(GameButton::A, R1);
+        assert_eq!(
+            changes(console.seen(&places)),
+            [(South, None), (East, Some(South)), (R1, Some(East))]
+        );
+        assert!(console.accepts(&places));
+        Ok(())
+    }
+
+    #[test]
+    fn places_of_another_console_are_not_accepted() -> TestResult {
+        let six = console(SIX_BUTTONS)?;
+        let two = console(NES)?;
+        let places = two.places(ButtonLayout::Original, ButtonMarks::Unknown);
+        assert!(!six.accepts(&places));
+        let shared: ButtonPlaces = toml::from_str("a = \"east\"\nb = \"east\"")?;
+        assert!(!two.accepts(&shared));
         Ok(())
     }
 

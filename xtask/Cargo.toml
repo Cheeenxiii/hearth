@@ -13,10 +13,14 @@ clap.workspace = true
 goblin = { version = "0.10", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
 hearth-games = { path = "../crates/hearth-games" }
 hearth-library = { path = "../crates/hearth-library" }
+hearth-test-bluez = { path = "../crates/hearth-test-bluez" }
 hearth-test-inputplumber = { path = "../crates/hearth-test-inputplumber" }
 hearth-test-localed = { path = "../crates/hearth-test-localed" }
+hearth-test-timedated = { path = "../crates/hearth-test-timedated" }
 hearth-test-save = { path = "../crates/hearth-test-save" }
+hearth-test-sysupdate = { path = "../crates/hearth-test-sysupdate" }
 hearth-test-udisks = { path = "../crates/hearth-test-udisks" }
+memchr = "2.8"
 png = "0.18"
 roxmltree = "0.21"
 serde.workspace = true
@@ -25,6 +29,7 @@ spdx = "0.13"
 tempfile.workspace = true
 toml.workspace = true
 vsock.workspace = true
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [lints]
 workspace = true

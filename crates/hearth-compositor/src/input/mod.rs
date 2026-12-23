@@ -9,6 +9,8 @@ pub mod actions;
 pub mod buttons;
 pub mod controllers;
 pub mod inputplumber;
+pub mod keyboard;
+pub mod keyboards;
 pub mod raw;
 pub mod sources;
 pub mod touch;

@@ -4,19 +4,21 @@
 //! evdev events through the host's own mapping, so the tests need no device.
 
 use anyhow::{Context as _, ensure};
+use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode};
 use hearth_games::{GameButton, Position};
 
 use crate::games::{self, GameBoy, GameBoyBoard, Region};
-use crate::input::layout::{Button, Layout};
+use crate::input::layout::{Button, Layout, Side};
 use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{Controller, Memory};
 use crate::machine::Machine;
 use crate::multitap::Multitaps;
 use crate::{
-    BLASTEM, Core, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL, core_directory, manifest,
-    manifest_values,
+    BLASTEM, Core, MELONDS_DS, MESEN, MESEN_S, MGBA, SAMEBOY, SAMEBOY_COLOR, SERIAL,
+    core_directory, manifest, manifest_values,
 };
+use crate::{nds, psp};
 
 /// Frames for the game to start, its sound included. A Game Boy first shows the
 /// logo of the cartridge for about two seconds.
@@ -25,6 +27,18 @@ const START_FRAMES: usize = 180;
 const REACTION_FRAMES: usize = 6;
 /// The end of a stick's travel, which reports -32768 to 32767.
 const PUSHED: i32 = 32767;
+
+/// The right stick, pushed by parts of its travel.
+pub fn right_stick(x: f32, y: f32) -> [InputEvent; 2] {
+    let axis = |axis: AbsoluteAxisCode, part: f32| {
+        let value = (part * PUSHED as f32) as i32;
+        InputEvent::new(EventType::ABSOLUTE.0, axis.0, value)
+    };
+    [
+        axis(AbsoluteAxisCode::ABS_RX, x),
+        axis(AbsoluteAxisCode::ABS_RY, y),
+    ]
+}
 
 /// A trigger reports 0 to 255.
 const TRIGGER_MAX: i32 = 255;
@@ -51,14 +65,14 @@ type Listed = &'static str;
 
 /// A control of the player's controller.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Control {
+pub enum Control {
     Key(KeyCode),
     /// An axis moved to a value; at rest it is 0.
     Axis(AbsoluteAxisCode, i32),
 }
 
 impl Control {
-    fn event(self, pressed: bool) -> InputEvent {
+    pub fn event(self, pressed: bool) -> InputEvent {
         match self {
             Control::Key(key) => InputEvent::new(EventType::KEY.0, key.code(), pressed.into()),
             Control::Axis(axis, value) => InputEvent::new(
@@ -70,27 +84,31 @@ impl Control {
     }
 }
 
-const SOUTH: Control = Control::Key(KeyCode::BTN_SOUTH);
-const EAST: Control = Control::Key(KeyCode::BTN_EAST);
+pub const SOUTH: Control = Control::Key(KeyCode::BTN_SOUTH);
+pub const EAST: Control = Control::Key(KeyCode::BTN_EAST);
 // The codes of the left and top buttons on an Xbox controller.
-const WEST: Control = Control::Key(KeyCode::BTN_NORTH);
-const NORTH: Control = Control::Key(KeyCode::BTN_WEST);
-const L1: Control = Control::Key(KeyCode::BTN_TL);
-const R1: Control = Control::Key(KeyCode::BTN_TR);
-const L2: Control = Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX);
-const R2: Control = Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX);
-const L3: Control = Control::Key(KeyCode::BTN_THUMBL);
-const R3: Control = Control::Key(KeyCode::BTN_THUMBR);
-const SELECT: Control = Control::Key(KeyCode::BTN_SELECT);
-const START: Control = Control::Key(KeyCode::BTN_START);
-const UP: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, -1);
-const DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, 1);
-const LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0X, -1);
-const RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0X, 1);
-const STICK_UP: Control = Control::Axis(AbsoluteAxisCode::ABS_Y, -PUSHED);
-const STICK_DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_Y, PUSHED);
-const STICK_LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_X, -PUSHED);
-const STICK_RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_X, PUSHED);
+pub const WEST: Control = Control::Key(KeyCode::BTN_NORTH);
+pub const NORTH: Control = Control::Key(KeyCode::BTN_WEST);
+pub const L1: Control = Control::Key(KeyCode::BTN_TL);
+pub const R1: Control = Control::Key(KeyCode::BTN_TR);
+pub const L2: Control = Control::Axis(AbsoluteAxisCode::ABS_Z, TRIGGER_MAX);
+pub const R2: Control = Control::Axis(AbsoluteAxisCode::ABS_RZ, TRIGGER_MAX);
+pub const L3: Control = Control::Key(KeyCode::BTN_THUMBL);
+pub const R3: Control = Control::Key(KeyCode::BTN_THUMBR);
+pub const SELECT: Control = Control::Key(KeyCode::BTN_SELECT);
+pub const START: Control = Control::Key(KeyCode::BTN_START);
+pub const UP: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, -1);
+pub const DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0Y, 1);
+pub const LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0X, -1);
+pub const RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_HAT0X, 1);
+pub const STICK_UP: Control = Control::Axis(AbsoluteAxisCode::ABS_Y, -PUSHED);
+pub const STICK_DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_Y, PUSHED);
+pub const STICK_LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_X, -PUSHED);
+pub const STICK_RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_X, PUSHED);
+pub const RIGHT_STICK_UP: Control = Control::Axis(AbsoluteAxisCode::ABS_RY, -PUSHED);
+pub const RIGHT_STICK_DOWN: Control = Control::Axis(AbsoluteAxisCode::ABS_RY, PUSHED);
+pub const RIGHT_STICK_LEFT: Control = Control::Axis(AbsoluteAxisCode::ABS_RX, -PUSHED);
+pub const RIGHT_STICK_RIGHT: Control = Control::Axis(AbsoluteAxisCode::ABS_RX, PUSHED);
 
 /// The game shifts the controller's bits in as they come: A, B, Select, Start,
 /// up, down, left, right.
@@ -372,6 +390,50 @@ const MD_FOUR_WAY_PLAY: Console = Console {
     ..MD
 };
 
+/// The bits the two processors read, inverted: A, B, Select, Start, right, left,
+/// up, down, R, L, X, Y from bit 0. Then, as they are, the lid and the
+/// microphone: the player closes the console with L2 and blows with L3.
+const NDS: Console = Console {
+    core: &MELONDS_DS,
+    file_name: "game.nds",
+    rom: |_| nds::buttons_rom(),
+    buttons: |ram, _| u32::from(u16::from_le_bytes([ram[0], ram[1]]) ^ 0xFFF) & 0x3FFF,
+    players: 1,
+    multitap: None,
+    marks: &[
+        (GameButton::A, 0x001),
+        (GameButton::B, 0x002),
+        (GameButton::Select, 0x004),
+        (GameButton::Start, 0x008),
+        (GameButton::R, 0x100),
+        (GameButton::L, 0x200),
+        (GameButton::X, 0x400),
+        (GameButton::Y, 0x800),
+    ],
+    controls: &[
+        (EAST, 0x001),
+        (SOUTH, 0x002),
+        (SELECT, 0x004),
+        (START, 0x008),
+        (RIGHT, 0x010),
+        (LEFT, 0x020),
+        (UP, 0x040),
+        (DOWN, 0x080),
+        (R1, 0x100),
+        (L1, 0x200),
+        (NORTH, 0x400),
+        (WEST, 0x800),
+        (L2, 0x1000),
+        (R2, 0),
+        (L3, 0x2000),
+        (R3, 0),
+        (STICK_RIGHT, 0x010),
+        (STICK_LEFT, 0x020),
+        (STICK_UP, 0x040),
+        (STICK_DOWN, 0x080),
+    ],
+};
+
 /// The console running its game.
 struct Running {
     console: &'static Console,
@@ -381,8 +443,12 @@ struct Running {
 impl Running {
     fn start(console: &'static Console, region: Region) -> anyhow::Result<Running> {
         let pads = vec![controller(console.core.name)?; console.players];
-        let mut machine =
-            Machine::load(console.core, console.file_name, (console.rom)(region), pads)?;
+        let mut machine = Machine::load(
+            console.core.name,
+            console.file_name,
+            (console.rom)(region),
+            pads,
+        )?;
         if let Some(game) = console.multitap {
             let path = core_directory(console.core.name).join("multitaps.toml");
             let multitaps = Multitaps::read(&path)?;
@@ -390,7 +456,7 @@ impl Running {
             ensure!(!devices.is_empty(), "{} has no {game}", path.display());
             machine.core.connect(&Controller::of_ports(devices));
         }
-        machine.run(START_FRAMES);
+        machine.run(START_FRAMES)?;
         Ok(Running { console, machine })
     }
 
@@ -407,14 +473,24 @@ impl Running {
     }
 }
 
-/// A controller with the layout of the core's engine manifest.
-fn controller(name: &str) -> anyhow::Result<Mapper> {
-    let buttons = manifest_values(name, "--button")?
+/// A controller with the layout of the core's engine manifest, in which the
+/// button of the stylus presses nothing.
+pub fn controller(name: &str) -> anyhow::Result<Mapper> {
+    let mut buttons = manifest_values(name, "--button")?
         .iter()
         .map(|button| button.parse::<Button>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(anyhow::Error::msg)?;
-    let stick = manifest_values(name, "--stick-moves-dpad")? == ["true"];
+    for position in manifest_values(name, "--stylus")? {
+        buttons.push(Button::unused(
+            position.parse().map_err(anyhow::Error::msg)?,
+        ));
+    }
+    let stick = manifest_values(name, "--dpad-stick")?
+        .first()
+        .map(|side| Side::from_str(side, false))
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     Ok(Mapper::from_snapshot(
         FaceCodes::Xbox,
@@ -423,6 +499,8 @@ fn controller(name: &str) -> anyhow::Result<Mapper> {
         &[
             axis(AbsoluteAxisCode::ABS_X, -PUSHED - 1, PUSHED),
             axis(AbsoluteAxisCode::ABS_Y, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_RX, -PUSHED - 1, PUSHED),
+            axis(AbsoluteAxisCode::ABS_RY, -PUSHED - 1, PUSHED),
             axis(AbsoluteAxisCode::ABS_Z, 0, TRIGGER_MAX),
             axis(AbsoluteAxisCode::ABS_RZ, 0, TRIGGER_MAX),
         ],
@@ -447,10 +525,14 @@ fn control_at(position: Position) -> Control {
     }
 }
 
-/// The engine manifest names every button of the console at the place where
-/// [`check_controls`] finds it.
-fn check_marks(console: &Console) -> anyhow::Result<()> {
-    let engine = manifest(console.core.name)?;
+/// The engine manifest of the core `name` places each of the console's `marks`
+/// on the control that presses the same button in `controls`.
+fn check_marks(
+    name: &str,
+    marks: &[(GameButton, u32)],
+    controls: &[(Control, u32)],
+) -> anyhow::Result<()> {
+    let engine = manifest(name)?;
     for &system in engine.systems() {
         let buttons = engine
             .buttons(system)
@@ -459,15 +541,11 @@ fn check_marks(console: &Console) -> anyhow::Result<()> {
             .original()
             .map(|(button, position)| {
                 let control = control_at(position);
-                let pressed = console
-                    .controls
-                    .iter()
-                    .find(|&&(other, _)| other == control);
+                let pressed = controls.iter().find(|&&(other, _)| other == control);
                 (button, pressed.map(|&(_, pressed)| pressed))
             })
             .collect();
-        let mut expected: Vec<_> = console
-            .marks
+        let mut expected: Vec<_> = marks
             .iter()
             .map(|&(button, pressed)| (button, Some(pressed)))
             .collect();
@@ -492,7 +570,7 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
     for port in 0..console.players {
         for &(control, pressed) in console.controls {
             game.machine.player.pads[port].apply(control.event(true));
-            game.machine.run(REACTION_FRAMES);
+            game.machine.run(REACTION_FRAMES)?;
             let mut expected = released.clone();
             expected[port] = pressed;
             let seen = game.buttons()?;
@@ -502,7 +580,7 @@ fn check_controls(console: &'static Console) -> anyhow::Result<()> {
                 port + 1
             );
             game.machine.player.pads[port].apply(control.event(false));
-            game.machine.run(REACTION_FRAMES);
+            game.machine.run(REACTION_FRAMES)?;
             ensure!(game.buttons()? == released, "{control:?} is stuck");
         }
     }
@@ -516,42 +594,50 @@ fn check_speed_and_sound(
     region: Region,
     frames_per_second: f64,
 ) -> anyhow::Result<()> {
-    const FRAMES: usize = 120;
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut game = Running::start(console, region)?;
-    let (_, timing) = game.machine.core.av_info();
+    check_machine_speed_and_sound(&mut game.machine, frames_per_second)
+        .with_context(|| format!("{region:?}"))
+}
+
+/// The game that `machine` runs has the speed `frames_per_second`, and its tone
+/// is heard at the rate the core announces.
+pub fn check_machine_speed_and_sound(
+    machine: &mut Machine,
+    frames_per_second: f64,
+) -> anyhow::Result<()> {
+    const FRAMES: usize = 120;
+    let (_, timing) = machine.core.av_info();
     ensure!(
         (timing.fps - frames_per_second).abs() < 0.5,
-        "{region:?}: {} frames per second",
+        "{} frames per second",
         timing.fps
     );
-    game.machine.player.sound.clear();
-    game.machine.run(FRAMES);
-    let sound = &game.machine.player.sound;
+    machine.player.sound.clear();
+    machine.run(FRAMES)?;
+    let sound = &machine.player.sound;
     let expected = timing.sample_rate * FRAMES as f64 / timing.fps;
     let played = (sound.len() / 2) as f64;
     ensure!(
         (played / expected - 1.0).abs() < 0.02,
-        "{region:?}: {played} samples for {FRAMES} frames, {expected} expected"
+        "{played} samples for {FRAMES} frames, {expected} expected"
     );
     for channel in 0..2 {
         let samples = || sound.iter().skip(channel).step_by(2).copied();
         let (low, high) = (samples().min(), samples().max());
         let swing = i32::from(high.unwrap_or(0)) - i32::from(low.unwrap_or(0));
-        ensure!(
-            swing > 1000,
-            "{region:?}: channel {channel} swings by {swing}"
-        );
+        ensure!(swing > 1000, "channel {channel} swings by {swing}");
     }
     Ok(())
 }
 
 #[test]
 fn manifests_name_the_buttons_where_games_read_them() -> anyhow::Result<()> {
-    for console in [&NES, &SNES, &GBA, &GAME_BOY, &MD] {
-        check_marks(console)?;
+    for console in [&NES, &SNES, &GBA, &GAME_BOY, &MD, &NDS] {
+        check_marks(console.core.name, console.marks, console.controls)?;
     }
-    Ok(())
+    let psp = psp::CONTROLS.map(|(control, buttons, _)| (control, buttons.into()));
+    check_marks(psp::CORE, &psp::MARKS, &psp)
 }
 
 #[test]
@@ -620,6 +706,11 @@ fn mega_drive_controls_of_two_players_with_a_four_way_play() -> anyhow::Result<(
 }
 
 #[test]
+fn nintendo_ds_controls() -> anyhow::Result<()> {
+    check_controls(&NDS)
+}
+
+#[test]
 fn nes_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&NES, Region::America, 60.1)?;
     check_speed_and_sound(&NES, Region::Europe, 50.0)
@@ -648,6 +739,12 @@ fn game_boy_speed_and_sound() -> anyhow::Result<()> {
 fn mega_drive_speed_and_sound() -> anyhow::Result<()> {
     check_speed_and_sound(&MD, Region::America, 59.9)?;
     check_speed_and_sound(&MD, Region::Europe, 49.7)
+}
+
+/// The Nintendo DS has one speed everywhere.
+#[test]
+fn nintendo_ds_speed_and_sound() -> anyhow::Result<()> {
+    check_speed_and_sound(&NDS, Region::America, 59.8)
 }
 
 /// Pulse channel 1 plays 440 Hz; byte `port` of the battery RAM is what the

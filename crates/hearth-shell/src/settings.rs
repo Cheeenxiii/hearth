@@ -1,16 +1,17 @@
 //! The console-wide settings: those the shell applies to games, and those
 //! of its own interface; and the file that keeps them.
 
-use std::fs::{self, File};
-use std::io::{self, Write as _};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
 use std::path::Path;
 
-use hearth_games::{ButtonLayout, Picture, PictureSettings, Surround};
+use hearth_games::{ButtonLayout, ButtonPlaces, GameId, Picture, PictureSettings, Surround};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 use tracing::warn;
 
+use crate::files;
 use crate::state::text_entry::Arrangement;
 use crate::state::{Key, Memory, Mode};
 
@@ -20,6 +21,37 @@ pub struct Settings {
     pub preferences: Preferences,
     /// Which screens are on beside each external display.
     pub displays: Memory,
+    /// The buttons of the games that do not follow the console's setting.
+    pub game_layouts: BTreeMap<GameId, GameLayout>,
+}
+
+/// Where the buttons of one game are.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct GameLayout {
+    #[serde(rename = "layout")]
+    pub choice: LayoutChoice,
+    /// The places the player chose, kept while another layout is in use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom: Option<ButtonPlaces>,
+}
+
+/// The values of "Button layout", for one game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LayoutChoice {
+    /// The console's setting.
+    #[default]
+    Console,
+    Original,
+    Matching,
+    /// The player's own.
+    Custom,
+}
+
+impl LayoutChoice {
+    pub const ALL: [Self; 4] = [Self::Console, Self::Original, Self::Matching, Self::Custom];
+    /// Those there are before the player makes their own.
+    pub const PRESETS: [Self; 3] = [Self::Console, Self::Original, Self::Matching];
 }
 
 /// The settings of the Settings screen, whatever is connected.
@@ -33,10 +65,14 @@ pub struct Preferences {
     pub sleep_after: SleepAfter,
     pub picture: PictureSettings,
     pub buttons_in_games: ButtonLayout,
+    /// Whether the interface has sounds.
+    pub interface_sounds: bool,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
     /// Whether the interface fades where it would move.
     pub reduced_motion: bool,
+    /// None until the player chooses: the one of the language.
+    pub hour_cycle: Option<HourCycle>,
     /// Where the player put the letters of the on-screen keyboard; none
     /// follows the language.
     pub keyboard: Option<Arrangement>,
@@ -50,8 +86,10 @@ impl Default for Preferences {
             sleep_after: SleepAfter::ThirtyMinutes,
             picture: PictureSettings::default(),
             buttons_in_games: ButtonLayout::default(),
+            interface_sounds: true,
             vibration: true,
             reduced_motion: false,
+            hour_cycle: None,
             keyboard: None,
         }
     }
@@ -68,11 +106,16 @@ struct Stored {
     around_the_picture: Surround,
     fill_the_screen: bool,
     buttons_in_games: ButtonLayout,
+    interface_sounds: bool,
     vibration: bool,
     reduced_motion: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    time_format: Option<HourCycle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     keyboard: Option<Arrangement>,
     displays: Vec<StoredDisplay>,
+    /// By game id.
+    game_buttons: BTreeMap<String, GameLayout>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -140,8 +183,10 @@ impl Settings {
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
             buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
+            interface_sounds: reader.take("interface-sounds", default.interface_sounds),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
+            hour_cycle: reader.take("time-format", default.hour_cycle),
             keyboard: reader.take("keyboard", default.keyboard),
         };
         let displays = reader
@@ -150,14 +195,28 @@ impl Settings {
             .filter_map(|display| reader.read::<StoredDisplay>("displays", display))
             .map(|display| (display.key, display.mode))
             .collect();
+        let game_layouts = reader
+            .take::<BTreeMap<String, toml::Value>>("game-buttons", BTreeMap::new())
+            .into_iter()
+            .filter_map(|(game, layout)| {
+                let layout = reader.read("game-buttons", layout)?;
+                match game.parse() {
+                    Ok(game) => Some((game, layout)),
+                    Err(error) => {
+                        warn!(file = %file.display(), %error, "the buttons of a game are ignored");
+                        None
+                    }
+                }
+            })
+            .collect();
         Self {
             preferences,
             displays,
+            game_layouts,
         }
     }
 
-    /// Replaces `file` in one step, so that a power cut leaves the settings
-    /// from before or after.
+    /// Replaces `file`.
     pub fn store(&self, file: &Path) -> io::Result<()> {
         let Preferences {
             ui_scale,
@@ -165,8 +224,10 @@ impl Settings {
             sleep_after,
             picture,
             buttons_in_games,
+            interface_sounds,
             vibration,
             reduced_motion,
+            hour_cycle,
             keyboard,
         } = self.preferences;
         let stored = Stored {
@@ -177,8 +238,10 @@ impl Settings {
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
             buttons_in_games,
+            interface_sounds,
             vibration,
             reduced_motion,
+            time_format: hour_cycle,
             keyboard,
             displays: self
                 .displays
@@ -188,20 +251,27 @@ impl Settings {
                     key: key.clone(),
                 })
                 .collect(),
+            game_buttons: self
+                .game_layouts
+                .iter()
+                .map(|(game, layout)| (game.to_string(), layout.clone()))
+                .collect(),
         };
-        let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        let dir = file.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let mut new = NamedTempFile::new_in(dir)?;
-        new.write_all(text.as_bytes())?;
-        new.as_file().sync_all()?;
-        new.persist(file)?;
-        File::open(dir)?.sync_all()
+        files::replace(file, &stored)
     }
+}
+
+/// How the hours of the day are counted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HourCycle {
+    TwentyFour,
+    Twelve,
 }
 
 /// The steps of "Interface size", each a factor on every size of the
 /// interface (`docs/design/design-system.md`, "Sizes").
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UiScale {
     Standard,
@@ -210,6 +280,8 @@ pub enum UiScale {
 }
 
 impl UiScale {
+    pub const ALL: [Self; 3] = [Self::Standard, Self::Large, Self::Larger];
+
     pub fn factor(self) -> f64 {
         match self {
             Self::Standard => 1.0,
@@ -307,8 +379,10 @@ mod tests {
                 fill_screen: true,
             },
             buttons_in_games: ButtonLayout::Matching,
+            interface_sounds: false,
             vibration: false,
             reduced_motion: true,
+            hour_cycle: Some(HourCycle::Twelve),
             keyboard: Some(Arrangement::Qwertz),
         };
         settings.displays = vec![
@@ -322,6 +396,23 @@ mod tests {
             ),
             (Key::Connector("HDMI-A-1".into()), Mode::ThisScreen),
         ];
+        let custom = toml::from_str("a = \"south\"\nb = \"r1\"")?;
+        settings.game_layouts = BTreeMap::from([
+            (
+                GameId::from_digest([1; 32]),
+                GameLayout {
+                    choice: LayoutChoice::Matching,
+                    custom: None,
+                },
+            ),
+            (
+                GameId::from_digest([2; 32]),
+                GameLayout {
+                    choice: LayoutChoice::Custom,
+                    custom: Some(custom),
+                },
+            ),
+        ]);
         settings.store(&file)?;
         assert_eq!(Settings::load(&file), settings);
 
@@ -347,6 +438,7 @@ picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
 buttons-in-games = "matching"
+interface-sounds = false
 vibration = false
 reduced-motion = true
 keyboard = "azerty"
@@ -362,6 +454,16 @@ connector = "DP-3"
 [[displays]]
 mode = "both"
 identity = { make = "Samsung", model = "S90", serial = "7" }
+
+[game-buttons.0101010101010101010101010101010101010101010101010101010101010101]
+layout = "original"
+custom = { a = "l1", b = "east" }
+
+[game-buttons.0202020202020202020202020202020202020202020202020202020202020202]
+layout = "a layout of a newer version"
+
+[game-buttons.not-a-game]
+layout = "original"
 "#,
         )?;
         let settings = Settings::load(&file);
@@ -377,8 +479,10 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                     fill_screen: true,
                 },
                 buttons_in_games: ButtonLayout::Matching,
+                interface_sounds: false,
                 vibration: false,
                 reduced_motion: true,
+                hour_cycle: None,
                 keyboard: Some(Arrangement::Azerty),
             }
         );
@@ -395,6 +499,17 @@ identity = { make = "Samsung", model = "S90", serial = "7" }
                     Mode::Both
                 ),
             ]
+        );
+        let custom = toml::from_str("a = \"l1\"\nb = \"east\"")?;
+        assert_eq!(
+            settings.game_layouts,
+            BTreeMap::from([(
+                GameId::from_digest([1; 32]),
+                GameLayout {
+                    choice: LayoutChoice::Original,
+                    custom: Some(custom),
+                },
+            )])
         );
         Ok(())
     }

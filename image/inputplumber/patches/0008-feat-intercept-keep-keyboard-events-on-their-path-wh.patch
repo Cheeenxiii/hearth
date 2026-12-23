@@ -1,0 +1,75 @@
+feat(intercept): keep keyboard events on their path when Guide intercepts
+
+In pass mode, a Guide press switched the device to intercept everything.
+Volume keys held at that time had their press sent to the virtual keyboard
+and their release to D-Bus, or the other way round once the overlay set the
+gamepad only mode: the key stayed down for one of the two. Switch to the
+gamepad only mode instead, so that a keyboard event always goes to the
+virtual keyboard.
+
+diff --git a/docs/usage.md b/docs/usage.md
+index e80c2e8..116546c 100644
+--- a/docs/usage.md
++++ b/docs/usage.md
+@@ -85,7 +85,7 @@ input device you want to intercept input from. The intercept mode can be one
+ of three values:
+ 
+ - `0` (NONE) - No inputs are intercepted and re-routed
+-- `1` (PASS) - No inputs are intercepted and re-routed _except_ for gamepad `Guide` events. Upon receiving a gamepad `Guide` event, the device is automatically switched to intercept mode `2` (ALL).
++- `1` (PASS) - No inputs are intercepted and re-routed _except_ for gamepad `Guide` events. Upon receiving a gamepad `Guide` event, the device is automatically switched to intercept mode `3` (GAMEPAD_ONLY).
+ - `2` (ALL) - All inputs are intercepted and re-routed over DBus
+ - `3` (GAMEPAD_ONLY) - All gamepad inputs are intercepted and re-routed over DBus
+ 
+diff --git a/src/cli/device.rs b/src/cli/device.rs
+index 08cd9b9..d7edb1d 100644
+--- a/src/cli/device.rs
++++ b/src/cli/device.rs
+@@ -94,7 +94,7 @@ pub enum TargetsCommand {
+ pub enum InterceptMode {
+     /// No inputs are intercepted and re-routed
+     None,
+-    /// No inputs are intercepted and re-routed except for gamepad Guide events. Upon receiving a gamepad Guide event, the device is automatically switched to intercept mode ALL.
++    /// No inputs are intercepted and re-routed except for gamepad Guide events. Upon receiving a gamepad Guide event, the device is automatically switched to intercept mode GAMEPAD_ONLY.
+     Pass,
+     /// All inputs are intercepted and re-routed over DBus
+     All,
+diff --git a/src/input/composite_device/mod.rs b/src/input/composite_device/mod.rs
+index 7703b27..39b4643 100644
+--- a/src/input/composite_device/mod.rs
++++ b/src/input/composite_device/mod.rs
+@@ -2090,7 +2090,7 @@ impl CompositeDevice {
+         intercept: bool,
+     ) -> Result<bool, Box<dyn Error>> {
+         let cap = event.as_capability();
+-        // Check if we have met the criteria for InterceptMode:Always
++        // Check if we have met the criteria to intercept the gamepad
+         if intercept && self.intercept_activation_caps.contains(&cap) && is_pressed {
+             log::debug!("Found matching intercept event: {:?}", cap);
+             // Stop here if this is a repeat event.
+@@ -2102,7 +2102,7 @@ impl CompositeDevice {
+             self.intercept_active_inputs.push(cap.clone());
+             // Send the intercept target.
+             log::debug!("Found activation chord!");
+-            self.set_intercept_mode(InterceptMode::Always).await;
++            self.set_intercept_mode(InterceptMode::GamepadOnly).await;
+             let target_event =
+                 NativeEvent::new(self.intercept_mode_target_cap.clone(), event.get_value());
+             log::trace!("Release event: {target_event:?}");
+@@ -2147,7 +2147,7 @@ impl CompositeDevice {
+     ) -> Result<bool, Box<dyn Error>> {
+         let cap = event.as_capability();
+         // Process the event depending on the intercept mode
+-        // Check if we have met the criteria for InterceptMode:Always
++        // Check if we have met the criteria to intercept the gamepad
+         if intercept && self.intercept_activation_caps.contains(&cap) {
+             log::debug!("Found matching intercept event: {:?}", cap);
+             if is_pressed && self.should_hold_intercept_input(&cap) {
+@@ -2174,7 +2174,7 @@ impl CompositeDevice {
+                 }
+                 self.intercept_active_inputs.clear();
+ 
+-                self.set_intercept_mode(InterceptMode::Always).await;
++                self.set_intercept_mode(InterceptMode::GamepadOnly).await;
+                 // Generate a new chord
+                 let event = NativeEvent::new(
+                     self.intercept_mode_target_cap.clone(),

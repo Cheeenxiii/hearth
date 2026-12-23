@@ -4,31 +4,26 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The window of an output beside the primary one: the game focused on home,
+// What an output beside the primary one shows: the game focused on home,
 // or the time and date when home has none; while a game plays, the time and
 // that game's title. It takes no input, and changes with a cross-fade.
-Rectangle {
+WindowContent {
     id: root
 
-    required property ShellController shell
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
             return shell.gameAtRow(shell.libraryFocus);
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 
-    color: Tokens.bgBase
+    // Tiles whose cover is loading.
+    property int loadingCovers: 0
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
+    ready: loadingCovers === 0
 
     // The time over what goes with it, moved every minute to spare the
     // panel.
@@ -71,9 +66,18 @@ Rectangle {
         uiScale: root.shell.uiScale
     }
 
+    Wordmark {
+        anchors.centerIn: parent
+        metrics: metrics
+        opacity: root.shell.firstBootOpen ? 1 : 0
+        visible: opacity > 0
+
+        CrossFade on opacity {}
+    }
+
     ClockBlock {
         clockColor: Tokens.textPrimary
-        opacity: !root.playing && root.focusedGame < 0 ? 1 : 0
+        opacity: !root.playing && !root.shell.firstBootOpen && root.focusedGame < 0 ? 1 : 0
 
         UiText {
             metrics: metrics
@@ -115,7 +119,7 @@ Rectangle {
             textStyle: UiText.Label
             color: Tokens.textTertiary
             //: HOME is the name printed on the button; it stays in capitals.
-            text: qsTr("HOME opens the menu")
+            text: qsTr("Hold HOME for the menu")
         }
     }
 
@@ -152,8 +156,11 @@ Rectangle {
                     name: entry.name
                     hue: entry.hue
                     cover: entry.cover
+                    coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame
+                    onLoadingChanged: root.loadingCovers += loading ? 1 : -1
+                    Component.onDestruction: root.loadingCovers -= loading ? 1 : 0
                 }
 
                 Column {
@@ -193,39 +200,21 @@ Rectangle {
                                 }
                             ]
 
-                            delegate: Item {
-                                id: row
-
+                            // Its text is level with the title.
+                            delegate: MenuRow {
                                 required property var modelData
 
-                                width: parent.width
-                                height: metrics.rowHeight
-
-                                UiText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    text: row.modelData.label
-                                }
-
-                                UiText {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    color: Tokens.textSecondary
-                                    font.features: {
-                                        "pnum": 1
-                                    }
-                                    text: row.modelData.value
-                                }
+                                x: -metrics.rowPadding
+                                width: parent.width + 2 * metrics.rowPadding
+                                metrics: metrics
+                                text: modelData.label
+                                value: modelData.value
+                                cycles: false
                             }
                         }
                     }
                 }
             }
         }
-    }
-
-    ShutdownScene {
-        shell: root.shell
     }
 }

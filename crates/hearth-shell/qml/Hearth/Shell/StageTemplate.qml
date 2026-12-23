@@ -12,12 +12,14 @@ Item {
     required property ShellController shell
     // Whether the screen has the focus, and its edges answer.
     property bool active: false
-    // A Phosphor name, over the title of an empty state.
+    // A Phosphor name, over the title of an empty state or of a failure.
     property string icon: ""
     required property string title
     property string body: ""
     // What the body adds, when something must be put right.
     property string warning: ""
+    // The glyph, large, of the button that the body asks to press.
+    property string glyph: ""
     // The label of the only button of a screen without a control column.
     property string action: ""
     property bool actionFocused: false
@@ -34,7 +36,7 @@ Item {
 
         y: root.metrics.contentTop
         width: parent.width
-        height: root.height - (1080 * root.metrics.unit - root.metrics.contentBottom) - y
+        height: root.metrics.contentBottom - y
         transform: Nudge {
             id: nudge
 
@@ -85,7 +87,8 @@ Item {
                 }
 
                 UiText {
-                    anchors.verticalCenter: lineCount > 1 ? undefined : warningIcon.verticalCenter
+                    // Its first line is level with the icon.
+                    topPadding: (warningIcon.height - root.metrics.bodyLine) / 2
                     width: parent.width - warningIcon.width - parent.spacing
                     metrics: root.metrics
                     color: Tokens.warning
@@ -94,16 +97,24 @@ Item {
                 }
             }
 
+            ButtonGlyph {
+                visible: root.glyph !== ""
+                name: root.glyph
+                size: 2 * root.metrics.glyphSize
+                color: Tokens.textPrimary
+            }
+
             Item {
                 visible: root.action !== ""
-                width: button.width
+                width: parent.width
                 height: root.metrics.space6 - parent.spacing + button.height
 
                 PillButton {
                     id: button
 
                     anchors.bottom: parent.bottom
-                    width: Math.max(root.metrics.buttonStackWidth, implicitWidth)
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     focused: root.actionFocused
                     text: root.action
@@ -127,6 +138,7 @@ Item {
         anchors.bottomMargin: root.metrics.marginBottom + (root.metrics.labelLine - height) / 2
         metrics: root.metrics
         step: root.step
+        steps: 3
     }
 
     Connections {

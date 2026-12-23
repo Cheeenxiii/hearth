@@ -6,9 +6,10 @@
 //! <data>/library/library.sqlite.damaged-<n>  a database found damaged, set aside
 //! <data>/library/library.sqlite.new  its replacement, complete, until it takes its place
 //! <data>/library/games/<game id>/game.<extension>
+//! <data>/library/games/<game id>/content/  the files of a game of several, instead
 //! <data>/library/games/<game id>/cover.<png|jpg>
 //! <data>/library/games/<game id>/sha1  SHA-1 of a game file the catalog did not know
-//! <data>/library/incoming/       imports in progress, emptied when the library opens
+//! <data>/library/incoming/       imports in progress and removals
 //! <data>/saves/                  the saves, as `crate::saves` describes
 //! ```
 //!
@@ -23,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -37,7 +39,10 @@ use crate::database;
 use crate::format::{self, GameFormat};
 use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
 
-const GAME_COLUMNS: &str = "id, system, title, extension, cover, size, added";
+/// The directory of the files of a game of several, in the game's own.
+pub(crate) const CONTENT_DIR: &str = "content";
+
+const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added";
 
 const PLAY_COLUMNS: &str = "favourite, play_seconds, last_played";
 
@@ -63,11 +68,13 @@ pub struct Game {
     pub id: GameId,
     pub system: SystemId,
     pub title: String,
-    /// The game file, as the engine's `{content}`.
+    /// The file the engine opens, its `{content}`.
     pub content: PathBuf,
+    /// The directory of the files of a game of several, `content` among them.
+    pub content_dir: Option<PathBuf>,
     /// The cover image (PNG or JPEG), when the game came with one.
     pub cover: Option<PathBuf>,
-    /// Size of the game file, in bytes.
+    /// Size of the game's files, in bytes.
     pub size: u64,
     pub added: SystemTime,
 }
@@ -86,8 +93,11 @@ pub(crate) struct Installed<'a> {
     pub system: SystemId,
     pub title: &'a str,
     pub extension: &'a str,
+    /// For a game of several files, the path of the one the engine opens.
+    pub entry: Option<&'a str>,
     pub cover: Option<ArtFormat>,
     pub size: u64,
+    pub added: SystemTime,
 }
 
 /// The game library. Methods take `&self` and may be called from several threads: an
@@ -99,6 +109,8 @@ pub struct Library {
     db: Mutex<Connection>,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
+    /// An import runs.
+    pub(crate) importing: AtomicBool,
     /// Held while a game directory moves into or out of `games/` with its row, so that an
     /// import and a removal of the same game never interleave.
     pub(crate) commit_lock: Mutex<()>,
@@ -110,20 +122,19 @@ pub struct Library {
 impl Library {
     /// Opens the library of the player's data directory `data`, creating it if needed;
     /// `catalog` is the directory of catalog files
-    /// ([ADR 0018](../../../docs/adr/0018-game-library.md)). Clears imports interrupted by
-    /// a crash, reconciles the database with the game files, completes the removal of
-    /// profiles and saves, and recovers the profiles of saves without a record. Needs no
-    /// free space when the library exists. Only one `Library` at a time can have a data
-    /// directory open. Blocks on file I/O: call it off the UI thread.
+    /// ([ADR 0018](../../../docs/adr/0018-game-library.md)). Reconciles the database with
+    /// the game files, completes the removal of profiles and saves, and recovers the
+    /// profiles of saves without a record. What a crash left of an import or a removal
+    /// waits for [`Library::clear_leftovers`]. Needs no free space when the library exists.
+    /// Only one `Library` at a time can have a data directory open. Blocks on file I/O:
+    /// call it off the UI thread.
     pub fn open(data: &Path, catalog: &Path) -> Result<Self> {
         let root = data.join("library");
         let saves = data.join("saves");
         fs::create_dir_all(root.join("games"))?;
         fs::create_dir_all(&saves)?;
         sync_dir(data)?;
-        let incoming = root.join("incoming");
-        fs::create_dir_all(&incoming)?;
-        empty_dir(&incoming)?;
+        fs::create_dir_all(root.join("incoming"))?;
 
         let db = database::open(&root.join("library.sqlite"))?;
         let library = Self {
@@ -132,6 +143,7 @@ impl Library {
             catalog: catalog.to_owned(),
             db: Mutex::new(db),
             import_lock: Mutex::new(()),
+            importing: AtomicBool::new(false),
             commit_lock: Mutex::new(()),
             saves_lock: Mutex::new(()),
         };
@@ -353,18 +365,14 @@ impl Library {
         Ok(())
     }
 
-    /// Records a game about to be moved into place, not installed yet.
-    pub(crate) fn record_pending(&self, game: &Installed<'_>) -> Result<()> {
-        self.record(game, SystemTime::now())
-    }
-
     /// Writes the row of a game, not installed if it is new.
-    fn record(&self, game: &Installed<'_>, added: SystemTime) -> Result<()> {
+    pub(crate) fn record(&self, game: &Installed<'_>) -> Result<()> {
         self.db().execute(
-            "INSERT INTO games (id, system, title, extension, cover, size, added, installed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)
+            "INSERT INTO games
+                 (id, system, title, extension, cover, size, added, entry, installed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
              ON CONFLICT (id) DO UPDATE SET system = ?2, title = ?3, extension = ?4,
-                 cover = ?5, size = ?6, added = ?7",
+                 cover = ?5, size = ?6, added = ?7, entry = ?8",
             params![
                 game.id.to_string(),
                 game.system.as_str(),
@@ -372,7 +380,8 @@ impl Library {
                 game.extension,
                 game.cover.map(ArtFormat::extension),
                 sql_size(game.size),
-                unix_seconds(added),
+                unix_seconds(game.added),
+                game.entry,
             ],
         )?;
         Ok(())
@@ -459,17 +468,16 @@ impl Library {
         let Some(game) = Unrecorded::identify(dir, catalog)? else {
             return Ok(false);
         };
-        self.record(
-            &Installed {
-                id,
-                system: game.format.system,
-                title: &game.title,
-                extension: game.format.extension,
-                cover: game.cover,
-                size: game.size,
-            },
-            game.added,
-        )?;
+        self.record(&Installed {
+            id,
+            system: game.format.system,
+            title: &game.title,
+            extension: game.format.extension,
+            entry: None,
+            cover: game.cover,
+            size: game.size,
+            added: game.added,
+        })?;
         self.set_installed(&id, true)?;
         Ok(true)
     }
@@ -489,13 +497,15 @@ impl Library {
         };
         let dir = self.game_dir(&id);
         let extension: String = row.get("extension")?;
+        let entry: Option<String> = row.get("entry")?;
         let cover: Option<String> = row.get("cover")?;
         let size: i64 = row.get("size")?;
         Ok(Some(Game {
             id,
             system,
             title: row.get("title")?,
-            content: dir.join(format!("game.{extension}")),
+            content_dir: entry.is_some().then(|| dir.join(CONTENT_DIR)),
+            content: dir.join(content_path(&extension, entry)),
             cover: cover
                 .as_deref()
                 .and_then(ArtFormat::of_extension)
@@ -503,6 +513,15 @@ impl Library {
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
         }))
+    }
+}
+
+/// The path of the file the engine opens in its game's directory: `entry` below the
+/// directory of a game of several files, the one file of any other.
+fn content_path(extension: &str, entry: Option<String>) -> PathBuf {
+    match entry {
+        Some(entry) => Path::new(CONTENT_DIR).join(entry),
+        None => format!("game.{extension}").into(),
     }
 }
 
@@ -611,25 +630,12 @@ pub(crate) fn decoded<T>(value: rusqlite::Result<T>) -> rusqlite::Result<Option<
     }
 }
 
-/// Deletes everything in `dir`, keeping `dir`, whose recreation could need free space.
-fn empty_dir(dir: &Path) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            fs::remove_dir_all(entry.path())?;
-        } else {
-            fs::remove_file(entry.path())?;
-        }
-    }
-    Ok(())
-}
-
 /// Makes the entries of a directory durable.
 pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     fs::File::open(dir)?.sync_all()
 }
 
-fn sql_size(size: u64) -> i64 {
+pub(crate) fn sql_size(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 

@@ -47,7 +47,7 @@ QuestionDialog {
             }
         }
         subtitlePicture: [
-            GameArt {
+            GamePicture {
                 visible: root.kind === Shell.SwitchDialog
                 width: root.metrics.rowArt
                 radius: root.metrics.radiusSmall
@@ -63,7 +63,7 @@ QuestionDialog {
             }
         ]
 
-        GameArt {
+        GamePicture {
             width: root.metrics.dialogArt
             radius: root.metrics.radiusMedium
             metrics: root.metrics

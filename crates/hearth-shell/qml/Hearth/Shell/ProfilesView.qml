@@ -108,13 +108,6 @@ Item {
         CrossFade on opacity {}
     }
 
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
-
     Connections {
         target: root.shell
         enabled: root.active

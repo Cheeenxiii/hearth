@@ -1,26 +1,26 @@
 import Hearth.Shell
 
-// The controller button that presses a key of the on-screen keyboard;
-// nothing for a key without a button.
+// The controller button that presses a key of the on-screen keyboard; no
+// drawing for a key without a button.
 ControllerGlyph {
     required property int kind
 
-    button: {
+    place: {
         switch (kind) {
         case TextEntryView.BackspaceKey:
-            return HintBar.Context;
+            return Shell.LeftButton;
         case TextEntryView.SpaceKey:
-            return HintBar.Action;
+            return Shell.TopButton;
         case TextEntryView.LeftKey:
-            return HintBar.L1;
+            return Shell.L1Button;
         case TextEntryView.RightKey:
-            return HintBar.R1;
+            return Shell.R1Button;
         case TextEntryView.ShiftKey:
-            return HintBar.L2;
+            return Shell.L2Button;
         case TextEntryView.PageKey:
-            return HintBar.R2;
+            return Shell.R2Button;
         case TextEntryView.DoneKey:
-            return HintBar.Menu;
+            return Shell.StartButton;
         default:
             return -1;
         }

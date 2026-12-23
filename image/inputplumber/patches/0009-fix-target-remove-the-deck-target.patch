@@ -1,0 +1,365 @@
+fix(target): remove the deck target, whose USB crate has no licence
+
+The `deck` target emulates a Steam Deck controller over USB with the crate
+virtual-usb, which is published without a licence, so nothing allows its
+redistribution. The Flydigi Vader 4 Pro, the only device that names this target
+by default, uses `deck-uhid` instead, the same controller over UHID.
+steam_deck.rs stays in the source and is no longer compiled; what `deck-uhid`
+took from it moves to steam_deck_uhid.rs.
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 5452d7f..00e74ec 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -374,15 +374,6 @@ version = "1.0.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b05b61dc5112cbb17e4b6cd61790d9845d13888356391624cbe7e41efeac1e75"
+ 
+-[[package]]
+-name = "colored"
+-version = "3.0.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fde0e0ec90c9dfb3b4b1a0891a7dcd0e2bffde2f7efed5fe7c9bb00e5bfb915e"
+-dependencies = [
+- "windows-sys 0.59.0",
+-]
+-
+ [[package]]
+ name = "compact_str"
+ version = "0.9.0"
+@@ -1042,7 +1033,6 @@ dependencies = [
+  "udev",
+  "uhid-virt",
+  "version-compare",
+- "virtual-usb",
+  "xdg",
+  "zbus",
+  "zbus_macros",
+@@ -1061,16 +1051,6 @@ dependencies = [
+  "syn 2.0.111",
+ ]
+ 
+-[[package]]
+-name = "io-extras"
+-version = "0.18.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2285ddfe3054097ef4b2fe909ef8c3bcd1ea52a8f0d274416caebeef39f04a65"
+-dependencies = [
+- "io-lifetimes 2.0.4",
+- "windows-sys 0.59.0",
+-]
+-
+ [[package]]
+ name = "io-kit-sys"
+ version = "0.4.1"
+@@ -1092,12 +1072,6 @@ dependencies = [
+  "windows-sys 0.48.0",
+ ]
+ 
+-[[package]]
+-name = "io-lifetimes"
+-version = "2.0.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "06432fb54d3be7964ecd3649233cddf80db2832f47fec34c01f65b3d9d774983"
+-
+ [[package]]
+ name = "is_terminal_polyfill"
+ version = "1.70.2"
+@@ -2118,18 +2092,6 @@ version = "0.3.8"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e320a6c5ad31d271ad523dcf3ad13e2767ad8b1cb8f047f75a8aeaf8da139da2"
+ 
+-[[package]]
+-name = "simple_logger"
+-version = "5.1.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "291bee647ce7310b0ea721bfd7e0525517b4468eb7c7e15eb8bd774343179702"
+-dependencies = [
+- "colored",
+- "log",
+- "time",
+- "windows-sys 0.61.2",
+-]
+-
+ [[package]]
+ name = "siphasher"
+ version = "1.0.1"
+@@ -2158,19 +2120,6 @@ dependencies = [
+  "windows-sys 0.60.2",
+ ]
+ 
+-[[package]]
+-name = "socketpair"
+-version = "0.19.8"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "20296a054f6fb573c1f73e49b0e3afd1efcc643548928fc9c21144f5ecf4f7e3"
+-dependencies = [
+- "io-extras",
+- "io-lifetimes 2.0.4",
+- "rustix",
+- "uuid",
+- "windows-sys 0.59.0",
+-]
+-
+ [[package]]
+ name = "static_assertions"
+ version = "1.1.0"
+@@ -2391,14 +2340,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "91e7d9e3bb61134e77bde20dd4825b97c010155709965fedf0f49bb138e52a9d"
+ dependencies = [
+  "deranged",
+- "itoa",
+  "libc",
+  "num-conv",
+  "num_threads",
+  "powerfmt",
+  "serde",
+  "time-core",
+- "time-macros",
+ ]
+ 
+ [[package]]
+@@ -2407,16 +2354,6 @@ version = "0.1.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "40868e7c1d2f0b8d73e4a8c7f0ff63af4f6d19be117e90bd73eb1d62cf831c6b"
+ 
+-[[package]]
+-name = "time-macros"
+-version = "0.2.24"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "30cfb0125f12d9c277f35663a0a33f8c30190f4e4574868a330595412d34ebf3"
+-dependencies = [
+- "num-conv",
+- "time-core",
+-]
+-
+ [[package]]
+ name = "tokio"
+ version = "1.49.0"
+@@ -2525,7 +2462,7 @@ version = "0.9.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "af4e37e9ea4401fc841ff54b9ddfc9be1079b1e89434c1a6a865dd68980f7e9f"
+ dependencies = [
+- "io-lifetimes 1.0.11",
++ "io-lifetimes",
+  "libc",
+  "libudev-sys",
+  "mio",
+@@ -2638,17 +2575,6 @@ version = "0.9.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+ 
+-[[package]]
+-name = "virtual-usb"
+-version = "0.1.0"
+-source = "git+https://github.com/ShadowBlip/virtual-usb-rs.git?rev=5c4c551a23b56f627a36d6775a5876c174be9eb3#5c4c551a23b56f627a36d6775a5876c174be9eb3"
+-dependencies = [
+- "libudev",
+- "packed_struct",
+- "simple_logger",
+- "socketpair",
+-]
+-
+ [[package]]
+ name = "vte"
+ version = "0.14.1"
+@@ -2899,15 +2825,6 @@ dependencies = [
+  "windows-targets 0.52.6",
+ ]
+ 
+-[[package]]
+-name = "windows-sys"
+-version = "0.59.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+-dependencies = [
+- "windows-targets 0.52.6",
+-]
+-
+ [[package]]
+ name = "windows-sys"
+ version = "0.60.2"
+diff --git a/Cargo.toml b/Cargo.toml
+index f8beab7..4bbd5bf 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -143,7 +143,6 @@ tokio = { version = "1.49.0", features = ["full"] }
+ udev = { version = "0.9.3", features = ["mio"] }
+ uhid-virt = "0.0.8"
+ version-compare = "0.2.1"
+-virtual-usb = { git = "https://github.com/ShadowBlip/virtual-usb-rs.git", rev = "5c4c551a23b56f627a36d6775a5876c174be9eb3" }
+ xdg = "3.0.0"
+ zbus = { version = "5.12.0", default-features = false, features = ["tokio"] }
+ zbus_macros = "5.12.0"
+diff --git a/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml b/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml
+index 20949ab..b713cbe 100644
+--- a/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml
++++ b/rootfs/usr/share/inputplumber/devices/60-flydigi_vader_4_pro.yaml
+@@ -43,7 +43,7 @@ source_devices:
+ 
+ # The target input device(s) to emulate by default
+ target_devices:
+-  - deck
++  - deck-uhid
+   - touchpad
+ 
+ capability_map_id: flydigi-vader-4-pro
+diff --git a/rootfs/usr/share/inputplumber/schema/composite_device_v1.json b/rootfs/usr/share/inputplumber/schema/composite_device_v1.json
+index 461be3d..9c266ff 100644
+--- a/rootfs/usr/share/inputplumber/schema/composite_device_v1.json
++++ b/rootfs/usr/share/inputplumber/schema/composite_device_v1.json
+@@ -51,7 +51,7 @@
+           "$ref": "#/definitions/Options"
+         },
+         "target_devices": {
+-          "description": "Target input device(s) to emulate by default. Can be one of ['mouse', 'keyboard', 'gamepad', 'xb360', 'xbox-elite', 'xbox-series', 'deck', 'ds5', 'ds5-edge', 'touchscreen', 'touchpad', '8bitdo-u2'].",
++          "description": "Target input device(s) to emulate by default. Can be one of ['mouse', 'keyboard', 'gamepad', 'xb360', 'xbox-elite', 'xbox-series', 'deck-uhid', 'ds5', 'ds5-edge', 'touchscreen', 'touchpad', '8bitdo-u2'].",
+           "type": "array",
+           "items": {
+             "type": "string",
+@@ -63,7 +63,7 @@
+               "xb360",
+               "xbox-elite",
+               "xbox-series",
+-              "deck",
++              "deck-uhid",
+               "ds5",
+               "ds5-edge",
+               "touchpad",
+diff --git a/rootfs/usr/share/inputplumber/schema/device_profile_v1.json b/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
+index a814f9a..e7f4e68 100644
+--- a/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
++++ b/rootfs/usr/share/inputplumber/schema/device_profile_v1.json
+@@ -27,7 +27,6 @@
+           "items": {
+             "type": "string",
+             "enum": [
+-              "deck",
+               "deck-uhid",
+               "ds5",
+               "ds5-edge",
+diff --git a/src/input/target/mod.rs b/src/input/target/mod.rs
+index 5f04c15..4d73f6e 100644
+--- a/src/input/target/mod.rs
++++ b/src/input/target/mod.rs
+@@ -6,7 +6,6 @@ pub mod dualsense;
+ pub mod horipad_steam;
+ pub mod keyboard;
+ pub mod mouse;
+-pub mod steam_deck;
+ pub mod steam_deck_uhid;
+ pub mod touchpad;
+ pub mod touchscreen;
+@@ -62,7 +61,6 @@ use self::dbus::DBusDevice;
+ use self::dualsense::{DualSenseDevice, DualSenseHardware};
+ use self::keyboard::KeyboardDevice;
+ use self::mouse::MouseDevice;
+-use self::steam_deck::SteamDeckDevice;
+ use self::touchpad::TouchpadDevice;
+ use self::touchscreen::TouchscreenDevice;
+ use self::ultimate_2::Ultimate2WirelessDevice;
+@@ -174,11 +172,6 @@ impl TargetDeviceTypeId {
+                 name: "DBus Device",
+                 device_class: TargetDeviceClass::DBus,
+             },
+-            TargetDeviceTypeId {
+-                id: "deck",
+-                name: "Valve Steam Deck Controller",
+-                device_class: TargetDeviceClass::Gamepad,
+-            },
+             TargetDeviceTypeId {
+                 id: "deck-uhid",
+                 name: "Valve Steam Deck Controller",
+@@ -796,7 +789,6 @@ pub enum TargetDevice {
+     HoripadSteam(TargetDriver<HoripadSteamDevice>),
+     Keyboard(TargetDriver<KeyboardDevice>),
+     Mouse(TargetDriver<MouseDevice>),
+-    SteamDeck(TargetDriver<SteamDeckDevice>),
+     SteamDeckUhid(TargetDriver<SteamDeckUhidDevice>),
+     Touchpad(TargetDriver<TouchpadDevice>),
+     Touchscreen(TargetDriver<TouchscreenDevice>),
+@@ -823,15 +815,6 @@ impl TargetDevice {
+                 let driver = TargetDriver::new(id, device, dbus);
+                 Ok(Self::Debug(driver))
+             }
+-            "deck" => {
+-                let device = SteamDeckDevice::new(persistent_id)?;
+-                let options = TargetDriverOptions {
+-                    poll_rate: Duration::from_millis(4),
+-                    buffer_size: 2048,
+-                };
+-                let driver = TargetDriver::new_with_options(id, device, dbus, options);
+-                Ok(Self::SteamDeck(driver))
+-            }
+             "deck-uhid" => {
+                 let device = SteamDeckUhidDevice::new(persistent_id)?;
+                 let options = TargetDriverOptions {
+@@ -958,7 +941,6 @@ impl TargetDevice {
+             TargetDevice::Ultimate2Wireless(_) => vec!["8bitdo-u2".try_into().unwrap()],
+             TargetDevice::Keyboard(_) => vec!["keyboard".try_into().unwrap()],
+             TargetDevice::Mouse(_) => vec!["mouse".try_into().unwrap()],
+-            TargetDevice::SteamDeck(_) => vec!["deck".try_into().unwrap()],
+             TargetDevice::SteamDeckUhid(_) => vec!["deck-uhid".try_into().unwrap()],
+             TargetDevice::Touchpad(_) => vec!["touchpad".try_into().unwrap()],
+             TargetDevice::Touchscreen(_) => vec!["touchscreen".try_into().unwrap()],
+@@ -985,7 +967,6 @@ impl TargetDevice {
+             TargetDevice::Ultimate2Wireless(device) => Some(device.client()),
+             TargetDevice::Keyboard(device) => Some(device.client()),
+             TargetDevice::Mouse(device) => Some(device.client()),
+-            TargetDevice::SteamDeck(device) => Some(device.client()),
+             TargetDevice::SteamDeckUhid(device) => Some(device.client()),
+             TargetDevice::Touchpad(device) => Some(device.client()),
+             TargetDevice::Touchscreen(device) => Some(device.client()),
+@@ -1005,7 +986,6 @@ impl TargetDevice {
+             TargetDevice::Ultimate2Wireless(device) => device.run().await,
+             TargetDevice::Keyboard(device) => device.run().await,
+             TargetDevice::Mouse(device) => device.run().await,
+-            TargetDevice::SteamDeck(device) => device.run().await,
+             TargetDevice::SteamDeckUhid(device) => device.run().await,
+             TargetDevice::Touchpad(device) => device.run().await,
+             TargetDevice::Touchscreen(device) => device.run().await,
+diff --git a/src/input/target/steam_deck_uhid.rs b/src/input/target/steam_deck_uhid.rs
+index f4570c3..f4bf208 100644
+--- a/src/input/target/steam_deck_uhid.rs
++++ b/src/input/target/steam_deck_uhid.rs
+@@ -45,10 +45,25 @@ use crate::{
+     },
+ };
+ 
+-use super::{
+-    steam_deck::{denormalize_unsigned_to_signed_value, SteamDeckConfig},
+-    InputError, OutputError, TargetInputDevice, TargetOutputDevice,
+-};
++use super::{InputError, OutputError, TargetInputDevice, TargetOutputDevice};
++
++/// Configuration of the target SteamDeck device.
++#[derive(Debug, Clone)]
++pub struct SteamDeckConfig {
++    pub vendor: String,
++    pub name: String,
++    pub product_id: ProductId,
++}
++
++impl Default for SteamDeckConfig {
++    fn default() -> Self {
++        Self {
++            vendor: "InputPlumber".to_string(),
++            name: "Generic Steam Controller".to_string(),
++            product_id: ProductId::Generic,
++        }
++    }
++}
+ 
+ // The minimum interval between button events must wait between
+ // each other for chords.
+@@ -1063,3 +1078,10 @@ impl Debug for SteamDeckUhidDevice {
+             .finish()
+     }
+ }
++
++/// Convert the given normalized unsigned value to the real value based on the given
++/// minimum and maximum axis range.
++pub fn denormalize_unsigned_to_signed_value(normal_value: f64, min: f64, max: f64) -> i16 {
++    let normal_value = (normal_value * 2.0) - 1.0;
++    denormalize_signed_value_i16(normal_value, min, max)
++}

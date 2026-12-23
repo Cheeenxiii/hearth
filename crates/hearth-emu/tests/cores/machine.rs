@@ -3,21 +3,54 @@
 use std::ffi::c_uint;
 use std::path::Path;
 
+use crate::games::Rgb;
+use crate::graphics::Graphics;
 use crate::input::pad::Mapper;
 use crate::libretro::{
-    self, CoreLibrary, DEVICE_ID_JOYPAD_MASK, DEVICE_JOYPAD, Environment, Frame, Frontend,
-    Geometry, OptionOverride, RumbleEffect, Timing,
+    self, CoreLibrary, DEVICE_ANALOG, DEVICE_ID_ANALOG_X, DEVICE_ID_ANALOG_Y,
+    DEVICE_ID_JOYPAD_MASK, DEVICE_INDEX_ANALOG_LEFT, DEVICE_JOYPAD, Environment, Frame, Frontend,
+    Geometry, HardwareFrame, OptionOverride, RumbleEffect, Timing,
 };
-use crate::{Core, core_library, manifest_values};
+use crate::{built_directory, core_library, manifest_values};
 
-/// The players' controllers and what the core plays.
+/// The device of a pointer over the picture, and what is asked of it: the
+/// position, and whether it presses.
+const DEVICE_POINTER: c_uint = 6;
+const POINTER_X: c_uint = 0;
+const POINTER_Y: c_uint = 1;
+const POINTER_PRESSED: c_uint = 2;
+
+/// The players' controllers and pointer, and what the core plays and draws.
 pub struct Player {
     pub pads: Vec<Mapper>,
+    /// Where the first player's pointer presses, if it does.
+    pub pointer: Option<(i16, i16)>,
     pub sound: Vec<i16>,
+    /// The rows of the last picture, in the core's pixel format.
+    pub picture: Vec<u8>,
+}
+
+impl Player {
+    fn pointer(&self, id: c_uint) -> i16 {
+        match (self.pointer, id) {
+            (Some((x, _)), POINTER_X) => x,
+            (Some((_, y)), POINTER_Y) => y,
+            (Some(_), POINTER_PRESSED) => 1,
+            _ => 0,
+        }
+    }
 }
 
 impl Frontend for Player {
-    fn video_frame(&mut self, _: Option<Frame<'_>>) {}
+    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
+        // No frame: the core repeats the last one.
+        let Some(frame) = frame else { return };
+        let row = frame.width as usize * frame.format.bytes_per_pixel();
+        self.picture.clear();
+        for pixels in frame.pixels.chunks(frame.pitch) {
+            self.picture.extend_from_slice(&pixels[..row]);
+        }
+    }
 
     fn audio(&mut self, samples: &[i16]) {
         self.sound.extend_from_slice(samples);
@@ -25,9 +58,17 @@ impl Frontend for Player {
 
     fn poll_input(&mut self) {}
 
-    fn input(&self, port: c_uint, device: c_uint, _: c_uint, id: c_uint) -> i16 {
-        let buttons = match self.pads.get(port as usize) {
-            Some(mapper) if device == DEVICE_JOYPAD => mapper.pad().buttons,
+    fn input(&self, port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16 {
+        if (port, device, index) == (0, DEVICE_POINTER, 0) {
+            return self.pointer(id);
+        }
+        let Some(pad) = self.pads.get(port as usize).map(Mapper::pad) else {
+            return 0;
+        };
+        let buttons = match (device, index, id) {
+            (DEVICE_JOYPAD, ..) => pad.buttons,
+            (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_X) => return pad.left.x,
+            (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_Y) => return pad.left.y,
             _ => return 0,
         };
         if id == DEVICE_ID_JOYPAD_MASK {
@@ -44,53 +85,83 @@ impl Frontend for Player {
     fn set_rumble(&mut self, _: c_uint, _: RumbleEffect, _: u16) -> bool {
         false
     }
+
+    fn powered_off(&mut self) {}
 }
 
 /// A core running a game.
+// Fields drop in order: the core goes before the context it draws with.
 pub struct Machine {
     pub core: libretro::Core,
+    /// For a core that draws with the GPU.
+    graphics: Option<Graphics>,
+    /// The latest frame it drew.
+    frame: Option<HardwareFrame>,
     pub player: Player,
     // Holds the directories the core was given.
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
 }
 
 impl Machine {
-    /// Loads `rom` in the core with the options of its engine manifest. No
+    /// Loads `rom` in the core `name` with the options of its engine manifest. No
     /// frame has run yet.
     pub fn load(
-        core: &Core,
+        name: &str,
         file_name: &str,
         rom: Vec<u8>,
         pads: Vec<Mapper>,
     ) -> anyhow::Result<Machine> {
         let directory = tempfile::tempdir()?;
         let c_path = |path: &Path| std::ffi::CString::new(path.as_os_str().as_encoded_bytes());
-        let options = manifest_values(core.name, "--option")?
+        let options = manifest_values(name, "--option")?
             .iter()
             .map(|option| option.parse::<OptionOverride>())
             .collect::<Result<_, _>>()
             .map_err(anyhow::Error::msg)?;
-        let environment = Environment::new(
-            c_path(directory.path())?,
-            c_path(directory.path())?,
-            options,
-        );
-        let library = CoreLibrary::open(&core_library(core.name)?, environment)?;
+        let system = match manifest_values(name, "--system-dir")?.pop() {
+            Some(system) => built_directory(&system)?,
+            None => directory.path().to_owned(),
+        };
+        let environment = Environment::new(c_path(directory.path())?, c_path(&system)?, options);
+        let library = CoreLibrary::open(&core_library(name)?, environment)?;
         let file = directory.path().join(file_name);
         std::fs::write(&file, &rom)?;
+        let mut core = library.load(&file, Some(rom))?;
+        let mut player = Player {
+            pads,
+            pointer: None,
+            sound: Vec::new(),
+            picture: Vec::new(),
+        };
         Ok(Machine {
-            core: library.load(&file, Some(rom))?,
-            player: Player {
-                pads,
-                sound: Vec::new(),
-            },
-            _directory: directory,
+            graphics: Graphics::start(&mut core, &mut player)?,
+            core,
+            frame: None,
+            player,
+            directory,
         })
     }
 
-    pub fn run(&mut self, frames: usize) {
+    /// Where the core keeps the saves it writes itself.
+    pub fn save_directory(&self) -> &Path {
+        self.directory.path()
+    }
+
+    pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {
         for _ in 0..frames {
-            self.core.run(&mut self.player);
+            if let Some(frame) = self.core.run(&mut self.player)? {
+                self.frame = Some(frame);
+            }
         }
+        Ok(())
+    }
+
+    /// The width of the picture the core last drew with the GPU, and its
+    /// pixels, row by row from the top.
+    pub fn drawn(&self) -> anyhow::Result<Option<(u32, Vec<Rgb>)>> {
+        let (Some(graphics), Some(frame)) = (&self.graphics, &self.frame) else {
+            return Ok(None);
+        };
+        Ok(Some((frame.size.0, graphics.read(frame)?)))
     }
 }

@@ -2,6 +2,16 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_GB" sourcelanguage="en">
 <context>
+    <name>FirstBootView</name>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Import %Ln game</numerusform>
+            <numerusform>Import %Ln games</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ImportChoice</name>
     <message numerus="yes">
         <source>Import %Ln games · %1</source>
@@ -55,6 +65,17 @@
         <translation>
             <numerusform>It is at the front of home. You can unplug the drive.</numerusform>
             <numerusform>They are at the front of home. You can unplug the drive.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ResetDialog</name>
+    <message numerus="yes">
+        <source>%Ln games and every profile with its saves will be deleted. This can&apos;t be undone.</source>
+        <extracomment>%Ln is the number of games on the console.</extracomment>
+        <translation>
+            <numerusform>%Ln game and every profile with its saves will be deleted. This can&apos;t be undone.</numerusform>
+            <numerusform>%Ln games and every profile with its saves will be deleted. This can&apos;t be undone.</numerusform>
         </translation>
     </message>
 </context>

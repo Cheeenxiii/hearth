@@ -14,18 +14,33 @@ Row {
         Accept,
         Back,
         LeftRight,
-        Context,
+        UpDown,
         Action,
-        Menu,
-        L1,
-        R1,
-        L2,
-        R2
+        Menu
     }
 
     required property Metrics metrics
     required property int buttonLabels
     property var hints: []
+
+    // Accept is the south face button, back the east one, action the north
+    // one and menu the one on the right of the middle.
+    function glyph(button) {
+        switch (button) {
+        case HintBar.LeftRight:
+            return "xbox_dpad_horizontal_outline";
+        case HintBar.UpDown:
+            return "xbox_dpad_vertical_outline";
+        case HintBar.Back:
+            return ControllerGlyphs.glyph(Shell.RightButton, buttonLabels);
+        case HintBar.Action:
+            return ControllerGlyphs.glyph(Shell.TopButton, buttonLabels);
+        case HintBar.Menu:
+            return ControllerGlyphs.glyph(Shell.StartButton, buttonLabels);
+        default:
+            return ControllerGlyphs.glyph(Shell.BottomButton, buttonLabels);
+        }
+    }
 
     anchors.bottom: parent.bottom
     anchors.bottomMargin: metrics.marginBottom
@@ -41,9 +56,8 @@ Row {
 
             spacing: root.metrics.hintGlyphGap
 
-            ControllerGlyph {
-                button: hint.modelData.button
-                buttonLabels: root.buttonLabels
+            ButtonGlyph {
+                name: root.glyph(hint.modelData.button)
                 size: root.metrics.glyphSize
                 color: Tokens.textPrimary
             }

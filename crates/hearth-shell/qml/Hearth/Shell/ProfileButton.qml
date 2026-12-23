@@ -31,6 +31,11 @@ Item {
         metrics: root.metrics
         picture: root.shell.avatarSource(root.profile.avatar)
         focused: root.focused && root.showsFocus
+        transform: Lift {
+            target: disc
+            focused: disc.focused
+            focusScale: Tokens.buttonFocusScale
+        }
     }
 
     UiText {

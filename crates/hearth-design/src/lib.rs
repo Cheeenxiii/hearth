@@ -6,11 +6,13 @@
 //! Phosphor icon and `ButtonGlyph` a vendored Kenney button glyph, whose path
 //! data the `Icons` and `Glyphs` singletons serve. `avatars` lists the
 //! pictures of the players' profiles, which the image installs as files.
+//! [`sounds`] holds the vendored interface sounds.
 
 pub mod avatars;
 pub mod bridge;
 pub mod glyphs;
 pub mod icons;
+pub mod sounds;
 mod svg;
 
 /// Registers the `Hearth.Design` module with Qt; called once, before Qt
