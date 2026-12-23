@@ -40,6 +40,9 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Game details | T3 List | [content.md](content.md#game-details) | M3 |
 | Buttons of a game, choice of a button | T9 Controller, T6 Dialog | [content.md](content.md#buttons-of-a-game) | M3 |
 | Favourites | T5 Panel action | [content.md](content.md#game-options) | M3 |
+| Profile button on Home | T1 | [experience.md](experience.md#home) | M5 |
+| Profiles: choose, add, edit, picture, remove; closing a game to change profile | T2 Grid, T3 List, T6 Dialog | [content.md](content.md#profiles) | M5 |
+| Who's playing? | T6 Dialog | [experience.md](experience.md#whos-playing) | M5 |
 | Import from USB: detect, choose, copy, done, rejected files | T4 Stage, notice | [content.md](content.md#import) | M3 |
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | M3 |
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | M1 to M8 |

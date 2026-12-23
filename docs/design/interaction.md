@@ -9,7 +9,7 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 | `accept` | A | Activate the focused element |
 | `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
-| `action` | Y | The screen's single action: sort and filter in the library, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game); nothing elsewhere |
+| `action` | Y | The screen's single action: sort and filter in the library, edit the focused profile in Profiles, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game); nothing elsewhere |
 | `context`, `select` | | No effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
@@ -32,7 +32,7 @@ Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph compon
 | `playstation` | `playstation_button_cross` | `playstation_button_circle` | `playstation5_button_options` | the same | the same |
 | `position` (unknown) | `switch_buttons_down_outline` | `switch_buttons_right_outline` | `xbox_button_menu` | the same | the same |
 
-The keys of the [on-screen keyboard](keyboard.md#controller) show the buttons that press them:
+The keys of the [on-screen keyboard](keyboard.md#controller) and the ends of the tabs show the buttons that press them:
 
 | Family | `context` | `action` | L1, R1 | L2, R2 | `option` |
 |---|---|---|---|---|---|
@@ -52,7 +52,7 @@ The page of the [buttons of a game](content.md#buttons-of-a-game) shows those of
 
 `context` is the left face button and `action` the top one, on every controller ([ADR 0034](../adr/0034-button-layouts-of-games.md)). Read in the sources, not tried on a controller.
 
-A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. Xbox's LS and RS serve for Nintendo's sticks too, whose pressed drawings do not fit the square of a glyph. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
+A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. Xbox's LS and RS serve for Nintendo's sticks too, whose pressed drawings do not fit the square of a glyph. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. It has none for the shoulder buttons either, so an unknown controller shows L1, R1, L2 and R2. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).
 
 ## Navigation repeat
 

@@ -28,12 +28,12 @@ StageTemplate {
     body: {
         if (shell.updateEnd === Shell.ReadyToRestart)
             //: %1 is the version of the system that the update brings.
-            return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.").arg(shell.updateVersion);
+            return qsTr("Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.").arg(shell.updateVersion);
         const version = shell.consoleVersion;
         if (version === "")
-            return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new.");
+            return qsTr("Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new.");
         //: %1 is the version of the system.
-        return qsTr("Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.").arg(version);
+        return qsTr("Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.").arg(version);
     }
 
     Column {
