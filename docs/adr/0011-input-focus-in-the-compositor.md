@@ -1,6 +1,6 @@
 # 0011: Input focus policy lives in the compositor
 
-Status: accepted (2026-12-21), amended (2026-12-22), extended by [0023](0023-controllers-in-the-shell-protocol.md) and, for touch, by [0035](0035-on-screen-keyboard.md). Amends [0009](0009-inputplumber-and-standard-hardware-knowledge.md). Amended by [0038](0038-home-goes-home.md): the mode is not written again while HOME is held in pass mode, and a press of HOME goes home instead of mapping the overlay.
+Status: accepted (2026-12-21), amended (2026-12-22), extended by [0023](0023-controllers-in-the-shell-protocol.md) and, for touch, by [0035](0035-on-screen-keyboard.md). Amends [0009](0009-inputplumber-and-standard-hardware-knowledge.md). Amended by [0038](0038-home-goes-home.md): the mode is not written again while HOME is held in pass mode, and a press of HOME goes home instead of mapping the overlay. Amended by [0041](0041-recipes.md#dimming-and-sleep): an app receives no input while the screen is dimmed or off.
 
 ## Context
 ADR 0009 makes InputPlumber the single owner of controllers and leaves focus routing to "an input broker" without naming the process that runs it. Three facts decide where it belongs:
