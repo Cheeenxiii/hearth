@@ -29,7 +29,7 @@ Working rules for agents and humans.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- One milestone is current at a time, in the [order of the plan](ARCHITECTURE.md#milestones). A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts only when its milestone is the current one. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
+- One milestone is current at a time, in the [order of the plan](ARCHITECTURE.md#milestones). An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts only when its milestone is the current one. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
 - Few agents in parallel, never two on the same component.
 - `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
