@@ -407,7 +407,7 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
 
 /// System unit of the wireless scenario: an access point on the second of two simulated
 /// Wi-Fi radios, in a network namespace of its own, so that the console reaches it only
-/// over the air.
+/// over the air. A cable, `cable0`, leads to the same network.
 const ACCESS_POINT_SERVICE: &str = "hearth-vm-access-point.service";
 
 const ACCESS_POINT_SERVICE_UNIT: &str = "\
@@ -425,13 +425,45 @@ ExecStart=/run/payload/radios/iw phy phy1 set netns name hearth-vm-air
 ExecStart=/usr/bin/ip -n hearth-vm-air link add br0 type bridge
 ExecStart=/usr/bin/ip -n hearth-vm-air address add 10.90.0.1/24 dev br0
 ExecStart=/usr/bin/ip -n hearth-vm-air link set br0 up
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
+ExecStart=/usr/bin/ip link add cable0 type veth peer name port0 netns hearth-vm-air
+ExecStart=/usr/bin/ip -n hearth-vm-air link set port0 master br0 up
 # hostapd derives the addresses of its three networks from this one, which NetworkManager
 # may have changed.
 ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
 # NetworkManager turns every radio of the machine off with the Wi-Fi, this one too.
 ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.service && [ \"$$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled)\" = \"b true\" ]; do sleep 0.2; done'
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
-ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
+";
+
+/// NetworkManager leaves virtual cables alone unless told otherwise.
+const CABLE_CONFIGURATION: &str = "\
+[device-hearth-vm-cable]
+match-device=interface-name:cable0
+managed=1
+";
+
+/// System units of the wireless scenario: restart NetworkManager when the player's session,
+/// which may not, asks for it with a file.
+const NETWORK_RESTART: &str = "hearth-vm-network-restart";
+
+const NETWORK_RESTART_PATH_UNIT: &str = "\
+[Unit]
+Description=Wait for a request to restart NetworkManager (VM wireless scenario)
+ConditionPathExists=!/etc/initrd-release
+
+[Path]
+PathExists=/run/user/1000/hearth-vm-restart-network
+";
+
+const NETWORK_RESTART_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Restart NetworkManager (VM wireless scenario)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm /run/user/1000/hearth-vm-restart-network
+ExecStart=/usr/bin/systemctl restart NetworkManager.service
 ";
 
 /// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
@@ -749,6 +781,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 ADAPTER_SERVICE_UNIT,
             ),
             Credential::new(
+                format!("systemd.extra-unit.{NETWORK_RESTART}.path"),
+                NETWORK_RESTART_PATH_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{NETWORK_RESTART}.service"),
+                NETWORK_RESTART_SERVICE_UNIT,
+            ),
+            Credential::new(
                 "systemd.unit-dropin.NetworkManager.service",
                 LATE_NETWORK_DROPIN,
             ),
@@ -758,7 +798,16 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             ),
             Credential::new(
                 "tmpfiles.extra",
-                session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
+                [
+                    session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
+                    directory("/run/NetworkManager"),
+                    directory("/run/NetworkManager/conf.d"),
+                    file(
+                        "/run/NetworkManager/conf.d/90-cable.conf",
+                        CABLE_CONFIGURATION,
+                    ),
+                ]
+                .concat(),
             ),
         ]),
         Scenario::Controller => credentials.extend([
@@ -871,7 +920,8 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Wireless => {
             let _ = write!(
                 cmdline,
-                " systemd.wants={ACCESS_POINT_SERVICE} systemd.wants={ADAPTER_SERVICE}"
+                " systemd.wants={ACCESS_POINT_SERVICE} systemd.wants={ADAPTER_SERVICE} \
+                 systemd.wants={NETWORK_RESTART}.path"
             );
         }
         Scenario::Play
