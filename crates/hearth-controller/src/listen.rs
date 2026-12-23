@@ -8,7 +8,7 @@ use std::io;
 use std::mem;
 use std::thread;
 
-use gilrs::{Axis, Event, EventType, Gamepad, Gilrs};
+use gilrs::{Axis, Event, EventType, Gamepad, Gilrs, MappingSource};
 use tracing::warn;
 
 use crate::buttons::{Button, Device};
@@ -56,29 +56,75 @@ impl Hand {
     }
 }
 
+/// What the buttons of a controller do for the program.
+#[derive(Debug, Clone, Copy)]
+struct Meanings {
+    hand: Hand,
+    top: gilrs::Button,
+    used: &'static [Button],
+}
+
+impl Meanings {
+    fn of_button(&self, button: gilrs::Button) -> Option<Button> {
+        let meaning = match button {
+            gilrs::Button::DPadUp => Button::Up,
+            gilrs::Button::DPadDown => Button::Down,
+            gilrs::Button::DPadLeft => Button::Left,
+            gilrs::Button::DPadRight => Button::Right,
+            gilrs::Button::South if self.hand.confirms_right => Button::Back,
+            gilrs::Button::East if self.hand.confirms_right => Button::Confirm,
+            gilrs::Button::South => Button::Confirm,
+            gilrs::Button::East => Button::Back,
+            gilrs::Button::Start => Button::Menu,
+            gilrs::Button::LeftTrigger => Button::Previous,
+            gilrs::Button::RightTrigger => Button::Next,
+            _ if button == self.top => Button::Action,
+            _ => return None,
+        };
+        self.used.contains(&meaning).then_some(meaning)
+    }
+
+    fn of_stick(&self, axis: Axis, value: f32) -> Option<Button> {
+        direction(axis, value).filter(|button| self.used.contains(button))
+    }
+}
+
+/// USB vendor id of Sony.
+const SONY: u16 = 0x054c;
+
+/// The top button of a controller. One that SDL does not list has the names of
+/// the kernel, whose drivers give that of the left one to the top one, except
+/// for the controllers of Sony.
+fn top(source: MappingSource, vendor: Option<u16>) -> gilrs::Button {
+    if source == MappingSource::SdlMappings || vendor == Some(SONY) {
+        gilrs::Button::North
+    } else {
+        gilrs::Button::West
+    }
+}
+
 /// Which buttons are down on a controller, and what holds each: a direction
 /// can be held on the pad and on the stick at once.
 #[derive(Debug, Default)]
 struct Down(HashMap<Source, Button>);
 
 impl Down {
-    fn handle(&mut self, event: EventType, hand: Hand, used: &[Button]) -> Vec<Change> {
+    fn handle(&mut self, event: EventType, meanings: &Meanings) -> Vec<Change> {
         match event {
             EventType::ButtonPressed(button, _) => {
-                let meaning = meaning(button, hand).filter(|it| used.contains(it));
-                self.set(Source::Button(button), meaning)
+                self.set(Source::Button(button), meanings.of_button(button))
             }
             EventType::ButtonReleased(button, _) => self.set(Source::Button(button), None),
-            EventType::AxisChanged(axis, value, _) => self.push(axis, value),
+            EventType::AxisChanged(axis, value, _) => self.push(axis, value, meanings),
             EventType::Disconnected => self.let_go(),
             _ => Vec::new(),
         }
     }
 
-    fn push(&mut self, axis: Axis, value: f32) -> Vec<Change> {
+    fn push(&mut self, axis: Axis, value: f32, meanings: &Meanings) -> Vec<Change> {
         let source = Source::Stick(axis);
         let held = self.0.get(&source).copied();
-        let button = direction(axis, value).filter(|button| {
+        let button = meanings.of_stick(axis, value).filter(|button| {
             value.abs() >= STICK_PUSHED || (held == Some(*button) && value.abs() > STICK_RELEASED)
         });
         self.set(source, button)
@@ -110,25 +156,6 @@ impl Down {
 
     fn holds(&self, button: Button) -> bool {
         self.0.values().any(|held| *held == button)
-    }
-}
-
-/// What a button does, whether the program uses it or not.
-fn meaning(button: gilrs::Button, hand: Hand) -> Option<Button> {
-    match button {
-        gilrs::Button::DPadUp => Some(Button::Up),
-        gilrs::Button::DPadDown => Some(Button::Down),
-        gilrs::Button::DPadLeft => Some(Button::Left),
-        gilrs::Button::DPadRight => Some(Button::Right),
-        gilrs::Button::South if hand.confirms_right => Some(Button::Back),
-        gilrs::Button::East if hand.confirms_right => Some(Button::Confirm),
-        gilrs::Button::South => Some(Button::Confirm),
-        gilrs::Button::East => Some(Button::Back),
-        gilrs::Button::North => Some(Button::Action),
-        gilrs::Button::Start => Some(Button::Menu),
-        gilrs::Button::LeftTrigger => Some(Button::Previous),
-        gilrs::Button::RightTrigger => Some(Button::Next),
-        _ => None,
     }
 }
 
@@ -165,11 +192,16 @@ pub fn listen(
             let mut down = HashMap::<usize, Down>::new();
             // Only those plugged in from now on tell it themselves.
             let mut in_hand = Hand::default();
-            let hand_of = |controller: &Gamepad| {
-                let labels = labels::of(controller.vendor_id(), controller.product_id());
-                Hand::new(labels, follows_labels)
+            let meanings_of = |controller: &Gamepad| Meanings {
+                hand: Hand::new(
+                    labels::of(controller.vendor_id(), controller.product_id()),
+                    follows_labels,
+                ),
+                top: top(controller.mapping_source(), controller.vendor_id()),
+                used,
             };
-            let first = controllers.gamepads().next().map(|(_, it)| hand_of(&it));
+            let first = controllers.gamepads().next();
+            let first = first.map(|(_, controller)| meanings_of(&controller).hand);
             if !first
                 .and_then(|hand| change(&mut in_hand, hand))
                 .is_none_or(&report)
@@ -182,12 +214,14 @@ pub fn listen(
                 let Some(Event { id, event, .. }) = controllers.next_event_blocking(None) else {
                     continue;
                 };
-                let hand = hand_of(&controllers.gamepad(id));
+                let meanings = meanings_of(&controllers.gamepad(id));
                 let id = id.into();
-                let changes = down.entry(id).or_default().handle(event, hand, used);
+                let changes = down.entry(id).or_default().handle(event, &meanings);
                 let is_used = event == EventType::Connected
                     || changes.iter().any(|it| matches!(it, Change::Pressed(_)));
-                let new = is_used.then(|| change(&mut in_hand, hand)).flatten();
+                let new = is_used
+                    .then(|| change(&mut in_hand, meanings.hand))
+                    .flatten();
                 let device = Device::Controller(id);
                 let buttons = changes
                     .into_iter()
@@ -210,28 +244,50 @@ fn change(in_hand: &mut Hand, hand: Hand) -> Option<Heard> {
 mod tests {
     use super::*;
 
+    const ALL: &[Button] = &[
+        Button::Up,
+        Button::Down,
+        Button::Left,
+        Button::Right,
+        Button::Confirm,
+        Button::Back,
+        Button::Action,
+        Button::Menu,
+        Button::Previous,
+        Button::Next,
+    ];
+
+    const MEANINGS: Meanings = Meanings {
+        hand: Hand {
+            labels: Labels::Xbox,
+            confirms_right: false,
+        },
+        top: gilrs::Button::North,
+        used: ALL,
+    };
+
     #[test]
     fn a_stick_is_a_direction_until_it_is_back_near_the_middle() {
         let mut down = Down::default();
-        assert_eq!(down.push(Axis::LeftStickX, 0.6), []);
+        assert_eq!(down.push(Axis::LeftStickX, 0.6, &MEANINGS), []);
         assert_eq!(
-            down.push(Axis::LeftStickX, 0.8),
+            down.push(Axis::LeftStickX, 0.8, &MEANINGS),
             [Change::Pressed(Button::Right)]
         );
-        assert_eq!(down.push(Axis::LeftStickX, 0.5), []);
+        assert_eq!(down.push(Axis::LeftStickX, 0.5, &MEANINGS), []);
         assert_eq!(
-            down.push(Axis::LeftStickX, 0.3),
+            down.push(Axis::LeftStickX, 0.3, &MEANINGS),
             [Change::Released(Button::Right)]
         );
-        assert_eq!(down.push(Axis::RightStickX, 1.0), []);
+        assert_eq!(down.push(Axis::RightStickX, 1.0, &MEANINGS), []);
     }
 
     #[test]
     fn a_stick_thrown_to_the_other_side_releases_the_first() {
         let mut down = Down::default();
-        down.push(Axis::LeftStickY, 1.0);
+        down.push(Axis::LeftStickY, 1.0, &MEANINGS);
         assert_eq!(
-            down.push(Axis::LeftStickY, -1.0),
+            down.push(Axis::LeftStickY, -1.0, &MEANINGS),
             [Change::Released(Button::Up), Change::Pressed(Button::Down)]
         );
     }
@@ -239,7 +295,7 @@ mod tests {
     #[test]
     fn a_controller_that_goes_away_releases_its_buttons() {
         let mut down = Down::default();
-        down.push(Axis::LeftStickX, 1.0);
+        down.push(Axis::LeftStickX, 1.0, &MEANINGS);
         assert_eq!(down.let_go(), [Change::Released(Button::Right)]);
         assert_eq!(down.let_go(), []);
     }
@@ -249,11 +305,11 @@ mod tests {
         let pad = Source::Button(gilrs::Button::DPadRight);
         let mut down = Down::default();
         assert_eq!(
-            down.push(Axis::LeftStickX, 1.0),
+            down.push(Axis::LeftStickX, 1.0, &MEANINGS),
             [Change::Pressed(Button::Right)]
         );
         assert_eq!(down.set(pad, Some(Button::Right)), []);
-        assert_eq!(down.push(Axis::LeftStickX, 0.0), []);
+        assert_eq!(down.push(Axis::LeftStickX, 0.0, &MEANINGS), []);
         assert_eq!(down.set(pad, None), [Change::Released(Button::Right)]);
     }
 
@@ -266,9 +322,46 @@ mod tests {
             (Labels::Xbox, true, South, East),
             (Labels::Position, true, South, East),
         ] {
-            let hand = Hand::new(labels, follows_labels);
-            assert_eq!(meaning(confirm, hand), Some(Button::Confirm));
-            assert_eq!(meaning(back, hand), Some(Button::Back));
+            let meanings = Meanings {
+                hand: Hand::new(labels, follows_labels),
+                ..MEANINGS
+            };
+            assert_eq!(meanings.of_button(confirm), Some(Button::Confirm));
+            assert_eq!(meanings.of_button(back), Some(Button::Back));
         }
+    }
+
+    #[test]
+    fn the_action_is_on_the_top_button() {
+        use gilrs::Button::{North, West};
+        const MICROSOFT: u16 = 0x045e;
+        for (source, vendor, top_button, left_button) in [
+            (MappingSource::SdlMappings, MICROSOFT, North, West),
+            (MappingSource::Driver, MICROSOFT, West, North),
+            (MappingSource::Driver, SONY, North, West),
+        ] {
+            let meanings = Meanings {
+                top: top(source, Some(vendor)),
+                ..MEANINGS
+            };
+            assert_eq!(meanings.of_button(top_button), Some(Button::Action));
+            assert_eq!(meanings.of_button(left_button), None);
+        }
+    }
+
+    #[test]
+    fn what_the_program_does_not_use_is_not_heard() {
+        let meanings = Meanings {
+            used: &[Button::Confirm],
+            ..MEANINGS
+        };
+        let mut down = Down::default();
+        assert_eq!(down.push(Axis::LeftStickX, 1.0, &meanings), []);
+        assert_eq!(meanings.of_button(gilrs::Button::Start), None);
+        assert_eq!(meanings.of_button(gilrs::Button::DPadLeft), None);
+        assert_eq!(
+            meanings.of_button(gilrs::Button::South),
+            Some(Button::Confirm)
+        );
     }
 }

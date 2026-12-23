@@ -16,26 +16,47 @@ use hearth_controller::{Change, Heard, listen};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+const USED: &[Button] = &[
+    Button::Confirm,
+    Button::Back,
+    Button::Action,
+    Button::Menu,
+    Button::Previous,
+];
+
+/// The first is one that SDL lists. The second is one of those that the console
+/// makes, and it does not.
 #[test]
 #[ignore = "needs /dev/uinput"]
 fn every_press_of_a_controller_is_heard() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_test_writer().init();
+    for (product, version) in [(0x028e, 0x0114), (0x0b00, 0x0001)] {
+        hear_presses(product, version)?;
+    }
+    Ok(())
+}
+
+fn hear_presses(product: u16, version: u16) -> Result<(), Box<dyn std::error::Error>> {
     let (sender, all_heard) = mpsc::channel();
-    let used = &[Button::Confirm, Button::Back, Button::Action];
-    listen(used, true, move |heard| sender.send(heard).is_ok())?;
+    listen(USED, true, move |heard| sender.send(heard).is_ok())?;
 
     let axis = AbsInfo::new(0, -32768, 32767, 16, 128, 0);
+    // The buttons of the kernel's driver, which SDL counts.
     let mut controller = VirtualDevice::builder()?
         .name("Test controller")
-        .input_id(InputId::new(BusType::BUS_USB, 0x045e, 0x028e, 0x0114))
+        .input_id(InputId::new(BusType::BUS_USB, 0x045e, product, version))
         .with_keys(&AttributeSet::from_iter([
             KeyCode::BTN_SOUTH,
             KeyCode::BTN_EAST,
             KeyCode::BTN_NORTH,
             KeyCode::BTN_WEST,
-            KeyCode::BTN_START,
+            KeyCode::BTN_TL,
+            KeyCode::BTN_TR,
             KeyCode::BTN_SELECT,
+            KeyCode::BTN_START,
             KeyCode::BTN_MODE,
+            KeyCode::BTN_THUMBL,
+            KeyCode::BTN_THUMBR,
         ]))?
         .with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisCode::ABS_X, axis))?
         .with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisCode::ABS_Y, axis))?
@@ -51,17 +72,21 @@ fn every_press_of_a_controller_is_heard() -> Result<(), Box<dyn std::error::Erro
             Heard::Button(_, change) => return Ok::<_, RecvTimeoutError>(change),
         }
     };
+    let mut press =
+        |key: KeyCode, value| controller.emit(&[InputEvent::new(EventType::KEY.0, key.0, value)]);
+    // Not used: it stays down and is not heard.
+    press(KeyCode::BTN_TR, 1)?;
     for (key, button) in [
         (KeyCode::BTN_SOUTH, Button::Confirm),
         (KeyCode::BTN_EAST, Button::Back),
-        // The driver of the Xbox controllers calls the top one so.
+        // The driver calls the top one so.
         (KeyCode::BTN_WEST, Button::Action),
+        (KeyCode::BTN_START, Button::Menu),
+        (KeyCode::BTN_TL, Button::Previous),
     ] {
-        // One that the program does not use is not heard.
-        controller.emit(&[InputEvent::new(EventType::KEY.0, KeyCode::BTN_START.0, 1)])?;
-        controller.emit(&[InputEvent::new(EventType::KEY.0, key.0, 1)])?;
+        press(key, 1)?;
         assert_eq!(hear()?, Change::Pressed(button));
-        controller.emit(&[InputEvent::new(EventType::KEY.0, key.0, 0)])?;
+        press(key, 0)?;
         assert_eq!(hear()?, Change::Released(button));
     }
     assert_eq!(labels, Some(Labels::Xbox));
