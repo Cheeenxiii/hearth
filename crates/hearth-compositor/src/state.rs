@@ -34,6 +34,7 @@ use crate::decoration_protocol;
 use crate::displays::{DisplayId, Displays};
 use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
+use crate::input::keyboards::Keyboards;
 use crate::input::touch::Touch;
 use crate::input::{ButtonLabels, ControllerFocus, UiAction};
 use crate::layout::Layer;
@@ -112,6 +113,7 @@ pub struct Hearth {
     /// The controllers InputPlumber presents as gamepads, and their player
     /// numbers; the shell's objects of them exist while it is bound.
     pub controllers: Registry,
+    pub keyboards: Keyboards,
     pub controller_objects: HashMap<ControllerId, HearthControllerV1>,
     /// The raw input of one controller, while the shell reads it.
     pub input_stream: Option<InputStream>,
@@ -280,6 +282,7 @@ impl Hearth {
             button_labels: ButtonLabels::Position,
             inputplumber,
             controllers: Registry::default(),
+            keyboards: Keyboards::default(),
             controller_objects: HashMap::new(),
             input_stream: None,
             next_input_stream: 0,

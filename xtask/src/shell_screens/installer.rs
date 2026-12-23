@@ -7,9 +7,11 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
+use hearth_test_inputplumber::FakeInputPlumber;
+use hearth_test_udisks::FakeUdisks;
 
 use super::{
-    Captures, Console, ENGLISH, STILL, Session, System, press, qml_warnings, read_log, wait_until,
+    Captures, Console, ENGLISH, STILL, Session, press, qml_warnings, read_log, wait_until,
 };
 
 const DISKS: [(&str, &str, u64); 2] = [
@@ -23,18 +25,13 @@ const PROGRESS: &str =
 /// Goes through the steps, each captured; returns what the checks found.
 pub fn capture_all(
     session: &Session,
+    plumber: &FakeInputPlumber,
+    udisks: &FakeUdisks,
     data: &Path,
     catalog: &Path,
     engines: &Path,
 ) -> Result<Vec<String>> {
-    let System {
-        plumber,
-        udisks,
-        sysupdate,
-        localed,
-        ..
-    } = session.system;
-    localed.set_locale(ENGLISH)?;
+    session.localed.set_locale(ENGLISH)?;
     let directory = session.installation();
     fs::create_dir_all(directory.join("state"))?;
     fs::write(session.kernel_command_line(), "quiet hearth.installer\n")?;
@@ -91,14 +88,14 @@ pub fn capture_all(
     presses(&["ui_guide"])?;
     capture("2-installing-menu")?;
     presses(&["ui_guide"])?;
-    sysupdate.end_installation("failed")?;
+    session.sysupdate.end_installation("failed")?;
     capture("2-failed")?;
     presses(&["ui_accept"])?;
     wait_until(
         || Ok(read_log(&shell_log)?.matches("installing").count() > 1),
         "the installation to start again",
     )?;
-    sysupdate.end_installation("done")?;
+    session.sysupdate.end_installation("done")?;
     capture("3-done")?;
 
     for (name, ..) in DISKS {

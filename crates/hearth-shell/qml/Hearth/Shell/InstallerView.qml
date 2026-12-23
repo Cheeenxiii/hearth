@@ -48,8 +48,12 @@ Item {
         }
     }
 
+    function modelName(disk) {
+        return disk.model || qsTr("Internal storage");
+    }
+
     function diskName(disk) {
-        return (disk.model || qsTr("Internal storage")) + " · " + Strings.size(disk.size);
+        return modelName(disk) + " · " + Strings.size(disk.size);
     }
 
     component Stage: StageTemplate {
@@ -142,7 +146,8 @@ Item {
                 checkColor: rows.length > 1 ? Tokens.textPrimary : Tokens.textSecondary
                 rows: root.shell.installerDisks.map((disk, i) => ({
                             icon: "hard-drive",
-                            text: root.diskName(disk),
+                            text: root.modelName(disk),
+                            value: Strings.size(disk.size),
                             checked: i === root.shell.installerChosen
                         }))
             }

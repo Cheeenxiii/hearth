@@ -20,6 +20,8 @@
 #include <QtWaylandClient/private/qwaylandscreen_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <iterator>
 #include <map>
 #include <utility>
@@ -51,6 +53,8 @@ static_assert(static_cast<std::uint32_t>(ShellAction::L2) == Protocol::action_l2
 static_assert(static_cast<std::uint32_t>(ShellAction::R2) == Protocol::action_r2);
 static_assert(static_cast<std::uint32_t>(ShellAction::Guide) == Protocol::action_guide);
 static_assert(static_cast<std::uint32_t>(ShellAction::Quick) == Protocol::action_quick);
+static_assert(static_cast<std::uint32_t>(ShellAction::L3) == Protocol::action_l3);
+static_assert(static_cast<std::uint32_t>(ShellAction::R3) == Protocol::action_r3);
 static_assert(static_cast<std::uint32_t>(SystemKey::VolumeUp) == Protocol::system_key_volume_up);
 static_assert(static_cast<std::uint32_t>(SystemKey::VolumeDown) == Protocol::system_key_volume_down);
 static_assert(static_cast<std::uint32_t>(SystemKey::Power) == Protocol::system_key_power);
@@ -103,6 +107,7 @@ public:
 protected:
     void hearth_controller_v1_name(const QString &name) override;
     void hearth_controller_v1_connection(std::uint32_t connection) override;
+    void hearth_controller_v1_device(const QString &syspath) override;
     void hearth_controller_v1_active() override;
     void hearth_controller_v1_player(std::uint32_t number) override;
     void hearth_controller_v1_removed() override;
@@ -210,15 +215,16 @@ protected:
     void hearth_shell_v1_foreground(const QString &instance_id) override
     {
         m_host.m_controller.foreground(instance_id);
+        m_host.described(!instance_id.isEmpty());
     }
 
-    void hearth_shell_v1_primary_output(::wl_output *) override
+    void hearth_shell_v1_primary_output(::wl_output *output) override
     {
-        m_host.m_hasOutput = true;
+        m_host.m_primaryOutput = outputName(output);
         m_host.showHome();
     }
 
-    // Nothing waits for these two yet: they are only logged.
+    // Nothing waits for it yet: it is only logged.
     void hearth_shell_v1_output_level(::wl_output *output, wl_fixed_t level) override
     {
         qCInfo(lcHost) << "output" << outputName(output) << "is at level" << wl_fixed_to_double(level);
@@ -226,7 +232,7 @@ protected:
 
     void hearth_shell_v1_retained_frame(::wl_output *output) override
     {
-        qCInfo(lcHost) << "output" << outputName(output) << "shows a retained frame";
+        m_host.m_retainedOutputs.append(outputName(output));
     }
 
     void hearth_shell_v1_controller(::hearth_controller_v1 *controller, std::uint32_t id) override
@@ -236,9 +242,24 @@ protected:
         m_host.m_controller.controllerConnected(id);
     }
 
+    void hearth_shell_v1_controllers_interrupted() override
+    {
+        m_host.m_controller.controllersInterrupted();
+    }
+
     void hearth_shell_v1_controllers_done() override
     {
         m_host.m_controller.controllersDone();
+    }
+
+    void hearth_shell_v1_keyboard(std::uint32_t id, const QString &syspath) override
+    {
+        m_host.m_controller.keyboardConnected(id, syspath);
+    }
+
+    void hearth_shell_v1_keyboard_removed(std::uint32_t id) override
+    {
+        m_host.m_controller.keyboardRemoved(id);
     }
 
     void hearth_shell_v1_display(::hearth_display_v1 *display, std::uint32_t id) override
@@ -280,9 +301,18 @@ protected:
         m_host.m_controller.gameGone(instance_id);
     }
 
-    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time) override
+    void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t time,
+                                ::hearth_controller_v1 *controller) override
     {
-        m_host.m_controller.action(static_cast<ShellAction>(action), state == state_pressed, time);
+        const auto shellAction = static_cast<ShellAction>(action);
+        const bool pressed = state == state_pressed;
+        const auto source = std::find_if(
+            m_controllers.cbegin(), m_controllers.cend(), [&](const auto &it) { return it.second->object() == controller; });
+        if (source == m_controllers.cend()) {
+            m_host.m_controller.action(shellAction, pressed, time);
+        } else {
+            m_host.m_controller.controllerAction(source->first, shellAction, pressed, time);
+        }
     }
 
     void hearth_shell_v1_system_key(std::uint32_t key, std::uint32_t state, std::uint32_t time) override
@@ -336,6 +366,11 @@ void ControllerProxy::hearth_controller_v1_connection(std::uint32_t connection)
     m_controller.controllerConnection(m_id, static_cast<Shell::ControllerConnection>(connection));
 }
 
+void ControllerProxy::hearth_controller_v1_device(const QString &syspath)
+{
+    m_controller.controllerDevice(m_id, syspath);
+}
+
 void ControllerProxy::hearth_controller_v1_active()
 {
     m_controller.controllerActive(m_id);
@@ -358,8 +393,9 @@ void DisplayProxy::hearth_display_v1_removed()
 
 ShellHost::ShellHost(ShellController &controller, ::rust::Box<Finds> finds)
     : m_controller(controller)
-    , m_home(&m_engine, nullptr)
+    , m_home(m_engine)
     , m_menu(&m_engine, nullptr)
+    , m_noController(&m_engine, nullptr)
     , m_notices(&m_engine, nullptr)
 {
     // The engine owns the provider.
@@ -372,17 +408,19 @@ ShellHost::ShellHost(ShellController &controller, ::rust::Box<Finds> finds)
             [this](qint32 delay) { m_tick.start(delay); });
     connect(&m_controller, &ShellController::tickCancelled, &m_tick, &QTimer::stop);
 
+    // The shell runs on without a window, as when the display of a companion
+    // goes before home shows.
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+
     // The compositor makes every window fullscreen, and moves one that names
     // no output with the primary output. Qt names one when it asks for
     // fullscreen itself, so the windows are shown as ordinary ones, without
     // the decorations Qt would draw.
-    for (QQuickView *view : { &m_home, &m_menu, &m_notices }) {
-        view->setFlag(Qt::FramelessWindowHint);
-    }
-    for (QQuickView *layer : { &m_menu, &m_notices }) {
+    for (QQuickView *layer : { &m_menu, &m_noController, &m_notices }) {
         QSurfaceFormat format = layer->format();
         format.setAlphaBufferSize(8);
         layer->setFormat(format);
+        layer->setFlag(Qt::FramelessWindowHint);
         layer->setColor(Qt::transparent);
     }
 }
@@ -420,6 +458,8 @@ bool ShellHost::bind()
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::menuRequested, this, &ShellHost::showMenu,
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::noControllerRequested, this,
+            &ShellHost::showNoController, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::noticesRequested, this, &ShellHost::showNotices,
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::displaysRequested, this,
@@ -427,6 +467,9 @@ bool ShellHost::bind()
                 m_protocol->configureOutputs(serial, enabled, primary);
             },
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::libraryOpened, this, &ShellHost::open,
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::startFailed, this, &ShellHost::fail);
     connect(&m_controller, &ShellController::gameButtonsRequested, this,
             [this](Shell::ButtonLabels labels, const QList<std::uint32_t> &buttons) {
                 m_protocol->setGameButtons(labels, buttons);
@@ -440,23 +483,22 @@ bool ShellHost::bind()
     return true;
 }
 
+void ShellHost::fail()
+{
+    std::_Exit(EXIT_FAILURE);
+}
+
 bool ShellHost::load()
 {
     QCoreApplication::installTranslator(&m_translator);
     applyLanguage();
-    if (!prepare(m_home, "HomeScreen", Protocol::role_home)
-        || !prepare(m_menu, "HomeMenu", Protocol::role_overlay)
-        || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
+    if (!prepareHome(m_home, true)) {
         return false;
     }
-    // The menu window leaves once its panel has slid out, and the notice
-    // window once its last notice has faded out.
-    connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
-    connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
-    // The scene graph may swap on its render thread; readiness is reported
-    // from the event loop.
-    connect(&m_home, &QQuickWindow::frameSwapped, this, [this] { m_controller.started(); },
-            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    connect(&m_home, &HomeWindow::prepared, this, &ShellHost::homePrepared);
+    connect(&m_home, &HomeWindow::revealed, this, [this] { m_controller.started(); },
+            Qt::SingleShotConnection);
+    connect(&m_home, &HomeWindow::covered, this, [this] { m_controller.sceneShown(); });
     // A screen appears once its output is enabled, and goes with it, its
     // companion before Qt would move it to another screen.
     connect(qGuiApp, &QGuiApplication::screenAdded, this, &ShellHost::placeCompanions,
@@ -469,10 +511,63 @@ bool ShellHost::load()
     return true;
 }
 
-bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t role)
+void ShellHost::open()
+{
+    m_open = true;
+    m_home.open();
+    for (const auto &[screen, companion] : m_companions) {
+        companion->open();
+    }
+    if (!prepare(m_menu, "HomeMenu", Protocol::role_overlay)
+        || !prepare(m_noController, "NoController", Protocol::role_overlay)
+        || !prepare(m_notices, "NoticeLayer", Protocol::role_notice)) {
+        fail();
+        return;
+    }
+    // The menu window leaves once its panel has slid out, the no-controller
+    // window once its card has faded out, and the notice window once its last
+    // notice or the level indicator has.
+    connect(m_menu.rootObject(), SIGNAL(dismissed()), this, SLOT(hideMenu()));
+    connect(m_noController.rootObject(), SIGNAL(dismissed()), this, SLOT(hideNoController()));
+    connect(m_notices.rootObject(), SIGNAL(cleared()), this, SLOT(hideNotices()));
+}
+
+void ShellHost::homePrepared()
+{
+    m_firstScreenReady = true;
+    m_controller.screenReady();
+    showHome();
+    placeCompanions();
+}
+
+void ShellHost::described(bool gameInFront)
+{
+    if (!std::exchange(m_described, true)) {
+        m_gameInFront = gameInFront;
+        showHome();
+        QMetaObject::invokeMethod(this, &ShellHost::placeCompanions, Qt::QueuedConnection);
+    }
+}
+
+bool ShellHost::prepareHome(HomeWindow &window, bool primary)
+{
+    if (!prepare(window, "ShellWindow", Protocol::role_home,
+                 { { QStringLiteral("primary"), primary } })) {
+        return false;
+    }
+    window.follow();
+    if (m_open) {
+        window.open();
+    }
+    return true;
+}
+
+bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t role,
+                        QVariantMap properties)
 {
     view.setResizeMode(QQuickView::SizeRootObjectToView);
-    view.setInitialProperties({ { QStringLiteral("shell"), QVariant::fromValue(&m_controller) } });
+    properties.insert(QStringLiteral("shell"), QVariant::fromValue(&m_controller));
+    view.setInitialProperties(properties);
     view.loadFromModule("Hearth.Shell", component);
     if (view.status() != QQuickView::Ready) {
         for (const QQmlError &error : view.errors()) {
@@ -507,6 +602,12 @@ bool ShellHost::prepare(QQuickView &view, const char *component, std::uint32_t r
     return true;
 }
 
+bool ShellHost::isDue(const HomeWindow &window, const QString &output) const
+{
+    return m_firstScreenReady ? window.isPrepared()
+                              : !m_gameInFront && !m_retainedOutputs.contains(output);
+}
+
 // Every string on screen changes at once: the clock's, then those of the
 // views, which are evaluated again.
 void ShellHost::applyLanguage()
@@ -527,7 +628,7 @@ void ShellHost::applyLanguage()
 
 void ShellHost::showHome()
 {
-    if (m_loaded && m_hasOutput) {
+    if (m_loaded && m_described && !m_primaryOutput.isEmpty() && isDue(m_home, m_primaryOutput)) {
         m_home.show();
     }
 }
@@ -541,7 +642,7 @@ void ShellHost::setSecondaryOutputs(const QStringList &connectors)
 
 void ShellHost::placeCompanions()
 {
-    if (!m_loaded) {
+    if (!m_loaded || !m_described) {
         return;
     }
     for (auto companion = m_companions.begin(); companion != m_companions.end();) {
@@ -553,19 +654,28 @@ void ShellHost::placeCompanions()
     const QList<QScreen *> connected = QGuiApplication::screens();
     const QList<QPointer<QScreen>> screens(connected.begin(), connected.end());
     for (const QPointer<QScreen> &screen : screens) {
-        if (!screen || !m_secondaryOutputs.contains(screen->name())
-            || m_companions.count(screen) != 0) {
+        if (!screen || !m_secondaryOutputs.contains(screen->name())) {
             continue;
         }
-        auto companion = std::make_unique<QQuickView>(&m_engine, nullptr);
-        companion->setFlag(Qt::FramelessWindowHint);
-        companion->setScreen(screen);
-        if (prepare(*companion, "Companion", Protocol::role_home)) {
+        // Out of the map while it is shown, so that it outlives its screen.
+        std::unique_ptr<HomeWindow> companion;
+        if (auto placed = m_companions.extract(screen.data())) {
+            companion = std::move(placed.mapped());
+        } else {
+            companion = std::make_unique<HomeWindow>(m_engine);
+            companion->setScreen(screen);
+            if (!prepareHome(*companion, false)) {
+                continue;
+            }
+            connect(companion.get(), &HomeWindow::prepared, this, &ShellHost::placeCompanions,
+                    Qt::QueuedConnection);
+        }
+        if (!companion->isVisible() && isDue(*companion, screen->name())) {
             // Fullscreen names the output, which the companion stays on.
             companion->showFullScreen();
-            if (screen) {
-                m_companions.emplace(screen, std::move(companion));
-            }
+        }
+        if (screen) {
+            m_companions.emplace(screen, std::move(companion));
         }
     }
 }
@@ -601,7 +711,9 @@ void ShellHost::lightScreens()
 void ShellHost::showMenu(bool mapped)
 {
     m_menuMapped = mapped;
-    if (mapped) {
+    // The compositor puts the overlay shown last on top: the menu waits for the
+    // no-controller state to go.
+    if (mapped && !m_noControllerMapped) {
         m_menu.show();
     }
     m_menu.rootObject()->setProperty("mapped", mapped);
@@ -611,6 +723,24 @@ void ShellHost::hideMenu()
 {
     if (!m_menuMapped) {
         m_menu.hide();
+    }
+}
+
+void ShellHost::showNoController(bool mapped)
+{
+    m_noControllerMapped = mapped;
+    if (mapped) {
+        m_noController.show();
+    } else if (m_menuMapped) {
+        m_menu.show();
+    }
+    m_noController.rootObject()->setProperty("mapped", mapped);
+}
+
+void ShellHost::hideNoController()
+{
+    if (!m_noControllerMapped) {
+        m_noController.hide();
     }
 }
 

@@ -1,0 +1,18 @@
+[package]
+name = "hearth-test-bluez"
+description = "Test support: a fake BlueZ"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+async-channel = "2"
+async-io = "2"
+serde.workspace = true
+zbus = "6"
+
+[lints]
+workspace = true

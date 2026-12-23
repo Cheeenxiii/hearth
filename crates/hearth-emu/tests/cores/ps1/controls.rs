@@ -123,7 +123,7 @@ struct Running(Console);
 impl Running {
     fn start(knows: Knows) -> anyhow::Result<Running> {
         let mut console = Console::load(&pads::disc(knows)?, PLAYERS)?;
-        console.run(START_FRAMES);
+        console.run(START_FRAMES)?;
         ensure!(
             close(console.players.picture.pixel((4, 16)), pads::BACKGROUND),
             "the game has not started"
@@ -152,18 +152,18 @@ impl Running {
     }
 
     /// Holds or releases `controls` for `player`.
-    fn hold(&mut self, player: usize, controls: &[Control], held: bool) {
+    fn hold(&mut self, player: usize, controls: &[Control], held: bool) -> anyhow::Result<()> {
         for control in controls {
             self.0.players.pads[player].apply(control.event(held));
         }
-        self.0.run(REACTION_FRAMES);
+        self.0.run(REACTION_FRAMES)
     }
 
     /// Checks that each button presses its own in the game, for its player.
     fn check_buttons(&mut self) -> anyhow::Result<()> {
         for player in 0..PLAYERS {
             for (control, bit) in BUTTONS {
-                self.hold(player, &[control], true);
+                self.hold(player, &[control], true)?;
                 for reader in 0..PLAYERS {
                     let expected = if reader == player { 1 << bit } else { 0 };
                     let seen = self.answer(reader)?.buttons();
@@ -174,7 +174,7 @@ impl Running {
                         reader + 1
                     );
                 }
-                self.hold(player, &[control], false);
+                self.hold(player, &[control], false)?;
                 let left = self.answer(player)?.buttons();
                 ensure!(left == 0, "{control:?} is stuck: {left:#06x}");
             }
@@ -186,13 +186,13 @@ impl Running {
     /// core has a combination that does, which the manifest disables.
     fn check_combination(&mut self) -> anyhow::Result<()> {
         let kind = self.answer(0)?.kind();
-        self.hold(0, &[L1, R1, SELECT], true);
+        self.hold(0, &[L1, R1, SELECT], true)?;
         let seen = self.answer(0)?.kind();
         ensure!(
             seen == kind,
             "L1, R1 and select: {kind:#04x} to {seen:#04x}"
         );
-        self.hold(0, &[L1, R1, SELECT], false);
+        self.hold(0, &[L1, R1, SELECT], false)?;
         Ok(())
     }
 }
@@ -257,10 +257,10 @@ fn a_game_for_the_digital_pad_sees_one() -> anyhow::Result<()> {
             (AbsoluteAxisCode::ABS_X, -PUSHED, LEFT),
         ] {
             let stick = [Control::Axis(axis, value)];
-            game.hold(player, &stick, true);
+            game.hold(player, &stick, true)?;
             let seen = game.answer(player)?.buttons();
             ensure!(seen == 1 << bit, "{stick:?} presses {seen:#06x}");
-            game.hold(player, &stick, false);
+            game.hold(player, &stick, false)?;
         }
     }
     game.check_buttons()?;
@@ -282,7 +282,7 @@ fn a_game_for_the_analog_controller_reads_its_sticks() -> anyhow::Result<()> {
             ensure!(rest.0[byte].abs_diff(0x80) <= 1, "at rest: {rest:02x?}");
             for (value, expected) in [(-PUSHED, 0x00), (PUSHED, 0xFF)] {
                 let stick = [Control::Axis(axis, value)];
-                game.hold(player, &stick, true);
+                game.hold(player, &stick, true)?;
                 let mut moved = rest;
                 moved.0[byte] = expected;
                 let seen = game.answer(player)?;
@@ -291,7 +291,7 @@ fn a_game_for_the_analog_controller_reads_its_sticks() -> anyhow::Result<()> {
                     "{stick:?} of player {}: {seen:02x?}, not {moved:02x?}",
                     player + 1
                 );
-                game.hold(player, &stick, false);
+                game.hold(player, &stick, false)?;
             }
         }
     }
@@ -306,13 +306,13 @@ fn a_game_for_the_analog_controller_runs_its_motors() -> anyhow::Result<()> {
     let left = [Control::Axis(AbsoluteAxisCode::ABS_RX, -PUSHED)];
     let right = [Control::Axis(AbsoluteAxisCode::ABS_RX, PUSHED)];
     for player in 0..PLAYERS {
-        game.hold(player, &left, true);
+        game.hold(player, &left, true)?;
     }
     let still = vec![(0, 0); PLAYERS];
     ensure!(game.0.players.motors == still, "motors run at rest");
     for player in 0..PLAYERS {
         let mut expected = still.clone();
-        game.hold(player, &[SOUTH], true);
+        game.hold(player, &[SOUTH], true)?;
         expected[player] = (0, u16::MAX);
         ensure!(
             game.0.players.motors == expected,
@@ -320,8 +320,8 @@ fn a_game_for_the_analog_controller_runs_its_motors() -> anyhow::Result<()> {
             player + 1,
             game.0.players.motors
         );
-        game.hold(player, &[SOUTH], false);
-        game.hold(player, &right, true);
+        game.hold(player, &[SOUTH], false)?;
+        game.hold(player, &right, true)?;
         expected[player] = (u16::MAX, 0);
         ensure!(
             game.0.players.motors == expected,
@@ -329,7 +329,7 @@ fn a_game_for_the_analog_controller_runs_its_motors() -> anyhow::Result<()> {
             player + 1,
             game.0.players.motors
         );
-        game.hold(player, &left, true);
+        game.hold(player, &left, true)?;
         ensure!(game.0.players.motors == still, "a motor does not stop");
     }
     Ok(())
@@ -339,15 +339,19 @@ fn a_game_for_the_analog_controller_runs_its_motors() -> anyhow::Result<()> {
 fn nothing_of_the_bios_is_seen_or_heard_before_the_game() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut console = Console::load(&game::disc(Television::Ntsc)?, 1)?;
-    let started = (0..START_FRAMES).find(|_| {
-        console.run(1);
-        !console.players.picture.is_black() || console.players.heard
-    });
-    ensure!(started.is_some(), "no picture in {START_FRAMES} frames");
+    let mut started = 0;
+    while console.players.picture.is_black() && !console.players.heard {
+        ensure!(
+            started < START_FRAMES,
+            "no picture in {START_FRAMES} frames"
+        );
+        console.run(1)?;
+        started += 1;
+    }
     let picture = &console.players.picture;
     ensure!(
         close(picture.pixel((4, 16)), game::FIRST),
-        "the first picture, of frame {started:?}, is not the game's: {:?}",
+        "the first picture, of frame {started}, is not the game's: {:?}",
         picture.pixel((4, 16))
     );
     Ok(())

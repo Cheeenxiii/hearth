@@ -6,11 +6,11 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use hearth_test_udisks::FakeDrive;
+use hearth_test_inputplumber::FakeInputPlumber;
+use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use super::{
-    Captures, Console, ENGLISH, STILL, Session, System, fixture, press, qml_warnings, read_log,
-    wait_until,
+    Captures, Console, ENGLISH, STILL, Session, fixture, press, qml_warnings, read_log, wait_until,
 };
 
 /// The record the shell keeps of the steps completed, in its data.
@@ -32,20 +32,15 @@ pub fn complete(data: &Path) -> Result<()> {
 /// Goes through the steps, each captured; returns what the checks found.
 pub fn capture_all(
     session: &Session,
+    plumber: &FakeInputPlumber,
+    udisks: &FakeUdisks,
     data: &Path,
     catalog: &Path,
     engines: &Path,
 ) -> Result<Vec<String>> {
-    let System {
-        plumber,
-        udisks,
-        localed,
-        timedated,
-        ..
-    } = session.system;
-    localed.set_locale(ENGLISH)?;
-    timedated.set_time_zone(UTC)?;
-    let times = timedated.times()?.len();
+    session.localed.set_locale(ENGLISH)?;
+    session.timedated.set_time_zone(UTC)?;
+    let times = session.timedated.times()?.len();
     let Console {
         compositor,
         mut shell,
@@ -103,7 +98,7 @@ pub fn capture_all(
     capture("3-time")?;
     presses(&["ui_accept"])?;
     wait_until(
-        || Ok(timedated.times()?.len() > times),
+        || Ok(session.timedated.times()?.len() > times),
         "the clock to be set",
     )?;
     presses(&["ui_down", "ui_right"])?;
@@ -124,9 +119,9 @@ pub fn capture_all(
     presses(&["ui_down"; ROWS_TO_NEXT])?;
     capture("3-clock-larger")?;
     presses(&["ui_accept", "ui_accept"])?;
-    presses(&["ui_guide"])?;
+    presses(&["ui_quick"])?;
     capture("5-menu")?;
-    presses(&["ui_guide"])?;
+    presses(&["ui_quick"])?;
     udisks.plug(&FakeDrive {
         name: DRIVE,
         bus: "usb",

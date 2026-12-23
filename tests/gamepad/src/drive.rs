@@ -267,39 +267,38 @@ impl Driver {
         Ok(())
     }
 
-    /// From the game to home and back.
+    /// From the game to home with a press of HOME, and back with A on its tile.
     pub fn round_trip(&mut self) -> Result<()> {
-        self.open_menu()?;
-        self.go_home()?;
-        self.resume_game()
+        self.controller.press(Press::Home)?;
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN, INPUT_TO_SHELL])
+            .context("a press of HOME did not show home; a slow machine can make it a hold")?;
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()?;
+        println!("HOME left the game and A came back to it");
+        Ok(())
     }
 
-    /// As `round_trip`, with a picture of each screen on the way.
+    /// From the game to the menu, which a hold of HOME opens over it, to home with a press of
+    /// HOME, and back with A, with a picture of each screen on the way.
     pub fn round_trip_with_pictures(&mut self) -> Result<()> {
         self.capture("game")?;
-        self.open_menu()?;
+        self.controller.hold(Press::Home)?;
+        self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
+            .context("the menu did not open over the running game")?;
         self.capture("home-menu")?;
-        self.go_home()?;
-        self.capture("home")?;
-        self.resume_game()
-    }
-
-    /// HOME opens the menu over the paused game.
-    fn open_menu(&mut self) -> Result<()> {
+        self.journal
+            .refuse(&[ENGINE_PAUSED])
+            .context("the game stopped under the menu")?;
         self.controller.press(Press::Home)?;
-        self.wait(&[ENGINE_PAUSED, INPUT_TO_SHELL])
+        self.wait(&[ENGINE_PAUSED, HOME_SHOWN])?;
+        self.capture("home")?;
+        // The suspended game has the focus when home shows.
+        self.controller.press(Press::A)?;
+        self.wait_for_the_game()
     }
 
-    /// Down to Home in the menu, then A.
-    fn go_home(&mut self) -> Result<()> {
-        self.controller.press(Press::Down)?;
-        self.controller.press(Press::A)?;
-        self.wait(&[HOME_SHOWN])
-    }
-
-    /// A on the suspended game, which has the focus when home shows.
-    fn resume_game(&mut self) -> Result<()> {
-        self.controller.press(Press::A)?;
+    /// Waits until the suspended game is back in front and running.
+    fn wait_for_the_game(&mut self) -> Result<()> {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
     }
 
@@ -389,9 +388,14 @@ impl Driver {
     /// Waits for `events`, saying so first, so that the journal shows where a failed drive
     /// stopped.
     fn wait(&mut self, events: &[Event]) -> Result<()> {
+        self.wait_without(events, &[])
+    }
+
+    /// Waits as [`Self::wait`] does, and fails if any of `refused` is logged first.
+    fn wait_without(&mut self, events: &[Event], refused: &[Event]) -> Result<()> {
         let messages: Vec<&str> = events.iter().map(|event| event.message).collect();
         println!("waiting for: {}", messages.join(", "));
-        self.journal.wait(events, STEP_TIMEOUT)
+        self.journal.wait_without(events, refused, STEP_TIMEOUT)
     }
 
     /// Kills the shell as a crash would, and waits for its replacement.

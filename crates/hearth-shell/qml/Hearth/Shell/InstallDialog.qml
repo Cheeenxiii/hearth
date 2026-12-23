@@ -7,7 +7,7 @@ import Hearth.Shell
 DialogTemplate {
     id: root
 
-    // The disk, as its row shows it.
+    // The model and the size of the disk.
     required property string disk
     // Kept while the dialog fades out.
     property string asked

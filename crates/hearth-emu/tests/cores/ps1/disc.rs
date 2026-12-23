@@ -1,5 +1,5 @@
-//! A PlayStation disc: the image of its only track and the cue sheet that
-//! describes it.
+//! A PlayStation disc: the image of its only track, and the cue sheet that
+//! describes it or the single file that holds both.
 //!
 //! The track holds an ISO 9660 file system with the two files the console's
 //! boot needs, `SYSTEM.CNF` and the executable it names. The first 16
@@ -78,6 +78,55 @@ impl Disc {
                 .flat_map(|(lba, data)| raw_sector(lba, data))
                 .collect(),
         }
+    }
+}
+
+/// Sectors in a hunk of a CHD file, as `chdman` makes them, and the bytes each
+/// takes there: the raw sector and its subchannel.
+const HUNK_SECTORS: usize = 8;
+const CHD_SECTOR: usize = RAW + 96;
+
+impl Disc {
+    /// The disc in one file: a CHD of version 5, whose hunks are not
+    /// compressed.
+    pub fn chd(&self) -> Vec<u8> {
+        const HEADER: usize = 124;
+        const HUNK: usize = HUNK_SECTORS * CHD_SECTOR;
+        let track = format!(
+            "TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:{SECTORS} PREGAP:0 PGTYPE:MODE1 PGSUB:RW POSTGAP:0\0"
+        );
+        let hunks = SECTORS.div_ceil(HUNK_SECTORS);
+        let map = HEADER + 16 + track.len();
+
+        let mut file = Vec::new();
+        file.extend(b"MComprHD");
+        file.extend((HEADER as u32).to_be_bytes());
+        file.extend(5u32.to_be_bytes());
+        file.extend([0; 16]); // no compression
+        file.extend(((hunks * HUNK) as u64).to_be_bytes());
+        file.extend((map as u64).to_be_bytes());
+        file.extend((HEADER as u64).to_be_bytes()); // the metadata
+        file.extend((HUNK as u32).to_be_bytes());
+        file.extend((CHD_SECTOR as u32).to_be_bytes());
+        file.resize(HEADER, 0); // no digest and no parent
+
+        file.extend(b"CHT2");
+        file.extend((track.len() as u32).to_be_bytes());
+        file.extend([0; 8]); // the last metadata
+        file.extend(track.as_bytes());
+
+        // Where each hunk is, in hunks from the start of the file.
+        let first = (map + 4 * hunks).div_ceil(HUNK);
+        for hunk in first..first + hunks {
+            file.extend((hunk as u32).to_be_bytes());
+        }
+        file.resize(first * HUNK, 0);
+        for sector in self.image.chunks(RAW) {
+            file.extend(sector);
+            file.extend([0; CHD_SECTOR - RAW]);
+        }
+        file.resize((first + hunks) * HUNK, 0);
+        file
     }
 }
 

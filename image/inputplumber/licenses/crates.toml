@@ -1,0 +1,18 @@
+# The licence texts of crates that are published without one, which `cargo xtask
+# licenses` installs with those of the others. `source` says where a text was
+# taken from.
+
+[[text]]
+file = "packed_struct.txt"
+crates = ["packed_struct", "packed_struct_codegen"]
+source = "https://github.com/hashmismatch/packed_struct.rs/blob/872aa4aa97caabd8420c63dce5e17b5d3877be02/LICENSE-MIT"
+
+[[text]]
+file = "ratatui.txt"
+crates = ["ratatui", "ratatui-core", "ratatui-crossterm", "ratatui-widgets"]
+source = "https://github.com/ratatui/ratatui/blob/0a2a7c0363a4806b0cf05c1915bf7cdd438f756c/LICENSE"
+
+[[text]]
+file = "uhidrs-sys.txt"
+crates = ["uhidrs-sys"]
+source = "https://github.com/flukejones/uhidrs-sys/blob/a25502dcb2b95ccbc02f89323eab3b895988c997/LICENSE"

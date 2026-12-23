@@ -37,15 +37,14 @@ Column {
         }
 
         MenuRow {
+            readonly property bool installs: root.shell.updateRow === Shell.InstallRow
+
             width: root.width
             visible: root.hasRow
             metrics: root.metrics
-            text: {
-                if (root.shell.updateRow === Shell.RestartRow)
-                    return qsTr("Restart");
-                //: %1 is the version of the system that the update brings.
-                return qsTr("Install version %1").arg(root.shell.updateVersion);
-            }
+            //: The version of the system that the update brings follows.
+            text: installs ? qsTr("Install version") : qsTr("Restart")
+            value: installs ? root.shell.updateVersion : ""
             opensPage: true
             focused: root.showsFocus
         }

@@ -14,6 +14,11 @@ Rectangle {
     width: metrics.systemButton
     height: metrics.systemButton
     radius: height / 2
+    transform: Lift {
+        target: root
+        focused: root.focused
+        focusScale: Tokens.buttonFocusScale
+    }
     color: focused ? Tokens.focusFill : Tokens.bgElevated
 
     Icon {

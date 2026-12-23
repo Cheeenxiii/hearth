@@ -81,7 +81,15 @@ pub enum ShellEvent {
         id: u32,
         event: ControllerEvent,
     },
+    ControllersInterrupted,
     ControllersDone,
+    Keyboard {
+        id: u32,
+        syspath: String,
+    },
+    KeyboardRemoved {
+        id: u32,
+    },
 }
 
 /// What a controller object has been told.
@@ -161,11 +169,13 @@ impl ToplevelInfo {
     }
 }
 
-/// Keyboard focus moving to or from a surface.
+/// Keyboard focus moving to or from a surface, or a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyboardEvent {
     Enter(ObjectId),
     Leave(ObjectId),
+    /// A key pressed or released, by its evdev code.
+    Key(u32),
 }
 
 /// An event of `wl_touch`, with positions relative to the surface touched.
@@ -215,6 +225,8 @@ pub struct ClientState {
     pub toplevels: Vec<ToplevelInfo>,
     popups: Vec<PopupInfo>,
     pub shell_events: Vec<ShellEvent>,
+    /// Which controller each `Action` of `shell_events` came from, by id.
+    pub action_sources: Vec<Option<u32>>,
     /// The displays the shell was given, in the order it was.
     pub displays: Vec<DisplayInfo>,
     /// Events of the raw input streams, in arrival order.
@@ -224,7 +236,7 @@ pub struct ClientState {
     /// The controller objects the shell was given, by the id of their
     /// controller.
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
-    /// `wl_keyboard` focus events, in arrival order.
+    /// `wl_keyboard` focus and key events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
     /// `wl_touch` events, in arrival order.
     pub touch_events: Vec<TouchEvent>,
@@ -1511,6 +1523,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
             wl_keyboard::Event::Leave { surface, .. } => state
                 .keyboard_events
                 .push(KeyboardEvent::Leave(surface.id())),
+            wl_keyboard::Event::Key { key, .. } => {
+                state.keyboard_events.push(KeyboardEvent::Key(key));
+            }
             _ => {}
         }
     }
@@ -1732,11 +1747,17 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
             hearth_shell_v1::Event::Action {
                 action: WEnum::Value(action),
                 state: WEnum::Value(pressed),
+                controller,
                 ..
-            } => ShellEvent::Action {
-                action,
-                pressed: pressed == hearth_shell_v1::State::Pressed,
-            },
+            } => {
+                let mut controllers = state.controllers.iter();
+                let source = controllers.find(|(_, it)| Some(it) == controller.as_ref());
+                state.action_sources.push(source.map(|(id, _)| *id));
+                ShellEvent::Action {
+                    action,
+                    pressed: pressed == hearth_shell_v1::State::Pressed,
+                }
+            }
             hearth_shell_v1::Event::SystemKey {
                 key: WEnum::Value(key),
                 state: WEnum::Value(pressed),
@@ -1752,7 +1773,12 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                     event: ControllerEvent::Created,
                 }
             }
+            hearth_shell_v1::Event::ControllersInterrupted => ShellEvent::ControllersInterrupted,
             hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
+            hearth_shell_v1::Event::Keyboard { id, syspath } => {
+                ShellEvent::Keyboard { id, syspath }
+            }
+            hearth_shell_v1::Event::KeyboardRemoved { id } => ShellEvent::KeyboardRemoved { id },
             _ => return,
         };
         state.shell_events.push(event);

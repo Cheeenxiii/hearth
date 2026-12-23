@@ -15,12 +15,13 @@ if [[ $toolchain != *Snapshot=*BuildPackages=* ]]; then
     exit 1
 fi
 
-cargo run --locked --target-dir "$BUILDDIR/target" --package xtask -- \
-    cores build --toolchain "$toolchain" --destdir "$DESTDIR" --build-dir "$BUILDDIR/cores"
+cargo build --locked --target-dir "$BUILDDIR/target" --package xtask
+export XTASK="$BUILDDIR/target/debug/xtask"
+"$XTASK" cores build --toolchain "$toolchain" --destdir "$DESTDIR" --build-dir "$BUILDDIR/cores"
 
 hash=$({
     echo "$toolchain"
-    find image/inputplumber image/third-party.sh rust-toolchain.toml -type f -exec sha256sum {} + | LC_ALL=C sort
+    find image/inputplumber image/third-party.sh rust-toolchain.toml xtask/src/licenses -type f -exec sha256sum {} + | LC_ALL=C sort
 } | sha256sum | cut -d ' ' -f 1)
 built="$BUILDDIR/inputplumber/$hash"
 

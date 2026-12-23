@@ -3,7 +3,8 @@
 
 QEMU connects the guest's second serial port to this program, where Bumble emulates a
 Bluetooth adapter and a low-energy gamepad within its range, which pairs as gamepads do:
-without a code. Nobody presses its buttons.
+without a code. Once paired, its B button is pressed again and again, as by a player whom
+the console asks to press a button.
 
 Usage: gamepad.py <Unix socket to create for the serial port>
 """
@@ -37,6 +38,9 @@ REPORT_MAP = bytes.fromhex(
     "0930093109330934150026ff00750895048102c0"
 )
 RELEASED = bytes([0, 0, 0x80, 0x80, 0x80, 0x80])
+B_PRESSED = bytes([2, 0, 0x80, 0x80, 0x80, 0x80])
+PRESS_SECONDS = 0.1
+BETWEEN_PRESSES_SECONDS = 2
 
 
 class Link(LocalLink):
@@ -109,7 +113,16 @@ async def main(socket):
     await gamepad.power_on()
     await gamepad.start_advertising(auto_restart=True)
     print("in pairing mode", flush=True)
+    presses = asyncio.create_task(press(gamepad, report))
     await transport.source.terminated
+    presses.cancel()
+
+
+async def press(gamepad, report):
+    while True:
+        for state, seconds in ((B_PRESSED, PRESS_SECONDS), (RELEASED, BETWEEN_PRESSES_SECONDS)):
+            await gamepad.notify_subscribers(report, state)
+            await asyncio.sleep(seconds)
 
 
 def watch(connection):

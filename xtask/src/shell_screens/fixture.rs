@@ -15,7 +15,8 @@ use hearth_library::{ImportEnd, Interrupt, Library};
 /// played, the first most recently.
 pub const TITLES: [&str; 16] = [
     "Glass Lighthouse",
-    "Hollow Kettle",
+    // Markup, which shows as written.
+    "<small>",
     "Amber Orchard",
     "Copper Tide",
     "Dusk Meadow",
@@ -46,21 +47,31 @@ const NEW_TITLES: [&str; USB_GAMES - 2] = [
     "Willow Exchange",
     "Yarrow Fields",
 ];
-const COVER_SIZE: (u32, u32) = (600, 400);
 const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
+
+/// The game with a cover, by its place in [`TITLES`] and in the recent row.
+pub const COVERED: usize = 1;
+/// The colours of the two halves of its cover, twice as wide as high.
+pub const COVER_HALVES: [[u8; 3]; 2] = [[0xc0, 0x40, 0x40], [0x40, 0x40, 0xc0]];
+const COVER_SIZE: (u32, u32) = (2400, 1200);
+/// The game that is slow to open, by its place in [`TITLES`] and in the
+/// recent row: its content ends as the test core expects of one.
+pub const SLOW: usize = 2;
+const SLOW_SUFFIX: &str = "SLOW";
 
 /// Games played, at most: the others are ordered by the date they were
 /// added.
 const PLAYED: usize = 12;
 
 /// Imports the first `games` of [`TITLES`] into the library under `data`
-/// and records sessions of the first [`PLAYED`] of them.
+/// and records sessions of the first [`PLAYED`] of them by the console's one
+/// profile. Without games it leaves the profile to the shell to create.
 pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     let titles = TITLES.get(..games).context("more games than titles")?;
     let drive = data.with_file_name("drive");
     fs::create_dir_all(&drive)?;
     fs::create_dir_all(catalog)?;
-    let library = Library::open(&data.join("library"), catalog)
+    let library = Library::open(data, catalog)
         .with_context(|| format!("cannot open a library in {}", data.display()))?;
     if titles.is_empty() {
         return Ok(());
@@ -68,10 +79,14 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     for (index, title) in titles.iter().enumerate() {
         // What the test core accepts, and distinct contents: a game's id is
         // the hash of its file.
+        let suffix = if index == SLOW { SLOW_SUFFIX } else { "" };
         fs::write(
             drive.join(format!("{title}.gba")),
-            format!("HEARTH-TEST shell screens {index}"),
+            format!("HEARTH-TEST shell screens {index}{suffix}"),
         )?;
+        if index == COVERED {
+            write_cover(&drive.join(format!("{title}.png")))?;
+        }
     }
     let interrupt = Interrupt::new();
     let contents = library
@@ -96,37 +111,34 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         report.imported.len(),
         titles.len()
     );
+    let player = library.create_profile("default")?.id;
     let games = library.games()?;
-    let now = SystemTime::now();
+    // The row goes by the time a game was added until it is played later.
+    let added = SystemTime::now();
     for (rank, title) in titles.iter().take(PLAYED).enumerate() {
         let game = games
             .iter()
             .find(|game| game.title == *title)
             .with_context(|| format!("{title} is not in the library"))?;
         let hours = u64::try_from(rank + 1)?;
-        let ended = now - Duration::from_secs(hours * 3600);
-        library.record_session(&game.id, ended, Duration::from_secs(hours * 1500))?;
+        let ended = added + Duration::from_secs(u64::try_from(PLAYED - rank)?);
+        library.record_session(&player, &game.id, ended, Duration::from_secs(hours * 1500))?;
     }
     Ok(())
 }
 
-/// Fills a USB drive beside `data`: new games, one with a cover, two that
+/// Fills a USB drive beside `data`: new games with a cover, two that
 /// [`create`] imported, and a damaged package. Returns where it is.
 pub fn usb_drive(data: &Path) -> Result<PathBuf> {
     let drive = data.with_file_name("usb");
     fs::create_dir(&drive)?;
+    let cover = data.with_file_name("cover.png");
+    write_cover(&cover)?;
     for (index, title) in NEW_TITLES.iter().enumerate() {
         let game = File::create(drive.join(format!("{title}.gba")))?;
         game.set_len(NEW_GAME_SIZE - u64::try_from(index)?)?;
+        fs::copy(&cover, drive.join(format!("{title}.png")))?;
     }
-    let cover = File::create(drive.join(format!("{}.png", NEW_TITLES[0])))?;
-    let mut cover = png::Encoder::new(cover, COVER_SIZE.0, COVER_SIZE.1);
-    cover.set_color(png::ColorType::Grayscale);
-    let bands =
-        (0..COVER_SIZE.1).flat_map(|y| (0..COVER_SIZE.0).map(move |x| (x + y).to_le_bytes()[0]));
-    cover
-        .write_header()?
-        .write_image_data(&bands.collect::<Vec<_>>())?;
     for (index, title) in TITLES.iter().take(USB_GAMES - NEW_TITLES.len()).enumerate() {
         fs::write(
             drive.join(format!("{title}.gba")),
@@ -146,4 +158,16 @@ pub fn update_drive(data: &Path) -> Result<PathBuf> {
         fs::write(drive.join(file), "")?;
     }
     Ok(drive)
+}
+
+fn write_cover(path: &Path) -> Result<()> {
+    let (width, height) = COVER_SIZE;
+    let mut cover = png::Encoder::new(File::create(path)?, width, height);
+    cover.set_color(png::ColorType::Rgb);
+    let half = usize::try_from(width / 2)?;
+    let row = COVER_HALVES.map(|colour| colour.repeat(half)).concat();
+    cover
+        .write_header()?
+        .write_image_data(&row.repeat(usize::try_from(height)?))?;
+    Ok(())
 }

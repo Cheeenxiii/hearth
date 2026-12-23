@@ -14,7 +14,7 @@ StageTemplate {
             label: qsTr("Back")
         };
         // A on Back reads the same as B.
-        return shell.stageFocus !== 1 ? [back] : [back,
+        return shell.settingsPageFocus !== 1 ? [back] : [back,
             {
                 button: HintBar.Accept,
                 label: erase
@@ -43,14 +43,14 @@ StageTemplate {
         PillButton {
             width: root.metrics.buttonStackWidth
             metrics: root.metrics
-            focused: root.showsFocus && root.shell.stageFocus === 0
+            focused: root.showsFocus && root.shell.settingsPageFocus === 0
             text: qsTr("Back")
         }
 
         PillButton {
             width: root.metrics.buttonStackWidth
             metrics: root.metrics
-            focused: root.showsFocus && root.shell.stageFocus === 1
+            focused: root.showsFocus && root.shell.settingsPageFocus === 1
             text: root.erase
         }
     }

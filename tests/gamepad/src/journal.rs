@@ -1,6 +1,7 @@
 //! The guest journal of the current boot, read in order as it grows.
 
 use std::collections::HashMap;
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -41,9 +42,16 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// Reads every boot (`--merge`; `--follow` alone implies `--boot`) and keeps this one here.
+    /// journald counts an entry in its file before it links it to its fields: a journalctl with a
+    /// filter that wakes in between finds nothing, and skips the file until its next entry.
     pub fn follow() -> Result<Self> {
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .context("reading the identifier of the boot")?
+            .trim()
+            .replace('-', "");
         let mut child = Command::new("journalctl")
-            .args(["--boot", "--follow", "--no-tail", "--output=json"])
+            .args(["--merge", "--follow", "--no-tail", "--output=json"])
             .stdout(Stdio::piped())
             .spawn()
             .context("starting journalctl")?;
@@ -54,6 +62,10 @@ impl Journal {
                 let entry = line
                     .context("reading journalctl's output")
                     .and_then(|line| parse(&line));
+                let other_boot = |entry| field(entry, "_BOOT_ID") != Some(&boot);
+                if entry.as_ref().is_ok_and(other_boot) {
+                    continue;
+                }
                 if sender.send(entry).is_err() {
                     break;
                 }
@@ -65,6 +77,16 @@ impl Journal {
     /// Waits until each of `events` was logged, in any order: programs log on their own, so
     /// two that follow from the same press have no order between them.
     pub fn wait(&mut self, events: &[Event], timeout: Duration) -> Result<()> {
+        self.wait_without(events, &[], timeout)
+    }
+
+    /// Waits for `events`, and fails if any of `refused` is logged before the last of them.
+    pub fn wait_without(
+        &mut self,
+        events: &[Event],
+        refused: &[Event],
+        timeout: Duration,
+    ) -> Result<()> {
         let mut awaited = events.to_vec();
         let deadline = Instant::now() + timeout;
         while !awaited.is_empty() {
@@ -72,6 +94,7 @@ impl Journal {
             match self.entries.recv_timeout(remaining) {
                 Ok(entry) => {
                     let entry = entry?;
+                    check(&entry, refused)?;
                     awaited.retain(|event| !event.matches(&entry));
                 }
                 Err(RecvTimeoutError::Timeout) => {
@@ -82,12 +105,28 @@ impl Journal {
         }
         Ok(())
     }
+
+    /// Fails if any of `refused` was logged since the last wait.
+    pub fn refuse(&mut self, refused: &[Event]) -> Result<()> {
+        while let Ok(entry) = self.entries.try_recv() {
+            check(&entry?, refused)?;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Journal {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Fails if `entry` is any of `refused`.
+fn check(entry: &Entry, refused: &[Event]) -> Result<()> {
+    match refused.iter().find(|event| event.matches(entry)) {
+        Some(event) => bail!("logged out of place: {event:?}"),
+        None => Ok(()),
     }
 }
 

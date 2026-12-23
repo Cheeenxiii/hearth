@@ -15,6 +15,7 @@ use smithay::wayland::compositor::with_states;
 
 use crate::displays::DisplayId;
 use crate::input::buttons::GameButtons;
+use crate::input::controllers::ControllerId;
 use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_display_v1::{self, HearthDisplayV1};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
@@ -94,6 +95,9 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         }
         shell.button_labels(protocol_labels(state.hearth.button_labels));
         state.hearth.bind_controllers(&shell);
+        for keyboard in state.hearth.keyboards.connected() {
+            shell.keyboard(keyboard.id, keyboard.syspath.clone());
+        }
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);
         }
@@ -458,7 +462,8 @@ fn send_primary_output_to(shell: &HearthShellV1, primary: &Output) {
     }
 }
 
-pub fn send_input(hearth: &Hearth, input: ShellInput) {
+/// `controller` is the one the input comes from, if it comes from one.
+pub fn send_input(hearth: &Hearth, input: ShellInput, controller: Option<ControllerId>) {
     let Some(shell) = &hearth.shell else {
         return;
     };
@@ -474,7 +479,12 @@ pub fn send_input(hearth: &Hearth, input: ShellInput) {
             action,
             pressed,
             time_ms,
-        } => shell.action(protocol_action(action), state(pressed), time_ms),
+        } => shell.action(
+            protocol_action(action),
+            state(pressed),
+            time_ms,
+            controller.and_then(|id| hearth.controller_objects.get(&id)),
+        ),
         ShellInput::SystemKey {
             key,
             pressed,
@@ -509,6 +519,8 @@ fn protocol_action(action: UiAction) -> hearth_shell_v1::Action {
         UiAction::R1 => hearth_shell_v1::Action::R1,
         UiAction::L2 => hearth_shell_v1::Action::L2,
         UiAction::R2 => hearth_shell_v1::Action::R2,
+        UiAction::L3 => hearth_shell_v1::Action::L3,
+        UiAction::R3 => hearth_shell_v1::Action::R3,
         UiAction::Guide => hearth_shell_v1::Action::Guide,
         UiAction::Quick => hearth_shell_v1::Action::Quick,
     }

@@ -249,7 +249,6 @@ impl Shell {
             return Vec::new();
         };
         match action {
-            Act::Home => self.open_menu(),
             Act::Move(direction @ (Direction::Up | Direction::Down))
                 if installer.move_focus(direction) =>
             {

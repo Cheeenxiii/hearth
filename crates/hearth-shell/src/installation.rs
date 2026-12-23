@@ -156,7 +156,7 @@ async fn install(
     let run = async {
         let mut bus = connect().await?;
         loop {
-            let _awake = logind::stay_awake(&bus, "Install the system").await;
+            let _awake = logind::stay_awake(&bus).await;
             match system_units::run(&bus, &unit(disk)).await {
                 Err(system_units::Error::Lost) => warn!("the bus went away: still installing"),
                 ended => return ended,

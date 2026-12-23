@@ -19,7 +19,8 @@ use zbus::{Connection, OwnedObjectPath, proxy};
 
 use crate::about::About;
 use crate::drives::DriveId;
-use crate::{bus, files, logind, system_units};
+use crate::logind;
+use crate::{bus, files, system_units};
 
 /// Where the transfers of the image look for updates.
 pub const SOURCE: &str = "/run/hearth/update";
@@ -99,7 +100,7 @@ pub enum Command {
         mounts: Vec<PathBuf>,
     },
     Apply(Update),
-    /// The first frame of home is on screen: the version that runs works.
+    /// The first screen shows its first frame: the version that runs works.
     Started,
 }
 
@@ -121,8 +122,12 @@ pub enum Report {
     NotFound(DriveId),
     /// The drive holds updates that nothing vouches for.
     Untrusted(DriveId),
-    /// The version is being written, this far in percent.
-    Applying { version: String, progress: u8 },
+    /// The version is being written from `source`, this far in percent.
+    Applying {
+        version: String,
+        source: PathBuf,
+        progress: u8,
+    },
     /// The version starts at the next boot.
     Ready { version: String },
     /// The version that runs is unchanged.
@@ -185,6 +190,8 @@ impl Error {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
     version: String,
+    /// The directory it is read from.
+    source: PathBuf,
     /// The boot in which it was applied.
     boot: String,
     /// Whether it was written whole.
@@ -340,10 +347,11 @@ impl<R: Fn(Report)> Updates<R> {
         update: &Update,
     ) -> Result<String, Error> {
         let bus = connect().await?;
-        let _awake = logind::stay_awake(&bus, "Write the update").await;
+        let _awake = logind::stay_awake(&bus).await;
         self.prepare(&bus, &update.source).await?;
         let mut record = Record {
             version: update.version.clone(),
+            source: update.source.clone(),
             boot: self.boot.id.clone(),
             ready: false,
         };
@@ -355,7 +363,7 @@ impl<R: Fn(Report)> Updates<R> {
         let (version, id, job) = host.acquire("", 0).await?;
         record.version.clone_from(&version);
         self.remember(&record)?;
-        jobs.end(id, &job, |progress| self.applying(&version, progress))
+        jobs.end(id, &job, |progress| self.applying(&record, progress))
             .await?;
         self.install(&bus, &host, &record).await?;
         Ok(version)
@@ -397,9 +405,10 @@ impl<R: Fn(Report)> Updates<R> {
         (self.report)(Report::Stopped(error.failure()));
     }
 
-    fn applying(&self, version: &str, progress: u8) {
+    fn applying(&self, record: &Record, progress: u8) {
         (self.report)(Report::Applying {
-            version: version.to_owned(),
+            version: record.version.clone(),
+            source: record.source.clone(),
             progress,
         });
     }
@@ -437,8 +446,8 @@ impl<R: Fn(Report)> Updates<R> {
         record: &Record,
     ) -> Result<(), Error> {
         let bus = connect().await?;
-        let _awake = logind::stay_awake(&bus, "Write the update").await;
-        self.applying(&record.version, 0);
+        let _awake = logind::stay_awake(&bus).await;
+        self.applying(record, 0);
         loop {
             let jobs = Jobs::follow(&bus).await?;
             let running = jobs.manager.list_jobs().await?;
@@ -449,7 +458,7 @@ impl<R: Fn(Report)> Updates<R> {
                 break;
             };
             jobs.end(id, &job, |progress| {
-                self.applying(&record.version, progress);
+                self.applying(record, progress);
             })
             .await?;
         }
@@ -663,6 +672,7 @@ mod tests {
                 &self.record(),
                 &Record {
                     version: version.into(),
+                    source: self.update().source,
                     boot: boot.into(),
                     ready,
                 },
@@ -849,6 +859,12 @@ mod tests {
             })?;
             console.remember("2", "this", false)?;
             let reports = console.run(&[])?;
+            let applying = Report::Applying {
+                version: "2".into(),
+                source: console.update().source,
+                progress: 0,
+            };
+            assert_eq!(reports.first(), Some(&applying));
             assert_eq!(reports.last(), Some(expected), "{running:?}, {written:?}");
             let left = Some(expected).filter(|&report| *report == ready);
             assert_eq!(console.run(&[])?, Vec::from_iter(left.cloned()));

@@ -11,8 +11,9 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step shows until the stage has faded out.
+    // The step and its version show until the stage has faded out.
     property int step: Shell.UpdateStageFound
+    property string version
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -34,7 +35,7 @@ StageTemplate {
             label: labels.length === 0 ? qsTr("Back") : labels[labels.length - 1]
         };
         // A on the last button reads the same as B.
-        return shell.stageFocus !== 0 || labels.length < 2 ? [back] : [back,
+        return shell.settingsPageFocus !== 0 || labels.length < 2 ? [back] : [back,
             {
                 button: HintBar.Accept,
                 label: labels[0]
@@ -56,7 +57,6 @@ StageTemplate {
         }
     }
     body: {
-        const version = shell.updateVersion;
         switch (step) {
         case Shell.UpdateStageApplying:
             return qsTr("Keep the USB drive connected until the update is ready.");
@@ -86,6 +86,12 @@ StageTemplate {
         restoreMode: Binding.RestoreNone
     }
 
+    Binding on version {
+        when: root.shell.updateStep !== Shell.NoUpdateStep
+        value: root.shell.updateVersion
+        restoreMode: Binding.RestoreNone
+    }
+
     Column {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
@@ -110,18 +116,28 @@ StageTemplate {
             text: qsTr("%L1 %").arg(Math.max(0, root.shell.updatePercent))
         }
 
-        Repeater {
-            model: root.labels
+        Column {
+            id: buttons
 
-            delegate: PillButton {
-                required property int index
-                required property string modelData
+            // As wide as the longest label asks.
+            readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
 
-                width: root.metrics.buttonStackWidth
-                metrics: root.metrics
-                focused: root.showsFocus && index === root.shell.stageFocus
-                held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
-                text: modelData
+            spacing: parent.spacing
+
+            Repeater {
+                model: root.labels
+
+                delegate: PillButton {
+                    required property int index
+                    required property string modelData
+
+                    minWidth: root.metrics.buttonStackWidth
+                    width: buttons.buttonWidth
+                    metrics: root.metrics
+                    focused: root.showsFocus && index === root.shell.settingsPageFocus
+                    held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
+                    text: modelData
+                }
             }
         }
     }

@@ -6,9 +6,13 @@ commit = "90e2899574b7b63c59dce8a7276783426d52a068"
 # Ubuntu does not package, so the build takes the ones of the tag: RGBDS 0.9.4
 # and 1.0.1 make the same bytes from the sources beside them.
 license = "MIT"
-# Its makefile looks for `mkdir` with `which`, which the image's build does not have.
+# Its makefile looks for `mkdir` with `which`, which the image's build does not
+# have. `.SECONDARY` keeps the C files made from the boot ROMs, for the notices.
 build = [
-    ["make", "-C", "libretro", "BOOTROMS_DIR=../BootROMs/prebuilt", "MKDIR=mkdir", "-j{jobs}"],
+    [
+        "make", "-C", "libretro", "--eval=.SECONDARY:", "BOOTROMS_DIR=../BootROMs/prebuilt",
+        "MKDIR=mkdir", "CC=cc -MMD", "-j{jobs}",
+    ],
 ]
 output = "sameboy_libretro.so"
 license_files = ["LICENSE"]
