@@ -77,6 +77,8 @@ In developer mode, the player may add engines of their own from a USB drive, und
 
 In the same mode, a native game or an app will be installed in the library from a recipe: a small file that says where a program is published, how to start it and which files the player supplies. It then has its tile like any game, and an engine of Hearth's, `hearth-native`, runs it in the same sandbox. A recipe can also bring an engine. Recipes come from a USB drive or from a source the player adds; Hearth provides neither ([0041](docs/adr/0041-recipes.md)).
 
+What Hearth's own engines do in their unit is in the `hearth-engine` crate: the control interface `org.hearth.Game1`, the journal, and the service manager's notifications.
+
 `hearth-emu` (M1) loads the core named by its manifest and runs on one thread driven by `wl_surface.frame`: each refresh emulates the frames due and draws the latest with OpenGL ES. The core's frame goes straight into a texture, or is copied from the one the core drew with the GPU ([0040](docs/adr/0040-cores-that-draw-with-the-gpu.md)); the GPU converts and scales it, sharp-bilinear at the game's aspect ratio. When a whole number of refreshes lasts as long as one of the game's frames, within 1 %, each frame is shown for exactly that many and audio is resampled to match: one at 60 Hz for a 60 fps game, two at 120 Hz. The rate is the one `wl_output` reports for the output the game is on, so a game moved to another display follows it from its next frame. At any other rate, such as 144 Hz, frames follow the game's own rate on the wall clock. Saves are committed to one atomic container per game within 5 s of each change ([0013](docs/adr/0013-game-saves.md)).
 
 ## Library (M3)
