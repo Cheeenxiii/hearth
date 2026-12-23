@@ -140,6 +140,9 @@ jobs:
       # The game host's harness runs the compositor binary of target/debug.
       - if: ${{ matrix.build }}
         run: cargo build --locked ${{ matrix.build }}
+      # Ubuntu confines unprivileged user namespaces, which the engine for
+      # Windows games mounts its layers in.
+      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked ${{ matrix.test }}
 
   cores:
