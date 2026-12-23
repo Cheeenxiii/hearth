@@ -12,7 +12,7 @@ use hearth_games::{GameId, ProfileId};
 use super::guest::PLAY_SECONDS;
 use super::scenario::Scenario;
 
-/// What `tests/roms/hearth-test` keeps in battery RAM after its signature, as
+/// What each program of `tests/roms` keeps in its save memory after its signature, as
 /// little-endian 32-bit numbers.
 const SIGNATURE: &[u8] = b"HRTH";
 const BOOTS: usize = 4;
@@ -98,6 +98,8 @@ fn directories_of<Id: FromStr>(dir: &Path) -> Result<Vec<PathBuf>> {
 fn played(scenario: Scenario) -> u32 {
     match scenario {
         Scenario::Play => PLAY_SECONDS,
+        // Whole replays until the time is over, then one on the panel and one on both.
+        Scenario::TwoScreens => (PLAY_SECONDS.div_ceil(RECORDING_SECONDS) + 2) * RECORDING_SECONDS,
         Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
         _ => RECORDING_SECONDS,
     }

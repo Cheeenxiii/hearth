@@ -126,8 +126,12 @@ const PLAY_RECORDING: &str = "play.rec";
 const LIBRARY_BINARY: &str = "hearth-test-library";
 const TEST_ROM: &str = "games/hearth-test.gba";
 
-/// Folder of the payload that holds the games to import.
+const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
+
+/// Folders of the payload that hold the games to import, and the game of the two screens
+/// scenario.
 pub const PAYLOAD_GAMES: &str = "games";
+const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
 /// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
@@ -136,7 +140,7 @@ const RADIOS_BINARY: &str = "radios/hearth-test-radios";
 pub const RADIOS_GAMEPAD: &str = "radios/gamepad.py";
 pub const RADIOS_BUMBLE: &str = "radios/bumble.whl";
 
-/// Seconds of play in the play scenario.
+/// Seconds of play in the play scenario, and with both outputs in the two screens scenario.
 pub const PLAY_SECONDS: u32 = 600;
 
 /// The files `scenario` needs in the payload; a scenario that needs none takes no
@@ -168,6 +172,12 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::InputPlumberKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
+        Scenario::TwoScreens => &[
+            GAMEPAD_BINARY,
+            PLAY_RECORDING,
+            LIBRARY_BINARY,
+            TWO_SCREEN_TEST_ROM,
+        ],
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::Boot
         | Scenario::Services
@@ -223,7 +233,13 @@ ExecStart=/usr/bin/install -D --mode=0755 /run/payload/{GAMES_CHECK_BINARY} {GAM
 /// player, before the session starts.
 const LIBRARY_SERVICE: &str = "hearth-vm-library.service";
 
-const LIBRARY_SERVICE_UNIT: &str = "\
+fn library_unit(scenario: Scenario) -> String {
+    let games = match scenario {
+        Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
+        _ => PAYLOAD_GAMES,
+    };
+    format!(
+        "\
 [Unit]
 Description=Import the VM test payload's games into the library
 ConditionPathExists=!/etc/initrd-release
@@ -233,8 +249,10 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 User=hearth
-ExecStart=/run/payload/hearth-test-library /run/payload/games
-";
+ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{games}
+"
+    )
+}
 
 /// System unit that exports the player's saves when the VM shuts down, in the scenarios
 /// that play. The game runs under the player's user manager, so the unit starts before
@@ -267,6 +285,9 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
     };
     let mode = match scenario {
         Scenario::Play => format!("play /run/payload/{PLAY_RECORDING} --seconds {PLAY_SECONDS}"),
+        Scenario::TwoScreens => {
+            format!("two-screens /run/payload/{PLAY_RECORDING} --seconds {PLAY_SECONDS}")
+        }
         Scenario::RoundTrips => {
             format!("round-trips /run/payload/{PLAY_RECORDING} --count {ROUND_TRIPS}")
         }
@@ -828,13 +849,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             ),
         ]),
         Scenario::Play
+        | Scenario::TwoScreens
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::InputPlumberKilled => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
-                LIBRARY_SERVICE_UNIT,
+                library_unit(scenario),
             ),
             Credential::new(
                 format!("systemd.extra-unit.{SAVES_SERVICE}"),
@@ -935,6 +957,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
             );
         }
         Scenario::Play
+        | Scenario::TwoScreens
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::InputPlumberKilled => {
@@ -1165,10 +1188,15 @@ mod tests {
                 .any(|name| name.contains(LIBRARY_SERVICE)),
             "the games come from the USB drive alone"
         );
-        assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
-            "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
-        )));
-        assert!(TEST_ROM.starts_with("games/"));
+        for (scenario, rom, folder) in [
+            (Scenario::Play, TEST_ROM, "games"),
+            (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM, "two-screens"),
+        ] {
+            assert!(rom.starts_with(&format!("{folder}/")));
+            assert!(library_unit(scenario).contains(&format!(
+                "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{folder}\n"
+            )));
+        }
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
     }
 
