@@ -33,8 +33,8 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
-    Action, Battery, Charge, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest,
-    ScanId, TextSubject, Warning,
+    Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
+    PowerRequest, ScanId, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -684,6 +684,20 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
         "ConfirmDialog",
         "closing a game that cannot save",
     );
+
+    let mut console = Console::new(3, scale)?;
+    console.play();
+    console.input(Input::Discs(Discs {
+        numbers: vec![1, 2, 3, 4],
+        current: 1,
+        failed: false,
+    }));
+    console.press(Action::Quick);
+    // Change disc, after Volume.
+    console.press(Action::Down);
+    check.menu(&mut console, "RowList", "HOME menu on Change disc");
+    console.press(Action::Accept);
+    check.menu(&mut console, "DiscMenu", "discs of a game");
     Ok(())
 }
 

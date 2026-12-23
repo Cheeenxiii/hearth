@@ -400,6 +400,7 @@ HOME = [
           menu="close", phase=SETUP,
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
+              accept("entry:Change disc", "Choose", "Change disc", when="game-in-front, several-discs"),
               accept("entry:Close game", "Choose", "Confirm (close)", when="game-open"),
               accept("entry:Power", "Choose", "Power menu", when="not write-in-progress"),
               press("left-right", "Adjust", on="row:Screen", when="screen-choice",
@@ -411,6 +412,10 @@ HOME = [
                    press("left-right", "Adjust", on="row:Layout", when="two-screens-one-output",
                          effect="cycle the layouts of the two-screen game, including which screen shows"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
+    layer("Change disc", "T6", "experience.md#change-disc", "current-value", menu="close-all", ends_with_game=True,
+          actions=[accept("row:choice", "Choose", "pop", when="disc-in-drive"),
+                   accept("row:choice", "Choose", PLAYING, when="not disc-in-drive", clears_stack=True,
+                          effect="put the disc in the drive of the game's console")]),
     layer("Power menu", "T6", "lifecycle.md#power-menu", menu="close-all", menu_else="open", phase=SETUP,
           actions=[*held(request("row:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress",
                                  REQUEST_SLEEP),

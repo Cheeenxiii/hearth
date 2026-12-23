@@ -30,6 +30,7 @@ pub(super) struct Scene {
     profiles: ProfilesScene,
     who_plays: Option<(usize, usize)>,
     menu_entry: Option<MenuEntry>,
+    disc_menu: Option<usize>,
     power_menu: Option<PowerRequest>,
     critical_dialog: Option<CriticalDialog>,
     screen_choice: Option<Mode>,
@@ -101,6 +102,7 @@ impl Scene {
             || self.profiles != before.profiles
             || self.who_plays != before.who_plays
             || self.menu_entry != before.menu_entry
+            || self.disc_menu != before.disc_menu
             || self.power_menu != before.power_menu
             || self.typing != before.typing
             || self.critical_dialog != before.critical_dialog
@@ -146,6 +148,7 @@ impl Shell {
             },
             who_plays: self.who_plays(),
             menu_entry: self.menu_entry(),
+            disc_menu: self.disc_menu,
             power_menu: self.power_menu(),
             critical_dialog: self.critical_dialog,
             screen_choice: self.displays.mode(),

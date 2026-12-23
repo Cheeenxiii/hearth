@@ -233,6 +233,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Game options: Play, Resume | `play` |
 | HOME menu: Screen | `monitor` |
 | HOME menu: Layout | `columns` |
+| HOME menu: Change disc | `disc` |
 | HOME menu: Close game | `x` |
 | HOME menu: Sleep | `moon` |
 | HOME menu: Power | `power` |

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use calloop::{LoopSignal, PostAction};
 use hearth_engine::control::{Command, Publisher, Request, State, Status};
-use hearth_engine::{Picture, PictureSettings};
+use hearth_engine::{DiscStatus, Picture, PictureSettings};
 
 use crate::audio::Audio;
 use crate::discs::{self, Changer};
@@ -233,10 +233,36 @@ impl Frontend for Host {
     }
 }
 
-pub struct App {
-    // Dropped before the windows of `host`: see `start_hardware`.
+/// The console the game runs on.
+pub struct Console {
     core: Core,
     changer: Changer,
+}
+
+impl Console {
+    /// `core` with its game, of the discs in `set`.
+    pub fn new(mut core: Core, set: discs::Set) -> Console {
+        let changer = Changer::new(set, discs::status(&mut core));
+        Console { core, changer }
+    }
+
+    pub fn discs(&self) -> DiscStatus {
+        self.changer.status()
+    }
+
+    /// The media of the game, as the console holds them now.
+    pub fn media(&self) -> Media<'_> {
+        Media {
+            save_ram: self.core.memory(Memory::SaveRam),
+            rtc: self.core.memory(Memory::Rtc),
+            disc: self.changer.path().map(str::as_bytes),
+        }
+    }
+}
+
+pub struct App {
+    // Dropped before the windows of `host`: see `start_hardware`.
+    console: Console,
     host: Host,
     saves: Saves,
     wayland: Wayland,
@@ -276,7 +302,7 @@ enum Placement {
 
 impl App {
     pub fn new(
-        mut core: Core,
+        console: Console,
         host: Host,
         saves: Saves,
         wayland: Wayland,
@@ -284,10 +310,8 @@ impl App {
         timing: Timing,
         publisher: Publisher,
     ) -> App {
-        let changer = Changer::new(discs::status(&mut core));
         App {
-            core,
-            changer,
+            console,
             host,
             saves,
             wayland,
@@ -308,12 +332,13 @@ impl App {
     /// owns the core and the windows by now, and drops the core first: its
     /// context shares the display and the objects of theirs.
     pub fn start_hardware(&mut self) -> anyhow::Result<()> {
-        let Some(version) = self.core.hardware_version() else {
+        let Some(version) = self.console.core.hardware_version() else {
             return Ok(());
         };
-        let (geometry, _) = self.core.av_info();
+        let (geometry, _) = self.console.core.av_info();
         let context = CoreContext::new(version, (geometry.max_width, geometry.max_height))?;
-        self.core
+        self.console
+            .core
             .start_hardware(Box::new(context), &mut self.host)?;
         tracing::info!("the core draws with the GPU");
         Ok(())
@@ -328,7 +353,7 @@ impl App {
             save_error: self.saves.error(),
             picture: self.host.screens.settings(),
             vibration: self.host.gamepads.vibration(),
-            discs: self.changer.status(),
+            discs: self.console.discs(),
         }
     }
 
@@ -505,7 +530,7 @@ impl App {
     /// why the game ended, if something did end it.
     pub fn finish(self) -> anyhow::Result<Option<Exit>> {
         let App {
-            core,
+            console,
             mut saves,
             exit,
             mut host,
@@ -514,10 +539,10 @@ impl App {
         // The controllers are told to stop first; the saves never wait on
         // them.
         host.gamepads.set_rumble_held(true);
-        if let Err(error) = saves.flush(media(&core)) {
+        if let Err(error) = saves.flush(console.media()) {
             tracing::error!("cannot write the save before the core unloads: {error:#}");
         }
-        drop(core);
+        drop(console);
         // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
@@ -552,7 +577,7 @@ impl App {
                     self.host.gamepads.set_vibration(vibration);
                 }
             }
-            Command::Disc(disc) => self.changer.choose(disc),
+            Command::Disc(disc) => self.console.changer.choose(disc),
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -582,7 +607,7 @@ impl App {
     }
 
     fn write_save_at_pause(&mut self) {
-        if let Err(error) = self.saves.flush(media(&self.core)) {
+        if let Err(error) = self.saves.flush(self.console.media()) {
             tracing::error!("cannot write the save at pause: {error:#}");
         }
     }
@@ -623,12 +648,13 @@ impl App {
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.host.move_stylus(self.pacing.frame_period());
             if self
+                .console
                 .changer
-                .before_frame(&mut self.core, self.pacing.frame_period())
+                .before_frame(&mut self.console.core, self.pacing.frame_period())
             {
-                self.publisher.publish_discs(self.changer.status());
+                self.publisher.publish_discs(self.console.discs());
             }
-            match self.core.run(&mut self.host) {
+            match self.console.core.run(&mut self.host) {
                 Ok(Some(frame)) => {
                     let copied = self.host.screens.copy(&frame);
                     self.host.shown(copied);
@@ -641,7 +667,7 @@ impl App {
                 }
             }
             self.host.frame_passed();
-            self.saves.frame(media(&self.core));
+            self.saves.frame(self.console.media());
             if self.host.powered_off {
                 tracing::info!("the game turned the console off");
                 self.stop(Exit::Stopped);
@@ -732,13 +758,5 @@ impl App {
                 }
             }
         }
-    }
-}
-
-/// The memory media of the game, as the core holds them now.
-pub fn media(core: &Core) -> Media<'_> {
-    Media {
-        save_ram: core.memory(Memory::SaveRam),
-        rtc: core.memory(Memory::Rtc),
     }
 }
