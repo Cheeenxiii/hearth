@@ -50,9 +50,10 @@ const BOOT_WORD_AREA: usize = 30;
 const SCREEN_GROUND_SHARE: usize = 25;
 
 /// The sentence that tells that no session can run, in percent of the picture: the least it
-/// takes of the width, how far from the middle it can be, and the height that holds it. It
-/// takes half of the width of a 16:9 picture and a thirtieth of its height.
-const SENTENCE_WIDTH: usize = 40;
+/// takes of the width, how far from the middle it can be, and the height that holds it. Its
+/// size is that of the smallest display: with a TV on a handheld, it takes half of the width
+/// of the handheld and a third of that of the TV.
+const SENTENCE_WIDTH: usize = 30;
 const SENTENCE_OFFSET: usize = 2;
 const SENTENCE_HEIGHT: usize = 6;
 
