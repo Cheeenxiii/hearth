@@ -3768,8 +3768,8 @@ impl Shell {
 
     /// A hold of HOME, or `quick`: opens the HOME menu over the place, or
     /// closes it. A dialog that also opens over the menu, the power menu, the
-    /// critical battery dialog or the close dialog, closes with it, and never
-    /// stays under it.
+    /// critical battery dialog, the close dialog or the list of discs, closes
+    /// with it, and never stays under it.
     fn toggle_menu(&mut self) -> Vec<Effect> {
         if self.request_pending() {
             return Vec::new();
@@ -5584,7 +5584,7 @@ impl Shell {
     }
 
     /// The game's state is unknown after a failed pause, resume or change of
-    /// its settings: home shows and the game is stopped.
+    /// its settings or of its disc: home shows and the game is stopped.
     fn control_failed(&mut self) -> Vec<Effect> {
         if self
             .session

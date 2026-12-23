@@ -255,13 +255,16 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Playing | HOME held or `quick` | HOME menu, Volume focused; the game goes on | map menu |
 | Playing | game exited without a request | Home Recent, the stack cleared, no game suspended | swallow an A within 500 ms; notice when it is a failure |
 | Playing | pause or resume failed, picture gone while the unit runs, supervisor lost the game, or home in front unasked | as above | `show_home` unless home is in front; stop the game, after 5 s when its picture is gone; swallow an A within 500 ms; notice ([End of a game](navigation.md#end-of-a-game)) |
-| HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the close and controller lost dialogs closed | as above |
+| HOME menu, over a game, and dialogs over it | the game ends in one of the ways above | HOME menu over Home Recent, without the game's entries; the list of its discs and the close and controller lost dialogs closed | as above |
 | Any place with a game suspended behind it | that game exits by itself, or fails | the same place, stable focus; the close, switch and switch profile dialogs closed without acting ([End of a game](navigation.md#end-of-a-game)) | stop game when it failed; notice when it is a failure |
 | Any other place, after Close or "Close and switch" on a suspended game | the stop failed | the same place; the game suspended again and first; a change of profile that waited is dropped | `Pause()`, `FreezeUnit`; notice |
 | Launching, while it waits for a closing game ("Close and play", or Play after Close) | the stop of the suspended game failed | the screen that launched it, tile focused, the current profile unchanged | notice; nothing starts |
 | HOME menu, over a game | B, HOME held, `quick` | Playing | unmap menu after the slide |
 | HOME menu | HOME | Home Recent, the stack cleared; an open game suspended and focused | with a game in the foreground: `Pause()`, `FreezeUnit`, `show_home`; on `foreground`: unmap menu |
 | HOME menu | Change disc | The list of the game's discs, over the menu | |
+| List of discs | A on another disc, or on the one in the drive after a change that failed | Playing | unmap menu, put the disc in the drive |
+| List of discs | A on the disc in the drive, or B | HOME menu | |
+| List of discs | HOME held or `quick` | Playing | unmap menu |
 | HOME menu | Close game | Confirm (close), over the menu | |
 | HOME menu | Sleep | Asleep, after logind answers; the menu stays until then ([Sleep and wake](lifecycle.md#sleep-and-wake)) | request sleep |
 | HOME menu | Power | Power menu, a T6 Dialog (Sleep, Restart, Power off), over the menu, which stays on Power drawn unfocused | |
