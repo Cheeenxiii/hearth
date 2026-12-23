@@ -12,7 +12,7 @@ class QSocketNotifier;
 
 namespace hearth {
 
-// The time and date of day, as the status bar, the HOME menu and the
+// The time and date of day, as the status bar, quick access and the
 // companion show them, in the formats of the default locale. They are read
 // again at every minute of the wall clock and whenever the wall clock jumps:
 // a change of the clock, and a wake from sleep, which the kernel reports to a

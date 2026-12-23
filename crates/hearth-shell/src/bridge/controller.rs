@@ -89,7 +89,7 @@ pub mod ffi {
         Home,
         Launching,
         Playing,
-        HomeMenu,
+        QuickAccess,
         ShuttingDown,
         SettingsScreen,
         FirstBoot,
@@ -264,7 +264,7 @@ pub mod ffi {
         BlurredPicture,
     }
 
-    /// The entries of the HOME menu.
+    /// The entries of quick access.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum MenuEntry {
@@ -374,8 +374,8 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over the home window, its options panel or the HOME
-    /// menu.
+    /// A confirm dialog, over the home window, its options panel or quick
+    /// access.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -840,25 +840,24 @@ pub mod ffi {
         fn session_game(self: &ShellController) -> i32;
         fn save_error(self: &ShellController) -> SaveError;
         /// The game that home has given way to: launching, in front, or under
-        /// the HOME menu; -1 for none.
+        /// quick access; -1 for none.
         fn launched_game(self: &ShellController) -> i32;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// Whether B cancels the launch: once its spinner shows.
         fn launch_cancellable(self: &ShellController) -> bool;
-        /// The dialog over the home window, kept under the HOME menu.
+        /// The dialog over the home window, kept under quick access.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn home_dialog_focus(self: &ShellController) -> i32;
-        /// The dialog over the HOME menu.
+        /// The dialog over quick access.
         fn menu_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn menu_dialog_focus(self: &ShellController) -> i32;
         /// The game that a switch dialog or "Who's playing?" would start; it
         /// stands while they fade out, and is -1 before the first.
         fn dialog_target(self: &ShellController) -> i32;
-        /// Whether the options panel of a game is open over home, under the
-        /// HOME menu or not.
+        /// Whether the options panel of a game is open over home, under quick access or not.
         fn options_open(self: &ShellController) -> bool;
         /// Whether the details page of that game is open over the panel.
         fn details_open(self: &ShellController) -> bool;
@@ -890,9 +889,9 @@ pub mod ffi {
         fn game_button_choices(self: &ShellController) -> QList_QVariant;
         /// The focused one of `gameButtonChoices`; -1 while the list is closed.
         fn button_choice_focus(self: &ShellController) -> i32;
-        /// Whether the HOME menu shows over the game in front.
+        /// Whether quick access shows over the game in front.
         fn menu_over_game(self: &ShellController) -> bool;
-        /// The entries the HOME menu shows, as `MenuEntry` values.
+        /// The entries quick access shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
@@ -924,7 +923,7 @@ pub mod ffi {
         /// Whether a game is paused under the dialog.
         fn critical_over_game(self: &ShellController) -> bool;
         /// Whether the power menu or the critical battery dialog is over the
-        /// game without the HOME menu, in whose window they show.
+        /// game without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
@@ -937,7 +936,7 @@ pub mod ffi {
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
         /// How long the open game has been played since it started, as
-        /// read when the HOME menu last opened over it or it last paused.
+        /// read when quick access last opened over it or it last paused.
         fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.
@@ -981,7 +980,7 @@ pub mod ffi {
         /// The focused round button of home; `NoButton` while the focus is
         /// elsewhere.
         fn system_focus(self: &ShellController) -> SystemButton;
-        /// Whether the first boot shows, under the HOME menu or not.
+        /// Whether the first boot shows, under quick access or not.
         fn first_boot_open(self: &ShellController) -> bool;
         /// The step that shows, or showed last.
         fn first_boot_step(self: &ShellController) -> FirstBootStep;
@@ -1040,7 +1039,7 @@ pub mod ffi {
         /// that of a Julian day, in minutes from UTC.
         #[qinvokable]
         fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
-        /// Whether the Settings screen shows, under the HOME menu or not.
+        /// Whether the Settings screen shows, under quick access or not.
         fn settings_open(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
         fn import_open(self: &ShellController) -> bool;
@@ -1074,7 +1073,7 @@ pub mod ffi {
         fn profiles(self: &ShellController) -> QList_QVariant;
         /// The current one's place in `profiles`.
         fn current_profile(self: &ShellController) -> i32;
-        /// Whether the Profiles screen shows, under the HOME menu or not.
+        /// Whether the Profiles screen shows, under quick access or not.
         fn profiles_open(self: &ShellController) -> bool;
         fn profiles_place(self: &ShellController) -> ProfilesPlace;
         /// The focused tile: a place in `profiles`, or their number for "Add a
@@ -1102,7 +1101,7 @@ pub mod ffi {
         /// the one chosen for a new profile; empty for none.
         fn avatar_marked(self: &ShellController) -> QString;
         /// The profile focused in "Who's playing?", kept under the switch dialog
-        /// and the HOME menu; -1 while it is closed.
+        /// and quick access; -1 while it is closed.
         fn who_plays_focus(self: &ShellController) -> i32;
         /// The profile marked there: the one chosen that waits to become the
         /// current one, otherwise the current one.

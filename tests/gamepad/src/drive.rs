@@ -305,7 +305,7 @@ impl Driver {
         self.controller.hold(Press::Home)?;
         self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
             .context("the menu did not open over the running game")?;
-        self.capture("home-menu")?;
+        self.capture("quick-access")?;
         self.journal
             .refuse(&[ENGINE_PAUSED])
             .context("the game stopped under the menu")?;

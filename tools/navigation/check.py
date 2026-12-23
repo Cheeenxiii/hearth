@@ -17,7 +17,7 @@ from pathlib import Path
 
 # Schema (navigation.md#schema).
 TOP = {"meta", "global_event", "node"}
-META_IDS = {"root", "start", "home_menu", "playing"}
+META_IDS = {"root", "start", "quick_access", "playing"}
 META_ID_LISTS = {"writes"}
 META = {"version", "sections"} | META_IDS | META_ID_LISTS
 VERSION = 17
@@ -56,7 +56,7 @@ TARGET_KEYWORDS = {"pop", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"
 FIXED = "fixed:"
 HINT_IN = {"header"}
-OVER = {"current", "home-menu-if-playing"}
+OVER = {"current", "quick-access-if-playing"}
 GAME_OPEN = {"game-open", "game-in-front", "game-suspended", "other-game-suspended", "playing"}
 IMPLIES = {"drive-with-games": {"drive-mounted"}, "wifi-on": {"wifi-adapter"}}
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -152,7 +152,7 @@ def is_return_time(a):
 
 
 def holds_input(n):
-    """The node sends a power request, so B, HOME and the quick menu do nothing while it is pending."""
+    """The node sends a power request, so B, HOME and quick access do nothing while it is pending."""
     return any("request" in a for a in n.get("action", []))
 
 
@@ -168,8 +168,8 @@ def home_exceptions(nodes):
 
 
 def menu_exceptions(nodes):
-    """The nodes where a hold of HOME, or `quick`, does not simply open or close the quick menu: it does
-    nothing, closes the node too, or is held (navigation.md#exceptions-to-the-quick-menu)."""
+    """The nodes where a hold of HOME, or `quick`, does not simply open or close quick access: it does
+    nothing, closes the node too, or is held (navigation.md#exceptions-to-quick-access)."""
     return {i for i, n in nodes.items() if n.get("menu") in ("none", "close-all", "replace") or holds_input(n)}
 
 
@@ -333,7 +333,7 @@ class Graph:
         self.nodes = {n["id"]: n for n in d["node"]}
         self.events = d.get("global_event", [])
         self.root, self.start = self.meta["root"], self.meta["start"]
-        self.home_menu, self.playing = self.meta["home_menu"], self.meta["playing"]
+        self.quick_access, self.playing = self.meta["quick_access"], self.meta["playing"]
         self.event_targets = {g["target"] for g in self.events if g.get("target") in self.nodes}
         self.direct = {i: set() for i in self.nodes}  # the nodes under a node that an action opens
         self.pred = {i: set() for i in self.nodes}  # the nodes with an action that leads to a node
@@ -351,8 +351,8 @@ class Graph:
 
     def only_opened_by(self, members):
         """The members, and the nodes that only members and such nodes open by an action: where the members are on
-        the stack. The HOME menu and the targets of global events open from anywhere and never count."""
-        opened_anywhere = self.event_targets | {self.home_menu}
+        the stack. Quick access and the targets of global events open from anywhere and never count."""
+        opened_anywhere = self.event_targets | {self.quick_access}
         while True:
             more = {i for i, p in self.pred.items() if p and p <= members and i not in members | opened_anywhere}
             if not more:
@@ -372,7 +372,7 @@ class Graph:
     def facts(self, i, phase):
         """What the node and the phase decide about the conditions of navigation.md#schema."""
         f = {"first-boot": phase == "first-boot", "installer": phase == "installer",
-             "playing": i == self.playing, "home-menu-open": i == self.home_menu}
+             "playing": i == self.playing, "quick-access-open": i == self.quick_access}
         if i in self.import_nodes:
             f["import-on-stack"] = True
         if i in self.meta["writes"]:
@@ -407,7 +407,7 @@ class Graph:
     def system_layers(self):
         """The nodes that a hold of HOME or a global event opens over the place: they stay on top when a node's own
         event fires under them."""
-        return {self.home_menu} | {t for t in self.event_targets if not is_overlay(self.nodes[t])}
+        return {self.quick_access} | {t for t in self.event_targets if not is_overlay(self.nodes[t])}
 
     def first_steps(self, flow):
         """The states that open a step of the flow: those of step 1, and those that a state of the step
@@ -431,16 +431,16 @@ class Graph:
 
     def placement(self, i, opener, g=None):
         """The nodes over which a hold of HOME (no g) or the global event g at i opens its node: none for an overlay,
-        which is never on the stack and ends nothing; the HOME menu for an event over Playing whose `over` is
-        home-menu-if-playing; when i closes first (a hold of HOME at a node whose `menu` is `replace`, an event at a
+        which is never on the stack and ends nothing; quick access for an event over Playing whose `over` is
+        quick-access-if-playing; when i closes first (a hold of HOME at a node whose `menu` is `replace`, an event at a
         node `ended_by_events`), the openers of i, those the event applies to; otherwise i."""
         n = self.nodes[i]
         if g is None:
             return opener[i] if n.get("menu") == "replace" else {i}
         if is_overlay(self.nodes[g["target"]]):
             return set()
-        if g.get("over") == "home-menu-if-playing" and i == self.playing:
-            return {self.home_menu}
+        if g.get("over") == "quick-access-if-playing" and i == self.playing:
+            return {self.quick_access}
         if n.get("ended_by_events"):
             return {x for x in opener[i] if self.applies(g, x)}
         return {i}
@@ -452,7 +452,7 @@ class Graph:
             for a in self.actions(i))
 
     def covered(self, opener):
-        """The nodes returned to after the HOME menu or a node opened by a global event was over them."""
+        """The nodes returned to after quick access or a node opened by a global event was over them."""
         return set().union(*(opener[x] for x in self.system_layers() if self.returns(x)))
 
 
@@ -467,7 +467,7 @@ def check_nodes(gr, err, opener):
     opening = {g["event"] for g in gr.events if g.get("target") in gr.system_layers()}
     for i, n in N.items():
         if n["entry"]["return"] == "none" and i in covered:
-            err.add(i, "entry.return = none, but the HOME menu or a node of a global event opens or stays over it")
+            err.add(i, "entry.return = none, but quick access or a node of a global event opens or stays over it")
         for e in n.get("admits", []):
             if e not in opening:
                 err.add(i, f"admits {e!r}, which is no global event that opens a layer or a screen")
@@ -495,8 +495,8 @@ def check_nodes(gr, err, opener):
             err.add(i, "`home` belongs to the nodes of the shell phase, and to all of them")
         if (h == "launch") != any(is_event(a) and a.get("target") == gr.playing for a in gr.actions(i)):
             err.add(i, "home = launch belongs to the nodes that a game leaves for Playing, and only to them")
-        if (m == "close") != (i == gr.home_menu):
-            err.add(i, "menu = close belongs to the quick menu, and only to it")
+        if (m == "close") != (i == gr.quick_access):
+            err.add(i, "menu = close belongs to quick access, and only to it")
         if "menu_else" in n and m != "close-all":
             err.add(i, "menu_else on a node whose menu is not close-all")
         for key, needed in (("home = none", h == "none"), ("menu = none", m == "none"),
@@ -727,7 +727,7 @@ def flow_openers(gr, opener):
 
 def openers(gr):
     """The places under each node on the stack, and the place each flow leaves to."""
-    N, hm, playing = gr.nodes, gr.home_menu, gr.playing
+    N, hm, playing = gr.nodes, gr.quick_access, gr.playing
     system = gr.system_layers()
     opener = {i: set(o) for i, o in gr.direct.items()}
     events = [(i, a) for i in N for a in gr.actions(i) if is_event(a)]
@@ -739,7 +739,7 @@ def openers(gr):
         return set().union(*(under(o, seen + (i,)) for o in opener[i] if o not in seen))
 
     def menu_else(i, seen=()):
-        """Where the HOME menu opens when a hold of HOME closes the dialog i that is not over it: the hold acts
+        """Where quick access opens when a hold of HOME closes the dialog i that is not over it: the hold acts
         on the node under the dialog, which closes first when it is such a dialog too."""
         out = set()
         for o in opener[i] - {hm} - set(seen):
@@ -750,7 +750,7 @@ def openers(gr):
         return out
 
     def mine(i):
-        """i and the pages and layers it opened, up to the HOME menu and the nodes of global events."""
+        """i and the pages and layers it opened, up to quick access and the nodes of global events."""
         out, todo = {i}, [i]
         while todo:
             x = todo.pop()
@@ -771,7 +771,7 @@ def openers(gr):
 
     def stay(i, a, flow_opener):
         """The layers that i did not open stay on top, over the node its event leaves; a game that maps
-        under them shows under the HOME menu, or behind Home when HOME was pressed during the launch."""
+        under them shows under quick access, or behind Home when HOME was pressed during the launch."""
         opened, land = mine(i), landing(i, a, flow_opener)
         if N[i].get("home") == "launch" and playing in land:
             land = land | {gr.root}
@@ -861,7 +861,7 @@ def reachable(gr, start):
     while todo:
         i = todo.pop()
         targets = [t for a in gr.actions(i) for t in gr.resolve(a.get("target"))]
-        targets += [gr.home_menu] if gr.can_menu(i) else []
+        targets += [gr.quick_access] if gr.can_menu(i) else []
         targets += [g["target"] for g in gr.events if "target" in g and gr.applies(g, i)]
         for t in targets:
             if t in gr.nodes and t not in seen:
@@ -943,8 +943,8 @@ def check_back_chains(gr, err, opener, flow_opener):
             counts["HOME"] += 1
         else:
             err.add(i, f"cannot return to Home, back chain ends in {sorted(ends)}")
-    if N[gr.home_menu]["home"] != "clear":
-        err.add(gr.home_menu, "HOME does not clear the stack")
+    if N[gr.quick_access]["home"] != "clear":
+        err.add(gr.quick_access, "HOME does not clear the stack")
     return counts
 
 
@@ -963,7 +963,7 @@ def check_exception_tables(gr, err, md):
     """Invariant 12: the exceptions tables of navigation.md name exactly the exceptions of the graph, each once."""
     N = gr.nodes
     wanted = {"Exceptions to B": back_exceptions(N), "Exceptions to HOME": home_exceptions(N),
-              "Exceptions to the quick menu": menu_exceptions(N)}
+              "Exceptions to quick access": menu_exceptions(N)}
     for title, want in wanted.items():
         section = re.search(r"^### " + re.escape(title) + r"\n(.*?)(?=^#)", md, re.S | re.M)
         if not section:
@@ -1021,7 +1021,7 @@ def main():
         check_exception_tables(gr, err, md)
         print(f"{len(gr.nodes)} nodes, {len(gr.events)} global events; "
               f"{len(back_exceptions(gr.nodes))} exceptions to B, {len(home_exceptions(gr.nodes))} to HOME, "
-              f"{len(menu_exceptions(gr.nodes))} to the quick menu")
+              f"{len(menu_exceptions(gr.nodes))} to quick access")
         print(f"return to Home: by B {counts['B']}, by B then HOME, their own events or the flow's rule "
               f"{counts['HOME']}, by their own events {counts['events']}")
     for e in err:

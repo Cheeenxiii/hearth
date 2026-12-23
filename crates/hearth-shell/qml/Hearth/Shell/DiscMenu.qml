@@ -4,7 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The discs of the game in front, over the HOME menu: the one chosen goes in
+// The discs of the game in front, over quick access: the one chosen goes in
 // the drive of the game's console.
 DialogTemplate {
     id: root

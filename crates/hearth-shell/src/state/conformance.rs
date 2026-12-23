@@ -20,7 +20,7 @@
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
-//! rows of the HOME menu, home's system row with the Settings screen it
+//! rows of quick access, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
 //! with the System update stage, home's profile button with the Profiles
 //! screen, the options of a game, the first boot, the installer, a critical
@@ -97,7 +97,7 @@ const IMPLEMENTED: [&str; 71] = [
     GAME_BUTTONS,
     GAME_DETAILS,
     GAME_OPTIONS,
-    "HOME menu",
+    "Quick access",
     HOME_LIBRARY,
     HOME_RECENT,
     IMPORT_CHOOSE,
@@ -148,7 +148,7 @@ const GAPS: [(&str, &str); 19] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
-    ("HOME menu", "row:Layout"),
+    ("Quick access", "row:Layout"),
     (SETTINGS, "row:controller"),
     (SETTINGS, "row:Button layout"),
     (SETTINGS, "row:Change player order"),
@@ -1511,7 +1511,7 @@ type Error = Box<dyn std::error::Error>;
 /// The parts of the graph the walk reads.
 struct Graph {
     root: String,
-    home_menu: String,
+    quick_access: String,
     playing: String,
     nodes: HashMap<String, Node>,
     globals: Vec<Global>,
@@ -1682,14 +1682,14 @@ impl Graph {
                     when: conditions(global),
                     target: string(global, "target"),
                     over_menu_if_playing: string(global, "over").as_deref()
-                        == Some("home-menu-if-playing"),
+                        == Some("quick-access-if-playing"),
                     closes_layers: flag(global, "closes_layers"),
                 })
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             root: required(meta, "root")?,
-            home_menu: required(meta, "home_menu")?,
+            quick_access: required(meta, "quick_access")?,
             playing: required(meta, "playing")?,
             nodes,
             globals,
@@ -1702,10 +1702,10 @@ impl Graph {
             .ok_or_else(|| format!("`{id}` is not a node of the graph"))
     }
 
-    /// Whether a node stays over a node whose event replaces it: the HOME
-    /// menu, and the nodes of system events.
+    /// Whether a node stays over a node whose event replaces it: quick
+    /// access, and the nodes of system events.
     fn stays(&self, id: &str) -> bool {
-        id == self.home_menu
+        id == self.quick_access
             || self
                 .globals
                 .iter()
@@ -1762,7 +1762,7 @@ impl Graph {
         })
     }
 
-    /// Whether `layer` opens over the HOME menu when the game shows.
+    /// Whether `layer` opens over quick access when the game shows.
     fn opens_over_menu(&self, layer: &str) -> bool {
         self.globals
             .iter()
@@ -2080,7 +2080,7 @@ fn view(shell: &Shell) -> View {
         | Screen::Profiles {
             dialog: Some(shown),
         }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             dialog: Some(shown),
             ..
         } => dialog(shown),
@@ -2128,7 +2128,7 @@ fn view(shell: &Shell) -> View {
             elements: Vec::new(),
             focus: None,
         },
-        Screen::HomeMenu { dialog: None, .. } => {
+        Screen::QuickAccess { dialog: None, .. } => {
             let entry = |entry| match entry {
                 MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
@@ -2139,7 +2139,7 @@ fn view(shell: &Shell) -> View {
                 MenuEntry::Power => Element::named("entry", "Power"),
             };
             View {
-                node: "HOME menu",
+                node: "Quick access",
                 elements: shell.menu_entries().into_iter().map(entry).collect(),
                 focus: shell.menu_entry().map(entry),
             }
@@ -3192,7 +3192,7 @@ impl Expect<'_> {
         let node = self.graph.node(&top)?;
         match node.menu.as_str() {
             "open" => {
-                stack.push(Entry::new(&self.graph.home_menu));
+                stack.push(Entry::new(&self.graph.quick_access));
                 Ok(self.with(stack, Entered::Fresh))
             }
             "replace" => {
@@ -3207,14 +3207,14 @@ impl Expect<'_> {
                 stack.pop();
                 if stack
                     .last()
-                    .is_some_and(|entry| entry.node == self.graph.home_menu)
+                    .is_some_and(|entry| entry.node == self.graph.quick_access)
                 {
                     stack.pop();
                     Ok(self.with(stack, Entered::Return))
                 } else if node.menu_else.as_deref() == Some("open") {
                     self.menu_on(stack)
                 } else {
-                    Err(format!("`{top}` closes all without the HOME menu under it"))
+                    Err(format!("`{top}` closes all without quick access under it"))
                 }
             }
             "none" => Ok(self.same()),
@@ -3278,7 +3278,7 @@ impl Expect<'_> {
             stack.pop();
         }
         if global.over_menu_if_playing && self.top() == self.graph.playing {
-            stack.push(Entry::new(&self.graph.home_menu));
+            stack.push(Entry::new(&self.graph.quick_access));
         }
         if global.closes_layers {
             self.close_layers(&mut stack);
@@ -3347,7 +3347,7 @@ impl Expect<'_> {
     }
 
     /// The node at `position` acts on its event: the layers it opened close,
-    /// the HOME menu stays over it, and its target replaces it.
+    /// quick access stays over it, and its target replaces it.
     fn replace(&self, position: usize, edge: &Edge) -> Result<Outcome, String> {
         let mut stack = self.stack[..position].to_vec();
         let kept: Vec<Entry> = if edge.closes_layers {
@@ -3388,11 +3388,11 @@ impl Expect<'_> {
         };
         if !kept.is_empty() {
             let layer = &kept[0].node;
-            // A game that maps under a layer shows under the HOME menu, if it
+            // A game that maps under a layer shows under quick access, if it
             // can open there; one already there does under the layers that open
             // over that menu.
             let under_menu = if matches!(entered, Entered::Fresh) {
-                *layer != self.graph.home_menu && self.graph.node(layer)?.menu != "none"
+                *layer != self.graph.quick_access && self.graph.node(layer)?.menu != "none"
             } else {
                 self.graph.opens_over_menu(layer)
             };
@@ -3401,7 +3401,7 @@ impl Expect<'_> {
                     .last()
                     .is_some_and(|top| top.node == self.graph.playing)
             {
-                stack.push(Entry::new(&self.graph.home_menu));
+                stack.push(Entry::new(&self.graph.quick_access));
             }
             stack.extend(kept);
             return Ok(self.with(stack, Entered::Same));
@@ -4138,7 +4138,7 @@ impl State {
         }
         let mut screen = *screen;
         if let Screen::Launching(launch)
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over: MenuOver::Launching(launch),
             ..
         } = &mut screen
@@ -4154,7 +4154,7 @@ impl State {
             options: Some(options),
             ..
         }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over:
                 MenuOver::Home {
                     options: Some(options),
@@ -5870,9 +5870,9 @@ fn step(
                 before.node, after.node
             )
         })?;
-    // A HOME menu that loses its focused entry with the game shows as if
+    // Quick access that loses its focused entry with the game shows as if
     // opened anew.
-    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
+    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.quick_access;
     if symbol == Symbol::Joined && after.node == SETTINGS {
         // The row of the network joined takes the focus.
         let joined = next

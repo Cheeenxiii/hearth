@@ -53,7 +53,7 @@ Language models converge on the most frequent choices in their training data, so
 28. Is there a cursor, a desktop-style window, a mouse-sized target or a hover state?
 29. Can every element be reached with the D-pad, with focus visible by shape and not by colour alone?
 30. Does a destructive choice default to the safe button?
-31. Does HOME answer on this screen: a press goes home, a hold opens the quick menu?
+31. Does HOME answer on this screen: a press goes home, a hold opens quick access?
 32. Is a value hard-coded instead of taken from `Tokens` or `Metrics`?
 33. Can any setting be changed in two places? Only a link to its one place is allowed, except for the volume, the display mode and the arrangement of the on-screen keyboard, which have two places ([experience.md](experience.md#principles), principle 6).
 34. Does any step of the journey need something other than a controller: a keyboard, a mouse, touch, a phone or a computer? Every journey completes with a controller alone ([experience.md](experience.md#principles), principle 7).

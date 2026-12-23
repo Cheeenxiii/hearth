@@ -60,7 +60,7 @@ const FOCUS_RING_WIDTH: f64 = 5.0;
 const TILE_FOCUS_SCALE: f64 = 1.04;
 /// `buttonFocusScale`.
 const BUTTON_FOCUS_SCALE: f64 = 1.08;
-/// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
+/// `focusFrameWidth`, the frame of the focused entry of quick access.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// `libraryTile`, the least width of a tile of the library, and
 /// `libraryGapX`.
@@ -76,7 +76,7 @@ const SPACE3: f64 = 16.0;
 /// `space4`: from a system button to the label under it, and from the edges
 /// of the Library tile to its icon (design-system.md, "Components").
 const SPACE4: f64 = 24.0;
-/// `space5`: around the game in the header of the HOME menu.
+/// `space5`: around the game in the header of quick access.
 const SPACE5: f64 = 32.0;
 /// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
 /// gap until the T2 header of templates.md, "Templates", is built.
@@ -93,20 +93,19 @@ const ICON_SIZE: f64 = 48.0;
 const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
-/// `overlayPanelWidth`, the panel of the HOME menu and of the options of a
+/// `overlayPanelWidth`, the panel of quick access and of the options of a
 /// game.
 const OVERLAY_PANEL_WIDTH: f64 = 640.0;
 /// `panelPaddingX`, `panelPaddingY`.
 const PANEL_PADDING_X: f64 = 32.0;
 const PANEL_PADDING_Y: f64 = 40.0;
-/// The lines of caption type under the game's title in the HOME menu.
+/// The lines of caption type under the game's title in quick access.
 const CAPTION_LINE: f64 = 32.0;
 /// `companionArt`.
 const COMPANION_ART: f64 = 420.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
-/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
-/// HOME menu, a section or a row of Settings.
+/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of quick access, a section or a row of Settings.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
@@ -164,7 +163,7 @@ const LEVEL_INDICATOR_WIDTH: f64 = 480.0;
 const SLIDER_TRACK: f64 = 8.0;
 const SLIDER_VALUE_WIDTH: f64 = 112.0;
 
-/// The groups of the HOME menu over a game, on a console that cannot sleep:
+/// The groups of quick access over a game, on a console that cannot sleep:
 /// Volume, then Close game, then Power.
 const MENU_GROUPS: [usize; 3] = [1, 1, 1];
 /// The place of Close game among the entries.
@@ -1425,12 +1424,12 @@ impl Home {
         }
     }
 
-    /// The HOME menu shows the time where home does.
+    /// Quick access shows the time where home does.
     pub fn check_menu_time(&self, frame: &Frame) -> Vec<String> {
         if self.draws_time(frame, BG_RAISED) {
             Vec::new()
         } else {
-            vec!["no time in the HOME menu".to_owned()]
+            vec!["no time in quick access".to_owned()]
         }
     }
 
@@ -1570,35 +1569,35 @@ impl Home {
         failures
     }
 
-    /// The HOME menu's panel above its header, where every screen under it
+    /// The quick access panel above its header, where every screen under it
     /// has its background.
     fn panel_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
         let x = self.width - self.px(OVERLAY_PANEL_WIDTH / 2.0);
         frame.colour(x, self.px(MARGIN_TOP) / 2.0)
     }
 
-    /// Whether the HOME menu shows, with no dialog over it.
+    /// Whether quick access shows, with no dialog over it.
     pub fn shows_menu(&self, frame: &Frame) -> bool {
         self.panel_colour(frame) == Some(BG_RAISED)
     }
 
-    /// Whether the HOME menu shows over a game, at rest on `focused`.
+    /// Whether quick access shows over a game, at rest on `focused`.
     pub fn shows_menu_entry(&self, frame: &Frame, focused: usize) -> bool {
         let tops = self.menu_tops();
         self.shows_menu(frame)
             && self
-                .check_entries(frame, "the HOME menu", self.menu_left(), &tops, focused)
+                .check_entries(frame, "quick access", self.menu_left(), &tops, focused)
                 .is_empty()
     }
 
-    /// Whether the game goes on under the HOME menu since `earlier`: something
+    /// Whether the game goes on under quick access since `earlier`: something
     /// moved left of the panel.
     pub fn shows_menu_over_running_game(&self, frame: &Frame, earlier: &Frame) -> bool {
         let right = self.width - self.px(OVERLAY_PANEL_WIDTH);
         self.shows_menu(frame) && frame.moved_in(earlier, 0.0, 0.0, right, self.height)
     }
 
-    /// Whether a dialog shows over the HOME menu over a game: its scrim dims
+    /// Whether a dialog shows over quick access over a game: its scrim dims
     /// the panel, and no entry shows focus.
     pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
         self.panel_colour(frame) == Some(under_scrim(BG_RAISED)) && self.menu_unfocused(frame)
@@ -1789,12 +1788,12 @@ impl Home {
         .collect()
     }
 
-    /// The left edge of the HOME menu's entries.
+    /// The left edge of the quick access entries.
     fn menu_left(&self) -> f64 {
         self.width - self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X)
     }
 
-    /// The top of each entry of the HOME menu over a game whose title is on
+    /// The top of each entry of quick access over a game whose title is on
     /// one line: they follow the status bar's line and the game, the groups
     /// `space4` apart.
     fn menu_tops(&self) -> Vec<f64> {
@@ -1888,7 +1887,7 @@ impl Home {
         failures
     }
 
-    /// The HOME menu under a dialog, whose scrim dims it evenly: no entry is
+    /// Quick access under a dialog, whose scrim dims it evenly: no entry is
     /// filled or framed.
     fn menu_unfocused(&self, frame: &Frame) -> bool {
         let panel = self.panel_colour(frame);

@@ -122,9 +122,9 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 pub const ROUND_TRIPS: u32 = 50;
 
 /// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
-/// first, then the HOME menu over it, then home.
+/// first, then quick access over it, then home.
 pub const GAME_PICTURE: &str = "game";
-const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
+const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "quick-access", "home"];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
 const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
@@ -2298,10 +2298,10 @@ mod tests {
             ])
         };
         for (unit, message, expected) in [
-            (GAMEPAD_UNIT, "capture home-menu", Some("home-menu")),
+            (GAMEPAD_UNIT, "capture quick-access", Some("quick-access")),
             (GAMEPAD_UNIT, "capture ../home", None),
             (GAMEPAD_UNIT, "done", None),
-            ("other.service", "capture home-menu", None),
+            ("other.service", "capture quick-access", None),
         ] {
             assert_eq!(capture_request(&request(unit, message)), expected);
         }

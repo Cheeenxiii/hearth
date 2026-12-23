@@ -388,12 +388,12 @@ impl Shell {
         &self.profiles
     }
 
-    /// Whether the Profiles screen shows, under the HOME menu or not.
+    /// Whether the Profiles screen shows, under quick access or not.
     pub fn profiles_open(&self) -> bool {
         matches!(
             self.screen,
             Screen::Profiles { .. }
-                | Screen::HomeMenu {
+                | Screen::QuickAccess {
                     over: MenuOver::Profiles { .. },
                     ..
                 }
@@ -785,7 +785,7 @@ impl Shell {
         if self.profiles_open() {
             self.home.show_recent(0);
             self.screen = match self.screen {
-                Screen::HomeMenu { .. } => Screen::HomeMenu {
+                Screen::QuickAccess { .. } => Screen::QuickAccess {
                     over: MenuOver::HOME,
                     dialog: None,
                 },
