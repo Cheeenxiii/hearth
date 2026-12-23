@@ -73,6 +73,9 @@ pub struct Registry {
     /// that is not. Otherwise the built-in ones are the last players
     /// whenever no game is connected.
     built_in_first: bool,
+    /// While InputPlumber comes back, the devices of the controllers it took with it, in
+    /// player order: they return to these places.
+    places: Vec<String>,
     games: usize,
     streaming: bool,
     deferred: Option<Write>,
@@ -80,8 +83,31 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// InputPlumber is about to take every controller with it, and to bring
+    /// them back. If it had not brought them all back since the last time, the
+    /// places of then hold.
+    pub fn interrupted(&mut self) {
+        for (id, _) in self.listing().collect::<Vec<_>>() {
+            let device = &self.controllers[&id].syspath;
+            if !device.is_empty() && !self.places.contains(device) {
+                self.places.push(device.clone());
+            }
+        }
+    }
+
+    /// InputPlumber had the time to bring every controller back: one that
+    /// connects from now on is new.
+    pub fn interruption_over(&mut self) {
+        self.places.clear();
+    }
+
     /// Takes the controllers that went and those that connected, in this
-    /// order. A new controller takes the lowest free number.
+    /// order. A new controller takes the lowest free number, and one that
+    /// InputPlumber brings back its place among the others.
+    ///
+    /// The order is then written during a game too if the virtual gamepads
+    /// were not created in it: the game has just lost them all, and numbers
+    /// them as they come back.
     pub fn update(&mut self, removed: &[String], added: Vec<ControllerInfo>) -> Vec<Delta> {
         let before = self.numbers();
         let mut deltas = Vec::new();
@@ -92,11 +118,17 @@ impl Registry {
             }
         }
         let mut connected = false;
+        let mut out_of_order = false;
         for info in added {
             if self.id_of(&info.path).is_none() {
-                deltas.push(Delta::Added(self.add(info)));
+                let (id, before_others) = self.add(info);
+                deltas.push(Delta::Added(id));
                 connected = true;
+                out_of_order |= before_others;
             }
+        }
+        if out_of_order {
+            self.slots.retain(Option::is_some);
         }
         if self.games == 0 {
             self.close_up();
@@ -108,7 +140,9 @@ impl Registry {
         }
         deltas.extend(self.player_changes(&before));
         deltas.push(Delta::Done);
-        if connected && self.games == 0 && self.controllers.len() >= 2 {
+        if out_of_order {
+            deltas.extend(self.write(Write::Requested));
+        } else if connected && self.games == 0 && self.controllers.len() >= 2 {
             deltas.extend(self.write(Write::Membership));
         }
         deltas
@@ -119,6 +153,7 @@ impl Registry {
     /// and repeated ids are ignored.
     pub fn set_order(&mut self, ids: &[ControllerId]) -> Vec<Delta> {
         let before = self.numbers();
+        self.places.clear();
         let mut order: Vec<ControllerId> = Vec::new();
         for &id in ids {
             if self.controllers.contains_key(&id) && !order.contains(&id) {
@@ -245,15 +280,33 @@ impl Registry {
             .collect()
     }
 
-    fn add(&mut self, info: ControllerInfo) -> ControllerId {
+    /// Adds a controller, and tells whether its place is before another one.
+    fn add(&mut self, info: ControllerInfo) -> (ControllerId, bool) {
         let id = self.next_id;
         self.next_id += 1;
+        let next = self.next_in_place(&info.syspath);
         self.controllers.insert(id, info);
+        if let Some(index) = next {
+            self.slots.insert(index, Some(id));
+            return (id, true);
+        }
         match self.slots.iter_mut().find(|slot| slot.is_none()) {
             Some(slot) => *slot = Some(id),
             None => self.slots.push(Some(id)),
         }
-        id
+        (id, false)
+    }
+
+    /// The slot of the first controller whose place is after that of `device`,
+    /// if InputPlumber brings `device` back.
+    fn next_in_place(&self, device: &str) -> Option<usize> {
+        let place = |device: &str| self.places.iter().position(|other| other == device);
+        let own = place(device)?;
+        self.slots.iter().position(|slot| {
+            slot.is_some_and(|id| {
+                place(&self.controllers[&id].syspath).is_none_or(|other| other > own)
+            })
+        })
     }
 
     fn is_built_in(&self, id: ControllerId) -> bool {
@@ -589,6 +642,94 @@ mod tests {
             registry.set_order(&[1, 0]),
             [player(1, 1), player(0, 2), Delta::Done, write(&["b", "a"])]
         );
+    }
+
+    /// Controllers with a device each, which outlives InputPlumber.
+    fn plug(registry: &mut Registry, names: &[(&str, &str)]) -> Vec<Delta> {
+        let added = names
+            .iter()
+            .map(|&(path, device)| ControllerInfo {
+                syspath: device.to_owned(),
+                ..info(path)
+            })
+            .collect();
+        registry.update(&[], added)
+    }
+
+    fn interrupt(registry: &mut Registry, paths: &[&str]) {
+        registry.interrupted();
+        disconnect(registry, paths);
+    }
+
+    #[test]
+    fn players_keep_their_places_when_inputplumber_comes_back_during_a_game() {
+        let mut registry = Registry::default();
+        plug(
+            &mut registry,
+            &[("0", "red"), ("1", "blue"), ("2", "green")],
+        );
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1", "2"]);
+
+        assert_eq!(
+            plug(&mut registry, &[("0", "blue")]),
+            [Delta::Added(3), player(3, 1), Delta::Done]
+        );
+        assert_eq!(
+            plug(&mut registry, &[("1", "red")]),
+            [
+                Delta::Added(4),
+                player(4, 1),
+                player(3, 2),
+                Delta::Done,
+                write(&["1", "0"])
+            ]
+        );
+        assert_eq!(
+            plug(&mut registry, &[("2", "green")]),
+            [Delta::Added(5), player(5, 3), Delta::Done],
+            "it came back in order"
+        );
+    }
+
+    #[test]
+    fn a_new_controller_goes_after_those_inputplumber_brings_back() {
+        let mut registry = Registry::default();
+        plug(&mut registry, &[("0", "red")]);
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0"]);
+        plug(&mut registry, &[("0", "new"), ("1", "red")]);
+        assert_eq!(numbers(&registry), [(2, 1), (1, 2)]);
+    }
+
+    #[test]
+    fn a_second_interruption_keeps_the_places_of_the_first() {
+        let mut registry = Registry::default();
+        plug(&mut registry, &[("0", "red"), ("1", "blue")]);
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1"]);
+        plug(&mut registry, &[("0", "blue")]);
+        interrupt(&mut registry, &["0"]);
+        plug(&mut registry, &[("0", "blue"), ("1", "red")]);
+        assert_eq!(numbers(&registry), [(4, 1), (3, 2)]);
+    }
+
+    #[test]
+    fn places_are_forgotten_once_the_interruption_is_over_or_the_player_chose() {
+        let mut registry = Registry::default();
+        plug(&mut registry, &[("0", "red"), ("1", "blue")]);
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1"]);
+        plug(&mut registry, &[("0", "blue")]);
+        registry.interruption_over();
+        plug(&mut registry, &[("1", "red")]);
+        assert_eq!(numbers(&registry), [(2, 1), (3, 2)]);
+
+        interrupt(&mut registry, &["0", "1"]);
+        plug(&mut registry, &[("0", "red")]);
+        registry.set_order(&[4]);
+        plug(&mut registry, &[("1", "blue")]);
+        assert_eq!(numbers(&registry), [(4, 1), (5, 2)]);
     }
 
     #[test]
