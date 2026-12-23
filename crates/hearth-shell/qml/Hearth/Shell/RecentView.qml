@@ -96,14 +96,15 @@ Item {
                     }
                 }
 
-                // The title, over the focused tile and clear of its ring.
+                // The title, over the focused tile and clear of its ring; a
+                // tile without art shows it inside.
                 UiText {
                     y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
                     width: parent.width
                     metrics: root.metrics
                     textStyle: UiText.Label
                     elide: Text.ElideRight
-                    text: slot.library ? qsTr("Library") : slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                    text: slot.library ? qsTr("Library") : slot.game >= 0 && root.shell.titleCover(slot.game).toString() !== "" ? root.shell.titleName(slot.game) : ""
                     opacity: slot.focused ? 1 : 0
 
                     Behavior on opacity {
