@@ -24,6 +24,7 @@ pub struct RecoveryControllerRust {
     pub(crate) answer: i32,
     pub(crate) pending: bool,
     pub(crate) button_labels: ButtonLabels,
+    pub(crate) confirms_right: bool,
 }
 
 impl cxx_qt::Constructor<(RecoverySetup,)> for RecoveryController {
@@ -59,6 +60,7 @@ impl RecoveryController {
                 answer: 0,
                 pending: false,
                 button_labels: ButtonLabels::Position,
+                confirms_right: false,
             }),
         })
     }

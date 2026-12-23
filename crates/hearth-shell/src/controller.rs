@@ -47,7 +47,7 @@ use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
-use crate::settings::{LayoutChoice, UiScale};
+use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
@@ -202,7 +202,15 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 100] = [
+        let changes: [(bool, Notify); 102] = [
+            (
+                before.confirms_right != after.confirms_right,
+                Self::confirms_right_changed,
+            ),
+            (
+                before.confirm_choice != after.confirm_choice,
+                Self::confirm_choice_changed,
+            ),
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -954,6 +962,10 @@ impl ShellController {
         self.handle_now(Input::Marks(button_marks(labels)));
     }
 
+    pub(crate) fn set_confirms_right(self: Pin<&mut Self>, right: bool) {
+        self.handle_now(Input::ConfirmsRight(right));
+    }
+
     pub(crate) fn game_mapped(self: Pin<&mut Self>, instance: &QString) {
         self.handle_now(Input::GameMapped(instance.to_string()));
     }
@@ -1468,6 +1480,10 @@ impl ShellController {
         self.view.button_labels
     }
 
+    pub(crate) fn confirms_right(&self) -> bool {
+        self.view.confirms_right
+    }
+
     pub(crate) fn system_focus(&self) -> ffi::SystemButton {
         self.view.system_focus
     }
@@ -1806,6 +1822,10 @@ impl ShellController {
         self.view.fill_screen
     }
 
+    pub(crate) fn confirm_choice(&self) -> ffi::ConfirmChoice {
+        self.view.confirm_choice
+    }
+
     pub(crate) fn buttons_in_games(&self) -> ffi::ButtonLayout {
         self.view.buttons_in_games
     }
@@ -1922,6 +1942,7 @@ struct View {
     option_title: Option<TitleView>,
     buttons_page: ButtonsPageView,
     button_labels: ffi::ButtonLabels,
+    confirms_right: bool,
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
@@ -1976,6 +1997,7 @@ struct View {
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
+    confirm_choice: ffi::ConfirmChoice,
     buttons_in_games: ffi::ButtonLayout,
     interface_sounds: bool,
     keyboard_layout: &'static str,
@@ -2545,6 +2567,7 @@ impl View {
             }),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
+            confirms_right: shell.confirms_right(),
             menu_focus: optional_index(
                 shell
                     .menu_entry()
@@ -2634,6 +2657,7 @@ impl View {
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
+            confirm_choice: confirm_choice(preferences.confirm_button),
             buttons_in_games: button_layout(preferences.buttons_in_games),
             interface_sounds: preferences.interface_sounds,
             keyboard_layout: shell.arrangement().name(),
@@ -2918,6 +2942,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
+        SettingsRow::ConfirmButton => ffi::SettingsRow::ConfirmButtonRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
@@ -2948,6 +2973,13 @@ fn ffi_light(light: Light) -> ffi::DisplayLight {
         Light::Lit => ffi::DisplayLight::Lit,
         Light::Dimmed => ffi::DisplayLight::Dimmed,
         Light::Off => ffi::DisplayLight::Off,
+    }
+}
+
+fn confirm_choice(button: ConfirmButton) -> ffi::ConfirmChoice {
+    match button {
+        ConfirmButton::Follow => ffi::ConfirmChoice::FollowsController,
+        ConfirmButton::Bottom => ffi::ConfirmChoice::AlwaysBottom,
     }
 }
 
@@ -3302,6 +3334,22 @@ mod tests {
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
         assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 10));
         assert!(menu.picture == ffi::Picture::SoftPicture);
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_follows_the_confirm_button() -> Result<(), InvalidGameId> {
+        let mut shell = opened(library(3)?, Settings::default());
+        let bottom = View::of(&shell);
+        assert!(!bottom.confirms_right);
+        assert!(bottom.confirm_choice == ffi::ConfirmChoice::FollowsController);
+        shell.handle(0, Input::ConfirmsRight(true));
+        assert!(View::of(&shell).confirms_right);
+
+        let mut settings = Settings::default();
+        settings.preferences.confirm_button = ConfirmButton::Bottom;
+        let shell = opened(library(3)?, settings);
+        assert!(View::of(&shell).confirm_choice == ffi::ConfirmChoice::AlwaysBottom);
         Ok(())
     }
 

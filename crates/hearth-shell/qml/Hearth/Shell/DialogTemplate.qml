@@ -9,6 +9,7 @@ DialogLayer {
     required property ShellController shell
 
     buttonLabels: shell.buttonLabels
+    confirmsRight: shell.confirmsRight
 
     property Connections boundary: Connections {
         target: root.shell

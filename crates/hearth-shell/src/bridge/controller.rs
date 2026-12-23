@@ -167,6 +167,7 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ConfirmButtonRow,
         ButtonsInGamesRow,
         VolumeSettingRow,
         InterfaceSoundsRow,
@@ -255,6 +256,14 @@ pub mod ffi {
     enum ButtonLayout {
         OriginalLayout,
         MatchingLabels,
+    }
+
+    /// `hearth_shell_v1.confirm_choice`.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ConfirmChoice {
+        FollowsController,
+        AlwaysBottom,
     }
 
     #[qenum]
@@ -709,6 +718,7 @@ pub mod ffi {
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
+        #[qproperty(bool, confirms_right, READ = confirms_right, NOTIFY = confirms_right_changed)]
         #[qproperty(QMap_QString_QVariant, controller_drawing, READ = controller_drawing, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
@@ -797,6 +807,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ConfirmChoice, confirm_choice, READ = confirm_choice, NOTIFY = confirm_choice_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
@@ -969,6 +980,9 @@ pub mod ffi {
         /// one.
         fn prompted_controller(self: &ShellController) -> QString;
         fn button_labels(self: &ShellController) -> ButtonLabels;
+        /// Whether the right button of that controller confirms, and not the
+        /// bottom one.
+        fn confirms_right(self: &ShellController) -> bool;
         /// The drawing of the controller with these labels, in units of its
         /// own: `{ left, top, width, height: int, shapes: [{ button:
         /// ControllerButton, path: string, fill: DrawingTone, stroke:
@@ -1148,6 +1162,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Which button confirms, as the player chose it.
+        fn confirm_choice(self: &ShellController) -> ConfirmChoice;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether the interface has sounds.
@@ -1308,6 +1324,10 @@ pub mod ffi {
         fn prompted_controller_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn confirms_right_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn confirm_choice_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn system_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1556,6 +1576,8 @@ pub mod ffi {
         fn foreground(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.button_labels`.
         fn set_button_labels(self: Pin<&mut ShellController>, labels: ButtonLabels);
+        /// `hearth_shell_v1.confirm_button`.
+        fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
         /// `hearth_shell_v1.game_mapped`.
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.

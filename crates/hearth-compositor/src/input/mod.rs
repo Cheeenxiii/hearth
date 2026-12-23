@@ -94,6 +94,34 @@ pub enum ButtonLabels {
     Nintendo,
 }
 
+/// How the button that confirms is chosen, as
+/// `hearth_shell_v1.confirm_choice` names it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmChoice {
+    /// As the maker of the controller does.
+    #[default]
+    Follow,
+    /// The bottom button of every controller.
+    Bottom,
+}
+
+impl ConfirmChoice {
+    /// The button that confirms on a controller with these labels.
+    pub fn place(self, labels: ButtonLabels) -> ConfirmPlace {
+        match (self, labels) {
+            (Self::Follow, ButtonLabels::Nintendo) => ConfirmPlace::Right,
+            _ => ConfirmPlace::Bottom,
+        }
+    }
+}
+
+/// The face button that confirms; the other of the two goes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmPlace {
+    Bottom,
+    Right,
+}
+
 /// A system key, as `hearth_shell_v1.system_key` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SystemKey {
@@ -221,6 +249,19 @@ mod tests {
             Keysym::XF86_KbdBrightnessUp,
         ] {
             assert_eq!(SystemKey::from_keysym(keysym), None, "{keysym:?}");
+        }
+    }
+
+    #[test]
+    fn only_nintendo_controllers_confirm_with_the_right_button() {
+        for (labels, place) in [
+            (ButtonLabels::Position, ConfirmPlace::Bottom),
+            (ButtonLabels::Xbox, ConfirmPlace::Bottom),
+            (ButtonLabels::PlayStation, ConfirmPlace::Bottom),
+            (ButtonLabels::Nintendo, ConfirmPlace::Right),
+        ] {
+            assert_eq!(ConfirmChoice::Follow.place(labels), place);
+            assert_eq!(ConfirmChoice::Bottom.place(labels), ConfirmPlace::Bottom);
         }
     }
 }

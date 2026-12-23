@@ -319,7 +319,7 @@ Motion answers the player. It shows that the press was felt, where the focus wen
 |---|---|---|
 | `durationFast` | 100 ms | Change of colour, a level that moves; half of it, the push at an edge |
 | `durationLeave` | 90 ms | Fade of a screen, a dialog or the panel of a game that leaves |
-| `durationBase` | 160 ms | Fade of the HOME menu and notices, and of a panel or a dialog that opens |
+| `durationBase` | 160 ms | Fade of quick access and notices, and of a panel or a dialog that opens |
 | `durationSlow` | 240 ms | Screen changes, and home that dims around a launch |
 | `pressTime` | 75 ms | How long a pressed element is pushed in |
 
