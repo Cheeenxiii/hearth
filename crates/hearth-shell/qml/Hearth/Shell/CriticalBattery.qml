@@ -17,8 +17,8 @@ DialogTemplate {
             //: A button: closes the dialog of a battery almost empty.
             return [qsTr("OK")];
         //: A button: goes back to the game paused under the dialog.
-        const dismiss = shell.criticalOverGame ? qsTr("Keep playing") : qsTr("Close");
-        return [sleeps ? qsTr("Sleep") : qsTr("Power off"), dismiss];
+        const dismiss = shell.criticalOverGame ? qsTr("Keep playing") : Strings.cancel;
+        return sleeps ? [qsTr("Sleep"), dismiss] : [dismiss, qsTr("Power off")];
     }
 
     function body() {
@@ -43,15 +43,15 @@ DialogTemplate {
     hints: {
         if (shell.requestPending)
             return [];
-        const close = {
+        const back = {
             button: HintBar.Back,
-            label: qsTr("Close")
+            label: writes ? buttons[0] : Strings.cancel
         };
         const accept = buttons[shell.criticalFocus] ?? "";
-        // A on Close does the same as B.
-        if (accept === close.label)
-            return [close];
-        return [close,
+        // A on OK or Cancel does the same as B.
+        if (accept === back.label)
+            return [back];
+        return [back,
             {
                 button: HintBar.Accept,
                 label: accept
