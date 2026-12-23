@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use hearth_wireless::bluetooth::{Adapter, Command, Device, DeviceId, Event};
+use hearth_wireless::bluetooth::{Adapter, Command, Device, DeviceId, Event, Failure};
 
 use super::controllers::{Connection, Controller};
 
@@ -83,22 +83,35 @@ struct Failed {
     until_ms: u64,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Keyboard {
+    connection: Connection,
+    /// Whether it drives the interface.
+    drives: bool,
+}
+
+/// A controller that drives the interface.
+#[derive(Debug, Clone, Copy)]
+struct Driver {
+    player: u32,
+    connection: Connection,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct NoController {
     /// Until the first screen, no controller is missed.
     started: bool,
     grace_until_ms: Option<u64>,
-    /// The controllers that drive the interface, with their player numbers.
-    drivers: BTreeMap<u32, u32>,
+    /// The controllers that drive the interface.
+    drivers: BTreeMap<u32, Driver>,
     /// Those that do not before their first press.
     strangers: BTreeSet<u32>,
-    /// The keyboards, and whether each drives the interface.
-    keyboards: BTreeMap<u32, bool>,
+    keyboards: BTreeMap<u32, Keyboard>,
     /// Whether automatic pairing was asked for.
     listening: bool,
     open: bool,
-    has_adapter: bool,
-    search_fails: bool,
+    adapter: Option<Adapter>,
+    search_failure: Option<Failure>,
     found: Vec<Device>,
     paired: Vec<Device>,
     claims: Vec<Claim>,
@@ -133,7 +146,37 @@ impl NoController {
 
     /// Whether a controller or a keyboard drives the interface.
     pub(super) fn is_driven(&self) -> bool {
-        !self.drivers.is_empty() || self.keyboards.values().any(|&drives| drives)
+        !self.drivers.is_empty() || self.keyboards.values().any(|keyboard| keyboard.drives)
+    }
+
+    /// Whether turning Bluetooth off would take away the controller `active`,
+    /// used last, or without one everything that drives the interface.
+    pub(super) fn needs_bluetooth(&self, active: Option<u32>) -> bool {
+        if let Some(driver) = active.and_then(|id| self.drivers.get(&id)) {
+            return driver.connection == Connection::Bluetooth;
+        }
+        let drivers = self.drivers.values().map(|driver| driver.connection);
+        let keyboards = self.keyboards.values().filter(|keyboard| keyboard.drives);
+        drivers
+            .chain(keyboards.map(|keyboard| keyboard.connection))
+            .all(|connection| connection == Connection::Bluetooth)
+    }
+
+    pub(super) fn adapter(&self) -> Adapter {
+        self.adapter.unwrap_or(Adapter::Absent)
+    }
+
+    /// Why no search can start.
+    pub(super) fn search_failure(&self) -> Option<Failure> {
+        self.search_failure
+    }
+
+    pub(super) fn found(&self) -> &[Device] {
+        &self.found
+    }
+
+    pub(super) fn paired(&self) -> &[Device] {
+        &self.paired
     }
 
     /// Whether nothing drives the interface, nor is waited for.
@@ -174,7 +217,7 @@ impl NoController {
         let claims = std::mem::take(&mut self.claims);
         claims
             .into_iter()
-            .map(|claim| Command::Forget(claim.device))
+            .map(|claim| Command::Release(claim.device))
     }
 
     /// Whether a device that comes drives the interface at once: over
@@ -202,10 +245,10 @@ impl NoController {
     /// The connected controllers changed, or what BlueZ says of them.
     pub(super) fn controllers_changed(&mut self, connected: &[Controller], now_ms: u64) -> Changes {
         let mut changes = Changes::default();
-        self.drivers.retain(|id, number| {
+        self.drivers.retain(|id, driver| {
             let stays = connected.iter().any(|controller| controller.id == *id);
             if !stays {
-                changes.disconnected.push(*number);
+                changes.disconnected.push(driver.player);
             }
             stays
         });
@@ -225,7 +268,7 @@ impl NoController {
                 self.strangers.insert(controller.id);
                 continue;
             }
-            self.drivers.insert(controller.id, controller.number);
+            self.drivers.insert(controller.id, Driver::of(controller));
             if is_new {
                 changes.connected.push(controller.number);
             }
@@ -268,7 +311,7 @@ impl NoController {
             return None;
         }
         self.strangers.remove(&controller.id);
-        self.drivers.insert(controller.id, controller.number);
+        self.drivers.insert(controller.id, Driver::of(controller));
         let own = own.map(|index| Command::Keep(self.claims.remove(index).device));
         Some(own.into_iter().chain(self.forget_claims()).collect())
     }
@@ -281,7 +324,8 @@ impl NoController {
                 address,
             } => {
                 let drives = self.is_known(connection, address.as_deref());
-                self.keyboards.insert(id, drives);
+                let keyboard = Keyboard { connection, drives };
+                self.keyboards.insert(id, keyboard);
             }
             KeyboardEvent::Removed { id } => {
                 self.keyboards.remove(&id);
@@ -306,9 +350,9 @@ impl NoController {
 
     pub(super) fn bluetooth(&mut self, event: Event, now_ms: u64) -> Option<Command> {
         match event {
-            Event::Adapter(adapter) => self.has_adapter = adapter != Adapter::Absent,
-            Event::SearchFailed(_) => self.search_fails = true,
-            Event::SearchRecovered => self.search_fails = false,
+            Event::Adapter(adapter) => self.adapter = Some(adapter),
+            Event::SearchFailed(failure) => self.search_failure = Some(failure),
+            Event::SearchRecovered => self.search_failure = None,
             Event::Found(found) => self.found = found,
             Event::Paired(paired) => {
                 for claim in &mut self.claims {
@@ -334,7 +378,7 @@ impl NoController {
     fn pairing_started(&mut self, device: DeviceId, now_ms: u64) -> Option<Command> {
         if !self.listening {
             // It began before the client heard that nobody waits for it.
-            return Some(Command::Forget(device));
+            return Some(Command::Release(device));
         }
         self.failed = None;
         self.claims.retain(|claim| claim.device != device);
@@ -384,7 +428,7 @@ impl NoController {
                 if matches!(claim.phase, Phase::Paired { .. }) {
                     self.fail(claim.name.clone(), now_ms);
                 }
-                Command::Forget(claim.device)
+                Command::Release(claim.device)
             })
             .collect()
     }
@@ -410,10 +454,19 @@ impl NoController {
             Prompt::Connecting(claim.name.clone())
         } else if let Some(failed) = &self.failed {
             Prompt::Failed(failed.name.clone())
-        } else if self.has_adapter && !self.search_fails {
+        } else if self.adapter() != Adapter::Absent && self.search_failure.is_none() {
             Prompt::Searching
         } else {
             Prompt::Cable
+        }
+    }
+}
+
+impl Driver {
+    fn of(controller: &Controller) -> Self {
+        Self {
+            player: controller.number,
+            connection: controller.connection,
         }
     }
 }

@@ -78,9 +78,28 @@ impl Signal {
     }
 }
 
+/// What the client switches on an adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Switch {
+    Power,
+    /// Whether it takes part in new pairings.
+    Pairable,
+}
+
+impl Switch {
+    pub fn property(self) -> &'static str {
+        match self {
+            Self::Power => "Powered",
+            Self::Pairable => "Pairable",
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct AdapterObject {
     pub powered: bool,
+    /// A switch of the device keeps it off.
+    pub blocked: bool,
     pub pairable: bool,
     pub discovering: bool,
 }
@@ -90,6 +109,7 @@ impl AdapterObject {
         for (name, value) in properties {
             match name.as_str() {
                 "Powered" => self.powered = flag(value),
+                "PowerState" => self.blocked = text(value) == Some("off-blocked"),
                 "Pairable" => self.pairable = flag(value),
                 "Discovering" => self.discovering = flag(value),
                 _ => {}
@@ -327,9 +347,12 @@ impl Objects {
     }
 
     /// Takes in what BlueZ was just asked and did: its signal may come after its answer.
-    pub fn set_pairable(&mut self, adapter: &OwnedObjectPath, on: bool) {
+    pub fn set_switch(&mut self, adapter: &OwnedObjectPath, switch: Switch, on: bool) {
         if let Some(adapter) = self.adapters.get_mut(adapter) {
-            adapter.pairable = on;
+            match switch {
+                Switch::Power => adapter.powered = on,
+                Switch::Pairable => adapter.pairable = on,
+            }
         }
     }
 

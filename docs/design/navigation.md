@@ -399,10 +399,14 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `screen-choice` | At least one external display is connected, the device has a built-in panel and its lid is not closed: the player can choose the display mode, which applies to the external display in use ([multi-screen.md](multi-screen.md#display-modes)) |
 | `picture-moved` | A display change moved the picture to another display, and no Screen row or Screen arrangement choice made it ([multi-screen.md](multi-screen.md#hotplug)) |
 | `connecting` | A device of the pairing list is connecting ([feedback.md](feedback.md#bluetooth-pairing)) |
+| `bluetooth-adapter` | The console has a Bluetooth adapter |
+| `bluetooth-off` | Airplane mode keeps Bluetooth off ([Airplane mode](content.md#airplane-mode)) |
+| `controllers-paired` | Bluetooth is on, and a controller or a keyboard is paired |
+| `airplane-mode-offered` | The console has a battery and a radio, it is installed and its first boot is done ([Airplane mode](content.md#airplane-mode)) |
 | `wifi-adapter` | The console has a Wi-Fi adapter |
 | `network-port` | The console has a port for a network cable |
 | `wifi-on` | Wi-Fi is turned on |
-| `switch-blocked` | The focused toggle row is held off by a switch of the device ([The network list](content.md#the-network-list)) |
+| `switch-blocked` | The focused toggle row cannot be switched: a switch of the device keeps it off ([The network list](content.md#the-network-list)), or the controller in use needs Bluetooth ([Airplane mode](content.md#airplane-mode)) |
 | `network-usable` | The console can join the network of the focused row: it needs no user account and its protection is not too old |
 | `network-known` | The network of the focused row was joined before |
 | `network-secured` | The network of the focused row asks for a password |

@@ -36,6 +36,7 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::clock::{self, ClockCommand, time_zones};
+use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
@@ -202,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 102] = [
+        let changes: [(bool, Notify); 103] = [
             (
                 before.confirms_right != after.confirms_right,
                 Self::confirms_right_changed,
@@ -505,6 +506,7 @@ impl ShellController {
                 Self::settings_sections_changed,
             ),
             (before.network != after.network, Self::network_changed),
+            (before.devices != after.devices, Self::devices_changed),
             (
                 before.settings_rows != after.settings_rows,
                 Self::settings_rows_changed,
@@ -1855,6 +1857,10 @@ impl ShellController {
         )
     }
 
+    pub(crate) fn devices_view(&self) -> &DevicesView {
+        &self.view.devices
+    }
+
     pub(crate) fn network_view(&self) -> &NetworkView {
         &self.view.network
     }
@@ -1986,6 +1992,7 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
+    devices: DevicesView,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
     settings_page_focus: i32,
@@ -2669,6 +2676,7 @@ impl View {
                 .map(settings_section)
                 .collect(),
             network: NetworkView::of(shell),
+            devices: DevicesView::of(shell),
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
             game_buttons: shell.game_buttons(),
         }
@@ -2735,7 +2743,7 @@ impl View {
 }
 
 /// A list of maps for QML, from the entries of each.
-fn maps<const LENGTH: usize>(
+pub fn maps<const LENGTH: usize>(
     items: impl Iterator<Item = [(&'static str, QVariant); LENGTH]>,
 ) -> QList<QVariant> {
     let mut maps = QList::default();
@@ -2808,6 +2816,9 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::ForgetNetwork) => ffi::Dialog::ForgetNetworkDialog,
         Some(Confirm::Joining) => ffi::Dialog::JoiningDialog,
         Some(Confirm::JoinFailed) => ffi::Dialog::JoinFailedDialog,
+        Some(Confirm::ForgetDevice) => ffi::Dialog::ForgetDeviceDialog,
+        Some(Confirm::CompareCode) => ffi::Dialog::CompareCodeDialog,
+        Some(Confirm::TypeCode) => ffi::Dialog::TypeCodeDialog,
     }
 }
 
@@ -2825,6 +2836,7 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
+        MenuEntry::AirplaneMode => ffi::MenuEntry::AirplaneEntry,
         MenuEntry::ChangeDisc => ffi::MenuEntry::ChangeDisc,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
@@ -2892,6 +2904,8 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
         Place::Network(_) => ffi::SettingsPlace::AtNetwork,
+        Place::Device => ffi::SettingsPlace::AtDevice,
+        Place::Pairing => ffi::SettingsPlace::AtPairing,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
@@ -2905,7 +2919,7 @@ fn settings_page_focus(settings: &SettingsScreen) -> i32 {
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
-        Place::Network(NetworkRow::Connection) => 0,
+        Place::Network(NetworkRow::Connection) | Place::Device => 0,
         Place::Network(NetworkRow::Forget) => 1,
         Place::FactoryReset(ResetButton::Back) => 0,
         Place::FactoryReset(ResetButton::Erase) => 1,
@@ -2947,6 +2961,10 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::PairController => ffi::SettingsRow::PairControllerRow,
+        SettingsRow::Device(_) => ffi::SettingsRow::DeviceRow,
+        SettingsRow::AirplaneMode => ffi::SettingsRow::AirplaneModeRow,
+        SettingsRow::Bluetooth => ffi::SettingsRow::BluetoothRow,
         SettingsRow::WiredConnection => ffi::SettingsRow::WiredRow,
         SettingsRow::Wifi => ffi::SettingsRow::WifiRow,
         SettingsRow::Network(_) => ffi::SettingsRow::NetworkRow,
@@ -3186,6 +3204,11 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NetworkNeedsAccount => ffi::NoticeKind::NetworkNeedsAccount,
         NoticeKind::NetworkTooOld => ffi::NoticeKind::NetworkTooOld,
         NoticeKind::WifiBlocked => ffi::NoticeKind::WifiBlocked,
+        NoticeKind::BluetoothOff => ffi::NoticeKind::BluetoothOff,
+        NoticeKind::BluetoothNeeded => ffi::NoticeKind::BluetoothNeeded,
+        NoticeKind::DeviceConnecting => ffi::NoticeKind::DeviceConnecting,
+        NoticeKind::WaitForDevice => ffi::NoticeKind::WaitForDevice,
+        NoticeKind::DeviceNotForgotten => ffi::NoticeKind::DeviceNotForgotten,
     }
 }
 
@@ -3266,7 +3289,7 @@ pub(crate) fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-pub(crate) fn optional_index(value: Option<usize>) -> i32 {
+pub fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
 }
 

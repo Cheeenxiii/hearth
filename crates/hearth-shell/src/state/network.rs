@@ -9,8 +9,8 @@ use hearth_wireless::network::{
 
 use super::text_entry::{Charset, Kind, Limit, Request};
 use super::{
-    Confirm, Dialog, Effect, MenuOver, NetworkRow, NoticeKind, Place, SPINNER_MINIMUM_MS, Screen,
-    Section, SettingsRow, Shell, Sleep, Subject, TextSubject,
+    Confirm, Effect, NetworkRow, NoticeKind, Place, SPINNER_MINIMUM_MS, Section, SettingsRow,
+    Shell, Sleep, Subject, TextSubject,
 };
 
 /// Without a network in range after this long, the list says that there is
@@ -428,7 +428,7 @@ impl Shell {
     /// The network's row takes the focus.
     fn joined(&mut self, network: &NetworkId) {
         self.networks.join = None;
-        self.show_network_dialog(None);
+        self.show_settings_dialog(None);
         self.settings_screen.place = Place::Rows;
         self.update_networks(false);
         let row = self
@@ -442,7 +442,7 @@ impl Shell {
     fn join_failed(&mut self, error: JoinError) {
         if let Some(join) = &mut self.networks.join {
             join.failed = Some(error);
-            self.show_network_dialog(Some(Confirm::JoinFailed));
+            self.show_settings_dialog(Some(Confirm::JoinFailed));
             self.sound = Some(Sound::Error);
         }
     }
@@ -463,7 +463,7 @@ impl Shell {
                 signal: None,
                 known: false,
             });
-        self.show_network_dialog(None);
+        self.show_settings_dialog(None);
         self.choose(network)
     }
 
@@ -496,7 +496,7 @@ impl Shell {
             end: None,
             failed: None,
         });
-        self.show_network_dialog(Some(Confirm::Joining));
+        self.show_settings_dialog(Some(Confirm::Joining));
         vec![Effect::Network(command)]
     }
 
@@ -515,7 +515,7 @@ impl Shell {
             end: None,
             failed: None,
         });
-        self.show_network_dialog(None);
+        self.show_settings_dialog(None);
         let subject = if wrong {
             TextSubject::WrongPassword
         } else {
@@ -563,7 +563,7 @@ impl Shell {
             return Vec::new();
         };
         if join.failed == Some(JoinError::NameNotFound) {
-            self.show_network_dialog(None);
+            self.show_settings_dialog(None);
             let typed = String::from_utf8_lossy(join.target.ssid().as_bytes());
             self.ask_network_name(typed.into_owned());
             return Vec::new();
@@ -606,14 +606,14 @@ impl Shell {
                 self.join(Target::Network(network), None)
             }
             NetworkRow::Forget => {
-                self.show_network_dialog(Some(Confirm::ForgetNetwork));
+                self.show_settings_dialog(Some(Confirm::ForgetNetwork));
                 Vec::new()
             }
         }
     }
 
     pub(super) fn forget_network(&mut self) -> Vec<Effect> {
-        self.show_network_dialog(None);
+        self.show_settings_dialog(None);
         self.settings_screen.place = Place::Rows;
         self.focused_network()
             .map(|(network, _)| Effect::Network(Command::Forget(network.id.clone())))
@@ -627,7 +627,7 @@ impl Shell {
             self.notify(NoticeKind::WifiBlocked, Subject::Console);
             return Vec::new();
         }
-        vec![Effect::Network(Command::SetWifi(!self.wifi_on()))]
+        self.turn_wifi(!self.wifi_on())
     }
 
     pub(super) fn switch_wired(&mut self) -> Vec<Effect> {
@@ -637,27 +637,8 @@ impl Shell {
 
     /// The dialog about a network over Settings, under quick access or not.
     fn network_dialog(&self) -> Option<Confirm> {
-        match self.screen {
-            Screen::Settings { dialog }
-            | Screen::QuickAccess {
-                over: MenuOver::Settings { dialog },
-                ..
-            } => dialog
-                .map(|dialog| dialog.confirm)
-                .filter(|confirm| confirm.is_about_network()),
-            _ => None,
-        }
-    }
-
-    fn show_network_dialog(&mut self, confirm: Option<Confirm>) {
-        if let Screen::Settings { dialog }
-        | Screen::QuickAccess {
-            over: MenuOver::Settings { dialog },
-            ..
-        } = &mut self.screen
-        {
-            *dialog = confirm.map(Dialog::new);
-        }
+        self.settings_dialog()
+            .filter(|confirm| confirm.is_about_network())
     }
 
     /// Follows what the section shows after anything happened: its rows, the
@@ -668,7 +649,7 @@ impl Shell {
         if !self.wifi_on() {
             effects.extend(self.close_text_about_network());
             if self.network_dialog().is_some() {
-                self.show_network_dialog(None);
+                self.show_settings_dialog(None);
             }
         }
         let on_other_network = self.settings_screen.place() == Place::Rows
@@ -682,7 +663,7 @@ impl Shell {
         if matches!(self.settings_screen.place(), Place::Network(_)) && !known {
             self.settings_screen.place = Place::Rows;
             if self.network_dialog() == Some(Confirm::ForgetNetwork) {
-                self.show_network_dialog(None);
+                self.show_settings_dialog(None);
             }
         }
         effects.extend(self.end_join_without_dialog());

@@ -136,6 +136,16 @@ pub enum NoticeKind {
     NetworkTooOld,
     /// A switch of the device keeps Wi-Fi off.
     WifiBlocked,
+    /// Airplane mode keeps Bluetooth off: no controller can be paired.
+    BluetoothOff,
+    /// Bluetooth cannot go off: the player acts through it.
+    BluetoothNeeded,
+    /// The device chosen is being paired.
+    DeviceConnecting,
+    /// Another one is.
+    WaitForDevice,
+    /// BlueZ could not remove a pairing.
+    DeviceNotForgotten,
     /// In percent, as for the next two.
     BatteryLow(u8),
     BatteryAlmostEmpty(u8),
@@ -185,6 +195,10 @@ impl NoticeKind {
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
+            | Self::BluetoothOff
+            | Self::BluetoothNeeded
+            | Self::DeviceConnecting
+            | Self::WaitForDevice
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
@@ -213,6 +227,7 @@ impl NoticeKind {
             | Self::LanguageFailed
             | Self::SwitchFailed
             | Self::UpdateStopped
+            | Self::DeviceNotForgotten
             | Self::ProfileNotAdded
             | Self::ProfileNotChanged
             | Self::ProfileNotRemoved => Class::Failure,
@@ -246,6 +261,8 @@ impl NoticeKind {
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
+            | Self::DeviceConnecting
+            | Self::WaitForDevice
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
             _ => FAILURE_MS,

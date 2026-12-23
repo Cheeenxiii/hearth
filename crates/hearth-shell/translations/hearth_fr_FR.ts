@@ -133,6 +133,24 @@
     </message>
 </context>
 <context>
+    <name>CompareCodeDialog</name>
+    <message>
+        <source>Pair</source>
+        <extracomment>Connects a Bluetooth device for the first time.</extracomment>
+        <translation>Associer</translation>
+    </message>
+    <message>
+        <source>Pair with %1?</source>
+        <extracomment>%1 is the name of a controller or a keyboard.</extracomment>
+        <translation>Associer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Check that %1 shows %2.</source>
+        <extracomment>%1 is the name of a controller or a keyboard, %2 a code of six digits.</extracomment>
+        <translation>Vérifiez que %1 affiche %2.</translation>
+    </message>
+</context>
+<context>
     <name>ConfirmDialog</name>
     <message>
         <source>Close and play</source>
@@ -219,6 +237,13 @@
     <message>
         <source>Date</source>
         <translation>Date</translation>
+    </message>
+</context>
+<context>
+    <name>DevicePage</name>
+    <message>
+        <source>Forget this device</source>
+        <translation>Oublier cet appareil</translation>
     </message>
 </context>
 <context>
@@ -403,6 +428,23 @@
         <source>Picture</source>
         <extracomment>The picture that stands for a player.</extracomment>
         <translation>Image</translation>
+    </message>
+</context>
+<context>
+    <name>ForgetDeviceDialog</name>
+    <message>
+        <source>Forget</source>
+        <extracomment>Makes the console forget a controller or a keyboard.</extracomment>
+        <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <extracomment>%1 is the name of a controller or a keyboard.</extracomment>
+        <translation>Oublier %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>It will need to be paired again to be used.</source>
+        <translation>Il faudra l’associer à nouveau pour l’utiliser.</translation>
     </message>
 </context>
 <context>
@@ -1103,6 +1145,53 @@
     </message>
 </context>
 <context>
+    <name>PairingStage</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>No controller found yet. Hold the pairing button until the light flashes quickly.</source>
+        <translation>Aucune manette trouvée pour le moment. Maintenez le bouton d’association jusqu’à ce que le voyant clignote rapidement.</translation>
+    </message>
+    <message>
+        <source>Put it in pairing mode again, then choose it.</source>
+        <translation>Remettez l’appareil en mode association, puis choisissez-le.</translation>
+    </message>
+    <message>
+        <source>Bluetooth is turned off by a switch on this device.</source>
+        <translation>Le Bluetooth est coupé par un interrupteur de l’appareil.</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t search for controllers right now.</source>
+        <translation>La console ne peut pas chercher de manettes pour le moment.</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Recherche…</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t connect</source>
+        <translation>Échec de la connexion</translation>
+    </message>
+    <message>
+        <source>Pair a controller</source>
+        <translation>Associer une manette</translation>
+    </message>
+    <message>
+        <source>Hold the controller&apos;s pairing button until its light flashes quickly.</source>
+        <translation>Maintenez le bouton d’association de la manette jusqu’à ce que son voyant clignote rapidement.</translation>
+    </message>
+    <message>
+        <source>Controllers found</source>
+        <translation>Manettes trouvées</translation>
+    </message>
+</context>
+<context>
     <name>PowerMenu</name>
     <message>
         <source>Sleep</source>
@@ -1321,16 +1410,6 @@
         <translation>Choisir</translation>
     </message>
     <message>
-        <source>Turn off</source>
-        <extracomment>What a button does to a setting that is on.</extracomment>
-        <translation>Désactiver</translation>
-    </message>
-    <message>
-        <source>Turn on</source>
-        <extracomment>What a button does to a setting that is off.</extracomment>
-        <translation>Activer</translation>
-    </message>
-    <message>
         <source>Adjust</source>
         <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
         <translation>Régler</translation>
@@ -1502,10 +1581,6 @@
         <translation>Hors de portée</translation>
     </message>
     <message>
-        <source>Connecting…</source>
-        <translation>Connexion…</translation>
-    </message>
-    <message>
         <source>Connected</source>
         <translation>Connecté</translation>
     </message>
@@ -1570,6 +1645,44 @@
     <message>
         <source>No Wi-Fi network in range.</source>
         <translation>Aucun réseau Wi-Fi à portée.</translation>
+    </message>
+    <message>
+        <source>Pair a controller</source>
+        <translation>Associer une manette</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>Connects a wireless controller or keyboard by Bluetooth.</source>
+        <translation>Connecte une manette ou un clavier sans fil en Bluetooth.</translation>
+    </message>
+    <message>
+        <source>Bluetooth stays on for your controller.</source>
+        <translation>Le Bluetooth reste activé pour votre manette.</translation>
+    </message>
+    <message>
+        <source>Wireless controllers use Bluetooth.</source>
+        <translation>Les manettes sans fil utilisent le Bluetooth.</translation>
+    </message>
+    <message>
+        <source>Controller %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1</translation>
+    </message>
+    <message>
+        <source>Not connected</source>
+        <translation>Non connecté</translation>
+    </message>
+    <message>
+        <source>Paired devices</source>
+        <extracomment>The header of the controllers and keyboards paired.</extracomment>
+        <translation>Appareils associés</translation>
+    </message>
+    <message>
+        <source>Turns off Wi-Fi, and Bluetooth unless your controller needs it.</source>
+        <translation>Coupe le Wi-Fi, et le Bluetooth sauf si votre manette en a besoin.</translation>
     </message>
     <message>
         <source>Sleep after on this screen</source>
@@ -2292,6 +2405,41 @@
         <translation>La console ne peut pas utiliser un réseau qui demande un compte</translation>
     </message>
     <message>
+        <source>Airplane mode</source>
+        <translation>Mode avion</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <extracomment>What a network being joined does, or a device being paired.</extracomment>
+        <translation>Connexion…</translation>
+    </message>
+    <message>
+        <source>Turn off</source>
+        <extracomment>What a button does to a setting that is on.</extracomment>
+        <translation>Désactiver</translation>
+    </message>
+    <message>
+        <source>Turn on</source>
+        <extracomment>What a button does to a setting that is off.</extracomment>
+        <translation>Activer</translation>
+    </message>
+    <message>
+        <source>Bluetooth is off in airplane mode</source>
+        <translation>Le Bluetooth est coupé en mode avion</translation>
+    </message>
+    <message>
+        <source>The controller you&apos;re using needs Bluetooth</source>
+        <translation>La manette que vous utilisez a besoin du Bluetooth</translation>
+    </message>
+    <message>
+        <source>Wait for the other device</source>
+        <translation>Attendez l’autre appareil</translation>
+    </message>
+    <message>
+        <source>The device couldn&apos;t be forgotten</source>
+        <translation>L’appareil n’a pas pu être oublié</translation>
+    </message>
+    <message>
         <source>Wait until the installation finishes</source>
         <translation>Attendez la fin de l’installation</translation>
     </message>
@@ -2331,6 +2479,19 @@
     <message>
         <source>Time zone</source>
         <translation>Fuseau horaire</translation>
+    </message>
+</context>
+<context>
+    <name>TypeCodeDialog</name>
+    <message>
+        <source>Pair with %1</source>
+        <extracomment>%1 is the name of a keyboard.</extracomment>
+        <translation>Associer %1</translation>
+    </message>
+    <message>
+        <source>Type %1 on the keyboard, then press Enter.</source>
+        <extracomment>%1 is a code of digits.</extracomment>
+        <translation>Tapez %1 sur le clavier, puis appuyez sur Entrée.</translation>
     </message>
 </context>
 <context>
