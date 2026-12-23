@@ -6,17 +6,23 @@ import Hearth.Design
 // Pages that take the place of one another, all declared inside, of which the
 // caller makes one visible. When `page` changes, the picture of the page that
 // leaves stays as it was and fades out, whatever its elements have become,
-// then the next page fades in.
+// then the next page fades in. The picture must exist before the change, so the
+// pages are always drawn through one.
 Item {
     id: root
 
-    // Tells the page that shows from the others.
+    // Tells the page that shows from the others. Read from the shell alone, not
+    // from other bindings, which may follow later in the same change.
     required property string page
     // The picture that shows it; the other one is of the page that left.
-    property int current: 0
+    property Picture current: first
     default property alias content: view.data
 
-    onPageChanged: current = 1 - current
+    // While the page that left still fades out, only the next one changes.
+    onPageChanged: {
+        if (current.opacity > 0)
+            current = current === first ? second : first;
+    }
 
     Item {
         id: view
@@ -25,23 +31,35 @@ Item {
     }
 
     component Picture: ShaderEffectSource {
-        required property int index
+        id: picture
 
         anchors.fill: parent
         sourceItem: view
         hideSource: true
-        live: index === root.current
+        live: picture === root.current
         opacity: live ? 1 : 0
         visible: opacity > 0
 
-        CrossFade on opacity {}
+        Behavior on opacity {
+            id: fade
+
+            SequentialAnimation {
+                PauseAnimation {
+                    duration: fade.targetValue > 0 ? Tokens.durationLeave : 0
+                }
+                NumberAnimation {
+                    duration: fade.targetValue > 0 ? Tokens.durationSlow - Tokens.durationLeave : Tokens.durationLeave
+                    easing.type: fade.targetValue > 0 ? Tokens.easingEnter : Tokens.easingExit
+                }
+            }
+        }
     }
 
     Picture {
-        index: 0
+        id: first
     }
 
     Picture {
-        index: 1
+        id: second
     }
 }

@@ -293,7 +293,8 @@ Item {
     }
 
     function toggles(row) {
-        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow].includes(row);
+        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.WiredRow, Shell.WifiRow,
+            Shell.ReducedMotionRow].includes(row);
     }
 
     function isOn(row) {
@@ -316,7 +317,8 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow,
+            Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -360,7 +362,11 @@ Item {
 
     Pages {
         anchors.fill: parent
-        page: root.inZones ? (root.shell.zoneCity < 0 ? "regions" : "cities") : root.inSections || root.inRows ? "rows" : `place ${root.shell.settingsPlace}`
+        page: {
+            if (root.shell.zoneRegion >= 0)
+                return root.shell.zoneCity < 0 ? "regions" : "cities";
+            return [Shell.AtSections, Shell.AtRows].includes(root.shell.settingsPlace) ? "rows" : `place ${root.shell.settingsPlace}`;
+        }
 
         Item {
             id: content

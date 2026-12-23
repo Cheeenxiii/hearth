@@ -277,8 +277,6 @@ impl ShellController {
                 before.dialog_target != after.dialog_target,
                 Self::dialog_target_changed,
             ),
-            // Before the options panel, whose place beside it a dialog that
-            // fades out keeps.
             (before.profiles != after.profiles, Self::profiles_changed),
             (
                 before.options_open != after.options_open,

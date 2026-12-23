@@ -22,11 +22,11 @@ Item {
     readonly property bool picturesOpen: shell.firstBootOpen && shell.profilesPlace === Shell.AtProfilePicture
     // Tells the page that shows from the others.
     readonly property string page: {
-        if (picturesOpen)
+        if (shell.profilesPlace === Shell.AtProfilePicture)
             return "pictures";
         if (shell.firstBootHelp)
             return "help";
-        if (zonesOpen)
+        if (shell.zoneRegion >= 0)
             return shell.zoneCity < 0 ? "regions" : "cities";
         return `step ${shell.firstBootStep}`;
     }

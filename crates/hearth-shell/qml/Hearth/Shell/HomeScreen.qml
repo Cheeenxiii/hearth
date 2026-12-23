@@ -25,13 +25,16 @@ WindowContent {
             return `import, step ${shell.importStep}`;
         if (shell.profilesOpen)
             return `profiles, place ${shell.profilesPlace}`;
-        if (updateOpen)
+        if (!shell.settingsOpen)
+            return shell.libraryOpen ? "library" : "recent";
+        switch (shell.settingsPlace) {
+        case Shell.AtUpdateStage:
             return `update, step ${shell.updateStep}`;
-        if (resetOpen)
+        case Shell.AtFactoryReset:
             return "factory reset";
-        if (settingsOpen)
+        default:
             return "settings";
-        return libraryOpen ? "library" : "recent";
+        }
     }
     readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
     readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen

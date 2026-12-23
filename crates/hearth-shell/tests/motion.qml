@@ -61,7 +61,7 @@ Item {
             holds: () => turned()
         },
         {
-            act: () => turn("first"),
+            act: () => turn("third", "first"),
             holds: () => turned()
         }
     ]
@@ -70,18 +70,20 @@ Item {
         return Math.abs(lift.level - level) < 0.0001;
     }
 
-    // The page that leaves stays as it was from the start.
-    function turn(page: string) {
-        const left = pictures[pages.current];
-        pages.page = page;
-        if (left.live || left.opacity !== 1 || pictures[pages.current].opacity !== 0) {
+    // The page that leaves stays as it was, even when another change follows
+    // at once.
+    function turn(...names) {
+        const left = pages.current;
+        for (const name of names)
+            pages.page = name;
+        if (left.live || left.opacity !== 1 || pages.current.opacity !== 0) {
             console.error("failed: the page that leaves changes");
             failures += 1;
         }
     }
 
     function turned(): bool {
-        return !mixed && pictures.every((picture, index) => picture.live === (index === pages.current) && picture.opacity === (picture.live ? 1 : 0));
+        return !mixed && pictures.every(picture => picture.live === (picture === pages.current) && picture.opacity === (picture.live ? 1 : 0));
     }
 
     function compare() {
