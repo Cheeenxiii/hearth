@@ -41,13 +41,32 @@
 <context>
     <name>ChooseButtonDialog</name>
     <message>
-        <source>Press the button for %1</source>
-        <extracomment>%1 is a button of a game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
-        <translation>Appuyez sur le bouton pour %1</translation>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
     </message>
     <message>
-        <source>If another one uses that button, the two trade places. Wait a moment to change nothing.</source>
-        <translation>Si un autre bouton s’y trouve déjà, les deux sont échangés. Attendez un instant pour ne rien changer.</translation>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>acts in this game as</source>
+        <extracomment>The title of a list of the buttons of a game&apos;s own console, after the drawing of a button of the player&apos;s controller.</extracomment>
+        <translation>devient dans ce jeu</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <extracomment>Of the button of a list that is chosen now.</extracomment>
+        <translation>Actuel</translation>
+    </message>
+    <message>
+        <source>Trades with</source>
+        <extracomment>Before the drawing of a button of the controller: choosing this one makes the two trade places.</extracomment>
+        <translation>Échange avec</translation>
+    </message>
+    <message>
+        <source>Taken from</source>
+        <extracomment>Before the drawing of a button of the controller, which does this now and will do nothing.</extracomment>
+        <translation>Pris à</translation>
     </message>
 </context>
 <context>
@@ -336,8 +355,41 @@
         <translation>Disposition</translation>
     </message>
     <message>
-        <source>Choose which button of your controller presses it in this game.</source>
-        <translation>Choisissez le bouton de votre manette qui l’actionne dans ce jeu.</translation>
+        <source>Reset</source>
+        <extracomment>What a button does: the buttons of the game are again as Settings has them.</extracomment>
+        <translation>Réinitialiser</translation>
+    </message>
+    <message>
+        <source>Directions</source>
+        <extracomment>What the D-pad does in a game.</extracomment>
+        <translation>Directions</translation>
+    </message>
+    <message>
+        <source>on your controller does nothing in this game.</source>
+        <extracomment>After the drawing of a button of the player&apos;s controller.</extracomment>
+        <translation>de votre manette ne fait rien dans ce jeu.</translation>
+    </message>
+    <message>
+        <source>on your controller is %1 in this game.</source>
+        <extracomment>After the drawing of a button of the player&apos;s controller. %1 is a button of the game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
+        <translation>de votre manette fait %1 dans ce jeu.</translation>
+    </message>
+    <message>
+        <source>Each button is where the game&apos;s own controller had it.</source>
+        <translation>Chaque bouton est là où la manette du jeu l’avait.</translation>
+    </message>
+    <message>
+        <source>A is on the button marked A, when your controller has one.</source>
+        <translation>A est sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
+        <source>The buttons you chose for this game.</source>
+        <translation>Les boutons que vous avez choisis pour ce jeu.</translation>
+    </message>
+    <message>
+        <source>The choice of Buttons in games, in Settings.</source>
+        <extracomment>&quot;Buttons in games&quot; is the name of a setting.</extracomment>
+        <translation>Le choix fait dans Paramètres, à «&#xa0;Boutons dans les jeux&#xa0;».</translation>
     </message>
 </context>
 <context>
@@ -1053,6 +1105,10 @@
         <translation>Boutons dans les jeux</translation>
     </message>
     <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>«&#xa0;Disposition d’origine&#xa0;» laisse chaque bouton où la manette du jeu l’avait. «&#xa0;Lettres de la manette&#xa0;» met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
         <source>Sound</source>
         <translation>Son</translation>
     </message>
@@ -1649,10 +1705,6 @@
         <source>Controller %L1 disconnected</source>
         <extracomment>%1 is the number of a player, from 1.</extracomment>
         <translation>Manette %L1 déconnectée</translation>
-    </message>
-    <message>
-        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
-        <translation>« Disposition d’origine » laisse chaque bouton où la manette du jeu l’avait. « Lettres de la manette » met A sur le bouton marqué A, si votre manette en a un.</translation>
     </message>
     <message>
         <source>Cross</source>

@@ -7335,8 +7335,26 @@ fn on_the_buttons_page() -> Result<Console, Box<dyn std::error::Error>> {
 impl Console {
     /// Where A and B are, on the page of the buttons.
     fn places(&self) -> Vec<Position> {
-        let rows = self.shell.button_rows();
-        rows.into_iter().filter_map(|(_, place)| place).collect()
+        let places = self.shell.placed_buttons();
+        let buttons = places.iter().flat_map(ButtonPlaces::iter);
+        buttons.map(|(_, place)| place).collect()
+    }
+
+    /// Goes from the layout to a button of the controller, on that page.
+    fn go_to(&mut self, side: Action, down: usize) {
+        self.press(Action::Down);
+        if side == Action::Right {
+            self.press(Action::Right);
+        }
+        self.presses(Action::Down, down);
+    }
+
+    fn focused_button(&self) -> Option<ButtonsFocus> {
+        Some(self.shell.options()?.buttons_page()?.focus)
+    }
+
+    fn focused_choice(&self) -> Option<GameButton> {
+        Some(self.shell.button_choice()?.focus)
     }
 }
 
@@ -7370,41 +7388,78 @@ fn the_buttons_of_a_game_follow_the_layout_chosen_for_it() -> Result<(), Box<dyn
     Ok(())
 }
 
+/// How far down the right side the bottom face button is.
+const TO_SOUTH: usize = 6;
+
 #[test]
-fn the_button_pressed_takes_the_one_of_the_game() -> Result<(), Box<dyn std::error::Error>> {
+fn the_focus_goes_around_the_drawing_of_the_controller() -> Result<(), Box<dyn std::error::Error>> {
     let mut console = on_the_buttons_page()?;
+    let at = |position| Some(ButtonsFocus::Button(position));
+    assert_eq!(
+        console.press(Action::Up),
+        [Effect::Boundary(Some(Direction::Up))]
+    );
     console.press(Action::Down);
+    assert_eq!(console.focused_button(), at(Position::Select));
+    assert_eq!(
+        console.press(Action::Left),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
+    console.press(Action::Right);
+    assert_eq!(console.focused_button(), at(Position::Start));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    console.presses(Action::Down, TO_SOUTH);
+    assert_eq!(console.focused_button(), at(Position::South));
+    console.press(Action::Left);
+    assert_eq!(
+        console.focused_button(),
+        at(Position::L3),
+        "the last one of the shorter side"
+    );
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    console.presses(Action::Up, 4);
+    assert_eq!(console.focused_button(), Some(ButtonsFocus::Layout));
+    Ok(())
+}
+
+#[test]
+fn a_button_does_what_the_player_chooses() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.go_to(Action::Left, 2);
     assert_eq!(console.press(Action::Accept), []);
-    assert_eq!(console.shell.choosing_for(), Some(GameButton::A));
-    assert_eq!(console.press(Action::L1), [Effect::StoreSettings]);
-    assert_eq!(console.shell.choosing_for(), None);
+    assert_eq!(
+        console.focused_choice(),
+        Some(GameButton::A),
+        "the first one, as L1 does nothing"
+    );
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    assert_eq!(console.focused_choice(), None);
     assert_eq!(console.places(), [Position::L1, Position::South]);
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Custom);
 
-    console.press(Action::Down);
     console.press(Action::Accept);
-    assert_eq!(console.press(Action::L1), [Effect::StoreSettings]);
+    console.press(Action::Down);
+    assert_eq!(console.focused_choice(), Some(GameButton::B));
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
     assert_eq!(
         console.places(),
         [Position::South, Position::L1],
         "the two trade places"
     );
 
-    console.press(Action::Accept);
-    console.press(Action::Back);
-    assert_eq!(
-        console.places(),
-        [Position::South, Position::East],
-        "B is a button like another"
-    );
-
-    console.presses(Action::Up, 2);
+    console.presses(Action::Up, 3);
     console.press(Action::Left);
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Matching);
     console.press(Action::Right);
     assert_eq!(
         (console.shell.layout_choice(0), console.places()),
-        (LayoutChoice::Custom, vec![Position::South, Position::East]),
+        (LayoutChoice::Custom, vec![Position::South, Position::L1]),
         "the player's own layout is kept"
     );
     let mut again = opened(library_with_buttons(20)?, console.shell.settings());
@@ -7414,61 +7469,77 @@ fn the_button_pressed_takes_the_one_of_the_game() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn the_button_already_there_changes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+fn the_list_opens_on_what_the_button_does() -> Result<(), Box<dyn std::error::Error>> {
     let mut console = on_the_buttons_page()?;
-    console.press(Action::Down);
-    console.press(Action::Accept);
-    assert_eq!(console.press(Action::Back), []);
-    assert_eq!(console.shell.choosing_for(), None);
-    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
-    Ok(())
-}
-
-#[test]
-fn another_controller_answers_for_the_places_shown() -> Result<(), Box<dyn std::error::Error>> {
-    let mut console = on_the_buttons_page()?;
-    console.press(Action::Left);
-    assert_eq!(console.places(), [Position::South, Position::East]);
-    console.press(Action::Down);
-    console.press(Action::Accept);
-    console.input(Input::Marks(ButtonMarks::PlayStation));
-    console.press(Action::L1);
-    assert_eq!(console.places(), [Position::L1, Position::East]);
-    Ok(())
-}
-
-#[test]
-fn the_choice_of_a_button_ends_without_one() -> Result<(), Box<dyn std::error::Error>> {
-    let mut console = on_the_buttons_page()?;
-    console.press(Action::Down);
+    console.go_to(Action::Right, TO_SOUTH);
     let page = *console.screen();
-
     console.press(Action::Accept);
+    assert_eq!(console.focused_choice(), Some(GameButton::B));
     assert_eq!(
-        console.press(Action::Left),
-        [Effect::Boundary(Some(Direction::Left))]
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
     );
-    assert_eq!(console.wait(CHOOSE_BUTTON_MS - 1), []);
-    assert!(console.shell.choosing_for().is_some());
-    assert_eq!(console.wait(1), []);
-    assert_eq!(*console.screen(), page, "by itself, after a while");
+    assert_eq!(
+        console.press(Action::Accept),
+        [],
+        "what it does already changes nothing"
+    );
+    assert_eq!(*console.screen(), page);
 
     console.press(Action::Accept);
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(*console.screen(), page);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
+
+    console.press(Action::Accept);
+    let list = *console.screen();
     console.press(Action::Quick);
     assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
     console.press(Action::Quick);
-    assert_eq!(*console.screen(), page, "for the HOME menu");
+    assert_eq!(*console.screen(), list, "it stays under the HOME menu");
+    assert_eq!(console.press(Action::Guide), []);
+    assert_on_home(&console);
+    Ok(())
+}
 
+#[test]
+fn y_gives_the_layout_of_the_console_back() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    assert_eq!(console.press(Action::Action), [], "nothing to put back");
+    console.go_to(Action::Left, 2);
     console.press(Action::Accept);
-    console.input(Input::GoingToSleep);
-    console.input(Input::Woke);
-    assert_eq!(*console.screen(), page, "for a sleep");
+    assert_eq!(console.press(Action::Action), [], "not under the list");
+    console.press(Action::Accept);
+    assert_eq!(console.shell.layout_choice(0), LayoutChoice::Custom);
 
-    console.press(Action::Accept);
-    console.ask_name();
-    console.press(Action::Back);
-    assert_eq!(*console.screen(), page, "for a text to type");
+    console.press(Action::Quick);
+    assert_eq!(console.press(Action::Action), [], "nor under the HOME menu");
+    console.press(Action::Quick);
+    assert_eq!(console.press(Action::Action), [Effect::StoreSettings]);
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
+    assert_eq!(console.places(), [Position::East, Position::South]);
+    console.presses(Action::Up, 3);
+    console.press(Action::Left);
+    assert_eq!(
+        console.places(),
+        [Position::L1, Position::South],
+        "the player's own layout is one of the choices still"
+    );
+    Ok(())
+}
+
+#[test]
+fn another_controller_chooses_from_the_places_shown() -> Result<(), Box<dyn std::error::Error>> {
+    let mut console = on_the_buttons_page()?;
+    console.press(Action::Left);
+    assert_eq!(console.places(), [Position::South, Position::East]);
+    console.go_to(Action::Left, 2);
+    console.press(Action::Accept);
+    console.input(Input::Marks(ButtonMarks::PlayStation));
+    assert_eq!(console.places(), [Position::South, Position::East]);
+    console.press(Action::Accept);
+    assert_eq!(console.places(), [Position::L1, Position::East]);
     Ok(())
 }
 
@@ -7480,9 +7551,9 @@ fn an_open_game_sees_its_own_layout_at_once() -> Result<(), Box<dyn std::error::
     console.press(Action::Option);
     console.presses(Action::Down, 2);
     console.press(Action::Accept);
-    console.press(Action::Down);
+    console.go_to(Action::Right, 1);
     console.press(Action::Accept);
-    console.press(Action::R2);
+    console.press(Action::Accept);
     let seen = console.shell.game_buttons().ok_or("a game is open")?;
     for (marks, seen) in seen {
         let changed: Vec<_> = Position::ALL
@@ -7618,7 +7689,9 @@ fn the_options_of_a_game_and_its_buttons_have_their_sounds()
         (Action::Down, Some(Sound::Move)),
         (Action::Accept, Some(Sound::Accept)),
         (Action::Left, Some(Sound::Boundary)),
-        (Action::L1, Some(Sound::Accept)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Action, Some(Sound::Accept)),
+        (Action::Action, None),
         (Action::Back, Some(Sound::Back)),
         (Action::Back, Some(Sound::PanelClose)),
     ]);

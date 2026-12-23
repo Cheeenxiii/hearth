@@ -23,8 +23,8 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QUrl, QVariant,
 };
 use hearth_games::{
-    ButtonLayout, ButtonMarks, GameButton as ConsoleButton, Picture, Position, SaveError,
-    SeenButtons, Surround, SystemId,
+    ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
+    SaveError, SeenButtons, Surround, SystemId,
 };
 use hearth_library::{Candidate, Game, NotImported, Play, Reason};
 use hearth_wireless::bluetooth;
@@ -34,6 +34,7 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::clock::{self, ClockCommand, time_zones};
+use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
@@ -47,13 +48,13 @@ use crate::settings::{LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
-    self, Battery, ButtonsRow, Charge, Configuration, Confirm, Connection, ControllerEvent,
-    Copying, CriticalButton, Dialog, DialogButton, Display, DisplayEvent, DisplayName, Edited,
-    Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice,
-    NoticeKind, Outcome, Place, PowerRequest, Progress, Prompt, ResetButton, Screen, Section,
-    SettingsRow, SettingsScreen, Shell, Stop, Subject, SystemButton, Tone, UpdateRow, UpdateStep,
-    Warning,
+    self, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
+    ControllerEvent, Copying, CriticalButton, Dialog, DialogButton, Display, DisplayEvent,
+    DisplayName, Edited, Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep,
+    Input, KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, Notice,
+    NoticeKind, NoticeTone, Outcome, Place, PowerRequest, Progress, Prompt, ResetButton, Screen,
+    Section, SettingsRow, SettingsScreen, Shell, Side, Stop, Subject, SystemButton, UpdateRow,
+    UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -1151,16 +1152,57 @@ impl ShellController {
         self.view.buttons_page.layout
     }
 
-    /// The buttons of the game's console, each `{ mark, place }`.
-    pub(crate) fn button_rows(&self) -> QList<QVariant> {
-        let mut buttons = QList::default();
-        for (mark, place) in &self.view.buttons_page.buttons {
-            let mut button = QMap::<QMapPair_QString_QVariant>::default();
-            button.insert(QString::from("mark"), QVariant::from(&mark.repr));
-            button.insert(QString::from("place"), QVariant::from(&place.repr));
-            buttons.append(QVariant::from(&button));
-        }
-        buttons
+    pub(crate) fn controller_drawing(&self) -> QMap<QMapPair_QString_QVariant> {
+        let drawing = Drawing::of(button_marks(self.view.button_labels));
+        let ((left, top), (right, bottom)) = drawing.bounds;
+        let (face, face_radius) = drawing.face;
+        let shapes = maps(drawing.shapes().into_iter().map(|shape| {
+            let button = shape.button.map_or(-1, |it| controller_button(it).repr);
+            [
+                ("button", QVariant::from(&button)),
+                ("path", QVariant::from(&QString::from(&shape.path))),
+                ("fill", QVariant::from(&drawing_tone(shape.fill).repr)),
+                ("stroke", QVariant::from(&drawing_tone(shape.stroke).repr)),
+            ]
+        }));
+        let lines = maps(drawing.anchors.iter().map(|&(button, (x, y))| {
+            [
+                ("button", QVariant::from(&controller_button(button).repr)),
+                ("x", QVariant::from(&x)),
+                ("y", QVariant::from(&y)),
+            ]
+        }));
+        let number = |number: i32| QVariant::from(&number);
+        map([
+            ("left", number(left)),
+            ("top", number(top)),
+            ("width", number(right - left)),
+            ("height", number(bottom - top)),
+            ("shapes", QVariant::from(&shapes)),
+            ("lines", QVariant::from(&lines)),
+            ("leftTurn", number(drawing.turns.0)),
+            ("rightTurn", number(drawing.turns.1)),
+            ("directionsX", number(drawing.directions.0)),
+            ("directionsY", number(drawing.directions.1)),
+            ("faceX", number(face.0)),
+            ("faceY", number(face.1)),
+            ("faceRadius", number(face_radius)),
+            ("faceLineX", number(drawing.face_anchor.0)),
+            ("faceLineY", number(drawing.face_anchor.1)),
+        ])
+    }
+
+    /// The buttons of the controller, each `{ place, mark, left }`.
+    pub(crate) fn controller_buttons(&self) -> QList<QVariant> {
+        let buttons = self.view.buttons_page.buttons.iter().map(|button| {
+            let mark = button.mark.map_or(-1, |mark| mark.repr);
+            [
+                ("place", QVariant::from(&button.place.repr)),
+                ("mark", QVariant::from(&mark)),
+                ("left", QVariant::from(&button.left)),
+            ]
+        });
+        maps(buttons)
     }
 
     pub(crate) fn buttons_focus(&self) -> i32 {
@@ -1168,7 +1210,22 @@ impl ShellController {
     }
 
     pub(crate) fn choosing_button(&self) -> bool {
-        self.view.buttons_page.choosing
+        self.view.buttons_page.choice_focus >= 0
+    }
+
+    /// The buttons of the game's console, each `{ mark, place }`.
+    pub(crate) fn game_button_choices(&self) -> QList<QVariant> {
+        let choices = self.view.buttons_page.choices.iter();
+        maps(choices.map(|(mark, place)| {
+            [
+                ("mark", QVariant::from(&mark.repr)),
+                ("place", QVariant::from(&place.repr)),
+            ]
+        }))
+    }
+
+    pub(crate) fn button_choice_focus(&self) -> i32 {
+        self.view.buttons_page.choice_focus
     }
 
     pub(crate) fn menu_over_game(&self) -> bool {
@@ -1760,38 +1817,57 @@ struct View {
 struct ButtonsPageView {
     open: bool,
     layout: ffi::GameLayout,
-    /// The buttons of the game's console, each with its place.
-    buttons: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    /// The buttons of the controller.
+    buttons: Vec<ControllerButtonView>,
     /// The focused button; -1 for the layout.
     focus: i32,
-    choosing: bool,
+    /// The buttons of the game's console, each with its place.
+    choices: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    /// The focused choice; -1 while the list is closed.
+    choice_focus: i32,
+}
+
+/// A button of the controller, beside its drawing.
+#[derive(Clone, PartialEq)]
+struct ControllerButtonView {
+    place: ffi::ControllerButton,
+    /// What it does in the game, if anything.
+    mark: Option<ffi::GameButtonMark>,
+    left: bool,
 }
 
 impl ButtonsPageView {
     fn of(shell: &Shell) -> Self {
         let options = shell.options();
         let page = options.and_then(|options| options.buttons_page());
-        let buttons: Vec<_> = shell
-            .button_rows()
-            .into_iter()
-            .filter_map(|(row, place)| match (row, place) {
-                (ButtonsRow::Button(button), Some(place)) => Some((button, place)),
-                _ => None,
-            })
-            .collect();
+        let places = shell.placed_buttons();
         let focused = page.and_then(|page| {
-            buttons
+            ButtonsPage::positions()
+                .position(|(position, _)| page.focus == ButtonsFocus::Button(position))
+        });
+        let buttons = ButtonsPage::positions().map(|(position, side)| ControllerButtonView {
+            place: controller_button(position),
+            mark: places
+                .as_ref()
+                .and_then(|places| places.at(position))
+                .map(game_button_mark),
+            left: side == Side::Left,
+        });
+        let choices: Vec<_> = places.iter().flat_map(ButtonPlaces::iter).collect();
+        let chosen = shell.button_choice().and_then(|choice| {
+            choices
                 .iter()
-                .position(|&(button, _)| page.focus == ButtonsRow::Button(button))
+                .position(|&(button, _)| button == choice.focus)
         });
         Self {
             open: page.is_some(),
             layout: options.map_or(ffi::GameLayout::ConsoleLayout, |options| {
                 game_layout(shell.layout_choice(options.game))
             }),
+            buttons: buttons.collect(),
             focus: optional_index(focused),
-            choosing: shell.choosing_for().is_some(),
-            buttons: buttons
+            choice_focus: optional_index(chosen),
+            choices: choices
                 .into_iter()
                 .map(|(button, place)| (game_button_mark(button), controller_button(place)))
                 .collect(),
@@ -2250,7 +2326,7 @@ impl View {
         if !self.buttons_page.open {
             self.buttons_page = ButtonsPageView {
                 open: false,
-                choosing: false,
+                choice_focus: -1,
                 ..before.buttons_page.clone()
             };
         }
@@ -2273,6 +2349,27 @@ impl View {
         }
         self
     }
+}
+
+/// A list of maps for QML, from the entries of each.
+fn maps<const LENGTH: usize>(
+    items: impl Iterator<Item = [(&'static str, QVariant); LENGTH]>,
+) -> QList<QVariant> {
+    let mut maps = QList::default();
+    for entries in items {
+        maps.append(QVariant::from(&map(entries)));
+    }
+    maps
+}
+
+fn map<const LENGTH: usize>(
+    entries: [(&'static str, QVariant); LENGTH],
+) -> QMap<QMapPair_QString_QVariant> {
+    let mut map = QMap::default();
+    for (key, value) in entries {
+        map.insert(QString::from(key), value);
+    }
+    map
 }
 
 /// The buttons of `after` that differ from those of `before`.
@@ -2518,6 +2615,18 @@ fn game_button_mark(button: ConsoleButton) -> ffi::GameButtonMark {
     }
 }
 
+fn drawing_tone(tone: Tone) -> ffi::DrawingTone {
+    match tone {
+        Tone::Nothing => ffi::DrawingTone::NoTone,
+        Tone::Well => ffi::DrawingTone::WellTone,
+        Tone::Cap => ffi::DrawingTone::CapTone,
+        Tone::Body => ffi::DrawingTone::BodyTone,
+        Tone::Edge => ffi::DrawingTone::EdgeTone,
+        Tone::Outline => ffi::DrawingTone::OutlineTone,
+        Tone::Sign => ffi::DrawingTone::SignTone,
+    }
+}
+
 fn controller_button(place: Position) -> ffi::ControllerButton {
     match place {
         Position::South => ffi::ControllerButton::BottomButton,
@@ -2592,12 +2701,12 @@ fn save_error(error: Option<SaveError>) -> ffi::SaveError {
     }
 }
 
-fn tone(tone: Tone) -> ffi::Tone {
+fn tone(tone: NoticeTone) -> ffi::Tone {
     match tone {
-        Tone::Info => ffi::Tone::InfoTone,
-        Tone::Success => ffi::Tone::SuccessTone,
-        Tone::Warning => ffi::Tone::WarningTone,
-        Tone::Danger => ffi::Tone::DangerTone,
+        NoticeTone::Info => ffi::Tone::InfoTone,
+        NoticeTone::Success => ffi::Tone::SuccessTone,
+        NoticeTone::Warning => ffi::Tone::WarningTone,
+        NoticeTone::Danger => ffi::Tone::DangerTone,
     }
 }
 

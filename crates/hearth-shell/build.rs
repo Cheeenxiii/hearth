@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 78] = [
+const QML_FILES: [&str; 81] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -68,6 +68,9 @@ const QML_FILES: [&str; 78] = [
     "qml/Hearth/Shell/ControllerGlyph.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",
+    "qml/Hearth/Shell/ButtonCallout.qml",
+    "qml/Hearth/Shell/CalloutLine.qml",
+    "qml/Hearth/Shell/ControllerDrawing.qml",
     "qml/Hearth/Shell/ChooseButtonDialog.qml",
     "qml/Hearth/Shell/GameTile.qml",
     "qml/Hearth/Shell/LibraryTile.qml",
@@ -160,6 +163,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .depend("QtQuick.Shapes")
         .qml_file(QmlFile::from("qml/Hearth/Shell/Motion.qml").singleton(true))
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
+        .qml_file(QmlFile::from("qml/Hearth/Shell/ControllerGlyphs.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
         // Only the directory of the headers: cxx-qt-build watches it for changes, and

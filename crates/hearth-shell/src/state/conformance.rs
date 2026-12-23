@@ -934,7 +934,6 @@ struct Node {
     ended_by_events: bool,
     /// The only events that open a node over it; none when every one does.
     admits: Option<Vec<String>>,
-    any_button: bool,
     /// The flow it is a state of, and the step it shows there.
     flow: Option<String>,
     step: Option<i64>,
@@ -1069,7 +1068,6 @@ impl Graph {
                     ends_with_game: flag(node, "ends_with_game"),
                     ended_by_events: flag(node, "ended_by_events"),
                     admits: node.get("admits").map(|admits| strings(Some(admits))),
-                    any_button: flag(node, "any_button"),
                     flow: string(node, "flow"),
                     step: node.get("step").and_then(toml::Value::as_integer),
                     fresh: required(entry, "fresh")?,
@@ -1492,25 +1490,41 @@ fn options_view(shell: &Shell, options: &Options) -> View {
     };
     match options.page {
         Some(GamePage::Details) => return without_focus(GAME_DETAILS),
-        Some(GamePage::Buttons(page)) if page.choosing().is_some() => {
-            return without_focus(CHOOSE_BUTTON);
+        Some(GamePage::Buttons(ButtonsPage {
+            focus: ButtonsFocus::Button(position),
+            choice: Some(choice),
+        })) => {
+            let places = shell.placed_buttons();
+            let choices: Vec<_> = places.iter().flat_map(ButtonPlaces::iter).collect();
+            let row =
+                |&(button, place): &_| Element::listed("game-button", button, place == position);
+            return View {
+                node: CHOOSE_BUTTON,
+                elements: choices.iter().map(row).collect(),
+                focus: choices
+                    .iter()
+                    .find(|(button, _)| *button == choice.focus)
+                    .map(row),
+            };
         }
         Some(GamePage::Buttons(page)) => {
-            let row = |row| match row {
-                ButtonsRow::Layout => Element {
+            let element = |focus| match focus {
+                ButtonsFocus::Layout => Element {
                     class: Some("value"),
                     ..Element::named("row", "Button layout")
                 },
-                ButtonsRow::Button(button) => Element::listed("game-button", button, false),
+                ButtonsFocus::Button(position) => {
+                    Element::listed("controller-button", position, false)
+                }
             };
+            let buttons = ButtonsPage::positions().map(|(it, _)| ButtonsFocus::Button(it));
             return View {
                 node: GAME_BUTTONS,
-                elements: shell
-                    .button_rows()
-                    .into_iter()
-                    .map(|(it, _)| row(it))
+                elements: std::iter::once(ButtonsFocus::Layout)
+                    .chain(buttons)
+                    .map(element)
                     .collect(),
-                focus: Some(row(page.focus)),
+                focus: Some(element(page.focus)),
             };
         }
         None => {}
@@ -1934,6 +1948,8 @@ struct Expect<'a> {
     closing: bool,
     /// Whether the buttons of `game` can be moved.
     buttons_placed: bool,
+    /// Whether `game` has a layout of the buttons of its own.
+    values_changed: bool,
     /// The games of the library.
     games: usize,
     /// Whether an external display is connected beside the console's panel.
@@ -2061,6 +2077,7 @@ impl Expect<'_> {
             "other-game-suspended" => self.open.is_some() && self.open != self.game,
             "game-closing" => self.closing,
             "buttons-placed" => self.buttons_placed,
+            "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
             "toggled-on" => self.toggled,
@@ -2189,9 +2206,6 @@ impl Expect<'_> {
     /// A button that acts on the focused element, or on the whole node.
     fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
-        if node.any_button {
-            return self.back();
-        }
         let edges = node.actions.iter().filter(|edge| {
             edge.button == button
                 && match &edge.on {
@@ -2414,6 +2428,7 @@ impl Expect<'_> {
             (Happening::Press, Symbol::Home) => self.home(),
             (Happening::Press, Symbol::Hold | Symbol::Quick) => self.menu(),
             (Happening::Press, Symbol::Options) => self.press("option"),
+            (Happening::Press, Symbol::Y) => self.press("Y"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
@@ -2846,6 +2861,8 @@ enum Symbol {
     Quick,
     /// ≡.
     Options,
+    /// Y, where the shell takes it.
+    Y,
     Move(Direction),
     Tick,
     Started,
@@ -2905,12 +2922,13 @@ impl Symbol {
                 | Self::Hold
                 | Self::Quick
                 | Self::Options
+                | Self::Y
                 | Self::Move(_)
         )
     }
 }
 
-const SYMBOLS: [Symbol; 43] = [
+const SYMBOLS: [Symbol; 44] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -2918,6 +2936,7 @@ const SYMBOLS: [Symbol; 43] = [
     Symbol::Hold,
     Symbol::Quick,
     Symbol::Options,
+    Symbol::Y,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -3108,16 +3127,30 @@ impl State {
         {
             *at = 0;
         }
+        // The buttons of the controller lead alike on the page of a game's, but
+        // for the choice their list opens on: the page is walked on with the
+        // first one reached that does something, and the first that does not.
+        let mut button_does_something = false;
         if let Screen::Home {
             options: Some(options),
             ..
+        }
+        | Screen::HomeMenu {
+            over:
+                MenuOver::Home {
+                    options: Some(options),
+                    ..
+                },
+            ..
         } = &mut screen
             && let Some(GamePage::Buttons(page)) = &mut options.page
+            && let ButtonsFocus::Button(position) = &mut page.focus
         {
-            page.question = page.question.map(|question| ButtonQuestion {
-                until_ms: 0,
-                ..question
-            });
+            button_does_something = self
+                .shell
+                .placed_buttons()
+                .is_some_and(|places| places.at(*position).is_some());
+            *position = Position::South;
         }
         let mut session = session.clone();
         if let Some(session) = &mut session {
@@ -3133,6 +3166,7 @@ impl State {
             other => *other,
         };
         (home, screen, menu_entry, session, mapped).hash(&mut hasher);
+        button_does_something.hash(&mut hasher);
         // The rows the other sections remember do not count: they would
         // multiply the states, and lead nowhere else.
         let settings_focus = self.shell.settings_open().then(|| {
@@ -3212,6 +3246,8 @@ impl State {
                 .as_ref()
                 .is_some_and(|unit| unit.closing() && Some(unit.game) == game),
             buttons_placed: game.is_some_and(|game| self.shell.library.buttons(game).is_some()),
+            values_changed: game
+                .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -3561,6 +3597,8 @@ impl State {
             Symbol::Quick => self.press(Action::Quick),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
+            Symbol::Y if BUTTON_GAPS.contains(&(view(&self.shell).node, "Y")) => return None,
+            Symbol::Y => self.press(Action::Action),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -3582,7 +3620,6 @@ impl State {
                 self.now = self.now.max(now);
                 let due = self.due(self.now);
                 let no_controller = self.shell.no_controller().is_some();
-                let choosing = self.shell.choosing_for().is_some();
                 let asked_before = self.world.request.is_some();
                 self.handle(Input::Tick);
                 let asked = !asked_before && self.world.request.is_some();
@@ -3597,8 +3634,6 @@ impl State {
                     Happening::Event(&["sleep-timer"])
                 } else if let Some(event) = due {
                     Happening::Event(event)
-                } else if choosing && self.shell.choosing_for().is_none() {
-                    Happening::Event(&["wait-over"])
                 } else {
                     Happening::Unseen
                 });
@@ -4489,9 +4524,12 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     for id in IMPLEMENTED {
         for edge in &graph.node(id)?.actions {
             let button = edge.button.as_str();
-            if !matches!(button, "A" | "option" | "left-right" | "up-down")
-                && !button.starts_with("event:")
-            {
+            let pressed = match button {
+                "A" | "option" | "left-right" | "up-down" => true,
+                "Y" => !BUTTON_GAPS.contains(&(id, "Y")),
+                _ => false,
+            };
+            if !pressed && !button.starts_with("event:") {
                 untaken.insert((id, button));
             }
         }

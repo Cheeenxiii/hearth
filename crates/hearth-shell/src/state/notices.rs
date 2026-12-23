@@ -127,7 +127,7 @@ pub enum NoticeKind {
 /// How a notice reads: the colour of its icon
 /// (`docs/design/feedback.md`, "Anatomy").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
+pub enum NoticeTone {
     Info,
     Success,
     Warning,
@@ -190,14 +190,14 @@ impl NoticeKind {
         }
     }
 
-    pub fn tone(&self) -> Tone {
+    pub fn tone(&self) -> NoticeTone {
         match self.class() {
-            Class::Failure => Tone::Danger,
-            Class::Warning => Tone::Warning,
+            Class::Failure => NoticeTone::Danger,
+            Class::Warning => NoticeTone::Warning,
             Class::Info if matches!(self, Self::Updated(_) | Self::Charging(_) | Self::Charged) => {
-                Tone::Success
+                NoticeTone::Success
             }
-            Class::Info => Tone::Info,
+            Class::Info => NoticeTone::Info,
         }
     }
 
