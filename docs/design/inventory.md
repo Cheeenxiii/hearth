@@ -49,6 +49,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | M1 to M8 |
 | Controller page, controller test, forget a device and button layout | T3 List, T6 Dialog | [content.md](content.md#controller-pages) | M1 |
 | Networks: Wi-Fi and wired connection, network list, a known network, forget | T3 List, T6 Dialog | [content.md](content.md#network) | M7 |
+| Airplane mode | T3 List, quick access row, status area icon | [content.md](content.md#airplane-mode) | M7 |
 | Joining a network: password or name, connecting, wrong password, failure | Text entry, T6 Dialog | [content.md](content.md#joining-a-network) | M7 |
 | Clock set by the network | None; the Date and Time rows greyed | [content.md](content.md#language-and-region) | M7 |
 | Change player order | T4 Stage | [content.md](content.md#change-player-order) | M3 |

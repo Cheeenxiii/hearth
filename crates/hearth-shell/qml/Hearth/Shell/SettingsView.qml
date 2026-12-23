@@ -23,18 +23,19 @@ Item {
     readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
     readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
     readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
+    readonly property bool inDevice: shell.settingsPlace === Shell.AtDevice
     // The place of the first row of the list of networks, with "Other
     // network" at its end.
     readonly property int firstNetwork: shell.settingsRows.findIndex(row => row === Shell.NetworkRow || row === Shell.OtherNetworkRow)
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
+    readonly property int firstDevice: shell.settingsRows.indexOf(Shell.DeviceRow)
+    // The controller or keyboard of the focused row, or of the page open from
+    // it.
+    readonly property var device: deviceAt(shell.settingsFocus)
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
-    //: What a button does to a setting that is on.
-    readonly property string turnOff: qsTr("Turn off")
-    //: What a button does to a setting that is off.
-    readonly property string turnOn: qsTr("Turn on")
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -42,7 +43,7 @@ Item {
         };
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
+        if (inSections || inZones || inLanguages || inNetwork || inDevice || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -53,10 +54,10 @@ Item {
             return [back,
                 {
                     button: HintBar.Accept,
-                    label: isOn(focusedRow) ? turnOff : turnOn
+                    label: Strings.switches(isOn(focusedRow))
                 }
             ];
-        if (value(focusedRow, network) !== "")
+        if (value(focusedRow, network, device) !== "")
             return [back,
                 {
                     button: HintBar.LeftRight,
@@ -72,6 +73,11 @@ Item {
         return shell.settingsRows[index] === Shell.NetworkRow ? shell.networks[index - firstNetwork] ?? null : null;
     }
 
+    // The device of the row at `index`; null for another row.
+    function deviceAt(index) {
+        return shell.settingsRows[index] === Shell.DeviceRow ? shell.devices[index - firstDevice] ?? null : null;
+    }
+
     function signalIcon(network) {
         return ["wifi-none", "wifi-low", "wifi-medium", "wifi-high"][network.signal];
     }
@@ -84,7 +90,7 @@ Item {
         case Shell.NetworkOutOfRange:
             return qsTr("Out of range");
         case Shell.ConnectingNetwork:
-            return qsTr("Connecting…");
+            return Strings.connecting;
         case Shell.ConnectedNetwork:
             return qsTr("Connected");
         case Shell.AccountNetwork:
@@ -102,6 +108,10 @@ Item {
     function isGreyed(row, network) {
         if (row === Shell.WifiRow)
             return shell.wifiBlocked;
+        if (row === Shell.PairControllerRow)
+            return !shell.bluetoothOn;
+        if (row === Shell.BluetoothRow)
+            return shell.bluetoothNeeded;
         return row === Shell.NetworkRow && [Shell.AccountNetwork, Shell.OutdatedNetwork].includes(network?.standing);
     }
 
@@ -140,8 +150,16 @@ Item {
         }
     }
 
-    function label(row, network) {
+    function label(row, network, device) {
         switch (row) {
+        case Shell.PairControllerRow:
+            return qsTr("Pair a controller");
+        case Shell.DeviceRow:
+            return device?.name ?? "";
+        case Shell.AirplaneModeRow:
+            return Strings.airplaneMode;
+        case Shell.BluetoothRow:
+            return qsTr("Bluetooth");
         case Shell.WiredRow:
             return qsTr("Wired connection");
         case Shell.WifiRow:
@@ -205,6 +223,14 @@ Item {
 
     function description(row) {
         switch (row) {
+        case Shell.PairControllerRow:
+            return qsTr("Connects a wireless controller or keyboard by Bluetooth.");
+        case Shell.AirplaneModeRow:
+            if (shell.airplaneMode && shell.bluetoothOn)
+                return qsTr("Bluetooth stays on for your controller.");
+            return qsTr("Turns off Wi-Fi, and Bluetooth unless your controller needs it.");
+        case Shell.BluetoothRow:
+            return qsTr("Wireless controllers use Bluetooth.");
         case Shell.WiredRow:
             return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
         case Shell.WifiRow:
@@ -262,8 +288,19 @@ Item {
         }
     }
 
-    function value(row, network) {
+    function value(row, network, device) {
         switch (row) {
+        case Shell.DeviceRow:
+            if (!device)
+                return "";
+            if (device.player > 0)
+                //: %1 is the number of a player, from 1.
+                return qsTr("Controller %L1").arg(device.player);
+            return device.connected ? qsTr("Connected") : qsTr("Not connected");
+        case Shell.PairControllerRow:
+            return shell.bluetoothOn ? "" : Strings.bluetoothOff;
+        case Shell.BluetoothRow:
+            return shell.bluetoothNeeded ? Strings.bluetoothNeeded : "";
         case Shell.WifiRow:
             return shell.wifiBlocked ? Strings.wifiBlocked : "";
         case Shell.NetworkRow:
@@ -302,8 +339,8 @@ Item {
     }
 
     function toggles(row) {
-        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.WiredRow, Shell.WifiRow,
-            Shell.ReducedMotionRow].includes(row);
+        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
+            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow].includes(row);
     }
 
     function isOn(row) {
@@ -314,6 +351,10 @@ Item {
             return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
+        case Shell.AirplaneModeRow:
+            return shell.airplaneMode;
+        case Shell.BluetoothRow:
+            return shell.bluetoothOn;
         case Shell.WiredRow:
             return shell.wiredOn;
         case Shell.WifiRow:
@@ -326,8 +367,8 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow,
-            Shell.FactoryResetRow].includes(row);
+        return [Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
+            Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -418,9 +459,17 @@ Item {
 
                             required property int index
                             required property int modelData
-                            readonly property string header: index === root.firstNetwork ? qsTr("Networks") : root.header(modelData)
+                            readonly property string header: {
+                                if (index === root.firstNetwork)
+                                    return qsTr("Networks");
+                                if (index === root.firstDevice)
+                                    //: The header of the controllers and keyboards paired.
+                                    return qsTr("Paired devices");
+                                return root.header(modelData);
+                            }
                             readonly property bool headed: header !== ""
                             readonly property var network: root.networkAt(index)
+                            readonly property var device: root.deviceAt(index)
                             // Whether the search stands in the place of the networks.
                             readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
 
@@ -429,10 +478,14 @@ Item {
                             y: rows.places[index]?.top ?? 0
                             width: rows.width
                             metrics: root.metrics
-                            icon: network ? root.signalIcon(network) : ""
-                            text: root.label(modelData, network)
+                            icon: {
+                                if (device)
+                                    return Strings.deviceIcon(device);
+                                return network ? root.signalIcon(network) : "";
+                            }
+                            text: root.label(modelData, network, device)
                             textElide: Text.ElideRight
-                            value: root.value(modelData, network)
+                            value: root.value(modelData, network, device)
                             cycles: value !== "" && !toggles && !opensPage && !network
                             aligned: network !== null
                             mark: network?.secured ? "lock-simple" : ""
@@ -513,6 +566,15 @@ Item {
                 network: root.network
                 focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
                 visible: root.inNetwork
+            }
+
+            DevicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                metrics: root.metrics
+                device: root.device
+                focused: root.inDevice && root.showsFocus
+                visible: root.inDevice
             }
 
             ChoicePage {

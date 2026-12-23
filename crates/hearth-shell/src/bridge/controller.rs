@@ -138,6 +138,8 @@ pub mod ffi {
         AtSections,
         AtRows,
         AtNetwork,
+        AtDevice,
+        AtPairing,
         AtLanguage,
         AtDateAndTime,
         AtUpdateStage,
@@ -172,6 +174,11 @@ pub mod ffi {
         VolumeSettingRow,
         InterfaceSoundsRow,
         VibrationRow,
+        PairControllerRow,
+        /// One for each of `devices`.
+        DeviceRow,
+        AirplaneModeRow,
+        BluetoothRow,
         WiredRow,
         WifiRow,
         /// One for each of `networks`.
@@ -224,6 +231,31 @@ pub mod ffi {
         LessProtected,
         NoAddress,
         OtherJoinError,
+    }
+
+    /// What a device found is while the console pairs one.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum FoundState {
+        ReadyDevice,
+        ConnectingDevice,
+        /// It waits for the one that connects.
+        WaitingDevice,
+        FailedDevice,
+    }
+
+    /// What the line under the devices found says.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum PairingHint {
+        SearchingDevices,
+        /// Nothing is found after a while.
+        NoDeviceFound,
+        /// The device focused could not be paired.
+        TryDeviceAgain,
+        /// A switch of the device keeps Bluetooth off.
+        BluetoothBlocked,
+        CannotSearchDevices,
     }
 
     /// How a display shows its picture (`lightRequested`).
@@ -280,6 +312,7 @@ pub mod ffi {
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        AirplaneEntry,
         ChangeDisc,
         CloseGame,
         SleepEntry,
@@ -399,6 +432,9 @@ pub mod ffi {
         ForgetNetworkDialog,
         JoiningDialog,
         JoinFailedDialog,
+        ForgetDeviceDialog,
+        CompareCodeDialog,
+        TypeCodeDialog,
     }
 
     /// What the Import screen shows.
@@ -504,6 +540,11 @@ pub mod ffi {
         NetworkNeedsAccount,
         NetworkTooOld,
         WifiBlocked,
+        BluetoothOff,
+        BluetoothNeeded,
+        DeviceConnecting,
+        WaitForDevice,
+        DeviceNotForgotten,
     }
 
     /// What the colour of an icon says.
@@ -824,6 +865,15 @@ pub mod ffi {
         #[qproperty(QString, joined_network, READ = joined_network, NOTIFY = network_changed)]
         #[qproperty(bool, looks_for_name, READ = looks_for_name, NOTIFY = network_changed)]
         #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
+        #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
+        #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
+        #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
+        #[qproperty(QString, coded_device, READ = coded_device, NOTIFY = devices_changed)]
+        #[qproperty(QString, pairing_code, READ = pairing_code, NOTIFY = devices_changed)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
         #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
@@ -1196,6 +1246,24 @@ pub mod ffi {
         fn looks_for_name(self: &ShellController) -> bool;
         /// Why the join failed.
         fn join_error(self: &ShellController) -> JoinError;
+        fn airplane_mode(self: &ShellController) -> bool;
+        /// Whether Bluetooth is to be on, which only airplane mode changes.
+        fn bluetooth_on(self: &ShellController) -> bool;
+        /// Whether the player acts through Bluetooth, which stays on then.
+        fn bluetooth_needed(self: &ShellController) -> bool;
+        /// The controllers and keyboards paired, in the order of their rows,
+        /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
+        /// of a controller that plays, or 0.
+        fn devices(self: &ShellController) -> QList_QVariant;
+        /// The devices in pairing mode, as maps: `name`, `keyboard` and
+        /// `state` (a `FoundState`).
+        fn found_devices(self: &ShellController) -> QList_QVariant;
+        /// The place in it of the focused one; -1 for none.
+        fn found_focus(self: &ShellController) -> i32;
+        fn pairing_hint(self: &ShellController) -> PairingHint;
+        /// The name of the device whose pairing asks for a code, and the code.
+        fn coded_device(self: &ShellController) -> QString;
+        fn pairing_code(self: &ShellController) -> QString;
         /// The version of the system; empty when unknown.
         fn console_version(self: &ShellController) -> QString;
         /// The processor's name; empty when unknown.
@@ -1378,6 +1446,8 @@ pub mod ffi {
         fn settings_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_sections_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn devices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
