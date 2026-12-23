@@ -8,9 +8,12 @@ ACTION=="remove", GOTO="hearth_controllers_end"
 SUBSYSTEM!="input|hidraw", GOTO="hearth_controllers_end"
 
 # InputPlumber's own, made with uinput, or with uhid as USB devices. BlueZ makes
-# those of Bluetooth controllers with uhid too, as Bluetooth devices.
+# those of Bluetooth controllers with uhid too, as Bluetooth devices, which is why no
+# controller may be given one of InputPlumber's Bluetooth targets (`ds5-bt`).
 DEVPATH=="/devices/virtual/input/*|/devices/virtual/misc/uhid/0003:*", GOTO="hearth_controllers_end"
 
 TAG-="uaccess"
+# 50-udev-default.rules lets everyone read these.
+SUBSYSTEM=="input", KERNEL=="js[0-9]*", MODE="0660"
 
 LABEL="hearth_controllers_end"

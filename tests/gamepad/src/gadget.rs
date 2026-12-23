@@ -155,24 +155,30 @@ impl Gadget {
         })
     }
 
-    /// The evdev node that the guest's driver made for the controller, once there is one.
-    pub fn event_node(&self) -> Result<String> {
+    /// Waits until the guest's driver has made an evdev node for the controller.
+    pub fn wait_driver(&self) -> Result<()> {
         let deadline = Instant::now() + DRIVER_TIMEOUT;
-        loop {
-            for entry in
-                fs::read_dir(INPUT_DEVICES).with_context(|| format!("listing {INPUT_DEVICES}"))?
-            {
-                let entry = entry?;
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let is_ours = fs::canonicalize(entry.path())
-                    .is_ok_and(|device| device.to_string_lossy().contains(HOST_CONTROLLER));
-                if is_ours && name.starts_with("event") {
-                    return Ok(format!("/dev/input/{name}"));
-                }
-            }
+        while !self.nodes()?.iter().any(|node| node.contains("event")) {
             ensure!(Instant::now() < deadline, "no driver took the gamepad");
             thread::sleep(POLL_INTERVAL);
         }
+        Ok(())
+    }
+
+    /// The device nodes that the guest has for the controller.
+    pub fn nodes(&self) -> Result<Vec<String>> {
+        let context = || format!("listing {INPUT_DEVICES}");
+        let mut nodes = Vec::new();
+        for entry in fs::read_dir(INPUT_DEVICES).with_context(context)? {
+            let entry = entry.with_context(context)?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_ours = fs::canonicalize(entry.path())
+                .is_ok_and(|device| device.to_string_lossy().contains(HOST_CONTROLLER));
+            if is_ours && (name.starts_with("event") || name.starts_with("js")) {
+                nodes.push(format!("/dev/input/{name}"));
+            }
+        }
+        Ok(nodes)
     }
 
     pub fn send(&mut self, report: &[u8; REPORT_LEN]) -> io::Result<()> {
