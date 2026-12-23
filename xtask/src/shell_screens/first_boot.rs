@@ -110,17 +110,33 @@ pub fn capture_all(
     capture("4-size")?;
     presses(&["ui_down", "ui_down", "ui_accept"])?;
     completed("interface-size")?;
-    capture("5-games")?;
-    presses(&["ui_back", "ui_back", "ui_up", "ui_up", "ui_up", "ui_accept"])?;
+    capture("5-profile")?;
+    presses(&["ui_up", "ui_accept"])?;
+    capture("5-pictures")?;
+    presses(&["ui_right", "ui_accept"])?;
+    presses(&["ui_up", "ui_accept"])?;
+    capture("5-name")?;
+    presses(&["ui_back", "ui_down", "ui_down", "ui_accept"])?;
+    completed("profile")?;
+    capture("6-games")?;
+    presses(&[
+        "ui_back",
+        "ui_back",
+        "ui_back",
+        "ui_up",
+        "ui_up",
+        "ui_up",
+        "ui_accept",
+    ])?;
     capture("3-date-larger")?;
     presses(&["ui_back", "ui_up", "ui_accept", "ui_accept"])?;
     capture("3-cities-larger")?;
     presses(&["ui_back", "ui_back"])?;
     presses(&["ui_down"; ROWS_TO_NEXT])?;
     capture("3-clock-larger")?;
-    presses(&["ui_accept", "ui_accept"])?;
+    presses(&["ui_accept", "ui_accept", "ui_accept"])?;
     presses(&["ui_quick"])?;
-    capture("5-menu")?;
+    capture("6-menu")?;
     presses(&["ui_quick"])?;
     udisks.plug(&FakeDrive {
         name: DRIVE,
@@ -130,9 +146,9 @@ pub fn capture_all(
         mounts_at: Some(&fixture::usb_drive(data)?),
     })?;
     logged("USB drive read")?;
-    capture("5-import")?;
+    capture("6-import")?;
     presses(&["ui_up", "ui_accept"])?;
-    capture("5-help")?;
+    capture("6-help")?;
     presses(&["ui_back", "ui_down", "ui_accept"])?;
     completed("games")?;
     capture("import")?;

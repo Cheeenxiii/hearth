@@ -4896,11 +4896,65 @@ fn the_first_boot_goes_through_its_steps_to_home_and_records_each() -> TestResul
             Effect::RecordFirstBoot(Step::InterfaceSize)
         ]
     );
+    assert_eq!(console.first_boot_step(), Some(Step::Profile));
+    assert_eq!(
+        console.accept_of(1),
+        [Effect::RecordFirstBoot(Step::Profile)],
+        "the first profile has a name and a picture already"
+    );
     assert_eq!(console.first_boot_step(), Some(Step::Games));
     assert_eq!(console.accept_of(1), [Effect::RecordFirstBoot(Step::Games)]);
     assert_eq!(console.shell.first_boot(), None);
     assert_eq!(*console.screen(), home());
     assert_eq!(console.shell.home().recent_focus, 0);
+    Ok(())
+}
+
+#[test]
+fn the_first_boot_names_the_first_profile_and_gives_it_a_picture() -> TestResult {
+    let mut console = first_boot(Step::Profile)?;
+    console.input(Input::DefaultName("Profile %1".into()));
+    let element = |console: &Console| {
+        let first_boot = console.shell.first_boot();
+        first_boot.map(FirstBoot::profile_element)
+    };
+    assert_eq!(element(&console), Some(ProfileElement::Next));
+
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(console.shell.first_boot_pictures());
+    console.press(Action::Back);
+    assert!(!console.shell.first_boot_pictures());
+    assert_eq!(element(&console), Some(ProfileElement::Picture));
+    console.press(Action::Accept);
+    console.press(Action::R1);
+    let set = ProfileRequest::SetAvatar {
+        profile: profile(0).id,
+        avatar: COLLECTIONS[1].pictures[0],
+    };
+    assert_eq!(console.press(Action::Accept), [Effect::Profile(set)]);
+    assert!(!console.shell.first_boot_pictures());
+
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(console.shell.is_typing());
+    console.typing(text_entry::Input::Typed('a'));
+    console.press(Action::Quick);
+    assert!(!console.shell.is_typing());
+    console.press(Action::Quick);
+    assert!(console.shell.is_typing(), "the menu keeps the text");
+    let rename = ProfileRequest::Rename {
+        profile: profile(0).id,
+        name: "Profile 1a".into(),
+    };
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Profile(rename.clone())]
+    );
+    assert_eq!(element(&console), Some(ProfileElement::Name));
+    console.profiles(ProfileReport::Failed(rename));
+    assert_eq!(console.profile_notices(), [NoticeKind::ProfileNotChanged]);
+    assert_eq!(console.first_boot_step(), Some(Step::Profile));
     Ok(())
 }
 
@@ -5037,8 +5091,15 @@ fn back_returns_to_what_led_on_or_to_the_current_value() -> TestResult {
     console.press(Action::Down);
     console.press(Action::Down);
     console.press(Action::Accept);
+    console.press(Action::Accept);
     assert_eq!(console.first_boot_step(), Some(Step::Games));
 
+    assert_eq!(console.press(Action::Back), []);
+    let element = |console: &Console| {
+        let first_boot = console.shell.first_boot();
+        first_boot.map(FirstBoot::profile_element)
+    };
+    assert_eq!(element(&console), Some(ProfileElement::Next));
     assert_eq!(console.press(Action::Back), []);
     let scale = |console: &Console| console.shell.first_boot().map(FirstBoot::ui_scale);
     assert_eq!(scale(&console), Some(UiScale::Larger));

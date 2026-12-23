@@ -20,15 +20,17 @@ pub enum Step {
     Controller,
     DateAndTime,
     InterfaceSize,
+    Profile,
     Games,
 }
 
 impl Step {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Language,
         Self::Controller,
         Self::DateAndTime,
         Self::InterfaceSize,
+        Self::Profile,
         Self::Games,
     ];
 
@@ -85,7 +87,7 @@ mod tests {
         assert_eq!(first_step(&file), Some(Step::Language));
         for (completed, first) in [
             (Step::Language, Some(Step::Controller)),
-            (Step::InterfaceSize, Some(Step::Games)),
+            (Step::InterfaceSize, Some(Step::Profile)),
             (Step::Games, None),
         ] {
             record(&file, completed)?;
