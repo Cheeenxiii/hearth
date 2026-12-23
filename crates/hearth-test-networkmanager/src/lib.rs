@@ -68,7 +68,8 @@ struct World {
     last_id: u32,
 }
 
-/// One run of NetworkManager, which ends when dropped. The next one can be given its objects.
+/// One run of NetworkManager, which goes on until [`FakeNetworkManager::stop`]. The next one can
+/// be given its objects.
 pub struct FakeNetworkManager {
     bus: Connection,
     world: Arc<Mutex<World>>,

@@ -107,5 +107,7 @@ pub fn capture_all(
     }
     drop(shell);
     drop(compositor);
+    // The consoles after this one have no network hardware.
+    manager.stop()?;
     Ok(qml_warnings(&read_log(&shell_log)?))
 }
