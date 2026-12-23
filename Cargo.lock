@@ -1311,6 +1311,7 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-pipewire",
+ "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",
  "hearth-wireless",
@@ -1414,6 +1415,14 @@ dependencies = [
 [[package]]
 name = "hearth-test-save"
 version = "0.0.0"
+
+[[package]]
+name = "hearth-test-sysupdate"
+version = "0.0.0"
+dependencies = [
+ "async-io",
+ "zbus 6.8.0",
+]
 
 [[package]]
 name = "hearth-test-timedated"
@@ -3490,6 +3499,7 @@ dependencies = [
  "hearth-test-localed",
  "hearth-test-networkmanager",
  "hearth-test-save",
+ "hearth-test-sysupdate",
  "hearth-test-timedated",
  "hearth-test-udisks",
  "memchr",

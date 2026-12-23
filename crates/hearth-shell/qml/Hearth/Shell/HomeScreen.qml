@@ -13,8 +13,10 @@ WindowContent {
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
     // Whether a page of the options panel is open over home.
     readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
-    // The factory reset's stage takes the place of Settings.
-    readonly property bool stageOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
+    // The stages of Settings take its place.
+    readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
+    readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
+    readonly property bool stageOpen: resetOpen || updateOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
@@ -98,15 +100,35 @@ WindowContent {
     }
 
     FactoryResetStage {
-        id: stage
+        id: resetStage
 
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.takesFocus && root.stageOpen
+        active: root.takesFocus && root.resetOpen
         showsFocus: root.showsFocus
-        enabled: root.stageOpen
-        opacity: root.stageOpen ? 1 : 0
+        enabled: root.resetOpen
+        opacity: root.resetOpen ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    UpdateStage {
+        id: updateStage
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.updateOpen
+        showsFocus: root.showsFocus
+        enabled: root.updateOpen
+        opacity: root.updateOpen ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity {
@@ -312,7 +334,7 @@ WindowContent {
                     }
                 ];
             if (root.stageOpen)
-                return stage.hints;
+                return root.updateOpen ? updateStage.hints : resetStage.hints;
             if (root.settingsOpen)
                 return settings.hints;
             if (root.shell.importOpen)

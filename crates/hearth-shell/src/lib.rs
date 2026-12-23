@@ -28,3 +28,4 @@ pub mod state;
 pub mod supervisor;
 pub mod system_units;
 pub mod text_view;
+pub mod updates;

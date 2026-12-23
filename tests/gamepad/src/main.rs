@@ -64,6 +64,12 @@ enum Mode {
     /// Imports the games of the USB drive into the empty console, starts the first one and
     /// plays it.
     Import { recording: PathBuf },
+    /// Applies the update of the USB drive from Settings, then restarts the console.
+    Update {
+        /// Asks for a picture of the update that is ready.
+        #[arg(long)]
+        pictured: bool,
+    },
     /// Goes through the first boot, has the console erase everything from Settings while it
     /// writes an update, then goes through the first boot of the console made new again.
     FactoryReset,
@@ -105,7 +111,7 @@ fn main() -> Result<()> {
             driver.round_trip()?;
         }
         Mode::FactoryReset => {
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start_with_update(handheld)?;
             if !Path::new(RESET_COMPLETE).exists() {
                 driver.open_reset_dialog()?;
                 driver.write_update()?;
@@ -118,6 +124,11 @@ fn main() -> Result<()> {
             driver.import_games()?;
             driver.launch_first_game()?;
             driver.replay(&recording)?;
+        }
+        Mode::Update { pictured } => {
+            let mut driver = Driver::start_with_update(handheld)?;
+            driver.apply_update()?;
+            driver.restart_updated(pictured)?;
         }
         Mode::KillInputPlumber { recording } => {
             let recording = read(&recording)?;

@@ -102,6 +102,19 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    /// Nor while an update is applied.
+    WaitForUpdate,
+    /// A USB drive connected holds this newer version of the system.
+    UpdateFound(String),
+    /// A USB drive connected holds an update that its signature does not
+    /// match.
+    UpdateDamaged,
+    UpdateReady,
+    UpdateStopped,
+    /// This version runs since the restart.
+    Updated(String),
+    /// This version did not start, and the one before it runs again.
+    RolledBack(String),
     ControllerConnected,
     ControllerDisconnected,
     /// The console cannot join a network that needs a user account.
@@ -132,12 +145,16 @@ impl NoticeKind {
             | Self::NotEnoughSpace
             | Self::NothingSelected
             | Self::WaitForImport
+            | Self::WaitForUpdate
+            | Self::UpdateFound(_)
+            | Self::UpdateReady
+            | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked => Class::Info,
-            Self::DriveUnreadable => Class::Warning,
+            Self::DriveUnreadable | Self::UpdateDamaged | Self::RolledBack(_) => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
             | Self::SaveFailed
@@ -156,7 +173,8 @@ impl NoticeKind {
             | Self::ResetFailed
             | Self::ClockFailed
             | Self::LanguageFailed
-            | Self::SwitchFailed => Class::Failure,
+            | Self::SwitchFailed
+            | Self::UpdateStopped => Class::Failure,
         }
     }
 
@@ -169,6 +187,8 @@ impl NoticeKind {
             | Self::NotEnoughSpace
             | Self::NothingSelected
             | Self::WaitForImport
+            | Self::WaitForUpdate
+            | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected => INFO_MS,
             _ => FAILURE_MS,
@@ -207,6 +227,10 @@ pub enum Subject {
     Displays,
     /// The import of games.
     Import,
+    /// The update of the system.
+    Update,
+    /// The update that a USB drive holds.
+    UpdateOn(DriveId),
     /// A USB drive.
     Drive(DriveId),
     /// A controller, by its player number.

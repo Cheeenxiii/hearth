@@ -496,7 +496,8 @@ bool ShellHost::load()
         return false;
     }
     connect(&m_home, &HomeWindow::prepared, this, &ShellHost::homePrepared);
-    connect(&m_home, &HomeWindow::revealed, this, [] { notifyReady(); }, Qt::SingleShotConnection);
+    connect(&m_home, &HomeWindow::revealed, this, [this] { m_controller.started(); },
+            Qt::SingleShotConnection);
     connect(&m_home, &HomeWindow::covered, this, [this] { m_controller.sceneShown(); });
     // A screen appears once its output is enabled, and goes with it, its
     // companion before Qt would move it to another screen.
