@@ -1378,6 +1378,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-pc"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "calloop",
+ "clap",
+ "hearth-engine",
+ "inotify",
+ "libc",
+ "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "hearth-qt-build"
 version = "0.0.0"
 dependencies = [

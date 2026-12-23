@@ -18,7 +18,6 @@ QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
-    readonly property string close: qsTr("Close")
     //: The name of a player who chose none: %1 is a number, from 1.
     readonly property string defaultName: qsTr("Profile %1")
     readonly property string enterName: qsTr("Enter a name")
@@ -160,10 +159,12 @@ QtObject {
     }
 
     // The city and the offset of the time zone in use, on the Julian day
-    // `day`: "Paris (UTC+01:00)".
+    // `day`: "Paris (UTC+01:00)", or "UTC" alone.
     function timeZone(shell, day) {
         if (shell.timeZone === "")
             return "";
+        if (shell.timeZone === "UTC")
+            return zoneRegion(Shell.UtcRegion);
         const city = shell.cityOf(shell.timeZone, day);
         if (city.name === undefined)
             return "";
@@ -449,7 +450,7 @@ QtObject {
         case Shell.NotEnoughSpace:
             return qsTr("Not enough space on the console");
         case Shell.NothingSelected:
-            return qsTr("Turn on a game to import it");
+            return qsTr("Include a game to import it");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:
@@ -462,7 +463,7 @@ QtObject {
             return qsTr("Connect the charger to install");
         case Shell.UpdateFound:
             //: %1 is the version of the system that the update brings.
-            return qsTr("Version %1 is on the USB drive, ready to install from Settings > System").arg(name);
+            return qsTr("Version %1 is on the USB drive, ready to install from Settings\u00a0›\u00a0System").arg(name);
         case Shell.UpdateDamaged:
             return qsTr("The update on this USB drive is damaged");
         case Shell.UpdateReady:

@@ -99,16 +99,15 @@ Item {
         const adjusts = isLevel(focusedEntry) && level(focusedEntry) >= 0;
         if (shell.requestPending)
             return adjusts ? [adjust] : [];
-        const close = {
+        const back = {
             button: HintBar.Back,
-            //: What a button does: closes the menu.
-            label: qsTr("Close")
+            label: qsTr("Back")
         };
         if (adjusts || focusedEntry === Shell.ScreenRow)
-            return [close, adjust];
+            return [back, adjust];
         if (focusedEntry < 0 || isLevel(focusedEntry))
-            return [close];
-        return [close,
+            return [back];
+        return [back,
             {
                 button: HintBar.Accept,
                 label: qsTr("Choose")

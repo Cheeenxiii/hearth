@@ -1827,7 +1827,7 @@ fn view(shell: &Shell) -> View {
     let dialog = |dialog: &Dialog| {
         let (node, confirm) = match dialog.confirm {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
-            Confirm::Close => (CONFIRM_CLOSE, "Close"),
+            Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
@@ -1840,7 +1840,7 @@ fn view(shell: &Shell) -> View {
         let button = |button: &DialogButton| {
             let name = match button {
                 DialogButton::Confirm => confirm,
-                DialogButton::Cancel if dialog.confirm == Confirm::JoinFailed => "Close",
+                DialogButton::Cancel if dialog.confirm == Confirm::JoinFailed => "Cancel",
                 DialogButton::Cancel => "Cancel",
             };
             Element::named("button", name)
@@ -1988,28 +1988,24 @@ fn text_entry_view(entry: &TextEntry) -> View {
 }
 
 fn critical_view(shell: &Shell, dialog: CriticalDialog) -> View {
-    let power = dialog.request.map(|request| match request {
-        PowerRequest::Sleep => "Sleep",
-        PowerRequest::Restart => "Restart",
-        PowerRequest::PowerOff => "Power off",
-    });
-    let dismiss = match power {
+    let dismiss = match dialog.request {
         None => "OK",
         Some(_) if shell.game_held() => "Keep playing",
-        Some(_) => "Close",
+        Some(_) => "Cancel",
     };
-    let elements = power
-        .into_iter()
-        .chain([dismiss])
-        .map(|name| Element::named("button", name))
-        .collect::<Vec<_>>();
+    let button = |button| {
+        let name = match button {
+            CriticalButton::Power(PowerRequest::Sleep) => "Sleep",
+            CriticalButton::Power(PowerRequest::Restart) => "Restart",
+            CriticalButton::Power(PowerRequest::PowerOff) => "Power off",
+            CriticalButton::Dismiss => dismiss,
+        };
+        Element::named("button", name)
+    };
     View {
         node: BATTERY_CRITICAL,
-        focus: match dialog.focus {
-            CriticalButton::Power(_) => elements.first().cloned(),
-            CriticalButton::Dismiss => elements.last().cloned(),
-        },
-        elements,
+        focus: Some(button(dialog.focus)),
+        elements: dialog.buttons().map(button).collect(),
     }
 }
 
@@ -2163,7 +2159,7 @@ fn settings_view(shell: &Shell) -> View {
                 UpdateStep::Found(_) => (UPDATE_FOUND, "Update"),
                 UpdateStep::Applying => (UPDATE_APPLYING, ""),
                 UpdateStep::Ready => (UPDATE_READY, "Restart"),
-                UpdateStep::Stopped => (UPDATE_STOPPED, "Close"),
+                UpdateStep::Stopped => (UPDATE_STOPPED, "OK"),
             };
             let button = |button: &UpdateButton| {
                 Element::named(
@@ -2619,7 +2615,7 @@ struct Expect<'a> {
     /// Whether the battery is too low for an update or an installation.
     battery_low: bool,
     update_ready: bool,
-    /// The games turned on, and whether they fit.
+    /// The games included, and whether they fit.
     selection: (usize, bool),
     /// The profiles of the console.
     profiles: usize,
@@ -3262,7 +3258,7 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
         return match &view.focus {
             Some(Element {
                 kind: "button",
-                name: Some("Back" | "Cancel" | "Keep"),
+                name: Some("Back" | "Keep"),
                 ..
             }) => Ok(()),
             Some(Element {
@@ -3272,7 +3268,7 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             }) => Ok(()),
             Some(Element {
                 kind: "button",
-                name: Some("Close" | "Keep playing" | "OK"),
+                name: Some("Cancel" | "Keep playing" | "OK"),
                 ..
             }) if !offers_sleep => Ok(()),
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
