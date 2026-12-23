@@ -8,8 +8,9 @@ submodules = true
 # Modern C++, libretro-common, glad and texture filters (MIT), Zstandard,
 # Xbyak, nihstro, inih and GameMode's client (BSD-3-Clause), xxHash and dds-ktx
 # (BSD-2-Clause), Boost and Crypto++ (BSL-1.0, the latter with public-domain
-# code), dynarmic (0BSD) and LodePNG (Zlib). Its free replacements for the
-# console's archives draw their font from Montserrat and GNU Unifont (OFL-1.1).
+# code), dynarmic (0BSD) and LodePNG (Zlib). JSON for Modern C++ takes some code
+# from Abseil (Apache-2.0). Azahar's free replacements for the console's archives
+# draw their font from Montserrat and GNU Unifont (OFL-1.1).
 #
 # ENABLE_BUILTIN_KEYBLOB=OFF leaves out the console's keys, so the core runs
 # decrypted games only. The patches leave out what has no option: the
@@ -20,7 +21,7 @@ submodules = true
 #
 # USING_GLES makes the core ask for OpenGL ES 3.2, the client API of the host's
 # own contexts, instead of OpenGL 4.3: EGL shares textures within one API only.
-license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause AND 0BSD AND BSL-1.0 AND OFL-1.1 AND Zlib AND LicenseRef-public-domain"
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause AND 0BSD AND Apache-2.0 AND BSL-1.0 AND OFL-1.1 AND Zlib AND LicenseRef-public-domain"
 build = [
     [
         "cmake", "-S", ".", "-B", "build",
