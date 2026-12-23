@@ -136,6 +136,8 @@ pub struct Config<'a> {
     pub outputs: &'a [Output],
     pub credentials: &'a [Credential],
     pub kernel_cmdline: &'a str,
+    /// Index of the output that is unplugged and plugged in again.
+    pub television: Option<usize>,
     /// Whether the outputs are filmed, on a QMP socket of their own.
     pub films: bool,
     /// Whether the guest may restart; otherwise a restart ends QEMU.
@@ -219,6 +221,15 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push("-vga", "none".to_owned());
     push("-device", gpu_device(config.outputs));
     push("-display", "none".to_owned());
+    if let Some(head) = config.television {
+        push(
+            "-vnc",
+            format!(
+                "unix:{},display={GPU_ID},head={head}",
+                escape(&results.television_socket().display().to_string())
+            ),
+        );
+    }
     push("-nic", "none".to_owned());
     push(
         "-audiodev",
@@ -413,6 +424,7 @@ mod tests {
             outputs: &outputs,
             credentials: &credentials,
             kernel_cmdline: "console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
+            television: Some(1),
             films: true,
             restarts: false,
         });
@@ -509,6 +521,7 @@ mod tests {
             outputs: &[parse("Virtual-1=1280x800")],
             credentials: &[],
             kernel_cmdline: "",
+            television: None,
             films: false,
             restarts: true,
         });

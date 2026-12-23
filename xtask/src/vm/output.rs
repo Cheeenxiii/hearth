@@ -155,15 +155,23 @@ pub fn connector_name(index: usize) -> String {
     format!("Virtual-{}", index + 1)
 }
 
+/// The external output of a machine that also has a built-in panel, with its index.
+pub fn television(outputs: &[Output]) -> Option<(usize, &Output)> {
+    if !outputs.iter().any(|output| output.built_in) {
+        return None;
+    }
+    outputs
+        .iter()
+        .enumerate()
+        .find(|(_, output)| !output.built_in)
+}
+
 /// The output the compositor makes primary by itself: an external one beside a built-in
 /// panel, else the first.
 pub fn expected_primary(outputs: &[Output]) -> Option<&Output> {
-    let external = outputs.iter().find(|output| !output.built_in);
-    if outputs.iter().any(|output| output.built_in) && external.is_some() {
-        external
-    } else {
-        outputs.first()
-    }
+    television(outputs)
+        .map(|(_, output)| output)
+        .or(outputs.first())
 }
 
 /// Whether the shell leaves `output`, one of `outputs`, on: beside an external display it has

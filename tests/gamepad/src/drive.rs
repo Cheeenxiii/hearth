@@ -41,6 +41,9 @@ const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
 
+const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
+const DISPLAY_DISCONNECTED: Event = compositor("display disconnected", &[]);
+
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
 /// input went before.
 const INPUT_TO_GAME: Event = compositor("intercept mode set", &[GAMEPAD_NAME, ("F_MODE", "1")]);
@@ -306,6 +309,29 @@ impl Driver {
         self.wait_for_the_game()
     }
 
+    /// From a game on the television, chooses Both in the menu's Screen row, which is under
+    /// the volume, and goes back to the game, which applies the choice.
+    pub fn use_both_displays(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // From External, past This screen.
+        self.press_all(&[Press::Down, Press::Right, Press::Right])?;
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_GAME])
+    }
+
+    /// Has the harness unplug the television, and waits until the console has seen it.
+    pub fn unplug_television(&mut self) -> Result<()> {
+        println!("unplug the television");
+        self.wait(&[DISPLAY_DISCONNECTED])
+    }
+
+    /// Has the harness plug the television in again, and waits until the console has seen it.
+    pub fn plug_television_in(&mut self) -> Result<()> {
+        println!("plug the television in");
+        self.wait(&[DISPLAY_CONNECTED])
+    }
+
     /// Waits until the suspended game is back in front and running.
     fn wait_for_the_game(&mut self) -> Result<()> {
         self.wait(&[GAME_RESUMED, ENGINE_RESUMED, INPUT_TO_GAME])
@@ -368,7 +394,7 @@ impl Driver {
     }
 
     /// Has the harness take a picture of the screen, once at rest, under `name`.
-    fn capture(&mut self, name: &str) -> Result<()> {
+    pub fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
         let captured = Path::new(RESULTS_DIR).join(format!("captured-{name}"));
         // The picture that an earlier boot asked for.

@@ -52,6 +52,15 @@ enum Mode {
         #[arg(long, value_parser = parse_seconds)]
         seconds: Duration,
     },
+    /// Starts the first game, which has two screens, has the console use both the television
+    /// and its own panel, and plays, with a picture of it. Then the television is unplugged and
+    /// plugged in again, with the recording replayed once each time, and a picture in between.
+    TwoScreens {
+        recording: PathBuf,
+        /// How long to play before the television is unplugged.
+        #[arg(long, value_parser = parse_seconds)]
+        seconds: Duration,
+    },
     /// Starts the first game, goes from it to home and back, with
     /// pictures of the first trip, then plays on.
     RoundTrips {
@@ -97,6 +106,19 @@ fn main() -> Result<()> {
             let mut driver = Driver::start(handheld)?;
             driver.launch_first_game()?;
             driver.play(&recording, seconds)?;
+        }
+        Mode::TwoScreens { recording, seconds } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.launch_first_game()?;
+            driver.use_both_displays()?;
+            driver.play(&recording, seconds)?;
+            driver.capture("both-outputs")?;
+            driver.unplug_television()?;
+            driver.replay(&recording)?;
+            driver.capture("panel-alone")?;
+            driver.plug_television_in()?;
+            driver.replay(&recording)?;
         }
         Mode::RoundTrips { recording, count } => {
             let recording = read(&recording)?;

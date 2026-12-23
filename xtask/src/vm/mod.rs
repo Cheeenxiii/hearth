@@ -13,6 +13,7 @@ mod receiver;
 mod save;
 mod scenario;
 mod sound;
+mod television;
 mod twin;
 
 use std::fs::{self, File};
@@ -34,8 +35,11 @@ use self::power::PowerCuts;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
-use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scenario, Verdict};
+use self::scenario::{
+    Boot, CompositorRun, CoreDump, Machine, Observations, Request, Scenario, Verdict,
+};
 use self::sound::Sound;
+use self::television::Television;
 use self::twin::{TWINS_DIR, Twin};
 use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
 use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
@@ -204,6 +208,11 @@ impl ResultsDir {
 
     fn qmp_socket(&self) -> PathBuf {
         self.0.join("qmp.sock")
+    }
+
+    /// The connection that unplugs the television.
+    fn television_socket(&self) -> PathBuf {
+        self.0.join("television.sock")
     }
 
     /// The connection of the film.
@@ -440,6 +449,18 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         controllers: twin.as_ref().map_or(0, |twin| twin.controllers),
     };
 
+    let television = if args.scenario.unplugs_television() {
+        let television = output::television(&outputs);
+        Some(television.with_context(|| {
+            format!(
+                "the {} scenario needs a television beside a built-in panel",
+                args.scenario
+            )
+        })?)
+    } else {
+        None
+    };
+
     let image = args
         .image
         .clone()
@@ -576,6 +597,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
+        television: television.map(|(head, _)| head),
         films: args.scenario.films(),
         restarts: args.scenario.restarts(),
     });
@@ -615,6 +637,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
     let mut power_cuts = PowerCuts::new(cuts, update_size);
     let mut screenshots = Vec::new();
+    let mut television =
+        television.map(|(_, output)| Television::new(results.television_socket(), output.mode));
     let (verdict, mut observations) = watch(
         &mut vm,
         &mut journal,
@@ -627,13 +651,19 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             serial_log: results.serial_log(),
         },
         &mut power_cuts,
-        |name| {
-            let mut qmp = Qmp::connect(&results.qmp_socket())?;
-            screenshots.extend(take_screenshots(&mut qmp, &outputs, results, Some(name))?);
-            let captured = results.captured(name);
-            File::create(&captured)
-                .map(drop)
-                .with_context(|| format!("failed to create {}", captured.display()))
+        |request| match request {
+            Request::Capture(name) => {
+                let mut qmp = Qmp::connect(&results.qmp_socket())?;
+                screenshots.extend(take_screenshots(&mut qmp, &outputs, results, Some(name))?);
+                let captured = results.captured(name);
+                File::create(&captured)
+                    .map(drop)
+                    .with_context(|| format!("failed to create {}", captured.display()))
+            }
+            Request::UnplugTelevision | Request::PlugTelevision => television
+                .as_mut()
+                .context("the scenario leaves the television plugged in")?
+                .plug(request == Request::PlugTelevision),
         },
     )?;
 
@@ -751,15 +781,15 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
 ///
 /// A passing scenario is decided once it has held for `SETTLE_TIME`, which may extend
 /// past `timeout`. Entries that arrive after the decision are left in `journal`.
-/// `capture` takes a picture of each screen the guest asks for by name. `power_cuts` cuts
-/// the power of updates that start; each cut starts `timeout` again.
+/// `serve` does what the guest asks for. `power_cuts` cuts the power of updates that start;
+/// each cut starts `timeout` again.
 fn watch(
     vm: &mut Vm,
     journal: &mut JournalReceiver,
     files: &mut JournalFiles,
     plan: &Plan<'_>,
     power_cuts: &mut PowerCuts,
-    mut capture: impl FnMut(&str) -> Result<()>,
+    mut serve: impl FnMut(Request<'_>) -> Result<()>,
 ) -> Result<(Verdict, Observations)> {
     let mut deadline = Instant::now() + plan.timeout;
     let mut observations = Observations::default();
@@ -797,10 +827,10 @@ fn watch(
         if let Some(record) = journal.next(remaining.min(interval))? {
             files.append(&record)?;
             observations.record(&record.entry);
-            if let Some(name) = scenario::capture_request(&record.entry)
-                && let Err(err) = capture(name)
+            if let Some(request) = scenario::request(&record.entry)
+                && let Err(err) = serve(request)
             {
-                let reason = format!("no picture of {name}: {err:#}");
+                let reason = format!("could not {request}: {err:#}");
                 return Ok((Verdict::Failed(reason), observations));
             }
             if let Some(boot) = observations.boot_id()
