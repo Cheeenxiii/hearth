@@ -580,11 +580,9 @@ fn accept_loop(
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(_) if stop.load(Ordering::SeqCst) => return,
             Err(error) => {
                 tracing::warn!(%error, "cannot accept a control connection");
-                if stop.load(Ordering::SeqCst) {
-                    return;
-                }
                 std::thread::sleep(ACCEPT_BACKOFF);
                 continue;
             }
