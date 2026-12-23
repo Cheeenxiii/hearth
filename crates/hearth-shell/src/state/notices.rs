@@ -102,6 +102,8 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    ControllerConnected,
+    ControllerDisconnected,
 }
 
 impl NoticeKind {
@@ -123,7 +125,9 @@ impl NoticeKind {
             | Self::ImportFinished { .. }
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => Class::Info,
+            | Self::WaitForImport
+            | Self::ControllerConnected
+            | Self::ControllerDisconnected => Class::Info,
             Self::DriveUnreadable => Class::Warning,
             Self::Crashed
             | Self::DisplayLost
@@ -155,7 +159,9 @@ impl NoticeKind {
             | Self::DriveRemoved
             | Self::NotEnoughSpace
             | Self::NothingSelected
-            | Self::WaitForImport => INFO_MS,
+            | Self::WaitForImport
+            | Self::ControllerConnected
+            | Self::ControllerDisconnected => INFO_MS,
             _ => FAILURE_MS,
         }
     }
@@ -194,6 +200,8 @@ pub enum Subject {
     Import,
     /// A USB drive.
     Drive(DriveId),
+    /// A controller, by its player number.
+    Controller(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

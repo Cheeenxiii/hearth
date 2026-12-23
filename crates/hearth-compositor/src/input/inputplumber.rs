@@ -146,6 +146,8 @@ enum Command {
 /// What the bridge tells the main loop.
 #[derive(Debug)]
 pub enum Event {
+    /// InputPlumber went away, and takes every controller with it.
+    Interrupted,
     /// Composite devices that are controllers no more, and those that
     /// became controllers, in the order the bridge found their devices.
     Controllers {
@@ -1970,6 +1972,9 @@ impl Bridge {
     /// InputPlumber's objects, and releases everything held pressed, by any
     /// target, known or not.
     fn forget_all(&mut self) {
+        if self.owner.is_some() {
+            self.send(Event::Interrupted);
+        }
         self.devices.clear();
         self.gamepad_order = None;
         self.probed_targets.clear();

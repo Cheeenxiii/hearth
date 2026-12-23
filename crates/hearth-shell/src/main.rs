@@ -29,6 +29,7 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{audio, backlight, clock, drives, first_boot, logind, sounds};
+use hearth_wireless::bluetooth;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -100,6 +101,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (power, power_commands) = async_channel::unbounded();
     let (language_choice, languages) = async_channel::unbounded();
     let (clock, clock_commands) = async_channel::unbounded();
+    let (bluetooth, bluetooth_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
     let finds = Finds::default();
     let supervised = settings.clone();
@@ -167,6 +169,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let language_answer = report.clone();
                 let clock_answer = report.clone();
                 let zone_report = report.clone();
+                let bluetooth_report = report.clone();
                 let follow_system = future::join5(
                     future::join3(
                         logind::serve(power_commands, report.clone()),
@@ -186,7 +189,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         }),
                         clock::watch(move |zone| zone_report(Input::TimeZone(zone))),
                     ),
-                    future::join(importer.serve(imports), drives::follow(report.clone())),
+                    future::join3(
+                        importer.serve(imports),
+                        drives::follow(report.clone()),
+                        bluetooth::serve(bluetooth_commands, move |event| {
+                            bluetooth_report(Input::Bluetooth(event));
+                        }),
+                    ),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
@@ -216,6 +225,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         language: language_choice,
         clock,
         importer,
+        bluetooth,
     };
     let controller = ShellController::create(shell, services);
     let mut host = Host::bind(controller, finds)?;

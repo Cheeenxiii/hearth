@@ -388,7 +388,7 @@ QtObject {
     }
 
     // `name` is the game's title or the display's name; `count` and `others`
-    // are games.
+    // are games, or `count` is a player number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -475,6 +475,12 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.ControllerConnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 connected").arg(count);
+        case Shell.ControllerDisconnected:
+            //: %1 is the number of a player, from 1.
+            return qsTr("Controller %L1 disconnected").arg(count);
         default:
             return "";
         }

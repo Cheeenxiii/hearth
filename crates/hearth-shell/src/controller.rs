@@ -10,6 +10,7 @@
 //! The view reads read-only properties and the title list model, and holds
 //! no state of its own.
 
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -26,6 +27,7 @@ use hearth_games::{
     SeenButtons, Surround, SystemId,
 };
 use hearth_library::{Candidate, Game, NotImported, Play, Reason};
+use hearth_wireless::bluetooth;
 use tracing::{debug, error, info};
 
 use crate::about::About;
@@ -34,6 +36,7 @@ use crate::backlight::BrightnessCommand;
 use crate::clock::{self, ClockCommand, time_zones};
 use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
+use crate::hid::Link;
 use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
 use crate::language::Language;
@@ -45,9 +48,9 @@ use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, ButtonsRow, Class, Configuration, Confirm, Connection, ControllerEvent, Copying, Dialog,
     DialogButton, Display, DisplayEvent, DisplayName, Edited, Effect, GameButtons, GameOption,
-    GamePage, HomeView, Identity, ImportStep, Input, Level, Light, LightChange, MenuEntry,
-    MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, ResetButton,
-    Screen, Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
+    GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level, Light, LightChange,
+    MenuEntry, MenuOver, Milestone, Mode, Notice, NoticeKind, Outcome, Place, PowerRequest, Prompt,
+    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Subject, SystemButton,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -69,6 +72,7 @@ pub struct Services {
     pub language: Sender<Language>,
     pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
+    pub bluetooth: Sender<bluetooth::Command>,
 }
 
 pub struct ShellControllerRust {
@@ -175,7 +179,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 83] = [
+        let changes: [(bool, Notify); 85] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -347,6 +351,14 @@ impl ShellController {
                 Self::indicator_shown_changed,
             ),
             (before.players != after.players, Self::players_changed),
+            (
+                before.controller_prompt != after.controller_prompt,
+                Self::controller_prompt_changed,
+            ),
+            (
+                before.prompted_controller != after.prompted_controller,
+                Self::prompted_controller_changed,
+            ),
             (
                 before.system_focus != after.system_focus,
                 Self::system_focus_changed,
@@ -584,6 +596,17 @@ impl ShellController {
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
+            Effect::Bluetooth(command) => {
+                if self.services.bluetooth.try_send(command).is_err() {
+                    error!("nothing follows Bluetooth any more");
+                }
+                return;
+            }
+            Effect::MapNoController => {
+                info!("no controller");
+                return self.no_controller_requested(true);
+            }
+            Effect::UnmapNoController => return self.no_controller_requested(false),
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
             Effect::MapNotices => return self.notices_requested(true),
@@ -704,6 +727,20 @@ impl ShellController {
         self.handle_now(Input::SceneShown);
     }
 
+    pub(crate) fn controller_action(
+        self: Pin<&mut Self>,
+        id: u32,
+        action: ShellAction,
+        pressed: bool,
+        time: u32,
+    ) {
+        // A press before this one may still be to release.
+        if pressed && self.shell.ignores_controller(id) {
+            return;
+        }
+        self.action(action, pressed, time);
+    }
+
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
         if let Some(action) = input::from_action(action) {
             self.press(action, pressed, time);
@@ -717,6 +754,9 @@ impl ShellController {
         pressed: bool,
         time: u32,
     ) {
+        if self.shell.awaits_controller() {
+            return;
+        }
         if self.shell.is_typing() {
             let now_ms = input::event_time(time, input::now_ms());
             for typed in input::typing_from_key(key, &text.to_string(), pressed) {
@@ -824,6 +864,15 @@ impl ShellController {
         }));
     }
 
+    pub(crate) fn controller_device(self: Pin<&mut Self>, id: u32, syspath: &QString) {
+        if let Link::Bluetooth {
+            address: Some(address),
+        } = Link::of(Path::new(&syspath.to_string()))
+        {
+            self.handle_now(Input::Controller(ControllerEvent::Address { id, address }));
+        }
+    }
+
     pub(crate) fn controller_active(self: Pin<&mut Self>, id: u32) {
         self.handle_now(Input::Controller(ControllerEvent::Active { id }));
     }
@@ -832,8 +881,28 @@ impl ShellController {
         self.handle_now(Input::Controller(ControllerEvent::Removed { id }));
     }
 
+    pub(crate) fn controllers_interrupted(self: Pin<&mut Self>) {
+        self.handle_now(Input::ControllersInterrupted);
+    }
+
     pub(crate) fn controllers_done(self: Pin<&mut Self>) {
         self.handle_now(Input::Controller(ControllerEvent::Done));
+    }
+
+    pub(crate) fn keyboard_connected(self: Pin<&mut Self>, id: u32, syspath: &QString) {
+        let (connection, address) = match Link::of(Path::new(&syspath.to_string())) {
+            Link::Bluetooth { address } => (Connection::Bluetooth, address),
+            Link::Other => (Connection::Unknown, None),
+        };
+        self.handle_now(Input::Keyboard(KeyboardEvent::Connected {
+            id,
+            connection,
+            address,
+        }));
+    }
+
+    pub(crate) fn keyboard_removed(self: Pin<&mut Self>, id: u32) {
+        self.handle_now(Input::Keyboard(KeyboardEvent::Removed { id }));
     }
 
     pub(crate) fn display_connected(self: Pin<&mut Self>, display: &DisplayInfo) {
@@ -870,6 +939,14 @@ impl ShellController {
 
     pub(crate) fn tick(self: Pin<&mut Self>) {
         self.handle_now(Input::Tick);
+    }
+
+    pub(crate) fn controller_prompt(&self) -> ffi::ControllerPrompt {
+        self.view.controller_prompt
+    }
+
+    pub(crate) fn prompted_controller(&self) -> QString {
+        QString::from(self.view.prompted_controller.as_str())
     }
 
     pub(crate) fn screen(&self) -> ffi::Screen {
@@ -1511,6 +1588,10 @@ struct View {
     indicator_muted: bool,
     indicator_shown: bool,
     players: Vec<i32>,
+    no_controller_open: bool,
+    controller_prompt: ffi::ControllerPrompt,
+    /// The name of the controller it is about, if one.
+    prompted_controller: String,
     system_focus: ffi::SystemButton,
     first_boot: FirstBootView,
     settings_open: bool,
@@ -1698,7 +1779,8 @@ struct NoticeView {
     class: ffi::NoticeClass,
     subject: i32,
     name: String,
-    /// The games the notice counts, and the others it sets against them.
+    /// The games the notice counts, or the number of a player, and the games
+    /// it sets against them.
     count: i32,
     others: i32,
 }
@@ -1737,9 +1819,14 @@ impl NoticeView {
                 Subject::Drive(DriveId(drive)) => {
                     i32::try_from(drive).map_or(i32::MIN, |drive| -3 - drive)
                 }
+                // From the other end of the range than the drives.
+                Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
             name,
-            count: index(count),
+            count: match notice.subject {
+                Subject::Controller(number) => self::count(number),
+                _ => index(count),
+            },
             others: index(others),
         }
     }
@@ -1748,6 +1835,7 @@ impl NoticeView {
 impl View {
     fn of(shell: &Shell) -> Self {
         let screen = *shell.screen();
+        let prompt = shell.no_controller();
         let (home_dialog, menu_dialog) = match screen {
             Screen::Home { dialog, .. }
             | Screen::Settings { dialog }
@@ -1868,6 +1956,22 @@ impl View {
                 .iter()
                 .map(|notice| NoticeView::of(notice, shell.library()))
                 .collect(),
+            no_controller_open: prompt.is_some(),
+            controller_prompt: match prompt {
+                Some(Prompt::Searching) => ffi::ControllerPrompt::SearchingController,
+                Some(Prompt::Connecting(_)) => ffi::ControllerPrompt::ConnectingController,
+                Some(Prompt::Press(_)) => ffi::ControllerPrompt::PressController,
+                Some(Prompt::Failed(_)) => ffi::ControllerPrompt::ControllerFailed,
+                Some(Prompt::Cable) | None => ffi::ControllerPrompt::CableController,
+            },
+            prompted_controller: match prompt {
+                Some(
+                    Prompt::Connecting(name) | Prompt::Press(Some(name)) | Prompt::Failed(name),
+                ) => name,
+                Some(Prompt::Cable | Prompt::Searching | Prompt::Press(None)) | None => {
+                    String::new()
+                }
+            },
             indicator_level,
             indicator_percent,
             indicator_muted,
@@ -1908,12 +2012,17 @@ impl View {
     }
 
     /// This view as it follows `before`: what a menu, an options panel, the
-    /// Import screen or the level indicator shows stands from its end until
-    /// the next one, since it is still fading out.
+    /// Import screen, the no-controller layer or the level indicator shows
+    /// stands from its end until the next one, since it is still fading out.
     fn after(mut self, before: &Self) -> Self {
         if self.screen != ffi::Screen::HomeMenu {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
+        }
+        if !self.no_controller_open {
+            self.controller_prompt = before.controller_prompt;
+            self.prompted_controller
+                .clone_from(&before.prompted_controller);
         }
         self.first_boot = self.first_boot.after(&before.first_boot);
         if !self.import.open {
@@ -2290,6 +2399,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NotEnoughSpace => ffi::NoticeKind::NotEnoughSpace,
         NoticeKind::NothingSelected => ffi::NoticeKind::NothingSelected,
         NoticeKind::WaitForImport => ffi::NoticeKind::WaitForImport,
+        NoticeKind::ControllerConnected => ffi::NoticeKind::ControllerConnected,
+        NoticeKind::ControllerDisconnected => ffi::NoticeKind::ControllerDisconnected,
     }
 }
 

@@ -18,7 +18,7 @@ Item {
     property real panelWidth: 0
     property bool panelAtLeft: false
     readonly property bool fitsBesidePanel: width - panelWidth >= metrics.dialogWidth + 2 * metrics.space4
-    default property alias content: column.data
+    default property alias content: card.content
 
     anchors.fill: parent
     enabled: shown
@@ -37,7 +37,9 @@ Item {
         color: Tokens.scrim
     }
 
-    Rectangle {
+    DialogCard {
+        id: card
+
         anchors.centerIn: parent
         // Kept while the dialog fades out after its panel has closed.
         Binding on anchors.horizontalCenterOffset {
@@ -46,33 +48,12 @@ Item {
             restoreMode: Binding.RestoreNone
         }
 
-        width: root.metrics.dialogWidth
-        height: column.implicitHeight + 2 * root.metrics.space6
-        radius: root.metrics.radiusDialog
-        color: Tokens.bgElevated
-        scale: root.shown || Motion.reduced ? 1 : Tokens.dialogScale
+        metrics: root.metrics
+        shown: root.shown
         transform: Nudge {
             id: nudge
 
             metrics: root.metrics
-        }
-
-        Behavior on scale {
-            enabled: !Motion.reduced
-
-            SpringAnimation {
-                spring: Tokens.liftSpring
-                damping: Tokens.liftDamping
-                epsilon: Tokens.liftEpsilon
-            }
-        }
-
-        Column {
-            id: column
-
-            anchors.fill: parent
-            anchors.margins: root.metrics.space6
-            spacing: root.metrics.space5
         }
     }
 

@@ -1,20 +1,18 @@
 //! The client against a fake BlueZ on a private bus.
 
-mod fake;
-
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
 use async_io::block_on;
+use hearth_test_bluez::{ADAPTER, FakeBluez, OTHER_ADAPTER, Script, path};
 use hearth_test_inputplumber::SystemBus;
 use tempfile::TempDir;
 use zbus::connection::Builder;
 
 use super::*;
 use crate::test_log::Log;
-use fake::{ADAPTER, FakeBluez, OTHER_ADAPTER, Script, path};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Long enough for what must not happen to happen.
@@ -38,6 +36,7 @@ const SHORT: Delays = Delays {
     code: TIMEOUT,
     pairable: Duration::from_millis(30),
     connect: Duration::from_millis(10),
+    settlement: Duration::from_millis(30),
 };
 
 /// For the pairings that fail when their time is up.
@@ -192,7 +191,7 @@ fn a_search_reports_the_devices_of_use_in_order_until_it_stops() -> TestResult {
     assert_eq!(kinds, [Kind::Gamepad, Kind::Audio, Kind::Keyboard]);
     console.send(Command::StopSearch)?;
     console.wait_found(&[])?;
-    bluez.wait_for_call("StopDiscovery", "")
+    Ok(bluez.wait_for_call("StopDiscovery", "")?)
 }
 
 #[test]
@@ -237,6 +236,7 @@ fn a_gamepad_is_paired_trusted_and_connected_without_a_question() -> TestResult 
             address: "aa:00:00:00:00:01".to_owned(),
             kind: Kind::Gamepad,
             connected: true,
+            trusted: true,
         };
         // The device being paired stays among those found until it is of use.
         let expected = [
@@ -425,6 +425,25 @@ fn a_gamepad_that_nobody_presses_is_forgotten_and_paired_again() -> TestResult {
 }
 
 #[test]
+fn a_gamepad_paired_automatically_lasts_only_once_it_is_kept() -> TestResult {
+    let (console, bluez) = Console::with_bluez()?;
+    bluez.bring(PAD, "Pad", "input-gaming", &[])?;
+    console.send(Command::StartAutomaticPairing)?;
+    let paired = console.wait_paired(&["Pad"])?;
+    assert!(!paired[0].trusted);
+    assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
+    assert_eq!(bluez.count("Trusted", PAD), 0);
+    console.send(Command::StopAutomaticPairing)?;
+    console.send(Command::Keep(id(PAD)))?;
+    let paired = console.wait_paired(&["Pad"])?;
+    assert!(paired[0].trusted);
+    thread::sleep(QUIET);
+    assert_eq!(bluez.count("Trusted", PAD), 1);
+    assert_eq!(bluez.count("RemoveDevice", PAD), 0);
+    Ok(())
+}
+
+#[test]
 fn the_adapter_is_pairable_only_for_a_search_or_a_pairing() -> TestResult {
     let (console, bluez) = Console::with_bluez()?;
     bluez.wait_pairable(None)?;
@@ -438,7 +457,7 @@ fn the_adapter_is_pairable_only_for_a_search_or_a_pairing() -> TestResult {
     assert_eq!(bluez.count("Pairable", "false"), 1);
     bluez.type_code(PAD);
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
-    bluez.wait_pairable(None)
+    Ok(bluez.wait_pairable(None)?)
 }
 
 #[test]
@@ -552,7 +571,7 @@ fn an_adapter_that_does_not_work_makes_way_for_another() -> TestResult {
     console.wait_for(&Event::SearchFailed(Failure::Unavailable))?;
     bluez.add_adapter(OTHER_ADAPTER, true)?;
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
-    bluez.wait_pairable(Some(OTHER_ADAPTER))
+    Ok(bluez.wait_pairable(Some(OTHER_ADAPTER))?)
 }
 
 #[test]
@@ -572,11 +591,12 @@ fn adapters_that_do_not_work_take_turns_and_say_so_once() -> TestResult {
     bluez.set_works(ADAPTER, true);
     loop {
         match console.events.recv_timeout(TIMEOUT)? {
-            Event::Found(found) if names(&found) == ["Pad"] => return Ok(()),
+            Event::Found(found) if names(&found) == ["Pad"] => break,
             Event::Adapter(Adapter::On) => {}
             event => return Err(format!("{event:?}").into()),
         }
     }
+    console.wait_for(&Event::SearchRecovered)
 }
 
 #[test]

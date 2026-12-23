@@ -20,6 +20,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
+hearth-wireless = { path = "../hearth-wireless" }
 libc = "0.2"
 hound = "3"
 pipewire = { version = "0.10", features = ["v0_3_49"] }

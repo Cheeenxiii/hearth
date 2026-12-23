@@ -172,7 +172,7 @@ const WORDMARK_ROOM_X: f64 = 160.0;
 const WORDMARK_ROOM_Y: f64 = 50.0;
 
 /// The stand-in controllers, each a player dot at the bottom left.
-const CONTROLLERS: usize = 2;
+pub const CONTROLLERS: usize = 2;
 
 /// Pixels inside an edge where a sample no longer touches its antialiasing.
 const INSET: f64 = 3.0;

@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 70] = [
+const QML_FILES: [&str; 72] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -30,6 +30,7 @@ const QML_FILES: [&str; 70] = [
     "qml/Hearth/Shell/GameDetails.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
     "qml/Hearth/Shell/NoticeLayer.qml",
+    "qml/Hearth/Shell/NoController.qml",
     "qml/Hearth/Shell/Companion.qml",
     "qml/Hearth/Shell/CrossFade.qml",
     "qml/Hearth/Shell/RecentView.qml",
@@ -50,6 +51,7 @@ const QML_FILES: [&str; 70] = [
     "qml/Hearth/Shell/StepDots.qml",
     "qml/Hearth/Shell/ProgressBar.qml",
     "qml/Hearth/Shell/ScrollIndicator.qml",
+    "qml/Hearth/Shell/DialogCard.qml",
     "qml/Hearth/Shell/DialogTemplate.qml",
     "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
