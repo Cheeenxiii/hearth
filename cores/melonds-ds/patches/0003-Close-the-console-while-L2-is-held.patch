@@ -1,0 +1,74 @@
+From e41391e59c3dcd6ab3d0f935f617e54f46a43f7d Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:33:23 +0000
+Subject: [PATCH 3/4] Close the console while L2 is held
+
+L2 with Y turned the lid over: two buttons at once, one of them the game's,
+and a console left closed until they were pressed again. The console is now
+closed as long as L2 is held, and open otherwise.
+---
+ src/libretro/input/input.cpp  |  4 ++--
+ src/libretro/input/joypad.cpp | 13 ++++---------
+ src/libretro/input/joypad.hpp |  3 +--
+ 3 files changed, 7 insertions(+), 13 deletions(-)
+
+diff --git a/src/libretro/input/input.cpp b/src/libretro/input/input.cpp
+index 0b0b101..95e85c1 100644
+--- a/src/libretro/input/input.cpp
++++ b/src/libretro/input/input.cpp
+@@ -61,8 +61,8 @@ const struct retro_input_descriptor MelonDsDs::input_descriptors[] = {
+         {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_R,      "R"},
+         {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_L,      "L"},
+         {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_X,      "X / ---"},
+-        {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_Y,      "Y / Close Lid"},
+-        {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_L2,     "Speedup/Slowdown Pointer+Enable Alternate Controls"},
++        {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_Y,      "Y"},
++        {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_L2,     "Speedup/Slowdown Pointer / Close Lid (Hold)"},
+         {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_R2,     "Touch Joystick"},
+         {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_L3,     "Microphone"},
+         {0, RETRO_DEVICE_JOYPAD, 0,                               RETRO_DEVICE_ID_JOYPAD_R3,     "Next Screen Layout"},
+diff --git a/src/libretro/input/joypad.cpp b/src/libretro/input/joypad.cpp
+index fabccaa..d4d161c 100644
+--- a/src/libretro/input/joypad.cpp
++++ b/src/libretro/input/joypad.cpp
+@@ -87,12 +87,7 @@ void JoypadState::Update(const InputPollResult& poll) noexcept {
+     _previousMicButton = _micButton;
+     _micButton = poll.JoypadButtons & (1 << RETRO_DEVICE_ID_JOYPAD_L3);
+ 
+-    _previousToggleLidButton = _toggleLidButton;
+-    if (_joystickSpeedupCursorButton){
+-        _toggleLidButton = poll.JoypadButtons & (1 << RETRO_DEVICE_ID_JOYPAD_Y);
+-    } else {
+-        _toggleLidButton = false;
+-    }
++    _lidButton = poll.JoypadButtons & (1 << RETRO_DEVICE_ID_JOYPAD_L2);
+ 
+     _previousCycleLayoutButton = _cycleLayoutButton;
+     _cycleLayoutButton = poll.JoypadButtons & (1 << RETRO_DEVICE_ID_JOYPAD_R3);
+@@ -127,9 +122,9 @@ void JoypadState::Apply(CoreConfig& config) const noexcept {
+ void JoypadState::Apply(melonDS::NDS& nds) const noexcept {
+     nds.SetKeyMask(_consoleButtons);
+ 
+-    if (_toggleLidButton && !_previousToggleLidButton) {
+-        // If the "toggle lid" button was just pressed (and is not being held)...
+-        nds.SetLidClosed(!nds.IsLidClosed());
++    if (_lidButton != nds.IsLidClosed()) {
++        // Opening the lid raises an interrupt, so only a change goes to the console.
++        nds.SetLidClosed(_lidButton);
+         retro::debug("{} the lid", nds.IsLidClosed() ? "Closed" : "Opened");
+     }
+ }
+diff --git a/src/libretro/input/joypad.hpp b/src/libretro/input/joypad.hpp
+index 6a571be..961487e 100644
+--- a/src/libretro/input/joypad.hpp
++++ b/src/libretro/input/joypad.hpp
+@@ -78,8 +78,7 @@ namespace MelonDsDs {
+         }
+ 
+     private:
+-        bool _toggleLidButton;
+-        bool _previousToggleLidButton;
++        bool _lidButton;
+         bool _micButton;
+         bool _previousMicButton;
+         bool _cycleLayoutButton;

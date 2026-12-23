@@ -9,18 +9,22 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT, Machine, RESET_UNIT,
-    ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, UPDATE_UNIT, VERSION_IDENTIFIER,
-    VERSION_UNIT,
+    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALL_UNIT, INSTALLED_UNIT, INSTALLER_UNIT,
+    Machine, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
+    WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
 
+/// The mounts of the shares wait until the transport of 9p is loaded: while udev loads it, the
+/// kernel already takes a mount, but knows none of the shares.
 const RESULTS_MOUNT_UNIT: &str = "\
 [Unit]
 Description=Hearth VM test results share
 ConditionPathExists=!/etc/initrd-release
+Wants=modprobe@9pnet_virtio.service
+After=modprobe@9pnet_virtio.service
 
 [Mount]
 What=hearth-results
@@ -121,7 +125,17 @@ const GAMEPAD_RECORDING: &str = "every-control.rec";
 /// library, built like the gamepad, and the games to import.
 const PLAY_RECORDING: &str = "play.rec";
 const LIBRARY_BINARY: &str = "hearth-test-library";
-pub const TEST_ROM: &str = "games/hearth-test.gba";
+const TEST_ROM: &str = "games/hearth-test.gba";
+
+/// Folder of the payload that holds the games to import.
+pub const PAYLOAD_GAMES: &str = "games";
+
+/// Files the wireless scenario expects in the payload besides the access point's tools and
+/// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
+/// the library it runs on.
+const RADIOS_BINARY: &str = "radios/hearth-test-radios";
+pub const RADIOS_GAMEPAD: &str = "radios/gamepad.py";
+pub const RADIOS_BUMBLE: &str = "radios/bumble.whl";
 
 /// Seconds of play in the play scenario.
 pub const PLAY_SECONDS: u32 = 600;
@@ -132,9 +146,27 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
         Scenario::Games => &[GAMES_CHECK_BINARY],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Update | Scenario::Rollback | Scenario::PowerCuts | Scenario::FactoryReset => {
+            &[GAMEPAD_BINARY]
+        }
+        Scenario::Wireless => &[
+            RADIOS_BINARY,
+            RADIOS_GAMEPAD,
+            RADIOS_BUMBLE,
+            "radios/hostapd.conf",
+            "radios/udhcpd.conf",
+            "radios/hostapd",
+            "radios/iw",
+            "radios/busybox",
+            "radios/btattach",
+        ],
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
+        Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -144,11 +176,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::SystemFailure
         | Scenario::Rescue
         | Scenario::DamagedSystem
-        | Scenario::Update
-        | Scenario::Rollback
-        | Scenario::PowerCuts
-        | Scenario::Install
-        | Scenario::FactoryReset => &[],
+        | Scenario::AlteredKernel
+        | Scenario::Install => &[],
     }
 }
 
@@ -156,6 +185,8 @@ const PAYLOAD_MOUNT_UNIT: &str = "\
 [Unit]
 Description=Hearth VM test payload share
 ConditionPathExists=!/etc/initrd-release
+Wants=modprobe@9pnet_virtio.service
+After=modprobe@9pnet_virtio.service
 
 [Mount]
 What=hearth-payload
@@ -164,11 +195,16 @@ Type=9p
 Options=ro,trans=virtio,version=9p2000.L,msize=262144
 ";
 
-/// Guest unit that installs the checks outside `/run` and the player's data, both of which
-/// game units see empty, before the session starts.
+/// Where the guest runs the checks from, on its root partition: the checks start themselves
+/// as the engine of game units, which see `/run`, where the payload is, and `/var` empty.
+const GAMES_CHECK_PATH: &str = "/srv/hearth-vm/hearth-games-systemd";
+
+/// Guest unit that installs the checks at [`GAMES_CHECK_PATH`] before the session starts.
 const PAYLOAD_SERVICE: &str = "hearth-vm-payload.service";
 
-const PAYLOAD_SERVICE_UNIT: &str = "\
+fn payload_service_unit() -> String {
+    format!(
+        "\
 [Unit]
 Description=Install the game unit checks from the VM test payload
 ConditionPathExists=!/etc/initrd-release
@@ -177,8 +213,10 @@ Before=hearth-session.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/install -D --mode=0755 /run/payload/hearth-games-systemd /var/lib/hearth-vm/hearth-games-systemd
-";
+ExecStart=/usr/bin/install -D --mode=0755 /run/payload/{GAMES_CHECK_BINARY} {GAMES_CHECK_PATH}
+"
+    )
+}
 
 /// System unit that imports the payload's games into the player's library, as the
 /// player, before the session starts.
@@ -217,7 +255,9 @@ ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /
 
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
 /// dummy host controller once InputPlumber runs, and replays a recording through it or
-/// drives the console with it. Play lasts minutes, so the start has no time limit.
+/// drives the console with it. Play lasts minutes, so the start has no time limit. An update
+/// is applied in every boot until the new version starts, but once in rollback. The restart
+/// that a drive ends with may stop it right after its last press, which is not a failure.
 fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
     let options = if machine.controllers > 0 {
         "--handheld "
@@ -230,34 +270,58 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
             format!("round-trips /run/payload/{PLAY_RECORDING} --count {ROUND_TRIPS}")
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
+        Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
+        // A picture would need the connection to QEMU that an armed cut holds.
+        Scenario::PowerCuts => "update".to_owned(),
+        Scenario::FactoryReset => "factory-reset".to_owned(),
+        Scenario::InputPlumberKilled => {
+            format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
+        }
         _ => format!("replay /run/payload/{GAMEPAD_RECORDING}"),
+    };
+    let (condition, before) = match scenario {
+        Scenario::Update | Scenario::PowerCuts => {
+            (format!("ConditionPathExists=!{ON_TRIAL}\n"), String::new())
+        }
+        Scenario::Rollback => (
+            format!("ConditionPathExists=!{UPDATE_APPLIED}\n"),
+            format!("ExecStartPre=/usr/bin/touch {UPDATE_APPLIED}\n"),
+        ),
+        _ => (String::new(), String::new()),
     };
     format!(
         "\
 [Unit]
 Description=Drive the console with a USB gamepad (VM {} scenario)
 ConditionPathExists=!/etc/initrd-release
-RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
+{condition}RequiresMountsFor=/run/hearthvm /run/payload /sys/kernel/config
 Wants=inputplumber.service
 After=inputplumber.service
 
 [Service]
 Type=oneshot
 TimeoutStartSec=infinity
+SuccessExitStatus=SIGTERM
 ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
-ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
+{before}ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
         scenario
     )
 }
 
 /// User unit of the services scenario: does, as the shell will, what the player's session
-/// may do without a prompt, once the shell shows, and checks that a USB drive cannot be
-/// mounted writable. It waits for udisks2 to know the drive, which it learns after udev.
-/// systemd would expand `$`, so the shell's own are written `$$`.
+/// may do without a prompt, and checks that a USB drive cannot be mounted writable. The
+/// shell mounts the drive as soon as it sees it: the unit checks that mount, then ends it,
+/// once the shell no longer reads the drive, to ask for its own. systemd would expand `$`,
+/// so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
+    let read_only = format!(
+        "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec"
+    );
+    let wait_for_the_mount = wait_for_the_mount();
     format!(
         "\
 [Unit]
@@ -270,10 +334,20 @@ Wants={device_unit}
 Type=oneshot
 ExecStart=/usr/bin/timedatectl --no-ask-password set-timezone Europe/Paris
 ExecStart=/usr/bin/localectl --no-ask-password set-locale LANG=fr_FR.UTF-8
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
+{wait_for_the_mount}ExecStart={read_only}
+ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interaction --block-device {drive}; do sleep 0.2; done'
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec
+ExecStart={read_only}
+"
+    )
+}
+
+/// Command of a user unit that waits until the shell mounted the USB drive.
+fn wait_for_the_mount() -> String {
+    format!(
+        "\
+ExecStart=/usr/bin/timeout 30 sh -c 'until findmnt --source LABEL={USB_DRIVE_LABEL} >/dev/null; do sleep 0.2; done'
 "
     )
 }
@@ -320,75 +394,97 @@ ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/sla
     )
 }
 
+/// System unit of the wireless scenario: an access point on the second of two simulated
+/// Wi-Fi radios, in a network namespace of its own, so that the console reaches it only
+/// over the air.
+const ACCESS_POINT_SERVICE: &str = "hearth-vm-access-point.service";
+
+const ACCESS_POINT_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Wi-Fi networks in range (VM wireless scenario)
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/modprobe mac80211_hwsim radios=2
+ExecStart=/usr/bin/ip netns add hearth-vm-air
+ExecStart=/run/payload/radios/iw phy phy1 set netns name hearth-vm-air
+ExecStart=/usr/bin/ip -n hearth-vm-air link add br0 type bridge
+ExecStart=/usr/bin/ip -n hearth-vm-air address add 10.90.0.1/24 dev br0
+ExecStart=/usr/bin/ip -n hearth-vm-air link set br0 up
+# hostapd derives the addresses of its three networks from this one, which NetworkManager
+# may have changed.
+ExecStart=/usr/bin/ip -n hearth-vm-air link set wlan1 address 02:00:00:00:01:00
+# NetworkManager turns every radio of the machine off with the Wi-Fi, this one too.
+ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.service && [ \"$$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager WirelessEnabled)\" = \"b true\" ]; do sleep 0.2; done'
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
+ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
+";
+
+/// System unit of the wireless scenario: the Bluetooth adapter on the second serial port,
+/// which `gamepad.py` emulates on the host.
+const ADAPTER_SERVICE: &str = "hearth-vm-bluetooth-adapter.service";
+
+const ADAPTER_SERVICE_UNIT: &str = "\
+[Unit]
+Description=Bluetooth adapter on a serial port (VM wireless scenario)
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+
+[Service]
+Type=exec
+ExecStart=/run/payload/radios/btattach --bredr /dev/ttyS1 --protocol h4 --speed 115200
+";
+
+/// Drop-in of the network services in the wireless scenario: they start only once the
+/// compositor listens, so a session that waited for one of them would never start.
+/// The drop-ins also apply in the initrd, which must not start them either.
+const LATE_NETWORK_DROPIN: &str = "\
+[Service]
+ExecStartPre=+/usr/bin/sh -c 'until [ -S /run/user/1000/wayland-hearth ]; do sleep 0.2; done'
+";
+
+/// User unit of the wireless scenario: joins the networks as the shell will.
+fn wireless_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Join Wi-Fi networks as the player's session (VM wireless scenario)
+After=hearth-compositor.service
+Requisite=hearth-compositor.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=/run/payload/{RADIOS_BINARY}
+"
+    )
+}
+
 /// Set by systemd-boot when it starts a version that is on trial.
 const ON_TRIAL: &str =
     "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 
-/// Commands of a user unit that mount the USB drive and offer its update to the system, as
-/// the shell will.
-fn mount_update() -> String {
-    let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
-    format!(
-        "\
-ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl info --block-device {drive} >/dev/null 2>&1; do sleep 0.2; done'
-ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
-ExecStart=/usr/bin/sh -c 'ln -s \"$$(findmnt --noheadings --output TARGET --source LABEL={USB_DRIVE_LABEL})\" /run/hearth/update'
-"
-    )
-}
-
-/// User unit of the update scenarios: applies, as the shell will, the update on the USB
-/// drive, then restarts. It does so once in rollback, and otherwise in every boot until the
-/// new version starts.
-fn update_unit(scenario: Scenario) -> String {
-    let (after, done) = match scenario {
-        Scenario::PowerCuts => (DATA_UNIT, ON_TRIAL),
-        Scenario::Rollback => ("", UPDATE_APPLIED),
-        _ => ("", ON_TRIAL),
-    };
-    let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
-    format!(
-        "\
-[Unit]
-Description=Apply the update on the USB drive (VM update scenarios)
-After=hearth-shell.service {device_unit} {after}
-Requisite=hearth-shell.service
-Wants={device_unit}
-ConditionPathExists=!{done}
-
-[Service]
-Type=oneshot
-{mount_update}ExecStart=/usr/bin/systemctl --no-ask-password start hearth-update-prepare.service
-ExecStart=/usr/bin/updatectl --no-ask-password update
-ExecStart=/usr/bin/touch {UPDATE_APPLIED}
-ExecStart=/usr/bin/systemctl --no-ask-password reboot
-"
-    )
-}
-
-/// File among the player's data that tells that the update was applied.
+/// File among the player's data that tells that the update was applied, or is about to be.
 const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 
-/// User unit of the factory reset scenario: starts the update on the USB drive, requests a
-/// factory reset, as the shell will, once the update writes to the free slot, then restarts.
-fn reset_unit() -> String {
-    let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
-    let mount_update = mount_update();
+const WRITE_UPDATE_UNIT: &str = "hearth-vm-write-update.service";
+
+/// User unit of the factory reset scenario, which the gamepad's drive starts: starts the
+/// update that the shell found on the USB drive, and says once it writes to the free slot.
+fn write_update_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Request a factory reset during an update (VM factory reset scenario)
-After=hearth-shell.service {device_unit} {DATA_UNIT}
-Requisite=hearth-shell.service
-Wants={device_unit}
-ConditionPathExists=!/run/systemd/factory-reset-complete
+Description=Write the update on the USB drive (VM factory reset scenario)
 
 [Service]
 Type=oneshot
 TimeoutStartSec=90
-{mount_update}ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; systemctl --no-ask-password start systemd-factory-reset-request.service'
-ExecStart=/usr/bin/systemctl --no-ask-password reboot
+SyslogIdentifier=hearth-vm-write-update
+ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; echo update being written; wait'
 "
     )
 }
@@ -397,12 +493,14 @@ ExecStart=/usr/bin/systemctl --no-ask-password reboot
 const FREE_SLOT: &str = "/dev/vda5";
 
 /// User unit of the scenarios that follow the player's data: writes a file among it if there
-/// is none, and checks it otherwise.
+/// is none, and checks it otherwise, before the shell shows the home from which the gamepad
+/// starts.
 fn data_unit() -> String {
     format!(
         "\
 [Unit]
 Description=Check the player's data (VM scenarios)
+Before=hearth-shell.service
 
 [Service]
 Type=oneshot
@@ -457,15 +555,15 @@ ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s 
 /// File that tells that the first update was lost.
 const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 
-/// System unit of the rollback scenario: makes the shell fail to start while the version is
-/// on trial.
+/// System unit of the rollback scenario: leaves the shell without a graphics driver while the
+/// version is on trial, so that it starts and ends before its first frame.
 const BREAK_SHELL_SERVICE: &str = "hearth-vm-break-shell.service";
 
 fn break_shell_unit() -> String {
     format!(
         "\
 [Unit]
-Description=Keep the shell of a version on trial from starting (VM rollback scenario)
+Description=Keep the shell of a version on trial from drawing (VM rollback scenario)
 ConditionPathExists=!/etc/initrd-release
 ConditionPathExists={ON_TRIAL}
 Before=hearth-session.service
@@ -473,14 +571,16 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/mkdir --parents /run/systemd/user/hearth-shell.service.d
-ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nExecStart=\\nExecStart=/usr/bin/false\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
+ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nEnvironment=__EGL_VENDOR_LIBRARY_DIRS=/nonexistent\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
 "
     )
 }
 
 /// User unit of the games scenario: runs the checks against the compositor once it is
 /// ready, with the player's data directory as the one game units must not see.
-const GAMES_CHECK_UNIT_FILE: &str = "\
+fn games_check_unit() -> String {
+    format!(
+        "\
 [Unit]
 Description=Check game units against the compositor (VM games scenario)
 After=hearth-compositor.service
@@ -488,9 +588,11 @@ Requisite=hearth-compositor.service
 
 [Service]
 Type=oneshot
-SyslogIdentifier=hearth-games-check
-ExecStart=/var/lib/hearth-vm/hearth-games-systemd run /var/lib/hearth
-";
+SyslogIdentifier={GAMES_CHECK_IDENTIFIER}
+ExecStart={GAMES_CHECK_PATH} run /var/lib/hearth
+"
+    )
+}
 
 /// Directory of runtime user units, searched by every user service manager.
 const RUNTIME_USER_UNITS: &str = "/run/systemd/user";
@@ -555,18 +657,19 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     ];
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
-        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem => {}
+        Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
         Scenario::Services => credentials.push(Credential::new(
             "tmpfiles.extra",
             session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
         )),
         Scenario::Update | Scenario::Rollback => {
             credentials.extend([
-                Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
+                Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
-                    "tmpfiles.extra",
-                    session_unit_tmpfiles(UPDATE_UNIT, &update_unit(scenario)),
+                    format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                    gamepad_unit(scenario, machine),
                 ),
+                Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
             ]);
             credentials.push(if scenario == Scenario::Rollback {
                 Credential::new(
@@ -581,23 +684,29 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             });
         }
         Scenario::PowerCuts => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
             Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
             Credential::new(
                 "tmpfiles.extra",
-                [
-                    session_unit_tmpfiles(DATA_UNIT, &data_unit()),
-                    session_unit_tmpfiles(UPDATE_UNIT, &update_unit(scenario)),
-                ]
-                .concat(),
+                session_unit_tmpfiles(DATA_UNIT, &data_unit()),
             ),
         ]),
         Scenario::FactoryReset => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
             Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
             Credential::new(
                 "tmpfiles.extra",
                 [
                     session_unit_tmpfiles(DATA_UNIT, &data_unit()),
-                    session_unit_tmpfiles(RESET_UNIT, &reset_unit()),
+                    user_unit_tmpfiles(WRITE_UPDATE_UNIT, &write_update_unit()),
                 ]
                 .concat(),
             ),
@@ -610,6 +719,29 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             ]
             .concat(),
         )),
+        Scenario::Wireless => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{ACCESS_POINT_SERVICE}"),
+                ACCESS_POINT_SERVICE_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{ADAPTER_SERVICE}"),
+                ADAPTER_SERVICE_UNIT,
+            ),
+            Credential::new(
+                "systemd.unit-dropin.NetworkManager.service",
+                LATE_NETWORK_DROPIN,
+            ),
+            Credential::new(
+                "systemd.unit-dropin.systemd-resolved.service",
+                LATE_NETWORK_DROPIN,
+            ),
+            Credential::new(
+                "tmpfiles.extra",
+                session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
+            ),
+        ]),
         Scenario::Controller => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -617,12 +749,26 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => credentials.extend([
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{LIBRARY_SERVICE}"),
                 LIBRARY_SERVICE_UNIT,
             ),
+            Credential::new(
+                format!("systemd.extra-unit.{SAVES_SERVICE}"),
+                SAVES_SERVICE_UNIT,
+            ),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+        ]),
+        Scenario::Import => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{SAVES_SERVICE}"),
                 SAVES_SERVICE_UNIT,
@@ -647,14 +793,14 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
                     format!("systemd.extra-unit.{PAYLOAD_SERVICE}"),
-                    PAYLOAD_SERVICE_UNIT,
+                    payload_service_unit(),
                 ),
                 // The checks drive game units as the shell does, so the shell, which
                 // would take over the units they start, is masked.
                 Credential::new(
                     "tmpfiles.extra",
                     [
-                        session_unit_tmpfiles(GAMES_CHECK_UNIT, GAMES_CHECK_UNIT_FILE),
+                        session_unit_tmpfiles(GAMES_CHECK_UNIT, &games_check_unit()),
                         format!("L {RUNTIME_USER_UNITS}/{SHELL_UNIT} - - - - /dev/null\n"),
                     ]
                     .concat(),
@@ -679,16 +825,21 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Update => {
             let _ = write!(
                 cmdline,
-                " systemd.wants={VERSION_UNIT} systemd.wants={LOSE_UPDATE_SERVICE}"
+                " systemd.wants={VERSION_UNIT} systemd.wants={LOSE_UPDATE_SERVICE} \
+                 systemd.wants={GAMEPAD_UNIT}"
             );
         }
         Scenario::PowerCuts | Scenario::FactoryReset => {
-            let _ = write!(cmdline, " systemd.wants={VERSION_UNIT}");
+            let _ = write!(
+                cmdline,
+                " systemd.wants={VERSION_UNIT} systemd.wants={GAMEPAD_UNIT}"
+            );
         }
         Scenario::Rollback => {
             let _ = write!(
                 cmdline,
-                " systemd.wants={VERSION_UNIT} systemd.wants={BREAK_SHELL_SERVICE}"
+                " systemd.wants={VERSION_UNIT} systemd.wants={BREAK_SHELL_SERVICE} \
+                 systemd.wants={GAMEPAD_UNIT}"
             );
         }
         Scenario::Rescue => cmdline.push_str(" systemd.unit=rescue.target"),
@@ -698,11 +849,26 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Controller => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
-        Scenario::Play | Scenario::RoundTrips | Scenario::ShellKilled => {
+        Scenario::Wireless => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={ACCESS_POINT_SERVICE} systemd.wants={ADAPTER_SERVICE}"
+            );
+        }
+        Scenario::Play
+        | Scenario::RoundTrips
+        | Scenario::ShellKilled
+        | Scenario::InputPlumberKilled => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={LIBRARY_SERVICE} systemd.wants={SAVES_SERVICE} \
                  systemd.wants={GAMEPAD_UNIT}"
+            );
+        }
+        Scenario::Import => {
+            let _ = write!(
+                cmdline,
+                " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
             );
         }
         Scenario::Boot
@@ -710,6 +876,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::EarlyCrash
         | Scenario::Hang
         | Scenario::DamagedSystem
+        | Scenario::AlteredKernel
         | Scenario::Services
         | Scenario::Install => {}
     }
@@ -729,15 +896,22 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
     cmdline
 }
 
-/// tmpfiles.d lines installing the user unit `name` into the user session.
+/// tmpfiles.d lines installing the user unit `name`, which the user session starts.
 fn session_unit_tmpfiles(name: &str, content: &str) -> String {
-    let unit = format!("{RUNTIME_USER_UNITS}/{name}");
     let wants = format!("{RUNTIME_USER_UNITS}/hearth-session.target.wants");
     [
-        directory(RUNTIME_USER_UNITS),
-        file(&unit, content),
+        user_unit_tmpfiles(name, content),
         directory(&wants),
-        format!("L {wants}/{name} - - - - {unit}\n"),
+        format!("L {wants}/{name} - - - - {RUNTIME_USER_UNITS}/{name}\n"),
+    ]
+    .concat()
+}
+
+/// tmpfiles.d lines installing the user unit `name`.
+fn user_unit_tmpfiles(name: &str, content: &str) -> String {
+    [
+        directory(RUNTIME_USER_UNITS),
+        file(&format!("{RUNTIME_USER_UNITS}/{name}"), content),
     ]
     .concat()
 }
@@ -754,7 +928,6 @@ fn file(path: &str, content: &str) -> String {
 mod tests {
     use super::*;
     use crate::vm::output::parse;
-    use crate::vm::scenario::GAMES_CHECK_IDENTIFIER;
 
     fn decode(encoded: &str) -> String {
         let bytes = BASE64.decode(encoded).unwrap_or_default();
@@ -898,7 +1071,6 @@ mod tests {
             ]
         );
         assert!(PAYLOAD_MOUNT_UNIT.contains(&format!("What={PAYLOAD_MOUNT_TAG}\n")));
-        assert!(PAYLOAD_SERVICE_UNIT.contains(&format!("/run/payload/{GAMES_CHECK_BINARY} ")));
         assert!(services_unit().contains("\nWants=dev-disk-by\\x2dlabel-HEARTHUSB.device\n"));
         assert!(
             gamepad_unit(Scenario::Controller, machine(&[], 0)).contains(&format!(
@@ -909,14 +1081,26 @@ mod tests {
             "ExecStart=/run/payload/{GAMEPAD_BINARY} --handheld round-trips /run/payload/{PLAY_RECORDING} \
              --count {ROUND_TRIPS}\n"
         )));
+        assert!(
+            !names(Scenario::Import)
+                .iter()
+                .any(|name| name.contains(LIBRARY_SERVICE)),
+            "the games come from the USB drive alone"
+        );
         assert!(LIBRARY_SERVICE_UNIT.contains(&format!(
             "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/games\n"
         )));
         assert!(TEST_ROM.starts_with("games/"));
-        assert!(
-            GAMES_CHECK_UNIT_FILE.contains(&format!("SyslogIdentifier={GAMES_CHECK_IDENTIFIER}\n"))
-        );
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));
+    }
+
+    #[test]
+    fn the_games_check_runs_from_where_game_units_can_start_it() {
+        assert!(payload_service_unit().contains(&format!(" {GAMES_CHECK_PATH}\n")));
+        assert!(games_check_unit().contains(&format!("\nExecStart={GAMES_CHECK_PATH} run ")));
+        for replaced in ["/home/", "/tmp/", "/var/", "/run/"] {
+            assert!(!GAMES_CHECK_PATH.starts_with(replaced), "{replaced}");
+        }
     }
 
     #[test]

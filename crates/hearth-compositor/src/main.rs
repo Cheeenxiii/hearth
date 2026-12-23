@@ -16,6 +16,7 @@ mod input;
 mod layout;
 mod orientation;
 mod output_level;
+mod popups;
 mod protocols;
 mod retained;
 mod scene;
@@ -40,6 +41,11 @@ use crate::backend::{Backend, control, drm::Drm};
 use crate::service::Service;
 use crate::state::{Hearth, State};
 
+/// The events that may wait for a client that does not read them, in bytes,
+/// before it is disconnected. The library's default holds only seconds of
+/// touches, and a game may read nothing for longer while it loads.
+const CLIENT_BUFFER_SIZE: usize = 1024 * 1024;
+
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Cli {
@@ -53,7 +59,8 @@ struct Cli {
     #[arg(long = "output", value_name = "SPEC", requires = "headless")]
     outputs: Vec<VirtualOutputSpec>,
 
-    /// Control socket that connects, disconnects and captures virtual displays.
+    /// Control socket that connects, disconnects, touches and captures virtual
+    /// displays.
     #[arg(long, value_name = "PATH", requires = "headless")]
     control: Option<PathBuf>,
 }
@@ -89,6 +96,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         .map_err(|e| e.error)?;
 
     let display: Display<State> = Display::new()?;
+    display
+        .handle()
+        .backend_handle()
+        .set_default_max_buffer_size(CLIENT_BUFFER_SIZE);
     let service = Service::start(&loop_handle)?;
     let mut hearth = Hearth::new(
         &display,
@@ -97,20 +108,21 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         service,
     )?;
 
-    let mut control_socket = None;
     let backend = if cli.headless {
         let mut headless = Headless::new()?;
         for spec in cli.outputs {
             headless.connect(&mut hearth, spec, None)?;
-        }
-        if let Some(path) = cli.control {
-            control_socket = Some(control::listen(&loop_handle, path)?);
         }
         Backend::Headless(headless)
     } else {
         Backend::Drm(Drm::new(&mut hearth)?)
     };
     hearth.listen(display)?;
+    // Last: a test that finds it finds the Wayland socket too.
+    let control_socket = cli
+        .control
+        .map(|path| control::listen(&loop_handle, path))
+        .transpose()?;
 
     let mut state = State { hearth, backend };
     event_loop.run(None, &mut state, State::after_dispatch)?;

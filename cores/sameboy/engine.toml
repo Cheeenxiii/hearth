@@ -10,7 +10,7 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
     "{content}",
 ]
 
@@ -21,3 +21,15 @@ resume_points = false
 [saves.gbc]
 media = ["battery-ram", "command-chip"]
 resume_points = false
+
+[buttons.gb.original]
+a = "east"
+b = "south"
+select = "select"
+start = "start"
+
+[buttons.gbc.original]
+a = "east"
+b = "south"
+select = "select"
+start = "start"

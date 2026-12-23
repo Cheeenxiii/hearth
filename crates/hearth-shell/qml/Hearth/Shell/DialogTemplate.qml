@@ -12,14 +12,21 @@ Item {
     // Whether the dialog is the topmost layer, which has the focus.
     required property bool active
     required property var hints
-    // Width of the panel on the right the dialog opens over, if any: the
-    // dialog centres on the part of the output beside it, or on the whole
-    // output when that part is too narrow.
+    // Width of the panel the dialog opens over, if any, on the right or on
+    // the left: the dialog centres on the part of the output beside it, or on
+    // the whole output when that part is too narrow.
     property real panelWidth: 0
-    readonly property bool fitsBesidePanel: width - panelWidth >= metrics.dialogWidth + 2 * metrics.space4
-    default property alias content: column.data
+    property bool panelAtLeft: false
+    readonly property bool fitsBesidePanel: width - panelWidth >= cardWidth + 2 * metrics.space4
+    property real cardWidth: metrics.dialogWidth
+    // Between the parts of the content.
+    property alias spacing: card.spacing
+    // The content that fits above the hint bar.
+    readonly property real maxContentHeight: 2 * (metrics.contentBottom - height / 2) - 2 * metrics.space6
+    default property alias content: card.content
 
     anchors.fill: parent
+    enabled: shown
     opacity: shown ? 1 : 0
     visible: opacity > 0
 
@@ -35,25 +42,24 @@ Item {
         color: Tokens.scrim
     }
 
-    Rectangle {
+    DialogCard {
+        id: card
+
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: root.fitsBesidePanel ? -root.panelWidth / 2 : 0
-        width: root.metrics.dialogWidth
-        height: column.implicitHeight + 2 * root.metrics.space6
-        radius: root.metrics.radiusDialog
-        color: Tokens.bgElevated
+        // Kept while the dialog fades out after its panel has closed.
+        Binding on anchors.horizontalCenterOffset {
+            when: root.shown
+            value: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
+            restoreMode: Binding.RestoreNone
+        }
+
+        width: root.cardWidth
+        metrics: root.metrics
+        shown: root.shown
         transform: Nudge {
             id: nudge
 
             metrics: root.metrics
-        }
-
-        Column {
-            id: column
-
-            anchors.fill: parent
-            anchors.margins: root.metrics.space6
-            spacing: root.metrics.space5
         }
     }
 

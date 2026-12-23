@@ -7,14 +7,20 @@
 //!
 //! The API is async and executor-agnostic.
 
+mod buttons;
 mod control;
 mod games;
 mod id;
 mod manifest;
+mod profile;
 mod security_context;
 mod systemd;
 mod unit;
 
+pub use buttons::{
+    ButtonLayout, ButtonMarks, ButtonPlaces, ButtonsError, ConsoleButtons, GameButton, Position,
+    SeenButtons,
+};
 pub use control::SaveError;
 pub use games::{
     Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered, Result,
@@ -24,5 +30,6 @@ pub use manifest::{
     ENGINES_DIR, Engine, Engines, ManifestError, Picture, PictureSettings, RefusedManifest,
     SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
 };
+pub use profile::{InvalidProfileId, ProfileId};
 pub use security_context::SecurityContextError;
 pub use unit::{Exit, Termination, UnitName};

@@ -31,16 +31,88 @@
     </message>
 </context>
 <context>
+    <name>AvatarGrid</name>
+    <message>
+        <source>Cubes</source>
+        <extracomment>A tab of pictures of players: animals made of cubes.</extracomment>
+        <translation>Cubes</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <extracomment>A tab of pictures of players: drawn faces of children and adults.</extracomment>
+        <translation>Personnages</translation>
+    </message>
+    <message>
+        <source>Cuddly</source>
+        <extracomment>A tab of pictures of players: drawn bears, cats and dogs that look like soft toys.</extracomment>
+        <translation>Peluches</translation>
+    </message>
+    <message>
+        <source>Birds and cats</source>
+        <extracomment>A tab of pictures of players.</extracomment>
+        <translation>Oiseaux et chats</translation>
+    </message>
+    <message>
+        <source>Round animals</source>
+        <extracomment>A tab of pictures of players: heads of animals, drawn as round shapes.</extracomment>
+        <translation>Animaux ronds</translation>
+    </message>
+    <message>
+        <source>Emoji</source>
+        <extracomment>A tab of pictures of players.</extracomment>
+        <translation>Émojis</translation>
+    </message>
+    <message>
+        <source>Prints</source>
+        <extracomment>A tab of pictures of players: animals of old Japanese prints.</extracomment>
+        <translation>Estampes</translation>
+    </message>
+</context>
+<context>
+    <name>BatteryLevel</name>
+    <message>
+        <source>%1 %</source>
+        <extracomment>The charge of the battery: %1 is a percentage.</extracomment>
+        <translation>%1&#xa0;%</translation>
+    </message>
+</context>
+<context>
+    <name>ChooseButtonDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>acts in this game as</source>
+        <extracomment>The title of a list of the buttons of a game&apos;s own console, after the drawing of a button of the player&apos;s controller.</extracomment>
+        <translation>devient dans ce jeu</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <extracomment>Of the button of a list that is chosen now.</extracomment>
+        <translation>Actuel</translation>
+    </message>
+    <message>
+        <source>Trades with</source>
+        <extracomment>Before the drawing of a button of the controller: choosing this one makes the two trade places.</extracomment>
+        <translation>Échange avec</translation>
+    </message>
+    <message>
+        <source>Taken from</source>
+        <extracomment>Before the drawing of a button of the controller, which does this now and will do nothing.</extracomment>
+        <translation>Pris à</translation>
+    </message>
+</context>
+<context>
     <name>Companion</name>
     <message>
         <source>Now playing: %1</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>En cours&#xa0;: %1</translation>
-    </message>
-    <message>
-        <source>HOME opens the menu</source>
-        <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
-        <translation>HOME ouvre le menu</translation>
     </message>
     <message>
         <source>Never played</source>
@@ -53,6 +125,11 @@
     <message>
         <source>Last played</source>
         <translation>Dernière partie</translation>
+    </message>
+    <message>
+        <source>Hold HOME for the menu</source>
+        <extracomment>HOME is the name printed on the button; it stays in capitals.</extracomment>
+        <translation>Maintenez HOME pour ouvrir le menu</translation>
     </message>
 </context>
 <context>
@@ -67,10 +144,6 @@
         <translation>Fermer</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Close %1?</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Fermer %1&#xa0;?</translation>
@@ -79,6 +152,389 @@
         <source>To play %1</source>
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
+    </message>
+    <message>
+        <source>Close and switch</source>
+        <extracomment>A button: closes the open game, for another profile to play.</extracomment>
+        <translation>Fermer et changer</translation>
+    </message>
+    <message>
+        <source>To switch to %1</source>
+        <extracomment>Why the open game must close: %1 is the name of the profile that plays from now on.</extracomment>
+        <translation>Pour passer à %1</translation>
+    </message>
+</context>
+<context>
+    <name>CriticalBattery</name>
+    <message>
+        <source>OK</source>
+        <extracomment>A button: closes the dialog of a battery almost empty.</extracomment>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Keep playing</source>
+        <extracomment>A button: goes back to the game paused under the dialog.</extracomment>
+        <translation>Continuer à jouer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Sleep</source>
+        <translation>Mettre en veille</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Connect the charger now.</source>
+        <translation>Branchez le chargeur maintenant.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde du jeu sera perdue.</translation>
+    </message>
+    <message>
+        <source>Connect the charger, or the console will power off in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>Battery almost empty</source>
+        <translation>Batterie presque vide</translation>
+    </message>
+</context>
+<context>
+    <name>DateRow</name>
+    <message>
+        <source>Date</source>
+        <translation>Date</translation>
+    </message>
+</context>
+<context>
+    <name>FactoryResetStage</name>
+    <message>
+        <source>Erase everything</source>
+        <translation>Tout effacer</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Factory reset</source>
+        <translation>Réinitialisation</translation>
+    </message>
+    <message>
+        <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. La mise à jour vers la version %1 est conservée.</translation>
+    </message>
+    <message>
+        <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new.</source>
+        <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve.</translation>
+    </message>
+    <message>
+        <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.</source>
+        <extracomment>%1 is the version of the system.</extracomment>
+        <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. Le système reste en version %1.</translation>
+    </message>
+</context>
+<context>
+    <name>FirstBootView</name>
+    <message>
+        <source>How to prepare the drive</source>
+        <translation>Comment préparer la clé</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Go to home</source>
+        <translation>Aller à l’accueil</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <extracomment>Goes on to the next step.</extracomment>
+        <translation>Suivant</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <extracomment>Checks that a controller responds.</extracomment>
+        <translation>Vérifier</translation>
+    </message>
+    <message>
+        <source>Built in</source>
+        <extracomment>How a controller is connected: it is part of the console.</extracomment>
+        <translation>Intégrée</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Your controller</source>
+        <translation>Votre manette</translation>
+    </message>
+    <message>
+        <source>Press this button to check that it responds.</source>
+        <extracomment>A picture of the button shows under the text.</extracomment>
+        <translation>Appuyez sur ce bouton pour vérifier qu’elle répond.</translation>
+    </message>
+    <message>
+        <source>Controller %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1</translation>
+    </message>
+    <message>
+        <source>Responds</source>
+        <extracomment>The controller works: its button was pressed.</extracomment>
+        <translation>Répond</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date et heure</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+    <message>
+        <source>Time format</source>
+        <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>Interface size</source>
+        <translation>Taille de l’interface</translation>
+    </message>
+    <message>
+        <source>You can change it later in Settings&#xa0;›&#xa0;Display.</source>
+        <translation>Vous pourrez la changer plus tard dans Paramètres&#xa0;›&#xa0;Affichage.</translation>
+    </message>
+    <message>
+        <source>Your games</source>
+        <translation>Vos jeux</translation>
+    </message>
+    <message>
+        <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
+        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console. You can change it later in Settings.</source>
+        <translation>Choisissez la langue de la console. Vous pourrez la changer plus tard dans Paramètres.</translation>
+    </message>
+    <message>
+        <source>Set the clock of the console. You can change it later in Settings.</source>
+        <translation>Réglez l’horloge de la console. Vous pourrez la régler à nouveau plus tard dans Paramètres.</translation>
+    </message>
+</context>
+<context>
+    <name>ForgetNetworkDialog</name>
+    <message>
+        <source>Forget</source>
+        <extracomment>Makes the console forget a network.</extracomment>
+        <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Oublier %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>The console will need its password to join it again.</source>
+        <translation>La console aura besoin de son mot de passe pour s’y connecter à nouveau.</translation>
+    </message>
+    <message>
+        <source>The console won&apos;t join it by itself any more.</source>
+        <translation>La console ne s’y connectera plus automatiquement.</translation>
+    </message>
+</context>
+<context>
+    <name>GameButtons</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <extracomment>The layout of the buttons of a game: the player&apos;s own.</extracomment>
+        <translation>Personnalisée</translation>
+    </message>
+    <message>
+        <source>Same as Settings</source>
+        <extracomment>The layout of the buttons of a game: the one chosen in Settings.</extracomment>
+        <translation>Comme dans les paramètres</translation>
+    </message>
+    <message>
+        <source>Button layout</source>
+        <translation>Disposition</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <extracomment>What a button does: the buttons of the game are again as Settings has them.</extracomment>
+        <translation>Réinitialiser</translation>
+    </message>
+    <message>
+        <source>Directions</source>
+        <extracomment>What the D-pad does in a game.</extracomment>
+        <translation>Directions</translation>
+    </message>
+    <message>
+        <source>on your controller does nothing in this game.</source>
+        <extracomment>After the drawing of a button of the player&apos;s controller.</extracomment>
+        <translation>de votre manette ne fait rien dans ce jeu.</translation>
+    </message>
+    <message>
+        <source>on your controller is %1 in this game.</source>
+        <extracomment>After the drawing of a button of the player&apos;s controller. %1 is a button of the game&apos;s own console, such as &quot;A&quot; or &quot;Start&quot;.</extracomment>
+        <translation>de votre manette fait %1 dans ce jeu.</translation>
+    </message>
+    <message>
+        <source>Each button is where the game&apos;s own controller had it.</source>
+        <translation>Chaque bouton est là où la manette du jeu l’avait.</translation>
+    </message>
+    <message>
+        <source>A is on the button marked A, when your controller has one.</source>
+        <translation>A est sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
+        <source>The buttons you chose for this game.</source>
+        <translation>Les boutons que vous avez choisis pour ce jeu.</translation>
+    </message>
+    <message>
+        <source>The choice of Buttons in games, in Settings.</source>
+        <extracomment>&quot;Buttons in games&quot; is the name of a setting.</extracomment>
+        <translation>Le choix fait dans Paramètres, à «&#xa0;Boutons dans les jeux&#xa0;».</translation>
+    </message>
+</context>
+<context>
+    <name>GameDetails</name>
+    <message>
+        <source>Original platform</source>
+        <translation>Console d’origine</translation>
+    </message>
+    <message>
+        <source>Play time</source>
+        <translation>Temps de jeu</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Last played</source>
+        <translation>Dernière partie</translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
+        <source>Added</source>
+        <extracomment>Above the day a game was added to the console.</extracomment>
+        <translation>Date d’ajout</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <extracomment>Above the space a game takes on the console.</extracomment>
+        <translation>Taille</translation>
+    </message>
+</context>
+<context>
+    <name>GameOptions</name>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reprendre</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jouer</translation>
+    </message>
+    <message>
+        <source>Never played</source>
+        <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Played %1</source>
+        <extracomment>%1 is the total time a game has been played, such as &quot;12 h 40 min&quot;.</extracomment>
+        <translation>Temps de jeu&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Last played: %1</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Dernière partie&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
     </message>
 </context>
 <context>
@@ -90,15 +546,6 @@
 </context>
 <context>
     <name>HomeMenu</name>
-    <message>
-        <source>Resume</source>
-        <translation>Reprendre</translation>
-    </message>
-    <message>
-        <source>Home</source>
-        <extracomment>The console&apos;s first screen.</extracomment>
-        <translation>Accueil</translation>
-    </message>
     <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>
@@ -169,6 +616,334 @@
         <source>Settings</source>
         <translation>Paramètres</translation>
     </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Game details</source>
+        <translation>Détails du jeu</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <extracomment>What a button does: opens the options of the focused game.</extracomment>
+        <translation>Options</translation>
+    </message>
+    <message>
+        <source>Buttons</source>
+        <extracomment>Where the buttons of a game are on the controller.</extracomment>
+        <translation>Boutons</translation>
+    </message>
+</context>
+<context>
+    <name>ImportChoice</name>
+    <message>
+        <source>No game is turned on</source>
+        <translation>Aucun jeu n’est activé</translation>
+    </message>
+    <message>
+        <source>Not enough space</source>
+        <translation>Pas assez d’espace</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games · %1</source>
+        <extracomment>%1 is the size of the games, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu · %1</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux · %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Import games</source>
+        <translation>Importer des jeux</translation>
+    </message>
+    <message>
+        <source>On the drive</source>
+        <translation>Sur la clé</translation>
+    </message>
+    <message>
+        <source>Already on the console</source>
+        <translation>Déjà sur la console</translation>
+    </message>
+</context>
+<context>
+    <name>ImportHelp</name>
+    <message>
+        <source>Prepare a USB drive</source>
+        <translation>Préparer une clé USB</translation>
+    </message>
+    <message>
+        <source>On a computer, format the drive as exFAT or FAT32.</source>
+        <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
+    </message>
+    <message>
+        <source>Plug the drive into the console and choose Import.</source>
+        <translation>Branchez la clé sur la console et choisissez Importer.</translation>
+    </message>
+    <message>
+        <source>To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <translation>Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+    </message>
+    <message>
+        <source>Copy your games anywhere on the drive: .hearth packages, or game files (%1).</source>
+        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
+        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth ou des fichiers de jeu (%1).</translation>
+    </message>
+</context>
+<context>
+    <name>ImportView</name>
+    <message numerus="yes">
+        <source>%L1 of %Ln games were imported.</source>
+        <extracomment>%L1 is how many of the %Ln games are on the console.</extracomment>
+        <translation>
+            <numerusform>Jeux importés&#xa0;: %L1 sur %Ln.</numerusform>
+            <numerusform>Jeux importés&#xa0;: %L1 sur %Ln.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Go to home</source>
+        <translation>Aller à l’accueil</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message numerus="yes">
+        <source>Import %Ln games</source>
+        <translation>
+            <numerusform>Importer %Ln&#xa0;jeu</numerusform>
+            <numerusform>Importer %Ln&#xa0;jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Import games</source>
+        <translation>Importer des jeux</translation>
+    </message>
+    <message>
+        <source>Exclude</source>
+        <extracomment>Whether the focused game is among those to import.</extracomment>
+        <translation>Exclure</translation>
+    </message>
+    <message>
+        <source>Include</source>
+        <translation>Inclure</translation>
+    </message>
+    <message>
+        <source>Stop importing</source>
+        <translation>Arrêter l’importation</translation>
+    </message>
+    <message>
+        <source>Reading the USB drive</source>
+        <translation>Lecture de la clé USB</translation>
+    </message>
+    <message>
+        <source>This USB drive can&apos;t be read</source>
+        <translation>Cette clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>No games found</source>
+        <translation>Aucun jeu trouvé</translation>
+    </message>
+    <message>
+        <source>Choose a USB drive</source>
+        <translation>Choisissez une clé USB</translation>
+    </message>
+    <message>
+        <source>No new games</source>
+        <translation>Aucun nouveau jeu</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln new games</source>
+        <translation>
+            <numerusform>%Ln&#xa0;nouveau jeu</numerusform>
+            <numerusform>%Ln&#xa0;nouveaux jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Importing games</source>
+        <translation>Importation des jeux</translation>
+    </message>
+    <message>
+        <source>No games imported</source>
+        <translation>Aucun jeu importé</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The USB drive was removed</source>
+        <translation>La clé USB a été retirée</translation>
+    </message>
+    <message>
+        <source>Storage is full</source>
+        <translation>Le stockage est plein</translation>
+    </message>
+    <message>
+        <source>Copy your games onto a USB drive, then plug it into the console.</source>
+        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
+    </message>
+    <message>
+        <source>Leave the drive plugged in.</source>
+        <translation>Laissez la clé branchée.</translation>
+    </message>
+    <message>
+        <source>Prepare it on a computer as described in the help, then copy your games again.</source>
+        <translation>Préparez-la sur un ordinateur en suivant l’aide, puis copiez-y à nouveau vos jeux.</translation>
+    </message>
+    <message>
+        <source>Hearth looks for games anywhere on the drive.</source>
+        <translation>Hearth cherche des jeux partout sur la clé.</translation>
+    </message>
+    <message>
+        <source>Several USB drives are connected.</source>
+        <translation>Plusieurs clés USB sont branchées.</translation>
+    </message>
+    <message>
+        <source>On the USB drive “%1”. Choose the games to copy to the console.</source>
+        <extracomment>%1 is the name of the USB drive.</extracomment>
+        <translation>Sur la clé USB «&#xa0;%1&#xa0;». Choisissez les jeux à copier sur la console.</translation>
+    </message>
+    <message>
+        <source>Choose the games to copy from the USB drive to the console.</source>
+        <translation>Choisissez les jeux à copier de la clé USB vers la console.</translation>
+    </message>
+    <message>
+        <source>Free space after import: %1</source>
+        <extracomment>%1 is a size, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Espace libre après l’importation&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Leave the drive plugged in until the end. You can go back home and play while games are copied.</source>
+        <translation>Laissez la clé branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
+    </message>
+    <message numerus="yes">
+        <source>They are at the front of home. You can unplug the drive.</source>
+        <translation>
+            <numerusform>Vous le trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+            <numerusform>Vous les trouverez au début de l’accueil. Vous pouvez débrancher la clé.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>You can unplug the drive.</source>
+        <translation>Vous pouvez débrancher la clé.</translation>
+    </message>
+    <message>
+        <source>Plug the drive back in to import the rest.</source>
+        <translation>Rebranchez la clé pour importer le reste.</translation>
+    </message>
+    <message>
+        <source>Not enough space: %1 needed, %2 free. Turn off some games.</source>
+        <extracomment>%1 and %2 are sizes, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Désactivez des jeux.</translation>
+    </message>
+    <message>
+        <source>How to prepare the drive</source>
+        <translation>Comment préparer la clé</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln files checked</source>
+        <translation>
+            <numerusform>%Ln&#xa0;fichier vérifié</numerusform>
+            <numerusform>%Ln&#xa0;fichiers vérifiés</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <translation>Clé USB</translation>
+    </message>
+    <message>
+        <source>Game %L1 of %L2</source>
+        <extracomment>Which game is being copied: %L1 is its place among the %L2 games.</extracomment>
+        <translation>Jeu %L1 sur %L2</translation>
+    </message>
+    <message>
+        <source>%L1 % · %2 of %3</source>
+        <extracomment>Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.</extracomment>
+        <translation>%L1&#xa0;% · %2 sur %3</translation>
+    </message>
+    <message>
+        <source>About %1</source>
+        <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
+        <translation>Environ %1</translation>
+    </message>
+    <message>
+        <source>Already on the console</source>
+        <translation>Déjà sur la console</translation>
+    </message>
+    <message>
+        <source>Not imported</source>
+        <translation>Non importés</translation>
+    </message>
+    <message>
+        <source>%1 in %2</source>
+        <extracomment>A file inside another: %1 is its name, %2 the archive&apos;s.</extracomment>
+        <translation>%1 dans %2</translation>
+    </message>
+</context>
+<context>
+    <name>JoinDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Looking for %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Recherche de %1</translation>
+    </message>
+    <message>
+        <source>Connecting to %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Connexion à %1</translation>
+    </message>
+</context>
+<context>
+    <name>JoinFailedDialog</name>
+    <message>
+        <source>The network is out of range or turned off.</source>
+        <translation>Le réseau est hors de portée ou éteint.</translation>
+    </message>
+    <message>
+        <source>No network with this name was found. Check the name and that the network is turned on.</source>
+        <translation>Aucun réseau de ce nom n’a été trouvé. Vérifiez le nom et que le réseau est allumé.</translation>
+    </message>
+    <message>
+        <source>Only a less protected network with this name is in range. If the router was replaced, forget this network, then connect again.</source>
+        <translation>Seul un réseau moins protégé de ce nom est à portée. Si la box a été remplacée, oubliez ce réseau, puis reconnectez-vous.</translation>
+    </message>
+    <message>
+        <source>The network accepted the console, then didn&apos;t answer. Restarting the router may help.</source>
+        <translation>Le réseau a accepté la console, puis n’a plus répondu. Redémarrer la box peut aider.</translation>
+    </message>
+    <message>
+        <source>The network refused the connection or stopped answering.</source>
+        <translation>Le réseau a refusé la connexion ou ne répond plus.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t connect to %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Impossible de se connecter à %1</translation>
+    </message>
 </context>
 <context>
     <name>LibraryView</name>
@@ -179,6 +954,75 @@
     <message>
         <source>Copy your games onto a USB drive, then plug it into the console.</source>
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
+    </message>
+</context>
+<context>
+    <name>NetworkPage</name>
+    <message>
+        <source>Disconnect</source>
+        <translation>Se déconnecter</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Se connecter</translation>
+    </message>
+    <message>
+        <source>Forget this network</source>
+        <translation>Oublier ce réseau</translation>
+    </message>
+    <message>
+        <source>The console stays off this network until you connect again.</source>
+        <translation>La console n’utilise plus ce réseau jusqu’à ce que vous vous y reconnectiez.</translation>
+    </message>
+</context>
+<context>
+    <name>NoController</name>
+    <message>
+        <source>Connecting %1</source>
+        <extracomment>%1 is the name of a controller.</extracomment>
+        <translation>Connexion de %1</translation>
+    </message>
+    <message>
+        <source>Press a button on %1</source>
+        <extracomment>%1 is the name of a controller, just paired.</extracomment>
+        <translation>Appuyez sur un bouton de %1</translation>
+    </message>
+    <message>
+        <source>Press a button on your controller</source>
+        <translation>Appuyez sur un bouton de votre manette</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t connect %1</source>
+        <extracomment>%1 is the name of a controller.</extracomment>
+        <translation>Impossible de connecter %1</translation>
+    </message>
+    <message>
+        <source>No controller</source>
+        <translation>Aucune manette</translation>
+    </message>
+    <message>
+        <source>Keep the controller near the console.</source>
+        <translation>Gardez la manette près de la console.</translation>
+    </message>
+    <message>
+        <source>Any button starts using this controller.</source>
+        <translation>N’importe quel bouton suffit pour utiliser cette manette.</translation>
+    </message>
+    <message>
+        <source>Hold its pairing button again until its light flashes quickly, or connect it with a cable.</source>
+        <translation>Maintenez à nouveau son bouton d’association jusqu’à ce que son voyant clignote rapidement, ou branchez-la avec un câble.</translation>
+    </message>
+    <message>
+        <source>Turn on your controller or connect one with a cable. To add a wireless one, hold its pairing button until its light flashes quickly.</source>
+        <translation>Allumez votre manette ou branchez-en une avec un câble. Pour ajouter une manette sans fil, maintenez son bouton d’association jusqu’à ce que son voyant clignote rapidement.</translation>
+    </message>
+    <message>
+        <source>Connect a controller with a cable.</source>
+        <translation>Branchez une manette avec un câble.</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Recherche…</translation>
     </message>
 </context>
 <context>
@@ -216,6 +1060,65 @@
     </message>
 </context>
 <context>
+    <name>ProfilePage</name>
+    <message>
+        <source>Picture</source>
+        <extracomment>The picture that stands for a player.</extracomment>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <extracomment>What a player is called.</extracomment>
+        <translation>Nom</translation>
+    </message>
+    <message>
+        <source>Delete profile</source>
+        <translation>Supprimer le profil</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileTiles</name>
+    <message>
+        <source>Add a profile</source>
+        <translation>Nouveau profil</translation>
+    </message>
+</context>
+<context>
+    <name>ProfilesView</name>
+    <message>
+        <source>Profile</source>
+        <extracomment>The page of one player of the console.</extracomment>
+        <translation>Profil</translation>
+    </message>
+    <message>
+        <source>Choose a picture</source>
+        <extracomment>The title of the pictures that can stand for a player.</extracomment>
+        <translation>Choisissez une image</translation>
+    </message>
+    <message>
+        <source>Profiles</source>
+        <extracomment>The players of the console.</extracomment>
+        <translation>Profils</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>What a button does: opens the page of a profile, to change it.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+</context>
+<context>
     <name>RecentView</name>
     <message>
         <source>Library</source>
@@ -224,6 +1127,55 @@
     <message>
         <source>Settings</source>
         <translation>Paramètres</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <extracomment>A button of home: opens the import of games from a USB drive.</extracomment>
+        <translation>Importer</translation>
+    </message>
+</context>
+<context>
+    <name>RemoveProfileDialog</name>
+    <message>
+        <source>Its saves and play history will be deleted. This can&apos;t be undone.</source>
+        <translation>Ses sauvegardes et son historique de jeu seront supprimés. Cette action est irréversible.</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <extracomment>A button: deletes the profile.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Delete %1?</source>
+        <extracomment>%1 is the name of a profile.</extracomment>
+        <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+</context>
+<context>
+    <name>ResetDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Effacer</translation>
+    </message>
+    <message>
+        <source>Erase everything?</source>
+        <translation>Tout effacer&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Profiles, saves and settings will be deleted. This can&apos;t be undone.</source>
+        <translation>Les profils, les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games and every profile with its saves will be deleted. This can&apos;t be undone.</source>
+        <extracomment>%Ln is the number of games on the console.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu et tous les profils avec leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeux et tous les profils avec leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -324,8 +1276,8 @@
         <translation>Permet aux jeux de faire vibrer les manettes.</translation>
     </message>
     <message>
-        <source>Replaces slides with short fades.</source>
-        <translation>Remplace les glissements par de courts fondus.</translation>
+        <source>Replaces movement with short fades.</source>
+        <translation>Remplace les mouvements par de courts fondus.</translation>
     </message>
     <message>
         <source>Game picture</source>
@@ -360,6 +1312,161 @@
     <message>
         <source>The console goes to sleep when it isn&apos;t used. A paused game stays paused.</source>
         <translation>La console se met en veille quand elle n’est pas utilisée. Un jeu en pause reste en pause.</translation>
+    </message>
+    <message>
+        <source>Buttons in games</source>
+        <translation>Boutons dans les jeux</translation>
+    </message>
+    <message>
+        <source>Original layout keeps each button where the game&apos;s own controller had it. Matching labels puts A on the button marked A, when your controller has one.</source>
+        <translation>«&#xa0;Disposition d’origine&#xa0;» laisse chaque bouton où la manette du jeu l’avait. «&#xa0;Lettres de la manette&#xa0;» met A sur le bouton marqué A, si votre manette en a un.</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Son</translation>
+    </message>
+    <message>
+        <source>Interface sounds</source>
+        <translation>Sons de l’interface</translation>
+    </message>
+    <message>
+        <source>Sounds when you move and choose in menus. Games are not affected.</source>
+        <translation>Sons quand vous naviguez et choisissez dans les menus. Les jeux ne changent pas.</translation>
+    </message>
+    <message>
+        <source>Language and region</source>
+        <translation>Langue et région</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+    <message>
+        <source>Date and time</source>
+        <translation>Date et heure</translation>
+    </message>
+    <message>
+        <source>Time format</source>
+        <translation>Format de l’heure</translation>
+    </message>
+    <message>
+        <source>Keyboard layout</source>
+        <translation>Disposition du clavier</translation>
+    </message>
+    <message>
+        <source>Where the letters are on the on-screen keyboard.</source>
+        <translation>La place des lettres sur le clavier à l’écran.</translation>
+    </message>
+    <message>
+        <source>Factory reset</source>
+        <translation>Réinitialisation</translation>
+    </message>
+    <message>
+        <source>Deletes games, profiles, saves and settings.</source>
+        <translation>Supprime les jeux, les profils, les sauvegardes et les réglages.</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Réinitialiser</translation>
+    </message>
+    <message>
+        <source>Known</source>
+        <extracomment>A Wi-Fi network that the console joined before.</extracomment>
+        <translation>Connu</translation>
+    </message>
+    <message>
+        <source>Out of range</source>
+        <translation>Hors de portée</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Connexion…</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Connecté</translation>
+    </message>
+    <message>
+        <source>Needs a user account</source>
+        <extracomment>Why the console cannot join a Wi-Fi network.</extracomment>
+        <translation>Demande un compte</translation>
+    </message>
+    <message>
+        <source>Protection too old</source>
+        <extracomment>Why the console cannot join a Wi-Fi network.</extracomment>
+        <translation>Protection trop ancienne</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>Réseau</translation>
+    </message>
+    <message>
+        <source>Wired connection</source>
+        <translation>Connexion filaire</translation>
+    </message>
+    <message>
+        <source>Wi-Fi</source>
+        <translation>Wi-Fi</translation>
+    </message>
+    <message>
+        <source>Other network</source>
+        <translation>Autre réseau</translation>
+    </message>
+    <message>
+        <source>Connected by cable.</source>
+        <translation>Connecté par câble.</translation>
+    </message>
+    <message>
+        <source>Connects when a network cable is plugged in.</source>
+        <translation>Connecte la console quand un câble réseau est branché.</translation>
+    </message>
+    <message>
+        <source>System updates and the clock can use a network. The console works without one.</source>
+        <translation>Les mises à jour et l’horloge peuvent utiliser un réseau. La console s’en passe très bien.</translation>
+    </message>
+    <message>
+        <source>Joins a network that doesn&apos;t show its name.</source>
+        <translation>Pour un réseau qui n’affiche pas son nom.</translation>
+    </message>
+    <message>
+        <source>Networks</source>
+        <translation>Réseaux</translation>
+    </message>
+    <message>
+        <source>Searching…</source>
+        <translation>Recherche…</translation>
+    </message>
+    <message>
+        <source>System update</source>
+        <translation>Mise à jour du système</translation>
+    </message>
+    <message>
+        <source>Update from a USB drive.</source>
+        <translation>Mettez la console à jour depuis une clé USB.</translation>
+    </message>
+    <message>
+        <source>No Wi-Fi network in range.</source>
+        <translation>Aucun réseau Wi-Fi à portée.</translation>
+    </message>
+</context>
+<context>
+    <name>StopImportDialog</name>
+    <message>
+        <source>Stop</source>
+        <extracomment>A button: stops the import.</extracomment>
+        <translation>Arrêter</translation>
+    </message>
+    <message>
+        <source>Stop importing?</source>
+        <translation>Arrêter l’importation&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Games already copied stay on the console.</source>
+        <translation>Les jeux déjà copiés restent sur la console.</translation>
     </message>
 </context>
 <context>
@@ -555,6 +1662,618 @@
         <source>%1 stopped unexpectedly, and its latest progress couldn&apos;t be saved</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>%1 s’est arrêté de façon inattendue, et les derniers progrès n’ont pas pu être sauvegardés</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Enter a name</source>
+        <translation>Entrez un nom</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Mot de passe</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <extracomment>The title of the screen where the player types a name.</extracomment>
+        <translation>Nom</translation>
+    </message>
+    <message>
+        <source>abc</source>
+        <extracomment>On the key of the on-screen keyboard that shows the letters again.</extracomment>
+        <translation>abc</translation>
+    </message>
+    <message>
+        <source>Space</source>
+        <extracomment>On the space bar of the on-screen keyboard.</extracomment>
+        <translation>Espace</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <extracomment>On the key of the on-screen keyboard that accepts the text.</extracomment>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Backspace</source>
+        <extracomment>The spoken name of the key that erases the character before.</extracomment>
+        <translation>Effacer</translation>
+    </message>
+    <message>
+        <source>Shift, locked</source>
+        <extracomment>The spoken name of the Shift key while all letters are capitals.</extracomment>
+        <translation>Majuscule, verrouillée</translation>
+    </message>
+    <message>
+        <source>Shift, on</source>
+        <extracomment>The spoken name of the Shift key while the next letter is a capital.</extracomment>
+        <translation>Majuscule, activée</translation>
+    </message>
+    <message>
+        <source>Shift</source>
+        <translation>Majuscule</translation>
+    </message>
+    <message>
+        <source>Letters</source>
+        <extracomment>The spoken names of the key that changes the page of the keyboard.</extracomment>
+        <translation>Lettres</translation>
+    </message>
+    <message>
+        <source>Symbols</source>
+        <translation>Symboles</translation>
+    </message>
+    <message>
+        <source>Caret left</source>
+        <extracomment>The spoken name of the key that moves the caret in the text.</extracomment>
+        <translation>Curseur à gauche</translation>
+    </message>
+    <message>
+        <source>Caret right</source>
+        <extracomment>The spoken name of the key that moves the caret in the text.</extracomment>
+        <translation>Curseur à droite</translation>
+    </message>
+    <message>
+        <source>Hide password</source>
+        <translation>Masquer le mot de passe</translation>
+    </message>
+    <message>
+        <source>Show password</source>
+        <translation>Afficher le mot de passe</translation>
+    </message>
+    <message numerus="yes">
+        <source>At least %Ln characters</source>
+        <translation>
+            <numerusform>Au moins %Ln caractère</numerusform>
+            <numerusform>Au moins %Ln caractères</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hold for accents</source>
+        <extracomment>Beside the button that types: held on a letter, it shows its accented forms.</extracomment>
+        <translation>Maintenir pour les accents</translation>
+    </message>
+    <message>
+        <source>Keyboard layout: %1</source>
+        <extracomment>The spoken name of the key that changes where the letters of the on-screen keyboard stand. %1 is where they stand: &quot;AZERTY&quot;.</extracomment>
+        <translation>Disposition du clavier&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <extracomment>A size in kilobytes, of 1000 bytes: &quot;384 KB&quot;.</extracomment>
+        <translation>%1&#xa0;ko</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <extracomment>A size in megabytes: &quot;36 MB&quot;.</extracomment>
+        <translation>%1&#xa0;Mo</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <extracomment>A size in gigabytes: &quot;1.4 GB&quot;.</extracomment>
+        <translation>%1&#xa0;Go</translation>
+    </message>
+    <message>
+        <source>%1 TB</source>
+        <extracomment>A size in terabytes: &quot;1.8 TB&quot;.</extracomment>
+        <translation>%1&#xa0;To</translation>
+    </message>
+    <message>
+        <source>Damaged file</source>
+        <translation>Fichier endommagé</translation>
+    </message>
+    <message>
+        <source>Needs a newer Hearth</source>
+        <translation>Nécessite une version plus récente de Hearth</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be read</source>
+        <translation>Lecture impossible</translation>
+    </message>
+    <message>
+        <source>Not enough space</source>
+        <translation>Pas assez d’espace</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be copied</source>
+        <translation>Copie impossible</translation>
+    </message>
+    <message>
+        <source>Not a recognised game</source>
+        <translation>Jeu non reconnu</translation>
+    </message>
+    <message numerus="yes">
+        <source>USB drive connected · %Ln games to import</source>
+        <translation>
+            <numerusform>Clé USB branchée · %Ln&#xa0;jeu à importer</numerusform>
+            <numerusform>Clé USB branchée · %Ln&#xa0;jeux à importer</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>USB drive connected · no new games</source>
+        <translation>Clé USB branchée · aucun nouveau jeu</translation>
+    </message>
+    <message>
+        <source>USB drive connected · no games found</source>
+        <translation>Clé USB branchée · aucun jeu trouvé</translation>
+    </message>
+    <message>
+        <source>This USB drive can&apos;t be read</source>
+        <translation>Cette clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>USB drive removed</source>
+        <translation>Clé USB retirée</translation>
+    </message>
+    <message numerus="yes">
+        <source>USB drive removed · %L1 of %Ln games imported</source>
+        <extracomment>%L1 is how many of the %Ln games are on the console.</extracomment>
+        <translation>
+            <numerusform>Clé USB retirée · jeux importés&#xa0;: %L1 sur %Ln</numerusform>
+            <numerusform>Clé USB retirée · jeux importés&#xa0;: %L1 sur %Ln</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>No games imported</source>
+        <translation>Aucun jeu importé</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games not imported</source>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu non importé</numerusform>
+            <numerusform>%Ln&#xa0;jeux non importés</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games imported · %L1 not imported</source>
+        <extracomment>%Ln games are on the console; %L1 others are not.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu importé · non importés&#xa0;: %L1</numerusform>
+            <numerusform>%Ln&#xa0;jeux importés · non importés&#xa0;: %L1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Turn on a game to import it</source>
+        <translation>Activez un jeu pour l’importer</translation>
+    </message>
+    <message>
+        <source>Wait until the import finishes</source>
+        <translation>Attendez la fin de l’importation</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be added</source>
+        <translation>Le profil n’a pas pu être ajouté</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be changed</source>
+        <translation>Le profil n’a pas pu être modifié</translation>
+    </message>
+    <message>
+        <source>Game Boy Advance</source>
+        <translation>Game Boy Advance</translation>
+    </message>
+    <message>
+        <source>Game Boy</source>
+        <translation>Game Boy</translation>
+    </message>
+    <message>
+        <source>Game Boy Color</source>
+        <translation>Game Boy Color</translation>
+    </message>
+    <message>
+        <source>NES</source>
+        <translation>NES</translation>
+    </message>
+    <message>
+        <source>Super NES</source>
+        <translation>Super NES</translation>
+    </message>
+    <message>
+        <source>Mega Drive</source>
+        <translation>Mega Drive</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>Nintendo DS</source>
+        <translation>Nintendo DS</translation>
+    </message>
+    <message>
+        <source>Nintendo 3DS</source>
+        <translation>Nintendo 3DS</translation>
+    </message>
+    <message>
+        <source>PlayStation Portable</source>
+        <translation>PlayStation Portable</translation>
+    </message>
+    <message>
+        <source>Matching labels</source>
+        <translation>Lettres de la manette</translation>
+    </message>
+    <message>
+        <source>Original layout</source>
+        <translation>Disposition d’origine</translation>
+    </message>
+    <message>
+        <source>Not enough space on the console</source>
+        <translation>Pas assez d’espace sur la console</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <extracomment>A time zone: %1 is a city and %2 its offset, &quot;Paris (UTC+01:00)&quot;.</extracomment>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Africa</source>
+        <translation>Afrique</translation>
+    </message>
+    <message>
+        <source>America</source>
+        <translation>Amérique</translation>
+    </message>
+    <message>
+        <source>Antarctica</source>
+        <translation>Antarctique</translation>
+    </message>
+    <message>
+        <source>Asia</source>
+        <translation>Asie</translation>
+    </message>
+    <message>
+        <source>Atlantic</source>
+        <extracomment>The islands of the Atlantic Ocean.</extracomment>
+        <translation>Atlantique</translation>
+    </message>
+    <message>
+        <source>Australia</source>
+        <translation>Australie</translation>
+    </message>
+    <message>
+        <source>Europe</source>
+        <translation>Europe</translation>
+    </message>
+    <message>
+        <source>Indian Ocean</source>
+        <extracomment>The islands of the Indian Ocean.</extracomment>
+        <translation>Océan Indien</translation>
+    </message>
+    <message>
+        <source>Pacific</source>
+        <extracomment>The islands of the Pacific Ocean.</extracomment>
+        <translation>Pacifique</translation>
+    </message>
+    <message>
+        <source>UTC</source>
+        <extracomment>Coordinated Universal Time, the time zone of no place.</extracomment>
+        <translation>UTC</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t set its clock</source>
+        <translation>La console n’a pas pu régler son horloge</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t change its language</source>
+        <translation>La console n’a pas pu changer de langue</translation>
+    </message>
+    <message>
+        <source>Controller %L1 connected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1 connectée</translation>
+    </message>
+    <message>
+        <source>Controller %L1 disconnected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1 déconnectée</translation>
+    </message>
+    <message>
+        <source>Cross</source>
+        <extracomment>The button of a PlayStation controller marked with a cross.</extracomment>
+        <translation>Croix</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <extracomment>The button of a PlayStation controller marked with a circle.</extracomment>
+        <translation>Rond</translation>
+    </message>
+    <message>
+        <source>Square</source>
+        <extracomment>The button of a PlayStation controller marked with a square.</extracomment>
+        <translation>Carré</translation>
+    </message>
+    <message>
+        <source>Triangle</source>
+        <extracomment>The button of a PlayStation controller marked with a triangle.</extracomment>
+        <translation>Triangle</translation>
+    </message>
+    <message>
+        <source>12-hour</source>
+        <translation>12 heures</translation>
+    </message>
+    <message>
+        <source>24-hour</source>
+        <translation>24 heures</translation>
+    </message>
+    <message>
+        <source>Adjust</source>
+        <translation>Régler</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <extracomment>Keeps the date or the time as edited.</extracomment>
+        <translation>Garder</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>Starts changing the date or the time.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+    <message>
+        <source>The console couldn&apos;t be reset</source>
+        <translation>La console n’a pas pu être réinitialisée</translation>
+    </message>
+    <message>
+        <source>Turned off by a switch on this device</source>
+        <translation>Coupé par un interrupteur de l’appareil</translation>
+    </message>
+    <message>
+        <source>Password for %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Mot de passe de %1</translation>
+    </message>
+    <message>
+        <source>Wrong password for %1</source>
+        <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
+        <translation>Mot de passe incorrect pour %1</translation>
+    </message>
+    <message>
+        <source>Network name</source>
+        <translation>Nom du réseau</translation>
+    </message>
+    <message>
+        <source>Battery low: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>Batterie faible&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Battery almost empty: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>Batterie presque vide&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Charging: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>En charge&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Battery charged</source>
+        <translation>Batterie chargée</translation>
+    </message>
+    <message>
+        <source>The USB drive was removed. This console is unchanged.</source>
+        <translation>La clé USB a été retirée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>The update on this USB drive is damaged. This console is unchanged.</source>
+        <translation>La mise à jour sur cette clé USB est endommagée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>The update couldn&apos;t be written. This console is unchanged.</source>
+        <translation>La mise à jour n’a pas pu être installée. La console n’a pas été modifiée.</translation>
+    </message>
+    <message>
+        <source>Wait until the update finishes</source>
+        <translation>Attendez la fin de la mise à jour</translation>
+    </message>
+    <message>
+        <source>Version %1 is on the USB drive, ready to install from Settings &gt; System</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La version %1 est sur la clé USB, prête à installer depuis Paramètres &gt; Système</translation>
+    </message>
+    <message>
+        <source>The update on this USB drive is damaged</source>
+        <translation>La mise à jour sur cette clé USB est endommagée</translation>
+    </message>
+    <message>
+        <source>The system update is ready: restart to finish</source>
+        <translation>La mise à jour du système est prête&#xa0;: redémarrez pour terminer</translation>
+    </message>
+    <message>
+        <source>The system update stopped, and this console is unchanged</source>
+        <translation>La mise à jour du système s’est arrêtée, la console n’a pas été modifiée</translation>
+    </message>
+    <message>
+        <source>Updated to version %1</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Console mise à jour vers la version %1</translation>
+    </message>
+    <message>
+        <source>The update to version %1 didn&apos;t start, so this console is back on the version before it</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La mise à jour vers la version %1 n’a pas démarré, la console est revenue à la version précédente</translation>
+    </message>
+    <message>
+        <source>Profile %1</source>
+        <extracomment>The name of a player who chose none: %1 is a number, from 1.</extracomment>
+        <translation>Profil %1</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be deleted</source>
+        <translation>Le profil n’a pas pu être supprimé</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t join a network whose protection is too old</source>
+        <translation>La console ne peut pas utiliser un réseau à la protection trop ancienne</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t join a network that needs a user account</source>
+        <translation>La console ne peut pas utiliser un réseau qui demande un compte</translation>
+    </message>
+</context>
+<context>
+    <name>TimeRow</name>
+    <message>
+        <source>Time</source>
+        <translation>Heure</translation>
+    </message>
+</context>
+<context>
+    <name>TimeZonePages</name>
+    <message>
+        <source>Time zone</source>
+        <translation>Fuseau horaire</translation>
+    </message>
+</context>
+<context>
+    <name>UpdatePage</name>
+    <message>
+        <source>System update</source>
+        <translation>Mise à jour du système</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Version</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Redémarrer</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected until the update is ready.</source>
+        <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
+    </message>
+    <message>
+        <source>Ready, restart to finish</source>
+        <translation>Prête, redémarrez pour terminer</translation>
+    </message>
+    <message>
+        <source>Update stopped</source>
+        <translation>Mise à jour interrompue</translation>
+    </message>
+    <message>
+        <source>Plug in a USB drive that holds an update.</source>
+        <translation>Branchez une clé USB qui contient une mise à jour.</translation>
+    </message>
+    <message>
+        <source>Install version</source>
+        <extracomment>The version of the system that the update brings follows.</extracomment>
+        <translation>Installer la version</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateStage</name>
+    <message>
+        <source>Update</source>
+        <extracomment>The button that installs the update.</extracomment>
+        <translation>Mettre à jour</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Plus tard</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Redémarrer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Updating</source>
+        <translation>Mise à jour en cours</translation>
+    </message>
+    <message>
+        <source>Update ready</source>
+        <translation>Mise à jour prête</translation>
+    </message>
+    <message>
+        <source>Update stopped</source>
+        <translation>Mise à jour interrompue</translation>
+    </message>
+    <message>
+        <source>System update</source>
+        <translation>Mise à jour du système</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected until the update is ready.</source>
+        <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
+    </message>
+    <message>
+        <source>Restart to finish. The console restarts with version %1.</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>Redémarrez pour terminer. La console redémarrera avec la version %1.</translation>
+    </message>
+    <message>
+        <source>Version %1 is on the USB drive. Games, saves and settings are kept.</source>
+        <extracomment>%1 is the version of the system that the update brings.</extracomment>
+        <translation>La version %1 est sur la clé USB. Les jeux, les sauvegardes et les réglages sont conservés.</translation>
+    </message>
+    <message>
+        <source>Version %1 is on the USB drive. This console has version %2. Games, saves and settings are kept.</source>
+        <extracomment>%1 is the version of the system that the update brings, %2 that of the console.</extracomment>
+        <translation>La version %1 est sur la clé USB. Cette console a la version %2. Les jeux, les sauvegardes et les réglages sont conservés.</translation>
+    </message>
+    <message>
+        <source>Restarting closes %1. Progress since the game&apos;s last save will be lost.</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Redémarrer la console ferme %1. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
+        <translation>%L1&#xa0;%</translation>
+    </message>
+</context>
+<context>
+    <name>WhoPlaysDialog</name>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Who&apos;s playing?</source>
+        <translation>Qui joue&#xa0;?</translation>
     </message>
 </context>
 <context>

@@ -7,15 +7,19 @@ use goblin::elf::Elf;
 
 /// The system runtime libraries a core may link against: the C and C++
 /// runtimes and the dynamic loader, which every system the image runs on
-/// provides. A core that needs any other library carries its licence
+/// provides, and those of OpenGL ES and EGL, which the game host itself draws
+/// with. A core that needs any other library carries its licence
 /// ([ADR 0022](../../../docs/adr/0022-libretro-cores.md)).
 const ALLOWED: &[&str] = &[
     "ld-linux-aarch64.so.1",
     "ld-linux-x86-64.so.2",
+    "libEGL.so.1",
+    "libGLESv2.so.2",
     "libc.so.6",
     "libdl.so.2",
     "libgcc_s.so.1",
     "libm.so.6",
+    "libmvec.so.1",
     "libpthread.so.0",
     "librt.so.1",
     "libstdc++.so.6",

@@ -1,4 +1,4 @@
-//! The types the C++ host passes to the controller.
+//! The types that pass between the C++ host and the controller.
 
 #[cxx::bridge(namespace = "hearth")]
 pub mod ffi {
@@ -35,6 +35,24 @@ pub mod ffi {
         BrightnessDown = 5,
     }
 
+    /// `hearth_shell_v1.game_button`, asserted like [`ShellAction`].
+    #[repr(u32)]
+    enum GameButton {
+        South = 0,
+        East = 1,
+        North = 2,
+        West = 3,
+        L1 = 4,
+        R1 = 5,
+        L2 = 6,
+        R2 = 7,
+        L3 = 8,
+        R3 = 9,
+        Select = 10,
+        Start = 11,
+        Nothing = 12,
+    }
+
     /// The `Qt::Key` values the shell maps; cxx asserts that they match Qt's.
     #[namespace = "Qt"]
     #[repr(i32)]
@@ -45,6 +63,14 @@ pub mod ffi {
         Return = 0x0100_0004,
         #[cxx_name = "Key_Enter"]
         Enter = 0x0100_0005,
+        #[cxx_name = "Key_Backspace"]
+        Backspace = 0x0100_0003,
+        #[cxx_name = "Key_Delete"]
+        Delete = 0x0100_0007,
+        #[cxx_name = "Key_Home"]
+        Home = 0x0100_0010,
+        #[cxx_name = "Key_End"]
+        End = 0x0100_0011,
         #[cxx_name = "Key_Left"]
         Left = 0x0100_0012,
         #[cxx_name = "Key_Up"]
@@ -85,4 +111,4 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{DisplayInfo, Key, ShellAction, SystemKey};
+pub use ffi::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};

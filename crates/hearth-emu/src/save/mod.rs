@@ -13,7 +13,6 @@ mod container;
 mod policy;
 mod watcher;
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
@@ -21,6 +20,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::Context as _;
+use hearth_engine::SaveError;
 
 pub use self::container::{Medium, Snapshot};
 pub use self::policy::{CommitPolicy, SettleOrDeadline};
@@ -42,35 +42,12 @@ impl<'a> Media<'a> {
     }
 }
 
-/// Why the game's save is not on the storage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SaveError {
-    /// The storage is full or the quota is used up.
-    NoSpace,
-    /// Any other cause.
-    Failed,
-}
-
-impl SaveError {
-    /// Classifies a failure by the I/O errors in its chain.
-    fn of(error: &anyhow::Error) -> SaveError {
-        let no_space = error
-            .chain()
-            .filter_map(|cause| cause.downcast_ref::<io::Error>())
-            .any(|cause| matches!(cause.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT)));
-        if no_space {
-            SaveError::NoSpace
-        } else {
-            SaveError::Failed
-        }
-    }
-}
-
 /// Whether the saves are on the storage, as the writer thread and the
-/// watcher last found out; `None` while every save so far is.
+/// watcher last found out.
 #[derive(Clone, Debug)]
 struct Health {
-    current: Arc<Mutex<Option<SaveError>>>,
+    /// Why the last commit failed, if it did.
+    commit: Arc<Mutex<Option<SaveError>>>,
     watch: watcher::Watch,
     /// Told on every change, so that the main loop can announce it.
     changed: calloop::channel::Sender<()>,
@@ -93,7 +70,7 @@ impl Health {
     fn lock(&self) -> MutexGuard<'_, Option<SaveError>> {
         // Nothing panics while holding the lock (a panic aborts the
         // process), so poisoning cannot be observed.
-        self.current
+        self.commit
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -107,8 +84,11 @@ pub fn core_directory(save_dir: &Path) -> PathBuf {
 /// What the emulation thread knows of the media.
 #[derive(Debug, Default)]
 struct Seen {
-    /// Each medium as of the last frame.
+    /// Each medium as the core last exposed it, else as it was loaded.
     media: Snapshot,
+    /// Media of the save that the core did not expose at some frame, each
+    /// logged once.
+    withheld: Vec<Medium>,
     /// A change the game made has not been committed yet.
     dirty: bool,
     /// Nor has a change of a medium that changes by itself: it goes with the
@@ -118,15 +98,21 @@ struct Seen {
 
 impl Seen {
     /// Records the media; returns whether the game changed them since the
-    /// last frame.
+    /// last frame. A medium of the save that the core does not expose keeps
+    /// its content.
     fn update(&mut self, media: Media<'_>) -> bool {
         let mut changed = false;
         for medium in Medium::ALL {
-            let differs = self.media.update(medium, media.get(medium));
-            if medium.changes_by_itself() {
-                self.moved |= differs;
-            } else {
-                changed |= differs;
+            if let Some(data) = media.get(medium) {
+                let differs = self.media.update(medium, data);
+                if medium.changes_by_itself() {
+                    self.moved |= differs;
+                } else {
+                    changed |= differs;
+                }
+            } else if self.media.get(medium).is_some() && !self.withheld.contains(&medium) {
+                tracing::warn!(?medium, "the core does not expose a medium of the save");
+                self.withheld.push(medium);
             }
         }
         self.dirty |= changed;
@@ -173,15 +159,15 @@ impl SaveDirectory {
         let watch = watcher::watch(&core_dir, changed.clone())?;
         let (jobs, receiver) = mpsc::channel();
         let health = Health {
-            current: Arc::new(Mutex::new(None)),
-            watch: watch.clone(),
+            commit: Arc::new(Mutex::new(None)),
+            watch,
             changed,
         };
         let thread = thread::Builder::new()
             .name("save-writer".into())
             .spawn({
                 let health = health.clone();
-                move || write(store, &core_dir, &watch, &health, &receiver)
+                move || write(store, &core_dir, &health, &receiver)
             })
             .context("cannot start the save writer")?;
         Ok(SaveDirectory {
@@ -202,7 +188,10 @@ impl SaveDirectory {
     /// Starts following the media, as the core left them after loading the
     /// game and its save; nothing is committed for them.
     pub fn start(self, media: Media<'_>, policy: Box<dyn CommitPolicy>) -> Saves {
-        let mut seen = Seen::default();
+        let mut seen = Seen {
+            media: self.loaded,
+            ..Seen::default()
+        };
         seen.update(media);
         seen.committed();
         Saves {
@@ -253,7 +242,8 @@ impl Saves {
     }
 
     /// Returns once every commit so far, and every file the core wrote, is
-    /// on the storage. For the files a core writes as it unloads.
+    /// on the storage, trying a failed commit again. For the files a core
+    /// writes as it unloads.
     pub fn sync(&mut self) -> anyhow::Result<()> {
         let (done, result) = mpsc::channel();
         self.writer.send(Job::Flush(done));
@@ -295,7 +285,6 @@ impl Drop for Writer {
 fn write(
     mut store: container::Store,
     core_dir: &Path,
-    watch: &watcher::Watch,
     health: &Health,
     jobs: &mpsc::Receiver<Job>,
 ) {
@@ -303,9 +292,6 @@ fn write(
     // while without one, so the newest media always win and a flush reports
     // the failure.
     let mut failed: Option<(Snapshot, anyhow::Error)> = None;
-    // Why the files the core wrote may not be on the storage: kept until a
-    // sync of them succeeds, whatever commits happen meanwhile.
-    let mut unsynced: Option<SaveError> = None;
     loop {
         let job = if failed.is_some() {
             jobs.recv_timeout(RETRY)
@@ -333,31 +319,27 @@ fn write(
                 None
             }
             Ok(Job::Flush(done)) => {
+                // Also when the commit failed: one medium must not cost
+                // another its place on the storage.
+                if let Err(error) = watcher::sync_tree(core_dir) {
+                    tracing::error!("cannot sync the files the core wrote: {error:#}");
+                    health.watch.fail();
+                }
                 let result = match &failed {
                     Some((_, error)) => Err(anyhow::anyhow!("{error:#}")),
-                    None if watch.failed() => Err(anyhow::anyhow!(
+                    None if health.watch.failed() => Err(anyhow::anyhow!(
                         "a file the core wrote may not have reached the storage"
                     )),
-                    None => {
-                        let synced = watcher::sync_tree(core_dir);
-                        unsynced = synced.as_ref().err().map(SaveError::of);
-                        synced
-                    }
+                    None => Ok(()),
                 };
                 Some((done, result))
             }
         };
-        health.set(state(failed.as_ref().map(|(_, error)| error), unsynced));
+        health.set(failed.as_ref().map(|(_, error)| SaveError::of(error)));
         if let Some((done, result)) = reply {
             let _ = done.send(result);
         }
     }
-}
-
-/// What the writer reports after a job: the failure of the commit, else the
-/// failure of the last sync of the core's files.
-fn state(commit: Option<&anyhow::Error>, unsynced: Option<SaveError>) -> Option<SaveError> {
-    commit.map(SaveError::of).or(unsynced)
 }
 
 #[cfg(test)]
@@ -405,6 +387,31 @@ mod tests {
         saves.flush(media(&[0; 16]))?;
         let entries: Vec<_> = std::fs::read_dir(dir.path())?.collect::<Result<_, _>>()?;
         assert_eq!(entries.len(), 1, "only the core directory: {entries:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_medium_the_core_does_not_expose_stays_in_the_save() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let clock = |rtc| Media {
+            save_ram: None,
+            rtc: Some(rtc),
+        };
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        saves.flush(media(&[5; 16]))?;
+        // Withheld during play, for longer than both generations last.
+        saves.flush(clock(&[1; 8]))?;
+        saves.flush(clock(&[2; 8]))?;
+        drop(saves);
+        // Withheld from the launch on.
+        let mut saves =
+            open(dir.path())?.start(clock(&[2; 8]), Box::new(SettleOrDeadline::new(60.0)));
+        saves.flush(clock(&[3; 8]))?;
+        saves.flush(clock(&[4; 8]))?;
+        drop(saves);
+        let directory = open(dir.path())?;
+        assert_eq!(directory.loaded().get(Medium::SaveRam), Some(&[5; 16][..]));
+        assert_eq!(directory.loaded().get(Medium::Rtc), Some(&[4; 8][..]));
         Ok(())
     }
 
@@ -461,45 +468,36 @@ mod tests {
         Ok(())
     }
 
-    fn os_error(code: i32) -> anyhow::Error {
-        anyhow::Error::new(io::Error::from_raw_os_error(code))
+    #[test]
+    fn a_failed_sync_of_the_core_files_is_reported_until_the_game_ends() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        // Opening a link to itself fails with ELOOP, for root too.
+        let unsyncable = core_directory(dir.path()).join("card");
+        std::os::unix::fs::symlink("card", &unsyncable)?;
+        assert!(saves.flush(media(&[1; 16])).is_err());
+        assert_eq!(saves.error(), Some(SaveError::Failed));
+        std::fs::remove_file(&unsyncable)?;
+        assert!(saves.flush(media(&[2; 16])).is_err());
+        assert_eq!(saves.error(), Some(SaveError::Failed));
+        Ok(())
     }
 
     #[test]
-    fn a_full_storage_or_quota_is_no_space_through_any_context() {
-        for code in [libc::ENOSPC, libc::EDQUOT] {
-            let error = os_error(code)
-                .context("cannot write the generation")
-                .context("cannot commit");
-            assert_eq!(SaveError::of(&error), SaveError::NoSpace);
-        }
-    }
-
-    #[test]
-    fn any_other_cause_is_a_failure() {
-        assert_eq!(SaveError::of(&os_error(libc::EIO)), SaveError::Failed);
-        assert_eq!(
-            SaveError::of(&anyhow::anyhow!("no space left on device")),
-            SaveError::Failed
-        );
-    }
-
-    #[test]
-    fn a_failed_sync_of_the_core_files_outlives_the_commits_after_it() {
-        let commit = anyhow::anyhow!("cannot commit");
-        assert_eq!(state(None, None), None);
-        assert_eq!(
-            state(None, Some(SaveError::NoSpace)),
-            Some(SaveError::NoSpace)
-        );
-        assert_eq!(
-            state(Some(&commit), Some(SaveError::NoSpace)),
-            Some(SaveError::Failed)
-        );
-        assert_eq!(
-            state(Some(&os_error(libc::ENOSPC)), Some(SaveError::Failed)),
-            Some(SaveError::NoSpace)
-        );
+    fn a_flush_whose_commit_fails_still_syncs_the_core_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut saves = start(open(dir.path())?, &[0; 16]);
+        std::fs::create_dir_all(dir.path().join("save.0/occupied"))?;
+        let unsyncable = core_directory(dir.path()).join("card");
+        std::os::unix::fs::symlink("card", &unsyncable)?;
+        assert!(saves.flush(media(&[1; 16])).is_err());
+        std::fs::remove_dir_all(dir.path().join("save.0"))?;
+        std::fs::remove_file(&unsyncable)?;
+        // The commit succeeds now; what the first flush found out about the
+        // core's files stays.
+        assert!(saves.sync().is_err());
+        assert_eq!(saves.error(), Some(SaveError::Failed));
+        Ok(())
     }
 
     #[test]

@@ -8,10 +8,10 @@ use std::time::Duration;
 use super::Original;
 use super::Picture;
 use super::cache::{Cache, Key};
-use super::pass::Image;
 use super::timing::{self, Capabilities, Timing};
-use crate::libretro::PixelFormat;
-use crate::video::rendering::{self, Inputs, Kind, Level, State};
+use crate::libretro::FrameFormat;
+use crate::video::pass::Image;
+use crate::video::rendering::{self, Handheld, Inputs, Kind, Level, State};
 
 /// Frames drawn, and timed, of each level that is measured. A level that
 /// the GPU draws in a fraction of a frame is timed to within the noise of a
@@ -33,7 +33,7 @@ pub struct Probe<'a> {
     pub cache: &'a Cache,
 }
 
-/// The chain the game keeps for its lifetime.
+/// The chain the game keeps until what it was settled on changes.
 pub enum Settled {
     Television(Original, Level),
     Lcd(Original),
@@ -64,12 +64,12 @@ impl Settled {
 /// The vertex array that draws a triangle from `gl_VertexID` must be bound.
 pub fn settle(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     kind: Kind,
     probe: &Probe<'_>,
 ) -> Settled {
     let settled = match kind {
-        Kind::HandheldLcd => lcd(gl, format, probe).map(Settled::Lcd),
+        Kind::HandheldLcd(handheld) => lcd(gl, format, handheld, probe).map(Settled::Lcd),
         Kind::Television { phase_per_scanline } => {
             television(gl, format, phase_per_scanline, probe)
                 .map(|(original, level)| Settled::Television(original, level))
@@ -83,8 +83,13 @@ pub fn settle(
 
 /// Builds the chain of the LCD and draws the first frame with it, which
 /// makes what the chain needs.
-fn lcd(gl: &Rc<glow::Context>, format: PixelFormat, probe: &Probe<'_>) -> anyhow::Result<Original> {
-    let mut original = Original::lcd(gl, format)?;
+fn lcd(
+    gl: &Rc<glow::Context>,
+    format: FrameFormat,
+    handheld: Handheld,
+    probe: &Probe<'_>,
+) -> anyhow::Result<Original> {
+    let mut original = Original::lcd(gl, format, handheld)?;
     let rendering = rendering::choose(probe.inputs, State::Lcd);
     original.draw(probe.frame, probe.picture, rendering)?;
     Ok(original)
@@ -95,7 +100,7 @@ fn lcd(gl: &Rc<glow::Context>, format: PixelFormat, probe: &Probe<'_>) -> anyhow
 /// cannot is found out here.
 fn television_at(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     phase_per_scanline: f32,
     level: Level,
     probe: &Probe<'_>,
@@ -108,7 +113,7 @@ fn television_at(
 
 fn television(
     gl: &Rc<glow::Context>,
-    format: PixelFormat,
+    format: FrameFormat,
     phase_per_scanline: f32,
     probe: &Probe<'_>,
 ) -> anyhow::Result<(Original, Level)> {

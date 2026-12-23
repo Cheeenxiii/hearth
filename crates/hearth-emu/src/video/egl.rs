@@ -1,4 +1,4 @@
-//! The OpenGL ES context drawing to the game's Wayland surface.
+//! The OpenGL ES context, and the Wayland surfaces it draws to.
 //!
 //! EGL takes raw Wayland pointers, so this module is the only place that
 //! hands them over.
@@ -14,32 +14,26 @@ use wayland_client::Proxy;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_egl::WlEglSurface;
 
+use super::hardware::functions;
+
 /// `EGL_PLATFORM_WAYLAND_KHR`, from `EGL_KHR_platform_wayland`.
 const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Instance = egl::Instance<egl::Static>;
 
-/// An OpenGL ES 3 context, current on this thread, bound to one surface.
+/// The OpenGL ES 3 context the host draws with, on every [`Surface`].
 pub struct Gpu {
     egl: Instance,
     display: egl::Display,
+    config: egl::Config,
     context: egl::Context,
-    surface: egl::Surface,
-    // Outlives `surface`, which draws into it.
-    window: WlEglSurface,
-    gl: Rc<glow::Context>,
     // Keeps the `wl_display` that `display` uses open; dropped last.
     _connection: Connection,
 }
 
 impl Gpu {
-    /// Creates the context for `surface`, at `width` x `height` pixels.
-    pub fn new(
-        connection: &Connection,
-        surface: &WlSurface,
-        width: i32,
-        height: i32,
-    ) -> anyhow::Result<Gpu> {
+    /// Creates the context, current once a surface is made so.
+    pub fn new(connection: &Connection) -> anyhow::Result<Gpu> {
         let egl = Instance::new(egl::Static);
         let native_display = connection.backend().display_ptr().cast::<c_void>();
         // SAFETY: the pointer is the live `wl_display` of `connection`, which
@@ -79,44 +73,96 @@ impl Gpu {
                 &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE],
             )
             .context("cannot create an OpenGL ES 3 context")?;
-        let window = WlEglSurface::new(surface.id(), width, height)
-            .context("cannot create the EGL window")?;
-        // SAFETY: `window` is a `wl_egl_window` of the same Wayland
-        // connection as `display`, and outlives the EGL surface (field order
-        // and `Drop`).
-        let egl_surface =
-            unsafe { egl.create_window_surface(display, config, window.ptr().cast_mut(), None) }
-                .context("cannot create the EGL window surface")?;
-        egl.make_current(display, Some(egl_surface), Some(egl_surface), Some(context))
-            .context("cannot make the OpenGL ES context current")?;
-        // Presentation is paced by `wl_surface.frame`; a swap never waits.
-        egl.swap_interval(display, 0)
-            .context("cannot disable the swap interval")?;
-        // SAFETY: the context is current on this thread for the life of
-        // `Gpu`, and the loader returns its functions.
-        let gl = Rc::new(unsafe {
-            glow::Context::from_loader_function(|name| {
-                egl.get_proc_address(name)
-                    .map_or(std::ptr::null(), |f| f as *const c_void)
-            })
-        });
         Ok(Gpu {
             egl,
             display,
+            config,
             context,
-            surface: egl_surface,
-            window,
-            gl,
             _connection: connection.clone(),
         })
     }
 
-    pub fn gl(&self) -> &glow::Context {
-        &self.gl
+    /// Whether the context is current and draws to `surface`.
+    fn is_current(&self, surface: egl::Surface) -> bool {
+        self.egl.get_current_context() == Some(self.context)
+            && self.egl.get_current_surface(egl::DRAW) == Some(surface)
     }
 
-    /// The same context, for objects that delete themselves with it.
-    pub fn shared_gl(&self) -> &Rc<glow::Context> {
+    fn make_current(&self, surface: egl::Surface) -> anyhow::Result<()> {
+        if self.is_current(surface) {
+            return Ok(());
+        }
+        self.egl
+            .make_current(
+                self.display,
+                Some(surface),
+                Some(surface),
+                Some(self.context),
+            )
+            .context("cannot make the OpenGL ES context current")
+    }
+}
+
+impl Drop for Gpu {
+    fn drop(&mut self) {
+        // Errors are irrelevant here: the process is leaving the display.
+        let _ = self.egl.destroy_context(self.display, self.context);
+        let _ = self.egl.terminate(self.display);
+    }
+}
+
+/// A Wayland surface the context draws to. The objects made for one surface
+/// belong to the context, and exist for the others too.
+pub struct Surface {
+    surface: egl::Surface,
+    // Outlives `surface`, which draws into it.
+    window: WlEglSurface,
+    gl: Rc<glow::Context>,
+    gpu: Rc<Gpu>,
+}
+
+impl Surface {
+    /// Makes `surface` drawable at `width` x `height` pixels, and the context
+    /// current on it.
+    pub fn new(
+        gpu: &Rc<Gpu>,
+        surface: &WlSurface,
+        width: i32,
+        height: i32,
+    ) -> anyhow::Result<Surface> {
+        let window = WlEglSurface::new(surface.id(), width, height)
+            .context("cannot create the EGL window")?;
+        // SAFETY: `window` is a `wl_egl_window` of the same Wayland
+        // connection as the display, and outlives the EGL surface (field
+        // order and `Drop`).
+        let egl_surface = unsafe {
+            gpu.egl
+                .create_window_surface(gpu.display, gpu.config, window.ptr().cast_mut(), None)
+        }
+        .context("cannot create the EGL window surface")?;
+        gpu.make_current(egl_surface)?;
+        // Presentation is paced by `wl_surface.frame`; a swap never waits.
+        gpu.egl
+            .swap_interval(gpu.display, 0)
+            .context("cannot disable the swap interval")?;
+        // SAFETY: the context is current on this thread, and its functions
+        // are called only while it is.
+        let gl = Rc::new(unsafe { functions(&gpu.egl) });
+        Ok(Surface {
+            surface: egl_surface,
+            window,
+            gl,
+            gpu: Rc::clone(gpu),
+        })
+    }
+
+    /// Has the context draw to this surface.
+    pub fn make_current(&self) -> anyhow::Result<()> {
+        self.gpu.make_current(self.surface)
+    }
+
+    /// The context's functions, for objects that delete themselves with them.
+    pub fn gl(&self) -> &Rc<glow::Context> {
         &self.gl
     }
 
@@ -127,18 +173,21 @@ impl Gpu {
 
     /// Presents the frame drawn since the last swap and commits the surface.
     pub fn swap(&self) -> anyhow::Result<()> {
-        self.egl
-            .swap_buffers(self.display, self.surface)
+        self.make_current()?;
+        self.gpu
+            .egl
+            .swap_buffers(self.gpu.display, self.surface)
             .context("cannot present a frame")
     }
 }
 
-impl Drop for Gpu {
+impl Drop for Surface {
     fn drop(&mut self) {
+        let gpu = &self.gpu;
         // Errors are irrelevant here: the process is leaving the display.
-        let _ = self.egl.make_current(self.display, None, None, None);
-        let _ = self.egl.destroy_surface(self.display, self.surface);
-        let _ = self.egl.destroy_context(self.display, self.context);
-        let _ = self.egl.terminate(self.display);
+        if gpu.is_current(self.surface) {
+            let _ = gpu.egl.make_current(gpu.display, None, None, None);
+        }
+        let _ = gpu.egl.destroy_surface(gpu.display, self.surface);
     }
 }

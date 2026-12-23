@@ -1,4 +1,4 @@
-//! Game ids: the SHA-256 of the content file.
+//! Game ids: the SHA-256 of a game's data.
 
 use std::fmt;
 use std::fs::File;
@@ -15,6 +15,22 @@ impl GameId {
     /// The id of content whose SHA-256 digest is `digest`.
     pub fn from_digest(digest: [u8; 32]) -> Self {
         Self(digest)
+    }
+
+    /// The id of a game whose data files have these SHA-256 digests
+    /// ([ADR 0031](../../../docs/adr/0031-games-of-several-files.md)): that of the file when
+    /// there is one, else the digest of all of them in ascending order, so that neither the
+    /// names of the files nor their order counts.
+    pub fn of_files(mut digests: Vec<[u8; 32]>) -> Self {
+        if let [digest] = digests[..] {
+            return Self(digest);
+        }
+        digests.sort_unstable();
+        let mut sha256 = Sha256::new_with_prefix(b"hearth game 1\n");
+        for digest in &digests {
+            sha256.update(digest);
+        }
+        Self(sha256.finalize().into())
     }
 
     /// Hashes the content file. Reads the whole file: call it off the UI thread.
@@ -98,6 +114,22 @@ mod tests {
         std::fs::write(&path, b"abc")?;
         assert_eq!(GameId::of_file(&path)?.to_string(), ABC);
         Ok(())
+    }
+
+    #[test]
+    fn the_id_of_several_files_depends_on_their_data_alone() {
+        let id = GameId::of_files(vec![[2; 32], [1; 32], [1; 32]]);
+        // printf 'hearth game 1\n' and the three digests, piped into sha256sum.
+        assert_eq!(
+            id.to_string(),
+            "299e525359802350a3ad12fab19c227f954e8fe5f15b70d9ab5796f0a72bdb1e"
+        );
+        assert_eq!(id, GameId::of_files(vec![[1; 32], [2; 32], [1; 32]]));
+        assert_ne!(id, GameId::of_files(vec![[1; 32], [2; 32]]));
+        assert_eq!(
+            GameId::of_files(vec![[1; 32]]),
+            GameId::from_digest([1; 32])
+        );
     }
 
     #[test]

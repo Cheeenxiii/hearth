@@ -14,6 +14,8 @@ use smithay::reexports::wayland_server::{
 use smithay::wayland::compositor::with_states;
 
 use crate::displays::DisplayId;
+use crate::input::buttons::GameButtons;
+use crate::input::controllers::ControllerId;
 use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_display_v1::{self, HearthDisplayV1};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
@@ -93,6 +95,9 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         }
         shell.button_labels(protocol_labels(state.hearth.button_labels));
         state.hearth.bind_controllers(&shell);
+        for keyboard in state.hearth.keyboards.connected() {
+            shell.keyboard(keyboard.id, keyboard.syspath.clone());
+        }
         for (output, level) in state.hearth.unsettled_levels() {
             send_output_level_to(&shell, output, level);
         }
@@ -175,7 +180,7 @@ impl Dispatch<HearthShellV1, ()> for State {
                     );
                     return;
                 }
-                let Some(enabled) = ids(&enabled) else {
+                let Some(enabled) = words(&enabled) else {
                     shell.post_error(
                         hearth_shell_v1::Error::OutputIds,
                         "the array is not a list of 32-bit ids",
@@ -204,7 +209,7 @@ impl Dispatch<HearthShellV1, ()> for State {
                 }
             }
             hearth_shell_v1::Request::SetPlayerOrder { controllers } => {
-                let Some(ids) = ids(&controllers) else {
+                let Some(ids) = words(&controllers) else {
                     shell.post_error(
                         hearth_shell_v1::Error::PlayerOrder,
                         "the array is not a list of 32-bit ids",
@@ -212,6 +217,17 @@ impl Dispatch<HearthShellV1, ()> for State {
                     return;
                 };
                 state.hearth.set_player_order(&ids);
+            }
+            hearth_shell_v1::Request::SetGameButtons { labels, buttons } => {
+                let buttons = words(&buttons).and_then(|values| GameButtons::from_values(&values));
+                let (Some(labels), Some(buttons)) = (labels_of(labels), buttons) else {
+                    shell.post_error(
+                        hearth_shell_v1::Error::GameButtons,
+                        "unknown labels, or the array is not one game_button per button",
+                    );
+                    return;
+                };
+                state.hearth.inputplumber.set_game_buttons(labels, buttons);
             }
         }
     }
@@ -231,8 +247,8 @@ impl Dispatch<HearthShellV1, ()> for State {
     }
 }
 
-/// The ids `array` holds, unless it does not hold whole ones.
-fn ids(array: &[u8]) -> Option<Vec<u32>> {
+/// The 32-bit integers `array` holds, unless it does not hold whole ones.
+fn words(array: &[u8]) -> Option<Vec<u32>> {
     let (chunks, remainder) = array.as_chunks::<{ size_of::<u32>() }>();
     remainder
         .is_empty()
@@ -446,7 +462,8 @@ fn send_primary_output_to(shell: &HearthShellV1, primary: &Output) {
     }
 }
 
-pub fn send_input(hearth: &Hearth, input: ShellInput) {
+/// `controller` is the one the input comes from, if it comes from one.
+pub fn send_input(hearth: &Hearth, input: ShellInput, controller: Option<ControllerId>) {
     let Some(shell) = &hearth.shell else {
         return;
     };
@@ -462,7 +479,12 @@ pub fn send_input(hearth: &Hearth, input: ShellInput) {
             action,
             pressed,
             time_ms,
-        } => shell.action(protocol_action(action), state(pressed), time_ms),
+        } => shell.action(
+            protocol_action(action),
+            state(pressed),
+            time_ms,
+            controller.and_then(|id| hearth.controller_objects.get(&id)),
+        ),
         ShellInput::SystemKey {
             key,
             pressed,
@@ -500,6 +522,15 @@ fn protocol_action(action: UiAction) -> hearth_shell_v1::Action {
         UiAction::Guide => hearth_shell_v1::Action::Guide,
         UiAction::Quick => hearth_shell_v1::Action::Quick,
     }
+}
+
+fn labels_of(labels: WEnum<hearth_shell_v1::ButtonLabels>) -> Option<ButtonLabels> {
+    Some(match labels.into_result().ok()? {
+        hearth_shell_v1::ButtonLabels::Position => ButtonLabels::Position,
+        hearth_shell_v1::ButtonLabels::Xbox => ButtonLabels::Xbox,
+        hearth_shell_v1::ButtonLabels::Playstation => ButtonLabels::PlayStation,
+        hearth_shell_v1::ButtonLabels::Nintendo => ButtonLabels::Nintendo,
+    })
 }
 
 fn protocol_labels(labels: ButtonLabels) -> hearth_shell_v1::ButtonLabels {

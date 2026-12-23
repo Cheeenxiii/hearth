@@ -9,6 +9,8 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::buttons::{ButtonsError, ConsoleButtons};
+
 /// Directory of the engine manifests shipped by the image.
 pub const ENGINES_DIR: &str = "/usr/share/hearth/engines";
 
@@ -24,10 +26,11 @@ pub enum SystemId {
     Ps1,
     Nds,
     N3ds,
+    Psp,
 }
 
 impl SystemId {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Gba,
         Self::Gb,
         Self::Gbc,
@@ -37,6 +40,7 @@ impl SystemId {
         Self::Ps1,
         Self::Nds,
         Self::N3ds,
+        Self::Psp,
     ];
 
     /// The id used in manifests and in the `{system}` placeholder.
@@ -51,6 +55,7 @@ impl SystemId {
             Self::Ps1 => "ps1",
             Self::Nds => "nds",
             Self::N3ds => "3ds",
+            Self::Psp => "psp",
         }
     }
 }
@@ -189,6 +194,7 @@ pub struct Engine {
     id: String,
     systems: Vec<SystemId>,
     saves: HashMap<SystemId, SystemSaves>,
+    buttons: HashMap<SystemId, ConsoleButtons>,
     /// Absolute path of the program, `exec[0]`.
     program: String,
     /// `exec[1..]`.
@@ -205,6 +211,8 @@ impl Engine {
             exec: Vec<String>,
             #[serde(default)]
             saves: HashMap<String, SystemSaves>,
+            #[serde(default)]
+            buttons: HashMap<String, ConsoleButtons>,
         }
 
         if !is_engine_id(id) {
@@ -234,6 +242,17 @@ impl Engine {
             }
             saves.insert(system, system_saves);
         }
+        let mut buttons = HashMap::with_capacity(raw.buttons.len());
+        for (system, console) in raw.buttons {
+            let system: SystemId = system.parse().map_err(ManifestError::UnknownSystem)?;
+            if !systems.contains(&system) {
+                return Err(ManifestError::ButtonsOfUnlistedSystem(system));
+            }
+            console
+                .check()
+                .map_err(|error| ManifestError::Buttons { system, error })?;
+            buttons.insert(system, console);
+        }
         let mut exec = raw.exec.into_iter().map(Arg::parse);
         let program = match exec.next().transpose()? {
             None => return Err(ManifestError::EmptyExec),
@@ -244,6 +263,7 @@ impl Engine {
             id: id.to_owned(),
             systems,
             saves,
+            buttons,
             program,
             args: exec.collect::<Result<_, _>>()?,
         })
@@ -263,17 +283,29 @@ impl Engine {
         self.saves.get(&system)
     }
 
+    /// The buttons of `system`, if the manifest places them.
+    pub fn buttons(&self, system: SystemId) -> Option<&ConsoleButtons> {
+        self.buttons.get(&system)
+    }
+
     /// The fixed values that follow each occurrence of `flag` in the engine's
     /// arguments: `--option k=v` gives `k=v`. An occurrence followed by a
     /// placeholder gives none.
     pub fn flag_values(&self, flag: &str) -> Vec<&str> {
-        self.args
-            .windows(2)
-            .filter_map(|pair| match pair {
-                [Arg::Literal(name), Arg::Literal(value)] if name == flag => Some(value.as_str()),
-                _ => None,
-            })
+        self.fixed_flags()
+            .filter_map(|(name, value)| (name == flag).then_some(value))
             .collect()
+    }
+
+    /// The flags (`--<name>`) of the engine's arguments that a fixed value
+    /// follows, with that value, in order.
+    pub fn fixed_flags(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.args.windows(2).filter_map(|pair| match pair {
+            [Arg::Literal(name), Arg::Literal(value)] if name.starts_with("--") => {
+                Some((name.as_str(), value.as_str()))
+            }
+            _ => None,
+        })
     }
 
     /// Absolute path of the engine's program.
@@ -328,6 +360,13 @@ pub enum ManifestError {
     SavesOfUnlistedSystem(SystemId),
     #[error("no save medium for system {0}")]
     NoSaveMedium(SystemId),
+    #[error("buttons of system {0}, which is not listed")]
+    ButtonsOfUnlistedSystem(SystemId),
+    #[error("buttons of system {system}: {error}")]
+    Buttons {
+        system: SystemId,
+        error: ButtonsError,
+    },
     #[error("unknown placeholder {0}")]
     UnknownPlaceholder(String),
     #[error("empty exec")]
@@ -441,6 +480,7 @@ fn load_one(path: &Path) -> Result<Engine, ManifestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buttons::Position;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -477,12 +517,22 @@ exec = [
         assert_eq!(engine.flag_values("--core"), ["/usr/lib/core.so"]);
         assert!(engine.flag_values("--system").is_empty());
         assert!(engine.flag_values("--absent").is_empty());
+        assert_eq!(
+            engine.fixed_flags().collect::<Vec<_>>(),
+            [
+                ("--core", "/usr/lib/core.so"),
+                ("--option", "a=1"),
+                ("--option", "b=2")
+            ]
+        );
         Ok(())
     }
 
     #[test]
     fn system_ids_round_trip() -> TestResult {
-        let expected = ["gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds"];
+        let expected = [
+            "gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds", "psp",
+        ];
         assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
         for system in SystemId::ALL {
             assert_eq!(system.as_str().parse::<SystemId>()?, system);
@@ -616,6 +666,41 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             Engine::parse("e", &manifest),
             Err(ManifestError::Syntax(_))
         ));
+    }
+
+    #[test]
+    fn a_system_whose_buttons_are_not_placed_has_none() -> TestResult {
+        let placed = format!(
+            "{}[buttons.gba.original]\na = \"east\"\n",
+            manifest("\"gba\", \"nes\"")
+        );
+        let engine = Engine::parse("e", &placed)?;
+        assert!(engine.buttons(SystemId::Gba).is_some());
+        assert_eq!(engine.buttons(SystemId::Nes), None);
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_buttons_of_an_unlisted_system_or_at_one_place() {
+        let of_nes = format!(
+            "{}[buttons.nes.original]\na = \"east\"\n",
+            manifest("\"gba\"")
+        );
+        assert_eq!(
+            Engine::parse("e", &of_nes),
+            Err(ManifestError::ButtonsOfUnlistedSystem(SystemId::Nes))
+        );
+        let shared = format!(
+            "{}[buttons.gba.original]\na = \"east\"\nb = \"east\"\n",
+            manifest("\"gba\"")
+        );
+        assert_eq!(
+            Engine::parse("e", &shared),
+            Err(ManifestError::Buttons {
+                system: SystemId::Gba,
+                error: ButtonsError::SharedOriginalPlace(Position::East)
+            })
+        );
     }
 
     #[test]

@@ -11,7 +11,8 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
+    "--multitaps", "/usr/share/hearth/multitaps/blastem.toml",
     "--button", "west=b",
     "--button", "south=a",
     "--button", "east=r",
@@ -23,3 +24,19 @@ exec = [
 [saves.md]
 media = ["battery-ram"]
 resume_points = false
+
+[buttons.md.original]
+a = "west"
+b = "south"
+c = "east"
+x = "l1"
+y = "north"
+z = "r1"
+mode = "select"
+start = "start"
+
+# A six-button controller has more buttons than others have marks: C and Z go
+# to the shoulders, C under the right index as the third button of most games.
+[buttons.md.matching]
+c = "r1"
+z = "l1"

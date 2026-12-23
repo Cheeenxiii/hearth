@@ -10,10 +10,12 @@ use std::time::Instant;
 
 use anyhow::Context;
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::render_elements;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
-use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+};
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::{AsRenderElements, render_elements};
 use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Color32F, ImportAll, ImportMem, Renderer};
 use smithay::output::Output;
@@ -119,18 +121,23 @@ where
                 let geometry = toplevel.window.geometry();
                 let fit = hearth.fit(*window, *rect);
                 let origin = fit.origin.to_physical(1);
-                elements.extend(
-                    AsRenderElements::<R>::render_elements::<WaylandSurfaceRenderElement<R>>(
-                        &toplevel.window,
-                        renderer,
-                        origin - geometry.loc.to_physical(1),
-                        1.0.into(),
-                        *alpha,
-                    )
-                    .into_iter()
-                    .map(|element| RescaleRenderElement::from_element(element, origin, fit.scale))
-                    .map(OutputRenderElements::Window),
-                );
+                for (tree, at) in toplevel.trees() {
+                    elements.extend(
+                        render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+                            renderer,
+                            &tree,
+                            origin + (at - geometry.loc).to_physical(1),
+                            1.0,
+                            *alpha,
+                            Kind::Unspecified,
+                        )
+                        .into_iter()
+                        .map(|element| {
+                            RescaleRenderElement::from_element(element, origin, fit.scale)
+                        })
+                        .map(OutputRenderElements::Window),
+                    );
+                }
                 if matches!(toplevel.kind, ClientKind::Game(_))
                     && hearth.dialog_of(*window).is_none()
                     && !(geometry.size == rect.size && toplevel.is_opaque())
@@ -164,12 +171,22 @@ where
 mod tests {
     use super::*;
 
+    /// The design tokens the shell draws with.
+    const TOKENS: &str = include_str!("../../hearth-design/qml/Tokens.qml");
+
     #[test]
-    fn the_compositor_image_is_bg_base() {
-        let [r, g, b] =
-            [BG_BASE.r(), BG_BASE.g(), BG_BASE.b()].map(|value| (value * 255.0).round() as u8);
-        let token = format!("property color bgBase: \"#{r:02x}{g:02x}{b:02x}\"");
-        assert!(include_str!("../../hearth-design/qml/Tokens.qml").contains(&token));
+    fn the_compositor_image_is_the_design_systems_bg_base() {
+        let channel = |value: f32| (value * 255.0).round() as u8;
+        let token = format!(
+            "readonly property color bgBase: \"#{:02x}{:02x}{:02x}\"",
+            channel(BG_BASE.r()),
+            channel(BG_BASE.g()),
+            channel(BG_BASE.b())
+        );
+        assert!(
+            TOKENS.lines().any(|line| line.trim() == token),
+            "Tokens.qml has no line `{token}`"
+        );
         assert_eq!(BG_BASE.a(), 1.0);
     }
 }

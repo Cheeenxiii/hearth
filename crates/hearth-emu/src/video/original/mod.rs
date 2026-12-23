@@ -9,7 +9,6 @@
 
 mod cache;
 mod handheld;
-mod pass;
 mod settle;
 mod television;
 mod timing;
@@ -20,13 +19,12 @@ use anyhow::Context as _;
 
 pub use self::cache::Cache;
 use self::handheld::Lcd;
-pub use self::pass::Image;
-use self::pass::{Filter, Format, Pass, Target, Wrap};
 pub use self::settle::{Probe, Settled, settle};
 use self::television::Television;
+use super::pass::{Filter, Format, Image, Pass, Target, Wrap};
 use super::renderer::texel_function;
-use super::rendering::{self, Level, Rendering};
-use crate::libretro::PixelFormat;
+use super::rendering::{self, Handheld, Level, Rendering};
+use crate::libretro::FrameFormat;
 
 /// What the passes of a chain are given.
 struct Scene<'a> {
@@ -67,7 +65,7 @@ pub struct Picture {
 }
 
 impl Original {
-    fn new(gl: &Rc<glow::Context>, format: PixelFormat, chain: Chain) -> anyhow::Result<Original> {
+    fn new(gl: &Rc<glow::Context>, format: FrameFormat, chain: Chain) -> anyhow::Result<Original> {
         // SAFETY: the context is current on this thread, and every object
         // created here belongs to it.
         let decode = unsafe {
@@ -89,7 +87,7 @@ impl Original {
 
     fn television(
         gl: &Rc<glow::Context>,
-        format: PixelFormat,
+        format: FrameFormat,
         phase_per_scanline: f32,
         level: Level,
     ) -> anyhow::Result<Original> {
@@ -98,10 +96,30 @@ impl Original {
         Original::new(gl, format, Chain::Television(Box::new(television)))
     }
 
-    fn lcd(gl: &Rc<glow::Context>, format: PixelFormat) -> anyhow::Result<Original> {
+    fn lcd(
+        gl: &Rc<glow::Context>,
+        format: FrameFormat,
+        handheld: Handheld,
+    ) -> anyhow::Result<Original> {
         // SAFETY: the context is current on this thread.
-        let lcd = unsafe { Lcd::new(gl)? };
+        let lcd = unsafe { Lcd::new(gl, handheld)? };
         Original::new(gl, format, Chain::Lcd(Box::new(lcd)))
+    }
+
+    /// The game drew a frame, or kept the one it had for another.
+    pub fn frame_passed(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_passed(),
+            Chain::Television(_) => {}
+        }
+    }
+
+    /// The game is paused on its latest frame.
+    pub fn frame_stays(&mut self) {
+        match &mut self.chain {
+            Chain::Lcd(lcd) => lcd.frame_stays(),
+            Chain::Television(_) => {}
+        }
     }
 
     /// Draws the picture of `frame`, the core's texture, as the screen

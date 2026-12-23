@@ -14,13 +14,17 @@ use crate::xpad::Pad;
 /// How long a press is held, and the pause after it, so that each report
 /// travels through InputPlumber before the next.
 const PRESS_TIME: Duration = Duration::from_millis(100);
+/// How long a hold lasts: more than the 500 ms after which the shell opens the menu.
+const HOLD_TIME: Duration = Duration::from_secs(1);
 
 /// A control pressed and released, as the shell's actions name them.
 #[derive(Clone, Copy, Debug)]
 pub enum Press {
     A,
     Home,
+    Up,
     Down,
+    Right,
 }
 
 impl Press {
@@ -29,8 +33,14 @@ impl Press {
         match self {
             Self::A => InputEvent::new(EventType::KEY.0, KeyCode::BTN_SOUTH.0, value),
             Self::Home => InputEvent::new(EventType::KEY.0, KeyCode::BTN_MODE.0, value),
+            Self::Up => {
+                InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0Y.0, -value)
+            }
             Self::Down => {
                 InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0Y.0, value)
+            }
+            Self::Right => {
+                InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_HAT0X.0, value)
             }
         }
     }
@@ -64,10 +74,18 @@ impl Controller {
     }
 
     pub fn press(&mut self, press: Press) -> Result<()> {
-        for pressed in [true, false] {
+        self.press_for(press, PRESS_TIME)
+    }
+
+    pub fn hold(&mut self, press: Press) -> Result<()> {
+        self.press_for(press, HOLD_TIME)
+    }
+
+    fn press_for(&mut self, press: Press, length: Duration) -> Result<()> {
+        for (pressed, pause) in [(true, length), (false, PRESS_TIME)] {
             self.pad.apply(&press.event(pressed));
             self.send()?;
-            thread::sleep(PRESS_TIME);
+            thread::sleep(pause);
         }
         Ok(())
     }

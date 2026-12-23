@@ -2,8 +2,8 @@
 # The image carries only /usr, so its /etc becomes the factory defaults that
 # systemd-tmpfiles copies into /etc at boot (usr/lib/tmpfiles.d/hearth-etc.conf).
 # Left out: what systemd creates at boot (machine ID, users and groups from
-# sysusers.d), unit enablement, which lives in /usr (ADR 0019), and caches built
-# for this tree.
+# sysusers.d; the link to the resolver's resolv.conf), unit enablement, which
+# lives in /usr (ADR 0019), and caches built for this tree.
 set -eu
 
 # mkosi compiles the hardware database before it copies in the files of the
@@ -16,6 +16,7 @@ cp --archive /etc/. "$factory/"
 cd "$factory"
 rm -rf \
     machine-id \
+    resolv.conf \
     passwd passwd- group group- shadow shadow- gshadow gshadow- .pwd.lock \
     systemd/system systemd/user \
     ld.so.cache

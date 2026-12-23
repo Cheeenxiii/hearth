@@ -1,0 +1,49 @@
+From 5cc2b05bb0438660032378b876b406e9e611e599 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:33:32 +0000
+Subject: [PATCH 4/4] Crash when the emulated console fails
+
+A broken exception table and a game that asks for the console's Game Boy
+Advance mode ended the core as if the game had turned the console off, which
+the frontend cannot tell from a game that is over.
+---
+ src/libretro/platform/platform.cpp | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/src/libretro/platform/platform.cpp b/src/libretro/platform/platform.cpp
+index 383ee69..50bc9ab 100644
+--- a/src/libretro/platform/platform.cpp
++++ b/src/libretro/platform/platform.cpp
+@@ -17,6 +17,7 @@
+ #include <array>
+ #include <cstdarg>
+ #include <cstdio>
++#include <cstdlib>
+ #include <memory>
+ 
+ #include <gfx/scaler/scaler.h>
+@@ -42,19 +43,17 @@ void Platform::SignalStop(Platform::StopReason reason, void* userdata) {
+     retro::debug("Platform::SignalStop({})\n", reason);
+     switch (reason) {
+         case StopReason::BadExceptionRegion:
+-            retro::set_error_message("An internal error occurred in the emulated console.");
+-            retro::shutdown();
+-            break;
++            retro::error("An internal error occurred in the emulated console.");
++            std::abort();
+         case StopReason::GBAModeNotSupported:
+-            retro::set_error_message("GBA mode is not supported. Use a GBA core instead.");
+-            retro::shutdown();
+-            break;
++            retro::error("GBA mode is not supported. Use a GBA core instead.");
++            std::abort();
+         case StopReason::PowerOff:
+             retro::shutdown();
+             break;
+         default:
+             break;
+-            // no-op; not every stop reason needs a message shown to the user
++            // no-op; the console was asked to stop
+     }
+ }
+ 

@@ -19,8 +19,10 @@ Item {
     readonly property real tile: metrics.libraryTileWidth(width)
     readonly property real cellWidth: tile + metrics.libraryGapX
     readonly property real cellHeight: tile + metrics.libraryGapY
-    // The focus ring stays inside the clipped grid.
-    readonly property real ringRoom: metrics.focusGap + metrics.focusRingWidth
+    // The focus ring stays inside the clipped grid, around a tile grown.
+    readonly property real ringRoom: (metrics.focusGap + metrics.focusRingWidth) * Tokens.launchScale + tile * (Tokens.launchScale - 1) / 2
+    // What stays behind fades while a game takes the screen.
+    readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
     // The focused row stays fully visible, with part of the next row
     // showing below it when there is one.
@@ -68,6 +70,8 @@ Item {
         currentIndex: root.shell.libraryFocus
         highlightFollowsCurrentItem: false
         contentY: scroll - topMargin
+        // A game imported before the focused one may add a grid row.
+        onContentHeightChanged: root.followFocus()
         transform: Nudge {
             id: nudge
 
@@ -75,7 +79,7 @@ Item {
         }
 
         Behavior on scroll {
-            enabled: !root.shell.reducedMotion
+            enabled: !Motion.reduced
 
             SpringAnimation {
                 spring: Tokens.scrollSpring
@@ -87,15 +91,28 @@ Item {
             id: cell
 
             required property int index
+            required property int game
             required property string name
             required property int hue
             required property url cover
             readonly property bool focused: root.showsFocus && index === root.shell.libraryFocus
+            readonly property bool launched: game === root.shell.launchedGame
 
+            z: focused || launched ? 1 : 0
+            opacity: launched ? 1 : root.restOpacity
             width: root.cellWidth
             height: root.cellHeight
 
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Tokens.durationSlow
+                    easing.type: Tokens.easingMove
+                }
+            }
+
             GameTile {
+                id: tile
+
                 width: root.tile
                 height: root.tile
                 metrics: root.metrics
@@ -103,16 +120,24 @@ Item {
                 hue: cell.hue
                 cover: cell.cover
                 titleStyle: UiText.Label
-                paused: cell.index === root.shell.suspendedGame
-                spinner: cell.index === root.shell.spinnerGame
+                paused: cell.game === root.shell.suspendedGame && !cell.launched
+                spinner: cell.game === root.shell.spinnerGame
                 focused: cell.focused
+                transform: Lift {
+                    id: lift
+
+                    target: tile
+                    focused: cell.focused
+                    launched: cell.launched
+                    focusScale: Tokens.tileFocusScale
+                }
             }
 
             // The focused tile's caption: its title, which a tile without art
             // already shows inside it. The play time line comes with play
             // time in the view.
             UiText {
-                y: root.tile + root.metrics.space3
+                y: root.tile * (1 + lift.level) / 2 + root.metrics.space3
                 width: root.tile
                 visible: cell.focused && cell.cover.toString() !== ""
                 metrics: root.metrics
@@ -123,11 +148,10 @@ Item {
         }
     }
 
-    // Empty: text only. The button to the help page on preparing a drive
-    // comes with that page.
+    // Empty: text only.
     Column {
         anchors.centerIn: parent
-        visible: root.shell.rowCount() === 0
+        visible: root.shell.libraryGames === 0
         spacing: root.metrics.space4
 
         UiText {

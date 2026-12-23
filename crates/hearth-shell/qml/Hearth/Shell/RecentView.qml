@@ -17,6 +17,8 @@ Item {
     // Whether the view has the focus, and its edges answer.
     property bool active: false
 
+    // Whether a button has the focus, of the system row or the profile button,
+    // rather than the recent row.
     readonly property bool inSystemRow: shell.systemFocus !== Shell.NoButton
     readonly property int tiles: shell.recentSlots
     readonly property int focusIndex: shell.recentFocus
@@ -35,6 +37,8 @@ Item {
     property int first: 0
     property real scroll: first * step
     property int loadingCovers: 0
+    // What stays behind fades while a game takes the screen.
+    readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
     // Scrolls as little as keeps the focused tile between the margins.
     function followFocus() {
@@ -50,7 +54,7 @@ Item {
     onFitChanged: followFocus()
     onTilesChanged: followFocus()
     Behavior on scroll {
-        enabled: !root.shell.reducedMotion
+        enabled: !Motion.reduced
 
         SpringAnimation {
             spring: Tokens.scrollSpring
@@ -78,13 +82,23 @@ Item {
                 readonly property bool focused: root.showsFocus && !root.inSystemRow && index === root.focusIndex
                 readonly property int game: index < root.shell.recentGames.length ? root.shell.recentGames[index] : -1
                 readonly property bool library: root.shell.libraryTile && index === root.tiles - 1
+                readonly property bool launched: game >= 0 && game === root.shell.launchedGame
 
+                z: focused || launched ? 1 : 0
+                opacity: launched ? 1 : root.restOpacity
                 width: root.metrics.homeTile
                 height: root.metrics.homeTile
 
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Tokens.durationSlow
+                        easing.type: Tokens.easingMove
+                    }
+                }
+
                 // The title, over the focused tile and clear of its ring.
                 UiText {
-                    y: -root.metrics.focusGap - root.metrics.focusRingWidth - root.metrics.space3 - height
+                    y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
                     width: parent.width
                     metrics: root.metrics
                     textStyle: UiText.Label
@@ -99,32 +113,44 @@ Item {
                     }
                 }
 
-                GameTile {
+                Item {
                     anchors.fill: parent
-                    visible: slot.game >= 0
-                    metrics: root.metrics
-                    name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                    hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
-                    cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
-                    paused: slot.game >= 0 && slot.game === root.shell.suspendedGame
-                    spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
-                    focused: slot.focused
-                    onLoadingChanged: root.loadingCovers += loading ? 1 : -1
-                }
+                    transform: Lift {
+                        id: lift
 
-                LibraryTile {
-                    anchors.fill: parent
-                    visible: slot.library
-                    metrics: root.metrics
-                    count: root.shell.rowCount()
-                    focused: slot.focused
-                }
+                        target: slot
+                        focused: slot.focused
+                        launched: slot.launched
+                        focusScale: Tokens.tileFocusScale
+                    }
 
-                EmptySlot {
-                    anchors.fill: parent
-                    visible: slot.game < 0 && !slot.library
-                    metrics: root.metrics
-                    focused: slot.focused
+                    GameTile {
+                        anchors.fill: parent
+                        visible: slot.game >= 0
+                        metrics: root.metrics
+                        name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                        hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
+                        cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
+                        paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
+                        spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
+                        focused: slot.focused
+                        onLoadingChanged: root.loadingCovers += loading ? 1 : -1
+                    }
+
+                    LibraryTile {
+                        anchors.fill: parent
+                        visible: slot.library
+                        metrics: root.metrics
+                        count: root.shell.libraryGames
+                        focused: slot.focused
+                    }
+
+                    EmptySlot {
+                        anchors.fill: parent
+                        visible: slot.game < 0 && !slot.library
+                        metrics: root.metrics
+                        focused: slot.focused
+                    }
                 }
             }
         }
@@ -133,24 +159,44 @@ Item {
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.systemRowTop - root.metrics.space3
-        width: settings.width + 2 * root.metrics.space3
-        height: settings.height + 2 * root.metrics.space3
-        radius: root.metrics.radiusDialog
+        width: buttons.width + 2 * root.metrics.space3
+        height: buttons.height + 2 * root.metrics.space3
+        radius: height / 2
         color: Tokens.bgRaised
+        opacity: root.restOpacity
         transform: Nudge {
             id: systemNudge
 
             metrics: root.metrics
         }
 
-        SystemButton {
-            id: settings
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+
+        Row {
+            id: buttons
 
             anchors.centerIn: parent
-            metrics: root.metrics
-            icon: "gear-six"
-            text: qsTr("Settings")
-            focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+            spacing: root.metrics.systemButtonGap
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "download-simple"
+                //: A button of home: opens the import of games from a USB drive.
+                text: qsTr("Import")
+                focused: root.showsFocus && root.shell.systemFocus === Shell.ImportButton
+            }
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "gear-six"
+                text: qsTr("Settings")
+                focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+            }
         }
     }
 

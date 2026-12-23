@@ -3,23 +3,26 @@
 //! or of a ZIP archive. Decisions are recorded in `docs/adr/0021-game-visuals.md`.
 //!
 //! A cover is checked before it is shown or installed: a PNG or JPEG image of at most
-//! [`COVER_LIMIT`] bytes, no side over [`SIDE_LIMIT`] pixels, and not animated. Only the
-//! headers are read; decoding is the shell's.
+//! [`COVER_LIMIT`] bytes, no side over [`SIDE_LIMIT`] pixels, not animated, and a JPEG of
+//! at most [`SCAN_LIMIT`] scans. Only the structure is read; decoding is the shell's.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::fs::File;
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use crate::files::At;
 use crate::format;
-use crate::package::{self, Archive, PackageError};
+use crate::package::{Archive, PackageError};
 
 /// Largest cover image accepted, in bytes.
 pub(crate) const COVER_LIMIT: u64 = 8 * 1024 * 1024;
 
 /// Longest side of a cover accepted, in pixels.
 pub(crate) const SIDE_LIMIT: u32 = 4096;
+
+/// Most scans of a JPEG cover accepted. A decoder passes over the whole image for each
+/// scan, which can take a few bytes of the file; progressive encoders write about ten.
+const SCAN_LIMIT: usize = 100;
 
 /// Image formats of covers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,9 +90,15 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 /// The size of a JPEG image, from its first start-of-frame segment, `None` when it is
 /// malformed or not 8-bit Huffman-coded baseline, extended or progressive (`SOF0` to
-/// `SOF2`).
+/// `SOF2`), or when it may have more than [`SCAN_LIMIT`] scans. Every start-of-scan
+/// marker counts wherever it stands, so that a decoder which recovers from malformed
+/// segments never finds more scans than were counted.
 /// A height of zero, deferred to a later segment, is returned as such and refused.
 fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let scans = bytes.windows(2).filter(|pair| *pair == [0xff, 0xda]);
+    if scans.count() > SCAN_LIMIT {
+        return None;
+    }
     let mut at = bytes.strip_prefix(&[0xff, 0xd8])?;
     loop {
         let marker_at = at.iter().position(|&byte| byte != 0xff)?;
@@ -131,18 +140,10 @@ fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
 /// Where a candidate's cover is, and its format.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Cover {
-    pub at: CoverAt,
+    pub at: At,
     pub art: ArtFormat,
     /// Named by the candidate's package, so a cover that fails damages the package.
     pub declared: bool,
-}
-
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum CoverAt {
-    /// A file on the drive.
-    File(PathBuf),
-    /// An entry of the archive at the candidate's path.
-    Entry(usize),
 }
 
 impl Cover {
@@ -155,31 +156,12 @@ impl Cover {
         source: &Path,
         archive: Option<&mut Archive>,
     ) -> Result<Vec<u8>, PackageError> {
-        let bytes = match &self.at {
-            CoverAt::File(path) => read_limited(File::open(path).map_err(package::from_io)?)?,
-            CoverAt::Entry(index) => {
-                let mut opened = None;
-                let archive = match archive {
-                    Some(archive) => archive,
-                    None => opened.insert(package::open(source)?),
-                };
-                read_limited(archive.by_index(*index).map_err(package::from_zip)?)?
-            }
-        };
+        let bytes = self.at.read(source, archive, COVER_LIMIT + 1)?;
         if bytes.len() as u64 > COVER_LIMIT || !self.art.accepts(&bytes) {
             return Err(PackageError::Damaged);
         }
         Ok(bytes)
     }
-}
-
-fn read_limited(reader: impl Read) -> Result<Vec<u8>, PackageError> {
-    let mut bytes = Vec::new();
-    reader
-        .take(COVER_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(package::from_io)?;
-    Ok(bytes)
 }
 
 /// The images of one folder, by lowercase name without extension, so that a game file
@@ -307,6 +289,20 @@ mod tests {
         assert!(!ArtFormat::Png.accepts(&truncated[..truncated.len() - 10]));
         assert!(!ArtFormat::Jpeg.accepts(&jpeg(512, 512)[..12]));
         assert!(!ArtFormat::Png.accepts(b"\x89PNG\r\n\x1a\n\xff\xff\xff\xffIHDR"));
+    }
+
+    #[test]
+    fn a_jpeg_with_too_many_scans_is_refused() {
+        let with_scans = |count: usize| {
+            let mut bytes = jpeg(4096, 4096);
+            for _ in 0..count {
+                bytes.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0, 0]);
+            }
+            bytes.extend([0xff, 0xd9]);
+            bytes
+        };
+        assert!(ArtFormat::Jpeg.accepts(&with_scans(SCAN_LIMIT)));
+        assert!(!ArtFormat::Jpeg.accepts(&with_scans(SCAN_LIMIT + 1)));
     }
 
     #[test]

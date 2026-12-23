@@ -2,14 +2,14 @@
 
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSetRef, EventType, InputEvent, KeyCode};
 
-use super::layout::{Layout, id};
+use super::layout::{Layout, Position, Side, id};
 
 /// Trigger travel, in thousandths of the axis range, at which a trigger counts
 /// as pressed, and below which it counts as released again.
 const TRIGGER_PRESS: i64 = 300;
 const TRIGGER_RELEASE: i64 = 200;
 
-/// How far the left stick is pushed, in thousandths of its travel, when it
+/// How far a stick is pushed, in thousandths of its travel, when it
 /// starts to move the D-pad, and below which it lets go.
 const STICK_PRESS: i64 = 500;
 const STICK_RELEASE: i64 = 400;
@@ -32,6 +32,35 @@ const BUTTON_KEYS: [KeyCode; 10] = [
     KeyCode::BTN_START,
 ];
 
+/// USB vendor id of Sony.
+const SONY: u16 = 0x054c;
+
+/// Which of the left and top face buttons `BTN_WEST` and `BTN_NORTH` are. The
+/// kernel's gamepad specification says it in their names, but its xpad driver
+/// and most others give the codes to the X and Y of an Xbox controller, which
+/// are at the left and at the top.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FaceCodes {
+    /// `BTN_NORTH` is the left button and `BTN_WEST` the top one.
+    #[default]
+    Xbox,
+    /// The codes are those of the positions.
+    Positions,
+}
+
+impl FaceCodes {
+    /// The codes of the drivers for the gamepads of `vendor`. Only Sony's
+    /// follow the specification among those InputPlumber's virtual gamepads
+    /// get; SDL tells them apart the same way.
+    pub fn of_vendor(vendor: u16) -> FaceCodes {
+        if vendor == SONY {
+            FaceCodes::Positions
+        } else {
+            FaceCodes::Xbox
+        }
+    }
+}
+
 /// State of one analog stick in the libretro range, y positive downwards.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stick {
@@ -48,10 +77,20 @@ pub struct Pad {
     /// pressed (B=0, Y=1, SELECT=2, START=3, UP=4, DOWN=5, LEFT=6, RIGHT=7,
     /// A=8, X=9, L=10, R=11, L2=12, R2=13, L3=14, R3=15).
     pub buttons: u16,
+    /// The controls held, whatever they press in the game, each as the
+    /// RetroPad button of its position.
+    pub held: u16,
     /// Left analog stick.
     pub left: Stick,
     /// Right analog stick.
     pub right: Stick,
+}
+
+impl Pad {
+    /// Whether the button at `position` is held.
+    pub fn holds(&self, position: Position) -> bool {
+        self.held & position.mask() != 0
+    }
 }
 
 /// The reported range of one absolute axis.
@@ -122,11 +161,10 @@ impl Ranges {
 /// Folds the events of one gamepad into a [`Pad`].
 #[derive(Clone, Debug, Default)]
 pub struct Mapper {
+    face_codes: FaceCodes,
     layout: Layout,
     pad: Pad,
-    /// The controls held, each as the RetroPad button of its position.
-    held: u16,
-    /// The D-pad directions the left stick is pushed towards.
+    /// The D-pad directions the stick that moves it is pushed towards.
     stick: u16,
     ranges: Ranges,
     l2: bool,
@@ -137,11 +175,13 @@ impl Mapper {
     /// Builds the state from a snapshot of the kernel's view of a device: the
     /// pressed keys and every absolute axis with its range and current value.
     pub fn from_snapshot(
+        face_codes: FaceCodes,
         layout: Layout,
         keys: &AttributeSetRef<KeyCode>,
         axes: &[(AbsoluteAxisCode, AbsInfo)],
     ) -> Self {
         let mut mapper = Self {
+            face_codes,
             layout,
             ..Self::default()
         };
@@ -178,9 +218,9 @@ impl Mapper {
     fn set_button(&mut self, button: u16, pressed: bool) {
         let mask = 1 << button;
         if pressed {
-            self.held |= mask;
+            self.pad.held |= mask;
         } else {
-            self.held &= !mask;
+            self.pad.held &= !mask;
         }
         self.update_buttons();
     }
@@ -188,26 +228,35 @@ impl Mapper {
     /// The D-pad wins over the stick, so that a game never sees two opposite
     /// directions, which no original controller could send.
     fn update_buttons(&mut self) {
-        let stick = if self.held & DPAD == 0 { self.stick } else { 0 };
-        self.pad.buttons = self.layout.buttons(self.held) | stick;
+        let stick = if self.pad.held & DPAD == 0 {
+            self.stick
+        } else {
+            0
+        };
+        self.pad.buttons = self.layout.buttons(self.pad.held) | stick;
     }
 
-    /// Follows the left stick with the D-pad directions, when the layout asks
-    /// for it.
+    /// Follows a stick with the D-pad directions, when the layout asks for it.
     fn move_dpad(&mut self) {
-        if !self.layout.stick_moves_dpad {
-            return;
-        }
-        self.stick = directions(self.pad.left, self.stick != 0);
+        let stick = match self.layout.dpad_stick {
+            Some(Side::Left) => self.pad.left,
+            Some(Side::Right) => self.pad.right,
+            None => return,
+        };
+        self.stick = directions(stick, self.stick != 0);
         self.update_buttons();
     }
 
     fn key(&mut self, key: KeyCode, pressed: bool) {
+        let (left, top) = match self.face_codes {
+            FaceCodes::Xbox => (KeyCode::BTN_NORTH, KeyCode::BTN_WEST),
+            FaceCodes::Positions => (KeyCode::BTN_WEST, KeyCode::BTN_NORTH),
+        };
         let button = match key {
             KeyCode::BTN_SOUTH => id::B,
             KeyCode::BTN_EAST => id::A,
-            KeyCode::BTN_WEST => id::Y,
-            KeyCode::BTN_NORTH => id::X,
+            key if key == left => id::Y,
+            key if key == top => id::X,
             KeyCode::BTN_TL => id::L,
             KeyCode::BTN_TR => id::R,
             KeyCode::BTN_THUMBL => id::L3,
@@ -310,7 +359,7 @@ mod tests {
             .iter()
             .map(|(axis, range)| (*axis, info(0, *range)))
             .collect();
-        Mapper::from_snapshot(layout, &AttributeSet::new(), &axes)
+        Mapper::from_snapshot(FaceCodes::default(), layout, &AttributeSet::new(), &axes)
     }
 
     fn key(code: KeyCode, value: i32) -> InputEvent {
@@ -326,8 +375,8 @@ mod tests {
         let cases = [
             (KeyCode::BTN_SOUTH, id::B),
             (KeyCode::BTN_EAST, id::A),
-            (KeyCode::BTN_WEST, id::Y),
-            (KeyCode::BTN_NORTH, id::X),
+            (KeyCode::BTN_NORTH, id::Y),
+            (KeyCode::BTN_WEST, id::X),
             (KeyCode::BTN_TL, id::L),
             (KeyCode::BTN_TR, id::R),
             (KeyCode::BTN_THUMBL, id::L3),
@@ -344,6 +393,21 @@ mod tests {
             mapper.apply(key(code, 0));
             assert_eq!(mapper.pad().buttons, 0, "release {code:?}");
         }
+    }
+
+    #[test]
+    fn a_sony_gamepad_names_the_left_and_top_buttons_by_position() {
+        let mapped = |vendor, code| {
+            let keys = AttributeSet::from_iter([code]);
+            let face_codes = FaceCodes::of_vendor(vendor);
+            Mapper::from_snapshot(face_codes, Layout::default(), &keys, &[])
+                .pad()
+                .buttons
+        };
+        assert_eq!(mapped(0x054c, KeyCode::BTN_WEST), 1 << id::Y);
+        assert_eq!(mapped(0x054c, KeyCode::BTN_NORTH), 1 << id::X);
+        assert_eq!(mapped(0x045e, KeyCode::BTN_WEST), 1 << id::X);
+        assert_eq!(mapped(0x045e, KeyCode::BTN_NORTH), 1 << id::Y);
     }
 
     #[test]
@@ -480,7 +544,7 @@ mod tests {
             (AbsoluteAxisCode::ABS_RZ, info(255, (0, 255))),
             (AbsoluteAxisCode::ABS_HAT0X, info(1, (-1, 1))),
         ];
-        let mapper = Mapper::from_snapshot(Layout::default(), &keys, &axes);
+        let mapper = Mapper::from_snapshot(FaceCodes::default(), Layout::default(), &keys, &axes);
         assert_eq!(
             mapper.pad().buttons,
             1 << id::B | 1 << id::R2 | 1 << id::RIGHT
@@ -491,7 +555,7 @@ mod tests {
     /// A pad whose left stick moves the D-pad.
     fn stick_mapper() -> Mapper {
         mapper_with(
-            Layout::new(&[], true),
+            Layout::new(&[], Some(Side::Left)),
             &[
                 (AbsoluteAxisCode::ABS_X, SIGNED),
                 (AbsoluteAxisCode::ABS_Y, SIGNED),
@@ -552,6 +616,21 @@ mod tests {
     }
 
     #[test]
+    fn the_right_stick_moves_the_dpad_when_the_layout_says_so() {
+        let mut mapper = mapper_with(
+            Layout::new(&[], Some(Side::Right)),
+            &[
+                (AbsoluteAxisCode::ABS_X, SIGNED),
+                (AbsoluteAxisCode::ABS_RY, SIGNED),
+            ],
+        );
+        mapper.apply(abs(AbsoluteAxisCode::ABS_X, 30000));
+        assert_eq!(mapper.pad().buttons, 0);
+        mapper.apply(abs(AbsoluteAxisCode::ABS_RY, -30000));
+        assert_eq!(mapper.pad().buttons, 1 << id::UP);
+    }
+
+    #[test]
     fn the_left_stick_leaves_the_dpad_alone_by_default() {
         let mut mapper = mapper(&[(AbsoluteAxisCode::ABS_X, SIGNED)]);
         mapper.apply(abs(AbsoluteAxisCode::ABS_X, 32767));
@@ -560,7 +639,7 @@ mod tests {
 
     #[test]
     fn the_layout_applies_to_buttons_and_not_to_the_state_they_keep() -> Result<(), String> {
-        let layout = Layout::new(&["south=a".parse()?, "west=b".parse()?], false);
+        let layout = Layout::new(&["south=a".parse()?, "west=b".parse()?], None);
         let mut mapper = mapper_with(layout, &[]);
         mapper.apply(key(KeyCode::BTN_SOUTH, 1));
         mapper.apply(key(KeyCode::BTN_EAST, 1));
@@ -568,7 +647,7 @@ mod tests {
         mapper.apply(key(KeyCode::BTN_SOUTH, 0));
         assert_eq!(mapper.pad().buttons, 1 << id::A, "east still holds it");
         mapper.apply(key(KeyCode::BTN_EAST, 0));
-        mapper.apply(key(KeyCode::BTN_WEST, 1));
+        mapper.apply(key(KeyCode::BTN_NORTH, 1));
         assert_eq!(mapper.pad().buttons, 1 << id::B);
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! Draws core frames with OpenGL ES 3.
 //!
-//! A frame goes from the core's buffer straight into a texture; the GPU
+//! A frame goes from the core's buffer straight into a texture, or is copied
+//! from the texture the core drew it in with the GPU; the GPU
 //! converts its pixel format and scales it. Sharp-bilinear filtering keeps
 //! each source pixel a solid block and blends only the one-screen-pixel seam
 //! between blocks, so the picture is crisp at any size without uneven pixels;
@@ -10,16 +11,18 @@
 
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
+use hearth_engine::{Picture, PictureSettings, Surround};
 
 use std::rc::Rc;
 use std::time::Duration;
 
 use super::fill::Fill;
+use super::hardware::{Copier, create_texture};
 use super::original::{self, Cache, Original, Probe, Settled};
+use super::pass::Image;
 use super::rendering::{Inputs, Kind, Rendering, State};
-use crate::libretro::{Frame, PixelFormat};
+use crate::libretro::{Frame, FrameFormat, HardwareFrame, PixelFormat};
 use crate::video::layout::{self, Rect};
-use crate::video::{Picture, PictureSettings, Surround};
 
 const VERTEX_SHADER: &str = r"#version 300 es
 uniform vec2 crop;
@@ -62,21 +65,25 @@ void main() {
 
 /// Decoding of one texel, per pixel format. 16-bit formats are uploaded as
 /// integers because OpenGL ES has no filterable layout for `0RGB1555`.
-pub(super) fn texel_function(format: PixelFormat) -> &'static str {
+pub(super) fn texel_function(format: FrameFormat) -> &'static str {
     match format {
-        PixelFormat::Xrgb8888 => {
+        FrameFormat::Memory(PixelFormat::Xrgb8888) => {
             // Little-endian `XRGB8888` reaches the texture as B, G, R, X.
             r"uniform sampler2D frame;
 vec3 texel(ivec2 p) { return texelFetch(frame, p, 0).bgr; }"
         }
-        PixelFormat::Rgb565 => {
+        FrameFormat::Gpu => {
+            r"uniform sampler2D frame;
+vec3 texel(ivec2 p) { return texelFetch(frame, p, 0).rgb; }"
+        }
+        FrameFormat::Memory(PixelFormat::Rgb565) => {
             r"uniform highp usampler2D frame;
 vec3 texel(ivec2 p) {
     uint v = texelFetch(frame, p, 0).r;
     return vec3(float(v >> 11u), float((v >> 5u) & 63u), float(v & 31u)) / vec3(31.0, 63.0, 31.0);
 }"
         }
-        PixelFormat::Xrgb1555 => {
+        FrameFormat::Memory(PixelFormat::Xrgb1555) => {
             r"uniform highp usampler2D frame;
 vec3 texel(ivec2 p) {
     uint v = texelFetch(frame, p, 0).r;
@@ -107,7 +114,7 @@ struct Blit {
 impl Blit {
     /// # Safety
     /// The context is current.
-    unsafe fn draw(self, gl: &glow::Context, picture: original::Image, crop: (f32, f32)) {
+    unsafe fn draw(self, gl: &glow::Context, picture: Image, crop: (f32, f32)) {
         // SAFETY: guaranteed by the caller.
         unsafe {
             gl.use_program(Some(self.program));
@@ -164,7 +171,7 @@ impl Scene {
 }
 
 pub struct Renderer {
-    format: PixelFormat,
+    format: FrameFormat,
     scene: Scene,
     blit: Blit,
     /// The screen the game was made for, once settled.
@@ -172,12 +179,14 @@ pub struct Renderer {
     vertex_array: glow::VertexArray,
     fill: Fill,
     texture: Option<Texture>,
+    /// For the frames of a core that draws with the GPU.
+    copier: Option<Copier>,
     /// Size of the last frame uploaded, in pixels.
     frame: Option<(u32, u32)>,
 }
 
 impl Renderer {
-    pub fn new(gl: &glow::Context, format: PixelFormat) -> anyhow::Result<Renderer> {
+    pub fn new(gl: &Rc<glow::Context>, format: FrameFormat) -> anyhow::Result<Renderer> {
         let fragment = format!(
             "#version 300 es\n{PRECISION}{}\n{FRAGMENT_SHADER}",
             texel_function(format)
@@ -217,6 +226,7 @@ impl Renderer {
                 vertex_array,
                 fill: Fill::new(gl)?,
                 texture: None,
+                copier: None,
                 frame: None,
             })
         }
@@ -224,10 +234,10 @@ impl Renderer {
 
     /// Copies `frame` from the core's memory into the texture.
     pub fn upload(&mut self, gl: &glow::Context, frame: &Frame<'_>) -> anyhow::Result<()> {
-        if frame.format != self.format {
+        if self.format != FrameFormat::Memory(frame.format) {
             bail!("the core changed its pixel format after loading");
         }
-        let bytes = self.format.bytes_per_pixel();
+        let bytes = frame.format.bytes_per_pixel();
         if !frame.pitch.is_multiple_of(bytes) {
             bail!(
                 "the frame pitch {} is not a whole number of pixels",
@@ -239,7 +249,7 @@ impl Renderer {
             i32::try_from(frame.width).context("frame width")?,
             i32::try_from(frame.height).context("frame height")?,
         );
-        let (internal, layout, kind) = match self.format {
+        let (internal, layout, kind) = match frame.format {
             PixelFormat::Xrgb8888 => (glow::RGBA8, glow::RGBA, glow::UNSIGNED_BYTE),
             PixelFormat::Rgb565 | PixelFormat::Xrgb1555 => {
                 (glow::R16UI, glow::RED_INTEGER, glow::UNSIGNED_SHORT)
@@ -272,10 +282,47 @@ impl Renderer {
         Ok(())
     }
 
+    /// Copies `region` of `frame`, which the core drew with the GPU, into the
+    /// texture.
+    pub fn copy(
+        &mut self,
+        gl: &Rc<glow::Context>,
+        frame: &HardwareFrame,
+        region: Rect,
+    ) -> anyhow::Result<()> {
+        let Rect { width, height, .. } = region;
+        let texture = match &self.texture {
+            Some(t) if t.width >= width && t.height >= height => t.texture,
+            // SAFETY: the context is current.
+            _ => unsafe { self.allocate(gl, glow::RGBA8, width, height)? },
+        };
+        let copier = match &self.copier {
+            Some(copier) => copier,
+            None => self.copier.insert(Copier::new(gl)?),
+        };
+        copier.copy(frame, region, texture)?;
+        self.frame = Some((width, height));
+        Ok(())
+    }
+
+    /// The game's screen goes on for one frame of the game.
+    pub fn frame_passed(&mut self) {
+        if let Some(original) = &mut self.original {
+            original.frame_passed();
+        }
+    }
+
+    /// The game's screen stays on the latest frame.
+    pub fn frame_stays(&mut self) {
+        if let Some(original) = &mut self.original {
+            original.frame_stays();
+        }
+    }
+
     /// The core's texture and the size of the frame it holds.
-    fn latest(&self) -> Option<original::Image> {
+    fn latest(&self) -> Option<Image> {
         let (texture, size) = (self.texture.as_ref()?, self.frame?);
-        Some(original::Image {
+        Some(Image {
             texture: texture.texture,
             size,
         })
@@ -343,7 +390,7 @@ impl Renderer {
                     Picture::Original,
                     Rendering::Television(_) | Rendering::Lcd(_),
                 ) => {
-                    let frame = original::Image { texture, size };
+                    let frame = Image { texture, size };
                     let placement = original::Picture {
                         size: (picture.width, picture.height),
                         origin_x: picture.x,
@@ -360,7 +407,7 @@ impl Renderer {
                 && (picture.width < screen.0 || picture.height < screen.1)
             {
                 let crop = layout::cover(screen, picture);
-                self.fill.draw(gl, screen, || match original {
+                self.fill.draw(screen, || match original {
                     Some(image) => blit.draw(gl, image, crop),
                     None => scene.draw(gl, texture, size, SOFT, crop),
                 })?;
@@ -402,29 +449,7 @@ impl Renderer {
             if let Some(old) = self.texture.take() {
                 gl.delete_texture(old.texture);
             }
-            let texture = gl
-                .create_texture()
-                .map_err(anyhow::Error::msg)
-                .context("no texture")?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            // Filtering happens in the shader; texelFetch needs no sampler.
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D,
-                glow::TEXTURE_MIN_FILTER,
-                glow::NEAREST as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D,
-                glow::TEXTURE_MAG_FILTER,
-                glow::NEAREST as i32,
-            );
-            gl.tex_storage_2d(
-                glow::TEXTURE_2D,
-                1,
-                internal,
-                saturate(width),
-                saturate(height),
-            );
+            let texture = create_texture(gl, internal, (width, height))?;
             self.texture = Some(Texture {
                 texture,
                 width,

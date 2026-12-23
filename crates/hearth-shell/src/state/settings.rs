@@ -3,10 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use hearth_games::{Picture, Surround};
+use hearth_games::{ButtonLayout, Picture, Surround};
 
-use super::{Direction, step_in};
+use super::update::{UpdateButton, UpdateStep};
+use super::{Direction, Edited, step_in};
+use crate::language::Language;
 use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
+
+/// The rows of the page of the date and the time.
+pub(super) const CLOCK_ROWS: [Edited; 2] = [Edited::Date, Edited::Time];
 
 /// What the rows that do not always show depend on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +19,12 @@ pub(super) struct Conditions {
     /// Whether there is a choice of screens.
     pub(super) screen_choice: bool,
     pub(super) can_sleep: bool,
+    /// Whether there is a port for a network cable.
+    pub(super) wired: bool,
+    /// Whether there is a Wi-Fi adapter.
+    pub(super) wifi: bool,
+    /// How many networks are listed; none while Wi-Fi is off.
+    pub(super) networks: Option<usize>,
 }
 
 /// A section of the navigation column, in its order.
@@ -21,24 +32,51 @@ pub(super) struct Conditions {
 pub enum Section {
     #[default]
     Display,
+    Sound,
     Controllers,
+    /// Shows with the hardware for a network.
+    Network,
+    /// Language and region.
+    Region,
     System,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Display, Self::Controllers, Self::System];
+    const ALL: [Self; 6] = [
+        Self::Display,
+        Self::Sound,
+        Self::Controllers,
+        Self::Network,
+        Self::Region,
+        Self::System,
+    ];
+
+    /// Those that show under the `conditions`.
+    pub(super) fn shown(conditions: Conditions) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|&section| section != Self::Network || conditions.wired || conditions.wifi)
+            .collect()
+    }
 
     /// Its rows that show under the `conditions`.
     pub(super) fn rows(self, conditions: Conditions) -> Vec<SettingsRow> {
-        SettingsRow::ALL
+        let networks = (0..conditions.networks.unwrap_or_default()).map(SettingsRow::Network);
+        let mut rows: Vec<_> = SettingsRow::ALL
             .into_iter()
+            .chain(networks)
             .filter(|row| row.section() == self)
             .filter(|row| match row {
                 SettingsRow::Screen => conditions.screen_choice,
                 SettingsRow::SleepAfter => conditions.can_sleep,
+                SettingsRow::WiredConnection => conditions.wired,
+                SettingsRow::Wifi => conditions.wifi,
+                SettingsRow::OtherNetwork => conditions.networks.is_some(),
                 _ => true,
             })
-            .collect()
+            .collect();
+        rows.sort_unstable();
+        rows
     }
 }
 
@@ -54,9 +92,27 @@ pub enum SettingsRow {
     FillScreen,
     /// Which screens are on; shows while there is a choice.
     Screen,
+    InterfaceSounds,
+    ButtonsInGames,
     Vibration,
+    /// Shows with a port for a network cable.
+    WiredConnection,
+    /// Shows with a Wi-Fi adapter.
+    Wifi,
+    /// One of those listed, by its place.
+    Network(usize),
+    /// Joins a network that does not show its name.
+    OtherNetwork,
+    Language,
+    /// The arrangement of the letters of the on-screen keyboard.
+    KeyboardLayout,
+    TimeZone,
+    DateAndTime,
+    TimeFormat,
     ReducedMotion,
+    SystemUpdate,
     About,
+    FactoryReset,
 }
 
 /// What the buttons do on a row.
@@ -68,16 +124,30 @@ pub enum RowKind {
     Toggle,
     /// A opens a page.
     Page(Page),
+    /// A opens the lists of the time zones, once they are read.
+    TimeZones,
+    /// A opens the page of a network, or joins it.
+    Network,
+    /// A asks for a network's name.
+    OtherNetwork,
 }
 
 /// A page opened from a row, in place of the content column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
+    /// The languages, one of which is chosen.
+    Language,
+    /// The date and the time, edited there.
+    DateAndTime,
+    SystemUpdate,
     About,
+    /// The stage of the factory reset, on its safe choice.
+    FactoryReset,
 }
 
 impl SettingsRow {
-    const ALL: [Self; 10] = [
+    /// But for the networks.
+    const ALL: [Self; 22] = [
         Self::InterfaceSize,
         Self::ScreenOff,
         Self::SleepAfter,
@@ -85,9 +155,21 @@ impl SettingsRow {
         Self::Surround,
         Self::FillScreen,
         Self::Screen,
+        Self::InterfaceSounds,
+        Self::ButtonsInGames,
         Self::Vibration,
+        Self::WiredConnection,
+        Self::Wifi,
+        Self::OtherNetwork,
+        Self::Language,
+        Self::KeyboardLayout,
+        Self::TimeZone,
+        Self::DateAndTime,
+        Self::TimeFormat,
         Self::ReducedMotion,
+        Self::SystemUpdate,
         Self::About,
+        Self::FactoryReset,
     ];
 
     fn section(self) -> Section {
@@ -99,8 +181,19 @@ impl SettingsRow {
             | Self::Surround
             | Self::FillScreen
             | Self::Screen => Section::Display,
-            Self::Vibration => Section::Controllers,
-            Self::ReducedMotion | Self::About => Section::System,
+            Self::InterfaceSounds => Section::Sound,
+            Self::ButtonsInGames | Self::Vibration => Section::Controllers,
+            Self::WiredConnection | Self::Wifi | Self::Network(_) | Self::OtherNetwork => {
+                Section::Network
+            }
+            Self::Language
+            | Self::KeyboardLayout
+            | Self::TimeZone
+            | Self::DateAndTime
+            | Self::TimeFormat => Section::Region,
+            Self::ReducedMotion | Self::SystemUpdate | Self::About | Self::FactoryReset => {
+                Section::System
+            }
         }
     }
 
@@ -111,23 +204,36 @@ impl SettingsRow {
             | Self::SleepAfter
             | Self::Picture
             | Self::Surround
-            | Self::Screen => RowKind::Value,
-            Self::FillScreen | Self::Vibration | Self::ReducedMotion => RowKind::Toggle,
+            | Self::Screen
+            | Self::ButtonsInGames
+            | Self::KeyboardLayout
+            | Self::TimeFormat => RowKind::Value,
+            Self::FillScreen
+            | Self::InterfaceSounds
+            | Self::Vibration
+            | Self::WiredConnection
+            | Self::Wifi
+            | Self::ReducedMotion => RowKind::Toggle,
+            Self::Network(_) => RowKind::Network,
+            Self::OtherNetwork => RowKind::OtherNetwork,
+            Self::Language => RowKind::Page(Page::Language),
+            Self::TimeZone => RowKind::TimeZones,
+            Self::DateAndTime => RowKind::Page(Page::DateAndTime),
+            Self::SystemUpdate => RowKind::Page(Page::SystemUpdate),
             Self::About => RowKind::Page(Page::About),
+            Self::FactoryReset => RowKind::Page(Page::FactoryReset),
         }
     }
 }
 
 impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
-    /// the first, and switches a toggle. The displays keep the Screen row's.
+    /// the first, and switches a toggle. The displays keep the Screen row's,
+    /// NetworkManager those of the network, and those of the keyboard layout
+    /// and of the time format are at first the language's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
-            SettingsRow::InterfaceSize => cycle(
-                &mut self.ui_scale,
-                &[UiScale::Standard, UiScale::Large, UiScale::Larger],
-                forward,
-            ),
+            SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
             SettingsRow::ScreenOff => cycle(&mut self.screen_off, &ScreenOff::ALL, forward),
             SettingsRow::SleepAfter => cycle(&mut self.sleep_after, &SleepAfter::ALL, forward),
             SettingsRow::Picture => cycle(
@@ -141,14 +247,32 @@ impl Preferences {
                 forward,
             ),
             SettingsRow::FillScreen => self.picture.fill_screen = !self.picture.fill_screen,
+            SettingsRow::ButtonsInGames => cycle(
+                &mut self.buttons_in_games,
+                &[ButtonLayout::Original, ButtonLayout::Matching],
+                forward,
+            ),
+            SettingsRow::InterfaceSounds => self.interface_sounds = !self.interface_sounds,
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
-            SettingsRow::Screen | SettingsRow::About => {}
+            SettingsRow::Screen
+            | SettingsRow::WiredConnection
+            | SettingsRow::Wifi
+            | SettingsRow::Network(_)
+            | SettingsRow::OtherNetwork
+            | SettingsRow::Language
+            | SettingsRow::KeyboardLayout
+            | SettingsRow::TimeZone
+            | SettingsRow::DateAndTime
+            | SettingsRow::TimeFormat
+            | SettingsRow::SystemUpdate
+            | SettingsRow::About
+            | SettingsRow::FactoryReset => {}
         }
     }
 }
 
-fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: bool) {
+pub(super) fn cycle<T: Copy + PartialEq>(value: &mut T, values: &[T], forward: bool) {
     if let Some(index) = values.iter().position(|other| other == value) {
         let step = if forward { 1 } else { values.len() - 1 };
         *value = values[(index + step) % values.len()];
@@ -161,8 +285,50 @@ pub enum Place {
     #[default]
     Sections,
     Rows,
-    /// On a page, over the row that opened it.
-    Page(Page),
+    /// On the page of the focused network, on one of its rows.
+    Network(NetworkRow),
+    /// On the page of the languages, on one of them.
+    Language(Language),
+    /// On the page of the date and the time, on one of them.
+    DateAndTime(Edited),
+    /// On the System update page, in place of the content column: on its row
+    /// while it has one.
+    Update,
+    /// On the stage of the update, in place of the whole screen.
+    UpdateStage {
+        step: UpdateStep,
+        focus: UpdateButton,
+    },
+    /// On the page, which takes no focus.
+    About,
+    /// On the stage, in place of the whole screen, which explains the reset.
+    FactoryReset(ResetButton),
+}
+
+/// The rows of a network's page, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NetworkRow {
+    /// Connects to the network, or leaves it.
+    Connection,
+    /// Asks to confirm.
+    Forget,
+}
+
+impl NetworkRow {
+    pub const ALL: [Self; 2] = [Self::Connection, Self::Forget];
+}
+
+/// The buttons of the factory reset's stage, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResetButton {
+    /// The safe choice, focused when the stage opens.
+    Back,
+    /// Asks to confirm.
+    Erase,
+}
+
+impl ResetButton {
+    pub(super) const ALL: [Self; 2] = [Self::Back, Self::Erase];
 }
 
 /// The Settings screen, from its opening until it is left.
@@ -181,6 +347,45 @@ impl SettingsScreen {
 
     pub fn place(&self) -> Place {
         self.place
+    }
+
+    /// Opens a page, on the `language` in use or its first row.
+    pub(super) fn open(&mut self, page: Page, language: Language) {
+        self.place = match page {
+            Page::Language => Place::Language(language),
+            Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
+            Page::SystemUpdate => Place::Update,
+            Page::About => Place::About,
+            Page::FactoryReset => Place::FactoryReset(ResetButton::Back),
+        };
+    }
+
+    /// Moves in a page; false at an end.
+    pub(super) fn move_on_page(&mut self, direction: Direction) -> bool {
+        if matches!(direction, Direction::Left | Direction::Right) {
+            return false;
+        }
+        let moved = match self.place {
+            Place::Language(language) => {
+                let languages: Vec<_> = Language::all().collect();
+                step_in(&languages, Some(language), direction).map(Place::Language)
+            }
+            Place::DateAndTime(row) => {
+                step_in(&CLOCK_ROWS, Some(row), direction).map(Place::DateAndTime)
+            }
+            Place::Network(row) => {
+                step_in(&NetworkRow::ALL, Some(row), direction).map(Place::Network)
+            }
+            Place::FactoryReset(button) => {
+                step_in(&ResetButton::ALL, Some(button), direction).map(Place::FactoryReset)
+            }
+            Place::Sections
+            | Place::Rows
+            | Place::Update
+            | Place::UpdateStage { .. }
+            | Place::About => None,
+        };
+        moved.inspect(|&place| self.place = place).is_some()
     }
 
     /// The rows of the section shown.
@@ -211,8 +416,8 @@ impl SettingsScreen {
     }
 
     /// Moves up or down the navigation column; false at an end.
-    pub(super) fn move_section(&mut self, direction: Direction) -> bool {
-        step_in(&Section::ALL, Some(self.section), direction)
+    pub(super) fn move_section(&mut self, direction: Direction, conditions: Conditions) -> bool {
+        step_in(&Section::shown(conditions), Some(self.section), direction)
             .inspect(|&section| self.section = section)
             .is_some()
     }
@@ -220,10 +425,61 @@ impl SettingsScreen {
     /// Moves up or down the section's rows; false at an end.
     pub(super) fn move_row(&mut self, direction: Direction, conditions: Conditions) -> bool {
         step_in(&self.rows(conditions), self.row(conditions), direction)
-            .inspect(|&row| {
-                self.focused.insert(self.section, row);
-            })
+            .inspect(|&row| self.focus(row))
             .is_some()
+    }
+
+    /// Gives the focus to a row of the section shown.
+    pub(super) fn focus(&mut self, row: SettingsRow) {
+        self.focused.insert(self.section, row);
+    }
+
+    /// Leaves a section that does not show any more for the next one, or else
+    /// the one before it.
+    pub(super) fn settle_section(&mut self, conditions: Conditions) {
+        let shown = Section::shown(conditions);
+        if !shown.contains(&self.section)
+            && let Some(&section) = shown
+                .iter()
+                .find(|&&section| section > self.section)
+                .or(shown.last())
+        {
+            self.section = section;
+            self.place = Place::Sections;
+        }
+    }
+
+    /// The place of the network focused last in the section.
+    pub(super) fn focused_network(&self) -> Option<usize> {
+        match self.focused.get(&Section::Network) {
+            Some(SettingsRow::Network(network)) => Some(*network),
+            _ => None,
+        }
+    }
+
+    /// The networks are listed anew: the one focused last is at `row` now, if
+    /// it still is.
+    pub(super) fn networks_listed(&mut self, row: Option<usize>) {
+        if self.focused_network().is_some() {
+            match row {
+                Some(row) => self.focus(SettingsRow::Network(row)),
+                None => {
+                    self.focused.remove(&Section::Network);
+                }
+            }
+        }
+    }
+
+    /// The network at `gone` is listed no more: the focus stays on its row, or
+    /// goes to the next one with the page of the network closed.
+    pub(super) fn network_gone(&mut self, gone: usize) {
+        if let Some(SettingsRow::Network(focused)) = self.focused.get_mut(&Section::Network) {
+            if *focused > gone {
+                *focused -= 1;
+            } else if *focused == gone && matches!(self.place, Place::Network(_)) {
+                self.place = Place::Rows;
+            }
+        }
     }
 }
 
@@ -234,10 +490,16 @@ mod tests {
     const ALL: Conditions = Conditions {
         screen_choice: true,
         can_sleep: true,
+        wired: true,
+        wifi: true,
+        networks: Some(0),
     };
     const FEW: Conditions = Conditions {
         screen_choice: false,
         can_sleep: false,
+        wired: false,
+        wifi: false,
+        networks: None,
     };
 
     #[test]
@@ -248,7 +510,7 @@ mod tests {
             let rows = screen.rows(ALL);
             assert!(!rows.is_empty(), "{:?} has a row", screen.section);
             listed.extend(rows);
-            if !screen.move_section(Direction::Down) {
+            if !screen.move_section(Direction::Down, ALL) {
                 break;
             }
         }
@@ -262,11 +524,11 @@ mod tests {
         assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSize));
         assert!(!screen.move_row(Direction::Up, FEW));
         assert!(screen.move_row(Direction::Down, FEW));
-        assert!(screen.move_section(Direction::Down));
-        assert_eq!(screen.row(FEW), Some(SettingsRow::Vibration));
-        assert!(screen.move_section(Direction::Up));
+        assert!(screen.move_section(Direction::Down, FEW));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSounds));
+        assert!(screen.move_section(Direction::Up, FEW));
         assert_eq!(screen.row(FEW), Some(SettingsRow::ScreenOff));
-        assert!(!screen.move_section(Direction::Up));
+        assert!(!screen.move_section(Direction::Up, FEW));
     }
 
     #[test]

@@ -27,11 +27,6 @@ const TESTED_MODE: u32 = 1;
 /// before the compositor has attached that target.
 const REPORT_RETRY: Duration = Duration::from_millis(50);
 
-/// After this time, the compositor has asked again for a listing that failed
-/// and still awaits it: it does so one second after the failure, and waits
-/// two. The fake answers one call at a time, so it cannot tell.
-const LISTING_RETRY: Duration = Duration::from_secs(2);
-
 /// A compositor on a private system bus with a fake InputPlumber.
 struct Rig {
     compositor: Compositor,
@@ -499,6 +494,8 @@ fn the_active_controller_is_told_before_the_action_and_only_when_it_changes() ->
             &action(Action::Back, false),
         ]
     );
+    let sources = [1, 1, 1, 1, 0, 0].map(Some);
+    assert_eq!(shell.state.action_sources, sources);
     Ok(())
 }
 
@@ -721,6 +718,11 @@ fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
         state.input_events == [InputEvent::Ended]
     })?;
     wait_players(&mut shell, &[(1, 1)])?;
+    let events = &shell.state.shell_events;
+    let at = |wanted: &ShellEvent| events.iter().position(|event| event == wanted);
+    let interrupted = at(&ShellEvent::ControllersInterrupted);
+    assert!(interrupted.is_some());
+    assert!(interrupted < at(&controller(0, ControllerEvent::Removed)));
 
     shell.start_input(1)?;
     shell.roundtrip()?;
@@ -736,7 +738,7 @@ fn signals_sent_before_the_device_listing_do_not_announce_the_controllers_again(
     let writes = rig.plumber.mode_writes(0).len();
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.reannounce_device(0)?;
     rig.plumber.reannounce_device(1)?;
     rig.plumber.release_listing();
@@ -755,7 +757,7 @@ fn a_controller_announced_after_the_listing_was_computed_is_announced() -> anyho
     wait_players(&mut shell, &[(0, 1)])?;
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.announce_device_missing_from_listing()?;
     rig.plumber.release_listing();
 
@@ -1139,7 +1141,7 @@ fn a_controller_replugged_before_the_listing_is_answered_is_announced() -> anyho
     wait_players(&mut shell, &[(0, 1)])?;
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.announce_replug(0)?;
     rig.plumber.release_listing();
 
@@ -1189,13 +1191,13 @@ fn a_controller_announced_while_a_failed_listing_is_made_again_is_found() -> any
     wait_players(&mut shell, &[(0, 1)])?;
 
     rig.plumber.restart_holding_listing()?;
-    rig.plumber.wait_listing_blocked()?;
+    rig.plumber.wait_listings_held(1)?;
     rig.plumber.announce_replug(0)?;
     rig.compositor
         .wait_log("cannot list InputPlumber devices")?;
     wait_players(&mut shell, &[(1, 1)])?;
 
-    std::thread::sleep(LISTING_RETRY);
+    rig.plumber.wait_listings_held(2)?;
     rig.plumber.announce_device_missing_from_listing()?;
     rig.plumber.release_listing();
     wait_players(&mut shell, &[(1, 1), (2, 2)])
@@ -1243,4 +1245,45 @@ fn a_debug_target_created_at_resume_is_stopped_while_another_controller_streams(
 
 fn action(action: Action, pressed: bool) -> ShellEvent {
     ShellEvent::Action { action, pressed }
+}
+
+#[test]
+fn the_shell_is_told_of_the_keyboards_as_they_come_and_go() -> anyhow::Result<()> {
+    let rig = Rig::start(0)?;
+    rig.compositor
+        .control_ok("keyboard first /sys/devices/first")?;
+    let mut shell = start_shell(&rig.compositor)?;
+    rig.compositor
+        .control_ok("keyboard second /sys/devices/second")?;
+    rig.compositor.control_ok("no-keyboard first")?;
+    rig.compositor.control_ok("no-keyboard unknown")?;
+    shell.wait_for("a keyboard to go", |state| {
+        state
+            .shell_events
+            .contains(&ShellEvent::KeyboardRemoved { id: 0 })
+    })?;
+    let keyboard = |id: u32, syspath: &str| ShellEvent::Keyboard {
+        id,
+        syspath: syspath.into(),
+    };
+    let told: Vec<&ShellEvent> = shell
+        .state
+        .shell_events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                ShellEvent::Keyboard { .. } | ShellEvent::KeyboardRemoved { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            &keyboard(0, "/sys/devices/first"),
+            &keyboard(1, "/sys/devices/second"),
+            &ShellEvent::KeyboardRemoved { id: 0 },
+        ]
+    );
+    Ok(())
 }

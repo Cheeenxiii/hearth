@@ -1,6 +1,9 @@
 //! Ending a scan or an import from another thread.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
+
+use crate::library::lock;
 
 /// Why a scan or an import ended early.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -11,14 +14,17 @@ pub enum Interruption {
     DriveRemoved,
 }
 
-/// Shared between the thread running a scan or an import and the shell, which sets it.
-/// The first interruption set is kept.
-#[derive(Debug, Default)]
-pub struct Interrupt(AtomicU8);
+/// How long a scan or an import that failed to read the drive waits to be told that the
+/// drive went: the kernel fails the reads before udisks2 reports the removal.
+pub(crate) const REMOVAL_REPORTED_WITHIN: Duration = Duration::from_secs(2);
 
-const RUNNING: u8 = 0;
-const STOPPED: u8 = 1;
-const DRIVE_REMOVED: u8 = 2;
+/// Shared between the thread running a scan or an import and the shell, which sets it.
+/// The first interruption set is kept: a stop after a removal is still a removal.
+#[derive(Debug, Default)]
+pub struct Interrupt {
+    interruption: Mutex<Option<Interruption>>,
+    set: Condvar,
+}
 
 impl Interrupt {
     pub fn new() -> Self {
@@ -27,27 +33,31 @@ impl Interrupt {
 
     /// The player stopped the scan or the import.
     pub fn stop(&self) {
-        self.set(STOPPED);
+        self.set(Interruption::Stopped);
     }
 
     /// The drive being read was removed.
     pub fn drive_removed(&self) {
-        self.set(DRIVE_REMOVED);
+        self.set(Interruption::DriveRemoved);
     }
 
     pub fn get(&self) -> Option<Interruption> {
-        match self.0.load(Ordering::Acquire) {
-            STOPPED => Some(Interruption::Stopped),
-            DRIVE_REMOVED => Some(Interruption::DriveRemoved),
-            _ => None,
-        }
+        *lock(&self.interruption)
     }
 
-    fn set(&self, value: u8) {
-        // Only the first interruption counts: a stop after a removal is still a removal.
-        let _ = self
-            .0
-            .compare_exchange(RUNNING, value, Ordering::AcqRel, Ordering::Acquire);
+    /// Waits at most `limit` for an interruption.
+    pub(crate) fn wait(&self, limit: Duration) -> Option<Interruption> {
+        let interruption = lock(&self.interruption);
+        let (interruption, _) = self
+            .set
+            .wait_timeout_while(interruption, limit, |interruption| interruption.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        *interruption
+    }
+
+    fn set(&self, interruption: Interruption) {
+        lock(&self.interruption).get_or_insert(interruption);
+        self.set.notify_all();
     }
 }
 

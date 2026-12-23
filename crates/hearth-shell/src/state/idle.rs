@@ -32,6 +32,8 @@ pub struct LightChange {
 pub(super) struct Idle {
     /// The last activity; none while the timers do not run.
     since_ms: Option<u64>,
+    /// The end of the last write, which the sleep waits for.
+    written_ms: u64,
     pub(super) light: Light,
     /// Whether the sleep was asked for since the last activity: a refusal is
     /// not followed by another request.
@@ -68,6 +70,12 @@ impl Idle {
         self.light = Light::Off;
     }
 
+    /// A write ended: the sleep counts from now, and leaves the time to see its
+    /// result.
+    pub(super) fn write_ended(&mut self, now_ms: u64) {
+        self.written_ms = now_ms;
+    }
+
     /// Runs the timers from now on, unless they run already.
     pub(super) fn run(&mut self, now_ms: u64) {
         self.since_ms.get_or_insert(now_ms);
@@ -81,12 +89,16 @@ impl Idle {
     }
 
     fn deadlines(&self, preferences: &Preferences, can_sleep: bool) -> Deadlines {
-        let after = |minutes: Option<u8>| Some(self.since_ms? + u64::from(minutes?) * MINUTE_MS);
-        let off = after(preferences.screen_off.minutes());
+        let after = |since_ms: Option<u64>, minutes: Option<u8>| {
+            Some(since_ms? + u64::from(minutes?) * MINUTE_MS)
+        };
+        let off = after(self.since_ms, preferences.screen_off.minutes());
+        let unattended_ms = self.since_ms.map(|since_ms| since_ms.max(self.written_ms));
+        let sleep = after(unattended_ms, preferences.sleep_after.minutes());
         Deadlines {
             dim: off.map(|off| off.saturating_sub(DIM_LEAD_MS)),
             off,
-            sleep: after(preferences.sleep_after.minutes()).filter(|_| can_sleep),
+            sleep: sleep.filter(|_| can_sleep),
         }
     }
 

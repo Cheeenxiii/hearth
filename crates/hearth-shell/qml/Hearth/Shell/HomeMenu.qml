@@ -4,32 +4,33 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The HOME menu, a panel from the right over any screen. The compositor
-// dims what is under it; the window is transparent elsewhere.
+// The HOME menu, a panel from the right over any screen, and what opens over
+// it, or over the game without it. The compositor dims what is under the
+// window, which is transparent elsewhere.
 Item {
     id: root
 
     required property ShellController shell
-    // Set by the host when it maps the window, and cleared when the menu
-    // must go; the panel then slides out and `dismissed` follows.
+    // Set by the host when it maps the window, and cleared when the window
+    // must go; the panel then slides out, and `dismissed` follows once
+    // nothing shows any more.
     property bool mapped: false
+    // Whether the panel shows. It stays until the window goes, whatever then
+    // comes to the front.
+    property bool panelOpen: false
+    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !criticalBattery.visible && !powerMenu.visible
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
-    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0
+    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0 && shell.criticalFocus < 0
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
-    readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
 
     signal dismissed
 
     function icon(entry) {
         switch (entry) {
-        case Shell.Resume:
-            return "play";
-        case Shell.ReturnHome:
-            return "house";
         case Shell.CloseGame:
             return "x";
         case Shell.VolumeRow:
@@ -49,11 +50,6 @@ Item {
 
     function label(entry) {
         switch (entry) {
-        case Shell.Resume:
-            return qsTr("Resume");
-        case Shell.ReturnHome:
-            //: The console's first screen.
-            return qsTr("Home");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
@@ -78,19 +74,19 @@ Item {
         return entry === Shell.VolumeRow ? shell.volume : shell.brightness;
     }
 
-    // The game and Home, then the levels and the screen, then the ways to
-    // stop the console.
+    // The levels and the screen, then the game, then the ways to stop the
+    // console.
     function group(entry) {
         switch (entry) {
         case Shell.VolumeRow:
         case Shell.ScreenRow:
         case Shell.BrightnessRow:
-            return 1;
+            return 0;
         case Shell.SleepEntry:
         case Shell.PowerEntry:
             return 2;
         default:
-            return 0;
+            return 1;
         }
     }
 
@@ -120,7 +116,19 @@ Item {
         ];
     }
 
+    onGoneChanged: {
+        if (gone)
+            dismissed();
+    }
     onDismissed: entries.scroll = 0
+
+    Binding {
+        target: root
+        property: "panelOpen"
+        value: root.mapped
+        when: !root.mapped || root.shell.screen === Shell.HomeMenu
+        restoreMode: Binding.RestoreNone
+    }
 
     Metrics {
         id: metrics
@@ -135,25 +143,33 @@ Item {
         width: metrics.overlayPanelWidth
         height: parent.height
         anchors.right: parent.right
-        anchors.rightMargin: root.mapped || root.shell.reducedMotion ? 0 : -metrics.panelSlide
-        opacity: root.mapped ? 1 : 0
+        anchors.rightMargin: root.panelOpen || Motion.reduced ? 0 : -metrics.panelSlide
+        enabled: root.shell.screen === Shell.HomeMenu
+        opacity: root.panelOpen ? 1 : 0
         color: Tokens.bgOverlay
 
         Behavior on anchors.rightMargin {
-            NumberAnimation {
-                duration: Tokens.durationBase
-                easing.type: root.mapped ? Tokens.easingEnter : Tokens.easingExit
+            enabled: !Motion.reduced
+
+            SpringAnimation {
+                spring: Tokens.panelSpring
+                damping: Tokens.panelDamping
+                epsilon: metrics.travelEpsilon
             }
         }
         Behavior on opacity {
             NumberAnimation {
                 duration: Tokens.durationBase
-                easing.type: root.mapped ? Tokens.easingEnter : Tokens.easingExit
-                onRunningChanged: {
-                    if (!running && !root.mapped)
-                        root.dismissed();
-                }
+                easing.type: root.panelOpen ? Tokens.easingEnter : Tokens.easingExit
             }
+        }
+
+        // Behind the edge of the screen, for the spring to pass it.
+        Rectangle {
+            anchors.left: parent.right
+            width: metrics.panelSlide
+            height: parent.height
+            color: parent.color
         }
 
         // The entries, which alone scroll.
@@ -169,19 +185,6 @@ Item {
             metrics: metrics
             shell: root.shell
             focusIndex: root.shell.menuFocus
-            // The groups apart.
-            places: {
-                const list = root.shell.menuEntries;
-                let y = 0;
-                return list.map((entry, i) => {
-                    if (i > 0)
-                        y += metrics.rowHeight + (root.group(entry) !== root.group(list[i - 1]) ? metrics.space4 : 0);
-                    return {
-                        top: y,
-                        stop: y
-                    };
-                });
-            }
             // The last entry stays clear of the hints.
             endRoom: metrics.panelFade + metrics.space4
             transform: Nudge {
@@ -201,11 +204,16 @@ Item {
                     readonly property bool isLevel: root.isLevel(modelData)
                     readonly property bool focused: index === root.shell.menuFocus && root.showsFocus
 
+                    // The groups apart.
+                    readonly property real gapAbove: index > 0 && root.group(modelData) !== root.group(root.shell.menuEntries[index - 1]) ? metrics.space4 : 0
+
                     y: entries.places[index]?.top ?? 0
                     width: entries.width
-                    height: metrics.rowHeight
+                    height: (isLevel ? levelRow : menuRow).implicitHeight
 
                     MenuRow {
+                        id: menuRow
+
                         visible: !entry.isLevel
                         width: parent.width
                         metrics: metrics
@@ -218,6 +226,8 @@ Item {
                     }
 
                     LevelRow {
+                        id: levelRow
+
                         visible: entry.isLevel
                         width: parent.width
                         metrics: metrics
@@ -266,68 +276,27 @@ Item {
                 width: parent.width
                 height: metrics.statusBarHeight
 
-                Clock {
+                StatusGroup {
                     anchors.right: parent.right
                     anchors.rightMargin: metrics.marginX - metrics.panelPaddingX
                     anchors.verticalCenter: parent.verticalCenter
+                    shell: root.shell
                     metrics: metrics
                 }
             }
 
-            Row {
+            PanelGameHeader {
                 visible: root.game >= 0
-                spacing: metrics.space4
-
-                GameTile {
-                    width: metrics.panelArt
-                    height: metrics.panelArt
-                    metrics: metrics
-                    name: root.gameName
-                    hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-                    cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-                    showsTitle: false
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: header.width - metrics.panelArt - parent.spacing
-
-                    Item {
-                        width: parent.width
-                        height: title.lineCount * metrics.headingLine
-
-                        UiText {
-                            id: title
-
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            metrics: metrics
-                            textStyle: UiText.Heading
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            text: root.gameName
-                        }
-                    }
-
-                    UiText {
-                        height: metrics.captionLine
-                        metrics: metrics
-                        textStyle: UiText.Caption
-                        color: Tokens.textSecondary
-                        //: %1 is the total time a game has been played, such as "12 h 40 min".
-                        text: qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds))
-                    }
-
-                    UiText {
-                        height: metrics.captionLine
-                        metrics: metrics
-                        textStyle: UiText.Caption
-                        color: Tokens.textSecondary
-                        //: %1 is how long a game has been played since it started, such as "47 min".
-                        text: qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
-                    }
-                }
+                width: parent.width
+                shell: root.shell
+                metrics: metrics
+                game: root.game
+                captions: [
+                    //: %1 is the total time a game has been played, such as "12 h 40 min".
+                    qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)),
+                    //: %1 is how long a game has been played since it started, such as "47 min".
+                    qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
+                ]
             }
         }
 
@@ -358,20 +327,33 @@ Item {
     }
 
     ConfirmDialog {
+        id: confirmDialog
+
         shell: root.shell
         metrics: metrics
         kind: Shell.CloseDialog
         panelWidth: metrics.overlayPanelWidth
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
-        active: root.shell.screen === Shell.HomeMenu && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.HomeMenu && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    CriticalBattery {
+        id: criticalBattery
+
+        shell: root.shell
+        metrics: metrics
+        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        here: (root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame) && !root.shell.noControllerOpen
     }
 
     PowerMenu {
+        id: powerMenu
+
         shell: root.shell
         metrics: metrics
-        panelWidth: metrics.overlayPanelWidth
-        here: root.shell.screen === Shell.HomeMenu
+        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        here: root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame
     }
 
     Connections {
@@ -379,6 +361,16 @@ Item {
         enabled: root.takesFocus
 
         function onBoundaryReached(direction) {
+            nudge.play(direction);
+        }
+    }
+
+    // The level keys act on the rows, whichever has the focus.
+    Connections {
+        target: root.shell
+        enabled: root.shell.screen === Shell.HomeMenu
+
+        function onLevelBoundaryReached(direction) {
             nudge.play(direction);
         }
     }

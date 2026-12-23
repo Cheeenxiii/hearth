@@ -1,14 +1,19 @@
 //! Input focus (ADR 0011): where keyboard keys and controller actions go.
 //!
-//! Keyboards are read through libinput by the DRM engine. Controllers belong
+//! Keyboards and touch screens are read through libinput by the DRM engine;
+//! `touch` sends the touches to what is under them. Controllers belong
 //! to InputPlumber: the compositor sets each composite device's intercept
 //! mode from what is on screen and receives the intercepted actions.
 
 pub mod actions;
+pub mod buttons;
 pub mod controllers;
 pub mod inputplumber;
+pub mod keyboard;
+pub mod keyboards;
 pub mod raw;
 pub mod sources;
+pub mod touch;
 
 use smithay::input::keyboard::Keysym;
 use smithay::reexports::rustix::time::{ClockId, clock_gettime};
@@ -46,16 +51,40 @@ pub enum UiAction {
 }
 
 impl UiAction {
-    /// Whether the action reaches the shell whatever has focus: Guide and
-    /// the quick button, which InputPlumber intercepts in pass mode too.
+    /// Whether the action reaches the shell whatever has focus: Guide, which
+    /// InputPlumber intercepts in pass mode too, and the quick button, which
+    /// it reports in every mode (ADR 0012).
     pub fn reaches_shell_in_every_state(self) -> bool {
         matches!(self, UiAction::Guide | UiAction::Quick)
+    }
+
+    /// Whether the action comes from a button that games may see as another
+    /// ([`buttons::Position`]).
+    pub fn is_movable_button(self) -> bool {
+        match self {
+            UiAction::Accept
+            | UiAction::Back
+            | UiAction::Context
+            | UiAction::Action
+            | UiAction::Option
+            | UiAction::Select
+            | UiAction::L1
+            | UiAction::R1
+            | UiAction::L2
+            | UiAction::R2 => true,
+            UiAction::Up
+            | UiAction::Down
+            | UiAction::Left
+            | UiAction::Right
+            | UiAction::Guide
+            | UiAction::Quick => false,
+        }
     }
 }
 
 /// The labels printed on a controller's face buttons, as
 /// `hearth_shell_v1.button_labels` names them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ButtonLabels {
     /// Unknown: hints use position glyphs.
     #[default]

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use glow::HasContext as _;
 
-use crate::libretro::PixelFormat;
+use crate::libretro::FrameFormat;
 use crate::video::rendering::{Inputs, Level};
 
 /// The directory of the cache, inside the engine's.
@@ -25,7 +25,7 @@ pub struct Cache {
     directory: Option<PathBuf>,
 }
 
-/// What the cost of a television's level depends on, as text. The size of the
+/// What the choice of a television's level depends on, as text. The size of the
 /// game's picture weighs only on the first pass, the cheapest, and is left out:
 /// a game changes it in play.
 #[derive(Debug, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl Key {
     /// The key of a measurement made on the current context.
     pub fn new(
         gl: &glow::Context,
-        format: PixelFormat,
+        format: FrameFormat,
         inputs: &Inputs,
         frame_period: Duration,
     ) -> Key {
@@ -46,7 +46,7 @@ impl Key {
     fn from_parts(
         renderer: &str,
         version: &str,
-        format: PixelFormat,
+        format: FrameFormat,
         inputs: &Inputs,
         frame_period: Duration,
     ) -> Key {
@@ -178,7 +178,8 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::video::rendering::Kind;
+    use crate::libretro::PixelFormat;
+    use crate::video::rendering::{Handheld, Kind};
     use crate::video::screen::{Panel, Screen, Subpixel};
 
     fn key(text: &str) -> Key {
@@ -292,7 +293,7 @@ mod tests {
     struct Parts {
         renderer: &'static str,
         version: &'static str,
-        format: PixelFormat,
+        format: FrameFormat,
         kind: Option<Kind>,
         frame: (u32, u32),
         picture: (u32, u32),
@@ -305,7 +306,7 @@ mod tests {
         const BASE: Parts = Parts {
             renderer: "llvmpipe",
             version: "OpenGL ES 3.2",
-            format: PixelFormat::Xrgb8888,
+            format: FrameFormat::Memory(PixelFormat::Xrgb8888),
             kind: Some(Kind::Television {
                 phase_per_scanline: 0.0,
             }),
@@ -350,11 +351,11 @@ mod tests {
                 ..base
             },
             Parts {
-                format: PixelFormat::Rgb565,
+                format: FrameFormat::Memory(PixelFormat::Rgb565),
                 ..base
             },
             Parts {
-                kind: Some(Kind::HandheldLcd),
+                kind: Some(Kind::HandheldLcd(Handheld::GameBoyAdvance)),
                 ..base
             },
             Parts {

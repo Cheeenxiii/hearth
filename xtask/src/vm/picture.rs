@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(accepted(&placeholder()), [Content::Off]);
         assert_eq!(accepted(&upright(BLACK, &[])), []);
         assert_eq!(
-            accepted(&upright([0x14, 0x11, 0x0f], &[])),
+            accepted(&upright([0x10, 0x11, 0x13], &[])),
             [Content::Background]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);

@@ -17,7 +17,18 @@ Item {
     property bool active: false
 
     readonly property bool inSections: shell.settingsPlace === Shell.AtSections
-    readonly property bool inRows: shell.settingsPlace === Shell.AtRows
+    // The lists of the time zones open over the row that asked for them.
+    readonly property bool inZones: shell.zoneRegion >= 0
+    readonly property bool inRows: shell.settingsPlace === Shell.AtRows && !inZones
+    readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
+    readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
+    readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
+    // The place of the first row of the list of networks, with "Other
+    // network" at its end.
+    readonly property int firstNetwork: shell.settingsRows.findIndex(row => row === Shell.NetworkRow || row === Shell.OtherNetworkRow)
+    // The network of the focused row, or of the page open from it.
+    readonly property var network: networkAt(shell.settingsFocus)
+    readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
@@ -30,7 +41,9 @@ Item {
             button: HintBar.Back,
             label: qsTr("Back")
         };
-        if (inSections || opensPage(focusedRow))
+        if (inClock)
+            return Strings.clockHints(shell.editedField !== Shell.NoField);
+        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -44,7 +57,7 @@ Item {
                     label: isOn(focusedRow) ? turnOff : turnOn
                 }
             ];
-        if (value(focusedRow) !== "")
+        if (value(focusedRow, network) !== "")
             return [back,
                 {
                     button: HintBar.LeftRight,
@@ -55,12 +68,56 @@ Item {
         return [back];
     }
 
+    // The network of the row at `index`; null for another row.
+    function networkAt(index) {
+        return shell.settingsRows[index] === Shell.NetworkRow ? shell.networks[index - firstNetwork] ?? null : null;
+    }
+
+    function signalIcon(network) {
+        return ["wifi-none", "wifi-low", "wifi-medium", "wifi-high"][network.signal];
+    }
+
+    function standing(network) {
+        switch (network.standing) {
+        case Shell.KnownNetwork:
+            //: A Wi-Fi network that the console joined before.
+            return qsTr("Known");
+        case Shell.NetworkOutOfRange:
+            return qsTr("Out of range");
+        case Shell.ConnectingNetwork:
+            return qsTr("Connecting…");
+        case Shell.ConnectedNetwork:
+            return qsTr("Connected");
+        case Shell.AccountNetwork:
+            //: Why the console cannot join a Wi-Fi network.
+            return qsTr("Needs a user account");
+        case Shell.OutdatedNetwork:
+            //: Why the console cannot join a Wi-Fi network.
+            return qsTr("Protection too old");
+        default:
+            return "";
+        }
+    }
+
+    // Whether what A does on the row is not possible.
+    function isGreyed(row, network) {
+        if (row === Shell.WifiRow)
+            return shell.wifiBlocked;
+        return row === Shell.NetworkRow && [Shell.AccountNetwork, Shell.OutdatedNetwork].includes(network?.standing);
+    }
+
     function sectionIcon(section) {
         switch (section) {
         case Shell.DisplaySection:
             return "monitor";
+        case Shell.SoundSection:
+            return "speaker-high";
         case Shell.ControllersSection:
             return "game-controller";
+        case Shell.NetworkSection:
+            return "network";
+        case Shell.RegionSection:
+            return "globe";
         default:
             return "gear-six";
         }
@@ -71,15 +128,29 @@ Item {
         case Shell.DisplaySection:
             //: The section of the settings of the picture and the screens.
             return qsTr("Display");
+        case Shell.SoundSection:
+            return qsTr("Sound");
         case Shell.ControllersSection:
             return qsTr("Controllers");
+        case Shell.NetworkSection:
+            return qsTr("Network");
+        case Shell.RegionSection:
+            return qsTr("Language and region");
         default:
             return qsTr("System");
         }
     }
 
-    function label(row) {
+    function label(row, network) {
         switch (row) {
+        case Shell.WiredRow:
+            return qsTr("Wired connection");
+        case Shell.WifiRow:
+            return qsTr("Wi-Fi");
+        case Shell.NetworkRow:
+            return network?.name ?? "";
+        case Shell.OtherNetworkRow:
+            return qsTr("Other network");
         case Shell.InterfaceSizeRow:
             return qsTr("Interface size");
         case Shell.ScreenOffRow:
@@ -96,12 +167,30 @@ Item {
         case Shell.DisplayModeRow:
             //: Which screens are on.
             return qsTr("Screen");
+        case Shell.ButtonsInGamesRow:
+            return qsTr("Buttons in games");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Interface sounds");
         case Shell.VibrationRow:
             return qsTr("Vibration");
+        case Shell.LanguageRow:
+            return qsTr("Language");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Keyboard layout");
+        case Shell.ZoneRow:
+            return qsTr("Time zone");
+        case Shell.DateAndTimeRow:
+            return qsTr("Date and time");
+        case Shell.HourCycleRow:
+            return qsTr("Time format");
         case Shell.ReducedMotionRow:
             return qsTr("Reduced motion");
+        case Shell.SystemUpdateRow:
+            return qsTr("System update");
         case Shell.AboutRow:
             return qsTr("About");
+        case Shell.FactoryResetRow:
+            return qsTr("Factory reset");
         default:
             return "";
         }
@@ -109,6 +198,12 @@ Item {
 
     function description(row) {
         switch (row) {
+        case Shell.WiredRow:
+            return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
+        case Shell.WifiRow:
+            return qsTr("System updates and the clock can use a network. The console works without one.");
+        case Shell.OtherNetworkRow:
+            return qsTr("Joins a network that doesn't show its name.");
         case Shell.InterfaceSizeRow:
             return qsTr("Makes text and controls larger on all screens.");
         case Shell.ScreenOffRow:
@@ -125,10 +220,20 @@ Item {
             return qsTr("Stretches the picture to the whole screen.");
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
+        case Shell.ButtonsInGamesRow:
+            return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
+        case Shell.InterfaceSoundsRow:
+            return qsTr("Sounds when you move and choose in menus. Games are not affected.");
         case Shell.VibrationRow:
             return qsTr("Lets games make controllers vibrate.");
+        case Shell.KeyboardLayoutRow:
+            return qsTr("Where the letters are on the on-screen keyboard.");
         case Shell.ReducedMotionRow:
-            return qsTr("Replaces slides with short fades.");
+            return qsTr("Replaces movement with short fades.");
+        case Shell.SystemUpdateRow:
+            return qsTr("Update from a USB drive.");
+        case Shell.FactoryResetRow:
+            return qsTr("Deletes games, profiles, saves and settings.");
         default:
             return "";
         }
@@ -144,16 +249,22 @@ Item {
             return qsTr("Screens");
         case Shell.ReducedMotionRow:
             return qsTr("Accessibility");
-        case Shell.AboutRow:
+        case Shell.SystemUpdateRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
+        case Shell.FactoryResetRow:
+            return qsTr("Reset");
         default:
             return "";
         }
     }
 
-    function value(row) {
+    function value(row, network) {
         switch (row) {
+        case Shell.WifiRow:
+            return shell.wifiBlocked ? Strings.wifiBlocked : "";
+        case Shell.NetworkRow:
+            return network ? standing(network) : "";
         case Shell.InterfaceSizeRow:
             return Strings.interfaceSize(shell.interfaceSize);
         case Shell.ScreenOffRow:
@@ -166,21 +277,38 @@ Item {
             return Strings.surround(shell.surround);
         case Shell.DisplayModeRow:
             return Strings.displayMode(shell.screenChoice);
+        case Shell.ButtonsInGamesRow:
+            return Strings.buttonLayout(shell.buttonsInGames);
+        case Shell.LanguageRow:
+            return shell.languages[shell.languageIndex] ?? "";
+        case Shell.KeyboardLayoutRow:
+            return shell.keyboardLayout;
+        case Shell.ZoneRow:
+            return Strings.timeZone(shell, WallClock.today);
+        case Shell.HourCycleRow:
+            return Strings.hourCycle(shell.twelveHour);
         default:
             return "";
         }
     }
 
     function toggles(row) {
-        return row === Shell.FillScreenRow || row === Shell.VibrationRow || row === Shell.ReducedMotionRow;
+        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.WiredRow, Shell.WifiRow,
+            Shell.ReducedMotionRow].includes(row);
     }
 
     function isOn(row) {
         switch (row) {
         case Shell.FillScreenRow:
             return shell.fillScreen;
+        case Shell.InterfaceSoundsRow:
+            return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
+        case Shell.WiredRow:
+            return shell.wiredOn;
+        case Shell.WifiRow:
+            return shell.wifiOn;
         case Shell.ReducedMotionRow:
             return shell.reducedMotion;
         default:
@@ -189,7 +317,8 @@ Item {
     }
 
     function opensPage(row) {
-        return row === Shell.AboutRow;
+        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow,
+            Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -256,29 +385,17 @@ Item {
                 id: rows
 
                 // A header's own height, and the space under it.
-                readonly property real headerHeight: root.metrics.captionLine + root.metrics.space2
+                readonly property real headerRoom: root.metrics.captionLine + root.metrics.space2
 
                 anchors.left: parent.left
                 anchors.right: parent.right
                 // The first row is level with the first section, its header
                 // above.
-                y: root.metrics.contentTop - headerHeight
+                y: root.metrics.contentTop - headerRoom
                 height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
                 metrics: root.metrics
                 shell: root.shell
                 focusIndex: root.shell.settingsFocus
-                places: {
-                    let y = headerHeight;
-                    return root.shell.settingsRows.map((row, i) => {
-                        const headed = root.header(row) !== "";
-                        if (i > 0)
-                            y += metrics.rowHeight + (headed ? metrics.space4 + headerHeight : 0);
-                        return {
-                            top: y,
-                            stop: i === 0 || headed ? y - headerHeight : y
-                        };
-                    });
-                }
 
                 Repeater {
                     model: root.shell.settingsRows
@@ -288,24 +405,60 @@ Item {
 
                         required property int index
                         required property int modelData
+                        readonly property string header: index === root.firstNetwork ? qsTr("Networks") : root.header(modelData)
+                        readonly property bool headed: header !== ""
+                        readonly property var network: root.networkAt(index)
+                        // Whether the search stands in the place of the networks.
+                        readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
 
+                        gapAbove: index > 0 && headed ? root.metrics.space4 : 0
+                        headerHeight: (index === 0 || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
                         y: rows.places[index]?.top ?? 0
                         width: rows.width
                         metrics: root.metrics
-                        text: root.label(modelData)
-                        value: root.value(modelData)
+                        icon: network ? root.signalIcon(network) : ""
+                        text: root.label(modelData, network)
+                        textElide: Text.ElideRight
+                        value: root.value(modelData, network)
+                        cycles: value !== "" && !toggles && !opensPage && !network
+                        aligned: network !== null
+                        mark: network?.secured ? "lock-simple" : ""
+                        held: root.isGreyed(modelData, network)
                         toggles: root.toggles(modelData)
                         on: root.isOn(modelData)
-                        opensPage: root.opensPage(modelData)
-                        focused: modelData === root.focusedRow && root.showsFocus
+                        opensPage: network ? network.known && !held : root.opensPage(modelData)
+                        focused: root.inRows && index === root.shell.settingsFocus && root.showsFocus
 
                         UiText {
                             x: root.metrics.rowPadding
-                            y: -rows.headerHeight
+                            y: -row.headerHeight
                             metrics: root.metrics
                             textStyle: UiText.Caption
                             color: Tokens.textTertiary
-                            text: root.header(row.modelData)
+                            text: row.header
+                        }
+
+                        Row {
+                            visible: row.searches
+                            x: root.metrics.rowPadding
+                            y: -height
+                            height: root.metrics.rowHeight
+                            spacing: root.metrics.iconGap
+
+                            Spinner {
+                                visible: row.searches && root.shell.networkSearch === Shell.SearchingNetworks
+                                anchors.verticalCenter: parent.verticalCenter
+                                metrics: root.metrics
+                                size: root.metrics.iconRow
+                                color: Tokens.textTertiary
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                metrics: root.metrics
+                                color: Tokens.textTertiary
+                                text: root.shell.networkSearch === Shell.SearchingNetworks ? qsTr("Searching…") : qsTr("No Wi-Fi network in range.")
+                            }
                         }
                     }
                 }
@@ -325,6 +478,100 @@ Item {
             }
         }
 
+        UpdatePage {
+            y: root.metrics.contentTop
+            width: parent.width
+            shell: root.shell
+            metrics: root.metrics
+            showsFocus: root.showsFocus && root.onUpdatePage
+            opacity: root.onUpdatePage ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+        }
+
+        Loader {
+            y: root.metrics.contentTop
+            width: parent.width
+            height: root.contentBottom - y
+            // Only the screen that shows builds the lists.
+            active: root.visible
+
+            sourceComponent: TimeZonePages {
+                shell: root.shell
+                metrics: root.metrics
+                showsFocus: root.showsFocus
+            }
+        }
+
+        NetworkPage {
+            y: root.metrics.contentTop
+            width: parent.width
+            height: root.contentBottom - y
+            metrics: root.metrics
+            shown: root.inNetwork
+            network: root.network
+            focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
+            opacity: root.inNetwork ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+        }
+
+        ChoicePage {
+            y: root.metrics.contentTop
+            width: parent.width
+            height: root.contentBottom - y
+            shell: root.shell
+            metrics: root.metrics
+            title: qsTr("Language")
+            rows: root.shell.languages.map((name, i) => ({
+                        text: name,
+                        checked: i === root.shell.languageIndex
+                    }))
+            focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
+            showsFocus: root.showsFocus
+            opacity: root.inLanguages ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+        }
+
+        Item {
+            y: root.metrics.contentTop
+            width: parent.width
+            opacity: root.inClock ? 1 : 0
+            visible: opacity > 0
+
+            CrossFade on opacity {}
+
+            UiText {
+                x: root.metrics.rowPadding
+                metrics: root.metrics
+                textStyle: UiText.Heading
+                text: qsTr("Date and time")
+            }
+
+            Column {
+                y: root.metrics.headingLine + root.metrics.space4
+                width: parent.width
+
+                DateRow {
+                    width: parent.width
+                    shell: root.shell
+                    metrics: root.metrics
+                    focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
+                }
+
+                TimeRow {
+                    width: parent.width
+                    shell: root.shell
+                    metrics: root.metrics
+                    focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
+                }
+            }
+        }
+
         AboutPage {
             y: root.metrics.contentTop
             width: parent.width
@@ -334,13 +581,6 @@ Item {
             visible: opacity > 0
 
             CrossFade on opacity {}
-        }
-    }
-
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
         }
     }
 

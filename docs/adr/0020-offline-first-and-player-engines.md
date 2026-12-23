@@ -1,6 +1,6 @@
 # 0020: Offline first, online as a bonus; player engines in developer mode
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, and sources the player adds)
 
 ## Context
 Hearth has been described as an offline console:
@@ -20,7 +20,7 @@ Players may also want to bring an engine (a runner) that Hearth does not ship. T
 
 The project's legal review of what Hearth may provide (2026-12-21, kept outside the repository) sets the frame. As that review summarises it:
 - Running a program the player installed is lawful.
-- Providing, naming or promoting a means to circumvent a technical protection is an offence (French CPI art. L335-3-1). Console keys and encryption are such protections (CJEU C-355/12).
+- Providing, naming or promoting a means to circumvent a technical protection is an offence under the law that protects such measures. Console keys and encryption are such protections (CJEU C-355/12).
 - A libretro core loaded into `hearth-emu` forms one program with it under GPL-3.0-or-later. A runner in its own process has no licence constraint towards Hearth.
 
 The game unit sandbox makes the file system read-only (`ProtectSystem=strict`) but leaves it readable. A game can therefore read `/var/lib/hearth/`: the library database and every other game's saves. This was acceptable while every engine was shipped and reviewed. It is not acceptable once a player can run code nobody reviewed.
@@ -29,7 +29,7 @@ The game unit sandbox makes the file system read-only (`ProtectSystem=strict`) b
 
 ### Everything with a controller
 Every flow in this record works with a controller alone, with no keyboard or mouse. That covers network setup, store sign-in, installing and launching games, turning developer mode on, managing engines, and importing files for them.
-- **Text entry.** Text, such as a Wi-Fi password or an account, is typed on an on-screen keyboard drawn by the shell. The shell has none yet; the design documents specify it with the first flow that needs text.
+- **Text entry.** Text, such as a Wi-Fi password or an account, is typed on an on-screen keyboard drawn by the shell. [0035](0035-on-screen-keyboard.md) describes it.
 - **Store sign-in.** It runs in the shell's own pages.
   - When the store offers one, the shell uses a flow that needs no browser on the console: a code shown on screen and entered on another device.
   - Otherwise the shell uses a controller-driven web view limited to the store's sign-in page. That view is decided in the store's ADR.

@@ -4,20 +4,26 @@ use std::ffi::c_uint;
 use std::time::{Duration, Instant};
 
 use calloop::{LoopSignal, PostAction};
+use hearth_engine::control::{Command, Publisher, Request, State, Status};
+use hearth_engine::{Picture, PictureSettings};
 
 use crate::audio::Audio;
-use crate::control::{Command, Publisher, Request, State, Status};
 use crate::input::{Gamepads, Motor};
 use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffect, Timing};
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
-use crate::video::{Picture, PictureSettings, Window};
-use crate::wayland::{Event, Wayland};
+use crate::touch::TouchScreen;
+use crate::video::{CoreContext, Screens, TOUCH_SCREEN};
+use crate::wayland::{Event, Touch, Wayland};
+
+/// The player who holds the stylus: consoles with a touch screen have one.
+const STYLUS_PORT: usize = 0;
 
 /// How the process ends; the statuses of `protocols/engine-manifest.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// SIGTERM; the save is written.
+    /// The player closed the game, or the game turned its console off; the
+    /// save is written.
     Stopped,
     /// The GPU failed while the game ran.
     Gpu,
@@ -43,31 +49,102 @@ impl Exit {
 
 /// What the core reaches while it runs a frame.
 pub struct Host {
-    pub window: Window,
+    pub screens: Screens,
     pub audio: Audio,
     pub gamepads: Gamepads,
+    /// The console's touch screen, if it has one.
+    touch_screen: Option<TouchScreen>,
     /// Timing the core changed during the frame, applied after it.
     timing: Option<Timing>,
+    /// The console was turned off during the frame.
+    powered_off: bool,
     /// The last video error, logged once per kind.
     video_error: Option<String>,
 }
 
 impl Host {
-    pub fn new(window: Window, audio: Audio, gamepads: Gamepads) -> Host {
+    pub fn new(
+        screens: Screens,
+        audio: Audio,
+        gamepads: Gamepads,
+        touch_screen: Option<TouchScreen>,
+    ) -> Host {
         Host {
-            window,
+            screens,
             audio,
             gamepads,
+            touch_screen,
             timing: None,
+            powered_off: false,
             video_error: None,
         }
     }
-}
 
-impl Frontend for Host {
-    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
-        let Some(frame) = frame else { return };
-        match self.window.upload(&frame) {
+    /// Takes what a finger does to the console's touch screen.
+    fn touch(&mut self, touch: Touch) {
+        let Some(touch_screen) = &mut self.touch_screen else {
+            return;
+        };
+        match touch {
+            Touch::Down { screen, id, x, y } => {
+                // Beside the picture is beside the console's screen.
+                if let Some((x, y)) = self.screens.touch_point(screen, x, y)
+                    && (0.0..1.0).contains(&x)
+                    && (0.0..1.0).contains(&y)
+                {
+                    touch_screen.down(id, (x, y));
+                }
+            }
+            Touch::Motion { id, x, y } => {
+                if let Some(at) = self.screens.touch_point(TOUCH_SCREEN, x, y) {
+                    touch_screen.motion(id, at);
+                }
+            }
+            Touch::Up { id } => touch_screen.up(id),
+            Touch::Cancel => touch_screen.cancel(),
+        }
+    }
+
+    /// Moves the stylus for a frame of the game that lasts `period`, before
+    /// the core reads where it touches.
+    fn move_stylus(&mut self, period: Duration) {
+        if let Some(touch_screen) = &mut self.touch_screen
+            && touch_screen.has_stylus()
+        {
+            self.gamepads.poll();
+            touch_screen.move_stylus(self.gamepads.pad(STYLUS_PORT), period);
+        }
+    }
+
+    fn frame_passed(&mut self) {
+        self.screens.frame_passed();
+        if let Some(touch_screen) = &mut self.touch_screen {
+            touch_screen.frame_passed();
+        }
+    }
+
+    /// What the console's touch screen feels, as a libretro pointer over the
+    /// core's whole picture.
+    fn pointer(&self, index: c_uint, id: c_uint) -> i16 {
+        let Some(touch_screen) = self.touch_screen.as_ref().filter(|_| index == 0) else {
+            return 0;
+        };
+        let (at, touched) = touch_screen.state();
+        let (x, y) = self.screens.pointer(at);
+        match id {
+            libretro::DEVICE_ID_POINTER_X => x,
+            libretro::DEVICE_ID_POINTER_Y => y,
+            libretro::DEVICE_ID_POINTER_PRESSED | libretro::DEVICE_ID_POINTER_COUNT => {
+                i16::from(touched)
+            }
+            _ => 0,
+        }
+    }
+
+    /// Records whether the latest frame reached the windows, and logs a new
+    /// error.
+    fn shown(&mut self, result: anyhow::Result<()>) {
+        match result {
             Ok(()) => self.video_error = None,
             Err(error) => {
                 let message = format!("{error:#}");
@@ -77,6 +154,14 @@ impl Frontend for Host {
                 }
             }
         }
+    }
+}
+
+impl Frontend for Host {
+    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
+        let Some(frame) = frame else { return };
+        let uploaded = self.screens.upload(&frame);
+        self.shown(uploaded);
     }
 
     fn audio(&mut self, samples: &[i16]) {
@@ -92,6 +177,13 @@ impl Frontend for Host {
             return 0;
         };
         let pad = self.gamepads.pad(port);
+        let stylus_has_stick = |port| {
+            port == STYLUS_PORT
+                && self
+                    .touch_screen
+                    .as_ref()
+                    .is_some_and(TouchScreen::takes_stick)
+        };
         // The low byte is the device type; the rest names a subclass.
         match device & 0xff {
             libretro::DEVICE_JOYPAD if id == libretro::DEVICE_ID_JOYPAD_MASK => {
@@ -101,6 +193,7 @@ impl Frontend for Host {
             libretro::DEVICE_ANALOG => {
                 let stick = match index {
                     libretro::DEVICE_INDEX_ANALOG_LEFT => pad.left,
+                    libretro::DEVICE_INDEX_ANALOG_RIGHT if stylus_has_stick(port) => return 0,
                     libretro::DEVICE_INDEX_ANALOG_RIGHT => pad.right,
                     _ => return 0,
                 };
@@ -110,12 +203,13 @@ impl Frontend for Host {
                     _ => 0,
                 }
             }
+            libretro::DEVICE_POINTER if port == 0 => self.pointer(index, id),
             _ => 0,
         }
     }
 
     fn geometry_changed(&mut self, geometry: Geometry) {
-        self.window.set_geometry(geometry);
+        self.screens.set_geometry(geometry);
     }
 
     fn timing_changed(&mut self, timing: Timing) {
@@ -132,12 +226,17 @@ impl Frontend for Host {
         };
         self.gamepads.set_rumble(port, motor, strength)
     }
+
+    fn powered_off(&mut self) {
+        self.powered_off = true;
+    }
 }
 
 pub struct App {
-    pub core: Core,
-    pub host: Host,
-    pub saves: Saves,
+    // Dropped before the windows of `host`: see `start_hardware`.
+    core: Core,
+    host: Host,
+    saves: Saves,
     wayland: Wayland,
     loop_signal: LoopSignal,
     pacing: Pacing,
@@ -150,8 +249,8 @@ pub struct App {
     exit: Option<Exit>,
     publisher: Publisher,
     placement: Placement,
-    /// The compositor placed the game on an output, and the game has not
-    /// been started on it yet.
+    /// The compositor placed every screen of the game on an output, and the
+    /// game has not been started there yet.
     entered: bool,
 }
 
@@ -201,6 +300,21 @@ impl App {
         }
     }
 
+    /// Gives a core that draws with the GPU its rendering context. The game
+    /// owns the core and the windows by now, and drops the core first: its
+    /// context shares the display and the objects of theirs.
+    pub fn start_hardware(&mut self) -> anyhow::Result<()> {
+        let Some(version) = self.core.hardware_version() else {
+            return Ok(());
+        };
+        let (geometry, _) = self.core.av_info();
+        let context = CoreContext::new(version, (geometry.max_width, geometry.max_height))?;
+        self.core
+            .start_hardware(Box::new(context), &mut self.host)?;
+        tracing::info!("the core draws with the GPU");
+        Ok(())
+    }
+
     /// The play time is the one at the last pause: it is updated on
     /// pauses only.
     fn status(&self) -> Status {
@@ -208,7 +322,7 @@ impl App {
             state: self.state,
             play_time: self.played,
             save_error: self.saves.error(),
-            picture: self.host.window.settings(),
+            picture: self.host.screens.settings(),
             vibration: self.host.gamepads.vibration(),
         }
     }
@@ -242,13 +356,19 @@ impl App {
         let mut redraw = false;
         while let Some(event) = self.wayland.events.pop() {
             match event {
-                Event::Size(width, height) => self.host.window.request_size(width, height),
-                Event::Configure(serial) => match self.host.window.configure(serial) {
-                    Ok(()) => redraw = true,
-                    Err(error) => tracing::error!("cannot resize the game: {error:#}"),
-                },
+                Event::Size {
+                    screen,
+                    width,
+                    height,
+                } => self.host.screens.request_size(screen, width, height),
+                Event::Configure { screen, serial } => {
+                    match self.host.screens.configure(screen, serial) {
+                        Ok(()) => redraw = true,
+                        Err(error) => tracing::error!("cannot resize the game: {error:#}"),
+                    }
+                }
                 Event::ScreenChanged => match self.placement {
-                    Placement::Waiting { .. } => self.entered = true,
+                    Placement::Waiting { .. } => self.entered = self.wayland.events.placed(),
                     // Drawn on the new screen with the next frame.
                     Placement::Placed => redraw = true,
                 },
@@ -256,6 +376,7 @@ impl App {
                     self.callback_pending = false;
                     self.display_frame();
                 }
+                Event::Touch(touch) => self.host.touch(touch),
             }
         }
         if redraw {
@@ -287,7 +408,7 @@ impl App {
     /// rendering on that output, draws the first frame the player sees with
     /// it, and runs `ready`.
     pub fn start(&mut self, ready: impl FnOnce() + 'static) {
-        if self.host.window.settings().picture == Picture::Original {
+        if self.host.screens.settings().picture == Picture::Original {
             self.placement = Placement::Waiting {
                 ready: Box::new(ready),
                 held: Vec::new(),
@@ -374,7 +495,6 @@ impl App {
         }
     }
 
-    /// Writes the cartridge save and every file the core wrote.
     /// Ends the game: commits its media, unloads the core, which may write
     /// files of its own as it goes, and makes those durable too. Returns
     /// why the game ended, if something did end it.
@@ -389,8 +509,11 @@ impl App {
         // The controllers are told to stop first; the saves never wait on
         // them.
         host.gamepads.set_rumble_held(true);
-        saves.flush(media(&core))?;
+        if let Err(error) = saves.flush(media(&core)) {
+            tracing::error!("cannot write the save before the core unloads: {error:#}");
+        }
         drop(core);
+        // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
         Ok(exit)
@@ -419,7 +542,11 @@ impl App {
             Command::FillScreen(fill_screen) => {
                 self.change_picture(|settings| settings.fill_screen = fill_screen);
             }
-            Command::Vibration(vibration) => self.host.gamepads.set_vibration(vibration),
+            Command::Vibration(vibration) => {
+                if vibration != self.host.gamepads.vibration() {
+                    self.host.gamepads.set_vibration(vibration);
+                }
+            }
         }
         // A command that made the engine start exiting (a failed present) is
         // not answered either.
@@ -474,7 +601,7 @@ impl App {
     }
 
     /// Emulates the frames due and shows the latest.
-    pub fn display_frame(&mut self) {
+    fn display_frame(&mut self) {
         if self.state == State::Paused {
             return;
         }
@@ -482,11 +609,32 @@ impl App {
         self.present(true);
     }
 
-    /// Runs the frames due.
+    /// Runs the frames due. A game that turns its console off ends as when
+    /// the player closes it.
     fn emulate(&mut self) {
+        self.pacing
+            .set_refresh_rate(self.wayland.events.refresh_rate());
         for _ in 0..self.pacing.frames_due(Instant::now()) {
-            self.core.run(&mut self.host);
+            self.host.move_stylus(self.pacing.frame_period());
+            match self.core.run(&mut self.host) {
+                Ok(Some(frame)) => {
+                    let copied = self.host.screens.copy(&frame);
+                    self.host.shown(copied);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("the core cannot draw with the GPU: {error:#}");
+                    self.stop(Exit::Gpu);
+                    return;
+                }
+            }
+            self.host.frame_passed();
             self.saves.frame(media(&self.core));
+            if self.host.powered_off {
+                tracing::info!("the game turned the console off");
+                self.stop(Exit::Stopped);
+                return;
+            }
             if let Some(timing) = self.host.timing.take() {
                 self.pacing.set_fps(timing.fps);
                 self.saves.set_frame_rate(timing.fps);
@@ -507,11 +655,15 @@ impl App {
 
     /// Applies a change of the picture settings, and has a frame drawn with
     /// it committed before the request is answered, running or paused.
+    /// Settings already in force need no new frame.
     fn change_picture(&mut self, change: impl FnOnce(&mut PictureSettings)) {
-        let mut settings = self.host.window.settings();
+        let current = self.host.screens.settings();
+        let mut settings = current;
         change(&mut settings);
-        self.host.window.set_settings(settings);
-        self.present_again();
+        if settings != current {
+            self.host.screens.set_settings(settings);
+            self.present_again();
+        }
     }
 
     /// Draws the latest frame again, without emulating, and commits it.
@@ -526,6 +678,9 @@ impl App {
     /// none is pending. A callback that is pending fires after the compositor
     /// shows this commit or a later one, so it is not lost.
     fn present_again(&mut self) {
+        if self.state == State::Paused {
+            self.host.screens.frame_stays();
+        }
         let paced = self.state == State::Running && !self.callback_pending;
         self.present(paced);
     }
@@ -534,14 +689,24 @@ impl App {
     /// screen" first settles it on the screen it is shown on now, which does
     /// nothing while that is the screen it settled on: a game moved to
     /// another output is settled again at its next frame, whatever order the
-    /// compositor told it in.
+    /// compositor told it in. A game that is ending keeps the picture it last
+    /// showed: what a core draws once the console is off is not the game's.
     fn present(&mut self, paced: bool) {
-        if matches!(self.placement, Placement::Placed)
-            && self.host.window.settings().picture == Picture::Original
-        {
-            self.host.window.settle(self.wayland.events.screen());
+        if self.exit.is_some() {
+            return;
         }
-        match self.host.window.present(&self.wayland.handle(), paced) {
+        if matches!(self.placement, Placement::Placed)
+            && self.host.screens.settings().picture == Picture::Original
+        {
+            let events = &self.wayland.events;
+            self.host.screens.settle(|toplevel| events.screen(toplevel));
+        }
+        let mark = self.host.touch_screen.as_ref().and_then(TouchScreen::mark);
+        match self
+            .host
+            .screens
+            .present(&self.wayland.handle(), paced, mark)
+        {
             Ok(()) => self.callback_pending |= paced,
             Err(error) => {
                 // A swap fails when the connection broke under it, or when

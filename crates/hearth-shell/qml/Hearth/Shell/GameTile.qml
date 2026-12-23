@@ -10,45 +10,68 @@ Rectangle {
 
     required property Metrics metrics
     required property string name
+    // Negative for a game without a key colour yet, whose tile is neutral.
     required property int hue
-    // A local file; empty for a game without a cover.
+    // Empty for a game without a cover.
     property url cover
+    // The longest side a larger cover is read at. The same for every tile of
+    // a window by default, so that they share one reading of a cover: at twice
+    // the side of home's tiles, a cover up to twice as long as wide is still
+    // sharp once cropped.
+    property real coverSize: 2 * metrics.homeTile
     property bool focused: false
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
+    // Width over height of the cover; 1 without one.
+    readonly property real coverRatio: art.drawn ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
     property int titleStyle: UiText.Heading
     // Whether the cover is on its way.
     readonly property bool loading: art.status === Image.Loading
 
+    onPausedChanged: {
+        if (paused && !Motion.reduced)
+            badgeGrowth.restart();
+    }
+
     radius: metrics.radiusLarge
-    color: Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
+    color: hue < 0 ? Tokens.stroke : Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
 
     Image {
         id: art
 
+        // Without a size, a cover would be read whole.
+        readonly property url wanted: sourceSize.width > 0 ? root.cover : ""
+        // Whether there is a cover to draw, an earlier reading included.
+        readonly property bool drawn: implicitWidth > 0 && status !== Image.Error
+
+        // Read again at another size, a cover stays until the new reading is
+        // there; another game's goes at once.
+        onWantedChanged: {
+            source = "";
+            source = wanted;
+        }
+
         visible: false
-        source: root.cover
+        sourceSize: Qt.size(root.coverSize, root.coverSize)
+        retainWhileLoading: true
         asynchronous: true
         mipmap: true
     }
 
-    // The cover fills the tile's rounded rectangle. A fill item is stretched
-    // over the shape; the transform scales it back to its aspect ratio,
-    // enlarged to cover the tile, and centres it.
+    // The cover fills the tile's rounded rectangle. A fill item is drawn at its
+    // own size; the transform scales it to cover the tile, and centres it.
     Shape {
         anchors.fill: parent
-        visible: art.status === Image.Ready
+        visible: art.drawn
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
             readonly property real fill: Math.max(root.width / Math.max(1, art.implicitWidth), root.height / Math.max(1, art.implicitHeight))
-            readonly property real scaleX: art.implicitWidth * fill / Math.max(1, root.width)
-            readonly property real scaleY: art.implicitHeight * fill / Math.max(1, root.height)
 
             strokeWidth: -1
             fillItem: art
-            fillTransform: PlanarTransform.fromAffineMatrix(scaleX, 0, 0, scaleY, root.width * (1 - scaleX) / 2, root.height * (1 - scaleY) / 2)
+            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, (root.width - art.implicitWidth * fill) / 2, (root.height - art.implicitHeight * fill) / 2)
 
             PathRectangle {
                 width: root.width
@@ -80,6 +103,17 @@ Rectangle {
         height: badge.implicitHeight + root.metrics.space1
         radius: root.metrics.radiusSmall
         color: Tokens.accent
+
+        SpringAnimation on scale {
+            id: badgeGrowth
+
+            running: false
+            from: 0
+            to: 1
+            spring: Tokens.liftSpring
+            damping: Tokens.liftDamping
+            epsilon: Tokens.liftEpsilon
+        }
 
         UiText {
             id: badge

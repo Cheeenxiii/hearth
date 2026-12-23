@@ -14,17 +14,23 @@ use clap::Parser;
 use cxx_qt::CxxQtThread;
 use cxx_qt_lib::QGuiApplication;
 use futures_util::future::{self, Either};
-use hearth_games::{Engines, Games};
+use hearth_games::{Engines, Games, ProfileId};
+use hearth_library::Profile;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::first_boot::Step;
+use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::language;
 use hearth_shell::library::Library;
-use hearth_shell::paths::{CATALOG_DIR, Paths};
+use hearth_shell::logind::Inhibit;
+use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths};
+use hearth_shell::profiles;
 use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, logind};
+use hearth_shell::{audio, backlight, clock, drives, first_boot, logind, sounds, updates, upower};
+use hearth_wireless::{bluetooth, network};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -40,9 +46,22 @@ struct Cli {
     #[arg(long, value_name = "DIR", default_value = CATALOG_DIR)]
     catalog: PathBuf,
 
+    /// Pictures that profiles have.
+    #[arg(long, value_name = "DIR", default_value = AVATARS_DIR)]
+    avatars: PathBuf,
+
+    /// The program that reads discs.
+    #[arg(long, value_name = "FILE", default_value = hearth_library::DISC_READER)]
+    disc_reader: PathBuf,
+
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
     engines: PathBuf,
+
+    /// Where the system looks for updates: a link that the shell makes to the
+    /// USB drive that holds one.
+    #[arg(long, value_name = "LINK", default_value = updates::SOURCE)]
+    updates: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -85,7 +104,14 @@ fn init_logging() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, cli.catalog, &cli.data_dir);
+    let paths = Paths::new(
+        cli.engines,
+        cli.catalog,
+        cli.disc_reader,
+        cli.avatars,
+        &cli.data_dir,
+    );
+    let avatars = paths.avatars.clone();
     let settings = Settings::load(&paths.settings);
 
     // The supervisor thread opens the library and connects to systemd while
@@ -94,7 +120,19 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (volume, volumes) = audio::channel();
     let (brightness, brightnesses) = async_channel::unbounded();
     let (power, power_commands) = async_channel::unbounded();
+    let (language_choice, languages) = async_channel::unbounded();
+    let (clock, clock_commands) = async_channel::unbounded();
+    let (bluetooth, bluetooth_commands) = async_channel::unbounded();
+    let (network, network_commands) = async_channel::unbounded();
+    let (importer, imports) = async_channel::unbounded();
+    let (updates, update_commands) = async_channel::unbounded();
+    let finds = Finds::default();
     let supervised = settings.clone();
+    let update_files = updates::Files {
+        source: cli.updates,
+        record: paths.update.clone(),
+    };
+    let importer_finds = finds.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
         .name("supervisor".into())
@@ -109,6 +147,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     games,
                     store,
                     library,
+                    profiles,
+                    player,
+                    first_step,
                 } = match opened {
                     Ok(opened) => opened,
                     Err(error) => {
@@ -132,27 +173,81 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     Ok(language) => report(Input::Language(language)),
                     Err(error) => error!(%error, "cannot read the system locale"),
                 }
-                report(Input::LibraryOpened(library.clone()));
+                if let Some(step) = first_step {
+                    report(Input::FirstBoot(step));
+                }
+                report(Input::LibraryOpened {
+                    library: library.clone(),
+                    profiles,
+                    current: player,
+                });
                 let volume_report = report.clone();
                 let audio =
                     audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
                 }
+                let update_report = report.clone();
+                if let Err(error) = updates::start(update_files, update_commands, move |update| {
+                    update_report(Input::Update(update));
+                }) {
+                    error!(%error, "cannot update the system");
+                }
+                let importer = Importer::new(
+                    Arc::clone(&store),
+                    library.systems().to_vec(),
+                    importer_finds,
+                    report.clone(),
+                    || {
+                        async_io::block_on(logind::inhibit(Inhibit::Sleep)).inspect_err(
+                            |error| warn!(%error, "the console may sleep during an import"),
+                        )
+                    },
+                );
                 let language_report = report.clone();
+                let language_answer = report.clone();
+                let clock_answer = report.clone();
+                let zone_report = report.clone();
+                let bluetooth_report = report.clone();
+                let network_report = report.clone();
                 let follow_system = future::join5(
-                    logind::serve(power_commands, report.clone()),
-                    logind::watch_power(report.clone()),
-                    logind::watch_lid(report.clone()),
-                    backlight::serve(brightnesses, report.clone()),
-                    language::watch(move |language| language_report(Input::Language(language))),
+                    future::join3(
+                        logind::serve(power_commands, report.clone()),
+                        logind::watch_power(report.clone()),
+                        logind::watch_lid(report.clone()),
+                    ),
+                    future::join(
+                        backlight::serve(brightnesses, report.clone()),
+                        upower::watch(report.clone()),
+                    ),
+                    future::join(
+                        language::serve(languages, move |language, taken| {
+                            language_answer(Input::LanguageAnswered { language, taken });
+                        }),
+                        language::watch(move |language| language_report(Input::Language(language))),
+                    ),
+                    future::join(
+                        clock::serve(clock_commands, move |command, taken| {
+                            clock_answer(Input::ClockAnswered { command, taken });
+                        }),
+                        clock::watch(move |zone| zone_report(Input::TimeZone(zone))),
+                    ),
+                    future::join4(
+                        importer.serve(imports),
+                        drives::follow(report.clone()),
+                        bluetooth::serve(bluetooth_commands, move |event| {
+                            bluetooth_report(Input::Bluetooth(event));
+                        }),
+                        network::serve(network_commands, move |event| {
+                            network_report(Input::Network(event));
+                        }),
+                    ),
                 );
                 let mut supervisor =
                     Supervisor::new(games, store, engines, paths, supervised, report);
-                // logind, the backlight and the language are followed for as
-                // long as the supervisor serves.
+                // The system is followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
-                    supervisor.recover(&library).await;
+                    supervisor.recover(&library, player).await;
                     supervisor.run(receiver).await;
                 });
                 if let Either::Right((_, served)) =
@@ -171,10 +266,17 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         supervisor: commands,
         power,
         volume,
+        sounds: sounds::play().context("cannot start the interface sounds")?,
         brightness,
+        language: language_choice,
+        clock,
+        importer,
+        updates,
+        bluetooth,
+        network,
     };
-    let controller = ShellController::create(shell, services);
-    let mut host = Host::bind(controller)?;
+    let controller = ShellController::create(shell, services, avatars);
+    let mut host = Host::bind(controller, finds)?;
     let qt_thread = host
         .qt_thread()
         .ok_or_else(|| anyhow!("the shell controller is gone"))?;
@@ -198,35 +300,47 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     Ok(code)
 }
 
-/// What the supervisor works with, and the games the interface shows.
+/// What the supervisor works with, and what the interface starts with.
 struct Opened {
     engines: Engines,
     games: Games,
     store: Arc<hearth_library::Library>,
     library: Library,
+    profiles: Vec<Profile>,
+    player: ProfileId,
+    first_step: Option<Step>,
 }
 
 /// Loads the engines, opens the library and connects to systemd: without
-/// them the shell has nothing to offer.
+/// them the shell has nothing to offer. Reads the games, the profiles
+/// with the current one's history, and the first boot's record.
 async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
-    let (root, catalog) = (paths.library.clone(), paths.catalog.clone());
-    let store = blocking::unblock(move || hearth_library::Library::open(&root, &catalog))
-        .await
-        .with_context(|| format!("cannot open the library in {}", paths.library.display()))?;
+    let (data, catalog) = (paths.data.clone(), paths.catalog.clone());
+    let disc_reader = paths.disc_reader.clone();
+    let store =
+        blocking::unblock(move || hearth_library::Library::open(&data, &catalog, &disc_reader))
+            .await
+            .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
     let store = Arc::new(store);
     let reader = Arc::clone(&store);
-    let titles = blocking::unblock(move || reader.games())
-        .await
-        .context("cannot read the library")?;
+    let ((profiles, player), titles) = blocking::unblock(move || {
+        let profiles = profiles::open(&reader)?;
+        Ok::<_, hearth_library::Error>((profiles, reader.games()?))
+    })
+    .await
+    .context("cannot read the library")?;
     let games = Games::connect(&paths.data)
         .await
         .context("cannot reach systemd")?;
     Ok(Opened {
-        library: Library::playable(titles, &engines),
+        library: Library::playable(titles, player.history, &engines),
+        profiles,
+        player: player.profile,
         engines,
         games,
         store,
+        first_step: first_boot::first_step(&paths.first_boot),
     })
 }

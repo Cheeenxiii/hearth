@@ -13,28 +13,32 @@ Row {
     enum Button {
         Accept,
         Back,
-        LeftRight
+        LeftRight,
+        UpDown,
+        Action,
+        Menu
     }
 
     required property Metrics metrics
     required property int buttonLabels
     property var hints: []
 
-    // Accept is the south face button, back the east one, drawn as printed,
-    // or by their positions on an unknown controller.
+    // Accept is the south face button, back the east one, action the north
+    // one and menu the one on the right of the middle.
     function glyph(button) {
-        if (button === HintBar.LeftRight)
+        switch (button) {
+        case HintBar.LeftRight:
             return "xbox_dpad_horizontal_outline";
-        const accept = button === HintBar.Accept;
-        switch (buttonLabels) {
-        case Shell.Xbox:
-            return accept ? "xbox_button_a" : "xbox_button_b";
-        case Shell.PlayStation:
-            return accept ? "playstation_button_cross" : "playstation_button_circle";
-        case Shell.Nintendo:
-            return accept ? "xbox_button_b" : "xbox_button_a";
+        case HintBar.UpDown:
+            return "xbox_dpad_vertical_outline";
+        case HintBar.Back:
+            return ControllerGlyphs.glyph(Shell.RightButton, buttonLabels);
+        case HintBar.Action:
+            return ControllerGlyphs.glyph(Shell.TopButton, buttonLabels);
+        case HintBar.Menu:
+            return ControllerGlyphs.glyph(Shell.StartButton, buttonLabels);
         default:
-            return accept ? "switch_buttons_down_outline" : "switch_buttons_right_outline";
+            return ControllerGlyphs.glyph(Shell.BottomButton, buttonLabels);
         }
     }
 

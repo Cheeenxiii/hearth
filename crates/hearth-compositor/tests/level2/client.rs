@@ -14,12 +14,12 @@ use anyhow::{Context, bail, ensure};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{MemfdFlags, memfd_create};
 use tempfile::TempDir;
-use wayland_client::backend::WaylandError;
 use wayland_client::backend::protocol::ProtocolError;
+use wayland_client::backend::{ReadEventsGuard, WaylandError};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface, wl_touch,
 };
 use wayland_client::{
     Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum, backend::ObjectId,
@@ -31,7 +31,9 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::shell::client::{
+    xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
+};
 
 use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
@@ -79,7 +81,15 @@ pub enum ShellEvent {
         id: u32,
         event: ControllerEvent,
     },
+    ControllersInterrupted,
     ControllersDone,
+    Keyboard {
+        id: u32,
+        syspath: String,
+    },
+    KeyboardRemoved {
+        id: u32,
+    },
 }
 
 /// What a controller object has been told.
@@ -112,6 +122,17 @@ pub enum InputEvent {
     Button { button: Button, pressed: bool },
     Axis { axis: Axis, value: f64 },
     Ended,
+}
+
+/// What a client has learned about one popup.
+#[derive(Debug, Default, Clone)]
+pub struct PopupInfo {
+    /// The initial configure has arrived.
+    pub configured: bool,
+    /// Where the compositor put it (x, y, width, height), relative to its
+    /// parent.
+    pub rect: (i32, i32, i32, i32),
+    pub dismissed: bool,
 }
 
 /// What a client has learned about one toplevel.
@@ -148,11 +169,34 @@ impl ToplevelInfo {
     }
 }
 
-/// Keyboard focus moving to or from a surface.
+/// Keyboard focus moving to or from a surface, or a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyboardEvent {
     Enter(ObjectId),
     Leave(ObjectId),
+    /// A key pressed or released, by its evdev code.
+    Key(u32),
+}
+
+/// An event of `wl_touch`, with positions relative to the surface touched.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TouchEvent {
+    Down {
+        surface: ObjectId,
+        id: i32,
+        x: f64,
+        y: f64,
+    },
+    Motion {
+        id: i32,
+        x: f64,
+        y: f64,
+    },
+    Up {
+        id: i32,
+    },
+    Frame,
+    Cancel,
 }
 
 /// A global that appeared, by interface, or was withdrawn.
@@ -179,7 +223,10 @@ pub struct ClientState {
     pub outputs: Vec<OutputInfo>,
     /// Toplevels created with `Client::create_window`, in creation order.
     pub toplevels: Vec<ToplevelInfo>,
+    popups: Vec<PopupInfo>,
     pub shell_events: Vec<ShellEvent>,
+    /// Which controller each `Action` of `shell_events` came from, by id.
+    pub action_sources: Vec<Option<u32>>,
     /// The displays the shell was given, in the order it was.
     pub displays: Vec<DisplayInfo>,
     /// Events of the raw input streams, in arrival order.
@@ -189,8 +236,10 @@ pub struct ClientState {
     /// The controller objects the shell was given, by the id of their
     /// controller.
     controllers: Vec<(u32, hearth_controller_v1::HearthControllerV1)>,
-    /// `wl_keyboard` focus events, in arrival order.
+    /// `wl_keyboard` focus and key events, in arrival order.
     pub keyboard_events: Vec<KeyboardEvent>,
+    /// `wl_touch` events, in arrival order.
+    pub touch_events: Vec<TouchEvent>,
     /// `wl_surface` enter and leave events, in arrival order: the surface,
     /// whether it entered, and the index in `outputs` of the output.
     surface_output_events: Vec<(ObjectId, bool, usize)>,
@@ -293,6 +342,18 @@ pub struct Subsurface {
     subsurface: wl_subsurface::WlSubsurface,
 }
 
+/// A popup of a toplevel.
+pub struct Popup {
+    pub surface: wl_surface::WlSurface,
+    xdg_surface: xdg_surface::XdgSurface,
+    popup: xdg_popup::XdgPopup,
+    index: PopupIndex,
+}
+
+/// Names a popup in the events of its objects.
+#[derive(Clone, Copy)]
+struct PopupIndex(usize);
+
 /// A security context the shell created: games connect to its socket, and
 /// the compositor stops listening on it when it is dropped.
 pub struct GameSocket {
@@ -327,6 +388,7 @@ pub struct Client {
     /// the order of `ClientState::outputs`.
     outputs: Vec<(u32, wl_output::WlOutput)>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    touch: Option<wl_touch::WlTouch>,
     input: Option<hearth_controller_input_v1::HearthControllerInputV1>,
     syncs: u64,
 }
@@ -360,6 +422,7 @@ impl Client {
             game: None,
             outputs: Vec::new(),
             keyboard: None,
+            touch: None,
             input: None,
             syncs: 0,
         })
@@ -455,6 +518,21 @@ impl Client {
         self.roundtrip()
     }
 
+    /// Binds the seat and its touch, which must have the capability.
+    pub fn bind_touch(&mut self) -> anyhow::Result<()> {
+        let qh = self.queue.handle();
+        let seat: wl_seat::WlSeat = self.globals_list.bind(&qh, 1..=7, ())?;
+        self.touch = Some(seat.get_touch(&qh, ()));
+        self.roundtrip()
+    }
+
+    /// The `wl_touch` events received since the last call, once the
+    /// compositor has processed everything sent so far.
+    pub fn take_touch_events(&mut self) -> anyhow::Result<Vec<TouchEvent>> {
+        self.roundtrip()?;
+        Ok(std::mem::take(&mut self.state.touch_events))
+    }
+
     /// Whether the keyboard focus is on `window`.
     pub fn has_keyboard_focus(&self, window: &Window) -> bool {
         keyboard_focus(&self.state.keyboard_events, &window.surface.id())
@@ -512,6 +590,19 @@ impl Client {
     /// Like [`Client::set_player_order`], with an array of any length.
     pub fn set_player_order_bytes(&mut self, bytes: Vec<u8>) -> anyhow::Result<()> {
         self.shell()?.set_player_order(bytes);
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    /// Chooses what games see for each button of the controllers with
+    /// `labels`, as `game_button` values.
+    pub fn set_game_buttons(
+        &mut self,
+        labels: ButtonLabels,
+        buttons: &[u32],
+    ) -> anyhow::Result<()> {
+        let bytes = buttons.iter().flat_map(|id| id.to_ne_bytes()).collect();
+        self.shell()?.set_game_buttons(labels, bytes);
         self.connection.flush()?;
         Ok(())
     }
@@ -826,6 +917,125 @@ impl Client {
             .create_surface(&self.queue.handle(), ())
     }
 
+    /// Shows an opaque popup of `rgb` over `parent`, at `rect` (x, y, width,
+    /// height) relative to it.
+    pub fn show_popup(
+        &mut self,
+        parent: &Window,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Popup> {
+        self.show_popup_on(&parent.xdg_surface, rect, rgb)
+    }
+
+    /// Shows a popup over another one, as `show_popup` does.
+    pub fn show_nested_popup(
+        &mut self,
+        parent: &Popup,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Popup> {
+        self.show_popup_on(&parent.xdg_surface, rect, rgb)
+    }
+
+    fn show_popup_on(
+        &mut self,
+        parent: &xdg_surface::XdgSurface,
+        rect: (i32, i32, i32, i32),
+        rgb: [u8; 3],
+    ) -> anyhow::Result<Popup> {
+        let popup = self.create_popup(Some(parent), rect);
+        popup.surface.commit();
+        self.wait_for("the configure of the popup", |state| {
+            state.popups[popup.index.0].configured
+        })?;
+        let (_, _, width, height) = rect;
+        let buffer = self.buffer(width, height, Fill::Opaque(rgb))?;
+        popup.surface.attach(Some(&buffer), 0, 0);
+        popup.surface.damage_buffer(0, 0, width, height);
+        popup.surface.commit();
+        self.roundtrip()?;
+        Ok(popup)
+    }
+
+    /// Creates a popup that names itself as its parent.
+    pub fn create_popup_of_itself(&mut self) -> Popup {
+        self.create_popup(None, (0, 0, 10, 10))
+    }
+
+    /// Gives the popup a window geometry (x, y, width, height) inside its
+    /// surface.
+    pub fn set_popup_geometry(
+        &mut self,
+        popup: &Popup,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> anyhow::Result<()> {
+        popup.xdg_surface.set_window_geometry(x, y, width, height);
+        popup.surface.commit();
+        self.roundtrip()
+    }
+
+    /// Creates a popup of `parent`, or of itself without one.
+    fn create_popup(
+        &mut self,
+        parent: Option<&xdg_surface::XdgSurface>,
+        rect: (i32, i32, i32, i32),
+    ) -> Popup {
+        let qh = self.queue.handle();
+        let index = PopupIndex(self.state.popups.len());
+        self.state.popups.push(PopupInfo::default());
+        let surface = self.create_surface();
+        let xdg_surface = self.globals.wm_base.get_xdg_surface(&surface, &qh, index);
+        let positioner = self.positioner(rect);
+        let parent = parent.unwrap_or(&xdg_surface);
+        let popup = xdg_surface.get_popup(Some(parent), &positioner, &qh, index);
+        positioner.destroy();
+        Popup {
+            surface,
+            xdg_surface,
+            popup,
+            index,
+        }
+    }
+
+    /// Asks for the popup to be at `rect`, of the same size.
+    pub fn move_popup(&mut self, popup: &Popup, rect: (i32, i32, i32, i32)) -> anyhow::Result<()> {
+        let positioner = self.positioner(rect);
+        popup.popup.reposition(&positioner, 0);
+        positioner.destroy();
+        self.wait_for("the popup to be told its place", |state| {
+            state.popups[popup.index.0].rect == rect
+        })?;
+        popup.surface.commit();
+        self.roundtrip()
+    }
+
+    pub fn close_popup(&mut self, popup: Popup) -> anyhow::Result<()> {
+        popup.popup.destroy();
+        popup.xdg_surface.destroy();
+        self.roundtrip()
+    }
+
+    pub fn popup(&self, popup: &Popup) -> &PopupInfo {
+        &self.state.popups[popup.index.0]
+    }
+
+    fn positioner(
+        &self,
+        (x, y, width, height): (i32, i32, i32, i32),
+    ) -> xdg_positioner::XdgPositioner {
+        let positioner = self
+            .globals
+            .wm_base
+            .create_positioner(&self.queue.handle(), ());
+        positioner.set_size(width, height);
+        positioner.set_anchor_rect(0, 0, 1, 1);
+        positioner.set_anchor(xdg_positioner::Anchor::TopLeft);
+        positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+        positioner.set_offset(x, y);
+        positioner
+    }
+
     /// Adds an opaque subsurface of `rgb` to `parent`, at `rect` (x, y,
     /// width, height) relative to it, and commits the parent to apply it.
     pub fn add_subsurface(
@@ -1070,14 +1280,20 @@ impl Client {
                 let fd = guard.connection_fd();
                 let mut fds = [PollFd::new(&fd, PollFlags::IN | PollFlags::ERR)];
                 if poll(&mut fds, Some(&timespec(remaining)?))? > 0 {
-                    match guard.read() {
-                        Ok(_) => {}
-                        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(e) => return Err(e.into()),
-                    }
+                    read_events(guard)?;
                 }
             }
         }
+    }
+
+    /// Dispatches the events that have already reached the client's socket,
+    /// without asking the compositor for anything or waiting for it.
+    pub fn dispatch_arrived(&mut self) -> anyhow::Result<()> {
+        if let Some(guard) = self.queue.prepare_read() {
+            read_events(guard)?;
+        }
+        self.queue.dispatch_pending(&mut self.state)?;
+        Ok(())
     }
 
     /// The `wl_output` bound last for the output named `name`, after
@@ -1147,6 +1363,15 @@ fn keyboard_focus(events: &[KeyboardEvent], surface: &ObjectId) -> bool {
             _ => None,
         })
         .unwrap_or(false)
+}
+
+/// Reads what is in the socket, which may be nothing.
+fn read_events(guard: ReadEventsGuard) -> anyhow::Result<()> {
+    match guard.read() {
+        Ok(_) => Ok(()),
+        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn timespec(duration: Duration) -> anyhow::Result<Timespec> {
@@ -1298,8 +1523,38 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ClientState {
             wl_keyboard::Event::Leave { surface, .. } => state
                 .keyboard_events
                 .push(KeyboardEvent::Leave(surface.id())),
+            wl_keyboard::Event::Key { key, .. } => {
+                state.keyboard_events.push(KeyboardEvent::Key(key));
+            }
             _ => {}
         }
+    }
+}
+
+impl Dispatch<wl_touch::WlTouch, ()> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.touch_events.push(match event {
+            wl_touch::Event::Down {
+                surface, id, x, y, ..
+            } => TouchEvent::Down {
+                surface: surface.id(),
+                id,
+                x,
+                y,
+            },
+            wl_touch::Event::Motion { id, x, y, .. } => TouchEvent::Motion { id, x, y },
+            wl_touch::Event::Up { id, .. } => TouchEvent::Up { id },
+            wl_touch::Event::Frame => TouchEvent::Frame,
+            wl_touch::Event::Cancel => TouchEvent::Cancel,
+            _ => return,
+        });
     }
 }
 
@@ -1334,6 +1589,44 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for ClientState {
                 toplevel.configured = true;
                 toplevel.configures += 1;
             }
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, PopupIndex> for ClientState {
+    fn event(
+        state: &mut Self,
+        xdg_surface: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        &PopupIndex(index): &PopupIndex,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            xdg_surface.ack_configure(serial);
+            state.popups[index].configured = true;
+        }
+    }
+}
+
+impl Dispatch<xdg_popup::XdgPopup, PopupIndex> for ClientState {
+    fn event(
+        state: &mut Self,
+        _: &xdg_popup::XdgPopup,
+        event: xdg_popup::Event,
+        &PopupIndex(index): &PopupIndex,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_popup::Event::Configure {
+                x,
+                y,
+                width,
+                height,
+            } => state.popups[index].rect = (x, y, width, height),
+            xdg_popup::Event::PopupDone => state.popups[index].dismissed = true,
+            _ => {}
         }
     }
 }
@@ -1454,11 +1747,17 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
             hearth_shell_v1::Event::Action {
                 action: WEnum::Value(action),
                 state: WEnum::Value(pressed),
+                controller,
                 ..
-            } => ShellEvent::Action {
-                action,
-                pressed: pressed == hearth_shell_v1::State::Pressed,
-            },
+            } => {
+                let mut controllers = state.controllers.iter();
+                let source = controllers.find(|(_, it)| Some(it) == controller.as_ref());
+                state.action_sources.push(source.map(|(id, _)| *id));
+                ShellEvent::Action {
+                    action,
+                    pressed: pressed == hearth_shell_v1::State::Pressed,
+                }
+            }
             hearth_shell_v1::Event::SystemKey {
                 key: WEnum::Value(key),
                 state: WEnum::Value(pressed),
@@ -1474,7 +1773,12 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                     event: ControllerEvent::Created,
                 }
             }
+            hearth_shell_v1::Event::ControllersInterrupted => ShellEvent::ControllersInterrupted,
             hearth_shell_v1::Event::ControllersDone => ShellEvent::ControllersDone,
+            hearth_shell_v1::Event::Keyboard { id, syspath } => {
+                ShellEvent::Keyboard { id, syspath }
+            }
+            hearth_shell_v1::Event::KeyboardRemoved { id } => ShellEvent::KeyboardRemoved { id },
             _ => return,
         };
         state.shell_events.push(event);
@@ -1611,5 +1915,6 @@ ignore_events!(
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     wp_viewporter::WpViewporter,
     wp_viewport::WpViewport,
+    xdg_positioner::XdgPositioner,
     wp_security_context_v1::WpSecurityContextV1,
 );

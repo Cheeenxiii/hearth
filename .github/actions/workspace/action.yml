@@ -16,30 +16,29 @@ runs:
   using: composite
   steps:
     - name: Install system libraries
-      shell: bash
-      env:
-        PACKAGES: ${{ inputs.packages }}
-      run: |
-        sudo apt-get update
-        sudo apt-get install --no-install-recommends -y \
-          pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev \
-          libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data \
-          libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev \
-          libegl-mesa0 libgl1-mesa-dri \
-          pipewire pipewire-bin wireplumber dbus dbus-daemon $PACKAGES
+      uses: ./.github/actions/packages
+      with:
+        packages: >-
+          pkg-config libdisplay-info-dev libdrm-dev libegl-dev libgbm-dev libgles-dev libinput-dev
+          libpixman-1-dev libseat-dev libudev-dev libwayland-dev libxkbcommon-dev xkb-data
+          libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev
+          libegl-mesa0 libgl1-mesa-dri
+          pipewire pipewire-bin wireplumber dbus dbus-daemon
+          ${{ inputs.qt == 'true' && 'libgl1-mesa-dev' || '' }} ${{ inputs.packages }}
 
     # Qt 6.8 LTS for hearth-shell (ADR 0010). The Linux desktop base
     # package carries QtWaylandClient, its private headers and
     # qtwaylandscanner.
     - name: Install Qt
       if: ${{ inputs.qt == 'true' }}
-      uses: jurplel/install-qt-action@v4
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
       with:
         version: "6.8.3"
         host: linux
         target: desktop
         arch: linux_gcc_64
         cache: true
+        install-deps: false
 
     - name: Point the build at Qt
       if: ${{ inputs.qt == 'true' }}
@@ -47,12 +46,11 @@ runs:
       run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
 
     - name: Install the toolchain pinned in rust-toolchain.toml
-      shell: bash
-      run: rustup toolchain install
+      uses: ./.github/actions/toolchain
 
     # Saved on main only, where every branch finds it: those of the branches
     # would evict it.
-    - uses: Swatinem/rust-cache@v2
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         key: ${{ inputs.cache-key }}
         save-if: ${{ github.ref == 'refs/heads/main' }}

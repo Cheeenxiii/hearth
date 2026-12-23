@@ -1,0 +1,27 @@
+[package]
+name = "hearth-wireless"
+description = "Bluetooth devices and networks for Hearth's shell, through BlueZ and NetworkManager."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-channel = "2"
+async-io = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zbus = "6"
+
+[dev-dependencies]
+hearth-test-bluez = { path = "../hearth-test-bluez" }
+hearth-test-inputplumber = { path = "../hearth-test-inputplumber" }
+hearth-test-networkmanager = { path = "../hearth-test-networkmanager" }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

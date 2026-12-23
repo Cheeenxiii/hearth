@@ -1,0 +1,549 @@
+//! Reads the USB drives for games and copies the chosen ones into the
+//! library, off the UI thread, and reports as it goes.
+//!
+//! Each connected drive is scanned on a thread of its own, once it is
+//! mounted, and again when the state asks. One import runs at a time; its
+//! thread has an idle I/O priority, so that a game played meanwhile is not
+//! slowed. A drive that goes interrupts what reads it.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use hearth_games::SystemId;
+use hearth_library::{
+    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
+};
+use tracing::{error, info, warn};
+
+use crate::drives::DriveId;
+use crate::io_priority;
+use crate::state::{Input, ScanId};
+
+/// Between two reports of how far a scan or an import is.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
+/// What a scan found on a drive.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Found {
+    pub scan: ScanId,
+    pub contents: DriveContents,
+}
+
+#[derive(Debug, Clone)]
+pub enum Command {
+    /// Scans the drive, whose file systems are at `mounts`.
+    Scan {
+        drive: DriveId,
+        scan: ScanId,
+        mounts: Vec<PathBuf>,
+    },
+    /// The drive is gone.
+    Forget(DriveId),
+    /// Imports the games of `found` at the positions `games`.
+    Import {
+        drive: DriveId,
+        found: Arc<Found>,
+        games: Vec<usize>,
+    },
+    /// Stops the import.
+    Stop,
+    ReadFreeSpace,
+}
+
+/// What the importer reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    /// The scan of the drive has examined `files` files so far.
+    Checked {
+        drive: DriveId,
+        scan: ScanId,
+        files: u64,
+    },
+    /// The scan of the drive ended; none when it cannot be read.
+    Scanned {
+        drive: DriveId,
+        scan: ScanId,
+        found: Option<Arc<Found>>,
+    },
+    /// Bytes free on the console's storage.
+    FreeSpace(u64),
+    /// The import copies its `index`th game (from 0).
+    Copying {
+        index: usize,
+    },
+    /// `copied` of the import's `total` bytes are copied, `kept` of which by
+    /// an earlier import that was cut short.
+    Progress {
+        copied: u64,
+        kept: u64,
+        total: u64,
+    },
+    /// A game is in the library.
+    Imported(Game),
+    Finished(ImportReport),
+}
+
+/// The games the last scan of each connected drive found, for the thread
+/// that loads their covers: the state, which says what shows, names them by
+/// scan and position.
+#[derive(Debug, Clone, Default)]
+pub struct Finds(Arc<Mutex<BTreeMap<DriveId, Arc<Found>>>>);
+
+impl Finds {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<DriveId, Arc<Found>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The image file of the cover of the game at `index` in the scan
+    /// `scan`; none without one, or once another scan replaced that one.
+    /// Reads the drive.
+    pub fn cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
+        let found = self
+            .lock()
+            .values()
+            .find(|found| found.scan == scan)
+            .cloned()?;
+        found.contents.games.get(index)?.read_cover()
+    }
+}
+
+/// Reports at most once per [`PROGRESS_INTERVAL`].
+#[derive(Default)]
+struct Throttle(Option<Instant>);
+
+impl Throttle {
+    fn ready(&mut self) -> bool {
+        let ready = self
+            .0
+            .is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL);
+        if ready {
+            self.0 = Some(Instant::now());
+        }
+        ready
+    }
+}
+
+pub struct Importer<R, A> {
+    library: Arc<Library>,
+    /// The systems whose games the console runs.
+    systems: Arc<[SystemId]>,
+    finds: Finds,
+    /// What ends the last scan of each connected drive.
+    scans: BTreeMap<DriveId, Arc<Interrupt>>,
+    import: Option<(DriveId, Arc<Interrupt>)>,
+    report: R,
+    /// Keeps the console awake until what it returns is dropped.
+    stay_awake: A,
+}
+
+impl<R, A, H> Importer<R, A>
+where
+    R: Fn(Input) + Clone + Send + 'static,
+    A: Fn() -> H + Clone + Send + 'static,
+{
+    pub fn new(
+        library: Arc<Library>,
+        systems: Vec<SystemId>,
+        finds: Finds,
+        report: R,
+        stay_awake: A,
+    ) -> Self {
+        Self {
+            library,
+            systems: systems.into(),
+            finds,
+            scans: BTreeMap::new(),
+            import: None,
+            report,
+            stay_awake,
+        }
+    }
+
+    /// Deletes what a crash left of an import, and serves commands until the
+    /// channel closes.
+    pub async fn serve(mut self, commands: async_channel::Receiver<Command>) {
+        self.clear_leftovers();
+        while let Ok(command) = commands.recv().await {
+            self.execute(command);
+        }
+    }
+
+    fn clear_leftovers(&self) {
+        let (library, report) = (Arc::clone(&self.library), self.report.clone());
+        blocking::unblock(move || {
+            if let Err(error) = library.clear_leftovers() {
+                error!(%error, "cannot delete what a crash left in the library");
+            }
+            report_free_space(&library, &report);
+        })
+        .detach();
+    }
+
+    fn execute(&mut self, command: Command) {
+        match command {
+            Command::Scan {
+                drive,
+                scan,
+                mounts,
+            } => self.scan(drive, scan, mounts),
+            Command::Forget(drive) => {
+                if let Some(scan) = self.scans.remove(&drive) {
+                    scan.drive_removed();
+                }
+                if let Some((_, import)) = self.import.as_ref().filter(|(from, _)| *from == drive) {
+                    import.drive_removed();
+                }
+                self.finds.lock().remove(&drive);
+            }
+            Command::Import {
+                drive,
+                found,
+                games,
+            } => self.import(drive, found, games),
+            Command::Stop => {
+                if let Some((_, import)) = &self.import {
+                    import.stop();
+                }
+            }
+            Command::ReadFreeSpace => {
+                let (library, report) = (Arc::clone(&self.library), self.report.clone());
+                blocking::unblock(move || report_free_space(&library, &report)).detach();
+            }
+        }
+    }
+
+    /// Scans `drive` in place of any scan of it under way.
+    fn scan(&mut self, drive: DriveId, scan: ScanId, mounts: Vec<PathBuf>) {
+        let interrupt = Arc::new(Interrupt::new());
+        if let Some(before) = self.scans.insert(drive, Arc::clone(&interrupt)) {
+            before.stop();
+        }
+        let library = Arc::clone(&self.library);
+        let systems = Arc::clone(&self.systems);
+        let finds = self.finds.clone();
+        let report = self.report.clone();
+        let failed = report.clone();
+        let spawned = thread::Builder::new()
+            .name("drive scan".into())
+            .spawn(move || {
+                let mut throttle = Throttle::default();
+                let scanned = library.scan(&mounts, &systems, &interrupt, |files| {
+                    if throttle.ready() {
+                        report(Input::Import(Report::Checked { drive, scan, files }));
+                    }
+                });
+                let found = match scanned {
+                    Ok(Some(contents)) => {
+                        info!(games = contents.new_games().count(), "USB drive read");
+                        Some(Arc::new(Found { scan, contents }))
+                    }
+                    Ok(None) => return,
+                    Err(error) => {
+                        warn!(%error, "a USB drive cannot be read");
+                        None
+                    }
+                };
+                report_free_space(&library, &report);
+                {
+                    let mut finds = finds.lock();
+                    // The drive went, or another scan of it began, while the
+                    // lock was awaited.
+                    if interrupt.get().is_some() {
+                        return;
+                    }
+                    if let Some(found) = &found {
+                        finds.insert(drive, Arc::clone(found));
+                    }
+                }
+                report(Input::Import(Report::Scanned { drive, scan, found }));
+            });
+        if let Err(error) = spawned {
+            error!(%error, "cannot start to scan a USB drive");
+            failed(Input::Import(Report::Scanned {
+                drive,
+                scan,
+                found: None,
+            }));
+        }
+    }
+
+    fn import(&mut self, drive: DriveId, found: Arc<Found>, games: Vec<usize>) {
+        let interrupt = Arc::new(Interrupt::new());
+        // The drive may have gone since the state asked.
+        if !self.scans.contains_key(&drive) {
+            interrupt.drive_removed();
+        }
+        self.import = Some((drive, Arc::clone(&interrupt)));
+        let library = Arc::clone(&self.library);
+        let report = self.report.clone();
+        let stay_awake = self.stay_awake.clone();
+        let failed = report.clone();
+        let spawned = thread::Builder::new().name("import".into()).spawn(move || {
+            if let Err(error) = io_priority::set_idle() {
+                warn!(%error, "the import runs at the normal I/O priority");
+            }
+            let awake = stay_awake();
+            let candidates: Vec<_> = games
+                .into_iter()
+                .filter_map(|game| found.contents.games.get(game).cloned())
+                .collect();
+            let mut throttle = Throttle::default();
+            let finished = library.import(&candidates, &interrupt, |event| {
+                let event = match event {
+                    ImportEvent::Copying { index, .. } => Report::Copying { index },
+                    ImportEvent::Progress {
+                        copied,
+                        kept,
+                        total,
+                    } => {
+                        if copied < total && !throttle.ready() {
+                            return;
+                        }
+                        Report::Progress {
+                            copied,
+                            kept,
+                            total,
+                        }
+                    }
+                    ImportEvent::Imported(game) => Report::Imported(game.clone()),
+                };
+                report(Input::Import(event));
+            });
+            drop(awake);
+            report(Input::Import(Report::Finished(finished)));
+        });
+        if let Err(error) = spawned {
+            error!(%error, "cannot start to import games");
+            failed(Input::Import(Report::Finished(ImportReport {
+                end: hearth_library::ImportEnd::Interrupted(Interruption::Stopped),
+                imported: Vec::new(),
+                already_on_console: 0,
+                not_imported: Vec::new(),
+            })));
+        }
+    }
+}
+
+fn report_free_space(library: &Library, report: &impl Fn(Input)) {
+    match library.free_space() {
+        Ok(bytes) => report(Input::Import(Report::FreeSpace(bytes))),
+        Err(error) => error!(%error, "cannot read the free space of the console's storage"),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+
+    use hearth_library::ImportEnd;
+
+    use super::*;
+
+    type Error = Box<dyn std::error::Error>;
+
+    /// A game on a drive.
+    pub(crate) struct Finding {
+        title: &'static str,
+        on_console: bool,
+    }
+
+    impl Finding {
+        pub(crate) fn new(title: &'static str) -> Self {
+            Self {
+                title,
+                on_console: false,
+            }
+        }
+
+        pub(crate) fn on_console(title: &'static str) -> Self {
+            Self {
+                title,
+                on_console: true,
+            }
+        }
+    }
+
+    /// What the scan of a drive that holds `games` finds.
+    pub(crate) fn found(games: &[Finding]) -> Result<Arc<Found>, Error> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
+        let drive = [dir.path().join("drive")];
+        fs::create_dir(&drive[0])?;
+        let scan = || {
+            let interrupt = Interrupt::new();
+            let scanned = library.scan(&drive, &[SystemId::Gba], &interrupt, |_| {})?;
+            Ok::<_, Error>(scanned.ok_or("the scan was interrupted")?)
+        };
+        for on_console in [true, false] {
+            for game in games.iter().filter(|game| game.on_console == on_console) {
+                let path = drive[0].join(format!("{}.gba", game.title));
+                fs::write(path, game.title)?;
+            }
+            if on_console {
+                library.import(&scan()?.games, &Interrupt::new(), |_| {});
+            }
+        }
+        Ok(Arc::new(Found {
+            scan: ScanId(1),
+            contents: scan()?,
+        }))
+    }
+
+    /// Keeps the console awake while it lives.
+    struct Awake(Arc<AtomicBool>);
+
+    impl Awake {
+        fn new(awake: &Arc<AtomicBool>) -> Self {
+            awake.store(true, Ordering::SeqCst);
+            Self(Arc::clone(awake))
+        }
+    }
+
+    impl Drop for Awake {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// The reports of `commands`, each run once the last ended; the console is
+    /// kept awake while games are copied, and only then.
+    fn run(
+        library: &Arc<Library>,
+        finds: &Finds,
+        commands: impl IntoIterator<Item = Box<dyn FnOnce(&[Report]) -> Command>>,
+    ) -> Result<Vec<Report>, Error> {
+        let (sender, reports) = mpsc::channel();
+        let awake = Arc::new(AtomicBool::new(false));
+        let stay_awake = {
+            let awake = Arc::clone(&awake);
+            move || Awake::new(&awake)
+        };
+        let report = move |input| {
+            if let Input::Import(report) = input {
+                let copies = matches!(
+                    report,
+                    Report::Copying { .. } | Report::Progress { .. } | Report::Imported(_)
+                );
+                assert_eq!(awake.load(Ordering::SeqCst), copies, "{report:?}");
+                // The test may have ended.
+                let _ = sender.send(report);
+            }
+        };
+        let mut importer = Importer::new(
+            Arc::clone(library),
+            vec![SystemId::Gba],
+            finds.clone(),
+            report,
+            stay_awake,
+        );
+        let mut all = Vec::new();
+        for command in commands {
+            importer.execute(command(&all));
+            loop {
+                let report = reports.recv_timeout(Duration::from_secs(10))?;
+                let ended = matches!(report, Report::Scanned { .. } | Report::Finished(_));
+                if !matches!(report, Report::Checked { .. } | Report::Progress { .. }) {
+                    all.push(report);
+                }
+                if ended {
+                    break;
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    #[test]
+    fn a_drive_is_scanned_then_its_chosen_games_imported() -> Result<(), Error> {
+        const DRIVE: DriveId = DriveId(1);
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
+        let library = Arc::new(library);
+        let drive = dir.path().join("drive");
+        fs::create_dir(&drive)?;
+        fs::write(drive.join("First.gba"), "first")?;
+        fs::write(drive.join("Second.gba"), "second")?;
+        let finds = Finds::default();
+        let mounts = vec![drive];
+        let reports = run(
+            &library,
+            &finds,
+            [
+                Box::new(move |_: &[Report]| Command::Scan {
+                    drive: DRIVE,
+                    scan: ScanId(1),
+                    mounts,
+                }) as Box<dyn FnOnce(&[Report]) -> Command>,
+                Box::new(|reports| Command::Import {
+                    drive: DRIVE,
+                    found: match reports.last() {
+                        Some(Report::Scanned {
+                            found: Some(found), ..
+                        }) => Arc::clone(found),
+                        _ => Arc::new(Found {
+                            scan: ScanId(0),
+                            contents: DriveContents::default(),
+                        }),
+                    },
+                    games: vec![1],
+                }),
+            ],
+        )?;
+        let [
+            Report::FreeSpace(_),
+            Report::Scanned {
+                found: Some(found), ..
+            },
+            Report::Copying { index: 0 },
+            Report::Imported(game),
+            Report::Finished(finished),
+        ] = reports.as_slice()
+        else {
+            return Err(format!("{reports:?}").into());
+        };
+        assert_eq!(found.contents.games.len(), 2);
+        assert_eq!(game.title, "Second");
+        assert_eq!(finished.imported, [game.id]);
+        assert!(finds.lock().contains_key(&DRIVE));
+        Ok(())
+    }
+
+    #[test]
+    fn an_import_from_a_drive_that_went_ends_at_once() -> Result<(), Error> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
+        let found = found(&[Finding::new("Game")])?;
+        let import = Box::new(move |_: &[Report]| Command::Import {
+            drive: DriveId(1),
+            found,
+            games: vec![0],
+        }) as Box<dyn FnOnce(&[Report]) -> Command>;
+        let reports = run(&Arc::new(library), &Finds::default(), [import])?;
+        let Some(Report::Finished(finished)) = reports.last() else {
+            return Err(format!("{reports:?}").into());
+        };
+        assert_eq!(
+            finished.end,
+            ImportEnd::Interrupted(Interruption::DriveRemoved)
+        );
+        Ok(())
+    }
+}

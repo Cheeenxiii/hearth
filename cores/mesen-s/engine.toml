@@ -11,10 +11,21 @@ exec = [
     "--option", "mesen-s_overscan_vertical=8px",
     "--option", "mesen-s_blend_high_res=enabled",
     "--option", "mesen-s_hle_coprocessor=enabled",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
+    "--multitaps", "/usr/share/hearth/multitaps/mesen-s.toml",
     "{content}",
 ]
 
 [saves.snes]
 media = ["battery-ram"]
 resume_points = false
+
+[buttons.snes.original]
+a = "east"
+b = "south"
+x = "north"
+y = "west"
+l = "l1"
+r = "r1"
+select = "select"
+start = "start"

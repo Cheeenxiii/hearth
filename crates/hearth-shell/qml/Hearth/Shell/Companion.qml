@@ -11,12 +11,12 @@ WindowContent {
     id: root
 
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
-    // A library row, or -1.
+    // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.settingsOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
-            return shell.libraryFocus < shell.rowCount() ? shell.libraryFocus : -1;
+            return shell.gameAtRow(shell.libraryFocus);
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 
@@ -24,13 +24,6 @@ WindowContent {
     property int loadingCovers: 0
 
     ready: loadingCovers === 0
-
-    component CrossFade: Behavior {
-        NumberAnimation {
-            duration: Tokens.durationSlow
-            easing.type: Tokens.easingMove
-        }
-    }
 
     // The time over what goes with it, moved every minute to spare the
     // panel.
@@ -73,9 +66,18 @@ WindowContent {
         uiScale: root.shell.uiScale
     }
 
+    Wordmark {
+        anchors.centerIn: parent
+        metrics: metrics
+        opacity: root.shell.firstBootOpen ? 1 : 0
+        visible: opacity > 0
+
+        CrossFade on opacity {}
+    }
+
     ClockBlock {
         clockColor: Tokens.textPrimary
-        opacity: !root.playing && root.focusedGame < 0 ? 1 : 0
+        opacity: !root.playing && !root.shell.firstBootOpen && root.focusedGame < 0 ? 1 : 0
 
         UiText {
             metrics: metrics
@@ -117,7 +119,7 @@ WindowContent {
             textStyle: UiText.Label
             color: Tokens.textTertiary
             //: HOME is the name printed on the button; it stays in capitals.
-            text: qsTr("HOME opens the menu")
+            text: qsTr("Hold HOME for the menu")
         }
     }
 
@@ -125,9 +127,9 @@ WindowContent {
         model: root.shell
 
         delegate: Loader {
-            id: game
+            id: entry
 
-            required property int index
+            required property int game
             required property string name
             required property int hue
             required property url cover
@@ -137,7 +139,7 @@ WindowContent {
             required property var lastPlayed
 
             anchors.fill: parent
-            opacity: index === root.focusedGame ? 1 : 0
+            opacity: game === root.focusedGame ? 1 : 0
             active: opacity > 0
 
             CrossFade on opacity {}
@@ -151,11 +153,12 @@ WindowContent {
                     width: metrics.companionArt
                     height: metrics.companionArt
                     metrics: metrics
-                    name: game.name
-                    hue: game.hue
-                    cover: game.cover
+                    name: entry.name
+                    hue: entry.hue
+                    cover: entry.cover
+                    coverSize: 2 * width
                     showsTitle: false
-                    paused: game.index === root.shell.suspendedGame
+                    paused: entry.game === root.shell.suspendedGame
                     onLoadingChanged: root.loadingCovers += loading ? 1 : -1
                     Component.onDestruction: root.loadingCovers -= loading ? 1 : 0
                 }
@@ -174,14 +177,14 @@ WindowContent {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        text: game.name
+                        text: entry.name
                     }
 
                     Column {
                         width: parent.width
 
                         Repeater {
-                            model: game.lastPlayed === undefined ? [
+                            model: entry.lastPlayed === undefined ? [
                                 {
                                     label: qsTr("Never played"),
                                     value: ""
@@ -189,38 +192,24 @@ WindowContent {
                             ] : [
                                 {
                                     label: qsTr("Play time"),
-                                    value: Strings.duration(game.playSeconds)
+                                    value: Strings.duration(entry.playSeconds)
                                 },
                                 {
                                     label: qsTr("Last played"),
-                                    value: WallClock.day(game.lastPlayed, WallClock.today)
+                                    value: WallClock.day(entry.lastPlayed, WallClock.today)
                                 }
                             ]
 
-                            delegate: Item {
-                                id: row
-
+                            // Its text is level with the title.
+                            delegate: MenuRow {
                                 required property var modelData
 
-                                width: parent.width
-                                height: metrics.rowHeight
-
-                                UiText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    text: row.modelData.label
-                                }
-
-                                UiText {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    metrics: metrics
-                                    color: Tokens.textSecondary
-                                    font.features: {
-                                        "pnum": 1
-                                    }
-                                    text: row.modelData.value
-                                }
+                                x: -metrics.rowPadding
+                                width: parent.width + 2 * metrics.rowPadding
+                                metrics: metrics
+                                text: modelData.label
+                                value: modelData.value
+                                cycles: false
                             }
                         }
                     }

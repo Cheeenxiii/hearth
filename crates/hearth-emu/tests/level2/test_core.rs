@@ -18,6 +18,18 @@ pub const TALL_CONTENT: &[u8] = b"HEARTH-TEST content TALL";
 /// after two seconds, and turns the top-right quadrant blue.
 pub const DOUBLED_CONTENT: &[u8] = b"HEARTH-TEST content DOUBLED";
 
+/// Contents of a game that turns the console off at frame [`OFF_FRAME`].
+pub const OFF_CONTENT: &[u8] = b"HEARTH-TEST content OFF";
+pub const OFF_FRAME: u32 = 150;
+
+/// Contents the test core draws with the GPU, the second for a taller picture.
+pub const GPU_CONTENT: &[u8] = b"HEARTH-TEST content GPU";
+pub const TALL_GPU_CONTENT: &[u8] = b"HEARTH-TEST content TALL GPU";
+
+/// Contents of a game drawn with the GPU whose frame [`OFF_FRAME`] is larger
+/// than the core said it can be.
+pub const LARGE_GPU_CONTENT: &[u8] = b"HEARTH-TEST content LARGE GPU";
+
 /// Launches games with the test core, by default as a game of the Game Boy
 /// Advance.
 pub trait TestGames {

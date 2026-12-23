@@ -1,0 +1,939 @@
+//! Importing games from a USB drive: the drives and what they hold, the
+//! steps of the Import screen, and the copy, which goes on while the screen
+//! is closed (`docs/design/content.md`, "Import").
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use hearth_library::{
+    Candidate, ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE,
+};
+
+use super::{
+    Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, Screen, Shell, Subject,
+    step_in,
+};
+use crate::drives::{Drive, DriveId};
+use crate::importer::{Found, Report};
+
+/// The time left shows once the copy has lasted this long.
+pub const REMAINING_AFTER_MS: u64 = 5000;
+
+/// One scan of a drive: a drive read again has another.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ScanId(pub u32);
+
+/// Reading a drive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Scan {
+    Running {
+        id: ScanId,
+        /// Those examined so far.
+        files: u64,
+    },
+    /// The drive cannot be read.
+    Unreadable,
+    Ended(Arc<Found>),
+}
+
+/// A connected drive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Source {
+    drive: Drive,
+    scan: Scan,
+    /// The result of the scan has yet to be announced.
+    announce: bool,
+}
+
+impl Source {
+    fn holds_games(&self) -> bool {
+        matches!(&self.scan, Scan::Ended(found) if !found.contents.games.is_empty())
+    }
+
+    /// How many of its games are not on the console yet.
+    fn new_games(&self) -> usize {
+        match &self.scan {
+            Scan::Ended(found) => found.contents.new_games().count(),
+            Scan::Running { .. } | Scan::Unreadable => 0,
+        }
+    }
+}
+
+/// The games chosen on a drive.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Choice {
+    /// Positions among the games found.
+    included: BTreeSet<usize>,
+    /// The focused game; none while the button has the focus.
+    focus: Option<usize>,
+}
+
+/// An import that copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copying {
+    drive: DriveId,
+    found: Arc<Found>,
+    /// Positions among the games found.
+    games: Vec<usize>,
+    index: usize,
+    copied: u64,
+    /// Bytes of `copied` that were there when the import started.
+    kept: u64,
+    total: u64,
+    started_ms: u64,
+    /// The player stopped it: it is about to end.
+    stopping: bool,
+    /// The drive connected last when the one it reads went.
+    last_before_removal: Option<DriveId>,
+}
+
+impl Copying {
+    /// The game being copied: its position among those found.
+    pub fn game(&self) -> Option<usize> {
+        self.games.get(self.index).copied()
+    }
+
+    /// Its position, from 0, among the games of the import.
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    /// The games of the import: positions among those found.
+    pub fn games(&self) -> &[usize] {
+        &self.games
+    }
+
+    pub fn drive(&self) -> DriveId {
+        self.drive
+    }
+
+    /// What the scan that the games were chosen from found.
+    pub fn found(&self) -> &Arc<Found> {
+        &self.found
+    }
+
+    /// Bytes copied, and those of the whole import.
+    pub fn progress(&self) -> (u64, u64) {
+        (self.copied, self.total)
+    }
+
+    /// The seconds left at the rate so far; none until it is steady.
+    fn remaining_seconds(&self, now_ms: u64) -> Option<u64> {
+        let elapsed = now_ms.saturating_sub(self.started_ms);
+        let read = self.copied.saturating_sub(self.kept);
+        if elapsed < REMAINING_AFTER_MS || read == 0 {
+            return None;
+        }
+        let left = u128::from(self.total.saturating_sub(self.copied));
+        let ms = left * u128::from(elapsed) / u128::from(read);
+        u64::try_from(ms / 1000).ok()
+    }
+}
+
+/// How an import ended, for the screen that says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum End {
+    /// Every game was handled, or the player stopped.
+    Done,
+    DriveRemoved,
+    StorageFull,
+}
+
+/// An import that ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    drive: DriveId,
+    end: End,
+    imported: usize,
+    already_on_console: usize,
+    /// The games of the import.
+    games: usize,
+    not_imported: Arc<[NotImported]>,
+    /// The first line of the list that shows.
+    first_line: usize,
+    /// The drive connected last when that of the import went, or when the
+    /// import ended.
+    last_drive: DriveId,
+}
+
+impl Outcome {
+    /// `last_drive` is the drive connected last.
+    fn new(copying: &Copying, report: ImportReport, last_drive: DriveId) -> Self {
+        let end = match report.end {
+            ImportEnd::Completed | ImportEnd::Interrupted(Interruption::Stopped) => End::Done,
+            ImportEnd::Interrupted(Interruption::DriveRemoved) => End::DriveRemoved,
+            ImportEnd::StorageFull => End::StorageFull,
+        };
+        let mut not_imported = report.not_imported;
+        not_imported.extend(copying.found.contents.refused.iter().cloned());
+        Self {
+            drive: copying.drive,
+            end,
+            imported: report.imported.len(),
+            already_on_console: report.already_on_console,
+            games: copying.games.len(),
+            not_imported: not_imported.into(),
+            first_line: 0,
+            last_drive: copying.last_before_removal.unwrap_or(last_drive),
+        }
+    }
+
+    /// The drive the games came from.
+    #[cfg(test)]
+    pub(super) fn drive(&self) -> DriveId {
+        self.drive
+    }
+
+    pub fn imported(&self) -> usize {
+        self.imported
+    }
+
+    pub fn already_on_console(&self) -> usize {
+        self.already_on_console
+    }
+
+    pub fn games(&self) -> usize {
+        self.games
+    }
+
+    /// The files that were not imported, and why.
+    pub fn not_imported(&self) -> &Arc<[NotImported]> {
+        &self.not_imported
+    }
+
+    pub fn first_line(&self) -> usize {
+        self.first_line
+    }
+}
+
+/// Where the Import screen is; what a drive holds decides what
+/// [`Step::Drive`] shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    NoDrive,
+    SeveralDrives { focus: DriveId },
+    Drive { id: DriveId, choice: Choice },
+    Copy,
+    Ended(Outcome),
+}
+
+/// What the Import screen shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ImportStep {
+    NoDrive,
+    Reading,
+    Unreadable,
+    NothingFound,
+    SeveralDrives,
+    Choose,
+    Copy,
+    Done,
+    DriveRemoved,
+    StorageFull,
+    /// The help on preparing a drive, over the step that opened it.
+    Help,
+}
+
+/// What A does on the Import screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ImportAccept {
+    Help,
+    /// Reads the drive.
+    Drive(DriveId),
+    /// Copies the games chosen, or says why it cannot.
+    Start,
+    /// Includes the game, or leaves it out.
+    Toggle(usize),
+    /// Asks whether to stop the copy.
+    Stop,
+    GoHome,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Import {
+    /// In the order they were connected.
+    drives: Vec<Source>,
+    /// Bytes free on the console's storage, once known.
+    free: Option<u64>,
+    copying: Option<Copying>,
+    /// While the screen is open.
+    step: Option<Step>,
+    /// Whether the help shows over the step.
+    help: bool,
+    /// The lines of a list that the view shows at once.
+    visible_lines: usize,
+    /// The last scan asked for.
+    last_scan: ScanId,
+}
+
+impl Import {
+    /// Asks for a scan of `drive`, which takes the place of any before.
+    fn scan(&mut self, drive: &Drive) -> (Scan, Effect) {
+        self.last_scan.0 += 1;
+        let id = self.last_scan;
+        let effect = Effect::ScanDrive {
+            drive: drive.id,
+            scan: id,
+            mounts: drive.mounts.clone(),
+        };
+        (Scan::Running { id, files: 0 }, effect)
+    }
+
+    /// The scan of `drive` under way.
+    #[cfg(test)]
+    pub(super) fn running_scan(&self, drive: DriveId) -> Option<ScanId> {
+        match self.source(drive)?.scan {
+            Scan::Running { id, .. } => Some(id),
+            Scan::Unreadable | Scan::Ended(_) => None,
+        }
+    }
+
+    /// The scan of `drive` under way, if it is `scan`: a report of an
+    /// earlier one no longer counts.
+    fn running(&mut self, drive: DriveId, scan: ScanId) -> Option<&mut Source> {
+        self.source_mut(drive)
+            .filter(|source| matches!(source.scan, Scan::Running { id, .. } if id == scan))
+    }
+
+    fn source(&self, id: DriveId) -> Option<&Source> {
+        self.drives.iter().find(|source| source.drive.id == id)
+    }
+
+    fn source_mut(&mut self, id: DriveId) -> Option<&mut Source> {
+        self.drives.iter_mut().find(|source| source.drive.id == id)
+    }
+
+    /// The step that the drives, or the copy under way, lead to.
+    fn opening(&self) -> Step {
+        if self.copying.is_some() {
+            return Step::Copy;
+        }
+        match self.drives.as_slice() {
+            [] => Step::NoDrive,
+            [only] => self.reading(only.drive.id),
+            [first, ..] => Step::SeveralDrives {
+                focus: first.drive.id,
+            },
+        }
+    }
+
+    /// The step of a drive; every new game on it is chosen at first.
+    fn reading(&self, id: DriveId) -> Step {
+        let included = match self.source(id).map(|source| &source.scan) {
+            Some(Scan::Ended(found)) => found
+                .contents
+                .games
+                .iter()
+                .enumerate()
+                .filter(|(_, game)| !game.already_on_console())
+                .map(|(index, _)| index)
+                .collect(),
+            _ => BTreeSet::new(),
+        };
+        Step::Drive {
+            id,
+            choice: Choice {
+                included,
+                focus: None,
+            },
+        }
+    }
+
+    /// What the screen shows; none while it is closed.
+    pub fn step(&self) -> Option<ImportStep> {
+        if self.help {
+            return Some(ImportStep::Help);
+        }
+        Some(match self.step.as_ref()? {
+            Step::NoDrive => ImportStep::NoDrive,
+            Step::SeveralDrives { .. } => ImportStep::SeveralDrives,
+            Step::Drive { id, .. } => match self.source(*id).map(|source| &source.scan) {
+                Some(Scan::Running { .. }) | None => ImportStep::Reading,
+                Some(Scan::Unreadable) => ImportStep::Unreadable,
+                Some(Scan::Ended(found)) if found.contents.games.is_empty() => {
+                    ImportStep::NothingFound
+                }
+                Some(Scan::Ended(_)) => ImportStep::Choose,
+            },
+            Step::Copy => ImportStep::Copy,
+            Step::Ended(outcome) => match outcome.end {
+                End::Done => ImportStep::Done,
+                End::DriveRemoved => ImportStep::DriveRemoved,
+                End::StorageFull => ImportStep::StorageFull,
+            },
+        })
+    }
+
+    /// The connected drives, in the order they were connected.
+    pub fn drives(&self) -> impl ExactSizeIterator<Item = &Drive> {
+        self.drives.iter().map(|source| &source.drive)
+    }
+
+    /// The position of the focused drive, of several.
+    pub fn focused_drive(&self) -> Option<usize> {
+        let Some(Step::SeveralDrives { focus }) = &self.step else {
+            return None;
+        };
+        self.drives().position(|drive| drive.id == *focus)
+    }
+
+    /// The drive the screen reads.
+    fn read(&self) -> Option<&Source> {
+        match &self.step {
+            Some(Step::Drive { id, .. }) => self.source(*id),
+            _ => None,
+        }
+    }
+
+    pub fn drive(&self) -> Option<&Drive> {
+        self.read().map(|source| &source.drive)
+    }
+
+    /// How many games not yet on the console the drives hold.
+    pub fn new_games(&self) -> usize {
+        self.drives.iter().map(Source::new_games).sum()
+    }
+
+    /// The files examined so far on the drive being read.
+    pub fn files_checked(&self) -> u64 {
+        match self.read().map(|source| &source.scan) {
+            Some(Scan::Running { files, .. }) => *files,
+            _ => 0,
+        }
+    }
+
+    /// What the scan of the drive found.
+    pub fn found(&self) -> Option<&Arc<Found>> {
+        match &self.read()?.scan {
+            Scan::Ended(found) => Some(found),
+            Scan::Running { .. } | Scan::Unreadable => None,
+        }
+    }
+
+    fn games(&self) -> &[Candidate] {
+        self.found().map_or(&[], |found| &found.contents.games)
+    }
+
+    fn choice(&self) -> Option<&Choice> {
+        match &self.step {
+            Some(Step::Drive { choice, .. }) => Some(choice),
+            _ => None,
+        }
+    }
+
+    pub fn is_included(&self, game: usize) -> bool {
+        self.choice()
+            .is_some_and(|choice| choice.included.contains(&game))
+    }
+
+    /// The focused game of the choice; none while the button has the focus.
+    pub fn focused_game(&self) -> Option<usize> {
+        self.choice()?.focus
+    }
+
+    /// How many games are chosen, and their bytes.
+    pub fn selection(&self) -> (usize, u64) {
+        let games = self.games();
+        self.choice().map_or((0, 0), |choice| {
+            let sizes = choice.included.iter().filter_map(|&game| games.get(game));
+            let bytes = sizes.map(Candidate::size).fold(0, u64::saturating_add);
+            (choice.included.len(), bytes)
+        })
+    }
+
+    /// Bytes games may still take on the console's storage, once known.
+    pub fn free(&self) -> Option<u64> {
+        self.free.map(|free| free.saturating_sub(STORAGE_RESERVE))
+    }
+
+    /// Whether the games chosen fit; the import itself has the last word.
+    pub fn selection_fits(&self) -> bool {
+        self.free().is_none_or(|free| self.selection().1 <= free)
+    }
+
+    /// The import that copies, whether its screen is open or not.
+    pub fn copying(&self) -> Option<&Copying> {
+        self.copying.as_ref()
+    }
+
+    pub fn outcome(&self) -> Option<&Outcome> {
+        match &self.step {
+            Some(Step::Ended(outcome)) => Some(outcome),
+            _ => None,
+        }
+    }
+
+    /// Why the games chosen cannot be imported.
+    fn refusal(&self) -> Option<NoticeKind> {
+        if self.selection().0 == 0 {
+            Some(NoticeKind::NothingSelected)
+        } else if !self.selection_fits() {
+            Some(NoticeKind::NotEnoughSpace)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn accepts(&self) -> Option<ImportAccept> {
+        Some(match self.step()? {
+            ImportStep::NoDrive | ImportStep::Unreadable | ImportStep::NothingFound => {
+                ImportAccept::Help
+            }
+            ImportStep::Reading | ImportStep::Help => return None,
+            ImportStep::SeveralDrives => match self.step {
+                Some(Step::SeveralDrives { focus }) => ImportAccept::Drive(focus),
+                _ => return None,
+            },
+            ImportStep::Choose => self
+                .focused_game()
+                .map_or(ImportAccept::Start, ImportAccept::Toggle),
+            ImportStep::Copy if self.copying.as_ref().is_some_and(|copy| copy.stopping) => {
+                return None;
+            }
+            ImportStep::Copy => ImportAccept::Stop,
+            ImportStep::Done | ImportStep::DriveRemoved | ImportStep::StorageFull => {
+                ImportAccept::GoHome
+            }
+        })
+    }
+
+    /// Moves the focus, or the list; false at an edge.
+    fn move_focus(&mut self, direction: Direction) -> bool {
+        if self.help || !matches!(direction, Direction::Up | Direction::Down) {
+            return false;
+        }
+        let ids: Vec<_> = self.drives().map(|drive| drive.id).collect();
+        let games = self.games().len();
+        let visible = self.visible_lines.max(1);
+        match &mut self.step {
+            Some(Step::SeveralDrives { focus }) => step_in(&ids, Some(*focus), direction)
+                .inspect(|&drive| *focus = drive)
+                .is_some(),
+            Some(Step::Drive { choice, .. }) => {
+                let next = match (choice.focus, direction) {
+                    (Some(game), Direction::Up) => Some(game.checked_sub(1)),
+                    (None, Direction::Up) => None,
+                    (focus, _) => Some(focus.map_or(0, |game| game + 1))
+                        .filter(|&game| game < games)
+                        .map(Some),
+                };
+                next.inspect(|&focus| choice.focus = focus).is_some()
+            }
+            Some(Step::Ended(outcome)) if outcome.end == End::Done => {
+                let last = outcome.not_imported.len().saturating_sub(visible);
+                let next = match direction {
+                    Direction::Up => outcome.first_line.checked_sub(1),
+                    _ => Some(outcome.first_line + 1).filter(|&line| line <= last),
+                };
+                next.inspect(|&line| outcome.first_line = line).is_some()
+            }
+            Some(Step::NoDrive | Step::Copy | Step::Ended(_)) | None => false,
+        }
+    }
+
+    /// Whether the step on screen already shows what a drive brings.
+    fn shows(&self, id: DriveId) -> bool {
+        match &self.step {
+            Some(Step::NoDrive | Step::SeveralDrives { .. }) => true,
+            Some(Step::Drive { id: shown, .. }) => *shown == id,
+            Some(Step::Copy | Step::Ended(_)) | None => false,
+        }
+    }
+
+    pub(super) fn set_visible_lines(&mut self, lines: usize) {
+        self.visible_lines = lines;
+        if let Some(Step::Ended(outcome)) = &mut self.step {
+            let last = outcome.not_imported.len().saturating_sub(lines.max(1));
+            outcome.first_line = outcome.first_line.min(last);
+        }
+    }
+
+    pub(super) fn close(&mut self) {
+        self.step = None;
+        self.help = false;
+    }
+}
+
+impl Shell {
+    pub fn import(&self) -> &Import {
+        &self.import
+    }
+
+    /// Whether the Import screen shows, under the HOME menu or not.
+    pub fn import_open(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Import { .. }
+                | Screen::HomeMenu {
+                    over: MenuOver::Import { .. },
+                    ..
+                }
+        )
+    }
+
+    /// The seconds the copy still takes; none until its rate is steady.
+    pub fn import_remaining(&self) -> Option<u64> {
+        self.import.copying()?.remaining_seconds(self.now_ms)
+    }
+
+    pub(super) fn open_import(&mut self) -> Vec<Effect> {
+        self.import.step = Some(self.import.opening());
+        self.screen = Screen::Import { dialog: None };
+        vec![Effect::ReadFreeSpace]
+    }
+
+    /// The Import screen gives way to home, under the HOME menu if it is
+    /// open.
+    fn leave_import(&mut self) {
+        match &mut self.screen {
+            Screen::HomeMenu { over, .. } => {
+                *over = MenuOver::Home {
+                    options: None,
+                    dialog: None,
+                }
+            }
+            screen => *screen = Screen::HOME,
+        }
+        self.import.close();
+    }
+
+    pub(super) fn act_import(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Back => {
+                if !std::mem::take(&mut self.import.help) {
+                    self.leave_import();
+                }
+                Vec::new()
+            }
+            Act::Accept => match self.import.accepts() {
+                Some(accept) => self.accept_import(accept),
+                None => Vec::new(),
+            },
+            Act::Move(direction) => {
+                if self.import.move_focus(direction) {
+                    Vec::new()
+                } else {
+                    self.boundary(Some(direction), repeat)
+                }
+            }
+        }
+    }
+
+    fn accept_import(&mut self, accept: ImportAccept) -> Vec<Effect> {
+        match accept {
+            ImportAccept::Help => self.import.help = true,
+            ImportAccept::Drive(id) => self.import.step = Some(self.import.reading(id)),
+            ImportAccept::Start => return self.start_import(),
+            ImportAccept::Toggle(game) => {
+                if let Some(Step::Drive { choice, .. }) = &mut self.import.step
+                    && !choice.included.remove(&game)
+                {
+                    choice.included.insert(game);
+                }
+            }
+            ImportAccept::Stop => {
+                self.screen = Screen::Import {
+                    dialog: Some(Dialog::new(Confirm::StopImport)),
+                };
+            }
+            ImportAccept::GoHome => self.enter_home(),
+        }
+        Vec::new()
+    }
+
+    fn start_import(&mut self) -> Vec<Effect> {
+        let (_, total) = self.import.selection();
+        if let Some(kind) = self.import.refusal() {
+            self.notify(kind, Subject::Import);
+            return Vec::new();
+        }
+        let (Some(Step::Drive { id, choice }), Some(found)) =
+            (&self.import.step, self.import.found())
+        else {
+            return Vec::new();
+        };
+        self.import.copying = Some(Copying {
+            drive: *id,
+            found: Arc::clone(found),
+            games: choice.included.iter().copied().collect(),
+            index: 0,
+            copied: 0,
+            kept: 0,
+            total,
+            started_ms: self.now_ms,
+            stopping: false,
+            last_before_removal: None,
+        });
+        self.import.step = Some(Step::Copy);
+        vec![Effect::StartImport]
+    }
+
+    /// The player confirmed that the copy stops; the importer reports its
+    /// end.
+    pub(super) fn stop_import(&mut self) -> Vec<Effect> {
+        self.dismiss_dialog();
+        match &mut self.import.copying {
+            Some(copying) => {
+                copying.stopping = true;
+                vec![Effect::StopImport]
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// The drives are now `drives`: new ones are scanned, and the screen
+    /// follows those it reads.
+    pub(super) fn drives_changed(&mut self, drives: Vec<Drive>) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        let mut before = std::mem::take(&mut self.import.drives);
+        let last_before = before.iter().map(|source| source.drive.id).max();
+        let focus = self.import.step.as_ref().and_then(|step| match step {
+            Step::SeveralDrives { focus } => {
+                before.iter().position(|source| source.drive.id == *focus)
+            }
+            _ => None,
+        });
+        let mut unreadable = Vec::new();
+        for drive in drives {
+            let known = before
+                .iter()
+                .position(|source| source.drive.id == drive.id)
+                .map(|index| before.remove(index));
+            let source = match known {
+                Some(known) if known.drive.mounts == drive.mounts => Source { drive, ..known },
+                _ => {
+                    let scan = if drive.mounts.is_empty() {
+                        unreadable.push(drive.id);
+                        Scan::Unreadable
+                    } else {
+                        let (scan, effect) = self.import.scan(&drive);
+                        effects.push(effect);
+                        scan
+                    };
+                    Source {
+                        announce: drive.plugged_in,
+                        drive,
+                        scan,
+                    }
+                }
+            };
+            self.import.drives.push(source);
+        }
+        for gone in before {
+            let id = gone.drive.id;
+            if let Some(copying) = &mut self.import.copying
+                && copying.drive == id
+            {
+                copying.last_before_removal = last_before;
+            }
+            if let Some(Step::Ended(outcome)) = &mut self.import.step
+                && outcome.drive == id
+                && let Some(last) = last_before
+            {
+                outcome.last_drive = last;
+            }
+            effects.push(Effect::ForgetDrive(id));
+            self.notices.remove(Subject::Drive(id));
+        }
+        self.follow_drives(focus.unwrap_or(0));
+        for id in unreadable {
+            self.scanned(id);
+        }
+        effects
+    }
+
+    /// The step reads a drive that went, or waited for one that came. The
+    /// focused drive of several was at `focus`.
+    fn follow_drives(&mut self, focus: usize) {
+        let ids: Vec<_> = self.import.drives().map(|drive| drive.id).collect();
+        let connected = |id| ids.contains(&id);
+        match &mut self.import.step {
+            Some(Step::Drive { id, .. }) if !connected(*id) => {
+                let id = *id;
+                self.leave_import();
+                self.notify(NoticeKind::DriveRemoved, Subject::Drive(id));
+            }
+            Some(Step::NoDrive) if !ids.is_empty() => {
+                self.import.help = false;
+                self.import.step = Some(self.import.opening());
+            }
+            Some(Step::SeveralDrives { focus: id }) => {
+                if ids.len() < 2 {
+                    self.import.step = Some(self.import.opening());
+                } else if !connected(*id) {
+                    *id = ids[focus.min(ids.len() - 1)];
+                }
+            }
+            Some(Step::Ended(outcome))
+                if outcome.end == End::StorageFull && !connected(outcome.drive) =>
+            {
+                outcome.end = End::DriveRemoved;
+            }
+            _ => {}
+        }
+    }
+
+    /// The result of the scan of a drive is known: the screen that waits for
+    /// it shows it, or a notice announces it.
+    fn scanned(&mut self, id: DriveId) {
+        let waits = match &self.import.step {
+            Some(Step::Drive { id: read, .. }) => *read == id,
+            // The rest of the games, once the drive is plugged back in: a
+            // drive connected since the removal.
+            Some(Step::Ended(outcome)) => {
+                outcome.end == End::DriveRemoved
+                    && id > outcome.last_drive
+                    && self.import.source(id).is_some_and(Source::holds_games)
+            }
+            _ => false,
+        };
+        if waits {
+            self.import.step = Some(self.import.reading(id));
+        }
+        self.announce_scan(id);
+    }
+
+    /// Tells what the scan of a drive that was plugged in found, unless the
+    /// screen does. A drive without games may be one that holds an update.
+    pub(super) fn announce_scan(&mut self, id: DriveId) {
+        // The last step of the first boot shows a button for the games.
+        let offered = self.focused_games_button().is_some()
+            && self
+                .import
+                .source(id)
+                .is_some_and(|source| source.new_games() > 0);
+        let shown = self.import.shows(id) || offered;
+        let holds_update = self.update.holds_one(id);
+        let Some(source) = self.import.source_mut(id) else {
+            return;
+        };
+        let kind = match &source.scan {
+            Scan::Running { .. } => return,
+            Scan::Unreadable => Some(NoticeKind::DriveUnreadable),
+            Scan::Ended(found) if found.contents.games.is_empty() => match holds_update {
+                None if !shown => return,
+                Some(false) => Some(NoticeKind::NoGamesFound),
+                _ => None,
+            },
+            Scan::Ended(found) => {
+                let new = found.contents.new_games().count();
+                Some(NoticeKind::GamesToImport(new))
+            }
+        };
+        if std::mem::take(&mut source.announce)
+            && !shown
+            && let Some(kind) = kind
+        {
+            self.notify(kind, Subject::Drive(id));
+        }
+    }
+
+    pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
+        match report {
+            Report::Checked { drive, scan, files } => {
+                if let Some(source) = self.import.running(drive, scan) {
+                    source.scan = Scan::Running { id: scan, files };
+                }
+            }
+            Report::Scanned { drive, scan, found } => {
+                if let Some(source) = self.import.running(drive, scan) {
+                    source.scan = found.map_or(Scan::Unreadable, Scan::Ended);
+                    self.scanned(drive);
+                }
+            }
+            Report::FreeSpace(bytes) => self.import.free = Some(bytes),
+            Report::Copying { index } => {
+                if let Some(copying) = &mut self.import.copying {
+                    copying.index = index;
+                }
+            }
+            Report::Progress {
+                copied,
+                kept,
+                total,
+            } => {
+                if let Some(copying) = &mut self.import.copying {
+                    copying.copied = copied;
+                    copying.kept = kept;
+                    copying.total = total;
+                }
+            }
+            Report::Imported(game) => {
+                self.add_game(game);
+            }
+            Report::Finished(report) => return self.import_ended(report),
+        }
+        Vec::new()
+    }
+
+    /// The end shows in place of the copy, or in a notice when its screen is
+    /// closed. The drives are read again: what they hold may be on the
+    /// console now.
+    fn import_ended(&mut self, report: ImportReport) -> Vec<Effect> {
+        let Some(copying) = self.import.copying.take() else {
+            return Vec::new();
+        };
+        let refused = copying.found.contents.refused.len();
+        let last_drive = self.import.drives().map(|drive| drive.id).max();
+        let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));
+        if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
+            outcome.end = End::DriveRemoved;
+        }
+        if outcome.end == End::DriveRemoved {
+            self.forget_update_drive(copying.drive);
+        }
+        if self.import_open() {
+            self.dismiss_import_dialog();
+            self.import.step = Some(Step::Ended(outcome));
+        } else {
+            let kind = match outcome.end {
+                End::DriveRemoved => NoticeKind::RemovedDuringImport {
+                    imported: outcome.imported,
+                    games: outcome.games,
+                },
+                End::StorageFull => NoticeKind::ImportFinished {
+                    imported: outcome.imported,
+                    not_imported: refused
+                        + outcome
+                            .games
+                            .saturating_sub(outcome.imported + outcome.already_on_console),
+                },
+                End::Done => NoticeKind::ImportFinished {
+                    imported: outcome.imported,
+                    not_imported: outcome.not_imported.len(),
+                },
+            };
+            self.notify(kind, Subject::Import);
+        }
+        let mut effects = Vec::new();
+        let mut drives = std::mem::take(&mut self.import.drives);
+        for source in &mut drives {
+            if !source.drive.mounts.is_empty() {
+                let (scan, effect) = self.import.scan(&source.drive);
+                source.scan = scan;
+                effects.push(effect);
+            }
+        }
+        self.import.drives = drives;
+        effects
+    }
+
+    /// Closes the dialog of the Import screen, under the HOME menu or not.
+    fn dismiss_import_dialog(&mut self) {
+        if let Screen::Import { dialog }
+        | Screen::HomeMenu {
+            over: MenuOver::Import { dialog },
+            ..
+        } = &mut self.screen
+        {
+            *dialog = None;
+        }
+    }
+
+    pub(super) fn import_accepts(&self) -> Accepts {
+        self.import
+            .accepts()
+            .filter(|&accept| accept != ImportAccept::Start || self.import.refusal().is_none())
+            .map_or(Accepts::Nothing, Accepts::Import)
+    }
+}

@@ -20,7 +20,9 @@ Working rules for agents and humans.
 - Documentation is concise and factual: no filler, no marketing tone, no emojis.
 - A change to a screen follows [the design system](docs/design/design-system.md) and is reviewed against [the review checklist](docs/design/review-checklist.md). In particular, show the art, avatar or icon that helps the player find something, and no other ([rule](docs/design/design-system.md#art-and-icons-or-text-alone)).
 - Short-lived branches, one PR per change, green CI required before merge.
+- Commit messages and PR texts carry no link to an agent's session. CI refuses them.
 - No `unwrap`/`expect` on external input (files, devices, packages, sockets, D-Bus, Wayland clients).
+- An action from another repository is named by the full commit of a release, with its version in a comment (`uses: actions/checkout@<commit> # v4.4.0`): a tag can be moved.
 - `unsafe` is confined to named modules; every block carries a `// SAFETY:` comment.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
@@ -28,7 +30,7 @@ Working rules for agents and humans.
 - A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - Few agents in parallel, never two on the same component, milestones overlap only where their work touches different components.
-- `hearth-old` (the earlier project) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
+- `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 
 ## Verification
@@ -38,13 +40,16 @@ reuse lint
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked   # levels 1 and 2
-cargo clippy -p hearth-emu --test cores --locked -- -D warnings   # `--all-targets` skips it
-HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --locked   # CI only
+cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings   # `--all-targets` skips it
+cargo clippy -p hearth-games --test systemd --locked -- -D warnings   # skipped too; the checks themselves run in CI
+HEARTH_CORES_DIR=<built cores> cargo test -p hearth-emu --test cores --test cores-ps1 --locked   # CI only
 cargo deny check
 cargo xtask cores check   # recipes and engine manifests of `cores/`
-cargo xtask cores build --destdir <dir>   # CI only: fetches and builds the cores
+cargo xtask licenses hearth   # every crate of Hearth's programs has an allowed licence and its text
+cargo xtask cores build --toolchain <system> --destdir <dir>   # CI only: installs the cores, building those that changed
 cargo xtask translations check   # every string of the interface in every language; `update` extracts new ones
-cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire in the user session
+cargo xtask shell-screens --games-dir <dir>   # captures of the shell under the headless compositor, a game played included; needs systemd 257 or later and PipeWire with a sink in the user session
+cargo xtask text-entry   # the on-screen keyboard under the headless compositor, typed on and timed
 python3 -B tools/navigation/check.py docs/design/navigation.toml
 python3 -B tools/navigation/gen.py <file> && diff -u docs/design/navigation.toml <file>   # the graph is up to date
 ```
@@ -64,7 +69,19 @@ cargo xtask installer             # the installation medium, from the built imag
 2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
 3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
 
+Two PRs that pass alone may not compile together, so merge only on a result newer than the last merge into `main`. One of these is enough:
+
+- `Checks` and `Ready to merge` come from a push, or from marking the PR ready, after that merge. A re-run does not count: it tests the same merge again.
+- `Builds with main` is green on the PR's last commit, and its description names the present `main`. It runs for every ready PR into `main` each time `main` moves; for one made ready since, run the workflow by hand.
+- You merged the present `main` into the branch yourself, without pushing it, and the same two commands pass: `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo xtask translations check`.
+
 A PR that changes the boot, the partitions, updates or a scenario of the third stage, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
+
+While `main` fails, one PR repairs or reverts, with the label `urgent`, and nobody else pushes or merges until it is in:
+
+- It passes the same checks as any PR.
+- If one of its jobs waits for a runner, its author cancels the runs of other PRs, and notes which. Never those of `main`, unless they cannot pass.
+- Once it is merged, the cancelled runs that started before `main` broke are run again. A PR whose checks started while `main` was broken takes `main` in instead: running them again would test the same broken merge.
 
 ## Post-mortem rules
 

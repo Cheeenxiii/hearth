@@ -1,0 +1,172 @@
+From 98f6ae0c31a4531d0788bcd8cfc30e0937e57167 Mon Sep 17 00:00:00 2001
+From: Hearth contributors <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:45:42 +0000
+Subject: [PATCH] libretro: multitaps
+
+The frontend plugs a Sega multitap into either port, or an EA 4-Way Play into
+both, with retro_set_controller_port_device(). Up to eight players are read,
+which also gives a J-Cart game its third and fourth.
+---
+ libblastem.c | 101 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 96 insertions(+), 5 deletions(-)
+
+diff --git a/libblastem.c b/libblastem.c
+index a2c761f..9d47446 100644
+--- a/libblastem.c
++++ b/libblastem.c
+@@ -117,8 +117,9 @@ static const struct retro_core_option_value m68k_divider_values[] = {
+ 	{ NULL, NULL }
+ };
+ //Only the pad types the input glue below can actually drive. The standalone's
+-//list also has multitaps, mice and keyboards, which need ports and device types
+-//this core does not implement yet.
++//list also has mice and keyboards, which need device types this core does not
++//implement yet, and multitaps, which the frontend plugs in with
++//retro_set_controller_port_device().
+ static const struct retro_core_option_value io_1_values[] = {
+ 	{ "gamepad6.1", "6-button pad" },
+ 	{ "gamepad3.1", "3-button pad" },
+@@ -481,6 +482,15 @@ static void publish_core_options(retro_environment_t re)
+ 	re(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options);
+ }
+ 
++//What a frontend can plug into the two controller ports besides the pad of the
++//port's option. The EA 4-Way Play occupies both ports and is chosen on the first.
++#define DEVICE_SEGA_MULTITAP RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
++#define DEVICE_EA_MULTITAP RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
++#define NUM_PORTS 2
++#define PADS_PER_MULTITAP 4
++#define MAX_PADS (NUM_PORTS * PADS_PER_MULTITAP)
++static unsigned port_devices[NUM_PORTS] = { RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD };
++
+ static retro_environment_t retro_environment;
+ static void register_disk_control(retro_environment_t re);
+ RETRO_API void retro_set_environment(retro_environment_t re)
+@@ -513,6 +523,22 @@ RETRO_API void retro_set_environment(retro_environment_t re)
+ 	};
+ 
+ 	re(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, (void *)desc);
++
++	static const struct retro_controller_description port_1[] = {
++		{ "Controller", RETRO_DEVICE_JOYPAD },
++		{ "Sega multitap", DEVICE_SEGA_MULTITAP },
++		{ "EA 4-Way Play (both ports)", DEVICE_EA_MULTITAP },
++	};
++	static const struct retro_controller_description port_2[] = {
++		{ "Controller", RETRO_DEVICE_JOYPAD },
++		{ "Sega multitap", DEVICE_SEGA_MULTITAP },
++	};
++	static const struct retro_controller_info ports[] = {
++		{ port_1, 3 },
++		{ port_2, 2 },
++		{0},
++	};
++	re(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void *)ports);
+ 	
+ 	//NOTE: "smd" is deliberately absent here. Interleaved Super Magic Drive ROMs are
+ 	//unscrambled by load_media(), which only runs on the need_fullpath path. Adding smd
+@@ -744,6 +770,63 @@ static const char *core_option_value(const char *key)
+ //Every option that names a config path is simply written into the tree the
+ //emulator reads while it builds a machine, which is why this has to run before
+ //alloc_config_system() rather than at any later point.
++static void set_io_config(const char *node, int entry, const char *device)
++{
++	char path[32] = "io";
++	size_t length = strlen(path) + 1;
++	length += sprintf(path + length, "%s", node) + 1;
++	path[length] = '1' + entry;
++	path[length + 1] = path[length + 2] = 0;
++	config = tern_insert_path(config, path, (tern_val){.ptrval = strdup(device)}, TVAL_PTR);
++}
++
++//Puts four pads on a multitap, the first of them being pad number first_pad
++static void set_multitap_pads(const char *multitap, int first_pad)
++{
++	for (int i = 0; i < PADS_PER_MULTITAP; i++)
++	{
++		char pad[] = "gamepad6.1";
++		pad[sizeof(pad) - 2] += first_pad - 1 + i;
++		set_io_config(multitap, i, pad);
++	}
++}
++
++//Pads are numbered in the order of the ports, so that the frontend's port N is
++//always pad N + 1
++static void apply_port_devices(void)
++{
++	if (port_devices[0] == DEVICE_EA_MULTITAP) {
++		set_io_config("devices", 0, "ea_multitap_port_a");
++		set_io_config("devices", 1, "ea_multitap_port_b");
++		set_multitap_pads("ea_multitap", 1);
++		return;
++	}
++	int next_pad = 1;
++	for (int port = 0; port < NUM_PORTS; port++)
++	{
++		if (port_devices[port] == DEVICE_SEGA_MULTITAP) {
++			char multitap[] = "sega_multitap.1";
++			multitap[sizeof(multitap) - 2] += port;
++			set_io_config("devices", port, multitap);
++			set_multitap_pads(multitap, next_pad);
++			next_pad += PADS_PER_MULTITAP;
++		} else {
++			const char *option = core_option_value(port ? "blastem_io_2" : "blastem_io_1");
++			char pad[] = "gamepad6.1";
++			if (option && !strcmp(option, "none")) {
++				set_io_config("devices", port, option);
++			} else {
++				if (option && startswith(option, "gamepad3")) {
++					pad[strlen("gamepad")] = '3';
++				}
++				pad[sizeof(pad) - 2] += next_pad - 1;
++				set_io_config("devices", port, pad);
++			}
++			next_pad++;
++		}
++	}
++}
++
+ static void apply_core_options(void)
+ {
+ 	for (size_t i = 0; i < NUM_CORE_OPTIONS; i++)
+@@ -774,6 +857,7 @@ static void apply_core_options(void)
+ 		}
+ 	}
+ 	config = tern_insert_path(config, "system\0bram_cart_size_id\0", (tern_val){.ptrval = strdup(cart_id)}, TVAL_PTR);
++	apply_port_devices();
+ }
+ 
+ static vid_std video_standard;
+@@ -864,6 +948,14 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
+ 
+ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device)
+ {
++	if (port >= NUM_PORTS || port_devices[port] == device) {
++		return;
++	}
++	port_devices[port] = device;
++	apply_port_devices();
++	if (current_system && current_system->config_updated) {
++		current_system->config_updated(current_system);
++	}
+ }
+ 
+ /* Resets the current game. */
+@@ -2039,15 +2131,14 @@ uint32_t render_overscan_bot()
+ //never arrive.
+ static void poll_input(void)
+ {
+-	static int16_t prev_state[2][RETRO_DEVICE_ID_JOYPAD_L2];
++	static int16_t prev_state[MAX_PADS][RETRO_DEVICE_ID_JOYPAD_L2];
+ 	static const uint8_t map[] = {
+ 		BUTTON_A, BUTTON_X, BUTTON_MODE, BUTTON_START, DPAD_UP, DPAD_DOWN,
+ 		DPAD_LEFT, DPAD_RIGHT, BUTTON_B, BUTTON_Y, BUTTON_Z, BUTTON_C
+ 	};
+ 	//TODO: handle other input device types
+-	//TODO: handle more than 2 ports when appropriate
+ 	retro_input_poll();
+-	for (int port = 0; port < 2; port++)
++	for (int port = 0; port < MAX_PADS; port++)
+ 	{
+ 		for (int id = RETRO_DEVICE_ID_JOYPAD_B; id < RETRO_DEVICE_ID_JOYPAD_L2; id++)
+ 		{

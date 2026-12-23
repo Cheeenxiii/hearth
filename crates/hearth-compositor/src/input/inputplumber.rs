@@ -1,18 +1,19 @@
 //! Bridge to InputPlumber on the system bus (ADR 0011, 0023).
 //!
 //! The bridge writes each composite device's `InterceptMode` from the
-//! controller focus and the raw input stream, and turns the `InputEvent`
-//! signals of its D-Bus targets into [`ControllerEvent`]s on the main loop,
-//! each with the button labels of its device. A composite device is a
-//! controller once the manager's `GamepadOrder` lists it, which InputPlumber
-//! does when the device's first gamepad target is attached, with its name,
-//! connection and driver device from udev; the bridge writes `GamepadOrder`
-//! when the main loop asks for a player order. For the raw input of one
-//! controller it creates a debug target, attaches it to the device and
-//! decodes its reports. The D-Bus work runs on one thread that owns every piece of bus
-//! state, so the main loop never waits on the bus: it posts commands and
-//! receives events. The udev lookups run on that thread too, from the
-//! device's `SourceDevicePaths`, when the device appears and when its
+//! controller focus and the raw input stream, loads the device profile that
+//! holds the buttons games see while a game has focus (ADR 0034), and turns
+//! the `InputEvent` signals of its D-Bus targets into [`ControllerEvent`]s on
+//! the main loop, each with the button labels of its device. A composite
+//! device is a controller once the manager's `GamepadOrder` lists it, which
+//! InputPlumber does when the device's first gamepad target is attached, with
+//! its name, connection and driver device from udev; the bridge writes
+//! `GamepadOrder` when the main loop asks for a player order. For the raw
+//! input of one controller it creates a debug target, attaches it to the
+//! device and decodes its reports. The D-Bus work runs on one thread that owns
+//! every piece of bus state, so the main loop never waits on the bus: it posts
+//! commands and receives events. The udev lookups run on that thread too, from
+//! the device's `SourceDevicePaths`, when the device appears and when its
 //! sources change (ADR 0012).
 //!
 //! Signals are handled in one loop, from one match rule, so that they are
@@ -20,12 +21,13 @@
 //! tasks on the thread's executor and report back to the loop, so a slow or
 //! unanswered call never delays an input event. While the device listing
 //! that follows InputPlumber's appearance is awaited, the signals that
-//! change what it holds wait too, and are applied on top of it. A listing or
-//! a read of the gamepad order that fails is made again after a delay. The
-//! loop gives up on every reply after a time; only the reply to the creation
-//! of a debug target is still followed after that, to stop the target.
-//! Writes to one device's mode are serialised, keeping only the newest
-//! pending value; writes to different devices run concurrently.
+//! change what it holds wait too, and are applied on top of it. A listing, a
+//! read of the gamepad order or a change of a device's mode and buttons that
+//! fails is made again after a delay. The loop gives up on every reply after a
+//! time; only the reply to the creation of a debug target is still followed
+//! after that, to stop the target.
+//! The changes of one device's mode and buttons are serialised, keeping only
+//! the newest pending one; those of different devices run concurrently.
 //!
 //! InputPlumber may be absent, may start late and may restart. The bridge
 //! follows its bus name, rediscovers devices through its object manager and
@@ -44,13 +46,16 @@ use zbus::fdo::DBusProxy;
 use zbus::message::{Sequence, Type as MessageType};
 use zbus::names::BusName;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
-use zbus::{Connection, MatchRule, Message, MessageStream};
+use zbus::{Connection, MatchRule, Message, MessageStream, Proxy};
 
-use crate::input::actions::{Decoder, GUIDE_EVENT, QUICK_EVENT};
+use crate::input::actions::{Decoder, GUIDE_EVENT};
+use crate::input::buttons::{self, GameButtons, Profile};
 use crate::input::controllers::ControllerInfo;
 use crate::input::raw::{RawDecoder, RawEvent};
 use crate::input::sources::{self, Facts};
-use crate::input::{ControllerEvent, ControllerFocus, InputSource, ShellInput, monotonic_ms};
+use crate::input::{
+    ButtonLabels, ControllerEvent, ControllerFocus, InputSource, ShellInput, monotonic_ms,
+};
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
 const MANAGER_PATH: &str = "/org/shadowblip/InputPlumber";
@@ -66,25 +71,29 @@ const SOURCE_DEVICE_PATHS: &str = "SourceDevicePaths";
 const TARGET_DEVICES: &str = "TargetDevices";
 const GAMEPAD_ORDER: &str = "GamepadOrder";
 const NAME: &str = "Name";
+const PROFILE_NAME: &str = "ProfileName";
 const CAPABILITY_REPORT: &str = "InputCapabilityReport";
 
 /// The properties of one interface of an object, by name.
 type Properties = HashMap<String, OwnedValue>;
 
-/// Delay after a Guide or Quick event in pass mode before the modes are
-/// written again: in pass mode, InputPlumber switches a device to mode 2 by
-/// itself on these buttons, and does not announce it.
+/// Delay after a Guide event in pass mode before the modes are written again:
+/// in pass mode, InputPlumber switches a device to gamepad only by itself on
+/// this button, and does not announce it. They are not written while
+/// it is held: InputPlumber reports a release for every input held when pass
+/// mode is written (ADR 0038).
 const REASSERT_DELAY: Duration = Duration::from_millis(500);
 
 /// Delay between attempts to reach a system bus that is not there.
 const BUS_RETRY_DELAY: Duration = Duration::from_secs(5);
 
-/// Longest wait for the reply to a method call.
+/// Longest wait for the reply to a method call, or for a device profile to be
+/// read and replaced.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Delay before a listing of the devices or a read of the gamepad order that
-/// failed is made again.
-const DISCOVERY_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Delay before a listing of the devices, a read of the gamepad order or a
+/// change of a device's mode and buttons that failed is made again.
+const RETRY_DELAY: Duration = Duration::from_secs(1);
 
 /// How long a device is watched, after a raw input stream of it ended, for
 /// the debug target that InputPlumber creates when it resumes a device it
@@ -107,11 +116,22 @@ fn mode_for(focus: ControllerFocus, is_tested: bool) -> u32 {
     }
 }
 
+/// What a device does with its controller's events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Setup {
+    /// Its `InterceptMode`.
+    mode: u32,
+    /// What its buttons are seen as.
+    buttons: GameButtons,
+}
+
 /// What the main loop asks of the bridge.
 #[derive(Debug)]
 enum Command {
     /// Change who receives controller input.
     Focus(ControllerFocus),
+    /// Have games see these buttons on the controllers with these labels.
+    SetGameButtons(ButtonLabels, GameButtons),
     /// Have InputPlumber create the virtual gamepads of these composite
     /// devices in this order.
     SetOrder(Vec<String>),
@@ -126,6 +146,8 @@ enum Command {
 /// What the bridge tells the main loop.
 #[derive(Debug)]
 pub enum Event {
+    /// InputPlumber went away, and takes every controller with it.
+    Interrupted,
     /// Composite devices that are controllers no more, and those that
     /// became controllers, in the order the bridge found their devices.
     Controllers {
@@ -189,6 +211,11 @@ impl InputPlumber {
         self.send(Command::Focus(focus));
     }
 
+    /// Chooses the buttons games see on the controllers with `labels`.
+    pub fn set_game_buttons(&mut self, labels: ButtonLabels, buttons: GameButtons) {
+        self.send(Command::SetGameButtons(labels, buttons));
+    }
+
     /// Has InputPlumber create the virtual gamepads of the composite
     /// devices at `paths` in this order.
     pub fn set_order(&mut self, paths: Vec<String>) {
@@ -239,6 +266,7 @@ async fn run(
     let mut bridge = Bridge {
         executor,
         focus,
+        game_buttons: HashMap::new(),
         commands,
         events,
         devices: HashMap::new(),
@@ -290,9 +318,11 @@ async fn connect() -> zbus::Result<Connection> {
     zbus::connection::Builder::system()?.build().await
 }
 
-/// Waits for the reply to a method call, for [`METHOD_TIMEOUT`] at most.
-async fn within_timeout<T>(reply: impl Future<Output = zbus::Result<T>>) -> zbus::Result<T> {
-    reply
+/// Waits for the outcome of method calls, for [`METHOD_TIMEOUT`] at most.
+async fn within_timeout<T, E: From<std::io::Error>>(
+    outcome: impl Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    outcome
         .or(async {
             async_io::Timer::after(METHOD_TIMEOUT).await;
             Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into())
@@ -326,13 +356,16 @@ struct Device {
     /// Counts the reads and changes of `targets`, so that a read is applied
     /// only if nothing newer happened since it was made.
     targets_generation: u64,
-    /// Whether a mode write is in flight.
-    writing: bool,
-    /// The mode to write once the write in flight ends.
-    queued_mode: Option<u32>,
-    /// Whether the last write of its mode failed, so failures are logged
-    /// once.
-    write_failed: bool,
+    /// Whether a change of its setup is in flight.
+    changing: bool,
+    /// The setup to change to once the change in flight ends.
+    queued_setup: Option<Setup>,
+    loaded: LoadedProfile,
+    /// When to change its setup again, after a change that failed.
+    retry_setup_at: Option<Instant>,
+    /// What failed in the last change of its setup, so that the same failure
+    /// is logged once.
+    failure: Option<SetupFailure>,
     /// The name InputPlumber gives it.
     name: Option<String>,
     /// What udev tells of it, from its source devices.
@@ -350,13 +383,35 @@ struct Device {
     controller: bool,
 }
 
+/// A change of a device that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SetupFailure {
+    setup: Setup,
+    mode_refused: bool,
+    buttons_refused: bool,
+}
+
+/// What the bridge knows of the device profile of a composite device.
+#[derive(Debug, Clone)]
+struct LoadedProfile {
+    /// The profile InputPlumber gave the device, read when the bridge first
+    /// replaces it.
+    base: Option<Profile>,
+    /// The buttons of the profile the device has; none when it is not known,
+    /// after an earlier compositor or a load that failed.
+    buttons: Option<GameButtons>,
+}
+
 /// The result of a method call, reported to the signal loop.
 enum Completion {
-    ModeWritten {
+    /// The change of a device to `setup` ended.
+    SetUp {
         path: OwnedObjectPath,
         device: u64,
-        mode: u32,
-        result: zbus::Result<()>,
+        setup: Setup,
+        mode_written: zbus::Result<()>,
+        buttons_changed: anyhow::Result<()>,
+        loaded: LoadedProfile,
     },
     OrderWritten {
         result: zbus::Result<()>,
@@ -434,24 +489,40 @@ impl Calls {
             .detach();
     }
 
-    fn write_mode(&self, path: &OwnedObjectPath, device: u64, mode: u32) {
+    /// Changes a device to `setup`. The profile of a game is loaded before
+    /// events go to the game, and replaced once they no longer do: it stays
+    /// when they still do because the mode could not be written. A game gets
+    /// its events even when its profile cannot be loaded.
+    fn set_up(&self, path: &OwnedObjectPath, device: u64, setup: Setup, mut loaded: LoadedProfile) {
         let connection = self.connection.clone();
         let path = path.clone();
         self.spawn(async move {
-            let result = call(
-                &connection,
-                path.as_str(),
-                PROPERTIES,
-                "Set",
-                &(COMPOSITE_DEVICE, "InterceptMode", Value::from(mode)),
-            )
-            .await
-            .map(drop);
-            Completion::ModeWritten {
+            let (mode_written, buttons_changed) = {
+                let body = (COMPOSITE_DEVICE, "InterceptMode", Value::from(setup.mode));
+                let write_mode = call(&connection, path.as_str(), PROPERTIES, "Set", &body);
+                let change_buttons = within_timeout(change_buttons(
+                    &connection,
+                    &path,
+                    setup.buttons,
+                    &mut loaded,
+                ));
+                if setup.mode == MODE_PASS {
+                    let buttons_changed = change_buttons.await;
+                    (write_mode.await, buttons_changed)
+                } else {
+                    match write_mode.await {
+                        Ok(reply) => (Ok(reply), change_buttons.await),
+                        Err(error) => (Err(error), Ok(())),
+                    }
+                }
+            };
+            Completion::SetUp {
                 path,
                 device,
-                mode,
-                result,
+                setup,
+                mode_written: mode_written.map(drop),
+                buttons_changed,
+                loaded,
             }
         });
     }
@@ -653,6 +724,32 @@ impl Calls {
     }
 }
 
+/// Loads the device profile under which a device's buttons are seen as
+/// `buttons`, unless it is `loaded`, which follows what the device has.
+async fn change_buttons(
+    connection: &Connection,
+    path: &OwnedObjectPath,
+    buttons: GameButtons,
+    loaded: &mut LoadedProfile,
+) -> anyhow::Result<()> {
+    if loaded.buttons == Some(buttons) {
+        return Ok(());
+    }
+    let device = Proxy::new(connection, BUS_NAME, path, COMPOSITE_DEVICE).await?;
+    let base = match loaded.base.take() {
+        Some(base) => base,
+        None => {
+            let profile: String = device.call("GetProfileYaml", &()).await?;
+            Profile::parse(&profile)?
+        }
+    };
+    let profile = loaded.base.insert(base).with_buttons(&buttons)?;
+    loaded.buttons = None;
+    let () = device.call("LoadProfileFromYaml", &(profile,)).await?;
+    loaded.buttons = Some(buttons);
+    Ok(())
+}
+
 /// Reads a property of an InputPlumber object.
 async fn get_property(
     connection: &Connection,
@@ -749,7 +846,7 @@ impl Retry {
     /// Records a failure and plans the next attempt. Returns whether the
     /// attempt before did not fail.
     fn failed(&mut self) -> bool {
-        self.at = Some(Instant::now() + DISCOVERY_RETRY_DELAY);
+        self.at = Some(Instant::now() + RETRY_DELAY);
         !std::mem::replace(&mut self.failed, true)
     }
 }
@@ -757,6 +854,9 @@ impl Retry {
 struct Bridge {
     executor: Rc<LocalExecutor<'static>>,
     focus: ControllerFocus,
+    /// The buttons games see on the controllers of each family of labels;
+    /// the others are seen as themselves.
+    game_buttons: HashMap<ButtonLabels, GameButtons>,
     commands: async_channel::Receiver<Command>,
     events: channel::Sender<Event>,
     devices: HashMap<OwnedObjectPath, Device>,
@@ -858,7 +958,7 @@ impl Bridge {
             match dbus.get_name_owner(name).await {
                 Ok(owner) => Ok(Some(owner.to_string())),
                 Err(zbus::fdo::Error::NameHasNoOwner(_)) => Ok(None),
-                Err(error) => Err(error.into()),
+                Err(error) => Err(zbus::Error::from(error)),
             }
         })
         .await?;
@@ -917,22 +1017,38 @@ impl Bridge {
             _ => None,
         };
         [
-            self.reassert_at,
+            self.reassert_due_at(),
             self.list_retry.at,
             self.order_retry.at,
             creation,
         ]
         .into_iter()
+        .chain(self.devices.values().map(|device| device.retry_setup_at))
         .flatten()
         .min()
+    }
+
+    /// When the modes are written again, once Guide is released.
+    fn reassert_due_at(&self) -> Option<Instant> {
+        self.reassert_at.filter(|_| !self.decoder.holds_guide())
     }
 
     /// Does the delayed actions whose time has come.
     fn act_on_due(&mut self, calls: &Calls) {
         let now = Instant::now();
         let is_due = |at: Instant| at <= now;
-        if self.reassert_at.take_if(|at| is_due(*at)).is_some() {
-            self.apply_modes(calls);
+        if self.reassert_due_at().is_some_and(is_due) {
+            self.reassert_at = None;
+            self.apply_setups(calls);
+        }
+        let failed: Vec<OwnedObjectPath> = self
+            .devices
+            .iter()
+            .filter(|(_, device)| device.retry_setup_at.is_some_and(is_due))
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in &failed {
+            self.apply_setup(calls, path);
         }
         if matches!(
             &self.stream,
@@ -949,9 +1065,9 @@ impl Bridge {
         }
     }
 
-    /// Waits before the next attempt to reach the bus, following focus
-    /// changes meanwhile. Returns false when the main loop stopped the
-    /// bridge.
+    /// Waits before the next attempt to reach the bus, following changes of
+    /// the focus and of the buttons games see meanwhile. Returns false when
+    /// the main loop stopped the bridge.
     async fn wait_retry(&mut self) -> bool {
         let deadline = Instant::now() + BUS_RETRY_DELAY;
         loop {
@@ -963,6 +1079,9 @@ impl Bridge {
                 .await;
             match wake {
                 Some(Some(Command::Focus(focus))) => self.focus = focus,
+                Some(Some(Command::SetGameButtons(labels, buttons))) => {
+                    self.game_buttons.insert(labels, buttons);
+                }
                 Some(Some(Command::StartInput { stream, .. })) => {
                     self.send(Event::InputFailed { stream });
                 }
@@ -978,7 +1097,13 @@ impl Bridge {
             Command::Focus(focus) => {
                 self.focus = focus;
                 self.reassert_at = None;
-                self.apply_modes(calls);
+                self.apply_setups(calls);
+            }
+            Command::SetGameButtons(labels, buttons) => {
+                self.game_buttons.insert(labels, buttons);
+                if self.focus == ControllerFocus::Game {
+                    self.apply_setups(calls);
+                }
             }
             Command::SetOrder(order) => {
                 self.queued_order = Some(order);
@@ -987,32 +1112,46 @@ impl Bridge {
             Command::StartInput { device, stream } => self.start_input(calls, &device, stream),
             Command::StopInput => {
                 if self.end_stream(calls).is_some() {
-                    self.apply_modes(calls);
+                    self.apply_setups(calls);
                 }
             }
         }
     }
 
-    /// Writes to every device the mode its focus and test require. Entering
-    /// pass mode forgets every input but Guide and Quick, which InputPlumber
-    /// stops reporting, with releases: the main loop drops the releases of
-    /// presses it did not forward. The other modes report every input the
-    /// decoder follows, so its state stays correct.
-    fn apply_modes(&mut self, calls: &Calls) {
-        for (path, device) in &mut self.devices {
-            let is_tested = self
-                .stream
-                .as_ref()
-                .is_some_and(|stream| stream.device == *path);
-            request_mode(calls, path, device, mode_for(self.focus, is_tested));
+    /// What the device at `path` is to do: only a game sees other buttons
+    /// than those pressed.
+    fn setup_for(&self, path: &OwnedObjectPath, device: &Device) -> Setup {
+        let is_tested = self
+            .stream
+            .as_ref()
+            .is_some_and(|stream| stream.device == *path);
+        let buttons = match self.focus {
+            ControllerFocus::Game => self.game_buttons.get(&device.facts.labels).copied(),
+            ControllerFocus::Shell => None,
+        };
+        Setup {
+            mode: mode_for(self.focus, is_tested),
+            buttons: buttons.unwrap_or_default(),
         }
-        let (devices, stream, focus) = (&self.devices, self.stream.as_ref(), self.focus);
-        let released = self.decoder.forget_all_but_pass_mode_inputs(
-            |target| target_mode(devices, stream, focus, target) == MODE_PASS,
-            monotonic_ms(),
-        );
-        for input in released {
-            self.send_input(input, None);
+    }
+
+    /// Changes the device at `path` to what its focus, test and labels
+    /// require.
+    fn apply_setup(&mut self, calls: &Calls, path: &OwnedObjectPath) {
+        let Some(device) = self.devices.get(path) else {
+            return;
+        };
+        let setup = self.setup_for(path, device);
+        if let Some(device) = self.devices.get_mut(path) {
+            request_setup(calls, path, device, setup);
+        }
+    }
+
+    /// Changes every device to what its focus and test require.
+    fn apply_setups(&mut self, calls: &Calls) {
+        let paths: Vec<OwnedObjectPath> = self.devices.keys().cloned().collect();
+        for path in &paths {
+            self.apply_setup(calls, path);
         }
     }
 
@@ -1052,7 +1191,7 @@ impl Bridge {
             target: StreamTarget::creating(),
         });
         calls.create_debug_target(id);
-        self.apply_modes(calls);
+        self.apply_setups(calls);
     }
 
     /// Drops the raw input stream and stops its debug target, if it has
@@ -1072,7 +1211,7 @@ impl Bridge {
     fn fail_stream(&mut self, calls: &Calls) {
         if let Some(stream) = self.end_stream(calls) {
             self.send(Event::InputFailed { stream: stream.id });
-            self.apply_modes(calls);
+            self.apply_setups(calls);
         }
     }
 
@@ -1145,41 +1284,17 @@ impl Bridge {
 
     fn completed(&mut self, calls: &Calls, completion: Completion) {
         match completion {
-            Completion::ModeWritten {
+            Completion::SetUp {
                 path,
-                device: id,
-                mode,
-                result,
+                device,
+                setup,
+                mode_written,
+                buttons_changed,
+                loaded,
             } => {
-                let Some(device) = self.devices.get_mut(&path).filter(|d| d.id == id) else {
-                    return;
-                };
-                device.writing = false;
-                match result {
-                    Ok(()) => {
-                        device.write_failed = false;
-                        tracing::info!(
-                            device = path.as_str(),
-                            name = device.name.as_deref(),
-                            mode,
-                            "intercept mode set"
-                        );
-                    }
-                    Err(error) => {
-                        if !device.write_failed {
-                            tracing::error!(
-                                device = path.as_str(),
-                                mode,
-                                %error,
-                                "cannot set the intercept mode"
-                            );
-                        }
-                        device.write_failed = true;
-                    }
-                }
-                if let Some(mode) = device.queued_mode.take() {
-                    request_mode(calls, &path, device, mode);
-                }
+                self.setup_ended(&path, device, setup, mode_written, buttons_changed);
+                self.follow_buttons(&path, device, loaded);
+                self.set_up_next(calls, &path, device);
             }
             Completion::OrderWritten { result } => {
                 if let Err(error) = result {
@@ -1301,7 +1416,11 @@ impl Bridge {
                     return;
                 };
                 match sources {
-                    Ok(sources) => set_sources(&path, device, &sources),
+                    Ok(sources) => {
+                        if set_sources(&path, device, &sources) {
+                            self.apply_setup(calls, &path);
+                        }
+                    }
                     Err(error) => {
                         tracing::debug!(
                             device = path.as_str(),
@@ -1312,6 +1431,90 @@ impl Bridge {
                     }
                 }
                 self.reconcile();
+            }
+        }
+    }
+
+    /// The device `id` at `path`, unless another took its place.
+    fn device_mut(&mut self, path: &OwnedObjectPath, id: u64) -> Option<&mut Device> {
+        self.devices.get_mut(path).filter(|device| device.id == id)
+    }
+
+    /// A change of a device to `setup` ended. One that failed is made again
+    /// later.
+    fn setup_ended(
+        &mut self,
+        path: &OwnedObjectPath,
+        id: u64,
+        setup: Setup,
+        mode_written: zbus::Result<()>,
+        buttons_changed: anyhow::Result<()>,
+    ) {
+        let Some(device) = self.device_mut(path, id) else {
+            return;
+        };
+        let failure = (mode_written.is_err() || buttons_changed.is_err()).then_some(SetupFailure {
+            setup,
+            mode_refused: mode_written.is_err(),
+            buttons_refused: buttons_changed.is_err(),
+        });
+        if failure.is_some() {
+            device.retry_setup_at = Some(Instant::now() + RETRY_DELAY);
+            if device.failure == failure {
+                return;
+            }
+        }
+        device.failure = failure;
+        match mode_written {
+            Ok(()) => tracing::info!(
+                device = path.as_str(),
+                name = device.name.as_deref(),
+                mode = setup.mode,
+                "intercept mode set"
+            ),
+            Err(error) => tracing::error!(
+                device = path.as_str(),
+                mode = setup.mode,
+                %error,
+                "cannot set the intercept mode"
+            ),
+        }
+        if let Err(error) = buttons_changed {
+            tracing::error!(
+                device = path.as_str(),
+                "cannot change the buttons of a controller: {error:#}"
+            );
+        }
+    }
+
+    /// Takes the profile a change of a device ended with. InputPlumber
+    /// releases nothing on the D-Bus target when it loads one, so the buttons
+    /// that may have moved are forgotten here.
+    fn follow_buttons(&mut self, path: &OwnedObjectPath, id: u64, loaded: LoadedProfile) {
+        let Some(device) = self.devices.get_mut(path).filter(|d| d.id == id) else {
+            return;
+        };
+        let is_unchanged = device.loaded.buttons == loaded.buttons;
+        device.loaded = loaded;
+        if is_unchanged {
+            return;
+        }
+        let targets = &device.targets;
+        let released = self.decoder.forget_movable_buttons(
+            |name| targets.iter().any(|target| target.as_str() == name),
+            monotonic_ms(),
+        );
+        for input in released {
+            self.send_input(input, None);
+        }
+    }
+
+    /// Makes the change queued behind the one of the device that ended.
+    fn set_up_next(&mut self, calls: &Calls, path: &OwnedObjectPath, id: u64) {
+        if let Some(device) = self.device_mut(path, id) {
+            device.changing = false;
+            if let Some(setup) = device.queued_setup.take() {
+                request_setup(calls, path, device, setup);
             }
         }
     }
@@ -1494,7 +1697,9 @@ impl Bridge {
                     calls.read_targets(&path, device);
                 }
                 if let Some(sources) = changed.get(SOURCE_DEVICE_PATHS) {
-                    set_sources(&path, device, &strings(sources));
+                    if set_sources(&path, device, &strings(sources)) {
+                        self.apply_setup(calls, &path);
+                    }
                 } else if invalidates(SOURCE_DEVICE_PATHS) {
                     calls.read_sources(&path, device);
                 }
@@ -1652,7 +1857,7 @@ impl Bridge {
             self.focus,
             target.as_str(),
         );
-        if (event == GUIDE_EVENT || event == QUICK_EVENT) && target_mode == MODE_PASS {
+        if event == GUIDE_EVENT && target_mode == MODE_PASS {
             self.reassert_at = Some(Instant::now() + REASSERT_DELAY);
         }
         let owner = self
@@ -1663,8 +1868,8 @@ impl Bridge {
             device: path.to_string(),
             labels: device.facts.labels,
         });
-        for input in self.decoder.decode(target.as_str(), &event, value, time_ms) {
-            self.send_input(input, source.clone());
+        if let Some(input) = self.decoder.decode(target.as_str(), &event, value, time_ms) {
+            self.send_input(input, source);
         }
     }
 
@@ -1675,6 +1880,10 @@ impl Bridge {
         properties: &HashMap<String, OwnedValue>,
     ) {
         let name = properties.get(NAME).and_then(string);
+        let has_game_profile = properties
+            .get(PROFILE_NAME)
+            .and_then(string)
+            .is_some_and(|name| buttons::is_game_profile(&name));
         let targets = properties
             .get(DBUS_DEVICES)
             .map(object_paths)
@@ -1697,9 +1906,14 @@ impl Bridge {
             id: self.next_device_id,
             targets: Vec::new(),
             targets_generation: 0,
-            writing: false,
-            queued_mode: None,
-            write_failed: false,
+            changing: false,
+            queued_setup: None,
+            loaded: LoadedProfile {
+                base: None,
+                buttons: (!has_game_profile).then(GameButtons::default),
+            },
+            retry_setup_at: None,
+            failure: None,
             name,
             facts: Facts::default(),
             sources_generation: 0,
@@ -1712,11 +1926,13 @@ impl Bridge {
         self.next_device_id += 1;
         set_targets(&mut self.probed_targets, &mut device, targets);
         match properties.get(SOURCE_DEVICE_PATHS) {
-            Some(sources) => set_sources(&path, &mut device, &strings(sources)),
+            Some(sources) => {
+                set_sources(&path, &mut device, &strings(sources));
+            }
             None => calls.read_sources(&path, &mut device),
         }
-        request_mode(calls, &path, &mut device, mode_for(self.focus, false));
-        self.devices.insert(path, device);
+        self.devices.insert(path.clone(), device);
+        self.apply_setup(calls, &path);
     }
 
     /// Drops a device, and releases everything held pressed by a target
@@ -1756,6 +1972,9 @@ impl Bridge {
     /// InputPlumber's objects, and releases everything held pressed, by any
     /// target, known or not.
     fn forget_all(&mut self) {
+        if self.owner.is_some() {
+            self.send(Event::Interrupted);
+        }
         self.devices.clear();
         self.gamepad_order = None;
         self.probed_targets.clear();
@@ -1907,25 +2126,30 @@ fn set_targets(
 }
 
 /// Sets the source device paths of a device, which makes reads made before
-/// stale, and looks up what udev tells of them.
-fn set_sources(path: &OwnedObjectPath, device: &mut Device, sources: &[String]) {
+/// stale, and looks up what udev tells of them. Returns whether its labels
+/// changed.
+fn set_sources(path: &OwnedObjectPath, device: &mut Device, sources: &[String]) -> bool {
     device.sources_generation += 1;
     device.sources_read = true;
     let facts = sources::lookup(sources);
-    if facts.labels != device.facts.labels {
+    let labels_changed = facts.labels != device.facts.labels;
+    if labels_changed {
         tracing::info!(device = path.as_str(), labels = ?facts.labels, "controller labels");
     }
     device.facts = facts;
+    labels_changed
 }
 
-/// Writes `mode` to a device, or queues it behind the write in flight so
-/// that writes to one device reach InputPlumber in order.
-fn request_mode(calls: &Calls, path: &OwnedObjectPath, device: &mut Device, mode: u32) {
-    if device.writing {
-        device.queued_mode = Some(mode);
+/// Changes a device to `setup`, or queues the change behind the one in flight
+/// so that they reach InputPlumber in order. It takes the place of the next
+/// attempt of a change that failed.
+fn request_setup(calls: &Calls, path: &OwnedObjectPath, device: &mut Device, setup: Setup) {
+    device.retry_setup_at = None;
+    if device.changing {
+        device.queued_setup = Some(setup);
     } else {
-        device.writing = true;
-        calls.write_mode(path, device.id, mode);
+        device.changing = true;
+        calls.set_up(path, device.id, setup, device.loaded.clone());
     }
 }
 

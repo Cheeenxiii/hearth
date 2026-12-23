@@ -136,9 +136,25 @@ impl Shell {
 
     /// Makes the game `instance_id` the foreground and waits until it is.
     pub fn show_game(&mut self, instance_id: &str) -> anyhow::Result<()> {
-        self.shell.show_game(instance_id.to_owned());
+        self.ask_to_show_game(instance_id)?;
         self.wait(&format!("{instance_id} in the foreground"), |state| {
             state.foreground.as_deref() == Some(instance_id)
+        })
+    }
+
+    /// Makes the game `instance_id` the foreground, if it is still there.
+    pub fn ask_to_show_game(&self, instance_id: &str) -> anyhow::Result<()> {
+        self.shell.show_game(instance_id.to_owned());
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    /// Waits until the compositor has announced the display on `connector`.
+    pub fn wait_display(&mut self, connector: &str) -> anyhow::Result<()> {
+        // One that was there before may be gone.
+        self.queue.roundtrip(&mut self.state)?;
+        self.wait(&format!("the display on {connector}"), |state| {
+            state.display_on(connector).is_some()
         })
     }
 
@@ -146,9 +162,7 @@ impl Shell {
     /// where the compositor places the game's screen 0, once it is known. The
     /// others stay enabled.
     pub fn set_primary_output(&mut self, connector: &str) -> anyhow::Result<()> {
-        self.wait(&format!("the display on {connector}"), |state| {
-            state.display_on(connector).is_some()
-        })?;
+        self.wait_display(connector)?;
         let primary = self
             .state
             .display_on(connector)

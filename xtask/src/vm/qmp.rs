@@ -43,7 +43,7 @@ impl Qmp {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,
         };
-        let greeting = qmp.read_message(REPLY_TIMEOUT)?;
+        let greeting = qmp.read_reply()?;
         if greeting.get("QMP").is_none() {
             bail!("unexpected QMP greeting: {greeting}");
         }
@@ -60,7 +60,7 @@ impl Qmp {
         writeln!(self.writer, "{request}")?;
         self.writer.flush()?;
         loop {
-            let mut message = self.read_message(REPLY_TIMEOUT)?;
+            let mut message = self.read_reply()?;
             if let Some(result) = message.get_mut("return") {
                 return Ok(result.take());
             }
@@ -78,10 +78,11 @@ impl Qmp {
     /// off.
     pub fn wait_power_off(&mut self, timeout: Duration) -> Result<()> {
         let deadline = Instant::now() + timeout;
+        let still_runs = || format!("the machine still runs after {timeout:.0?}");
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            ensure!(!remaining.is_zero(), "the machine still runs");
-            let message = self.read_message(remaining)?;
+            ensure!(!remaining.is_zero(), still_runs());
+            let message = self.read_message(remaining)?.with_context(still_runs)?;
             if message["event"] == "SHUTDOWN" {
                 let reason = &message["data"]["reason"];
                 ensure!(reason == GUEST_SHUTDOWN, "the machine stopped on {reason}");
@@ -90,18 +91,29 @@ impl Qmp {
         }
     }
 
-    fn read_message(&mut self, timeout: Duration) -> Result<Value> {
+    /// Reads a message that QEMU owes.
+    fn read_reply(&mut self) -> Result<Value> {
+        self.read_message(REPLY_TIMEOUT)?
+            .with_context(|| format!("no message from QMP within {REPLY_TIMEOUT:.0?}"))
+    }
+
+    /// Reads the next message, or returns `None` if there is none within `timeout`.
+    fn read_message(&mut self, timeout: Duration) -> Result<Option<Value>> {
         self.reader.get_ref().set_read_timeout(Some(timeout))?;
         let mut line = String::new();
-        let read = self
-            .reader
-            .read_line(&mut line)
-            .with_context(|| format!("no message from QMP within {timeout:.0?}"))?;
-        if read == 0 {
-            let closed = io::Error::new(ErrorKind::UnexpectedEof, "QMP connection closed");
-            return Err(closed.into());
+        match self.reader.read_line(&mut line) {
+            Ok(0) => {
+                let closed = io::Error::new(ErrorKind::UnexpectedEof, "QMP connection closed");
+                Err(closed.into())
+            }
+            Ok(_) => serde_json::from_str(&line)
+                .map(Some)
+                .with_context(|| format!("invalid QMP message: {line}")),
+            Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Ok(None)
+            }
+            Err(err) => Err(err).context("failed to read from QMP"),
         }
-        serde_json::from_str(&line).with_context(|| format!("invalid QMP message: {line}"))
     }
 }
 
@@ -202,7 +214,11 @@ mod tests {
         writeln!(server, r#"{{"QMP": {{}}}}"#)?;
         writeln!(server, r#"{{"return": {{}}}}"#)?;
         let mut qmp = Qmp::handshake(client)?;
-        assert!(qmp.wait_power_off(Duration::from_millis(1)).is_err());
+        let error = qmp.wait_power_off(Duration::from_millis(1)).err();
+        assert_eq!(
+            error.map(|err| format!("{err:#}")).as_deref(),
+            Some("the machine still runs after 1ms")
+        );
         Ok(())
     }
 }

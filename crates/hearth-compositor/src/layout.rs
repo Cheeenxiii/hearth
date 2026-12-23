@@ -237,6 +237,34 @@ pub fn arrange(
         .collect()
 }
 
+/// The toplevel that takes the touches at a position of `output`. While an
+/// overlay is mapped it is the topmost one, on the primary output, and
+/// nothing on the others, which are under it too. Otherwise it is the
+/// topmost toplevel of `foreground` that covers the position, as `covers`
+/// tells from its place. Notices take none.
+pub fn touch_target(
+    output: usize,
+    outputs: &[Size<i32, Logical>],
+    entries: &[Entry],
+    foreground: &Foreground,
+    shell_bound: bool,
+    covers: impl Fn(usize, Rectangle<i32, Logical>) -> bool,
+) -> Option<usize> {
+    let overlay = entries
+        .iter()
+        .rposition(|e| shell_bound && e.mapped && e.role == Role::Overlay);
+    if overlay.is_some() {
+        return overlay.filter(|_| output == 0);
+    }
+    foreground_layers(output, foreground, outputs, entries, &[], shell_bound)
+        .into_iter()
+        .rev()
+        .find_map(|layer| match layer {
+            Layer::Window { window, rect, .. } => covers(window, rect).then_some(window),
+            Layer::Retained { .. } | Layer::Dim { .. } => None,
+        })
+}
+
 /// The layers of an output during `fade`, from those it showed to those it
 /// will show. Home is on top whether it comes or goes: it hides all under it,
 /// so the game it uncovers, whose windows and black are several layers, is
@@ -524,6 +552,56 @@ mod tests {
         assert_eq!(place(&Role::Home { output: 2 }, &two, false), None);
         assert_eq!(place(&Role::Hidden, &two, false), None);
         assert_eq!(place(&Role::Overlay, &[], false), None);
+    }
+
+    #[test]
+    fn touches_go_to_what_is_shown_under_them() {
+        let two = [size(1280, 800), size(1920, 1080)];
+        let one = [size(1280, 800)];
+        let home = Foreground::Home;
+        let playing = Foreground::Game("g".into());
+        let mut entries = vec![
+            entry(Role::Home { output: 0 }),
+            entry(Role::Home { output: 1 }),
+            entry(game(0)),
+            entry(Role::Notice),
+            entry(Role::Hidden),
+        ];
+        let left = Point::from((100.0, 100.0));
+        let right = Point::from((1000.0, 100.0));
+        let target = |output, position, outputs: &[_], entries: &[_], foreground, bound| {
+            touch_target(output, outputs, entries, foreground, bound, |_, place| {
+                place.to_f64().contains(position)
+            })
+        };
+        assert_eq!(target(0, left, &two, &entries, &home, true), Some(0));
+        assert_eq!(target(1, left, &two, &entries, &home, true), Some(1));
+        assert_eq!(target(0, left, &two, &entries, &playing, true), Some(2));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), Some(1));
+        assert_eq!(target(0, left, &two, &entries, &home, false), None);
+
+        entries.push(entry(game(1)));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), Some(5));
+        assert_eq!(target(0, left, &one, &entries, &playing, true), Some(2));
+        assert_eq!(target(0, right, &one, &entries, &playing, true), Some(5));
+
+        let dialog = [entry(game(0)), entry(game(0))];
+        let beside = |position| {
+            touch_target(0, &one, &dialog, &playing, true, |index, place| {
+                let covered = if index == 1 {
+                    rect(900, 0, 200, 200)
+                } else {
+                    place
+                };
+                covered.to_f64().contains(position)
+            })
+        };
+        assert_eq!((beside(left), beside(right)), (Some(0), Some(1)));
+
+        entries.insert(0, entry(Role::Overlay));
+        assert_eq!(target(0, left, &two, &entries, &playing, true), Some(0));
+        assert_eq!(target(1, left, &two, &entries, &playing, true), None);
+        assert_eq!(target(0, left, &two, &entries, &playing, false), Some(3));
     }
 
     #[test]

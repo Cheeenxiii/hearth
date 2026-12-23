@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tests/gamepad", "tests/library", "xtask"]
+members = ["crates/*", "tests/gamepad", "tests/library", "tests/radios", "xtask"]
 
 [workspace.package]
 version = "0.0.0"
@@ -33,22 +33,27 @@ expect_used = "deny"
 [profile.dev]
 panic = "abort"
 
-# `cargo xtask vm` compares and writes pictures of the screens while it films them.
-[profile.dev.package.xtask]
-opt-level = 2
-
-[profile.dev.package.png]
-opt-level = 2
-
-[profile.dev.package.fdeflate]
-opt-level = 2
-
-[profile.dev.package.crc32fast]
-opt-level = 2
-
-[profile.dev.package.simd-adler32]
-opt-level = 2
-
 [profile.release]
 debug = "line-tables-only"
 panic = "abort"
+
+# The tests write and read many captures of whole screens as PNG files.
+[profile.dev.package]
+adler2.opt-level = 3
+crc32fast.opt-level = 3
+fdeflate.opt-level = 3
+flate2.opt-level = 3
+miniz_oxide.opt-level = 3
+png.opt-level = 3
+simd-adler32.opt-level = 3
+zlib-rs.opt-level = 3
+
+# `cargo xtask vm` compares pictures of whole screens while it films them.
+[profile.dev.package.xtask]
+opt-level = 3
+
+# The test of the navigation graph walks hundreds of thousands of states of the
+# shell.
+[profile.test.package]
+hearth-library.opt-level = 3
+hearth-shell.opt-level = 3

@@ -52,6 +52,14 @@ QtObject {
     readonly property real systemButton: 96 * unit
     readonly property real systemButtonGap: 40 * unit
     readonly property real systemButtonIcon: 52 * unit
+    readonly property real profileButton: 52 * unit
+    readonly property int profileTile: Math.round(192 * unit)
+    readonly property int profileTileGap: Math.round(16 * unit)
+    readonly property real avatarTile: 144 * unit
+    readonly property real avatarGap: 32 * unit
+    // Of the disc's width.
+    readonly property real avatarIcon: 0.75
+    readonly property real profileAvatar: 360 * unit
     readonly property real rowHeight: 80 * unit
     readonly property real rowPadding: 28 * unit
     readonly property real iconSize: 48 * unit
@@ -68,13 +76,24 @@ QtObject {
     readonly property real buttonPadding: 40 * unit
     readonly property real overlayPanelWidth: 640 * unit
     readonly property real dialogWidth: 800 * unit
+    readonly property real choiceWidth: 640 * unit
+    readonly property real calloutWidth: 400 * unit
+    readonly property real calloutHeight: 72 * unit
+    readonly property real calloutGap: 96 * unit
+    readonly property real calloutLine: 2 * unit
+    readonly property real calloutLineLit: 4 * unit
+    readonly property real calloutDot: 14 * unit
     readonly property real panelPaddingX: 32 * unit
     readonly property real panelPaddingY: 40 * unit
     readonly property real panelFade: 48 * unit
     readonly property real settingsNavWidth: 470 * unit
     readonly property real descriptionBottom: 100 * unit
     readonly property real contentTop: 132 * unit
-    readonly property real contentBottom: 980 * unit
+    readonly property real contentBottom: viewHeight - 100 * unit
+    readonly property real tabBarTop: 122 * unit
+    readonly property real tabbedContentTop: 224 * unit
+    readonly property real tabPaddingX: 26 * unit
+    readonly property real tabPaddingY: 8 * unit
     readonly property real hintFade: 40 * unit
     readonly property real stageTextWidth: 720 * unit
     readonly property real stageControlWidth: 720 * unit
@@ -86,10 +105,7 @@ QtObject {
     readonly property real sliderTrack: 8 * unit
     readonly property real sliderKnob: 28 * unit
     readonly property real sliderValueWidth: 112 * unit
-    readonly property real controlTrack: 240 * unit
     readonly property real meterHeight: 12 * unit
-    readonly property real tabPaddingX: 26 * unit
-    readonly property real tabPaddingY: 8 * unit
     readonly property real hintGlyphGap: 12 * unit
     readonly property real hintGap: 36 * unit
     readonly property real noticeHeight: 80 * unit
@@ -101,27 +117,60 @@ QtObject {
     readonly property real scrollIndicatorRadius: 2 * unit
     readonly property real playerDot: 40 * unit
     readonly property real readingWidth: 1040 * unit
-    readonly property real bootMessageWidth: 960 * unit
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
     readonly property real rowArt: 56 * unit
     readonly property real jumpLetter: 160 * unit
-    readonly property real boundaryNudge: 8 * unit
-    readonly property real panelSlide: 24 * unit
+    readonly property real keyboardMaxWidth: 1600 * unit
+    readonly property real keyboardMaxHeight: 520 * unit
+    readonly property real keyGap: 8 * unit
+    readonly property real textFieldHeight: 96 * unit
+    readonly property real textFieldWidth: 960 * unit
+    readonly property real textFieldZone: 220 * unit
+    readonly property real boundaryNudge: 15 * unit
+    readonly property real panelSlide: 110 * unit
+    readonly property real noticeDrop: 66 * unit
+    readonly property real travelEpsilon: 0.1 * unit
     readonly property real burnInShift: 24 * unit
     readonly property int wordmarkSize: Math.round(72 * unit)
     readonly property real companionArt: 420 * unit
     readonly property int companionClockSize: Math.round(120 * unit)
 
-    // Library grid in a window `width` pixels wide: as many columns of at
-    // least `libraryTile`, `libraryGapX` apart, as fit between the `marginX`
-    // margins, the tiles widened to fill the row.
+    // A grid in a window `width` pixels wide: as many columns of at least
+    // `tile`, `gap` apart, as fit between the `marginX` margins, the tiles
+    // widened to fill the row.
+    function gridColumns(width: real, tile: real, gap: real): int {
+        return Math.max(1, Math.floor((width - 2 * marginX + gap) / (tile + gap)));
+    }
+
+    function gridTileWidth(width: real, tile: real, gap: real): real {
+        const columns = gridColumns(width, tile, gap);
+        return (width - 2 * marginX - (columns - 1) * gap) / columns;
+    }
+
     function libraryColumns(width: real): int {
-        return Math.max(1, Math.floor((width - 2 * marginX + libraryGapX) / (libraryTile + libraryGapX)));
+        return gridColumns(width, libraryTile, libraryGapX);
     }
 
     function libraryTileWidth(width: real): real {
-        const columns = libraryColumns(width);
-        return (width - 2 * marginX - (columns - 1) * libraryGapX) / columns;
+        return gridTileWidth(width, libraryTile, libraryGapX);
+    }
+
+    function avatarColumns(width: real): int {
+        return gridColumns(width, avatarTile, avatarGap);
+    }
+
+    function avatarTileWidth(width: real): real {
+        return gridTileWidth(width, avatarTile, avatarGap);
+    }
+
+    // The column of a profile, narrow enough for eight in `available`.
+    function profileTileWidth(available: real): int {
+        return Math.min(profileTile, Math.floor((available - 7 * profileTileGap) / 8));
+    }
+
+    // The profiles that `available` holds side by side.
+    function profileColumns(available: real): int {
+        return Math.max(8, Math.floor((available + profileTileGap) / (profileTileWidth(available) + profileTileGap)));
     }
 }
