@@ -22,6 +22,13 @@ pub enum SystemButton {
     #[default]
     Import,
     Settings,
+    /// Opens the power menu.
+    Power,
+}
+
+impl SystemButton {
+    /// The system row.
+    const ROW: [Self; 3] = [Self::Import, Self::Settings, Self::Power];
 }
 
 /// An element of the recent row.
@@ -120,24 +127,23 @@ impl Home {
     /// down to the system row and back; false at an edge.
     pub fn move_recent(&mut self, direction: Direction, len: usize) -> bool {
         match (self.system_focus, direction) {
-            (Some(SystemButton::Profile), Direction::Down)
-            | (Some(SystemButton::Import | SystemButton::Settings), Direction::Up) => {
+            (Some(SystemButton::Profile), Direction::Down) => {
                 self.system_focus = None;
                 return true;
             }
+            (Some(SystemButton::Profile), _) => return false,
             (None, Direction::Up) => {
                 self.system_focus = Some(SystemButton::Profile);
                 return true;
             }
-            (Some(SystemButton::Import), Direction::Right) => {
-                self.focus_button(SystemButton::Settings);
+            (Some(_), Direction::Up) => {
+                self.system_focus = None;
                 return true;
             }
-            (Some(SystemButton::Settings), Direction::Left) => {
-                self.focus_button(SystemButton::Import);
-                return true;
+            (Some(button), direction) => {
+                let next = step_in_row(&SystemButton::ROW, button, direction);
+                return next.inspect(|&next| self.focus_button(next)).is_some();
             }
-            (Some(_), _) => return false,
             (None, Direction::Down) => {
                 self.focus_button(self.system_button);
                 return true;
@@ -170,6 +176,17 @@ impl Home {
         self.recent_focus = self.recent_focus.min(row_len.saturating_sub(1));
         self.library_focus = self.library_focus.min(library_len.saturating_sub(1));
     }
+}
+
+/// The element of `row` beside `focus`; none at an edge, nor up or down.
+fn step_in_row<T: Copy + PartialEq>(row: &[T], focus: T, direction: Direction) -> Option<T> {
+    let index = row.iter().position(|&element| element == focus)?;
+    let next = match direction {
+        Direction::Left => index.checked_sub(1)?,
+        Direction::Right => index + 1,
+        Direction::Up | Direction::Down => return None,
+    };
+    row.get(next).copied()
 }
 
 /// The element of a grid of `len` elements after `focus` in `direction`; none
@@ -256,7 +273,10 @@ mod tests {
         }
         assert!(home.move_recent(Direction::Right, ROW_SLOTS));
         assert_eq!(home.system_focus, Some(SystemButton::Settings));
+        assert!(home.move_recent(Direction::Right, ROW_SLOTS));
+        assert_eq!(home.system_focus, Some(SystemButton::Power));
         assert!(!home.move_recent(Direction::Right, ROW_SLOTS));
+        assert!(home.move_recent(Direction::Left, ROW_SLOTS));
         assert!(home.move_recent(Direction::Up, ROW_SLOTS));
         assert_eq!((home.system_focus, home.recent_focus), (None, 3));
         assert!(home.move_recent(Direction::Down, ROW_SLOTS));

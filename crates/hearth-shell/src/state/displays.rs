@@ -262,6 +262,19 @@ impl Displays {
         self.has_choice().then(|| self.enabled_mode())
     }
 
+    pub fn has_panel(&self) -> bool {
+        self.built_in().is_some()
+    }
+
+    /// Whether the console's own panel shows the picture: no external display
+    /// is on.
+    pub fn picture_on_panel(&self) -> bool {
+        self.has_panel()
+            && self
+                .externals()
+                .all(|display| !self.configuration.enabled.contains(&display.id))
+    }
+
     /// Whether the console's own panel is on.
     pub fn panel_enabled(&self) -> bool {
         self.built_in()

@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use hearth_design::sounds::Sound;
 
-use super::import::Copying;
 use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Shell, Subject};
 use crate::drives::{Drive, DriveId};
 use crate::updates::{Failure, Report, Update};
@@ -18,18 +17,11 @@ const REMOVAL_LAG_MS: u64 = 2000;
 /// The charge an update asks for without the charger, in percent.
 const MIN_CHARGE: u8 = 30;
 
-/// The row of the System update page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UpdateRow {
-    /// Leads to the update found, or to the one being applied.
-    Install,
-    /// Leads to the restart that ends the update.
-    Restart,
-}
-
 /// What the stage of the update shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateStep {
+    /// No drive holds an update.
+    Waiting,
     /// The update of this drive.
     Found(DriveId),
     Applying,
@@ -49,7 +41,7 @@ impl UpdateStep {
     pub fn buttons(self) -> &'static [UpdateButton] {
         match self {
             Self::Found(_) | Self::Ready => &[UpdateButton::Main, UpdateButton::Later],
-            Self::Applying => &[],
+            Self::Waiting | Self::Applying => &[],
             Self::Stopped => &[UpdateButton::Main],
         }
     }
@@ -103,8 +95,6 @@ struct Source {
     held: Held,
     /// How many looks have not answered yet: only the last one counts.
     looks: usize,
-    /// Whether the stage closed over its offer, to look at it again.
-    withdrawn: bool,
 }
 
 impl Source {
@@ -151,10 +141,15 @@ impl SystemUpdate {
         }
     }
 
-    pub fn row(&self) -> Option<UpdateRow> {
+    /// The step the update is at.
+    fn step(&self) -> UpdateStep {
         match self.progress {
-            Progress::Ready { .. } => Some(UpdateRow::Restart),
-            _ => self.version().map(|_| UpdateRow::Install),
+            Progress::Applying { .. } => UpdateStep::Applying,
+            Progress::Ready { .. } => UpdateStep::Ready,
+            Progress::Stopped { .. } => UpdateStep::Stopped,
+            Progress::None => self.offer().map_or(UpdateStep::Waiting, |update| {
+                UpdateStep::Found(update.drive)
+            }),
         }
     }
 
@@ -241,9 +236,22 @@ impl Shell {
         self.stop_repeat();
     }
 
-    fn leave_update_stage(&mut self) {
-        self.settings_screen.place = Place::Update;
-        self.stop_repeat();
+    pub(super) fn open_update_stage(&mut self) {
+        self.show_update_step(self.update.step());
+    }
+
+    /// Moves a stage that waits for an update, or whose drive holds the one
+    /// it offers no longer, to the step the update is at.
+    fn settle_update_stage(&mut self) {
+        let step = self.update.step();
+        let stale = match self.update_step() {
+            Some(UpdateStep::Waiting) => step != UpdateStep::Waiting,
+            Some(UpdateStep::Found(drive)) => self.update.on(drive).is_none(),
+            _ => false,
+        };
+        if stale {
+            self.show_update_step(step);
+        }
     }
 
     /// Looks for an update on each of `drives` that is new or changed.
@@ -256,10 +264,10 @@ impl Shell {
                 .position(|source| source.drive == drive.id && source.mounts == drive.mounts)
                 .map(|index| before.remove(index));
             let source = known.unwrap_or_else(|| {
-                let (mut looks, withdrawn) = before
+                let mut looks = before
                     .iter()
                     .find(|source| source.drive == drive.id)
-                    .map_or((0, false), |source| (source.looks, source.withdrawn));
+                    .map_or(0, |source| source.looks);
                 let held = if drive.mounts.is_empty() {
                     Held::Nothing
                 } else {
@@ -276,26 +284,14 @@ impl Shell {
                     announce: drive.plugged_in,
                     held,
                     looks,
-                    withdrawn,
                 }
             });
             self.update.sources.push(source);
         }
-        let lost = self.close_lost_offer();
-        if let Some(source) = lost.and_then(|drive| self.update.source_mut(drive)) {
-            source.withdrawn = true;
-        }
-        for gone in before {
-            let drive = gone.drive;
-            if self.update.source_mut(drive).is_some() {
-                continue;
-            }
-            self.notices.remove(Subject::UpdateOn(drive));
-            // The end of a copy from the drive tells of its removal.
-            if (gone.withdrawn || lost == Some(drive))
-                && self.import.copying().map(Copying::drive) != Some(drive)
-            {
-                self.tell_of_update_on(drive, NoticeKind::DriveRemoved);
+        self.settle_update_stage();
+        for Source { drive, .. } in before {
+            if self.update.source_mut(drive).is_none() {
+                self.notices.remove(Subject::UpdateOn(drive));
             }
         }
         if let Progress::Stopped {
@@ -316,20 +312,7 @@ impl Shell {
     pub(super) fn forget_update_drive(&mut self, drive: DriveId) {
         self.update.sources.retain(|source| source.drive != drive);
         self.notices.remove(Subject::UpdateOn(drive));
-        self.close_lost_offer();
-    }
-
-    /// Closes the stage when its drive holds the update it offers no longer;
-    /// that drive.
-    fn close_lost_offer(&mut self) -> Option<DriveId> {
-        let Some(UpdateStep::Found(drive)) = self.update_step() else {
-            return None;
-        };
-        if self.update.on(drive).is_some() {
-            return None;
-        }
-        self.leave_update_stage();
-        Some(drive)
+        self.settle_update_stage();
     }
 
     pub(super) fn update_reported(&mut self, report: Report) {
@@ -360,6 +343,7 @@ impl Shell {
                     percent,
                     drive,
                 };
+                self.settle_update_stage();
             }
             Report::Ready { version } => {
                 self.update_ended(
@@ -405,11 +389,10 @@ impl Shell {
         // What a drive brings takes the place of why the last update stopped.
         let replaces = held != Held::Nothing;
         source.held = held;
-        source.withdrawn = false;
         if replaces && self.update_step() != Some(UpdateStep::Stopped) {
             self.update.forget_stop();
         }
-        self.close_lost_offer();
+        self.settle_update_stage();
         let Some(source) = self.update.source_mut(drive) else {
             return;
         };
@@ -424,12 +407,10 @@ impl Shell {
     /// Tells of the update that `drive` holds, unless the screens of the
     /// update show it, or one that waits for the restart takes its place.
     fn announce_update(&mut self, drive: DriveId, kind: NoticeKind) {
-        let shown = self.settings_open()
-            && match self.settings_screen.place() {
-                Place::Update => kind != NoticeKind::UpdateDamaged || self.update.damaged(),
-                Place::UpdateStage { .. } => kind != NoticeKind::UpdateDamaged,
-                _ => false,
-            };
+        let shown = self.update_step().is_some_and(|step| {
+            kind != NoticeKind::UpdateDamaged
+                || step == UpdateStep::Waiting && self.update.damaged()
+        });
         if !shown
             && matches!(
                 self.update.progress,
@@ -452,39 +433,16 @@ impl Shell {
     /// is closed.
     fn update_ended(&mut self, progress: Progress, step: UpdateStep, notice: NoticeKind) {
         self.update.progress = progress;
-        if self.update_step() == Some(UpdateStep::Applying) {
+        if matches!(
+            self.update_step(),
+            Some(UpdateStep::Waiting | UpdateStep::Applying)
+        ) {
             self.show_update_step(step);
             if step == UpdateStep::Stopped {
                 self.sound = Some(Sound::Error);
             }
         } else {
             self.tell_update(notice);
-        }
-    }
-
-    pub(super) fn act_update_page(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
-        match action {
-            Act::Back => {
-                self.settings_screen.place = Place::Rows;
-                self.stop_repeat();
-                Vec::new()
-            }
-            Act::Accept => {
-                match self.update.row() {
-                    Some(UpdateRow::Restart) => self.show_update_step(UpdateStep::Ready),
-                    Some(UpdateRow::Install) if self.update.applying() => {
-                        self.show_update_step(UpdateStep::Applying);
-                    }
-                    Some(UpdateRow::Install) => {
-                        if let Some(drive) = self.update.offer().map(|update| update.drive) {
-                            self.show_update_step(UpdateStep::Found(drive));
-                        }
-                    }
-                    None => {}
-                }
-                Vec::new()
-            }
-            Act::Move(direction) => self.boundary(Some(direction), repeat),
         }
     }
 
@@ -499,6 +457,7 @@ impl Shell {
             return Vec::new();
         }
         match action {
+            Act::Accept if step.buttons().is_empty() => Vec::new(),
             Act::Accept if focus == UpdateButton::Main && step != UpdateStep::Stopped => {
                 self.go_on_with_update(step)
             }
@@ -506,7 +465,8 @@ impl Shell {
                 if step == UpdateStep::Stopped {
                     self.update.forget_stop();
                 }
-                self.leave_update_stage();
+                self.settings_screen.place = Place::Rows;
+                self.stop_repeat();
                 Vec::new()
             }
             Act::Move(direction @ (Direction::Up | Direction::Down)) => {
@@ -546,7 +506,7 @@ impl Shell {
                 Vec::new()
             }
             UpdateStep::Ready => self.request(PowerRequest::Restart),
-            UpdateStep::Applying | UpdateStep::Stopped => Vec::new(),
+            UpdateStep::Waiting | UpdateStep::Applying | UpdateStep::Stopped => Vec::new(),
         }
     }
 
@@ -555,7 +515,7 @@ impl Shell {
             && match step {
                 UpdateStep::Found(_) => self.update_needs_charger(),
                 UpdateStep::Ready => self.writing(),
-                UpdateStep::Applying | UpdateStep::Stopped => false,
+                UpdateStep::Waiting | UpdateStep::Applying | UpdateStep::Stopped => false,
             };
         if step.buttons().contains(&focus) && !refused {
             Accepts::Update(step, focus)
