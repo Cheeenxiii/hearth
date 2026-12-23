@@ -79,8 +79,6 @@ pub struct ShellControllerRust {
     services: Services,
     /// Read once: none of it changes while the shell runs.
     about: About,
-    /// The systems whose games the console runs.
-    systems: Vec<SystemId>,
     text_entry: UniquePtr<TextEntryView>,
 }
 
@@ -113,8 +111,7 @@ impl cxx_qt::Constructor<(ffi::ShellSetup,)> for ShellController {
 }
 
 impl ShellController {
-    /// `systems` are those whose games the console runs.
-    pub fn create(shell: Shell, services: Services, systems: Vec<SystemId>) -> UniquePtr<Self> {
+    pub fn create(shell: Shell, services: Services) -> UniquePtr<Self> {
         ffi::new_shell_controller(ffi::ShellSetup {
             state: Box::new(ShellControllerRust {
                 view: View::of(&shell),
@@ -122,7 +119,6 @@ impl ShellController {
                 services,
                 about: About::read(),
                 text_entry: TextEntryView::create(),
-                systems,
             }),
         })
     }
@@ -512,16 +508,17 @@ impl ShellController {
 
     fn run(self: Pin<&mut Self>, effect: Effect) {
         let command = match effect {
-            Effect::StartGame { game } => match self.shell.library().get(game) {
-                Some(title) => Command::Start {
-                    profile: self.shell.library().profile(),
-                    game: title.clone(),
-                },
-                None => {
+            Effect::StartGame { game } => {
+                let library = self.shell.library();
+                let (Some(profile), Some(title)) = (library.profile(), library.get(game)) else {
                     error!(game, "no such title to start");
                     return;
+                };
+                Command::Start {
+                    profile,
+                    game: title.clone(),
                 }
-            },
+            }
             Effect::PauseGame => Command::Pause,
             Effect::ResumeGame => Command::Resume,
             Effect::StopGame => Command::Stop,
@@ -575,6 +572,7 @@ impl ShellController {
                 enabled,
                 primary,
             } => return self.displays_requested(serial, &enabled.into(), primary),
+            Effect::LoadScreens => return self.library_opened(),
             Effect::LightDisplay(LightChange {
                 display,
                 light,
@@ -721,6 +719,15 @@ impl ShellController {
     pub(crate) fn set_library_columns(self: Pin<&mut Self>, columns: i32) {
         let columns = usize::try_from(columns).unwrap_or_default();
         self.handle_now(Input::LibraryColumns(columns));
+    }
+
+    pub(crate) fn screen_ready(self: Pin<&mut Self>) {
+        self.handle_now(Input::ScreenReady);
+    }
+
+    pub(crate) fn scene_shown(self: Pin<&mut Self>) {
+        info!("boot scene shown");
+        self.handle_now(Input::SceneShown);
     }
 
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
@@ -1392,7 +1399,7 @@ impl ShellController {
     /// The extensions of the game files the console imports, as the player
     /// reads them.
     pub(crate) fn game_extensions(&self) -> QString {
-        let extensions: Vec<_> = hearth_library::extensions(&self.systems)
+        let extensions: Vec<_> = hearth_library::extensions(self.shell.library().systems())
             .into_iter()
             .map(|extension| format!(".{extension}"))
             .collect();
@@ -1840,9 +1847,11 @@ impl View {
                 over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
-            Screen::FirstBoot | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
-                (None, None)
-            }
+            Screen::Starting
+            | Screen::FirstBoot
+            | Screen::Launching(_)
+            | Screen::Playing
+            | Screen::ShuttingDown => (None, None),
         };
         let home = shell.home();
         let recent = shell.recent();
@@ -1864,6 +1873,7 @@ impl View {
         };
         Self {
             screen: match screen {
+                Screen::Starting => ffi::Screen::Starting,
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
@@ -2481,6 +2491,7 @@ mod tests {
     use crate::importer::tests::{Finding, found};
     use crate::library::tests::{game, library};
     use crate::settings::{Settings, UiScale};
+    use crate::state::tests::opened;
     use crate::state::{Action, INDICATOR_MS, LevelKey, ScanId, Volume};
 
     const UNIT: &str = "hearth-game-1.service";
@@ -2492,7 +2503,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_settings() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         press(&mut shell, Action::Down);
         assert!(View::of(&shell).system_focus == ffi::SystemButton::ImportButton);
@@ -2535,7 +2546,7 @@ mod tests {
 
     #[test]
     fn an_imported_game_counts_at_once() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(12)?, Settings::default());
+        let mut shell = opened(library(12)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         let before = View::of(&shell);
         assert_eq!((before.library_games, before.library_tile), (12, false));
@@ -2550,7 +2561,7 @@ mod tests {
     fn the_game_being_copied_is_one_of_those_found() -> Result<(), Box<dyn std::error::Error>> {
         const SETTLED_MS: u64 = 1_000;
         let (drive, scan) = (DriveId(1), ScanId(1));
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
@@ -2595,7 +2606,7 @@ mod tests {
 
     #[test]
     fn the_view_follows_the_state() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Settings::default());
+        let mut shell = opened(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         let home = View::of(&shell);
@@ -2668,7 +2679,7 @@ mod tests {
 
     #[test]
     fn the_menu_over_home_keeps_the_dialog_under_it() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Right);
@@ -2709,7 +2720,7 @@ mod tests {
 
     #[test]
     fn the_entries_of_a_menu_stand_while_it_fades_out() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(20)?, Settings::default());
+        let mut shell = opened(library(20)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         shell.handle(0, Input::LibraryColumns(6));
         press(&mut shell, Action::Quick);
@@ -2730,7 +2741,7 @@ mod tests {
 
     #[test]
     fn the_level_of_the_indicator_stands_while_it_fades_out() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         shell.handle(0, Input::Recovered(None));
         let connected = DisplayEvent::Connected(Display {
             id: 1,
@@ -2774,7 +2785,7 @@ mod tests {
 
     #[test]
     fn the_indicator_keeps_its_value_when_the_output_goes() -> Result<(), InvalidGameId> {
-        let mut shell = Shell::new(library(3)?, Settings::default());
+        let mut shell = opened(library(3)?, Settings::default());
         let volume = Volume {
             percent: 40,
             muted: true,

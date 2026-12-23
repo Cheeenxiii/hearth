@@ -1,7 +1,6 @@
 import QtQuick
-import Hearth.Design
 
-// The only brand element: the name, in the interface typeface.
+// The word "Hearth" in the interface typeface: the only brand element.
 Text {
     required property Metrics metrics
 

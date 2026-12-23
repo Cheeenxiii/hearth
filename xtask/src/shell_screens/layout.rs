@@ -170,6 +170,11 @@ const GAME_QUARTERS: [[u8; 3]; 4] = [
     [0xff, 0xff, 0xff],
 ];
 
+/// Around the middle of the screen, room for the wordmark, set in
+/// `wordmarkSize`: half its width and half its height.
+const WORDMARK_ROOM_X: f64 = 160.0;
+const WORDMARK_ROOM_Y: f64 = 50.0;
+
 /// The stand-in controllers, each a player dot at the bottom left.
 const CONTROLLERS: usize = 2;
 
@@ -359,6 +364,19 @@ impl Home {
     pub fn shows_home(&self, frame: &Frame) -> bool {
         frame.is_background(self.width / 2.0, self.height / 5.0) == Some(true)
             && frame.is_background(self.px(MARGIN_X) + INSET, self.row_middle()) == Some(false)
+    }
+
+    /// Whether the frame is the boot scene: the wordmark in the middle of the
+    /// background, and nothing else.
+    pub fn shows_boot_scene(&self, frame: &Frame) -> bool {
+        let (x, y) = (self.width / 2.0, self.height / 2.0);
+        let (left, right) = (x - self.px(WORDMARK_ROOM_X), x + self.px(WORDMARK_ROOM_X));
+        let (top, bottom) = (y - self.px(WORDMARK_ROOM_Y), y + self.px(WORDMARK_ROOM_Y));
+        frame.draws_in(left, top, right, bottom)
+            && !frame.draws_in(0.0, 0.0, self.width, top)
+            && !frame.draws_in(0.0, bottom, self.width, self.height)
+            && !frame.draws_in(0.0, top, left, bottom)
+            && !frame.draws_in(right, top, self.width, bottom)
     }
 
     /// The y of the middle of the recent row.

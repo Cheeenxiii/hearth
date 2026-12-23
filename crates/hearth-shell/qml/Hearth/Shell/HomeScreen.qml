@@ -2,14 +2,12 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The home window of the primary output: the recent row, the library,
-// Settings, the first boot, Import or a page of the options of a game, and the
-// panel and dialogs over them. A launch stays on home: the chosen tile keeps
-// its place.
-Rectangle {
+// What the primary output shows: the recent row, the library, Settings, the
+// first boot, Import or a page of the options of a game, and the panel and
+// dialogs over them. A launch stays on home: the chosen tile keeps its place.
+WindowContent {
     id: root
 
-    required property ShellController shell
     readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.FirstBoot, Shell.ImportScreen].includes(shell.screen) && showsFocus
     readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !gamePageOpen
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
@@ -32,7 +30,7 @@ Rectangle {
         };
     }
 
-    color: Tokens.bgBase
+    ready: recent.ready
 
     Metrics {
         id: metrics
@@ -401,11 +399,5 @@ Rectangle {
         shell: root.shell
         metrics: metrics
         here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame
-    }
-
-    ShutdownScene {
-        // Over the critical battery dialog, which rises while it closes too.
-        z: 2
-        shell: root.shell
     }
 }

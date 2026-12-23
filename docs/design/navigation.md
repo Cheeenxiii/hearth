@@ -220,7 +220,7 @@ B does nothing in these places, and no hint shows for it. Each is listed here on
 | `Launching` (before the spinner) | A stray press must not cancel a quick launch, which takes under a second. After the spinner shows, B cancels |
 | `HOME menu`, `Power menu`, `Battery critical`, `Factory reset (confirm)`, `Failure (confirm)`, `Installer: No drive`, `Installer: Failed`, `Update (ready)`, while a request is pending | A request cannot be withdrawn, so the node waits for the answer (it has a `request` action, [Power requests](#system-events)). `Failure` and `Installer: Done` send one too, and B does nothing there anyway |
 | `Playing` | The game receives B |
-| `Boot`, `Shutting down` | No shell is on screen; presses are not queued |
+| `Boot`, `Shutting down` | Nothing acts on the boot scene; presses are not queued |
 | `Installer: Installing` | Writing is never interrupted by a press |
 | `Installer: Done` | The installation is complete and the only forward action is Power off, which B must never trigger |
 | `Failure`, `No session` | The recovery client has no previous place (its confirmation dialog is closed with B); with no session, only the power key is read |

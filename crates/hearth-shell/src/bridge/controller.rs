@@ -77,6 +77,7 @@ pub mod ffi {
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Screen {
+        Starting,
         Home,
         Launching,
         Playing,
@@ -633,7 +634,7 @@ pub mod ffi {
         #[qproperty(bool, reduced_motion, READ = reduced_motion, NOTIFY = reduced_motion_changed)]
         #[qproperty(QList_i32, settings_sections, READ = settings_sections, CONSTANT)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
-        #[qproperty(QString, game_extensions, READ = game_extensions, CONSTANT)]
+        #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
         #[qproperty(i32, memory_gb, READ = memory_gb, CONSTANT)]
         #[qproperty(*mut TextEntryView, text_entry, READ = text_entry, CONSTANT)]
@@ -1126,6 +1127,12 @@ pub mod ffi {
         /// No `Input::Tick` is due.
         #[qsignal]
         fn tick_cancelled(self: Pin<&mut ShellController>);
+        /// `Effect::LoadScreens`.
+        #[qsignal]
+        fn library_opened(self: Pin<&mut ShellController>);
+        /// The library cannot be opened: the shell has nothing to offer.
+        #[qsignal]
+        fn start_failed(self: Pin<&mut ShellController>);
 
         /// The title of the game of this index.
         #[qinvokable]
@@ -1168,6 +1175,11 @@ pub mod ffi {
         #[qinvokable]
         fn set_import_lines(self: Pin<&mut ShellController>, lines: i32);
 
+        /// The first screen is loaded, and can show.
+        fn screen_ready(self: Pin<&mut ShellController>);
+        /// The boot scene covers the primary output, now that the console
+        /// restarts or powers off.
+        fn scene_shown(self: Pin<&mut ShellController>);
         /// A finger on the on-screen keyboard, whose sides are 0 and 1.
         #[qinvokable]
         fn touch_keyboard(

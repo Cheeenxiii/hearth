@@ -117,10 +117,24 @@ impl Console {
         Self::prepared(games, scale, |_| {})
     }
 
-    /// The same, `prepare`d before it starts.
+    /// A console without games, at `step` of the first boot.
+    pub fn first_boot(step: Step, scale: UiScale) -> Result<Self, Box<dyn Error>> {
+        Self::started(0, scale, Some(step), |_| {})
+    }
+
+    /// The same as [`Console::new`], its state `prepare`d.
     pub fn prepared(
         games: usize,
         scale: UiScale,
+        prepare: impl FnOnce(&mut Shell),
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::started(games, scale, None, prepare)
+    }
+
+    fn started(
+        games: usize,
+        scale: UiScale,
+        first_step: Option<Step>,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
         let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
@@ -131,11 +145,14 @@ impl Console {
         settings.preferences.ui_scale = scale;
         // Lists are at their place at once.
         settings.preferences.reduced_motion = true;
-        let mut shell = Shell::new(
-            Library::playable(ProfileId::generate(), games, history, &engines()?),
-            settings,
-        );
-        shell.set_language(language());
+        let library = Library::playable(ProfileId::generate(), games, history, &engines()?);
+        let mut shell = Shell::new(settings);
+        shell.handle(0, Input::Language(language()));
+        if let Some(step) = first_step {
+            shell.handle(0, Input::FirstBoot(step));
+        }
+        shell.handle(0, Input::LibraryOpened(library));
+        shell.handle(0, Input::ScreenReady);
         prepare(&mut shell);
         // Nothing carries the effects out.
         let services = Services {
@@ -149,7 +166,7 @@ impl Console {
             importer: async_channel::unbounded().0,
         };
         let mut console = Self {
-            controller: ShellController::create(shell, services, SystemId::ALL.to_vec()),
+            controller: ShellController::create(shell, services),
             now: 10_000,
         };
         console.input(Input::Recovered(None));
@@ -284,10 +301,6 @@ impl Console {
         });
         Ok(())
     }
-}
-
-pub fn first_boot(step: Step) -> impl FnOnce(&mut Shell) {
-    move |shell| shell.begin_first_boot(step)
 }
 
 /// The language of the process.

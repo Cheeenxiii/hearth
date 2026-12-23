@@ -4,13 +4,12 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The window of an output beside the primary one: the game focused on home,
+// What an output beside the primary one shows: the game focused on home,
 // or the time and date when home has none; while a game plays, the time and
 // that game's title. It takes no input, and changes with a cross-fade.
-Rectangle {
+WindowContent {
     id: root
 
-    required property ShellController shell
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
@@ -21,7 +20,10 @@ Rectangle {
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 
-    color: Tokens.bgBase
+    // Tiles whose cover is loading.
+    property int loadingCovers: 0
+
+    ready: loadingCovers === 0
 
     // The time over what goes with it, moved every minute to spare the
     // panel.
@@ -157,6 +159,8 @@ Rectangle {
                     coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame
+                    onLoadingChanged: root.loadingCovers += loading ? 1 : -1
+                    Component.onDestruction: root.loadingCovers -= loading ? 1 : 0
                 }
 
                 Column {
@@ -212,9 +216,5 @@ Rectangle {
                 }
             }
         }
-    }
-
-    ShutdownScene {
-        shell: root.shell
     }
 }
