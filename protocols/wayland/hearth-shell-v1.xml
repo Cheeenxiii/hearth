@@ -559,6 +559,7 @@
 
       Player numbers start at 1. A controller takes the lowest free
       number. While a game is connected, controllers keep their numbers, and
+      find them again among the others after controllers_interrupted, and
       a number freed by a removal stays free until a controller takes it, as
       it does in running games. While no game is connected, numbers are
       closed up, order kept, and the built-in controllers are the last
