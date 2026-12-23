@@ -34,7 +34,7 @@ Item {
 
     ControllerGlyph {
         anchors.verticalCenter: parent.verticalCenter
-        place: Shell.L1Button
+        place: Controller.L1Button
         buttonLabels: root.shell.buttonLabels
         size: root.metrics.glyphSize
         color: Tokens.textPrimary
@@ -106,7 +106,7 @@ Item {
     ControllerGlyph {
         x: viewport.x + viewport.width + root.metrics.space3
         anchors.verticalCenter: parent.verticalCenter
-        place: Shell.R1Button
+        place: Controller.R1Button
         buttonLabels: root.shell.buttonLabels
         size: root.metrics.glyphSize
         color: Tokens.textPrimary

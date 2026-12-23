@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import Hearth.Design
 import Hearth.Shell
 
 // Interface strings built from state values.
