@@ -1,6 +1,8 @@
 # Content and settings
 
-Game options, sort and filter, game details, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 unless it is zero ("1.4 GB", "2 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is written "›" between no-break spaces. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date stands on its own, as on the [companion](multi-screen.md#secondary-output-home-in-the-foreground), it is written in full with the weekday: "Monday 21 December".
+Game options, sort and filter, game details, profiles, import, removal, settings and their pages. Home, library, launch and the HOME menu are in [experience.md](experience.md). Each screen names its [template](templates.md); strings are the English source text; `<title>` is a game title, `<n>` a number. Units are decimal (1 GB = 10^9 bytes) with one decimal under 100 unless it is zero ("1.4 GB", "2 GB", "384 KB"). Durations are written in hours and minutes with a space around the unit, the minutes after an hour in two digits: "12 h 40 min", "1 h 02 min", and "47 min" under an hour. This is the only duration format in the interface. In a string, ">" between names of a settings path ("Settings > Display") is written "›" between no-break spaces. Dates are relative up to a week ("Today", "Yesterday", "Monday"), then "3 November", with the year only when it is not the current one. Where a date stands on its own, as on the [companion](multi-screen.md#secondary-output-home-in-the-foreground), it is written in full with the weekday: "Monday 21 December".
+
+Play time, last played, "Never played", the favourite and the save of a game are the current profile's wherever they show; games, the date each was added, import and settings are the console's ([ADR 0029](../adr/0029-player-profiles.md)).
 
 Shared rules:
 
@@ -23,8 +25,8 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 | Not running, nothing suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | M1 (Play); M3 (others) |
 | Not running, another game suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | as above |
 
-- **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)); Play on a game while another is suspended opens the switch dialog.
-- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database. M3.
+- **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)). With two profiles or more, Play first asks ["Who's playing?"](experience.md#whos-playing), in a dialog beside the panel, and B there returns to the panel with Play focused; Resume never asks. While another game is suspended, Play then opens the switch dialog, which stands there too.
+- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database, for the current profile. M3.
 - **Game details** and **Buttons**, the rows with `caret-right`, open [Game details](#game-details) and [Buttons of a game](#buttons-of-a-game); B there returns to this panel with the row focused. Buttons is [hidden](navigation.md#within-a-screen) for a game whose engine places no buttons.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
@@ -69,11 +71,54 @@ Two columns. The left column runs from `marginX` to the horizontal centre and ho
 | Size | size of the game on the console | never |
 | Save | "Written <date> · <size>" | "No save yet" |
 
-"Save" is the current profile's own save of the game ([ADR 0029](../adr/0029-player-profiles.md)); save states do not exist before beta.
+"Save" is the game's own save, kept by profile and game id; save states do not exist before beta.
 
 **Manage rows** (navigation entries with icons; focus starts on the first): Remove game `trash` ([hidden](navigation.md#within-a-screen) while the game is suspended or [closing](navigation.md#end-of-a-game)). With no manage row the page has nothing focusable and B returns to game options. Favourite is set only in [game options](#game-options). Remove opens [Remove a game](#remove-a-game); after removal, the dialog, this page and the game options panel close together, focus following [stable focus](navigation.md#navigation-stack) on the grid or row.
 
 Hints: B Back; A Choose on a manage row. Back: B returns to game options with the row focused.
+
+## Profiles
+
+T2 Grid of one row, status bar title "Profiles". Opened by [Home's profile button](experience.md#home). M5. A profile holds one player's saves, favourites, play time and last played ([ADR 0029](../adr/0029-player-profiles.md)); it has no password.
+
+- **Row**: one [ProfileTile](design-system.md#components) per profile, oldest first, an order that never changes, the current one marked; then the tile "Add a profile", [hidden](navigation.md#within-a-screen) at eight profiles or more. A fresh entry focuses the current profile. Left and right move, stopping at the ends.
+- **A on a profile** makes it the current one and clears the stack to Home, its first slot focused: Home, the library and the games' pages then show that player's history. On the current profile, A only returns to Home, the same way, with an open game left suspended and first.
+- **A change of profile takes effect once no game's unit is left**, never before, so an open or [closing](navigation.md#end-of-a-game) game always belongs to the current profile. Until then Profiles stays, and the chosen tile shows the [Spinner](design-system.md#components) after 1 s, as a [launch](experience.md#start-a-game) does. The player can go on meanwhile: a change that takes effect once Profiles is off the stack leaves the place on screen, and Home takes its fresh focus, except under what is about one of its games ([game options](#game-options) and what opens from them, ["Who's playing?"](experience.md#whos-playing)), where the focus stays on that game. A later choice of profile replaces one that waits; choosing the current profile only drops it.
+- **With a game open**, A on another profile first opens a T6 dialog: the game's art, "Close <title>?", "To switch to <name>" with that profile's avatar, "Progress since the game's last save will be lost." (another text while a save has failed, [feedback.md](feedback.md#storage)), buttons Cancel (focused) and "Close and switch". "Close and switch" stops the game as [Close](experience.md#close-a-game) does and returns to Profiles, where the change waits for the game to end. When the stop fails, the change is dropped: the current profile and the place stay, the game suspended again, with the notice "<title> couldn't be closed" ([End of a game](navigation.md#end-of-a-game)).
+- **Y**, the screen's one action, "Edit", opens the focused profile's [page](#profile-page). It does nothing on "Add a profile", and shows no hint there.
+- **A on "Add a profile"** opens the [pictures](#pictures).
+- An import continues across a change of profile: the games it copies are everyone's.
+
+Hints: B Back, Y Edit, A Choose on a profile; B Back, A Open on "Add a profile". Back: B returns to Home with the profile button focused.
+
+A change that the library cannot store leaves everything as it was, with a failure notice, 6 s: "The profile couldn't be added", "The profile couldn't be changed" or "The profile couldn't be deleted".
+
+### Profile page
+
+T3 List without a navigation column, status bar title "Profile", laid out as [Game details](#game-details): on the left, the profile's name in title type, one line, then the rows; on the right, from x = W / 2 + `space5`, its avatar, `profileAvatar` wide, its top at `contentTop`. Rows are navigation entries with icons; focus starts on the first.
+
+- **Name** `pencil-simple`, the name as its value, `caret-right`: opens [text entry](keyboard.md#text-entry) with the title "Name", the name shown as its starting text, one character at least and 16 at most. The text becomes the name; B, or the name as it was, changes nothing. A name the player wrote is never translated; a [default one](#pictures) follows the interface language. Two profiles may share a name.
+- **Picture** `user`, `caret-right`: opens the [pictures](#pictures).
+- **Delete profile** `trash`: opens [Delete a profile](#delete-a-profile). [Hidden](navigation.md#within-a-screen) for the last profile, and for the current one while a game is starting, open or [closing](navigation.md#end-of-a-game).
+
+Hints: B Back, A Choose. Back: B returns to Profiles with the profile focused.
+
+### Pictures
+
+T2 Grid, status bar title "Choose a picture": the avatars of [assets.md](assets.md#avatars) as [Avatar](design-system.md#components) discs without a caption (the name of the tab and the place in it are the accessible name).
+
+- **Tabs** (L1, R1): one per collection, "Cubes", "People", "Cuddly", "Birds and cats", "Round animals", "Emoji", "Prints", always all shown. They stop at the ends. A change of tab focuses its first picture.
+- **Grid**: columns and sizes follow the library's formula with `avatarTile` and `avatarGap`: at Standard, 9 columns on 16:10 and 10 on 16:9. The largest collections, 40 pictures, fit in view on 16:9 and scroll on 16:10 and at the larger interface sizes, by whole rows: the focused picture is always in full view, with a row of context on each side where there is one.
+- **Loading**: a picture is read in the background, at the size it shows, and the tabs next to the one that shows are read ahead. Until a picture is read, its disc is plain.
+
+Hints: B Back, A Choose.
+
+- **From a profile's page**: the tab of the current picture opens, focus on that picture, which has the mark; the first picture of the first tab when the profile has none that this version knows. A applies the picture and returns to the page with Picture focused. B changes nothing.
+- **From "Add a profile"**: focus starts on the first picture of the first tab and none has the mark, so a new profile always has the picture that its player chose. A creates the profile: the picture takes the mark, and once the library has stored the profile, text entry opens on its name, over Profiles with the new profile focused. Done names it; B, or the name as it was, keeps the default one, so no step requires typing. The current profile stays. Its default name is "Profile <n>", n being the lowest number from 1 that no profile's default name uses: the library keeps the number, and the shell writes the name in the interface language, so it follows a change of language ([ADR 0029](../adr/0029-player-profiles.md)). When the library cannot store the profile, the pictures stay, to try again. A player who left the pictures before the profile was stored gets no text entry. B adds nothing and returns to "Add a profile".
+
+### Delete a profile
+
+T6 Dialog over the profile's page: its avatar, "Delete <name>?", "Its saves and play history will be deleted. This can't be undone.", buttons Cancel (focused) and Delete, since nothing brings them back, unlike [Remove game](#remove-a-game). Delete closes the dialog and the page: Profiles shows, with focus on the next profile, otherwise the previous one, never on "Add a profile". When the profile was the current one, the oldest one left becomes the current one and takes the mark ([ADR 0029](../adr/0029-player-profiles.md)). Games stay on the console. No notice on success. B or Cancel returns to the page with "Delete profile" focused.
 
 ## Buttons of a game
 
@@ -170,9 +215,9 @@ Hints: B Back.
 T6 Dialog over the panel or page that opened it. M3.
 
 - Art, title "Remove <title>?", subtitle the size on the console.
-- Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again."
+- Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again." With two profiles or more, the second sentence is "Every player's save is kept and comes back if you import the game again."
 - Buttons: Cancel (focused), Remove.
-- Remove deletes the game's files and its library entry, not its saves (each profile's are keyed by game id). The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
+- Remove deletes the game's files and its library entry, not its saves (kept by profile and game id), nor any profile's history of it. The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
 - Not offered for a suspended or [closing](navigation.md#end-of-a-game) game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).
 - Back: B or Cancel returns to the panel or page with "Remove game" focused.
 
@@ -270,7 +315,7 @@ Each page in this section returns to its row with B. A list page (language, time
 | System update `caret-right` | Page, [lifecycle.md](lifecycle.md#update); value "Version <version>"; row "Install version", with <new> as its value, when a drive holds one (it opens Applying while that update is applied), replaced by "Restart" once the update is ready | "Update from a USB drive." | M2 | systemd-sysupdate |
 | About `caret-right` | [About](#about) | — | M1 | — |
 | *Reset* (section) | | | | |
-| Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Deletes games, saves and settings." | M2 | `/var` reset |
+| Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Deletes games, profiles, saves and settings." | M2 | `/var` reset |
 
 ## Controller pages
 
@@ -424,8 +469,8 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 | Row | Value | Action |
 |---|---|---|
 | Games on the console `caret-right` | "<size> · <n> games" | Page: every game, largest first, title left, size right; A opens [Remove a game](#remove-a-game), except on the suspended game, whose row is [greyed](navigation.md#within-a-screen) with the reason line "Close <title> first", or "<title> is closing" while it [closes](navigation.md#end-of-a-game) (A shows the line as a notice); description "Games, largest first. Choose one to remove it." Removing the last game closes the page ([opener gone](navigation.md#navigation-stack)). With no game the row is read-only, value "0 games", without `caret-right` ([Unavailable elements](navigation.md#within-a-screen)) |
-| Saves | size | read-only |
-| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, whichever profile it belongs to, the game's last known title and size; with two profiles or more, a second line in caption type, `textSecondary`, names the save's profile. A opens a T6 dialog "Delete the save of <title>?", with the profile's name as its subtitle under the same condition, "It can't be recovered.", Cancel (focused), Delete, which deletes that profile's save only. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
+| Saves | size, of every profile | read-only |
+| Saves without a game `caret-right` † | "<n> saves · <size>" (hidden when none, [Unavailable elements](navigation.md#within-a-screen)) | Page: one row per save, whichever profile it belongs to, the game's last known title and size; with two profiles or more, a second line in caption type, `textSecondary`, names the save's profile, its avatar `captionLine` wide `space2` before the name. A opens a T6 dialog "Delete the save of <title>?", with the profile's avatar and name as its subtitle under the same condition, "It can't be recovered.", Cancel (focused), Delete, which deletes that profile's save only. Deleting the last save closes the page ([opener gone](navigation.md#navigation-stack)) |
 | System and other data | size | read-only: everything else on the partition (settings, logs, caches) |
 | Free space | size | read-only |
 | (usage bar) | "<used> used of <total>" and a [ProgressBar](design-system.md#components) without percentage for used space, under the last row, so the first row sits at the same y as the first navigation row | — |

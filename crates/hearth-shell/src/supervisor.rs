@@ -1,5 +1,6 @@
-//! Runs game effects, holds the inhibitor of sleep and shutdown, and stores
-//! the settings, one at a time, and reports their outcome as [`Input`]s.
+//! Runs game effects, changes the profiles, holds the inhibitor of sleep
+//! and shutdown, and stores the settings, one at a time, and reports their
+//! outcome as [`Input`]s.
 //!
 //! The supervisor runs on its own thread with its own executor, so a slow
 //! D-Bus call never blocks the UI thread. Commands arrive in the order the
@@ -17,6 +18,14 @@
 //! its saves reach the storage, at first and at each change. Each time a game
 //! stops running, paused or ended, its play time is recorded and `Played`
 //! reports the profile's new history of it, before the end if it ended.
+//!
+//! A change of the profiles is answered by its
+//! [`profiles::Report`](crate::profiles::Report). It keeps its turn among the
+//! starts and what follows them, so a game starts for a profile the library
+//! already has as the current one. Only a stop that cancels a start goes
+//! before the commands that wait for that start: the state asks for no change
+//! of the current profile while a game's unit is left, and any other change
+//! leaves the game alone.
 
 use std::collections::VecDeque;
 use std::pin::pin;
@@ -36,6 +45,7 @@ use crate::first_boot::{self, Step};
 use crate::library::Library;
 use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
+use crate::profiles;
 use crate::settings::Settings;
 use crate::state::{Input, RecoveredGame};
 
@@ -59,6 +69,8 @@ pub enum Command {
     ReleaseInhibitor,
     /// Takes the inhibitor again.
     TakeInhibitor,
+    /// Changes the profiles.
+    Profile(profiles::Request),
     /// Stores the settings, and gives the open game those of games.
     StoreSettings(Settings),
     /// Records that the first boot is done up to a step.
@@ -199,12 +211,13 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
-    /// Adopts the game a previous shell left running, if `games` lists it;
-    /// others are stopped, since nothing could show them. A unit that
-    /// cannot be read is logged and left to the next recovery. Reports the
-    /// games that ended meanwhile, then `Recovered` once, whatever the
-    /// outcome. Sleep and shutdown wait for the shell from here on.
-    pub async fn recover(&mut self, games: &Library) {
+    /// Adopts the game a previous shell left running, if `games` lists it and
+    /// `player`, the current profile, plays it; others are stopped, since
+    /// nothing could show them. A unit that cannot be read is logged and left
+    /// to the next recovery. Reports the games that ended meanwhile, then
+    /// `Recovered` once, whatever the outcome. Sleep and shutdown wait for the
+    /// shell from here on.
+    pub async fn recover(&mut self, games: &Library, player: ProfileId) {
         self.take_inhibitor().await;
         let mut adopted = None;
         match self.games.recover().await {
@@ -212,11 +225,13 @@ impl<R: Fn(Input)> Supervisor<R> {
                 for recovered in recovered {
                     match recovered {
                         Recovered::Running(game) => {
-                            adopted = adopted.or(self.recover_game(game, false, games).await);
+                            adopted =
+                                adopted.or(self.recover_game(game, false, games, player).await);
                         }
                         Recovered::Paused(game, save) => {
                             log_paused_save(&game, save);
-                            adopted = adopted.or(self.recover_game(game, true, games).await);
+                            adopted =
+                                adopted.or(self.recover_game(game, true, games, player).await);
                         }
                         Recovered::Exited {
                             game,
@@ -244,10 +259,11 @@ impl<R: Fn(Input)> Supervisor<R> {
         game: Game,
         paused: bool,
         games: &Library,
+        player: ProfileId,
     ) -> Option<RecoveredGame> {
         let index = games
             .position(&game.id())
-            .filter(|_| self.current.is_none() && Some(game.profile()) == games.profile());
+            .filter(|_| self.current.is_none() && game.profile() == player);
         let Some(index) = index else {
             warn!(unit = %game.unit(), "stopping a game the shell cannot show");
             match game.stop().await {
@@ -383,6 +399,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 self.take_inhibitor().await;
                 false
             }
+            Command::Profile(request) => {
+                self.change_profiles(request).await;
+                false
+            }
             Command::StoreSettings(settings) => self.store(settings).await,
             Command::RecordFirstBoot(step) => {
                 self.record_first_boot(step).await;
@@ -409,6 +429,18 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
             }
         }
+    }
+
+    async fn change_profiles(&self, request: profiles::Request) {
+        let library = Arc::clone(&self.library);
+        let report = blocking::unblock(move || {
+            request.carry_out(&library).unwrap_or_else(|error| {
+                error!(?request, %error, "cannot change the profiles");
+                profiles::Report::Failed(request)
+            })
+        })
+        .await;
+        (self.report)(Input::Profile(report));
     }
 
     /// Stores the settings and gives the open game its own; returns whether it
@@ -675,15 +707,30 @@ mod tests {
     #[test]
     fn a_start_is_cancelled_by_a_stop_and_leaves_the_other_commands_in_order() {
         let (sender, commands) = async_channel::unbounded();
-        for command in [Command::TakeInhibitor, Command::Shown, Command::Stop] {
+        let added = profiles::Request::Add {
+            avatar: "cubes/fox",
+        };
+        let removed = profiles::Request::Remove(ProfileId::generate());
+        for command in [
+            Command::TakeInhibitor,
+            Command::Profile(added.clone()),
+            Command::Shown,
+            Command::Profile(removed.clone()),
+            Command::Stop,
+            Command::ReleaseInhibitor,
+        ] {
             assert!(sender.try_send(command).is_ok());
         }
-        assert!(sender.try_send(Command::ReleaseInhibitor).is_ok());
         let mut waiting = VecDeque::new();
         async_io::block_on(stop_asked(&commands, &mut waiting));
         assert!(matches!(
             waiting.make_contiguous(),
-            [Command::TakeInhibitor, Command::Shown]
+            [
+                Command::TakeInhibitor,
+                Command::Profile(first),
+                Command::Shown,
+                Command::Profile(second),
+            ] if (&*first, &*second) == (&added, &removed)
         ));
         assert!(matches!(commands.try_recv(), Ok(Command::ReleaseInhibitor)));
 

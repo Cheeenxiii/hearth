@@ -47,6 +47,11 @@ const NEW_TITLES: [&str; USB_GAMES - 2] = [
     "Willow Exchange",
     "Yarrow Fields",
 ];
+/// The pictures of the profiles of a library with games, the first one
+/// current: it played them.
+pub const PROFILES: [&str; 3] = ["cubes/fox", "birds-and-cats/cat-05", "people/child-19"];
+/// The profile that plays the game.
+pub const PLAYER: usize = 1;
 const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
 
 /// The game with a cover, by its place in [`TITLES`] and in the recent row.
@@ -64,8 +69,9 @@ const SLOW_SUFFIX: &str = "SLOW";
 const PLAYED: usize = 12;
 
 /// Imports the first `games` of [`TITLES`] into the library under `data`
-/// and records sessions of the first [`PLAYED`] of them by the console's one
-/// profile. Without games it leaves the profile to the shell to create.
+/// and records sessions of the first [`PLAYED`] of them by the first of
+/// [`PROFILES`]. Without games it leaves the one profile to the shell to
+/// create.
 pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
     let titles = TITLES.get(..games).context("more games than titles")?;
     let drive = data.with_file_name("drive");
@@ -111,7 +117,11 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         report.imported.len(),
         titles.len()
     );
-    let player = library.create_profile("default")?.id;
+    let profiles = PROFILES
+        .iter()
+        .map(|avatar| library.create_profile(avatar))
+        .collect::<Result<Vec<_>, _>>()?;
+    let player = profiles[0].id;
     let games = library.games()?;
     // The row goes by the time a game was added until it is played later.
     let added = SystemTime::now();
@@ -125,6 +135,24 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         library.record_session(&player, &game.id, ended, Duration::from_secs(hours * 1500))?;
     }
     Ok(())
+}
+
+/// Whether [`PLAYER`] is the current profile and has played one game, the
+/// only one it was given to play.
+pub fn check_player(data: &Path, catalog: &Path) -> Result<Vec<String>> {
+    let library = Library::open(data, catalog, Path::new(DISC_READER))
+        .with_context(|| format!("cannot open the library in {}", data.display()))?;
+    let profiles = library.profiles()?;
+    let player = profiles.get(PLAYER).context("a profile is missing")?;
+    let mut failures = Vec::new();
+    if library.current_profile()?.map(|current| current.id) != Some(player.id) {
+        failures.push(format!("{:?} is not the current profile", player.name));
+    }
+    let played = library.history(&player.id)?.len();
+    if played != 1 {
+        failures.push(format!("{:?} has played {played} games", player.name));
+    }
+    Ok(failures)
 }
 
 /// Fills a USB drive beside `data`: new games with a cover, two that

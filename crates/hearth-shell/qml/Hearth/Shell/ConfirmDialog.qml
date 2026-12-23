@@ -2,76 +2,73 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Closing a game: to play another one, or from its options or the HOME menu.
-// The safe button comes first and is focused when it opens.
-DialogTemplate {
+// Closing a game: to play another one, to change profile, or from its options
+// or the HOME menu.
+QuestionDialog {
     id: root
 
     // The Shell.Dialog this window shows, and the one it has now.
     required property int kind
     required property int dialog
-    // 0 for the safe button, 1 for the other.
-    required property int focusIndex
     readonly property int game: shell.sessionGame
     readonly property string gameName: game >= 0 ? shell.titleName(game) : ""
-    //: A button: closes the open game, to play another.
-    readonly property string confirmation: kind === Shell.SwitchDialog ? qsTr("Close and play") : qsTr("Close")
+    // The game to play instead, over home; -1 for none.
+    readonly property int target: shell.dialogTarget
 
     shown: dialog === kind
-    hints: {
-        const cancel = {
-            button: HintBar.Back,
-            label: qsTr("Cancel")
-        };
-        // A on Cancel reads the same as B.
-        return focusIndex === 0 ? [cancel] : [cancel,
-            {
-                button: HintBar.Accept,
-                label: confirmation
-            }
-        ];
+    confirmation: {
+        switch (kind) {
+        case Shell.SwitchDialog:
+            //: A button: closes the open game, to play another.
+            return qsTr("Close and play");
+        case Shell.SwitchProfileDialog:
+            //: A button: closes the open game, for another profile to play.
+            return qsTr("Close and switch");
+        default:
+            return qsTr("Close");
+        }
     }
 
-    Row {
+    DialogHeader {
         width: parent.width
-        spacing: root.metrics.space4
+        metrics: root.metrics
+        //: %1 is the title of the open game.
+        title: qsTr("Close %1?").arg(root.gameName)
+        subtitle: {
+            switch (root.kind) {
+            case Shell.SwitchDialog:
+                //: Why the open game must close: %1 is the title of the other game.
+                return qsTr("To play %1").arg(root.target >= 0 ? root.shell.titleName(root.target) : "");
+            case Shell.SwitchProfileDialog:
+                //: Why the open game must close: %1 is the name of the profile that plays from now on.
+                return qsTr("To switch to %1").arg(Strings.profileName(root.shell.chosenProfile));
+            default:
+                return "";
+            }
+        }
+        subtitlePicture: [
+            GamePicture {
+                visible: root.kind === Shell.SwitchDialog
+                width: root.metrics.rowArt
+                radius: root.metrics.radiusSmall
+                metrics: root.metrics
+                shell: root.shell
+                game: root.target
+            },
+            Avatar {
+                visible: root.kind === Shell.SwitchProfileDialog
+                width: root.metrics.rowArt
+                metrics: root.metrics
+                picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
+            }
+        ]
 
-        GameTile {
+        GamePicture {
             width: root.metrics.dialogArt
-            height: root.metrics.dialogArt
             radius: root.metrics.radiusMedium
             metrics: root.metrics
-            name: root.gameName
-            hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-            cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-            showsTitle: false
-        }
-
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - root.metrics.dialogArt - parent.spacing
-
-            UiText {
-                width: parent.width
-                metrics: root.metrics
-                textStyle: UiText.Title
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                //: %1 is the title of the open game.
-                text: qsTr("Close %1?").arg(root.gameName)
-            }
-
-            UiText {
-                width: parent.width
-                visible: root.kind === Shell.SwitchDialog
-                metrics: root.metrics
-                textStyle: UiText.Label
-                color: Tokens.textSecondary
-                elide: Text.ElideRight
-                //: Why the open game must close: %1 is the title of the other game.
-                text: root.shell.dialogTarget >= 0 ? qsTr("To play %1").arg(root.shell.titleName(root.shell.dialogTarget)) : ""
-            }
+            shell: root.shell
+            game: root.game
         }
     }
 
@@ -82,12 +79,5 @@ DialogTemplate {
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
         text: Strings.lostByClosing(root.shell.saveError, root.gameName)
-    }
-
-    DialogButtons {
-        width: parent.width
-        metrics: root.metrics
-        labels: [qsTr("Cancel"), root.confirmation]
-        focusIndex: root.active ? root.focusIndex : -1
     }
 }
