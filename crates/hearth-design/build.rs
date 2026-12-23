@@ -3,9 +3,15 @@
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 
+use std::env;
+use std::error::Error;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
+    forget_types_of_last_build()?;
     let module = QmlModule::new("Hearth.Design")
         .depend("QtQuick")
         .depend("QtQuick.Shapes")
@@ -25,4 +31,17 @@ fn main() {
         .export();
     println!("cargo:rerun-if-changed=qml");
     println!("cargo:rerun-if-changed=assets");
+    Ok(())
+}
+
+/// Removes the description of the module's types that the last build left:
+/// cxx-qt-build 0.10 compiles the QML before it writes this file, so a later
+/// build would give other code than a first one. The build script of
+/// hearth-shell does the same.
+fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
+    let modules = PathBuf::from(env::var("OUT_DIR")?).join("qt-build-utils/qml_modules");
+    match std::fs::remove_file(modules.join("Hearth/Design/plugin.qmltypes")) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
