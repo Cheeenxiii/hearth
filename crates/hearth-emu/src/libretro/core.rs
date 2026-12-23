@@ -18,6 +18,7 @@ use anyhow::{Context as _, bail, ensure};
 use libloading::Library;
 
 use super::controllers::Controller;
+use super::drive::DiskControl;
 use super::environment::Environment;
 use super::ffi;
 use super::hardware::{Hardware, HardwareContext, HardwareFrame};
@@ -340,6 +341,12 @@ impl Core {
         // SAFETY: as in `memory`, and the mutable borrow of `self` makes
         // this the only slice of the region.
         Some(unsafe { std::slice::from_raw_parts_mut(pointer, size) })
+    }
+
+    /// Calls into the core's disc drive, if it has one.
+    pub(super) fn with_disk_control<R>(&mut self, f: impl FnOnce(DiskControl) -> R) -> Option<R> {
+        let control = self.library.environment.disk_control?;
+        Some(self.library.call(None, || f(control)))
     }
 
     fn memory_region(&self, memory: Memory) -> Option<(*mut u8, usize)> {
