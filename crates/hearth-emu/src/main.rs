@@ -7,7 +7,6 @@
 
 mod app;
 mod audio;
-mod control;
 mod input;
 mod libretro;
 mod multitap;
@@ -27,23 +26,23 @@ use anyhow::{Context as _, ensure};
 use calloop::EventLoop;
 use calloop::signals::{Signal, Signals};
 use clap::{ArgAction, Parser};
-use sd_notify::NotifyState;
-use tracing_subscriber::EnvFilter;
-use tracing_subscriber::prelude::*;
+use hearth_engine::control::{Control, State, Status};
+use hearth_engine::unit::{
+    cache_directory, control_socket_path, init_logging, notify_ready, notify_stopping,
+    runtime_directory,
+};
+use hearth_engine::{Picture, PictureSettings, Surround};
 
 use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
-use crate::control::{Control, State, Status};
 use crate::input::{Button, Gamepads, Layout, Position, Side};
 use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
-use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Presentation, Split, Surround};
+use crate::video::{Cache, Game, Kind, Presentation, Split};
 
-/// Name of the control socket in the unit's runtime directory.
-const CONTROL_SOCKET: &str = "game.sock";
 /// Name of the empty system directory in the unit's runtime directory.
 const SYSTEM_DIRECTORY: &str = "system";
 /// Engine id when the process does not run in a game unit.
@@ -353,7 +352,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     // never appears empty; frame callbacks drive the rest. A game that starts
     // with "Original screen" is reported ready once the compositor placed it.
     app.start(move || {
-        notify(NotifyState::Ready);
+        notify_ready();
         tracing::info!(socket = %socket.display(), "ready");
     });
 
@@ -364,7 +363,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     } else {
         event_loop.run(None, &mut app, App::after_dispatch)
     };
-    notify(NotifyState::Stopping);
+    notify_stopping();
     // The save comes first: the control socket stays open until it is
     // written, so a pending call only ends with the process.
     let exit = app
@@ -404,35 +403,6 @@ fn restore(core: &mut Core, loaded: &Snapshot) {
     }
 }
 
-/// The unit's runtime directory: systemd sets `RUNTIME_DIRECTORY` from the
-/// unit's `RuntimeDirectory=`, the first entry when there are several.
-fn runtime_directory() -> anyhow::Result<PathBuf> {
-    let directories =
-        std::env::var_os("RUNTIME_DIRECTORY").context("RUNTIME_DIRECTORY is not set")?;
-    let first = directories
-        .to_str()
-        .and_then(|d| d.split(':').next())
-        .filter(|d| !d.is_empty())
-        .context("RUNTIME_DIRECTORY is not a directory list")?;
-    Ok(PathBuf::from(first))
-}
-
-/// The engine's cache, if the unit has one: systemd sets `CACHE_DIRECTORY`
-/// from the unit's `CacheDirectory=`, the first entry when there are several.
-fn cache_directory() -> Option<PathBuf> {
-    let directories = std::env::var_os("CACHE_DIRECTORY")?;
-    let first = directories
-        .to_str()?
-        .split(':')
-        .next()
-        .filter(|d| !d.is_empty())?;
-    Some(PathBuf::from(first))
-}
-
-fn control_socket_path() -> anyhow::Result<PathBuf> {
-    Ok(runtime_directory()?.join(CONTROL_SOCKET))
-}
-
 /// The directory given to a core that has no `--system-dir`: where it would read
 /// a console's firmware. Hearth ships and keeps none, so it is empty and lasts as
 /// long as the unit; some cores need the directory to exist, and create files of
@@ -458,31 +428,4 @@ fn directory_string(directory: &Path) -> anyhow::Result<CString> {
 /// Collects every child that has exited.
 fn reap() {
     while let Ok(Some(_)) = rustix::process::waitpid(None, rustix::process::WaitOptions::NOHANG) {}
-}
-
-fn notify(state: NotifyState<'_>) {
-    if let Err(error) = sd_notify::notify(&[state]) {
-        tracing::warn!(%error, "cannot notify the service manager");
-    }
-}
-
-/// Logs to the journal when started by systemd with its output on the
-/// journal (`JOURNAL_STREAM` is set), else to stderr.
-fn init_logging() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let journal = std::env::var_os("JOURNAL_STREAM")
-        .is_some()
-        .then(|| tracing_journald::layer().ok())
-        .flatten();
-    let registry = tracing_subscriber::registry().with(filter);
-    match journal {
-        Some(journal) => registry.with(journal).init(),
-        None => registry
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_writer(std::io::stderr)
-                    .with_ansi(false),
-            )
-            .init(),
-    }
 }

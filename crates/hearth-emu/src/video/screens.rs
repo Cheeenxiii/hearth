@@ -2,13 +2,14 @@
 
 use std::rc::Rc;
 
+use hearth_engine::PictureSettings;
 use wayland_client::protocol::wl_callback::WlCallback;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::egl::Gpu;
 use super::layout::Rect;
 use super::split::TOUCH_SCREEN;
-use super::{Cache, Configured, Game, PictureSettings, Screen, Split, Window, WindowError};
+use super::{Cache, Configured, Game, Screen, Split, Window, WindowError};
 use crate::libretro::{Frame, FrameFormat, Geometry, HardwareFrame};
 use crate::touch::{Mark, Point};
 
