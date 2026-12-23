@@ -31,6 +31,44 @@
     </message>
 </context>
 <context>
+    <name>AvatarGrid</name>
+    <message>
+        <source>Cubes</source>
+        <extracomment>A tab of pictures of players: animals made of cubes.</extracomment>
+        <translation>Cubes</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <extracomment>A tab of pictures of players: drawn faces of children and adults.</extracomment>
+        <translation>Personnages</translation>
+    </message>
+    <message>
+        <source>Cuddly</source>
+        <extracomment>A tab of pictures of players: drawn bears, cats and dogs that look like soft toys.</extracomment>
+        <translation>Peluches</translation>
+    </message>
+    <message>
+        <source>Birds and cats</source>
+        <extracomment>A tab of pictures of players.</extracomment>
+        <translation>Oiseaux et chats</translation>
+    </message>
+    <message>
+        <source>Round animals</source>
+        <extracomment>A tab of pictures of players: heads of animals, drawn as round shapes.</extracomment>
+        <translation>Animaux ronds</translation>
+    </message>
+    <message>
+        <source>Emoji</source>
+        <extracomment>A tab of pictures of players.</extracomment>
+        <translation>Émojis</translation>
+    </message>
+    <message>
+        <source>Prints</source>
+        <extracomment>A tab of pictures of players: animals of old Japanese prints.</extracomment>
+        <translation>Estampes</translation>
+    </message>
+</context>
+<context>
     <name>BatteryLevel</name>
     <message>
         <source>%1 %</source>
@@ -106,10 +144,6 @@
         <translation>Fermer</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Close %1?</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Fermer %1&#xa0;?</translation>
@@ -118,6 +152,16 @@
         <source>To play %1</source>
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
+    </message>
+    <message>
+        <source>Close and switch</source>
+        <extracomment>A button: closes the open game, for another profile to play.</extracomment>
+        <translation>Fermer et changer</translation>
+    </message>
+    <message>
+        <source>To switch to %1</source>
+        <extracomment>Why the open game must close: %1 is the name of the profile that plays from now on.</extracomment>
+        <translation>Pour passer à %1</translation>
     </message>
 </context>
 <context>
@@ -195,18 +239,18 @@
         <translation>Réinitialisation</translation>
     </message>
     <message>
-        <source>Erases every game, save, setting, controller pairing and known network, then restarts the console as new.</source>
-        <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve.</translation>
-    </message>
-    <message>
-        <source>Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.</source>
-        <extracomment>%1 is the version of the system.</extracomment>
-        <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. Le système reste en version %1.</translation>
-    </message>
-    <message>
-        <source>Erases every game, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.</source>
+        <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The update to version %1 is kept.</source>
         <extracomment>%1 is the version of the system that the update brings.</extracomment>
-        <translation>Efface les jeux, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. La mise à jour vers la version %1 est conservée.</translation>
+        <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. La mise à jour vers la version %1 est conservée.</translation>
+    </message>
+    <message>
+        <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new.</source>
+        <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve.</translation>
+    </message>
+    <message>
+        <source>Erases every game, profile, save, setting, controller pairing and known network, then restarts the console as new. The system stays on version %1.</source>
+        <extracomment>%1 is the version of the system.</extracomment>
+        <translation>Efface les jeux, les profils, les sauvegardes, les réglages, les manettes associées et les réseaux connus, puis redémarre la console comme neuve. Le système reste en version %1.</translation>
     </message>
 </context>
 <context>
@@ -327,10 +371,6 @@
 </context>
 <context>
     <name>ForgetNetworkDialog</name>
-    <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
     <message>
         <source>Forget</source>
         <extracomment>Makes the console forget a network.</extracomment>
@@ -1020,6 +1060,65 @@
     </message>
 </context>
 <context>
+    <name>ProfilePage</name>
+    <message>
+        <source>Picture</source>
+        <extracomment>The picture that stands for a player.</extracomment>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <extracomment>What a player is called.</extracomment>
+        <translation>Nom</translation>
+    </message>
+    <message>
+        <source>Delete profile</source>
+        <translation>Supprimer le profil</translation>
+    </message>
+</context>
+<context>
+    <name>ProfileTiles</name>
+    <message>
+        <source>Add a profile</source>
+        <translation>Nouveau profil</translation>
+    </message>
+</context>
+<context>
+    <name>ProfilesView</name>
+    <message>
+        <source>Profile</source>
+        <extracomment>The page of one player of the console.</extracomment>
+        <translation>Profil</translation>
+    </message>
+    <message>
+        <source>Choose a picture</source>
+        <extracomment>The title of the pictures that can stand for a player.</extracomment>
+        <translation>Choisissez une image</translation>
+    </message>
+    <message>
+        <source>Profiles</source>
+        <extracomment>The players of the console.</extracomment>
+        <translation>Profils</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <extracomment>What a button does: opens the page of a profile, to change it.</extracomment>
+        <translation>Modifier</translation>
+    </message>
+</context>
+<context>
     <name>RecentView</name>
     <message>
         <source>Library</source>
@@ -1036,19 +1135,24 @@
     </message>
 </context>
 <context>
-    <name>ResetDialog</name>
+    <name>RemoveProfileDialog</name>
     <message>
-        <source>Saves and settings will be deleted. This can&apos;t be undone.</source>
-        <translation>Les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+        <source>Its saves and play history will be deleted. This can&apos;t be undone.</source>
+        <translation>Ses sauvegardes et son historique de jeu seront supprimés. Cette action est irréversible.</translation>
     </message>
-    <message numerus="yes">
-        <source>%Ln games and their saves will be deleted. This can&apos;t be undone.</source>
-        <extracomment>%Ln is the number of games on the console.</extracomment>
-        <translation>
-            <numerusform>%Ln&#xa0;jeu et ses sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
-            <numerusform>%Ln&#xa0;jeux et leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
-        </translation>
+    <message>
+        <source>Delete</source>
+        <extracomment>A button: deletes the profile.</extracomment>
+        <translation>Supprimer</translation>
     </message>
+    <message>
+        <source>Delete %1?</source>
+        <extracomment>%1 is the name of a profile.</extracomment>
+        <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+</context>
+<context>
+    <name>ResetDialog</name>
     <message>
         <source>Cancel</source>
         <translation>Annuler</translation>
@@ -1060,6 +1164,18 @@
     <message>
         <source>Erase everything?</source>
         <translation>Tout effacer&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Profiles, saves and settings will be deleted. This can&apos;t be undone.</source>
+        <translation>Les profils, les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games and every profile with its saves will be deleted. This can&apos;t be undone.</source>
+        <extracomment>%Ln is the number of games on the console.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu et tous les profils avec leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeux et tous les profils avec leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1250,8 +1366,8 @@
         <translation>Réinitialisation</translation>
     </message>
     <message>
-        <source>Deletes games, saves and settings.</source>
-        <translation>Supprime les jeux, les sauvegardes et les réglages.</translation>
+        <source>Deletes games, profiles, saves and settings.</source>
+        <translation>Supprime les jeux, les profils, les sauvegardes et les réglages.</translation>
     </message>
     <message>
         <source>Reset</source>
@@ -1340,12 +1456,8 @@
 <context>
     <name>StopImportDialog</name>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Stop</source>
-        <extracomment>Stops the import.</extracomment>
+        <extracomment>A button: stops the import.</extracomment>
         <translation>Arrêter</translation>
     </message>
     <message>
@@ -1764,6 +1876,14 @@
         <translation>Attendez la fin de l’importation</translation>
     </message>
     <message>
+        <source>The profile couldn&apos;t be added</source>
+        <translation>Le profil n’a pas pu être ajouté</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be changed</source>
+        <translation>Le profil n’a pas pu être modifié</translation>
+    </message>
+    <message>
         <source>Game Boy Advance</source>
         <translation>Game Boy Advance</translation>
     </message>
@@ -2013,6 +2133,15 @@
         <translation>La mise à jour vers la version %1 n’a pas démarré, la console est revenue à la version précédente</translation>
     </message>
     <message>
+        <source>Profile %1</source>
+        <extracomment>The name of a player who chose none: %1 is a number, from 1.</extracomment>
+        <translation>Profil %1</translation>
+    </message>
+    <message>
+        <source>The profile couldn&apos;t be deleted</source>
+        <translation>Le profil n’a pas pu être supprimé</translation>
+    </message>
+    <message>
         <source>The console can&apos;t join a network whose protection is too old</source>
         <translation>La console ne peut pas utiliser un réseau à la protection trop ancienne</translation>
     </message>
@@ -2138,6 +2267,17 @@
         <source>%L1 %</source>
         <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
         <translation>%L1&#xa0;%</translation>
+    </message>
+</context>
+<context>
+    <name>WhoPlaysDialog</name>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Who&apos;s playing?</source>
+        <translation>Qui joue&#xa0;?</translation>
     </message>
 </context>
 <context>

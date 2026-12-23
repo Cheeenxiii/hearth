@@ -86,15 +86,39 @@ pub mod ffi {
         SettingsScreen,
         FirstBoot,
         ImportScreen,
+        ProfilesScreen,
     }
 
-    /// The buttons of home's system row.
+    /// The round buttons of home: those of its system row, and the current
+    /// profile's.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum SystemButton {
         NoButton,
         ImportButton,
         SettingsButton,
+        ProfileButton,
+    }
+
+    /// Where the focus is on the Profiles screen: on the row of profiles, on
+    /// the page of one, or on the pictures, to change its own or to add a
+    /// profile.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ProfilesPlace {
+        AtProfiles,
+        AtProfilePage,
+        AtProfilePicture,
+        AtNewProfile,
+    }
+
+    /// The rows of a profile's page.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ProfileRow {
+        ProfileNameRow,
+        ProfilePictureRow,
+        RemoveProfileRow,
     }
 
     /// Where the focus is on the Settings screen; on a page, its name.
@@ -356,8 +380,8 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over home, its options panel, Settings, Import or the
-    /// HOME menu.
+    /// A confirm dialog, over the home window, its options panel or the HOME
+    /// menu.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -365,6 +389,8 @@ pub mod ffi {
         SwitchDialog,
         CloseDialog,
         StopImportDialog,
+        SwitchProfileDialog,
+        RemoveProfileDialog,
         EraseDialog,
         ForgetNetworkDialog,
         JoiningDialog,
@@ -451,6 +477,9 @@ pub mod ffi {
         NotEnoughSpace,
         NothingSelected,
         WaitForImport,
+        ProfileNotAdded,
+        ProfileNotChanged,
+        ProfileNotRemoved,
         BatteryLow,
         BatteryAlmostEmpty,
         Charging,
@@ -754,6 +783,22 @@ pub mod ffi {
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
         #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
+        #[qproperty(QList_QVariant, profiles, READ = profiles, NOTIFY = profiles_changed)]
+        #[qproperty(i32, current_profile, READ = current_profile, NOTIFY = profiles_changed)]
+        #[qproperty(bool, profiles_open, READ = profiles_open, NOTIFY = profiles_changed)]
+        #[qproperty(ProfilesPlace, profiles_place, READ = profiles_place, NOTIFY = profiles_changed)]
+        #[qproperty(i32, profile_focus, READ = profile_focus, NOTIFY = profiles_changed)]
+        #[qproperty(i32, profile_spinner, READ = profile_spinner, NOTIFY = profiles_changed)]
+        #[qproperty(bool, add_profile_tile, READ = add_profile_tile, NOTIFY = profiles_changed)]
+        #[qproperty(QMap_QString_QVariant, chosen_profile, READ = chosen_profile, NOTIFY = profiles_changed)]
+        #[qproperty(QList_i32, profile_rows, READ = profile_rows, NOTIFY = profiles_changed)]
+        #[qproperty(i32, profile_row_focus, READ = profile_row_focus, NOTIFY = profiles_changed)]
+        #[qproperty(QStringList, avatar_tabs, READ = avatar_tabs, CONSTANT)]
+        #[qproperty(i32, avatar_tab, READ = avatar_tab, NOTIFY = profiles_changed)]
+        #[qproperty(i32, avatar_focus, READ = avatar_focus, NOTIFY = profiles_changed)]
+        #[qproperty(QString, avatar_marked, READ = avatar_marked, NOTIFY = profiles_changed)]
+        #[qproperty(i32, who_plays_focus, READ = who_plays_focus, NOTIFY = profiles_changed)]
+        #[qproperty(i32, who_plays_marked, READ = who_plays_marked, NOTIFY = profiles_changed)]
         #[qproperty(InterfaceSize, interface_size, READ = interface_size, NOTIFY = interface_size_changed)]
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
@@ -810,7 +855,7 @@ pub mod ffi {
         fn spinner_game(self: &ShellController) -> i32;
         /// Whether B cancels the launch: once its spinner shows.
         fn launch_cancellable(self: &ShellController) -> bool;
-        /// The dialog over home or Settings, kept under the HOME menu.
+        /// The dialog over the home window, kept under the HOME menu.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn home_dialog_focus(self: &ShellController) -> i32;
@@ -818,7 +863,8 @@ pub mod ffi {
         fn menu_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn menu_dialog_focus(self: &ShellController) -> i32;
-        /// The game a switch dialog would start; -1 for none.
+        /// The game that a switch dialog or "Who's playing?" would start; it
+        /// stands while they fade out, and is -1 before the first.
         fn dialog_target(self: &ShellController) -> i32;
         /// Whether the options panel of a game is open over home, under the
         /// HOME menu or not.
@@ -935,7 +981,7 @@ pub mod ffi {
         /// -1 for none, `lines` tells where the line of each button ends, and
         /// the turns where those of the select and start buttons turn down.
         fn controller_drawing(self: &ShellController) -> QMap_QString_QVariant;
-        /// The focused button of home's system row; `NoButton` while the focus is
+        /// The focused round button of home; `NoButton` while the focus is
         /// elsewhere.
         fn system_focus(self: &ShellController) -> SystemButton;
         /// Whether the first boot shows, under the HOME menu or not.
@@ -1010,6 +1056,46 @@ pub mod ffi {
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
         fn import_first_line(self: &ShellController) -> i32;
+        /// The profiles, oldest first, each `{ number: int, name: string, avatar:
+        /// string }`: `number` is that of a default name, 0 for a `name` the
+        /// player chose; `avatar` names its picture, for `avatarSource`, and is
+        /// empty without one.
+        fn profiles(self: &ShellController) -> QList_QVariant;
+        /// The current one's place in `profiles`.
+        fn current_profile(self: &ShellController) -> i32;
+        /// Whether the Profiles screen shows, under the HOME menu or not.
+        fn profiles_open(self: &ShellController) -> bool;
+        fn profiles_place(self: &ShellController) -> ProfilesPlace;
+        /// The focused tile: a place in `profiles`, or their number for "Add a
+        /// profile".
+        fn profile_focus(self: &ShellController) -> i32;
+        /// The profile whose tile shows the spinner, while the change to it
+        /// waits for a game to end; -1 for none.
+        fn profile_spinner(self: &ShellController) -> i32;
+        /// Whether the row of profiles ends with "Add a profile".
+        fn add_profile_tile(self: &ShellController) -> bool;
+        /// The profile that the page, the pictures or the dialog is about, as in
+        /// `profiles`; it stands while they fade out.
+        fn chosen_profile(self: &ShellController) -> QMap_QString_QVariant;
+        /// The rows of its page, as `ProfileRow` values.
+        fn profile_rows(self: &ShellController) -> QList_i32;
+        /// The focused row of `profileRows`.
+        fn profile_row_focus(self: &ShellController) -> i32;
+        /// The tabs of the pictures, by the names of their collections.
+        fn avatar_tabs(self: &ShellController) -> QStringList;
+        /// The one that shows: a place in `avatarTabs`.
+        fn avatar_tab(self: &ShellController) -> i32;
+        /// The focused picture: a place in the pictures of `avatarTab`.
+        fn avatar_focus(self: &ShellController) -> i32;
+        /// The name of the picture that has the mark, the one the profile has or
+        /// the one chosen for a new profile; empty for none.
+        fn avatar_marked(self: &ShellController) -> QString;
+        /// The profile focused in "Who's playing?", kept under the switch dialog
+        /// and the HOME menu; -1 while it is closed.
+        fn who_plays_focus(self: &ShellController) -> i32;
+        /// The profile marked there: the one chosen that waits to become the
+        /// current one, otherwise the current one.
+        fn who_plays_marked(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
         fn update_row(self: &ShellController) -> UpdateRow;
@@ -1242,6 +1328,8 @@ pub mod ffi {
         #[qsignal]
         fn import_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn profiles_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn settings_place_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn update_changed(self: Pin<&mut ShellController>);
@@ -1355,9 +1443,23 @@ pub mod ffi {
         /// game without one.
         #[qinvokable]
         fn title_cover(self: &ShellController, game: i32) -> QUrl;
+        /// The names of the pictures of a tab, in the order they show.
+        #[qinvokable]
+        fn avatars_of(self: &ShellController, tab: i32) -> QStringList;
+        /// The file of the picture of this name; empty for a name that this
+        /// version does not know.
+        #[qinvokable]
+        fn avatar_source(self: &ShellController, name: &QString) -> QUrl;
         /// The number of columns the view lays out in the library grid.
         #[qinvokable]
         fn set_library_columns(self: Pin<&mut ShellController>, columns: i32);
+        /// The number of columns the view lays out in the grid of pictures.
+        #[qinvokable]
+        fn set_avatar_columns(self: Pin<&mut ShellController>, columns: i32);
+        /// How the view words the name of a player who chose none, `%1` its
+        /// number.
+        #[qinvokable]
+        fn set_default_name(self: Pin<&mut ShellController>, wording: &QString);
         /// The index of the game at a library row; -1 without one.
         #[qinvokable]
         fn game_at_row(self: &ShellController, row: i32) -> i32;

@@ -4,10 +4,11 @@ use hearth_design::sounds::Sound;
 
 use super::clock::Editor;
 use super::import::ImportAccept;
+use super::profiles::ProfilesAccept;
 use super::text_entry::{self, Reply};
 use super::{
     Accepts, Act, CriticalDialog, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode,
-    Outcome, PowerRequest, RowKind, Screen, SettingsScreen, Shell,
+    Outcome, PowerRequest, ProfileRow, ProfilesPlace, RowKind, Screen, SettingsScreen, Shell,
 };
 
 /// The focus or a value moves with one sound at most in this long while a
@@ -24,6 +25,8 @@ pub(super) struct Scene {
     zones: Option<(usize, Option<usize>)>,
     editor: Option<Editor>,
     import: ImportScene,
+    profiles: ProfilesScene,
+    who_plays: Option<(usize, usize)>,
     menu_entry: Option<MenuEntry>,
     power_menu: Option<PowerRequest>,
     critical_dialog: Option<CriticalDialog>,
@@ -40,6 +43,16 @@ struct ImportScene {
     game: Option<usize>,
     /// The first line shown of the games not imported.
     line: Option<usize>,
+}
+
+/// Where the Profiles screen is.
+#[derive(PartialEq)]
+struct ProfilesScene {
+    place: ProfilesPlace,
+    focus: usize,
+    row: ProfileRow,
+    collection: usize,
+    picture: usize,
 }
 
 impl Scene {
@@ -82,6 +95,8 @@ impl Scene {
             || self.zones != before.zones
             || self.editor != before.editor
             || self.import != before.import
+            || self.profiles != before.profiles
+            || self.who_plays != before.who_plays
             || self.menu_entry != before.menu_entry
             || self.power_menu != before.power_menu
             || self.typing != before.typing
@@ -118,6 +133,14 @@ impl Shell {
                 game: self.import.focused_game(),
                 line: self.import.outcome().map(Outcome::first_line),
             },
+            profiles: ProfilesScene {
+                place: self.profiles.place(),
+                focus: self.profiles.focus(),
+                row: self.profile_row(),
+                collection: self.profiles.collection(),
+                picture: self.profiles.picture(),
+            },
+            who_plays: self.who_plays(),
             menu_entry: self.menu_entry(),
             power_menu: self.power_menu,
             critical_dialog: self.critical_dialog,
@@ -145,7 +168,11 @@ impl Shell {
         match action {
             Act::Accept => match before.accepts {
                 Accepts::Nothing => after.moved(before).then_some(Sound::Accept),
-                Accepts::Game { .. } if self.recovering => None,
+                Accepts::Game { .. } | Accepts::Profiles(ProfilesAccept::Choose { .. })
+                    if self.recovering =>
+                {
+                    None
+                }
                 Accepts::Row(row) if row.kind() == RowKind::Toggle => Some(Sound::Toggle),
                 Accepts::Import(ImportAccept::Toggle(_)) => Some(Sound::Toggle),
                 _ => Some(Sound::Accept),

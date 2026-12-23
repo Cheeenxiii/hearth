@@ -3,13 +3,14 @@ import Hearth.Design
 import Hearth.Shell
 
 // What the primary output shows: the recent row, the library, Settings, the
-// first boot, Import or a page of the options of a game, and the panel and
-// dialogs over them. A launch stays on home: the chosen tile keeps its place.
+// first boot, Import, Profiles or a page of the options of a game, and the
+// panel and dialogs over them. A launch stays on home: the chosen tile keeps
+// its place.
 WindowContent {
     id: root
 
-    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.FirstBoot, Shell.ImportScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !gamePageOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.FirstBoot, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
     // Whether a page of the options panel is open over home.
     readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
@@ -22,7 +23,7 @@ WindowContent {
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
     // Whether a dialog or the HOME menu is over what the window shows.
-    readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0 || shell.criticalFocus >= 0
+    readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.powerFocus >= 0 || shell.criticalFocus >= 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -47,7 +48,7 @@ WindowContent {
         anchors.fill: parent
         shell: root.shell
         metrics: metrics
-        active: root.takesFocus && root.recentOpen
+        active: root.takesFocus && root.recentOpen && root.shell.systemFocus !== Shell.ProfileButton
         showsFocus: root.showsFocus
         enabled: root.recentOpen
         opacity: root.recentOpen ? 1 : 0
@@ -180,6 +181,21 @@ WindowContent {
         }
     }
 
+    ProfilesView {
+        id: profiles
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.profilesOpen
+        showsFocus: root.showsFocus
+        enabled: root.shell.profilesOpen
+        opacity: root.shell.profilesOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
+
+        CrossFade on opacity {}
+    }
+
     Binding {
         target: Motion
         property: "reduced"
@@ -248,6 +264,14 @@ WindowContent {
         shell: root.shell
         showsTime: root.recentOpen
 
+        ProfileButton {
+            visible: root.recentOpen
+            shell: root.shell
+            metrics: metrics
+            active: root.takesFocus && root.recentOpen
+            showsFocus: root.showsFocus
+        }
+
         ControllerStatus {
             visible: (root.stageOpen || root.shell.importOpen || root.shell.firstBootOpen) && root.shell.players.length > 0
             metrics: metrics
@@ -259,6 +283,8 @@ WindowContent {
             metrics: metrics
             textStyle: UiText.Title
             text: {
+                if (root.shell.profilesOpen)
+                    return profiles.title;
                 if (root.shell.detailsOpen)
                     return qsTr("Game details");
                 if (root.shell.buttonsOpen)
@@ -339,6 +365,8 @@ WindowContent {
                 return settings.hints;
             if (root.shell.importOpen)
                 return importView.hints;
+            if (root.shell.profilesOpen)
+                return profiles.hints;
             if (root.shell.libraryOpen) {
                 const game = root.shell.gameAtRow(root.shell.libraryFocus);
                 return game < 0 ? [back] : [options, back, root.playHint(game)];
@@ -369,6 +397,14 @@ WindowContent {
         active: !root.layered
     }
 
+    WhoPlaysDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.Home && root.shell.homeDialog === Shell.NoDialog && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
+        panelAtLeft: true
+    }
+
     ConfirmDialog {
         shell: root.shell
         metrics: metrics
@@ -389,6 +425,21 @@ WindowContent {
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
         panelWidth: metrics.overlayPanelWidth
         panelAtLeft: true
+    }
+
+    ConfirmDialog {
+        shell: root.shell
+        metrics: metrics
+        kind: Shell.SwitchProfileDialog
+        dialog: root.shell.homeDialog
+        focusIndex: root.shell.homeDialogFocus
+        active: root.shell.screen === Shell.ProfilesScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    RemoveProfileDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.ProfilesScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     ChooseButtonDialog {
