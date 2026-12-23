@@ -9,6 +9,7 @@
 //! screen shows the touched cell in white.
 
 use anyhow::{Context as _, ensure};
+use hearth_games::GameButton;
 use rustix::process::Signal;
 
 use crate::controls::{self, Control};
@@ -19,7 +20,7 @@ use crate::video::layout::{self, Rect};
 use crate::video::split::Split;
 use crate::{SERIAL, core_library, environment_warnings, manifest_arguments, manifest_screens};
 
-const CORE: &str = "azahar";
+pub const CORE: &str = "azahar";
 
 /// Name of the game file; its extension tells the core the format.
 const FILE_NAME: &str = "game.cxi";
@@ -147,304 +148,363 @@ const EXTENDED_HEADER: usize = 0x200;
 const FILE_SYSTEM: usize = 0xA00;
 const FILE_SYSTEM_HEADER: usize = 0x200;
 
-/// The program keeps the signature in its save data, then paints both screens
-/// into video memory for ever. In r4 and r6 it holds sessions, in r7 the
+/// The program keeps the signature in its save data, has the sound processor
+/// play a tone, then paints both screens into video memory for ever. In r4 and r6 it holds sessions, in r7 the
 /// colour that tells whether it found the signature, in r8 the state of the
 /// buttons and the touch screen, and in r11 its thread's command buffer.
 #[rustfmt::skip]
-const PROGRAM: [u32; 286] = [
+const PROGRAM: [u32; 344] = [
     0xEE1D_BF70, // 000 start: mrc p15, 0, r11, c13, c0, 3
     0xE28B_B080, // 004 add r11, r11, #0x80                    ; the command buffer of this thread
-    0xE28F_1FD9, // 008 adr r1, port
+    0xE28F_1E3D, // 008 adr r1, port
     0xEF00_002D, // 00c svc 0x2d                               ; ConnectToPort
     0xE1A0_6001, // 010 mov r6, r1                             ; srv:
-    0xE59F_0324, // 014 ldr r0, =0x00010002                    ; RegisterClient(process id)
+    0xE59F_038C, // 014 ldr r0, =0x00010002                    ; RegisterClient(process id)
     0xE3A0_1020, // 018 mov r1, #0x20
     0xE58B_1004, // 01c str r1, [r11, #4]
     0xE1A0_1006, // 020 mov r1, r6
-    0xEB00_00C0, // 024 bl send
-    0xE28F_5FD3, // 028 adr r5, fs                             ; the save data first: the game keeps its signature there
-    0xEB00_0099, // 02c bl service
+    0xEB00_00DA, // 024 bl send
+    0xE28F_5FEE, // 028 adr r5, fs                             ; the save data first: the game keeps its signature there
+    0xEB00_00B3, // 02c bl service
     0xE1A0_4000, // 030 mov r4, r0                             ; fs:USER
-    0xE59F_0308, // 034 ldr r0, =0x08010002                    ; Initialize(process id)
+    0xE59F_0370, // 034 ldr r0, =0x08010002                    ; Initialize(process id)
     0xE3A0_1020, // 038 mov r1, #0x20
     0xE58B_1004, // 03c str r1, [r11, #4]
     0xE1A0_1004, // 040 mov r1, r4
-    0xEB00_00B8, // 044 bl send
-    0xEB00_009C, // 048 bl archive
+    0xEB00_00D2, // 044 bl send
+    0xEB00_00B6, // 048 bl archive
     0xE350_0000, // 04c cmp r0, #0
     0x0A00_0003, // 050 beq opened
-    0xE28F_0FD9, // 054 adr r0, format                         ; no save data yet: FormatThisUserSaveData
+    0xE28F_0E3D, // 054 adr r0, format                         ; no save data yet: FormatThisUserSaveData
     0xE1A0_1004, // 058 mov r1, r4
-    0xEB00_00A5, // 05c bl call
-    0xEB00_0096, // 060 bl archive
+    0xEB00_00BF, // 05c bl call
+    0xEB00_00B0, // 060 bl archive
     0xE28B_1008, // 064 opened: add r1, r11, #8
     0xE891_000C, // 068 ldmia r1, {r2, r3}                     ; the archive
-    0xE28F_0FDA, // 06c adr r0, open
+    0xE28F_0FF5, // 06c adr r0, open
     0xE890_0003, // 070 ldmia r0, {r0, r1}
     0xE58B_1004, // 074 str r1, [r11, #4]
     0xE28B_5008, // 078 add r5, r11, #8
     0xE885_000C, // 07c stmia r5, {r2, r3}
-    0xE28F_1FD7, // 080 adr r1, open_rest
+    0xE28F_1FF2, // 080 adr r1, open_rest
     0xE891_002E, // 084 ldmia r1, {r1, r2, r3, r5}
     0xE28B_9010, // 088 add r9, r11, #16
     0xE8A9_002E, // 08c stmia r9!, {r1, r2, r3, r5}
-    0xE59F_12B0, // 090 ldr r1, =(6 << 14 | 2)
-    0xE28F_2FF5, // 094 adr r2, name
-    0xE889_0006, // 098 stmia r9, {r1, r2}
-    0xE1A0_1004, // 09c mov r1, r4
-    0xEB00_00A1, // 0a0 bl send                                ; OpenFile("/save", read, write, create)
-    0xE59B_500C, // 0a4 ldr r5, [r11, #12]
-    0xE24D_D008, // 0a8 sub sp, sp, #8
-    0xE3A0_0000, // 0ac mov r0, #0
-    0xE58D_0000, // 0b0 str r0, [sp]
-    0xE28F_0FCE, // 0b4 adr r0, read
-    0xEB00_0087, // 0b8 bl file                                ; Read(0, 4 bytes)
-    0xE59D_0000, // 0bc ldr r0, [sp]
-    0xE59F_13A0, // 0c0 ldr r1, signature
-    0xE150_0001, // 0c4 cmp r0, r1
-    0x059F_727C, // 0c8 ldreq r7, =0x00ff00ff                  ; saved: green
-    0x0A00_0003, // 0cc beq close
-    0xE58D_1000, // 0d0 str r1, [sp]
-    0xE28F_0FCB, // 0d4 adr r0, write
-    0xEB00_007F, // 0d8 bl file                                ; Write(0, 4 bytes, flushed)
-    0xE59F_726C, // 0dc ldr r7, =0xff0000ff                    ; first run: red
-    0xE59F_026C, // 0e0 close: ldr r0, =0x08080000             ; Close
-    0xE1A0_1005, // 0e4 mov r1, r5
-    0xEB00_008F, // 0e8 bl send
-    0xE28F_5FA5, // 0ec adr r5, hid
-    0xEB00_0068, // 0f0 bl service
-    0xE1A0_1000, // 0f4 mov r1, r0
-    0xE3A0_080A, // 0f8 ldr r0, =0x000a0000                    ; GetIPCHandles
-    0xEB00_008A, // 0fc bl send
-    0xE59B_000C, // 100 ldr r0, [r11, #12]
-    0xE3A0_1201, // 104 mov r1, #0x10000000
-    0xE1A0_8001, // 108 mov r8, r1
-    0xE3A0_2001, // 10c mov r2, #1
-    0xE3A0_3201, // 110 mov r3, #0x10000000
-    0xEF00_001F, // 114 svc 0x1f                               ; MapMemoryBlock: the state of the buttons and the touch screen
-    0xE28F_5F9D, // 118 adr r5, irrst
-    0xEB00_005D, // 11c bl service
-    0xE1A0_4000, // 120 mov r4, r0
-    0xE59F_022C, // 124 ldr r0, =0x00020080                    ; Initialize(8 ms, the stick as directions)
-    0xE3A0_1008, // 128 mov r1, #8
-    0xE58B_1004, // 12c str r1, [r11, #4]
-    0xE3A0_1000, // 130 mov r1, #0
-    0xE58B_1008, // 134 str r1, [r11, #8]
-    0xE1A0_1004, // 138 mov r1, r4
-    0xEB00_007A, // 13c bl send
-    0xE1A0_1004, // 140 mov r1, r4
-    0xE3A0_0801, // 144 mov r0, #0x00010000                    ; GetIPCHandles
-    0xEB00_0077, // 148 bl send
-    0xE59B_000C, // 14c ldr r0, [r11, #12]
-    0xE288_1A01, // 150 add r1, r8, #0x1000
-    0xE3A0_2001, // 154 mov r2, #1
-    0xE3A0_3201, // 158 mov r3, #0x10000000
-    0xEF00_001F, // 15c svc 0x1f                               ; MapMemoryBlock: the state of ZL, ZR and the C-stick
-    0xE28F_5F8E, // 160 adr r5, gsp
-    0xEB00_004B, // 164 bl service
-    0xE1A0_4000, // 168 mov r4, r0
-    0xE59F_01E8, // 16c ldr r0, =0x00160042                    ; AcquireRight(this process)
-    0xE3A0_1000, // 170 mov r1, #0
-    0xE58B_1004, // 174 str r1, [r11, #4]
-    0xE58B_1008, // 178 str r1, [r11, #8]
-    0xE59F_11DC, // 17c ldr r1, =0xffff8001
-    0xE58B_100C, // 180 str r1, [r11, #12]
-    0xE1A0_1004, // 184 mov r1, r4
-    0xEB00_0067, // 188 bl send
-    0xEB00_000F, // 18c bl paint
-    0xE28F_0FA2, // 190 adr r0, upper                          ; SetBufferSwap, for each screen
-    0xE1A0_1004, // 194 mov r1, r4
-    0xEB00_0056, // 198 bl call
-    0xE28F_0E2A, // 19c adr r0, lower
-    0xE1A0_1004, // 1a0 mov r1, r4
-    0xEB00_0053, // 1a4 bl call
-    0xE59F_01B4, // 1a8 ldr r0, =0x000b0040                    ; SetLcdForceBlack(false)
-    0xE3A0_1000, // 1ac mov r1, #0
-    0xE58B_1004, // 1b0 str r1, [r11, #4]
-    0xE1A0_1004, // 1b4 mov r1, r4
-    0xEB00_005B, // 1b8 bl send
-    0xE59F_01A4, // 1bc loop: ldr r0, =8000000
-    0xE3A0_1000, // 1c0 mov r1, #0
-    0xEF00_000A, // 1c4 svc 0x0a                               ; SleepThread(8 ms)
-    0xEB00_0000, // 1c8 bl paint
-    0xEAFF_FFFA, // 1cc b loop
+    0xE59F_1318, // 090 ldr r1, =(6 << 14 | 2)
+    0xE28F_2D11, // 094 adrl r2, name
+    0xE1A0_0000, // 098
+    0xE889_0006, // 09c stmia r9, {r1, r2}
+    0xE1A0_1004, // 0a0 mov r1, r4
+    0xEB00_00BA, // 0a4 bl send                                ; OpenFile("/save", read, write, create)
+    0xE59B_500C, // 0a8 ldr r5, [r11, #12]
+    0xE24D_D008, // 0ac sub sp, sp, #8
+    0xE3A0_0000, // 0b0 mov r0, #0
+    0xE58D_0000, // 0b4 str r0, [sp]
+    0xE28F_0E3A, // 0b8 adr r0, read
+    0xEB00_00A0, // 0bc bl file                                ; Read(0, 4 bytes)
+    0xE59D_0000, // 0c0 ldr r0, [sp]
+    0xE59F_1408, // 0c4 ldr r1, signature
+    0xE150_0001, // 0c8 cmp r0, r1
+    0x059F_72E0, // 0cc ldreq r7, =0x00ff00ff                  ; saved: green
+    0x0A00_0003, // 0d0 beq close
+    0xE58D_1000, // 0d4 str r1, [sp]
+    0xE28F_0FE5, // 0d8 adr r0, write
+    0xEB00_0098, // 0dc bl file                                ; Write(0, 4 bytes, flushed)
+    0xE59F_72D0, // 0e0 ldr r7, =0xff0000ff                    ; first run: red
+    0xE59F_02D0, // 0e4 close: ldr r0, =0x08080000             ; Close
+    0xE1A0_1005, // 0e8 mov r1, r5
+    0xEB00_00A8, // 0ec bl send
+    0xE28F_5FBF, // 0f0 adr r5, hid
+    0xEB00_0081, // 0f4 bl service
+    0xE1A0_1000, // 0f8 mov r1, r0
+    0xE3A0_080A, // 0fc ldr r0, =0x000a0000                    ; GetIPCHandles
+    0xEB00_00A3, // 100 bl send
+    0xE59B_000C, // 104 ldr r0, [r11, #12]
+    0xE3A0_1201, // 108 mov r1, #0x10000000
+    0xE1A0_8001, // 10c mov r8, r1
+    0xE3A0_2001, // 110 mov r2, #1
+    0xE3A0_3201, // 114 mov r3, #0x10000000
+    0xEF00_001F, // 118 svc 0x1f                               ; MapMemoryBlock: the state of the buttons and the touch screen
+    0xE28F_5FB7, // 11c adr r5, irrst
+    0xEB00_0076, // 120 bl service
+    0xE1A0_4000, // 124 mov r4, r0
+    0xE59F_0290, // 128 ldr r0, =0x00020080                    ; Initialize(8 ms, the stick as directions)
+    0xE3A0_1008, // 12c mov r1, #8
+    0xE58B_1004, // 130 str r1, [r11, #4]
+    0xE3A0_1000, // 134 mov r1, #0
+    0xE58B_1008, // 138 str r1, [r11, #8]
+    0xE1A0_1004, // 13c mov r1, r4
+    0xEB00_0093, // 140 bl send
+    0xE1A0_1004, // 144 mov r1, r4
+    0xE3A0_0801, // 148 mov r0, #0x00010000                    ; GetIPCHandles
+    0xEB00_0090, // 14c bl send
+    0xE59B_000C, // 150 ldr r0, [r11, #12]
+    0xE288_1A01, // 154 add r1, r8, #0x1000
+    0xE3A0_2001, // 158 mov r2, #1
+    0xE3A0_3201, // 15c mov r3, #0x10000000
+    0xEF00_001F, // 160 svc 0x1f                               ; MapMemoryBlock: the state of ZL, ZR and the C-stick
+    0xE28F_5E2A, // 164 adr r5, gsp
+    0xEB00_0064, // 168 bl service
+    0xE1A0_4000, // 16c mov r4, r0
+    0xE59F_024C, // 170 ldr r0, =0x00160042                    ; AcquireRight(this process)
+    0xE3A0_1000, // 174 mov r1, #0
+    0xE58B_1004, // 178 str r1, [r11, #4]
+    0xE58B_1008, // 17c str r1, [r11, #8]
+    0xE59F_1240, // 180 ldr r1, =0xffff8001
+    0xE58B_100C, // 184 str r1, [r11, #12]
+    0xE1A0_1004, // 188 mov r1, r4
+    0xEB00_0080, // 18c bl send
+    0xEB00_0028, // 190 bl paint
+    0xE28F_0E2F, // 194 adr r0, upper                          ; SetBufferSwap, for each screen
+    0xE1A0_1004, // 198 mov r1, r4
+    0xEB00_006F, // 19c bl call
+    0xE28F_0FC2, // 1a0 adr r0, lower
+    0xE1A0_1004, // 1a4 mov r1, r4
+    0xEB00_006C, // 1a8 bl call
+    0xE59F_0218, // 1ac ldr r0, =0x000b0040                    ; SetLcdForceBlack(false)
+    0xE3A0_1000, // 1b0 mov r1, #0
+    0xE58B_1004, // 1b4 str r1, [r11, #4]
+    0xE1A0_1004, // 1b8 mov r1, r4
+    0xEB00_0074, // 1bc bl send
+    0xE28F_5FC7, // 1c0 adr r5, dsp
+    0xEB00_004D, // 1c4 bl service
+    0xE1A0_4000, // 1c8 mov r4, r0
+    0xE28F_0FC7, // 1cc adr r0, pipe                           ; WriteProcessPipe(audio, 4 bytes, 0: start)
+    0xE28F_1C03, // 1d0 adr r1, empty
+    0xE58B_1010, // 1d4 str r1, [r11, #16]
+    0xE1A0_1004, // 1d8 mov r1, r4
+    0xEB00_005F, // 1dc bl call
+    0xE3A0_041F, // 1e0 mov r0, #0x1f000000                    ; a square wave of 511 Hz, in video memory too
+    0xE280_0602, // 1e4 add r0, r0, #0x200000
+    0xE3A0_1000, // 1e8 mov r1, #0
+    0xE3A0_2A02, // 1ec tone: mov r2, #0x2000
+    0xE311_0020, // 1f0 tst r1, #32
+    0x1262_2000, // 1f4 rsbne r2, r2, #0
+    0xE0C0_20B2, // 1f8 strh r2, [r0], #2
+    0xE281_1001, // 1fc add r1, r1, #1
+    0xE351_0D0A, // 200 cmp r1, #640
+    0x1AFF_FFF8, // 204 bne tone
+    0xE59F_01C0, // 208 ldr r0, =0x1ff50000                    ; what the sound processor reads for a frame
+    0xE28F_1FBB, // 20c adr r1, sound
+    0xE3A0_500C, // 210 mov r5, #12
+    0xE8B1_000C, // 214 settings: ldmia r1!, {r2, r3}
+    0xE780_3002, // 218 str r3, [r0, r2]
+    0xE255_5001, // 21c subs r5, r5, #1
+    0x1AFF_FFFB, // 220 bne settings
+    0xE59F_01A8, // 224 loop: ldr r0, =8000000
+    0xE3A0_1000, // 228 mov r1, #0
+    0xEF00_000A, // 22c svc 0x0a                               ; SleepThread(8 ms)
+    0xEB00_0000, // 230 bl paint
+    0xEAFF_FFFA, // 234 b loop
     // Draws both screens. Rows of memory are columns of the screen, bottom pixel first.
-    0xE92D_4030, // 1d0 paint: push {r4, r5, lr}
-    0xE3A0_041F, // 1d4 mov r0, #0x1f000000                    ; the upper screen, in video memory
-    0xE598_401C, // 1d8 ldr r4, [r8, #0x1c]                    ; the buttons
-    0xE288_5A01, // 1dc add r5, r8, #0x1000
-    0xE595_1010, // 1e0 ldr r1, [r5, #0x10]
-    0xE085_1201, // 1e4 add r1, r5, r1, lsl #4
-    0xE591_1018, // 1e8 ldr r1, [r1, #0x18]
-    0xE184_4001, // 1ec orr r4, r4, r1                         ; with ZL, ZR and the C-stick
-    0xE3A0_3000, // 1f0 mov r3, #0
-    0xE1A0_21A3, // 1f4 upper_column: lsr r2, r3, #3           ; one button for each 8 columns
-    0xE1A0_2234, // 1f8 lsr r2, r4, r2
-    0xE312_0001, // 1fc tst r2, #1
-    0x059F_2164, // 200 ldreq r2, =0x0000ffff                  ; released: blue
-    0x13E0_24FF, // 204 ldrne r2, =0x00ffffff                  ; held: cyan
-    0xE3A0_10F0, // 208 mov r1, #240
-    0xE351_0078, // 20c upper_pixel: cmp r1, #120
-    0xC480_2004, // 210 strgt r2, [r0], #4
-    0xD480_7004, // 214 strle r7, [r0], #4
-    0xE251_1001, // 218 subs r1, r1, #1
-    0x1AFF_FFFA, // 21c bne upper_pixel
-    0xE283_3001, // 220 add r3, r3, #1
-    0xE353_0E19, // 224 cmp r3, #400
-    0x1AFF_FFF1, // 228 bne upper_column
-    0xE598_10B8, // 22c ldr r1, [r8, #0xb8]                    ; the latest touch
-    0xE088_1181, // 230 add r1, r8, r1, lsl #3
-    0xE281_10C8, // 234 add r1, r1, #0xc8
-    0xE1D1_40B0, // 238 ldrh r4, [r1]
-    0xE1D1_50B2, // 23c ldrh r5, [r1, #2]
-    0xE591_1004, // 240 ldr r1, [r1, #4]
-    0xE1A0_42A4, // 244 lsr r4, r4, #5                         ; its cell
-    0xE1A0_52A5, // 248 lsr r5, r5, #5
-    0xE311_0001, // 24c tst r1, #1
-    0x03E0_4000, // 250 mvneq r4, #0                           ; none
-    0xE3A0_041F, // 254 mov r0, #0x1f000000
-    0xE280_0601, // 258 add r0, r0, #0x100000                  ; the lower screen
-    0xE3A0_3000, // 25c mov r3, #0
-    0xE3A0_10EF, // 260 lower_column: mov r1, #239
-    0xE351_0078, // 264 lower_pixel: cmp r1, #120
-    0xB3E0_2CFF, // 268 ldrlt r2, =0xffff00ff                  ; yellow
-    0xA3E0_28FF, // 26c ldrge r2, =0xff00ffff                  ; magenta
-    0xE154_02A3, // 270 cmp r4, r3, lsr #5
-    0x0155_02A1, // 274 cmpeq r5, r1, lsr #5
-    0x03E0_2000, // 278 mvneq r2, #0                           ; white
-    0xE480_2004, // 27c str r2, [r0], #4
+    0xE92D_4030, // 238 paint: push {r4, r5, lr}
+    0xE3A0_041F, // 23c mov r0, #0x1f000000                    ; the upper screen, in video memory
+    0xE598_401C, // 240 ldr r4, [r8, #0x1c]                    ; the buttons
+    0xE288_5A01, // 244 add r5, r8, #0x1000
+    0xE595_1010, // 248 ldr r1, [r5, #0x10]
+    0xE085_1201, // 24c add r1, r5, r1, lsl #4
+    0xE591_1018, // 250 ldr r1, [r1, #0x18]
+    0xE184_4001, // 254 orr r4, r4, r1                         ; with ZL, ZR and the C-stick
+    0xE3A0_3000, // 258 mov r3, #0
+    0xE1A0_21A3, // 25c upper_column: lsr r2, r3, #3           ; one button for each 8 columns
+    0xE1A0_2234, // 260 lsr r2, r4, r2
+    0xE312_0001, // 264 tst r2, #1
+    0x059F_2168, // 268 ldreq r2, =0x0000ffff                  ; released: blue
+    0x13E0_24FF, // 26c ldrne r2, =0x00ffffff                  ; held: cyan
+    0xE3A0_10F0, // 270 mov r1, #240
+    0xE351_0078, // 274 upper_pixel: cmp r1, #120
+    0xC480_2004, // 278 strgt r2, [r0], #4
+    0xD480_7004, // 27c strle r7, [r0], #4
     0xE251_1001, // 280 subs r1, r1, #1
-    0x5AFF_FFF6, // 284 bpl lower_pixel
+    0x1AFF_FFFA, // 284 bne upper_pixel
     0xE283_3001, // 288 add r3, r3, #1
-    0xE353_0D05, // 28c cmp r3, #320
-    0x1AFF_FFF2, // 290 bne lower_column
-    0xE8BD_8030, // 294 pop {r4, r5, pc}
+    0xE353_0E19, // 28c cmp r3, #400
+    0x1AFF_FFF1, // 290 bne upper_column
+    0xE598_10B8, // 294 ldr r1, [r8, #0xb8]                    ; the latest touch
+    0xE088_1181, // 298 add r1, r8, r1, lsl #3
+    0xE281_10C8, // 29c add r1, r1, #0xc8
+    0xE1D1_40B0, // 2a0 ldrh r4, [r1]
+    0xE1D1_50B2, // 2a4 ldrh r5, [r1, #2]
+    0xE591_1004, // 2a8 ldr r1, [r1, #4]
+    0xE1A0_42A4, // 2ac lsr r4, r4, #5                         ; its cell
+    0xE1A0_52A5, // 2b0 lsr r5, r5, #5
+    0xE311_0001, // 2b4 tst r1, #1
+    0x03E0_4000, // 2b8 mvneq r4, #0                           ; none
+    0xE3A0_041F, // 2bc mov r0, #0x1f000000
+    0xE280_0601, // 2c0 add r0, r0, #0x100000                  ; the lower screen
+    0xE3A0_3000, // 2c4 mov r3, #0
+    0xE3A0_10EF, // 2c8 lower_column: mov r1, #239
+    0xE351_0078, // 2cc lower_pixel: cmp r1, #120
+    0xB3E0_2CFF, // 2d0 ldrlt r2, =0xffff00ff                  ; yellow
+    0xA3E0_28FF, // 2d4 ldrge r2, =0xff00ffff                  ; magenta
+    0xE154_02A3, // 2d8 cmp r4, r3, lsr #5
+    0x0155_02A1, // 2dc cmpeq r5, r1, lsr #5
+    0x03E0_2000, // 2e0 mvneq r2, #0                           ; white
+    0xE480_2004, // 2e4 str r2, [r0], #4
+    0xE251_1001, // 2e8 subs r1, r1, #1
+    0x5AFF_FFF6, // 2ec bpl lower_pixel
+    0xE283_3001, // 2f0 add r3, r3, #1
+    0xE353_0D05, // 2f4 cmp r3, #320
+    0x1AFF_FFF2, // 2f8 bne lower_column
+    0xE8BD_8030, // 2fc pop {r4, r5, pc}
     // GetServiceHandle of the name at r5: the handle in r0.
-    0xE52D_E004, // 298 service: push {lr}
-    0xE895_000E, // 29c ldmia r5, {r1, r2, r3}
-    0xE3A0_5000, // 2a0 mov r5, #0
-    0xE28B_0004, // 2a4 add r0, r11, #4
-    0xE880_002E, // 2a8 stmia r0, {r1, r2, r3, r5}
-    0xE59F_00BC, // 2ac ldr r0, =0x00050100
-    0xE1A0_1006, // 2b0 mov r1, r6
-    0xEB00_001C, // 2b4 bl send
-    0xE59B_000C, // 2b8 ldr r0, [r11, #12]
-    0xE49D_F004, // 2bc pop {pc}
+    0xE52D_E004, // 300 service: push {lr}
+    0xE895_000E, // 304 ldmia r5, {r1, r2, r3}
+    0xE3A0_5000, // 308 mov r5, #0
+    0xE28B_0004, // 30c add r0, r11, #4
+    0xE880_002E, // 310 stmia r0, {r1, r2, r3, r5}
+    0xE59F_00C0, // 314 ldr r0, =0x00050100
+    0xE1A0_1006, // 318 mov r1, r6
+    0xEB00_001C, // 31c bl send
+    0xE59B_000C, // 320 ldr r0, [r11, #12]
+    0xE49D_F004, // 324 pop {pc}
     // OpenArchive(SaveData, empty path) on fs:USER.
-    0xE52D_E004, // 2c0 archive: push {lr}
-    0xE28F_00E0, // 2c4 adr r0, save_data
-    0xE28F_1F67, // 2c8 adr r1, empty
-    0xE58B_1014, // 2cc str r1, [r11, #20]
-    0xE1A0_1004, // 2d0 mov r1, r4
-    0xEB00_0007, // 2d4 bl call
-    0xE49D_F004, // 2d8 pop {pc}
+    0xE52D_E004, // 328 archive: push {lr}
+    0xE28F_00E4, // 32c adr r0, save_data
+    0xE28F_1E1A, // 330 adr r1, empty
+    0xE58B_1014, // 334 str r1, [r11, #20]
+    0xE1A0_1004, // 338 mov r1, r4
+    0xEB00_0007, // 33c bl call
+    0xE49D_F004, // 340 pop {pc}
     // Reads or writes the four bytes on the stack with the request at r0, on the file r5.
-    0xE52D_E004, // 2dc file: push {lr}
-    0xE28D_1004, // 2e0 add r1, sp, #4
-    0xE58B_1014, // 2e4 str r1, [r11, #20]                     ; the buffer of Read, then of Write
-    0xE58B_1018, // 2e8 str r1, [r11, #24]
-    0xE1A0_1005, // 2ec mov r1, r5
-    0xEB00_0000, // 2f0 bl call
-    0xE49D_F004, // 2f4 pop {pc}
+    0xE52D_E004, // 344 file: push {lr}
+    0xE28D_1004, // 348 add r1, sp, #4
+    0xE58B_1014, // 34c str r1, [r11, #20]                     ; the buffer of Read, then of Write
+    0xE58B_1018, // 350 str r1, [r11, #24]
+    0xE1A0_1005, // 354 mov r1, r5
+    0xEB00_0000, // 358 bl call
+    0xE49D_F004, // 35c pop {pc}
     // Sends the request at r0, whose first word is its header, to the session r1.
-    0xE92D_4010, // 2f8 call: push {r4, lr}
-    0xE490_2004, // 2fc ldr r2, [r0], #4
-    0xE1A0_3322, // 300 lsr r3, r2, #6
-    0xE203_303F, // 304 and r3, r3, #0x3f                      ; its normal parameters
-    0xE312_003F, // 308 tst r2, #0x3f
-    0x1283_3001, // 30c addne r3, r3, #1                       ; and the descriptor of its buffer
-    0xE28B_4004, // 310 add r4, r11, #4
-    0xE490_C004, // 314 copy: ldr r12, [r0], #4
-    0xE484_C004, // 318 str r12, [r4], #4
-    0xE253_3001, // 31c subs r3, r3, #1
-    0x1AFF_FFFB, // 320 bne copy
-    0xE1A0_0002, // 324 mov r0, r2
-    0xE8BD_4010, // 328 pop {r4, lr}
+    0xE92D_4010, // 360 call: push {r4, lr}
+    0xE490_2004, // 364 ldr r2, [r0], #4
+    0xE1A0_3322, // 368 lsr r3, r2, #6
+    0xE203_303F, // 36c and r3, r3, #0x3f                      ; its normal parameters
+    0xE312_003F, // 370 tst r2, #0x3f
+    0x1283_3001, // 374 addne r3, r3, #1                       ; and the descriptor of its buffer
+    0xE28B_4004, // 378 add r4, r11, #4
+    0xE490_C004, // 37c copy: ldr r12, [r0], #4
+    0xE484_C004, // 380 str r12, [r4], #4
+    0xE253_3001, // 384 subs r3, r3, #1
+    0x1AFF_FFFB, // 388 bne copy
+    0xE1A0_0002, // 38c mov r0, r2
+    0xE8BD_4010, // 390 pop {r4, lr}
     // Sends the command buffer with the header r0 to the session r1: the result in r0.
-    0xE58B_0000, // 32c send: str r0, [r11]
-    0xE1A0_0001, // 330 mov r0, r1
-    0xEF00_0032, // 334 svc 0x32                               ; SendSyncRequest
-    0xE59B_0004, // 338 ldr r0, [r11, #4]
-    0xE12F_FF1E, // 33c bx lr
-    0x0001_0002, // 340 .pool
-    0x0801_0002, // 344
-    0x0001_8002, // 348
-    0x00FF_00FF, // 34c
-    0xFF00_00FF, // 350
-    0x0808_0000, // 354
-    0x0002_0080, // 358
-    0x0016_0042, // 35c
-    0xFFFF_8001, // 360
-    0x000B_0040, // 364
-    0x007A_1200, // 368
-    0x0000_FFFF, // 36c
-    0x0005_0100, // 370
-    0x3A76_7273, // 374 port: .asciz "srv:"
-    0x0000_0000, // 378
-    0x553A_7366, // 37c fs: .ascii "fs:USER\0"
-    0x0052_4553, // 380
-    0x0000_0007, // 384 .word 7
-    0x3A64_6968, // 388 hid: .ascii "hid:USER"
-    0x5245_5355, // 38c
-    0x0000_0008, // 390 .word 8
-    0x723A_7269, // 394 irrst: .ascii "ir:rst\0\0"
-    0x0000_7473, // 398
-    0x0000_0006, // 39c .word 6
-    0x3A70_7367, // 3a0 gsp: .ascii "gsp::Gpu"
-    0x7570_473A, // 3a4
-    0x0000_0008, // 3a8 .word 8
-    0x080C_00C2, // 3ac save_data: .word 0x080c00c2, 4, 1, 1, 1 << 14 | 2
-    0x0000_0004, // 3b0
-    0x0000_0001, // 3b4
-    0x0000_0001, // 3b8
-    0x0000_4002, // 3bc
-    0x080F_0180, // 3c0 format: .word 0x080f0180, 16, 1, 1, 1, 1, 0
-    0x0000_0010, // 3c4
-    0x0000_0001, // 3c8
-    0x0000_0001, // 3cc
-    0x0000_0001, // 3d0
-    0x0000_0001, // 3d4
-    0x0000_0000, // 3d8
-    0x0802_01C2, // 3dc open: .word 0x080201c2, 0
-    0x0000_0000, // 3e0
-    0x0000_0003, // 3e4 open_rest: .word 3, 6, 7, 0
-    0x0000_0006, // 3e8
-    0x0000_0007, // 3ec
-    0x0000_0000, // 3f0
-    0x0802_00C2, // 3f4 read: .word 0x080200c2, 0, 0, 4, 4 << 4 | 0xc
-    0x0000_0000, // 3f8
-    0x0000_0000, // 3fc
-    0x0000_0004, // 400
-    0x0000_004C, // 404
-    0x0803_0102, // 408 write: .word 0x08030102, 0, 0, 4, 1, 4 << 4 | 0xa
-    0x0000_0000, // 40c
-    0x0000_0000, // 410
-    0x0000_0004, // 414
-    0x0000_0001, // 418
-    0x0000_004A, // 41c
-    0x0005_0200, // 420 upper: .word 0x00050200, 0, 0, 0x1f000000, 0x1f000000, 960, 0x40, 0, 0
-    0x0000_0000, // 424
-    0x0000_0000, // 428
-    0x1F00_0000, // 42c
-    0x1F00_0000, // 430
-    0x0000_03C0, // 434
-    0x0000_0040, // 438
-    0x0000_0000, // 43c
-    0x0000_0000, // 440
-    0x0005_0200, // 444 lower: .word 0x00050200, 1, 0, 0x1f100000, 0x1f100000, 960, 0, 0, 0
-    0x0000_0001, // 448
+    0xE58B_0000, // 394 send: str r0, [r11]
+    0xE1A0_0001, // 398 mov r0, r1
+    0xEF00_0032, // 39c svc 0x32                               ; SendSyncRequest
+    0xE59B_0004, // 3a0 ldr r0, [r11, #4]
+    0xE12F_FF1E, // 3a4 bx lr
+    0x0001_0002, // 3a8 .pool
+    0x0801_0002, // 3ac
+    0x0001_8002, // 3b0
+    0x00FF_00FF, // 3b4
+    0xFF00_00FF, // 3b8
+    0x0808_0000, // 3bc
+    0x0002_0080, // 3c0
+    0x0016_0042, // 3c4
+    0xFFFF_8001, // 3c8
+    0x000B_0040, // 3cc
+    0x1FF5_0000, // 3d0
+    0x007A_1200, // 3d4
+    0x0000_FFFF, // 3d8
+    0x0005_0100, // 3dc
+    0x3A76_7273, // 3e0 port: .asciz "srv:"
+    0x0000_0000, // 3e4
+    0x553A_7366, // 3e8 fs: .ascii "fs:USER\0"
+    0x0052_4553, // 3ec
+    0x0000_0007, // 3f0 .word 7
+    0x3A64_6968, // 3f4 hid: .ascii "hid:USER"
+    0x5245_5355, // 3f8
+    0x0000_0008, // 3fc .word 8
+    0x723A_7269, // 400 irrst: .ascii "ir:rst\0\0"
+    0x0000_7473, // 404
+    0x0000_0006, // 408 .word 6
+    0x3A70_7367, // 40c gsp: .ascii "gsp::Gpu"
+    0x7570_473A, // 410
+    0x0000_0008, // 414 .word 8
+    0x080C_00C2, // 418 save_data: .word 0x080c00c2, 4, 1, 1, 1 << 14 | 2
+    0x0000_0004, // 41c
+    0x0000_0001, // 420
+    0x0000_0001, // 424
+    0x0000_4002, // 428
+    0x080F_0180, // 42c format: .word 0x080f0180, 16, 1, 1, 1, 1, 0
+    0x0000_0010, // 430
+    0x0000_0001, // 434
+    0x0000_0001, // 438
+    0x0000_0001, // 43c
+    0x0000_0001, // 440
+    0x0000_0000, // 444
+    0x0802_01C2, // 448 open: .word 0x080201c2, 0
     0x0000_0000, // 44c
-    0x1F10_0000, // 450
-    0x1F10_0000, // 454
-    0x0000_03C0, // 458
+    0x0000_0003, // 450 open_rest: .word 3, 6, 7, 0
+    0x0000_0006, // 454
+    0x0000_0007, // 458
     0x0000_0000, // 45c
-    0x0000_0000, // 460
+    0x0802_00C2, // 460 read: .word 0x080200c2, 0, 0, 4, 4 << 4 | 0xc
     0x0000_0000, // 464
-    0x4854_5248, // 468 signature: .ascii "HRTH"
-    0x0000_0000, // 46c empty: .word 0
-    0x7661_732F, // 470 name: .asciz "/save"
-    0x0000_0065, // 474
+    0x0000_0000, // 468
+    0x0000_0004, // 46c
+    0x0000_004C, // 470
+    0x0803_0102, // 474 write: .word 0x08030102, 0, 0, 4, 1, 4 << 4 | 0xa
+    0x0000_0000, // 478
+    0x0000_0000, // 47c
+    0x0000_0004, // 480
+    0x0000_0001, // 484
+    0x0000_004A, // 488
+    0x0005_0200, // 48c upper: .word 0x00050200, 0, 0, 0x1f000000, 0x1f000000, 960, 0x40, 0, 0
+    0x0000_0000, // 490
+    0x0000_0000, // 494
+    0x1F00_0000, // 498
+    0x1F00_0000, // 49c
+    0x0000_03C0, // 4a0
+    0x0000_0040, // 4a4
+    0x0000_0000, // 4a8
+    0x0000_0000, // 4ac
+    0x0005_0200, // 4b0 lower: .word 0x00050200, 1, 0, 0x1f100000, 0x1f100000, 960, 0, 0, 0
+    0x0000_0001, // 4b4
+    0x0000_0000, // 4b8
+    0x1F10_0000, // 4bc
+    0x1F10_0000, // 4c0
+    0x0000_03C0, // 4c4
+    0x0000_0000, // 4c8
+    0x0000_0000, // 4cc
+    0x0000_0000, // 4d0
+    0x4854_5248, // 4d4 signature: .ascii "HRTH"
+    0x0000_0000, // 4d8 empty: .word 0
+    0x7661_732F, // 4dc name: .asciz "/save"
+    0x0000_0065, // 4e0
+    0x3A70_7364, // 4e4 dsp: .ascii "dsp::DSP"
+    0x5053_443A, // 4e8
+    0x0000_0008, // 4ec .word 8
+    0x000D_0082, // 4f0 pipe: .word 0x000d0082, 2, 4, 4 << 14 | 1 << 10 | 2
+    0x0000_0002, // 4f4
+    0x0000_0004, // 4f8
+    0x0001_0402, // 4fc
+    // Where each word goes, and its value. Halves of the addresses and lengths are swapped.
+    0x0000_2860, // 500 sound: .word 0x2860, 1 << 16           ; the volume changes
+    0x0001_0000, // 504
+    0x0000_2864, // 508 .word 0x2864, 0x3f800000               ; to 1
+    0x3F80_0000, // 50c
+    0x0000_3D28, // 510 .word 0x3d28, 0x3f800000               ; the first voice, at 1 on the left
+    0x3F80_0000, // 514
+    0x0000_3D2C, // 518 .word 0x3d2c, 0x3f800000               ; and on the right
+    0x3F80_0000, // 51c
+    0x0000_3D58, // 520 .word 0x3d58, 0x3f800000               ; at the console's own rate
+    0x3F80_0000, // 524
+    0x0000_3DC4, // 528 .word 0x3dc4, 1                        ; on
+    0x0000_0001, // 52c
+    0x0000_3DD0, // 530 .word 0x3dd0, 0x1820                   ; where the wave is, for the sound processor
+    0x0000_1820, // 534
+    0x0000_3DD4, // 538 .word 0x3dd4, 640 << 16                ; samples
+    0x0280_0000, // 53c
+    0x0000_3DD8, // 540 .word 0x3dd8, 1 | 1 << 2               ; mono, of 16 bits
+    0x0000_0005, // 544
+    0x0000_3DE0, // 548 .word 0x3de0, 1 << 16 | 2              ; buffer 1, for ever
+    0x0001_0002, // 54c
+    0x0000_3D24, // 550 .word 0x3d24, 0x42050003               ; all of it changes
+    0x4205_0003, // 554
+    0x0000_7FFC, // 558 .word 0x7ffc, 1 << 16                  ; frame 1
+    0x0001_0000, // 55c
 ];
 
 /// The executable image: a header, the extended header that describes the
@@ -503,9 +563,15 @@ fn write_extended_header(header: &mut [u8]) {
     write_long(rights, PROGRAM_ID);
     write_words(&mut rights[0x08..], &[2]); // version of the kernel
     rights[0x0F] = 0x30; // priority of the main thread
-    for (index, service) in [b"fs:USER\0", b"hid:USER", b"ir:rst\0\0", b"gsp::Gpu"]
-        .iter()
-        .enumerate()
+    for (index, service) in [
+        b"fs:USER\0",
+        b"hid:USER",
+        b"ir:rst\0\0",
+        b"gsp::Gpu",
+        b"dsp::DSP",
+    ]
+    .iter()
+    .enumerate()
     {
         rights[0x50 + index * 8..][..8].copy_from_slice(*service);
     }
@@ -524,6 +590,8 @@ fn write_extended_header(header: &mut [u8]) {
             0xFE00_0200, // 512 handles
             0xFF81_F000, // video memory, from 0x1F000000
             0xFF81_F600, // to 0x1F600000
+            0xFF81_FF00, // the memory of the sound processor, from 0x1FF00000
+            0xFF81_FF80, // to 0x1FF80000
             0xFC00_022C, // version of the kernel: 2.44
             0xFF00_0100, // memory of an application
         ],
@@ -546,7 +614,7 @@ fn write_words(target: &mut [u8], words: &[u32]) {
 /// [`Picture::buttons`] it presses: A, B, Select, Start, right, left, up, down,
 /// R, L, X, Y from bit 0, ZL and ZR at bits 14 and 15, then the right, left, up and
 /// down of the C-stick from bit 24, and those of the Circle Pad.
-const CONTROLS: [(Control, u32); 24] = [
+pub const CONTROLS: [(Control, u32); 24] = [
     (controls::EAST, 0x001),
     (controls::SOUTH, 0x002),
     (controls::SELECT, 0x004),
@@ -571,6 +639,18 @@ const CONTROLS: [(Control, u32); 24] = [
     (controls::STICK_DOWN, 0x8000_0000),
     (controls::R3, 0),
     (controls::L3, 0),
+];
+
+/// The marks on the console, and the buttons they press.
+pub const MARKS: [(GameButton, u32); 8] = [
+    (GameButton::A, 0x001),
+    (GameButton::B, 0x002),
+    (GameButton::Select, 0x004),
+    (GameButton::Start, 0x008),
+    (GameButton::R, 0x100),
+    (GameButton::L, 0x200),
+    (GameButton::X, 0x400),
+    (GameButton::Y, 0x800),
 ];
 
 /// Frames for the game to draw, and for it to show a change of the controller.
@@ -636,6 +716,12 @@ fn the_nintendo_3ds_is_touched_where_the_player_points() -> anyhow::Result<()> {
         ensure!(react(&mut machine)?.touched.is_none(), "the touch is stuck");
     }
     Ok(())
+}
+
+#[test]
+fn nintendo_3ds_speed_and_sound() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    controls::check_machine_speed_and_sound(&mut start()?, 59.83)
 }
 
 /// Whether a screen of `size` pixels, `colour` at each, is fitted in the part
