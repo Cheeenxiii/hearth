@@ -13,9 +13,12 @@ commit = "c79458aa0b1ec2b19705e4d1f2a9971db9b2590e"
 # OpenBIOS is an image in dep/openbios, built from PCSX-Redux, SHA-256
 # 0a9685d9895b422f091a9bcceed8f73cf67a414c09eb8310c714f27ccdfdb349. The core
 # records neither its version nor its source commit.
+#
+# CMake asks for dependency files, which the notices need, from the C and C++
+# compilers only: `-MMD` asks the assembler's for its own, which ARM needs.
 license = "GPL-3.0-only AND GPL-2.0-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND LicenseRef-public-domain"
 build = [
-    ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release"],
+    ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_ASM_FLAGS=-MMD"],
     ["cmake", "--build", "build", "--target", "swanstation_libretro", "--parallel", "{jobs}"],
 ]
 output = "build/swanstation_libretro.so"
