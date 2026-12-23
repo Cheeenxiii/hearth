@@ -43,6 +43,11 @@ Item {
             button: HintBar.Accept,
             label: qsTr("Choose")
         };
+        const next = {
+            button: HintBar.Accept,
+            //: Goes on to the next step.
+            label: qsTr("Next")
+        };
         if (shell.editedField !== Shell.NoField)
             return Strings.clockHints(true);
         if (shell.firstBootHelp)
@@ -59,13 +64,7 @@ Item {
                 }
             ];
         case Shell.NextRow:
-            return [back,
-                {
-                    button: HintBar.Accept,
-                    //: Goes on to the next step.
-                    label: qsTr("Next")
-                }
-            ];
+            return [back, next];
         }
         switch (shell.firstBootStep) {
         case Shell.LanguageStep:
@@ -74,7 +73,7 @@ Item {
             {
                 const focused = shell.controllers[shell.firstBootFocus];
                 if (focused === undefined || focused.responds)
-                    return [back, choose];
+                    return [back, next];
                 return [back,
                     {
                         button: HintBar.Accept,

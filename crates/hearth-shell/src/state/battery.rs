@@ -151,21 +151,44 @@ pub enum CriticalButton {
 impl CriticalDialog {
     pub(super) fn new(request: Option<PowerRequest>, over_power_menu: bool, now_ms: u64) -> Self {
         Self {
-            focus: match request {
-                Some(PowerRequest::Sleep) => CriticalButton::Power(PowerRequest::Sleep),
-                _ => CriticalButton::Dismiss,
-            },
+            focus: Self::safe(request),
             request,
             count: Count::starting(now_ms),
             over_power_menu,
         }
     }
 
+    /// The button that loses nothing.
+    fn safe(request: Option<PowerRequest>) -> CriticalButton {
+        match request {
+            Some(PowerRequest::Sleep) => CriticalButton::Power(PowerRequest::Sleep),
+            _ => CriticalButton::Dismiss,
+        }
+    }
+
+    /// The buttons from the left, the safe one first as in every dialog.
+    pub fn buttons(&self) -> impl Iterator<Item = CriticalButton> + use<> {
+        let safe = Self::safe(self.request);
+        let all = [
+            self.request.map(CriticalButton::Power),
+            Some(CriticalButton::Dismiss),
+        ];
+        let others = all
+            .into_iter()
+            .flatten()
+            .filter(move |&button| button != safe);
+        std::iter::once(safe).chain(others)
+    }
+
     /// The button that has the focus after a move; none at the edge.
     pub(super) fn focus_after(&self, direction: Direction) -> Option<CriticalButton> {
-        match (direction, self.focus) {
-            (Direction::Left, CriticalButton::Dismiss) => self.request.map(CriticalButton::Power),
-            (Direction::Right, CriticalButton::Power(_)) => Some(CriticalButton::Dismiss),
+        let mut buttons = self.buttons();
+        match direction {
+            Direction::Left => buttons.take_while(|&button| button != self.focus).last(),
+            Direction::Right => {
+                buttons.find(|&button| button == self.focus)?;
+                buttons.next()
+            }
             _ => None,
         }
     }

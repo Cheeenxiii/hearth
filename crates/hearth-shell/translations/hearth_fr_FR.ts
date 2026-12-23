@@ -140,10 +140,6 @@
         <translation>Fermer et lancer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Close %1?</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Fermer %1&#xa0;?</translation>
@@ -162,6 +158,11 @@
         <source>To switch to %1</source>
         <extracomment>Why the open game must close: %1 is the name of the profile that plays from now on.</extracomment>
         <translation>Pour passer à %1</translation>
+    </message>
+    <message>
+        <source>Close game</source>
+        <extracomment>A button: closes the open game.</extracomment>
+        <translation>Fermer le jeu</translation>
     </message>
 </context>
 <context>
@@ -524,10 +525,6 @@
         <translation>Dernière partie&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Choose</source>
         <translation>Choisir</translation>
     </message>
@@ -535,6 +532,10 @@
         <source>Buttons</source>
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
 </context>
 <context>
@@ -571,11 +572,6 @@
         <translation>Régler</translation>
     </message>
     <message>
-        <source>Close</source>
-        <extracomment>What a button does: closes the menu.</extracomment>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Choose</source>
         <translation>Choisir</translation>
     </message>
@@ -588,6 +584,10 @@
         <source>Session %1</source>
         <extracomment>%1 is how long a game has been played since it started, such as &quot;47 min&quot;.</extracomment>
         <translation>Session %1</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
     </message>
 </context>
 <context>
