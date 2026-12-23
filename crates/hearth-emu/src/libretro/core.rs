@@ -66,6 +66,8 @@ pub struct CoreLibrary {
     environment: Box<Environment>,
     /// The rendering context of a core that draws with the GPU.
     hardware: Option<Hardware>,
+    /// Whether the core was asked for another disc than the first.
+    pub(super) starts_with_disc: bool,
     // Dropped last: every function pointer in `api` points into it.
     _library: Library,
 }
@@ -104,6 +106,7 @@ impl CoreLibrary {
             api,
             environment: Box::new(environment),
             hardware: None,
+            starts_with_disc: false,
             _library: library,
         };
         let set_environment = library.api.set_environment;
@@ -158,8 +161,9 @@ impl CoreLibrary {
         )
     }
 
-    /// Loads the game. `data` is the content file's bytes, for cores that
-    /// do not read it from its path.
+    /// Loads the game, with its first disc when the one asked for cannot be
+    /// read. `data` is the content file's bytes, for cores that do not read it
+    /// from its path.
     pub fn load(mut self, path: &Path, data: Option<Vec<u8>>) -> anyhow::Result<Core> {
         let c_path = CString::new(path.as_os_str().as_encoded_bytes())
             .context("the content path contains a NUL byte")?;
@@ -170,10 +174,15 @@ impl CoreLibrary {
             meta: ptr::null(),
         };
         let load_game = self.api.load_game;
+        self.environment.loading = true;
         // SAFETY: `info` and the strings and bytes it points to outlive the
         // call, and stay alive in `Core` while the game is loaded.
-        self.environment.loading = true;
-        let loaded = self.call(None, || unsafe { load_game(&info) });
+        let mut loaded = self.call(None, || unsafe { load_game(&info) });
+        if !loaded && self.starts_with_disc {
+            tracing::warn!("the game does not load with the disc asked for");
+            // SAFETY: as above. The core holds no game: the call before failed.
+            loaded = self.call(None, || unsafe { load_game(&info) });
+        }
         self.environment.loading = false;
         ensure!(loaded, "the core refused the content");
         Ok(Core {

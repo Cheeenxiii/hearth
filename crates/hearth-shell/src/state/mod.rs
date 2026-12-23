@@ -394,6 +394,8 @@ impl Input {
                 | Self::Played { .. }
                 | Self::GameStarted { .. }
                 | Self::SaveError(_)
+                | Self::Discs(_)
+                | Self::DiscNotTaken
                 | Self::GameStartFailed(_)
                 | Self::GameEffectFailed
                 | Self::GameStopFailed
@@ -904,8 +906,6 @@ struct Session {
     length: Duration,
     /// What the library's record does not count of it yet.
     unrecorded: Duration,
-    /// None until its engine tells.
-    discs: Option<Discs>,
 }
 
 impl Session {
@@ -921,7 +921,6 @@ impl Session {
             leads: false,
             length: Duration::ZERO,
             unrecorded: Duration::ZERO,
-            discs: None,
         }
     }
 }
@@ -1215,6 +1214,8 @@ pub struct Shell {
     spinner_shown: Option<SpinnerShown>,
     notices: Notices,
     saves: Saves,
+    /// The discs of the open game; none until its engine tells.
+    discs: Option<Discs>,
     controllers: Controllers,
     no_controller: NoController,
     displays: Displays,
@@ -1293,6 +1294,7 @@ impl Shell {
             spinner_shown: None,
             notices: Notices::default(),
             saves: Saves::default(),
+            discs: None,
             controllers: Controllers::default(),
             no_controller: NoController::default(),
             displays: Displays::new(settings.displays),
@@ -1700,7 +1702,7 @@ impl Shell {
             }
         );
         self.suspended_game().filter(|_| over_game)?;
-        let discs = self.session.as_ref()?.discs.as_ref()?;
+        let discs = self.discs.as_ref()?;
         (discs.numbers.len() > 1).then_some(discs)
     }
 
@@ -5396,6 +5398,7 @@ impl Shell {
     fn ended(&mut self, exit: Option<Exit>) -> Vec<Effect> {
         let focused = self.recent().slot(self.home.recent_focus);
         let saves = std::mem::take(&mut self.saves);
+        self.discs = None;
         let Some(session) = self.session.take() else {
             // The game a previous shell left can end before the first
             // `Foreground` lets it be adopted: there is nothing to adopt.
@@ -5453,11 +5456,8 @@ impl Shell {
     /// Tells the player of a change that failed since the engine told of the
     /// drive last.
     fn discs_changed(&mut self, discs: Discs) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
         let failed = discs.failed;
-        let before = session.discs.replace(discs);
+        let before = self.discs.replace(discs);
         if failed && before.is_some_and(|before| !before.failed) {
             self.tell_disc_not_changed();
         }

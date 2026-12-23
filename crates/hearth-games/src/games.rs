@@ -779,12 +779,14 @@ struct GameInner {
     unit: UnitHandle,
     identity: Identity,
     /// Cached from the moment it connects: its property streams feed [`Game::events`],
-    /// [`Game::save_errors`] and [`Game::disc_drive`], also while the engine is frozen and cannot be asked.
+    /// [`Game::save_errors`] and [`Game::disc_drive`], also while the engine is frozen and
+    /// cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
     control: Game1Proxy<'static>,
-    /// Pause, resume, configure, change of disc and stop each read the freezer state, then act on it.
+    /// Pause, resume, configure, change of disc and stop each read the freezer state, then act
+    /// on it.
     operation: async_lock::Mutex<()>,
 }
 

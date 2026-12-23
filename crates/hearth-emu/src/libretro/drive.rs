@@ -35,20 +35,21 @@ impl DiskControl {
 }
 
 impl CoreLibrary {
-    /// Has the game load with `disc`, whose file is at `path`, in the drive in place of the
-    /// first one; whether the core does.
+    /// Has the next load of the game be with `disc`, whose file is at `path`, in the drive in
+    /// place of the first one; whether the core takes it. A load after that is with the first.
     pub fn start_with_disc(&mut self, disc: u32, path: &Path) -> bool {
         let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else {
             return false;
         };
-        self.with_disk_control(|control| {
+        let taken = self.with_disk_control(|control| {
             control.set_initial_image.is_some_and(|set| {
                 // SAFETY: the core gave the function for as long as it is loaded, and it is
                 // for the time before a game loads; `path` outlives the call.
                 unsafe { set(disc.saturating_sub(1), path.as_ptr()) }
             })
-        })
-        .unwrap_or(false)
+        });
+        self.starts_with_disc = taken.unwrap_or(false);
+        self.starts_with_disc
     }
 }
 

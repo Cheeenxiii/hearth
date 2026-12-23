@@ -255,3 +255,13 @@ fn a_game_starts_with_another_disc_than_the_first() -> anyhow::Result<()> {
     run(&mut console, &mut changer, READ_FRAMES)?;
     shows(&console, COLOURS[1])
 }
+
+#[test]
+fn a_game_whose_last_disc_is_gone_starts_with_the_first() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut console = Console::load_set_without(&discs()?, 2, 1)?;
+    let mut changer = Changer::new(Set::default(), discs::status(&mut console.core));
+    assert_eq!(changer.status().disc, 1);
+    run(&mut console, &mut changer, READ_FRAMES)?;
+    shows(&console, COLOURS[0])
+}

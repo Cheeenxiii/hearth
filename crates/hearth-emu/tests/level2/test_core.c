@@ -411,8 +411,13 @@ bool retro_load_game(const struct retro_game_info *game)
     doubles = ends_with(game, DOUBLED_SUFFIX);
     turns_off = ends_with(game, OFF_SUFFIX);
     hangs = ends_with(game, HANG_SUFFIX);
-    if (ends_with(game, DISCS_SUFFIX))
+    if (ends_with(game, DISCS_SUFFIX)) {
         discs = DISCS;
+        if (disc == DISCS - 1) {
+            disc = 0;
+            return false;
+        }
+    }
     uses_gpu = ends_with(game, GPU_SUFFIX);
     draws_too_large = ends_with(game, LARGE_GPU_SUFFIX);
     if (uses_gpu) {

@@ -152,6 +152,25 @@ pub struct Console {
     directory: tempfile::TempDir,
 }
 
+/// The files of a game of several discs: a folder for each, and their list.
+fn set(discs: &[Disc]) -> anyhow::Result<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    let mut list = String::new();
+    for (number, disc) in (1..).zip(discs) {
+        let folder = directory.path().join(number.to_string());
+        std::fs::create_dir(&folder)?;
+        write(disc, &folder)?;
+        list += &format!("{number}/game.cue\n");
+    }
+    std::fs::write(directory.path().join("game.m3u"), list)?;
+    Ok(directory)
+}
+
+/// Takes the files of the disc `number` of a set away.
+fn remove(set: &Path, number: u32) -> std::io::Result<()> {
+    std::fs::remove_dir_all(set.join(number.to_string()))
+}
+
 impl Console {
     /// Puts `disc` in the console, with a controller for each of `players`.
     /// No frame has run yet.
@@ -168,15 +187,13 @@ impl Console {
 
     /// As [`Console::load_set`], with the disc `first`, counted from 1, in the console.
     pub fn load_set_from(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
-        let directory = tempfile::tempdir()?;
-        let mut list = String::new();
-        for (number, disc) in (1..).zip(discs) {
-            let folder = directory.path().join(number.to_string());
-            std::fs::create_dir(&folder)?;
-            write(disc, &folder)?;
-            list += &format!("{number}/game.cue\n");
-        }
-        std::fs::write(directory.path().join("game.m3u"), list)?;
+        Console::start(set(discs)?, "game.m3u", Some(first), players)
+    }
+
+    /// As [`Console::load_set_from`], the files of the disc `first` being gone.
+    pub fn load_set_without(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
+        let directory = set(discs)?;
+        remove(directory.path(), first)?;
         Console::start(directory, "game.m3u", Some(first), players)
     }
 
@@ -212,8 +229,8 @@ impl Console {
     }
 
     /// Takes the files of a disc of a set away.
-    pub fn remove_disc(&self, number: usize) -> std::io::Result<()> {
-        std::fs::remove_dir_all(self.directory.path().join(number.to_string()))
+    pub fn remove_disc(&self, number: u32) -> std::io::Result<()> {
+        remove(self.directory.path(), number)
     }
 
     pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {

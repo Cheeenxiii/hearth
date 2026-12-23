@@ -1070,15 +1070,15 @@ const PLANS: [Plan; 35] = [
             node: "Playing",
             game_open: true,
         }],
-        depth: 7,
+        depth: 6,
         displays: false,
-        can_sleep: true,
+        can_sleep: false,
         system_row: false,
         drives: false,
         profiles: 1,
         profile_button: false,
         options: false,
-        battery: true,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
@@ -3976,6 +3976,7 @@ impl State {
             // values that reach it.
             preferences,
             menu_entry,
+            discs,
             disc_menu,
             power_menu,
             critical_dialog,
@@ -4116,7 +4117,7 @@ impl State {
             },
             other => *other,
         };
-        (home, screen, menu_entry, disc_menu, session, mapped).hash(&mut hasher);
+        (home, screen, menu_entry, discs, disc_menu, session, mapped).hash(&mut hasher);
         button_does_something.hash(&mut hasher);
         // The rows the other sections remember do not count: they would
         // multiply the states, and lead nowhere else.

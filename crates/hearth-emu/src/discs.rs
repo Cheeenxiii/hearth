@@ -91,9 +91,11 @@ impl Changer {
         self.status
     }
 
-    /// The path of the disc in the drive, or going in, for a game that comes as a list.
+    /// The path of the last disc that was read in the drive, for a game that comes as a list.
     pub fn path(&self) -> Option<&str> {
-        self.set.path(self.status.disc)
+        let change = self.change.as_ref();
+        self.set
+            .path(change.map_or(self.status.disc, |change| change.from))
     }
 
     /// Asks for `disc`, one of the game's. It takes the place of one asked for before, and

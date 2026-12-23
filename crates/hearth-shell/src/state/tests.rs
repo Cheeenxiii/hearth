@@ -1125,6 +1125,19 @@ fn a_disc_that_cannot_go_in_is_told_and_can_be_put_in_again() -> TestResult {
 }
 
 #[test]
+fn the_discs_told_before_a_recovered_game_is_adopted_are_offered_then() -> TestResult {
+    let mut shell = opened(library(10)?, Settings::default());
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Discs(drive(&[1, 3], 0)));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::Pressed(Action::Quick));
+    assert_eq!(shell.screen(), &menu_over_game());
+    assert!(shell.menu_entries().contains(&MenuEntry::ChangeDisc));
+    Ok(())
+}
+
+#[test]
 fn the_list_of_discs_closes_with_its_game() -> TestResult {
     let mut console = playing_two_discs()?;
     console.press(Action::Quick);
