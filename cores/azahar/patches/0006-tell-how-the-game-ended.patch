@@ -1,0 +1,69 @@
+Tell the frontend how the game ended
+
+A game that exits, or that goes back to the HOME Menu, left its last picture on
+the screen for ever, and so did one that crashes. One that cannot start showed
+nothing: it loads with the frontend's context, after retro_load_game, which has
+returned that all is well. The first now asks the frontend to shut down, and the
+others are a crash, with the reason on the standard error output. An error that
+a game only logs is no longer one of the console.
+
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 3acf136..8e883d5 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -291,2 +291,9 @@ static void UpdateVideoViews() {
+ 
++/// Ends the process: once retro_load_game has returned, the frontend has no other way to learn
++/// that the game failed.
++[[noreturn]] static void Fail(const std::string& reason) {
++    std::fprintf(stderr, "%s\n", reason.c_str());
++    std::abort();
++}
++
+ /**
+@@ -296,7 +303,4 @@ void retro_run() {
+     if (!emu_instance->game_loaded) {
+-        // Game failed to load (e.g. encrypted ROM, bad path).
+-        // Present an empty frame so RetroArch doesn't hang.
+-        LibRetro::PollInput();
+-        LibRetro::UploadVideoFrame(nullptr, 0, 0, 0);
+-        return;
++        // It loads in context_reset, which cannot report a failure.
++        Fail("The game cannot start");
+     }
+@@ -369,2 +373,7 @@ void retro_run() {
+ 
++        if (result == Core::System::ResultStatus::ShutdownRequested) {
++            LibRetro::Shutdown();
++            return;
++        }
++
+         if (result != Core::System::ResultStatus::Success) {
+@@ -392,2 +401,5 @@ void retro_run() {
+ 
++            if (result != Core::System::ResultStatus::ErrorShaderCacheCrash) {
++                Fail("The game crashed: " + msg);
++            }
+             LibRetro::DisplayMessage(msg.c_str());
+diff --git a/src/core/hle/kernel/svc.cpp b/src/core/hle/kernel/svc.cpp
+index 4da03e0..ff16ff0 100644
+--- a/src/core/hle/kernel/svc.cpp
++++ b/src/core/hle/kernel/svc.cpp
+@@ -583,2 +583,5 @@ void SVC::ExitProcess() {
+     kernel.TerminateProcess(kernel.GetCurrentProcess());
++    // The HOME Menu, which would take over, is not emulated. A reset the process asked for
++    // before, to start another title, comes first.
++    system.RequestShutdown();
+ }
+diff --git a/src/core/hle/service/err/err_f.cpp b/src/core/hle/service/err/err_f.cpp
+index 8376c77..0006306 100644
+--- a/src/core/hle/service/err/err_f.cpp
++++ b/src/core/hle/service/err/err_f.cpp
+@@ -171,3 +171,6 @@ void ERR_F::ThrowFatalError(Kernel::HLERequestContext& ctx) {
+     LOG_CRITICAL(Service_ERR, "Fatal error type: {}", GetErrType(errinfo.errinfo_common.specifier));
+-    system.SetStatus(Core::System::ResultStatus::ErrorUnknown);
++    // The program goes on after an error that it only logs.
++    if (static_cast<FatalErrType>(errinfo.errinfo_common.specifier) != FatalErrType::Logged) {
++        system.SetStatus(Core::System::ResultStatus::ErrorUnknown);
++    }
+ 

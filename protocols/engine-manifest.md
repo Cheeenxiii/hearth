@@ -173,7 +173,8 @@ toplevel of its own, which the compositor places
 - `"--stylus-shares-stick", "true"` (default `false`) is for a console with a
   stick of its own at the right, such as the C-stick of a New Nintendo 3DS. The
   game has the stick until the button of `--stylus` takes the stylus out, and
-  has it again once the stylus is away.
+  has it again once the stylus is away. That console also has the triggers, so
+  its button is the left stick's: `"--stylus", "l3", "--stylus-shares-stick", "true"`.
 
 [Engine input](engine-input.md#touch) says how touch behaves. The core's own
 cursor, layouts and touch shortcuts must be off, with `--option` and
@@ -254,7 +255,7 @@ resume_points = false
 
 | Key | Values | Meaning |
 |---|---|---|
-| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (PSP). |
+| `media` | array of `battery-ram`, `command-chip`, `memory-card`, `system-storage` | The save media the system's games use; each game uses one or more of them. Battery RAM is written byte by byte (NES, SNES, Mega Drive, Game Boy, GBA SRAM games); a chip is written by commands (GBA flash and EEPROM games, a few NES and Game Boy Color games, N64, DS); a memory card (PlayStation); the console's own storage (Nintendo 3DS, PSP). |
 | `resume_points` | boolean | Whether the engine can save a resume point for the system. `false` for every system in v1. |
 
 Each profile has its own save directory for a game,
@@ -319,6 +320,7 @@ The shell drives game units through the `hearth-games` library.
      unchanged;
    - `Type=notify`, `NotifyAccess=main`, `KillMode=mixed`,
      `TimeoutStartSec=60`, `TimeoutStopSec=5`, `Slice=hearth-games.slice`;
+   - `WatchdogSignal=SIGKILL`, for an engine that asks to be watched, below;
    - `After=hearth-compositor.service`: when the session ends, the game stops
      first and writes its save with its display still there;
    - `AddRef=yes`: the unit stays loaded, with its exit status, until the
@@ -341,10 +343,22 @@ The engine is PID 1 of its own PID namespace: it installs a SIGTERM handler,
 since the default action does not apply to PID 1, and reaps any process it
 starts. On SIGTERM it sends `STOPPING=1`, writes its save and exits with
 status 0. It does the same by itself when the game turns its console off, as a
-Nintendo DS game can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where
-closing the game leads. A core that fails must crash instead, so that the
+Nintendo DS game can, or goes back to the console's menu, as a Nintendo 3DS game
+can (`RETRO_ENVIRONMENT_SHUTDOWN`): the player is back where closing the game
+leads. A core that fails must crash instead, so that the
 player is told. It sends `STOPPING=1` before every exit that writes a
 save.
+
+An engine that can tell that it still runs asks systemd to watch it: with
+`READY=1` it sends `WATCHDOG_USEC=<microseconds>`, then `WATCHDOG=1` from its
+main loop at least twice in that time. When the signs of life stop, systemd
+kills the unit, which is a crash. It does not count the time the unit is
+frozen (systemd 258 or later, by its source; the image has 262), and starts
+again from zero when the unit is thawed. An engine that asks for nothing is
+never ended this way. `hearth-emu` asks for 10 s, since a crashed game can keep
+its core in a frame for ever, and gives a sign of life every second. The
+compositor's own watchdog is 5 s, so a compositor that hangs is ended before the
+game that waits for it.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
