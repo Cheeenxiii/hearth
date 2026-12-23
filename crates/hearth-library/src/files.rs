@@ -10,8 +10,8 @@ use std::time::SystemTime;
 use hearth_games::SystemId;
 
 use crate::chd::DiscReader;
-use crate::cue;
-use crate::disc::{self, Image};
+use crate::discs;
+use crate::encryption;
 use crate::format::{FileType, GameFormat, System};
 use crate::package::{self, Archive, PackageError};
 
@@ -20,12 +20,14 @@ use crate::package::{self, Archive, PackageError};
 const PATH_LIMIT: usize = 1024;
 
 /// Where a file is.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum At {
     /// On the drive.
     File(PathBuf),
     /// An entry of the archive its candidate comes from.
     Entry(usize),
+    /// Nowhere yet: the import writes it, with this text.
+    Written(String),
 }
 
 impl At {
@@ -47,6 +49,7 @@ impl At {
                 };
                 read_limited(archive.by_index(*index).map_err(package::from_zip)?, limit)
             }
+            Self::Written(text) => read_limited(text.as_bytes(), limit),
         }
     }
 }
@@ -116,30 +119,34 @@ pub(crate) fn of_game(
 ) -> Result<(GameFormat, Vec<GameFile>), PackageError> {
     let image = match kind.system {
         System::Of(system) => return Ok((kind.format(system), Vec::new())),
+        System::N3dsTitle => {
+            encryption::check(entry, folder)?;
+            return Ok((kind.format(SystemId::N3ds), Vec::new()));
+        }
+        System::Set => return Ok((GameFormat::SET, discs::of_list(name, folder)?)),
         System::InDisc(image) => image,
     };
-    let files = match image {
-        Image::Cue => distinct(cue::files(name, folder)?)?,
-        Image::Iso | Image::Cso | Image::Chd => Vec::new(),
+    let (system, files) = discs::of_disc(image, name, entry, folder)?;
+    let files = match files.len() {
+        1 => Vec::new(),
+        _ => distinct(files)?,
     };
-    let system = disc::system(image, entry, &files, folder)?
-        .filter(|system| image.systems().contains(system))
-        .ok_or(PackageError::NotRecognised)?;
     Ok((kind.format(system), files))
 }
 
-/// The files of a game, whose paths must not be one another's.
-fn distinct(files: Vec<GameFile>) -> Result<Vec<GameFile>, PackageError> {
+/// The files of a game, if the console can keep them together: under paths that are not one
+/// another's.
+pub(crate) fn distinct(files: Vec<GameFile>) -> Result<Vec<GameFile>, PackageError> {
     // Paths that differ by case alone would be one file to some games.
     let mut paths = HashSet::new();
-    let distinct = files
+    let together = files
         .iter()
-        .all(|file| paths.insert(file.path.to_lowercase()));
+        .all(|file| is_storable(&file.path) && paths.insert(file.path.to_lowercase()));
     let in_a_file = |path: &String| {
         path.match_indices('/')
             .any(|(end, _)| paths.contains(&path[..end]))
     };
-    if !distinct || paths.iter().any(in_a_file) {
+    if !together || paths.iter().any(in_a_file) {
         return Err(PackageError::NotRecognised);
     }
     Ok(files)
@@ -260,14 +267,14 @@ impl Folder for DriveFolder<'_> {
                     .map_err(package::from_io)?;
                 read_limited(file, limit)
             }
-            At::Entry(_) => Err(PackageError::NotRecognised),
+            At::Entry(_) | At::Written(_) => Err(PackageError::NotRecognised),
         }
     }
 
     fn system_of_chd(&mut self, file: &Found) -> Result<Option<SystemId>, PackageError> {
         match &file.at {
             At::File(path) => self.disc_reader.system(path),
-            At::Entry(_) => Ok(None),
+            At::Entry(_) | At::Written(_) => Ok(None),
         }
     }
 }

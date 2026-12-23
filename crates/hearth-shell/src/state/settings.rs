@@ -8,7 +8,7 @@ use hearth_games::{ButtonLayout, Picture, Surround};
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};
 use crate::language::Language;
-use crate::settings::{Preferences, ScreenOff, SleepAfter, UiScale};
+use crate::settings::{Preferences, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 
 /// The rows of the page of the date and the time.
 pub(super) const CLOCK_ROWS: [Edited; 2] = [Edited::Date, Edited::Time];
@@ -19,6 +19,12 @@ pub(super) struct Conditions {
     /// Whether there is a choice of screens.
     pub(super) screen_choice: bool,
     pub(super) can_sleep: bool,
+    /// Whether there is a sound output.
+    pub(super) volume: bool,
+    /// Whether the console has a screen of its own.
+    pub(super) panel: bool,
+    /// Whether the picture of games fills the screen.
+    pub(super) screen_filled: bool,
     /// Whether there is a port for a network cable.
     pub(super) wired: bool,
     /// Whether there is a Wi-Fi adapter.
@@ -77,7 +83,10 @@ impl Section {
             .filter(|row| row.section() == self)
             .filter(|row| match row {
                 SettingsRow::Screen => conditions.screen_choice,
-                SettingsRow::SleepAfter => conditions.can_sleep,
+                SettingsRow::Volume => conditions.volume,
+                SettingsRow::SleepAfter => conditions.can_sleep && conditions.panel,
+                SettingsRow::SleepAfterOnTv => conditions.can_sleep,
+                SettingsRow::Surround => !conditions.screen_filled,
                 SettingsRow::PairController => conditions.bluetooth,
                 SettingsRow::AirplaneMode => conditions.radio,
                 SettingsRow::Bluetooth => conditions.bluetooth && conditions.airplane_mode,
@@ -96,14 +105,19 @@ impl Section {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SettingsRow {
     InterfaceSize,
+    ReducedMotion,
     ScreenOff,
-    /// Shows where the console can sleep.
+    /// Shows where the console can sleep and has a screen of its own.
     SleepAfter,
-    Picture,
-    Surround,
-    FillScreen,
+    /// Shows where the console can sleep.
+    SleepAfterOnTv,
     /// Which screens are on; shows while there is a choice.
     Screen,
+    Picture,
+    FillScreen,
+    /// Shows while the picture may leave a part of the screen empty.
+    Surround,
+    Volume,
     InterfaceSounds,
     ButtonsInGames,
     Vibration,
@@ -129,7 +143,6 @@ pub enum SettingsRow {
     TimeZone,
     DateAndTime,
     TimeFormat,
-    ReducedMotion,
     SystemUpdate,
     About,
     FactoryReset,
@@ -146,6 +159,8 @@ pub enum RowKind {
     Page(Page),
     /// A opens the lists of the time zones, once they are read.
     TimeZones,
+    /// A opens the stage of the update, on the step it is at.
+    SystemUpdate,
     /// A opens the page of a network, or joins it.
     Network,
     /// A asks for a network's name.
@@ -161,7 +176,6 @@ pub enum Page {
     Language,
     /// The date and the time, edited there.
     DateAndTime,
-    SystemUpdate,
     About,
     /// That of a controller or a keyboard paired.
     Device,
@@ -171,14 +185,17 @@ pub enum Page {
 
 impl SettingsRow {
     /// But for the networks and the devices.
-    const ALL: [Self; 25] = [
+    const ALL: [Self; 27] = [
         Self::InterfaceSize,
+        Self::ReducedMotion,
         Self::ScreenOff,
         Self::SleepAfter,
-        Self::Picture,
-        Self::Surround,
-        Self::FillScreen,
+        Self::SleepAfterOnTv,
         Self::Screen,
+        Self::Picture,
+        Self::FillScreen,
+        Self::Surround,
+        Self::Volume,
         Self::InterfaceSounds,
         Self::ButtonsInGames,
         Self::Vibration,
@@ -193,7 +210,6 @@ impl SettingsRow {
         Self::TimeZone,
         Self::DateAndTime,
         Self::TimeFormat,
-        Self::ReducedMotion,
         Self::SystemUpdate,
         Self::About,
         Self::FactoryReset,
@@ -202,13 +218,15 @@ impl SettingsRow {
     fn section(self) -> Section {
         match self {
             Self::InterfaceSize
+            | Self::ReducedMotion
             | Self::ScreenOff
             | Self::SleepAfter
+            | Self::SleepAfterOnTv
             | Self::Picture
-            | Self::Surround
             | Self::FillScreen
+            | Self::Surround
             | Self::Screen => Section::Display,
-            Self::InterfaceSounds => Section::Sound,
+            Self::Volume | Self::InterfaceSounds => Section::Sound,
             Self::ButtonsInGames | Self::Vibration | Self::PairController | Self::Device(_) => {
                 Section::Controllers
             }
@@ -223,9 +241,7 @@ impl SettingsRow {
             | Self::TimeZone
             | Self::DateAndTime
             | Self::TimeFormat => Section::Region,
-            Self::ReducedMotion | Self::SystemUpdate | Self::About | Self::FactoryReset => {
-                Section::System
-            }
+            Self::SystemUpdate | Self::About | Self::FactoryReset => Section::System,
         }
     }
 
@@ -234,9 +250,11 @@ impl SettingsRow {
             Self::InterfaceSize
             | Self::ScreenOff
             | Self::SleepAfter
+            | Self::SleepAfterOnTv
             | Self::Picture
             | Self::Surround
             | Self::Screen
+            | Self::Volume
             | Self::ButtonsInGames
             | Self::KeyboardLayout
             | Self::TimeFormat => RowKind::Value,
@@ -255,7 +273,7 @@ impl SettingsRow {
             Self::Language => RowKind::Page(Page::Language),
             Self::TimeZone => RowKind::TimeZones,
             Self::DateAndTime => RowKind::Page(Page::DateAndTime),
-            Self::SystemUpdate => RowKind::Page(Page::SystemUpdate),
+            Self::SystemUpdate => RowKind::SystemUpdate,
             Self::About => RowKind::Page(Page::About),
             Self::FactoryReset => RowKind::Page(Page::FactoryReset),
         }
@@ -265,14 +283,17 @@ impl SettingsRow {
 impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
     /// the first, and switches a toggle. The displays keep the Screen row's,
-    /// NetworkManager those of the network, airplane mode has parts of its
-    /// own, and those of the keyboard layout and of the time format are at
-    /// first the language's.
+    /// the sound server the volume, NetworkManager those of the network,
+    /// airplane mode has parts of its own, and those of the keyboard layout and
+    /// of the time format are at first the language's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
             SettingsRow::ScreenOff => cycle(&mut self.screen_off, &ScreenOff::ALL, forward),
             SettingsRow::SleepAfter => cycle(&mut self.sleep_after, &SleepAfter::ALL, forward),
+            SettingsRow::SleepAfterOnTv => {
+                cycle(&mut self.sleep_after_on_tv, &SleepAfterOnTv::ALL, forward);
+            }
             SettingsRow::Picture => cycle(
                 &mut self.picture.picture,
                 &[Picture::Sharp, Picture::Soft, Picture::Original],
@@ -293,6 +314,7 @@ impl Preferences {
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::Screen
+            | SettingsRow::Volume
             | SettingsRow::PairController
             | SettingsRow::Device(_)
             | SettingsRow::AirplaneMode
@@ -337,9 +359,6 @@ pub enum Place {
     Language(Language),
     /// On the page of the date and the time, on one of them.
     DateAndTime(Edited),
-    /// On the System update page, in place of the content column: on its row
-    /// while it has one.
-    Update,
     /// On the stage of the update, in place of the whole screen.
     UpdateStage {
         step: UpdateStep,
@@ -400,7 +419,6 @@ impl SettingsScreen {
         self.place = match page {
             Page::Language => Place::Language(language),
             Page::DateAndTime => Place::DateAndTime(CLOCK_ROWS[0]),
-            Page::SystemUpdate => Place::Update,
             Page::About => Place::About,
             Page::Device => Place::Device,
             Page::FactoryReset => Place::FactoryReset(ResetButton::Back),
@@ -430,7 +448,6 @@ impl SettingsScreen {
             | Place::Rows
             | Place::Device
             | Place::Pairing
-            | Place::Update
             | Place::UpdateStage { .. }
             | Place::About => None,
         };
@@ -553,6 +570,9 @@ mod tests {
     const ALL: Conditions = Conditions {
         screen_choice: true,
         can_sleep: true,
+        volume: true,
+        panel: true,
+        screen_filled: false,
         wired: true,
         wifi: true,
         networks: Some(0),
@@ -564,6 +584,9 @@ mod tests {
     const FEW: Conditions = Conditions {
         screen_choice: false,
         can_sleep: false,
+        volume: false,
+        panel: false,
+        screen_filled: false,
         wired: false,
         wifi: false,
         networks: None,
@@ -598,7 +621,7 @@ mod tests {
         assert!(screen.move_section(Direction::Down, FEW));
         assert_eq!(screen.row(FEW), Some(SettingsRow::InterfaceSounds));
         assert!(screen.move_section(Direction::Up, FEW));
-        assert_eq!(screen.row(FEW), Some(SettingsRow::ScreenOff));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::ReducedMotion));
         assert!(!screen.move_section(Direction::Up, FEW));
     }
 
@@ -622,11 +645,13 @@ mod tests {
     #[test]
     fn focus_leaves_the_screen_row_with_it() {
         let mut screen = SettingsScreen::default();
-        while screen.move_row(Direction::Down, ALL) {}
+        while screen.row(ALL) != Some(SettingsRow::Screen) {
+            assert!(screen.move_row(Direction::Down, ALL));
+        }
         assert_eq!(screen.row(ALL), Some(SettingsRow::Screen));
         screen.settle_row(FEW);
-        assert_eq!(screen.row(FEW), Some(SettingsRow::FillScreen));
+        assert_eq!(screen.row(FEW), Some(SettingsRow::Picture));
         screen.settle_row(ALL);
-        assert_eq!(screen.row(ALL), Some(SettingsRow::FillScreen));
+        assert_eq!(screen.row(ALL), Some(SettingsRow::Picture));
     }
 }

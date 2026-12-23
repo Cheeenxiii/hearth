@@ -162,6 +162,12 @@ EVENTS = [
                 effect="nothing: nobody can use the power menu"),
     GlobalEvent("power-key-short", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
                 effect="the notice Wait until <operation> finishes; nothing else"),
+    GlobalEvent("power-key-held", SETUP, target="Power menu",
+                when="not write-in-progress, not request-pending, not no-controller", over=MENU_IF_PLAYING),
+    GlobalEvent("power-key-held", SETUP, when="not write-in-progress, not request-pending, no-controller",
+                effect="nothing: nobody can use the power menu"),
+    GlobalEvent("power-key-held", [SHELL, INSTALLER], target="Notice", when="write-in-progress",
+                effect="the notice Wait until <operation> finishes; nothing else"),
     GlobalEvent("prepare-for-sleep", [SHELL], target=ASLEEP, when="not write-in-progress",
                 effect="logind starts sleep, whoever asked: a Sleep choice, the power key, the sleep timer, the lid",
                 closes_layers=True),
@@ -202,9 +208,9 @@ EVENTS = [
                        "notice USB drive removed · <n> of <total> games imported, which wins over the notice of an "
                        "Update state that reads the same drive"),
     GlobalEvent("update-ready", [SHELL], target="Notice",
-                effect="Settings > System > System update shows Ready with its Restart row"),
+                effect="Settings > System > System update opens Ready"),
     GlobalEvent("update-stopped", [SHELL], target="Notice",
-                effect="Settings > System > System update shows the status line Update stopped"),
+                effect="Settings > System > System update opens Stopped"),
     GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
     GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
     GlobalEvent("secondary-output", [SHELL], target="Companion", effect="an enabled output is not the primary"),
@@ -318,7 +324,9 @@ HOME = [
                     accept("button:Profile", "Open", "Profiles"),
                     accept("tile:Library", "Open", "Home Library", when="more-than-row"),
                     *import_entry("button:Import", "Import"),
-                    accept("button:Settings", "Open", "Settings")]),
+                    accept("button:Settings", "Open", "Settings"),
+                    accept("button:Power", "Open", "Power menu", when="not write-in-progress"),
+                    accept("button:Power", "Open", when="write-in-progress", effect=WAIT_NOTICE)]),
     screen("Home Library", "T2", "experience.md#library", ret="opener",
            actions=[*GAME_ACTIONS,
                     press("Y", "Sort and filter", "Sort and filter", hint_in="header"),
@@ -410,6 +418,8 @@ HOME = [
                                  REQUEST_SLEEP),
                          request("row:Restart", "Choose", "restart", "not write-in-progress")),
                    *held(request("row:Power off", "Choose", "power-off", "not write-in-progress")),
+                   event("sleep-timer", when="sleep-available, not write-in-progress, not request-pending",
+                         effect=REQUEST_SLEEP + ", after 10 s without a press"),
                    event("request-refused", effect="the matching notice; the menu stays")]),
     screen(ASLEEP, "none", "lifecycle.md#sleep-and-wake", "none", "none", back="none", home="none", menu="none",
            phase="sleep", event="prepare-for-sleep",
@@ -426,9 +436,10 @@ HOME = [
                     event("gamepad-found", "No-controller state", effect="the screen comes back, and the gamepad is paired"),
                     event("no-controller",
                           effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
-                                 "mode, or the power key where it asks for no sleep, shows the no-controller state"),
+                                 "mode, or the power key where it does not ask for sleep, shows the no-controller state"),
                     event("power-key-short", "No-controller state",
                           when="no-controller, not sleep-available, not write-in-progress"),
+                    event("power-key-held", "No-controller state", when="no-controller, not write-in-progress"),
                     event("prepare-for-sleep", ASLEEP, closes_layers=True,
                           effect="Asleep replaces Idle, after the layers close as for any sleep")]),
 ]
@@ -456,7 +467,8 @@ PROFILES = [
                     accept("row:Delete profile", "Choose", "Delete profile",
                            when="several-profiles, not profile-in-game")]),
     screen("Profile picture", "T2", "content.md#pictures", "current-value",
-           actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture"), *PICTURE_TABS]),
+           actions=[accept("row:choice", "Choose", "pop", effect="the profile takes the picture"), *PICTURE_TABS],
+           phase=[SHELL, FIRST_BOOT]),
     screen("Add a profile", "T2", "content.md#pictures",
            actions=[accept("row:choice", "Choose",
                            effect="create a profile with the picture and a default name; nothing while one is being "
@@ -472,13 +484,13 @@ PROFILES = [
 ]
 
 SETTINGS_ROWS = [
-    ("Buttons in menus", "Buttons in menus"),
+    ("Button layout", "Button layout"),
     ("Change player order", "Change player order"),
     ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
-    ("System update", "Update page"), ("About", "About"), ("Factory reset", "Factory reset (explain)"),
+    ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
 CONTROLLER_ROWS = [
     accept("row:controller", "Choose", "Controller page", when="controllers-paired"),
@@ -486,6 +498,13 @@ CONTROLLER_ROWS = [
     accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off",
            effect="greyed: notice Bluetooth is off in airplane mode"),
 ]
+UPDATE_STEPS = {
+    "applying": "update-running",
+    "ready": "update-ready, not update-running",
+    "stopped": "update-stopped, not update-running, not update-ready",
+    "found": "update-found, not update-running, not update-ready, not update-stopped",
+    "none": "not update-found, not update-running, not update-ready, not update-stopped",
+}
 NETWORK_ROWS = [
     accept("row:network", "Choose", when="wifi-on, not network-usable",
            effect="greyed: notice that says why the console can't join it"),
@@ -517,6 +536,8 @@ SETTINGS = [
            actions=[accept("row:section", "Choose", when="section-has-focusable-row",
                            effect="enter the content column, as right does"),
                     *(accept(f"row:{row}", "Choose", target) for row, target in SETTINGS_ROWS),
+                    *(accept("row:System update", "Choose", f"Update ({state})", when=when)
+                      for state, when in UPDATE_STEPS.items()),
                     accept("row:Games on the console", "Choose", "Storage games", when="not no-games"),
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
                     *import_entry("row:Import games", "Choose"),
@@ -566,8 +587,9 @@ SETTINGS = [
                    event("text-entered", "pop", when="not text-for-network",
                          effect="the key that ends the entry: the profile takes the text as its name, unless it is the "
                                 "name that shows"),
-                   OPENER_GONE]),
-    page("Buttons in menus", "content.md#buttons-in-menus", fresh="none"),
+                   OPENER_GONE],
+          phase=[SHELL, FIRST_BOOT]),
+    page("Button layout", "content.md#button-layout", fresh="none"),
     page("Change player order", "content.md#change-player-order",
          press("A", "Assign", effect="the controller that pressed A takes the next player number"),
          event("all-assigned", "pop", effect="the new order applies; the Change player order row is focused"),
@@ -613,10 +635,6 @@ SETTINGS = [
                    press("left-right", "", effect="move to the previous or next field"),
                    press("A", "Keep", "pop", effect="write the value through timedated"),
                    event("network-time-set", "pop", effect="the previous value; the network sets the clock")]),
-    page("Update page", "lifecycle.md#update",
-         accept("row:Install version", "Choose", "Update (found)", when="update-found, not update-running, not update-ready"),
-         accept("row:Install version", "Choose", "Update (applying)", when="update-running"),
-         accept("row:Restart", "Choose", "Update (ready)", when="update-ready")),
     page("About", "content.md#about",
          accept("row:Legal notices", "Choose", "Legal notices"),
          accept("row:Open-source licences", "Choose", "Licences")),
@@ -639,14 +657,14 @@ SETTINGS = [
 HELP = accept("button:How to prepare the drive", "Open", "Import help")
 DRIVE_REMOVED = event("drive-removed", "flow-opener", when="read-drive",
                       effect="the drive it reads is gone; notice USB drive removed")
-GO_TO_HOME = accept("button:Go to home", "Go to home", ROOT, clears_stack=True)
+FINISH = accept("button:OK", "OK", "flow-opener")
 MANAGE_STORAGE = "row:Manage storage"
 MANAGE_WHEN = "not selection-fits, not no-games"
 
 
-def import_state(name, *actions, step=None, fresh="primary-action"):
+def import_state(name, *actions, step=None, fresh="primary-action", **kw):
     return Node("Import: " + name, "step", "T4", "content.md#import", fresh, "opener", back="flow-opener",
-                flow="Import", step=step, actions=list(actions))
+                flow="Import", step=step, actions=list(actions), **kw)
 
 
 IMPORT = [
@@ -672,20 +690,23 @@ IMPORT = [
                  *toggle("Include", "Exclude", effect="include or exclude the game"),
                  DRIVE_REMOVED, step=1),
     import_state("Copy", accept("button:Stop importing", "Stop importing", "Stop importing"),
-                 event("copy-done", "Import: Done"),
+                 event("copy-done", "Import: Done",
+                       effect="home's focus goes to the first game imported, for when the import closes; so do the other "
+                              "ends of a copy on screen"),
                  event("drive-removed", "Import: Drive removed", when="read-drive"),
                  event("storage-full", "Import: Storage full"),
                  step=2),
-    import_state("Done", GO_TO_HOME, *text_page_keys(when="long-list"), step=3),
-    import_state("Drive removed", GO_TO_HOME,
+    import_state("Done", FINISH, *text_page_keys(when="long-list"), step=3, back_hint="OK"),
+    import_state("Drive removed", FINISH,
                  event("drive-present", "Import: Choose",
-                       effect="the drive is read again; the games imported are marked Already on the console")),
-    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), GO_TO_HOME,
+                       effect="the drive is read again; the games imported are marked Already on the console"),
+                 back_hint="OK"),
+    import_state("Storage full", accept(MANAGE_STORAGE, "Choose", "Storage games", when=MANAGE_WHEN), FINISH,
                  event("drive-removed", "Import: Drive removed", when="read-drive"),
                  event("space-freed", "Import: Choose", when="read-drive-mounted", on_return=True,
                        effect="return-time: Manage storage closes and the games not imported fit; Choose shows them "
                               "selected"),
-                 fresh="first"),
+                 fresh="first", back_hint="OK"),
     dialog("Stop importing", "content.md#import",
            accept("button:Stop", "Stop", "Import: Done", closes_layers=True,
                   effect="discard the game being copied; Done replaces Copy")),
@@ -720,9 +741,12 @@ FIRST_BOOT_FLOW = [
                     press("left-right", "Adjust", on="row:Time format", effect="cycle 24-hour, 12-hour"),
                     accept("button:Next", "Next", "First boot: Interface size")),
     first_boot_step("Interface size", 4, "current-value",
-                    accept("row:size", "Choose", "First boot: Your games", effect="apply the size"),
+                    accept("row:size", "Choose", "First boot: Your profile", effect="apply the size"),
                     ret="current-value"),
-    first_boot_step("Your games", 5, "primary-action",
+    first_boot_step("Your profile", 5, "primary-action",
+                    accept("row:Name", "Choose", "Text entry"), accept("row:Picture", "Choose", "Profile picture"),
+                    accept("button:Next", "Next", "First boot: Your games")),
+    first_boot_step("Your games", 6, "primary-action",
                     *import_entry("button:Import <n> games", "Import <n> games", when="drive-with-games", copying=False,
                                   clears_stack=True, effect="finish first boot"),
                     accept("button:Go to home", "Go to home", ROOT, clears_stack=True, effect="finish first boot"),
@@ -751,7 +775,10 @@ INSTALLER_FLOW = [
                    accept("row:drive", "Choose", when="several-drives", effect="select the drive")),
     installer_step("No drive", 2, "primary-action", *POWER_OFF),
     dialog("Installer: Confirm", "lifecycle.md#installation",
-           accept("button:Erase and install", "Erase and install", "Installer: Installing", closes_layers=True),
+           accept("button:Erase and install", "Erase and install", "Installer: Installing", when="not battery-low",
+                  closes_layers=True),
+           accept("button:Erase and install", "Erase and install", "pop", when="battery-low",
+                  effect="notice Connect the charger to install"),
            phase=INSTALLER),
     installer_step("Installing", 2, "none",
                    event("install-done", "Installer: Done"), event("install-failed", "Installer: Failed"),
@@ -760,7 +787,12 @@ INSTALLER_FLOW = [
                    back_reason="The installation is complete and the only forward action is Power off, "
                                "which B must never trigger."),
     installer_step("Failed", 2, "primary-action",
-                   *held(accept("button:Try again", "Try again", "Installer: Installing", when="not battery-low"),
+                   *held(accept("button:Try again", "Try again", "Installer: Installing",
+                                when="not battery-low, not chosen-drive-gone"),
+                         accept("button:Try again", "Try again", "Installer: Choose",
+                                when="not battery-low, chosen-drive-gone, not no-internal-drive"),
+                         accept("button:Try again", "Try again", "Installer: No drive",
+                                when="not battery-low, chosen-drive-gone, no-internal-drive"),
                          accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE)),
                    *POWER_OFF),
 ]
@@ -774,11 +806,17 @@ def update_state(name, fresh, *actions, **kw):
 
 
 UPDATE_FLOW = [
+    update_state("none", "none",
+                 event("update-found", "Update (found)", effect="a drive that is connected holds an update")),
     update_state("found", "primary-action",
                  accept("button:Update", "Update", "Update (applying)", when="not battery-low"),
                  accept("button:Update", "Update", when="battery-low",
                         effect="greyed: notice Connect the charger to update"),
-                 LATER, DRIVE_REMOVED, back_hint="Later"),
+                 LATER,
+                 event("drive-removed", "Update (none)", when="read-drive, not other-update"),
+                 event("drive-removed", "Update (found)", when="read-drive, other-update",
+                       effect="the update of another drive"),
+                 back_hint="Later"),
     update_state("applying", "none",
                  event("update-ready", "Update (ready)"),
                  event("update-stopped", "Update (stopped)", effect="a verification or write error"),

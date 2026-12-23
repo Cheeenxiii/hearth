@@ -20,6 +20,8 @@ const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_READY: Event = shell("the update is ready");
+const INSTALLABLE_DISKS: Event = shell("internal disks");
+const INSTALLED: Event = shell("installed");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
 
@@ -93,8 +95,9 @@ const fn compositor(
 /// The steps of a new console's first boot, by the name the shell records each under once
 /// it is done, and what takes each on, from the focus it starts with: A on the language, A
 /// twice to check the controller and go on, down to Next under the clock's rows, A on the
-/// size, and A on Go to home, or on Import with games on a drive.
-const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
+/// size, A on Next under the profile, and A on Go to home, or on Import with games on a
+/// drive.
+const FIRST_BOOT: [(&str, Event, &[Press]); 6] = [
     (
         "language",
         first_boot_step(&[("COMPLETED", "Language")]),
@@ -116,6 +119,11 @@ const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
         &[Press::A],
     ),
     (
+        "profile",
+        first_boot_step(&[("COMPLETED", "Profile")]),
+        &[Press::A],
+    ),
+    (
         "games",
         first_boot_step(&[("COMPLETED", "Games")]),
         &[Press::A],
@@ -131,6 +139,8 @@ const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 /// Waits until an update is written to the disk.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Waits until the system is copied to a disk.
+const INSTALLATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
@@ -167,6 +177,18 @@ impl Driver {
     }
 
     fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
+        let mut driver = Self::plug_in_after(events, handheld)?;
+        driver.complete_first_boot()?;
+        Ok(driver)
+    }
+
+    /// As `start`, on the installation medium, up to its choice of the language, once the
+    /// shell has found the disk of the console.
+    pub fn start_installer(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
+    }
+
+    fn plug_in_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(events, BOOT_TIMEOUT)?;
         let mut driver = Self {
@@ -177,7 +199,6 @@ impl Driver {
         if handheld {
             driver.wait(&[CONTROLLERS_REORDERED])?;
         }
-        driver.complete_first_boot()?;
         Ok(driver)
     }
 
@@ -199,6 +220,30 @@ impl Driver {
         Ok(())
     }
 
+    /// From the choice of the language, installs the system in French on the only disk of the
+    /// console, with a picture of each screen on the way.
+    pub fn install(&mut self) -> Result<()> {
+        // The languages are in the order of their names: French is last.
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.capture("installer-language")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[first_boot_step(&[("COMPLETED", "Language")])])?;
+        self.capture("installer-disk")?;
+        // Install, which has the focus, then the button of the dialog that erases.
+        self.press_all(&[Press::A, Press::Right])?;
+        self.capture("installer-dialog")?;
+        self.controller.press(Press::A)?;
+        self.capture("installer-writing")?;
+        println!("waiting for: {}", INSTALLED.message);
+        self.journal.wait(&[INSTALLED], INSTALLATION_TIMEOUT)?;
+        self.capture("installer-done")
+    }
+
+    /// Restarts the console, as removing the medium and turning it on again would.
+    pub fn restart(&self) -> Result<()> {
+        systemctl(&[], &["reboot"])
+    }
+
     /// A on the first game of home's row, which has the focus when home first shows.
     pub fn launch_first_game(&mut self) -> Result<()> {
         self.controller.press(Press::A)?;
@@ -216,7 +261,7 @@ impl Driver {
         self.controller.press(Press::A)?;
         self.wait(&[IMPORT_FINISHED])?;
         self.capture("import-done")?;
-        // Go to home.
+        // OK.
         self.controller.press(Press::A)?;
         self.capture("home-imported")
     }
@@ -278,8 +323,8 @@ impl Driver {
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, its row, then Update on the stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A, Press::A])?;
+        // Over Factory reset and About: System update, then Update on its stage.
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }

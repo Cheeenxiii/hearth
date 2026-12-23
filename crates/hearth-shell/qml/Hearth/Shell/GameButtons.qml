@@ -29,7 +29,7 @@ Item {
     readonly property real calloutsLeft: width - metrics.marginX - calloutWidth
     // The left stick is above the D-pad on some controllers, under it on
     // others; their callouts follow, so that no two lines cross.
-    readonly property bool stickFirst: lineEnd(Shell.L3Button).y < drawing.directionsY
+    readonly property bool stickFirst: lineEnd(Controller.L3Button).y < drawing.directionsY
     readonly property var hints: [
         ...(shell.gameLayout === Shell.ConsoleLayout ? [] : [
                 {
@@ -82,7 +82,7 @@ Item {
     }
 
     function isFace(button) {
-        return [Shell.TopButton, Shell.LeftButton, Shell.RightButton, Shell.BottomButton].includes(button);
+        return [Controller.TopButton, Controller.LeftButton, Controller.RightButton, Controller.BottomButton].includes(button);
     }
 
     // The top of the callout `index` rows down, after `gaps` groups.
@@ -147,7 +147,7 @@ Item {
         width: Math.min(room, maxHeight * drawing.width / drawing.height)
         drawing: root.drawing
         litButton: root.focusedButton?.place ?? -1
-        showsSigns: root.shell.buttonLabels !== Shell.Position
+        showsSigns: root.shell.buttonLabels !== Controller.Position
     }
 
     // The face buttons share a line, which ends on the circle around them.
@@ -229,15 +229,15 @@ Item {
 
             Line {
                 // The first of the face buttons has the line of all four.
-                visible: button.place === Shell.TopButton || !root.isFace(button.place)
-                lit: button.isFocused || button.place === Shell.TopButton && root.isFace(root.focusedButton?.place)
+                visible: button.place === Controller.TopButton || !root.isFace(button.place)
+                lit: button.isFocused || button.place === Controller.TopButton && root.isFace(root.focusedButton?.place)
                 onLeft: button.onLeft
                 fromY: callout.y + callout.height / 2
                 end: root.lineEnd(button.place)
 
                 // The lines of the two in the middle come from above.
                 Binding on turnX {
-                    when: button.place === Shell.SelectButton || button.place === Shell.StartButton
+                    when: button.place === Controller.SelectButton || button.place === Controller.StartButton
                     value: controller.pointX(button.onLeft ? root.drawing.leftTurn : root.drawing.rightTurn)
                 }
             }

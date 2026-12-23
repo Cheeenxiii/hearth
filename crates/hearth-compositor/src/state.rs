@@ -113,6 +113,8 @@ pub struct Hearth {
     /// The controllers InputPlumber presents as gamepads, and their player
     /// numbers; the shell's objects of them exist while it is bound.
     pub controllers: Registry,
+    /// Runs while InputPlumber may still bring the controllers back.
+    pub interruption_timer: Option<RegistrationToken>,
     pub keyboards: Keyboards,
     pub controller_objects: HashMap<ControllerId, HearthControllerV1>,
     /// The raw input of one controller, while the shell reads it.
@@ -282,6 +284,7 @@ impl Hearth {
             button_labels: ButtonLabels::Position,
             inputplumber,
             controllers: Registry::default(),
+            interruption_timer: None,
             keyboards: Keyboards::default(),
             controller_objects: HashMap::new(),
             input_stream: None,

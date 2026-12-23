@@ -62,7 +62,10 @@ impl LayoutChoice {
 pub struct Preferences {
     pub ui_scale: UiScale,
     pub screen_off: ScreenOff,
+    /// While the console's own screen shows the picture.
     pub sleep_after: SleepAfter,
+    /// While an external display shows it.
+    pub sleep_after_on_tv: SleepAfterOnTv,
     pub picture: PictureSettings,
     pub buttons_in_games: ButtonLayout,
     /// Whether the interface has sounds.
@@ -96,7 +99,8 @@ impl Default for Preferences {
         Self {
             ui_scale: UiScale::Standard,
             screen_off: ScreenOff::FiveMinutes,
-            sleep_after: SleepAfter::ThirtyMinutes,
+            sleep_after: SleepAfter::TenMinutes,
+            sleep_after_on_tv: SleepAfterOnTv::OneHour,
             picture: PictureSettings::default(),
             buttons_in_games: ButtonLayout::default(),
             interface_sounds: true,
@@ -116,6 +120,7 @@ struct Stored {
     interface_size: UiScale,
     screen_off_after: ScreenOff,
     sleep_after: SleepAfter,
+    sleep_after_on_tv: SleepAfterOnTv,
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
@@ -193,6 +198,7 @@ impl Settings {
             ui_scale: reader.take("interface-size", default.ui_scale),
             screen_off: reader.take("screen-off-after", default.screen_off),
             sleep_after: reader.take("sleep-after", default.sleep_after),
+            sleep_after_on_tv: reader.take("sleep-after-on-tv", default.sleep_after_on_tv),
             picture: PictureSettings {
                 picture: reader.take("picture", default.picture.picture),
                 surround: reader.take("around-the-picture", default.picture.surround),
@@ -239,6 +245,7 @@ impl Settings {
             ui_scale,
             screen_off,
             sleep_after,
+            sleep_after_on_tv,
             picture,
             buttons_in_games,
             interface_sounds,
@@ -252,6 +259,7 @@ impl Settings {
             interface_size: ui_scale,
             screen_off_after: screen_off,
             sleep_after,
+            sleep_after_on_tv,
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
@@ -333,7 +341,7 @@ impl ScreenOff {
     ];
 
     /// In minutes; none for never.
-    pub fn minutes(self) -> Option<u8> {
+    pub fn minutes(self) -> Option<u16> {
         match self {
             Self::OneMinute => Some(1),
             Self::TwoMinutes => Some(2),
@@ -345,32 +353,74 @@ impl ScreenOff {
     }
 }
 
-/// The values of "Sleep after".
+/// The values of "Sleep after on this screen".
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SleepAfter {
+    OneMinute,
+    ThreeMinutes,
+    FiveMinutes,
     TenMinutes,
     ThirtyMinutes,
-    OneHour,
     Never,
 }
 
 impl SleepAfter {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
+        Self::OneMinute,
+        Self::ThreeMinutes,
+        Self::FiveMinutes,
         Self::TenMinutes,
         Self::ThirtyMinutes,
-        Self::OneHour,
         Self::Never,
     ];
 
     /// In minutes; none for never.
-    pub fn minutes(self) -> Option<u8> {
+    pub fn minutes(self) -> Option<u16> {
         match self {
+            Self::OneMinute => Some(1),
+            Self::ThreeMinutes => Some(3),
+            Self::FiveMinutes => Some(5),
             Self::TenMinutes => Some(10),
             Self::ThirtyMinutes => Some(30),
-            Self::OneHour => Some(60),
             Self::Never => None,
         }
+    }
+}
+
+/// The values of "Sleep after on a TV".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SleepAfterOnTv {
+    OneHour,
+    TwoHours,
+    ThreeHours,
+    SixHours,
+    TwelveHours,
+    Never,
+}
+
+impl SleepAfterOnTv {
+    pub const ALL: [Self; 6] = [
+        Self::OneHour,
+        Self::TwoHours,
+        Self::ThreeHours,
+        Self::SixHours,
+        Self::TwelveHours,
+        Self::Never,
+    ];
+
+    /// In minutes; none for never.
+    pub fn minutes(self) -> Option<u16> {
+        let hours = match self {
+            Self::OneHour => 1,
+            Self::TwoHours => 2,
+            Self::ThreeHours => 3,
+            Self::SixHours => 6,
+            Self::TwelveHours => 12,
+            Self::Never => return None,
+        };
+        Some(hours * 60)
     }
 }
 
@@ -391,7 +441,8 @@ mod tests {
         settings.preferences = Preferences {
             ui_scale: UiScale::Larger,
             screen_off: ScreenOff::Never,
-            sleep_after: SleepAfter::OneHour,
+            sleep_after: SleepAfter::ThirtyMinutes,
+            sleep_after_on_tv: SleepAfterOnTv::TwelveHours,
             picture: PictureSettings {
                 picture: Picture::Original,
                 surround: Surround::Blurred,
@@ -458,6 +509,7 @@ later = "a setting of a newer version"
 interface-size = "large"
 screen-off-after = "two-minutes"
 sleep-after = "never"
+sleep-after-on-tv = "two-hours"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
@@ -502,6 +554,7 @@ layout = "original"
                 ui_scale: UiScale::Large,
                 screen_off: ScreenOff::TwoMinutes,
                 sleep_after: SleepAfter::Never,
+                sleep_after_on_tv: SleepAfterOnTv::TwoHours,
                 picture: PictureSettings {
                     picture: Picture::Sharp,
                     surround: Surround::Blurred,

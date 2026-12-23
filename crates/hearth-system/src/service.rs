@@ -1,9 +1,8 @@
 //! Integration with the systemd service manager.
 //!
-//! The shell runs as `hearth-shell.service` (`Type=notify`). It reports
-//! readiness once the first frame that shows the first screen is committed,
-//! and pings the watchdog from a timer of the Qt event loop, so a hung event
-//! loop gets the shell restarted.
+//! The shell and the recovery client run as units of `Type=notify`. Each
+//! reports readiness, and pings the watchdog from a timer of the Qt event
+//! loop, so a hung event loop gets the program restarted.
 
 use std::time::Duration;
 
@@ -22,13 +21,13 @@ fn ping_interval_ms(timeout: Duration) -> i32 {
         .max(1)
 }
 
-/// Called by the controller on the first frame of the first screen.
+/// Reports readiness, once what the program is for is up.
 pub fn notify_ready() {
     notify(NotifyState::Ready);
     tracing::info!("ready");
 }
 
-/// Called by the host's watchdog timer.
+/// Pings the watchdog.
 pub fn notify_watchdog() {
     notify(NotifyState::Watchdog);
 }

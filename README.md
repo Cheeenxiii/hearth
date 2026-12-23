@@ -32,11 +32,11 @@ Classic games are its first library. They start from the home screen, wait for y
 <td valign="top"><b>Add games from a USB drive.</b> Plug it in, choose the games, and they are copied to the console.</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/first-boot.png" alt="The date and time step of the first boot, the third of five"></td>
+<td width="50%"><img src="docs/images/first-boot.png" alt="The date and time step of the first boot, the third of six"></td>
 <td width="50%"><img src="docs/images/settings.png" alt="The settings, open on Display, with Controllers, Language and region, and System below it"></td>
 </tr>
 <tr>
-<td valign="top"><b>Ready in five steps.</b> Language, controller, clock, interface size, games: the first boot takes you to the home screen.</td>
+<td valign="top"><b>Ready in six steps.</b> Language, controller, clock, interface size, profile, games: the first boot takes you to the home screen.</td>
 <td valign="top"><b>Settings in plain words.</b> The picture, the controllers, the language and the clock, without a technical menu.</td>
 </tr>
 </table>

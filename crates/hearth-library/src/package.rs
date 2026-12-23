@@ -57,6 +57,9 @@ pub(crate) enum PackageError {
     /// (encrypted, compressed with a method other than deflate, too many entries).
     #[error("not a recognised game")]
     NotRecognised,
+    /// A game that the keys of its console still protect.
+    #[error("encrypted game")]
+    Encrypted,
     /// The drive could not be read.
     #[error("unreadable")]
     Unreadable,
@@ -179,14 +182,14 @@ pub(crate) fn read_package(
     })
 }
 
-/// The game files of a ZIP archive that is not a package, for `systems`, each with the
-/// image beside it in the archive, if any. Entries under a system folder (`__MACOSX/`,
-/// hidden folders) or with a system name are skipped, as on the drive itself. Also
-/// whether the drive gave every entry: one that it failed to read is left out.
+/// The game files of a ZIP archive that is not a package, for `systems`, and the images it
+/// holds. Entries under a system folder (`__MACOSX/`, hidden folders) or with a system name
+/// are skipped, as on the drive itself. Also whether the drive gave every entry: one that
+/// it failed to read is left out.
 pub(crate) fn games(
     archive: &mut Archive,
     systems: &[SystemId],
-) -> (Vec<(Entry, Option<Cover>)>, bool) {
+) -> (Vec<Entry>, Images<usize>, bool) {
     let mut images = Images::default();
     let mut read = true;
     let mut games = Vec::new();
@@ -217,18 +220,7 @@ pub(crate) fn games(
             None => images.add(&name, index),
         }
     }
-    let games = games
-        .into_iter()
-        .map(|entry| {
-            let cover = images.beside(&entry.name).map(|(&index, art)| Cover {
-                at: At::Entry(index),
-                art,
-                declared: false,
-            });
-            (entry, cover)
-        })
-        .collect();
-    (games, read)
+    (games, images, read)
 }
 
 /// Every file of an archive by its name with `/` as separator, for the games that need

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // A list of ChoiceRows, each as high as the tallest. The list is as high as its
 // rows and at most `maxHeight`, past which it scrolls.
@@ -11,7 +10,7 @@ RowList {
 
     required property bool showsFocus
     required property real maxHeight
-    // A `{ player, text, detail, value, checked }` for each row; all but the
+    // A `{ player, icon, text, detail, value, checked }` for each row; all but the
     // text may be left out.
     required property var rows
     property color checkColor: Tokens.textPrimary
@@ -36,6 +35,7 @@ RowList {
             height: root.tallest
             metrics: root.metrics
             player: modelData.player ?? 0
+            icon: modelData.icon ?? ""
             text: modelData.text
             detail: modelData.detail ?? ""
             value: modelData.value ?? ""

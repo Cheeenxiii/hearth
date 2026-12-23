@@ -1,4 +1,5 @@
 import QtQuick
+import Hearth.Design
 import Hearth.Shell
 
 // The time of day, hours and minutes in the locale's hour cycle.

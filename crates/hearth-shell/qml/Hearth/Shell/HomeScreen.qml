@@ -3,14 +3,14 @@ import Hearth.Design
 import Hearth.Shell
 
 // What the primary output shows: the recent row, the library, Settings, the
-// first boot, Import, Profiles or a page of the options of a game, and the
-// panel and dialogs over them. A launch stays on home: the chosen tile keeps
-// its place.
+// installer, the first boot, Import, Profiles or a page of the options of a
+// game, and the panel and dialogs over them. A launch stays on home: the
+// chosen tile keeps its place.
 WindowContent {
     id: root
 
-    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.FirstBoot, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !shell.firstBootOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
     // Whether a page of the options panel is open over home.
     readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
@@ -20,6 +20,7 @@ WindowContent {
     readonly property bool pairingOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtPairing
     readonly property bool stageOpen: resetOpen || updateOpen || pairingOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
+    readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
@@ -172,6 +173,26 @@ WindowContent {
         confirmGlyph: hintBar.glyph(HintBar.Accept)
         enabled: root.shell.firstBootOpen
         opacity: root.shell.firstBootOpen ? 1 : 0
+        visible: opacity > 0 && !textEntry.covers
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
+        }
+    }
+
+    InstallerView {
+        id: installer
+
+        anchors.fill: parent
+        shell: root.shell
+        metrics: metrics
+        active: root.takesFocus && root.shell.installerOpen
+        showsFocus: root.showsFocus
+        enabled: root.shell.installerOpen
+        opacity: root.shell.installerOpen ? 1 : 0
         visible: opacity > 0
 
         Behavior on opacity {
@@ -293,18 +314,12 @@ WindowContent {
             showsFocus: root.showsFocus
         }
 
-        ControllerStatus {
-            visible: (root.stageOpen || root.shell.importOpen || root.shell.firstBootOpen) && root.shell.players.length > 0
-            metrics: metrics
-            players: root.shell.players
-        }
-
         UiText {
-            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && !root.shell.firstBootOpen
+            visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
             metrics: metrics
             textStyle: UiText.Title
             text: {
-                if (root.shell.profilesOpen)
+                if (root.shell.profilesOpen || firstBoot.picturesOpen)
                     return profiles.title;
                 if (root.shell.detailsOpen)
                     return qsTr("Game details");
@@ -364,6 +379,8 @@ WindowContent {
             };
             if (root.shell.firstBootOpen)
                 return firstBoot.hints;
+            if (root.shell.installerOpen)
+                return installer.hints;
             const options = {
                 button: HintBar.Menu,
                 //: What a button does: opens the options of the focused game.
@@ -485,29 +502,36 @@ WindowContent {
         active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
-    CriticalBattery {
+    InstallDialog {
         shell: root.shell
         metrics: metrics
-        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
+        disk: installer.chosenDisk
+        active: root.shell.screen === Shell.InstallerScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     ForgetNetworkDialog {
         shell: root.shell
         metrics: metrics
         network: settings.network
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     JoinDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     JoinFailedDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    CriticalBattery {
+        shell: root.shell
+        metrics: metrics
+        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
     }
 
     ForgetDeviceDialog {

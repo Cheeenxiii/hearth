@@ -20,20 +20,21 @@ use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
+use hearth_shell::installation::Found;
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
 use hearth_shell::paths::{AVATARS_DIR, CATALOG_DIR, Paths};
 use hearth_shell::profiles;
-use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, clock, drives, first_boot, logind, sounds, updates, upower};
+use hearth_shell::{
+    audio, backlight, clock, drives, first_boot, installation, logind, sounds, updates, upower,
+};
+use hearth_system::{journal, service};
 use hearth_wireless::{bluetooth, network};
 use tracing::{error, info, warn};
-use tracing_subscriber::EnvFilter;
-use tracing_subscriber::prelude::*;
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -62,10 +63,18 @@ struct Cli {
     /// USB drive that holds one.
     #[arg(long, value_name = "LINK", default_value = updates::SOURCE)]
     updates: PathBuf,
+
+    /// The kernel command line, which tells the installation medium.
+    #[arg(long, value_name = "FILE", default_value = installation::KERNEL_COMMAND_LINE)]
+    kernel_command_line: PathBuf,
+
+    /// What the installer shares with the unit that installs the system.
+    #[arg(long, value_name = "DIR", default_value = installation::DIRECTORY)]
+    installation: PathBuf,
 }
 
 fn main() -> ExitCode {
-    init_logging();
+    journal::init();
     match run(Cli::parse()) {
         Ok(0) => ExitCode::SUCCESS,
         Ok(code) => {
@@ -79,38 +88,19 @@ fn main() -> ExitCode {
     }
 }
 
-/// Logs to the journal when started by systemd with its output on the
-/// journal (`JOURNAL_STREAM` is set), else to stderr. In the journal, a
-/// field keeps its own name, upper-cased (`GAME`), as the shell contract
-/// says.
-fn init_logging() {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let journal = std::env::var_os("JOURNAL_STREAM")
-        .is_some()
-        .then(|| tracing_journald::layer().ok())
-        .flatten()
-        .map(|layer| layer.with_field_prefix(None));
-    let registry = tracing_subscriber::registry().with(filter);
-    match journal {
-        Some(journal) => registry.with(journal).init(),
-        None => registry
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_writer(std::io::stderr)
-                    .with_ansi(false),
-            )
-            .init(),
-    }
-}
-
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(
+    let mut paths = Paths::new(
         cli.engines,
         cli.catalog,
         cli.disc_reader,
         cli.avatars,
         &cli.data_dir,
     );
+    let installs = installation::is_offered(&cli.kernel_command_line)
+        .context("cannot read the kernel command line")?;
+    if installs {
+        paths.first_boot = installation::first_boot_record(&cli.installation);
+    }
     let avatars = paths.avatars.clone();
     let settings = Settings::load(&paths.settings);
 
@@ -126,6 +116,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (network, network_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
+    let (installer, disks) = async_channel::unbounded();
+    let under_way = installer.clone();
     let finds = Finds::default();
     let supervised = settings.clone();
     let update_files = updates::Files {
@@ -138,7 +130,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
-                let (opened, language) = future::join(open(&paths), language::current()).await;
+                let (opened, language, installation) =
+                    future::join3(open(&paths), language::current(), async {
+                        if installs {
+                            Some(installation::found().await)
+                        } else {
+                            None
+                        }
+                    })
+                    .await;
                 let Ok(qt_thread) = controller_ready.recv() else {
                     return;
                 };
@@ -173,7 +173,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     Ok(language) => report(Input::Language(language)),
                     Err(error) => error!(%error, "cannot read the system locale"),
                 }
-                if let Some(step) = first_step {
+                if let Some(found) = installation {
+                    if let Found::UnderWay(disk) = &found
+                        && under_way.try_send(disk.clone()).is_err()
+                    {
+                        error!("nothing follows the installation");
+                    }
+                    report(Input::Installer(found));
+                } else if let Some(step) = first_step {
                     report(Input::FirstBoot(step));
                 }
                 report(Input::LibraryOpened {
@@ -208,6 +215,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let language_answer = report.clone();
                 let clock_answer = report.clone();
                 let zone_report = report.clone();
+                let followed = if installs {
+                    drives::Kind::Installable
+                } else {
+                    drives::Kind::Usb
+                };
+                let install_report = report.clone();
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
                 let follow_system = future::join5(
@@ -234,7 +247,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     ),
                     future::join4(
                         importer.serve(imports),
-                        drives::follow(report.clone()),
+                        future::join(
+                            installation::serve(cli.installation, disks, move |report| {
+                                install_report(Input::Installation(report));
+                            }),
+                            drives::follow(followed, report.clone()),
+                        ),
                         bluetooth::serve(bluetooth_commands, move |event| {
                             bluetooth_report(Input::Bluetooth(event));
                         }),
@@ -272,6 +290,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         clock,
         importer,
         updates,
+        installer,
         bluetooth,
         network,
     };

@@ -271,6 +271,46 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The time after which the service manager ends a game without a sign of life,
+/// as `hearth-emu` asks for it.
+const WATCHDOG: Duration = Duration::from_secs(10);
+
+#[test]
+fn a_running_and_a_paused_game_ping_the_watchdog_they_ask_for() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    game.wait_notification("WATCHDOG_USEC=10000000")?;
+    for paused in [false, true] {
+        if paused {
+            client.pause()?;
+        }
+        // One sign of life may have been sent before the pause.
+        for _ in 0..3 {
+            let ping = game.notification(Instant::now() + WATCHDOG / 2)?;
+            ensure!(ping.as_deref() == Some("WATCHDOG=1"), "{ping:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_game_that_never_ends_a_frame_stops_pinging_the_watchdog() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with(test_core::HANGING_CONTENT)?;
+    game.wait_notification("READY=1")?;
+    game.wait_notification("WATCHDOG_USEC=10000000")?;
+    game.show()?;
+    // The game hangs at its second second.
+    let hung = Instant::now() + WATCHDOG;
+    while let Some(ping) = game.notification(Instant::now() + WATCHDOG)? {
+        ensure!(ping == "WATCHDOG=1" && Instant::now() < hung, "{ping:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn sigterm_writes_the_save_and_exits_normally() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -353,8 +393,9 @@ fn a_request_during_the_wait_for_placement_is_answered_after_it() -> anyhow::Res
         "the game to wait for its placement",
     )?;
     thread::scope(|scope| -> anyhow::Result<()> {
-        let paused = scope.spawn(|| -> anyhow::Result<String> {
-            let client = GameClient::connect(game.control_socket())?;
+        let socket = game.control_socket();
+        let paused = scope.spawn(move || -> anyhow::Result<String> {
+            let client = GameClient::connect(socket)?;
             client.pause()?;
             client.state()
         });
@@ -749,6 +790,58 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
     client.set_picture("sharp")?;
     client.set_surround("black")?;
     client.set_fill_screen(false)?;
+    Ok(())
+}
+
+#[test]
+fn a_disc_chosen_while_paused_goes_in_once_resumed() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!((client.discs()?, client.disc()?) == (3, 1));
+    for refused in [client.set_disc(0), client.set_disc(4)] {
+        ensure!(
+            matches!(&refused, Err(zbus::Error::FDO(error))
+                if matches!(**error, zbus::fdo::Error::InvalidArgs(_))),
+            "{refused:?}"
+        );
+    }
+
+    client.pause()?;
+    client.set_disc(2)?;
+    ensure!(client.disc()? == 2);
+    thread::sleep(Duration::from_millis(200));
+    ensure!(!game.log().contains("lid open"), "the game cannot see it");
+    let resumed = Instant::now();
+    client.resume()?;
+    wait_until(
+        || game.log().contains("lid closed on disc 2"),
+        "disc 2 to go in",
+    )?;
+    ensure!(resumed.elapsed() >= Duration::from_millis(2_900));
+
+    client.set_disc(3)?;
+    ensure!(!client.disc_error()?);
+    wait_until(
+        || client.disc_error().is_ok_and(|failed| failed),
+        "the change to fail",
+    )?;
+    ensure!(client.disc()? == 2, "the disc before is back");
+    ensure!(game.log().matches("lid closed on disc 2").count() == 2);
+    client.set_disc(2)?;
+    ensure!(!client.disc_error()?);
+    Ok(())
+}
+
+#[test]
+fn a_game_of_one_disc_has_none_to_change() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    ensure!((client.discs()?, client.disc()?) == (0, 0));
+    ensure!(client.set_disc(1).is_err());
     Ok(())
 }
 

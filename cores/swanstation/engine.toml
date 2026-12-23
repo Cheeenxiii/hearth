@@ -17,6 +17,8 @@ exec = [
     # Two DualShocks, which start in digital mode.
     "--controller", "1=261",
     "--controller", "2=261",
+    # One memory card for all the discs of a game, kept by the host.
+    "--option", "swanstation_MemoryCards_Card1Type=Libretro",
     # No buttons change the mode of a controller.
     "--option", "swanstation_Controller_AnalogCombo=0",
     "{content}",

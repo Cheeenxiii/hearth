@@ -3,6 +3,7 @@
 use hearth_games::SystemId;
 
 use crate::disc::Image;
+use crate::discs;
 
 /// File extensions of raw game files, lowercase, and what says the system of such a game.
 /// Extensions that say neither the system nor how the file is laid out (`bin`) are not
@@ -17,10 +18,18 @@ const TYPES: &[FileType] = &[
     FileType::of("md", SystemId::Md),
     FileType::of("gen", SystemId::Md),
     FileType::of("nds", SystemId::Nds),
+    FileType::n3ds_title("3ds"),
+    FileType::n3ds_title("cci"),
+    FileType::n3ds_title("cxi"),
+    FileType::n3ds_title("3dsx"),
     FileType::disc("chd", Image::Chd),
     FileType::disc("cue", Image::Cue),
     FileType::disc("cso", Image::Cso),
     FileType::disc("iso", Image::Iso),
+    FileType {
+        extension: discs::LIST_EXTENSION,
+        system: System::Set,
+    },
 ];
 
 /// A type of game file, by its extension.
@@ -35,8 +44,13 @@ pub(crate) struct FileType {
 pub(crate) enum System {
     /// Its extension.
     Of(SystemId),
+    /// Its extension, for the Nintendo 3DS. Its headers say whether its console's keys
+    /// protect it.
+    N3dsTitle,
     /// The disc it holds.
     InDisc(Image),
+    /// The discs it lists.
+    Set,
 }
 
 impl FileType {
@@ -44,6 +58,13 @@ impl FileType {
         Self {
             extension,
             system: System::Of(system),
+        }
+    }
+
+    const fn n3ds_title(extension: &'static str) -> Self {
+        Self {
+            extension,
+            system: System::N3dsTitle,
         }
     }
 
@@ -58,7 +79,9 @@ impl FileType {
     pub(crate) fn may_be_for(self, systems: &[SystemId]) -> bool {
         match self.system {
             System::Of(system) => systems.contains(&system),
+            System::N3dsTitle => systems.contains(&SystemId::N3ds),
             System::InDisc(image) => image.systems().iter().any(|one| systems.contains(one)),
+            System::Set => systems.contains(&discs::SYSTEM),
         }
     }
 
@@ -81,6 +104,14 @@ pub(crate) const ZIP_EXTENSION: &str = "zip";
 pub(crate) struct GameFormat {
     pub system: SystemId,
     pub extension: &'static str,
+}
+
+impl GameFormat {
+    /// A set of discs, whose entry file is their list.
+    pub(crate) const SET: Self = Self {
+        system: discs::SYSTEM,
+        extension: discs::LIST_EXTENSION,
+    };
 }
 
 /// The type of a game file from its name (a file name, or a ZIP entry name with `/` or
@@ -157,7 +188,8 @@ mod tests {
     fn system(name: &str) -> Option<SystemId> {
         match file_type(name)?.system {
             System::Of(system) => Some(system),
-            System::InDisc(_) => None,
+            System::N3dsTitle => Some(SystemId::N3ds),
+            System::InDisc(_) | System::Set => None,
         }
     }
 
@@ -167,6 +199,7 @@ mod tests {
         assert_eq!(system("a\\b\\game.gen"), Some(SystemId::Md));
         assert_eq!(file_type("x.Gba").map(|kind| kind.extension), Some("gba"));
         assert_eq!(system("GAME.NDS"), Some(SystemId::Nds));
+        assert_eq!(system("Game.3DSX"), Some(SystemId::N3ds));
         assert_eq!(system("game.bin"), None);
         assert_eq!(system("gba"), None);
         assert_eq!(system(".gba"), None);
@@ -203,7 +236,7 @@ mod tests {
             ["sfc", "smc", "md", "gen"]
         );
         assert_eq!(extensions(&[SystemId::Nds]), ["nds"]);
-        assert_eq!(extensions(&[SystemId::Ps1]), ["chd", "cue"]);
+        assert_eq!(extensions(&[SystemId::Ps1]), ["chd", "cue", "m3u"]);
         assert_eq!(extensions(&[SystemId::Psp]), ["chd", "cso", "iso"]);
     }
 }

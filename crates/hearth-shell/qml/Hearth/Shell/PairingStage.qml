@@ -78,7 +78,6 @@ StageTemplate {
             width: parent.width
             height: Math.min(contentHeight, parent.height - y - status.height - status.anchors.topMargin)
             metrics: root.metrics
-            shell: root.shell
             focusIndex: root.shell.foundFocus
 
             Repeater {

@@ -23,6 +23,7 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QStringList, QUrl, QVariant,
 };
 use hearth_design::avatars::{self, COLLECTIONS};
+use hearth_design::bridge::ControllerButton;
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
@@ -42,11 +43,11 @@ use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
 use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
+use crate::installer_view::InstallerView;
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
-use crate::service;
 use crate::settings::{LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
@@ -56,12 +57,13 @@ use crate::state::{
     GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level,
     Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
     NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
-    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Stop, Subject,
-    SystemButton, UpdateRow, UpdateStep, Warning,
+    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
+    SystemButton, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
 use crate::updates::{self, Failure};
+use hearth_system::service;
 
 pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
@@ -81,6 +83,8 @@ pub struct Services {
     pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
     pub updates: Sender<updates::Command>,
+    /// The name of the disk to install the system on.
+    pub installer: Sender<String>,
     pub bluetooth: Sender<bluetooth::Command>,
     pub network: Sender<network::Command>,
 }
@@ -199,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 98] = [
+        let changes: [(bool, Notify); 100] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -415,6 +419,7 @@ impl ShellController {
                 before.system_focus != after.system_focus,
                 Self::system_focus_changed,
             ),
+            (before.installer != after.installer, Self::installer_changed),
             (
                 before.first_boot.open != after.first_boot.open,
                 Self::first_boot_open_changed,
@@ -519,6 +524,10 @@ impl ShellController {
             (
                 before.sleep_minutes != after.sleep_minutes,
                 Self::sleep_minutes_changed,
+            ),
+            (
+                before.sleep_on_tv_minutes != after.sleep_on_tv_minutes,
+                Self::sleep_on_tv_minutes_changed,
             ),
             (before.picture != after.picture, Self::picture_changed),
             (before.surround != after.surround, Self::surround_changed),
@@ -663,6 +672,12 @@ impl ShellController {
             }
             Effect::ApplyUpdate(update) => {
                 return self.ask_updates(updates::Command::Apply(update));
+            }
+            Effect::Install(disk) => {
+                if self.services.installer.try_send(disk.name).is_err() {
+                    error!("nothing installs the system any more");
+                }
+                return;
             }
             Effect::Bluetooth(command) => {
                 if self.services.bluetooth.try_send(command).is_err() {
@@ -1079,6 +1094,10 @@ impl ShellController {
 
     pub(crate) fn language(&self) -> Language {
         self.view.language
+    }
+
+    pub(crate) fn installer_view(&self) -> &InstallerView {
+        &self.view.installer
     }
 
     pub(crate) fn first_boot_view(&self) -> &FirstBootView {
@@ -1705,10 +1724,6 @@ impl ShellController {
         self.view.settings_place
     }
 
-    pub(crate) fn update_row(&self) -> ffi::UpdateRow {
-        self.view.update.row
-    }
-
     pub(crate) fn update_step(&self) -> ffi::UpdateStep {
         self.view.update.step
     }
@@ -1719,6 +1734,10 @@ impl ShellController {
 
     pub(crate) fn update_percent(&self) -> i32 {
         self.view.update.percent
+    }
+
+    pub(crate) fn update_needs_charger(&self) -> bool {
+        self.view.update.needs_charger
     }
 
     pub(crate) fn update_damaged(&self) -> bool {
@@ -1759,6 +1778,10 @@ impl ShellController {
 
     pub(crate) fn sleep_minutes(&self) -> i32 {
         self.view.sleep_minutes
+    }
+
+    pub(crate) fn sleep_on_tv_minutes(&self) -> i32 {
+        self.view.sleep_on_tv_minutes
     }
 
     pub(crate) fn picture(&self) -> ffi::Picture {
@@ -1926,6 +1949,7 @@ struct View {
     prompted_controller: String,
     system_focus: ffi::SystemButton,
     first_boot: FirstBootView,
+    installer: InstallerView,
     settings_open: bool,
     import: ImportView,
     profiles: ProfilesView,
@@ -1942,6 +1966,7 @@ struct View {
     ui_scale: f64,
     screen_off_minutes: i32,
     sleep_minutes: i32,
+    sleep_on_tv_minutes: i32,
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
@@ -1965,7 +1990,7 @@ struct ButtonsPageView {
     /// The focused button; -1 for the layout.
     focus: i32,
     /// The buttons of the game's console, each with its place.
-    choices: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    choices: Vec<(ffi::GameButtonMark, ControllerButton)>,
     /// The focused choice; -1 while the list is closed.
     choice_focus: i32,
 }
@@ -1973,7 +1998,7 @@ struct ButtonsPageView {
 /// A button of the controller, beside its drawing.
 #[derive(Clone, PartialEq)]
 struct ControllerButtonView {
-    place: ffi::ControllerButton,
+    place: ControllerButton,
     /// What it does in the game, if anything.
     mark: Option<ffi::GameButtonMark>,
     left: bool,
@@ -2116,7 +2141,7 @@ struct ProfilesView {
     focus: i32,
     spinner: i32,
     add_tile: bool,
-    /// The profile that a page or a dialog is about.
+    /// The profile that a page, a step of the first boot or a dialog is about.
     chosen: ProfileView,
     /// Whether one is, now.
     about_chosen: bool,
@@ -2169,6 +2194,7 @@ impl ProfilesView {
     fn of(shell: &Shell, dialog: Option<Dialog>) -> Self {
         let profiles = shell.profiles();
         let rows = shell.profile_rows();
+        let first_boot = shell.first_boot();
         let asked = matches!(
             dialog.map(|dialog| dialog.confirm),
             Some(Confirm::SwitchProfile { .. } | Confirm::RemoveProfile)
@@ -2188,6 +2214,7 @@ impl ProfilesView {
             add_tile: profiles.add_tile(),
             chosen: profiles.focused().map(ProfileView::of).unwrap_or_default(),
             about_chosen: asked
+                || first_boot.is_some_and(|first_boot| first_boot.step() == Step::Profile)
                 || matches!(
                     profiles.place(),
                     ProfilesPlace::Page | ProfilesPlace::Picture
@@ -2264,12 +2291,12 @@ impl TitleView {
 /// The update of the system.
 #[derive(Clone, PartialEq)]
 struct UpdateView {
-    row: ffi::UpdateRow,
     step: ffi::UpdateStep,
     version: String,
     /// -1 unless it is being applied.
     percent: i32,
     end: ffi::UpdateEnd,
+    needs_charger: bool,
     damaged: bool,
 }
 
@@ -2277,11 +2304,6 @@ impl UpdateView {
     fn of(shell: &Shell) -> Self {
         let update = shell.system_update();
         Self {
-            row: match update.row() {
-                None => ffi::UpdateRow::NoUpdateRow,
-                Some(UpdateRow::Install) => ffi::UpdateRow::InstallRow,
-                Some(UpdateRow::Restart) => ffi::UpdateRow::RestartRow,
-            },
             step: match shell.settings_screen().place() {
                 Place::UpdateStage { step, .. } => update_step(step),
                 _ => ffi::UpdateStep::NoUpdateStep,
@@ -2300,6 +2322,7 @@ impl UpdateView {
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
+            needs_charger: shell.update_needs_charger(),
             damaged: update.damaged(),
         }
     }
@@ -2307,6 +2330,7 @@ impl UpdateView {
 
 fn update_step(step: UpdateStep) -> ffi::UpdateStep {
     match step {
+        UpdateStep::Waiting => ffi::UpdateStep::UpdateStageWaiting,
         UpdateStep::Found(_) => ffi::UpdateStep::UpdateStageFound,
         UpdateStep::Applying => ffi::UpdateStep::UpdateStageApplying,
         UpdateStep::Ready => ffi::UpdateStep::UpdateStageReady,
@@ -2368,9 +2392,10 @@ impl NoticeView {
                 Subject::Import => -3,
                 Subject::Update => -4,
                 Subject::Battery => -5,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -7),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::Profiles => -6,
+                Subject::Installation => -6,
+                Subject::Profiles => -7,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2391,12 +2416,14 @@ impl View {
         let (home_dialog, menu_dialog) = match screen {
             Screen::Home { dialog, .. }
             | Screen::Settings { dialog }
+            | Screen::Installer { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog, None),
             Screen::HomeMenu {
                 over:
                     MenuOver::Home { dialog: under, .. }
                     | MenuOver::Settings { dialog: under }
+                    | MenuOver::Installer { dialog: under }
                     | MenuOver::Import { dialog: under }
                     | MenuOver::Profiles { dialog: under },
                 dialog,
@@ -2435,6 +2462,7 @@ impl View {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
+                Screen::Installer { .. } => ffi::Screen::InstallerScreen,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
@@ -2553,6 +2581,7 @@ impl View {
                 .collect(),
             system_focus: system_button(home.system_focus),
             first_boot: FirstBootView::of(shell),
+            installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
@@ -2569,6 +2598,7 @@ impl View {
             ui_scale: preferences.ui_scale.factor(),
             screen_off_minutes: minutes(preferences.screen_off.minutes()),
             sleep_minutes: minutes(preferences.sleep_after.minutes()),
+            sleep_on_tv_minutes: minutes(preferences.sleep_after_on_tv.minutes()),
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
@@ -2714,6 +2744,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
         Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
+        Some(Confirm::Install) => ffi::Dialog::InstallDialog,
         Some(Confirm::ForgetNetwork) => ffi::Dialog::ForgetNetworkDialog,
         Some(Confirm::Joining) => ffi::Dialog::JoiningDialog,
         Some(Confirm::JoinFailed) => ffi::Dialog::JoinFailedDialog,
@@ -2795,6 +2826,7 @@ fn system_button(button: Option<SystemButton>) -> ffi::SystemButton {
         Some(SystemButton::Profile) => ffi::SystemButton::ProfileButton,
         Some(SystemButton::Import) => ffi::SystemButton::ImportButton,
         Some(SystemButton::Settings) => ffi::SystemButton::SettingsButton,
+        Some(SystemButton::Power) => ffi::SystemButton::PowerButton,
     }
 }
 
@@ -2807,7 +2839,6 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Pairing => ffi::SettingsPlace::AtPairing,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
-        Place::Update => ffi::SettingsPlace::AtUpdate,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
         Place::About => ffi::SettingsPlace::AtAbout,
         Place::FactoryReset(_) => ffi::SettingsPlace::AtFactoryReset,
@@ -2851,11 +2882,13 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::InterfaceSize => ffi::SettingsRow::InterfaceSizeRow,
         SettingsRow::ScreenOff => ffi::SettingsRow::ScreenOffRow,
         SettingsRow::SleepAfter => ffi::SettingsRow::SleepAfterRow,
+        SettingsRow::SleepAfterOnTv => ffi::SettingsRow::SleepAfterOnTvRow,
         SettingsRow::Picture => ffi::SettingsRow::PictureRow,
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
+        SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::PairController => ffi::SettingsRow::PairControllerRow,
@@ -2879,7 +2912,7 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
 }
 
 /// A delay as the view takes it: 0 for never.
-fn minutes(delay: Option<u8>) -> i32 {
+fn minutes(delay: Option<u16>) -> i32 {
     delay.map_or(0, i32::from)
 }
 
@@ -2954,20 +2987,20 @@ fn drawing_tone(tone: Tone) -> ffi::DrawingTone {
     }
 }
 
-fn controller_button(place: Position) -> ffi::ControllerButton {
+fn controller_button(place: Position) -> ControllerButton {
     match place {
-        Position::South => ffi::ControllerButton::BottomButton,
-        Position::East => ffi::ControllerButton::RightButton,
-        Position::North => ffi::ControllerButton::TopButton,
-        Position::West => ffi::ControllerButton::LeftButton,
-        Position::L1 => ffi::ControllerButton::L1Button,
-        Position::R1 => ffi::ControllerButton::R1Button,
-        Position::L2 => ffi::ControllerButton::L2Button,
-        Position::R2 => ffi::ControllerButton::R2Button,
-        Position::L3 => ffi::ControllerButton::L3Button,
-        Position::R3 => ffi::ControllerButton::R3Button,
-        Position::Select => ffi::ControllerButton::SelectButton,
-        Position::Start => ffi::ControllerButton::StartButton,
+        Position::South => ControllerButton::BottomButton,
+        Position::East => ControllerButton::RightButton,
+        Position::North => ControllerButton::TopButton,
+        Position::West => ControllerButton::LeftButton,
+        Position::L1 => ControllerButton::L1Button,
+        Position::R1 => ControllerButton::R1Button,
+        Position::L2 => ControllerButton::L2Button,
+        Position::R2 => ControllerButton::R2Button,
+        Position::L3 => ControllerButton::L3Button,
+        Position::R3 => ControllerButton::R3Button,
+        Position::Select => ControllerButton::SelectButton,
+        Position::Start => ControllerButton::StartButton,
     }
 }
 
@@ -3079,6 +3112,9 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
         NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,
+        NoticeKind::WaitForInstallation => ffi::NoticeKind::WaitForInstallation,
+        NoticeKind::ConnectToUpdate => ffi::NoticeKind::ConnectToUpdate,
+        NoticeKind::ConnectToInstall => ffi::NoticeKind::ConnectToInstall,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
         NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,
@@ -3119,6 +3155,7 @@ fn import_failure(reason: Reason) -> ffi::ImportFailure {
         Reason::Damaged => ffi::ImportFailure::DamagedFile,
         Reason::NeedsNewerHearth => ffi::ImportFailure::NeedsNewerHearth,
         Reason::NotRecognised => ffi::ImportFailure::NotRecognised,
+        Reason::Encrypted => ffi::ImportFailure::EncryptedGame,
         Reason::Unreadable => ffi::ImportFailure::UnreadableFile,
         Reason::NotEnoughSpace => ffi::ImportFailure::NoSpace,
         Reason::NotCopied => ffi::ImportFailure::NotCopied,
@@ -3126,7 +3163,7 @@ fn import_failure(reason: Reason) -> ffi::ImportFailure {
 }
 
 /// A number of bytes as QML's `real`, exact for any storage.
-fn bytes(value: u64) -> f64 {
+pub(crate) fn bytes(value: u64) -> f64 {
     value as f64
 }
 
@@ -3219,14 +3256,16 @@ mod tests {
             sections.settings_rows
                 == [
                     ffi::SettingsRow::InterfaceSizeRow,
+                    ffi::SettingsRow::ReducedMotionRow,
                     ffi::SettingsRow::ScreenOffRow,
                     ffi::SettingsRow::PictureRow,
-                    ffi::SettingsRow::SurroundRow,
                     ffi::SettingsRow::FillScreenRow,
+                    ffi::SettingsRow::SurroundRow,
                 ]
         );
         press(&mut shell, Action::Accept);
         press(&mut shell, Action::Left);
+        press(&mut shell, Action::Down);
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Left);
         press(&mut shell, Action::Down);
@@ -3235,10 +3274,10 @@ mod tests {
         let menu = View::of(&shell);
         assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
-        assert_eq!(menu.settings_focus, 2);
+        assert_eq!(menu.settings_focus, 3);
         assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
-        assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 30));
+        assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 10));
         assert!(menu.picture == ffi::Picture::SoftPicture);
         Ok(())
     }

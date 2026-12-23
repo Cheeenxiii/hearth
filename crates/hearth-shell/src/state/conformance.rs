@@ -22,10 +22,10 @@
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
-//! with the System update page, home's profile button with the Profiles
-//! screen, the options of a game, the first boot, a critical battery, the idle
-//! timers, over Profiles and "Who's playing?" too, and the controllers that go
-//! and come back each have walks of their own.
+//! with the System update stage, home's profile button with the Profiles
+//! screen, the options of a game, the first boot, the installer, a critical
+//! battery, the idle timers, over Profiles and "Who's playing?" too, and the
+//! controllers that go and come back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
@@ -61,7 +61,7 @@ use crate::importer::{Found, Report};
 use crate::library::tests::{library, library_with_buttons};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
-use crate::settings::{ScreenOff, SleepAfter, UiScale};
+use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::updates::{self, Failure, Update};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
@@ -69,7 +69,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 67] = [
+const IMPLEMENTED: [&str; 75] = [
     CONTROLLER_PAGE,
     FORGET_DEVICE,
     PAIRING,
@@ -97,6 +97,7 @@ const IMPLEMENTED: [&str; 67] = [
     FIRST_BOOT_CONTROLLER,
     FIRST_BOOT_CLOCK,
     FIRST_BOOT_SIZE,
+    FIRST_BOOT_PROFILE,
     FIRST_BOOT_GAMES,
     GAME_BUTTONS,
     GAME_DETAILS,
@@ -116,6 +117,13 @@ const IMPLEMENTED: [&str; 67] = [
     "Import: Unreadable",
     IMPORT_HELP,
     IDLE,
+    INSTALLER_LANGUAGE,
+    INSTALLER_CHOOSE,
+    INSTALLER_NO_DRIVE,
+    INSTALLER_CONFIRM,
+    INSTALLER_INSTALLING,
+    INSTALLER_DONE,
+    INSTALLER_FAILED,
     LAUNCHING,
     LAUNCHING_SPINNER,
     NO_CONTROLLER,
@@ -132,7 +140,7 @@ const IMPLEMENTED: [&str; 67] = [
     STOP_IMPORTING,
     TEXT_ENTRY,
     WHO_PLAYS,
-    UPDATE_PAGE,
+    UPDATE_NONE,
     UPDATE_FOUND,
     UPDATE_APPLYING,
     UPDATE_READY,
@@ -163,7 +171,7 @@ const GAPS: [(&str, &str); 19] = [
     (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
-const BUTTON_GAPS: [(&str, &str); 13] = [
+const BUTTON_GAPS: [(&str, &str); 15] = [
     (LANGUAGE, "L2"),
     (LANGUAGE, "R2"),
     (HOME_LIBRARY, "Y"),
@@ -177,6 +185,8 @@ const BUTTON_GAPS: [(&str, &str); 13] = [
     (ZONE_CITIES, "R2"),
     (FIRST_BOOT_LANGUAGE, "L2"),
     (FIRST_BOOT_LANGUAGE, "R2"),
+    (INSTALLER_LANGUAGE, "L2"),
+    (INSTALLER_LANGUAGE, "R2"),
 ];
 
 /// Where a walk starts: the inputs that lead there from home, the node they
@@ -197,12 +207,19 @@ struct Plan {
     games: usize,
     /// The step the first boot starts at, on a console that has not done it.
     first_boot: Option<Step>,
+    /// How many disks the installer offers, on a console that started from its
+    /// medium.
+    installer: Option<usize>,
     starts: &'static [Start],
+    /// As many as keep the walk under `MAX_STATES`.
     depth: usize,
     /// Whether the console has a panel of its own and an external display
     /// comes and goes.
     displays: bool,
     can_sleep: bool,
+    /// Whether the walk holds the power key, which opens the power menu over
+    /// any screen where a press asks for sleep.
+    power_key_held: bool,
     /// Whether the walk goes to home's system row, and to Settings and
     /// Import from it.
     system_row: bool,
@@ -221,7 +238,7 @@ struct Plan {
     /// for games.
     updates: bool,
     /// The values of the idle timers.
-    timers: (ScreenOff, SleepAfter),
+    timers: (ScreenOff, SleepAfterOnTv),
     /// Whether the only controller goes and comes back, and gamepads are
     /// paired meanwhile.
     controllers: bool,
@@ -233,16 +250,53 @@ struct Plan {
     bluetooth: bool,
 }
 
+const INSTALLER: Plan = Plan {
+    games: 0,
+    first_boot: None,
+    installer: Some(2),
+    starts: &[Start {
+        path: &[],
+        node: INSTALLER_LANGUAGE,
+        game_open: false,
+    }],
+    depth: 8,
+    displays: true,
+    can_sleep: true,
+    power_key_held: true,
+    system_row: false,
+    drives: false,
+    profiles: 1,
+    profile_button: false,
+    options: false,
+    battery: false,
+    networks: false,
+    bluetooth: false,
+    updates: false,
+    timers: ATTENDED,
+    controllers: false,
+};
+
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 30] = [
+const PLANS: [Plan; 37] = [
+    Plan {
+        installer: Some(0),
+        ..INSTALLER
+    },
+    Plan {
+        installer: Some(1),
+        ..INSTALLER
+    },
+    INSTALLER,
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[AT_HOME],
         depth: 11,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -258,6 +312,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: ROW_SLOTS + 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -279,6 +334,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -294,6 +350,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -305,6 +362,7 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: true,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -321,6 +379,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -332,6 +391,36 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+    },
+    // The power key held opens it where a press asks for sleep.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -347,6 +436,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &SETTINGS_OPEN,
@@ -359,9 +449,10 @@ const PLANS: [Plan; 30] = [
                 game_open: true,
             },
         ],
-        depth: 5,
+        depth: 4,
         displays: true,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -377,6 +468,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_REGION,
             node: SETTINGS,
@@ -385,6 +477,7 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -400,6 +493,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &IMPORT_OPEN,
@@ -420,6 +514,7 @@ const PLANS: [Plan; 30] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: true,
         drives: true,
         profiles: 1,
@@ -436,6 +531,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -447,6 +543,7 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 2,
@@ -462,6 +559,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &PROFILES_OPEN,
@@ -477,6 +575,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -493,6 +592,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &PROFILES_OPEN,
             node: PROFILES,
@@ -501,6 +601,7 @@ const PLANS: [Plan; 30] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: MAX_PROFILES - 1,
@@ -516,10 +617,16 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
+                path: &UPDATE_AWAITED,
+                node: UPDATE_NONE,
+                game_open: false,
+            },
+            Start {
                 path: &UPDATE_OFFERED,
-                node: UPDATE_PAGE,
+                node: UPDATE_FOUND,
                 game_open: false,
             },
             Start {
@@ -541,6 +648,7 @@ const PLANS: [Plan; 30] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: true,
         drives: true,
         profiles: 1,
@@ -556,6 +664,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: ROW_SLOTS + 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -581,6 +690,7 @@ const PLANS: [Plan; 30] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -598,6 +708,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -623,6 +734,7 @@ const PLANS: [Plan; 30] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 2,
@@ -639,10 +751,12 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -658,10 +772,12 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
-        depth: 5,
+        depth: 4,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -678,10 +794,12 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -689,7 +807,7 @@ const PLANS: [Plan; 30] = [
         options: false,
         battery: false,
         updates: false,
-        timers: (ScreenOff::Never, SleepAfter::TenMinutes),
+        timers: (ScreenOff::Never, SleepAfterOnTv::OneHour),
         controllers: false,
         networks: false,
         bluetooth: false,
@@ -697,6 +815,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: Some(Step::Language),
+        installer: None,
         starts: &[
             Start {
                 path: &[],
@@ -712,6 +831,7 @@ const PLANS: [Plan; 30] = [
         depth: 7,
         displays: true,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -727,6 +847,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 0,
         first_boot: Some(Step::Games),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_GAMES,
@@ -735,8 +856,35 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+    },
+    // A name to type, and the pictures.
+    Plan {
+        games: 0,
+        first_boot: Some(Step::Profile),
+        installer: None,
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_PROFILE,
+            game_open: false,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: false,
+        drives: false,
         profiles: 1,
         profile_button: false,
         options: false,
@@ -751,6 +899,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 0,
         first_boot: Some(Step::InterfaceSize),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_SIZE,
@@ -759,6 +908,7 @@ const PLANS: [Plan; 30] = [
         depth: 7,
         displays: false,
         can_sleep: false,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -776,10 +926,12 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -795,10 +947,12 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -816,6 +970,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -827,6 +982,7 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -842,6 +998,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -853,6 +1010,7 @@ const PLANS: [Plan; 30] = [
         depth: 6,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -868,6 +1026,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &IMPORT_COPIES,
@@ -883,6 +1042,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: true,
         profiles: 1,
@@ -898,6 +1058,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: Some(Step::InterfaceSize),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_SIZE,
@@ -906,6 +1067,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -918,14 +1080,47 @@ const PLANS: [Plan; 30] = [
         networks: false,
         bluetooth: false,
     },
+    // One too low for an update and for an installation.
+    Plan {
+        games: 0,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &UPDATE_OFFERED,
+            node: UPDATE_FOUND,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: true,
+        drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: true,
+        networks: false,
+        bluetooth: false,
+        updates: true,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    Plan {
+        displays: false,
+        battery: true,
+        ..INSTALLER
+    },
     // With no controller left, where it cannot sleep.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -943,6 +1138,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_NETWORK,
             node: SETTINGS,
@@ -951,6 +1147,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -968,6 +1165,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_CONTROLLERS,
             node: SETTINGS,
@@ -976,6 +1174,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -992,6 +1191,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_NETWORK,
             node: SETTINGS,
@@ -1000,6 +1200,7 @@ const PLANS: [Plan; 30] = [
         depth: 3,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -1017,6 +1218,7 @@ const PLANS: [Plan; 30] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -1038,6 +1240,7 @@ const PLANS: [Plan; 30] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 2,
@@ -1053,8 +1256,9 @@ const PLANS: [Plan; 30] = [
 ];
 
 /// The timers never fire.
-const ATTENDED: (ScreenOff, SleepAfter) = (ScreenOff::Never, SleepAfter::Never);
-const DEFAULT_TIMERS: (ScreenOff, SleepAfter) = (ScreenOff::FiveMinutes, SleepAfter::ThirtyMinutes);
+const ATTENDED: (ScreenOff, SleepAfterOnTv) = (ScreenOff::Never, SleepAfterOnTv::Never);
+const DEFAULT_TIMERS: (ScreenOff, SleepAfterOnTv) =
+    (ScreenOff::FiveMinutes, SleepAfterOnTv::OneHour);
 
 const IDLE_STARTS: [Start; 2] = [
     AT_HOME,
@@ -1175,8 +1379,8 @@ const COPY: [Symbol; 6] = [
     Symbol::Move(Direction::Up),
     Symbol::A,
 ];
-/// The page of the update that a drive holds.
-const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
+/// The stage of the update, which waits for a drive.
+const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 6] = then(
     SETTINGS_OPEN,
     [
         Symbol::Move(Direction::Down),
@@ -1184,13 +1388,11 @@ const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::A,
-        Symbol::Move(Direction::Down),
         Symbol::A,
-        Symbol::Plug,
     ],
 );
-const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 2] =
-    then(UPDATE_OFFERED, [Symbol::A, Symbol::A]);
+const UPDATE_OFFERED: [Symbol; UPDATE_AWAITED.len() + 1] = then(UPDATE_AWAITED, [Symbol::Plug]);
+const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 1] = then(UPDATE_OFFERED, [Symbol::A]);
 const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
@@ -1314,6 +1516,7 @@ const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
 const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
 const FIRST_BOOT_CLOCK: &str = "First boot: Date and time";
 const FIRST_BOOT_SIZE: &str = "First boot: Interface size";
+const FIRST_BOOT_PROFILE: &str = "First boot: Your profile";
 const FIRST_BOOT_GAMES: &str = "First boot: Your games";
 const ZONE_REGIONS: &str = "Time zone: regions";
 const ZONE_CITIES: &str = "Time zone: cities";
@@ -1321,6 +1524,14 @@ const EDITING: &str = "Editing (date/time field)";
 
 const SHELL_PHASE: &str = "shell";
 const FIRST_BOOT_PHASE: &str = "first-boot";
+const INSTALLER_PHASE: &str = "installer";
+const INSTALLER_LANGUAGE: &str = "Installer: Language";
+const INSTALLER_CHOOSE: &str = "Installer: Choose";
+const INSTALLER_NO_DRIVE: &str = "Installer: No drive";
+const INSTALLER_CONFIRM: &str = "Installer: Confirm";
+const INSTALLER_INSTALLING: &str = "Installer: Installing";
+const INSTALLER_DONE: &str = "Installer: Done";
+const INSTALLER_FAILED: &str = "Installer: Failed";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
 const IMPORT_COPY: &str = "Import: Copy";
@@ -1336,7 +1547,7 @@ const ADD_PROFILE: &str = "Add a profile";
 const REMOVE_PROFILE: &str = "Delete profile";
 const CONFIRM_SWITCH_PROFILE: &str = "Confirm (switch profile)";
 const WHO_PLAYS: &str = "Who's playing";
-const UPDATE_PAGE: &str = "Update page";
+const UPDATE_NONE: &str = "Update (none)";
 const UPDATE_FOUND: &str = "Update (found)";
 const UPDATE_APPLYING: &str = "Update (applying)";
 const UPDATE_READY: &str = "Update (ready)";
@@ -1571,6 +1782,13 @@ impl Graph {
             .map(|(id, _)| id.as_str())
     }
 
+    /// Whether B leads from a step to the one before in the flow of `id`.
+    fn steps_back(&self, id: &str) -> bool {
+        self.nodes
+            .iter()
+            .any(|(other, node)| node.back == "previous-step" && self.same_flow(id, other))
+    }
+
     fn is_layer(&self, id: &str) -> bool {
         self.is(id, "layer")
     }
@@ -1603,13 +1821,19 @@ impl Graph {
     fn show(&self, stack: &mut Vec<Entry>, target: &str) {
         let mut entry = Entry::new(target);
         let left = stack.pop_if(|top| self.same_flow(&top.node, target));
-        let returns = self
-            .nodes
-            .get(target)
-            .is_some_and(|node| node.back == "previous-step");
-        if let Some(mut left) = left.filter(|_| returns) {
+        if let Some(mut left) = left.filter(|_| self.steps_back(target)) {
             entry.passed = std::mem::take(&mut left.passed);
-            entry.passed.push(left);
+            if self
+                .nodes
+                .get(&left.node)
+                .is_some_and(|node| node.fresh != "none")
+            {
+                entry.passed.push(left);
+            }
+            // A step shown again is not behind itself.
+            if let Some(again) = entry.passed.iter().position(|step| step.node == target) {
+                entry.passed.truncate(again);
+            }
         }
         if stack.last().is_none_or(|top| top.node != target) {
             stack.push(entry);
@@ -1756,6 +1980,7 @@ impl Element {
                 RowKind::Network => Some("network"),
                 RowKind::Page(_)
                 | RowKind::TimeZones
+                | RowKind::SystemUpdate
                 | RowKind::OtherNetwork
                 | RowKind::PairController => None,
             },
@@ -1765,7 +1990,9 @@ impl Element {
                 match row {
                     SettingsRow::InterfaceSize => "Interface size",
                     SettingsRow::ScreenOff => "Screen off after",
-                    SettingsRow::SleepAfter => "Sleep after",
+                    SettingsRow::SleepAfter => "Sleep after on this screen",
+                    SettingsRow::SleepAfterOnTv => "Sleep after on a TV",
+                    SettingsRow::Volume => "Volume",
                     SettingsRow::Picture => "Picture",
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
@@ -1837,6 +2064,7 @@ fn view(shell: &Shell) -> View {
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
+            Confirm::Install => (INSTALLER_CONFIRM, "Erase and install"),
             Confirm::ForgetNetwork => (FORGET_NETWORK, "Forget"),
             Confirm::Joining => (JOINING, ""),
             Confirm::JoinFailed => (JOIN_FAILED, "Try again"),
@@ -1901,6 +2129,9 @@ fn view(shell: &Shell) -> View {
             dialog: Some(shown),
             ..
         }
+        | Screen::Installer {
+            dialog: Some(shown),
+        }
         | Screen::Import {
             dialog: Some(shown),
         }
@@ -1939,6 +2170,7 @@ fn view(shell: &Shell) -> View {
         }
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
+        Screen::Installer { dialog: None } => installer_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -2166,24 +2398,9 @@ fn settings_view(shell: &Shell) -> View {
                 elements,
             };
         }
-        Place::Update => {
-            let row = shell.system_update().row().map(|row| {
-                Element::named(
-                    "row",
-                    match row {
-                        UpdateRow::Install => "Install version",
-                        UpdateRow::Restart => "Restart",
-                    },
-                )
-            });
-            return View {
-                node: UPDATE_PAGE,
-                elements: row.iter().cloned().collect(),
-                focus: row,
-            };
-        }
         Place::UpdateStage { step, focus } => {
             let (node, main) = match step {
+                UpdateStep::Waiting => (UPDATE_NONE, ""),
                 UpdateStep::Found(_) => (UPDATE_FOUND, "Update"),
                 UpdateStep::Applying => (UPDATE_APPLYING, ""),
                 UpdateStep::Ready => (UPDATE_READY, "Restart"),
@@ -2311,6 +2528,9 @@ fn first_boot_view(shell: &Shell) -> View {
             focus: None,
         };
     }
+    if shell.first_boot_pictures() {
+        return profiles_view(shell);
+    }
     let (node, elements, focus) = match first_boot.step() {
         Step::Language => {
             let row = |language| Element::language(shell, language);
@@ -2347,6 +2567,18 @@ fn first_boot_view(shell: &Shell) -> View {
                 Some(row(first_boot.ui_scale())),
             )
         }
+        Step::Profile => {
+            let element = |element| match element {
+                ProfileElement::Name => Element::named("row", "Name"),
+                ProfileElement::Picture => Element::named("row", "Picture"),
+                ProfileElement::Next => Element::named("button", "Next"),
+            };
+            (
+                FIRST_BOOT_PROFILE,
+                ProfileElement::ALL.map(element).into(),
+                Some(element(first_boot.profile_element())),
+            )
+        }
         Step::Games => {
             let games = shell.import().new_games();
             let button = |button| {
@@ -2372,6 +2604,38 @@ fn first_boot_view(shell: &Shell) -> View {
         node,
         elements,
         focus,
+    }
+}
+
+fn installer_view(shell: &Shell) -> View {
+    let Some(installer) = shell.installer() else {
+        return View {
+            node: "no step of the installer",
+            elements: Vec::new(),
+            focus: None,
+        };
+    };
+    let element = |element| match element {
+        installer::Element::Language(language) => {
+            let current = language == shell.language();
+            Element::listed("language", language.locale(), current)
+        }
+        installer::Element::Disk(index) => Element::listed("drive", index, false),
+        installer::Element::Install => Element::named("button", "Install"),
+        installer::Element::TryAgain => Element::named("button", "Try again"),
+        installer::Element::PowerOff => Element::named("button", "Power off"),
+    };
+    View {
+        node: match installer.step() {
+            installer::Step::Language => INSTALLER_LANGUAGE,
+            installer::Step::Disk if installer.disks().is_empty() => INSTALLER_NO_DRIVE,
+            installer::Step::Disk => INSTALLER_CHOOSE,
+            installer::Step::Installing { .. } => INSTALLER_INSTALLING,
+            installer::Step::Done => INSTALLER_DONE,
+            installer::Step::Failed => INSTALLER_FAILED,
+        },
+        elements: installer.elements().into_iter().map(element).collect(),
+        focus: installer.focus().map(element),
     }
 }
 
@@ -2430,15 +2694,13 @@ fn import_view(import: &Import) -> View {
             IMPORT_COPY,
             vec![Element::named("button", "Stop importing")],
         ),
-        Some(ImportStep::Done) => (IMPORT_DONE, vec![Element::named("button", "Go to home")]),
-        Some(ImportStep::DriveRemoved) => (
-            IMPORT_DRIVE_REMOVED,
-            vec![Element::named("button", "Go to home")],
-        ),
-        Some(ImportStep::StorageFull) => (
-            IMPORT_STORAGE_FULL,
-            vec![Element::named("button", "Go to home")],
-        ),
+        Some(ImportStep::Done) => (IMPORT_DONE, vec![Element::named("button", "OK")]),
+        Some(ImportStep::DriveRemoved) => {
+            (IMPORT_DRIVE_REMOVED, vec![Element::named("button", "OK")])
+        }
+        Some(ImportStep::StorageFull) => {
+            (IMPORT_STORAGE_FULL, vec![Element::named("button", "OK")])
+        }
         Some(ImportStep::Help) => (IMPORT_HELP, Vec::new()),
     };
     let focus = import
@@ -2468,13 +2730,16 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
             let focus = match shell.home.system_focus {
                 Some(SystemButton::Import) => elements.len(),
                 Some(SystemButton::Settings) => elements.len() + 1,
-                Some(SystemButton::Profile) => elements.len() + 2,
+                Some(SystemButton::Power) => elements.len() + 2,
+                Some(SystemButton::Profile) => elements.len() + 3,
                 None => shell.home.recent_focus,
             };
-            elements.extend(["Import", "Settings", "Profile"].map(|button| Element {
-                inner: true,
-                ..Element::named("button", button)
-            }));
+            elements.extend(
+                ["Import", "Settings", "Power", "Profile"].map(|button| Element {
+                    inner: true,
+                    ..Element::named("button", button)
+                }),
+            );
             (HOME_RECENT, elements, focus)
         }
         HomeView::Library => (
@@ -2605,7 +2870,13 @@ struct Expect<'a> {
     /// Whether a connected drive holds an update.
     update_found: bool,
     updating: bool,
+    /// The disks that the installer offers.
+    disks: usize,
+    installing: bool,
+    /// Whether the battery is too low for an update or an installation.
+    battery_low: bool,
     update_ready: bool,
+    update_stopped: bool,
     /// The games included, and whether they fit.
     selection: (usize, bool),
     /// The profiles of the console.
@@ -2664,18 +2935,20 @@ impl Expect<'_> {
         }
     }
 
-    /// The phase of the system: the first boot until the stack is cleared of
-    /// it.
+    /// The phase of the system: the first boot or the installer until the
+    /// stack is cleared of it.
     fn phase(&self) -> &'static str {
-        let in_first_boot = self.stack.iter().any(|entry| {
-            let phases = self.graph.nodes.get(&entry.node).map(|node| &node.phases);
-            phases.is_some_and(|phases| phases == &[FIRST_BOOT_PHASE])
-        });
-        if in_first_boot {
-            FIRST_BOOT_PHASE
-        } else {
-            SHELL_PHASE
-        }
+        let mut nodes = self
+            .stack
+            .iter()
+            .filter_map(|entry| self.graph.nodes.get(&entry.node));
+        nodes
+            .find_map(|node| {
+                [FIRST_BOOT_PHASE, INSTALLER_PHASE]
+                    .into_iter()
+                    .find(|&phase| node.phases == [phase])
+            })
+            .unwrap_or(SHELL_PHASE)
     }
 
     fn top(&self) -> &str {
@@ -2709,8 +2982,10 @@ impl Expect<'_> {
     fn condition(&self, name: &str) -> Result<bool, String> {
         Ok(match name {
             "first-boot" => self.phase() == FIRST_BOOT_PHASE,
-            // The shell has no such phase yet.
-            "installer" => false,
+            "installer" => self.phase() == INSTALLER_PHASE,
+            "no-internal-drive" => self.disks == 0,
+            // The walks change no disk.
+            "chosen-drive-gone" => false,
             "text-for-network" => self.text_for_network,
             "several-profiles" => self.profiles > 1,
             "profiles-full" => self.profiles == MAX_PROFILES,
@@ -2721,19 +2996,21 @@ impl Expect<'_> {
             // The languages fit on a screen.
             "long-list" => false,
             "no-controller" => self.alone,
-            "write-in-progress" => self.copying || self.updating,
+            "write-in-progress" => self.copying || self.updating || self.installing,
             "copy-running" => self.copying,
             "update-found" => self.update_found,
+            // Each of the drives left holds one.
+            "other-update" => self.update_found && self.drives > 0,
             "update-running" => self.updating,
             "update-ready" => self.update_ready,
-            // The shell does not read the battery yet.
-            "battery-low" => false,
+            "update-stopped" => self.update_stopped,
+            "battery-low" => self.battery_low,
             "import-on-stack" => self
                 .stack
                 .iter()
                 .any(|entry| entry.node.starts_with("Import: ")),
             "drive-mounted" => self.drives > 0,
-            "several-drives" => self.drives > 1,
+            "several-drives" => self.drives.max(self.disks) > 1,
             "read-drive" => self.read_drive,
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
@@ -2931,21 +3208,24 @@ impl Expect<'_> {
                 Ok(self.with(stack, Entered::Return))
             }
             "previous-step" => {
-                let previous = self
-                    .graph
-                    .previous_step(node)
-                    .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
                 let mut stack = self.stack.to_vec();
                 let mut passed = stack.pop().map(|left| left.passed).unwrap_or_default();
                 let (entry, entered) = match passed.pop() {
-                    Some(entry) if entry.node == previous => {
+                    Some(entry) => {
+                        let steps = (self.graph.node(&entry.node)?.step, node.step);
+                        if !matches!(steps, (Some(from), Some(to)) if from == to || from + 1 == to)
+                        {
+                            return Err(format!("`{}` led to `{}`", entry.node, self.top()));
+                        }
                         (Entry { passed, ..entry }, Entered::Return)
                     }
-                    Some(entry) => {
-                        return Err(format!("`{}` led to `{}`", entry.node, self.top()));
-                    }
                     // Not shown in this boot.
-                    None => (Entry::new(previous), Entered::Fresh),
+                    None => {
+                        let previous = self.graph.previous_step(node);
+                        let previous = previous
+                            .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
+                        (Entry::new(previous), Entered::Fresh)
+                    }
                 };
                 stack.push(entry);
                 Ok(self.with(stack, entered))
@@ -2964,7 +3244,7 @@ impl Expect<'_> {
     /// A press of HOME.
     fn home(&self) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
-        if self.waits(node) || self.phase() == FIRST_BOOT_PHASE {
+        if self.waits(node) || self.phase() != SHELL_PHASE {
             return Ok(self.same());
         }
         let mut stack = self.stack.to_vec();
@@ -3200,6 +3480,10 @@ impl Expect<'_> {
                 }
                 // After HOME, the game stays behind home.
                 if !(self.behind_home && target == self.graph.playing) {
+                    let left = &self.stack[position];
+                    if self.graph.steps_back(target) && self.graph.same_flow(&left.node, target) {
+                        stack.push(left.clone());
+                    }
                     self.graph.show(&mut stack, target);
                 }
                 Entered::Fresh
@@ -3405,6 +3689,7 @@ struct World {
     /// Whether the console's own panel is on.
     panel: bool,
     can_sleep: bool,
+    power_key_held: bool,
     system_row: bool,
     profile_button: bool,
     /// The USB drives, in the order they were connected; none on a console
@@ -3639,6 +3924,8 @@ enum Symbol {
     /// The stop asked for fails.
     StopFailed,
     PowerKey,
+    /// The power key, held until it opens the power menu.
+    PowerKeyHeld,
     /// logind refuses what a choice asked, or systemd the factory reset.
     Refused,
     Sleep,
@@ -3657,6 +3944,8 @@ enum Symbol {
     StorageFull,
     UpdateReady,
     UpdateStopped,
+    Installed,
+    InstallFailed,
     /// The only controller goes.
     ControllerGone,
     /// It comes back.
@@ -3701,7 +3990,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 53] = [
+const SYMBOLS: [Symbol; 56] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -3727,6 +4016,7 @@ const SYMBOLS: [Symbol; 53] = [
     Symbol::ControlFailed,
     Symbol::StopFailed,
     Symbol::PowerKey,
+    Symbol::PowerKeyHeld,
     Symbol::Refused,
     Symbol::Sleep,
     Symbol::Wake,
@@ -3742,6 +4032,8 @@ const SYMBOLS: [Symbol; 53] = [
     Symbol::StorageFull,
     Symbol::UpdateReady,
     Symbol::UpdateStopped,
+    Symbol::Installed,
+    Symbol::InstallFailed,
     Symbol::ControllerGone,
     Symbol::ControllerBack,
     Symbol::GamepadFound,
@@ -3895,11 +4187,12 @@ impl State {
             // Past, once `feed` returns.
             accept_from_ms: _,
             guide_pressed_ms,
-            power_pressed,
+            power_pressed_ms,
             sleep,
             idle,
             // Follow from the world and from `State::asleep`.
             waiting_reports: _,
+            installer,
             first_screen: _,
             resume_due,
             now_ms: _,
@@ -4030,6 +4323,7 @@ impl State {
             || zone_lists.is_some();
         choosing.then_some(choices).hash(&mut hasher);
         first_boot.hash(&mut hasher);
+        installer.hash(&mut hasher);
         zone_lists
             .as_ref()
             .map(|lists| (lists.region(), lists.city()))
@@ -4043,7 +4337,10 @@ impl State {
         (idle.light, idle.sleep_requested).hash(&mut hasher);
         (no_controller.is_open(), no_controller.is_listening()).hash(&mut hasher);
         (no_controller.in_grace(), no_controller.prompt()).hash(&mut hasher);
-        (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
+        (guide_pressed_ms.is_some(), power_pressed_ms.is_some()).hash(&mut hasher);
+        power_menu
+            .map(|menu| (menu.focus, menu.sleep_at_ms.is_some()))
+            .hash(&mut hasher);
         let critical = critical_dialog.map(|it| (it.focus, it.request, it.over_power_menu));
         (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
@@ -4114,7 +4411,17 @@ impl State {
                     .as_ref()
                     .is_some_and(|all| !all.is_empty()),
             updating: self.world.updating.is_some(),
+            disks: self
+                .shell
+                .installer()
+                .map_or(0, |installer| installer.disks().len()),
+            installing: self.shell.installing(),
+            battery_low: self.world.battery_critical == Some(true),
             update_ready: self.world.update_ready,
+            update_stopped: matches!(
+                self.shell.system_update().progress(),
+                Progress::Stopped { .. }
+            ),
             selection: (import.selection().0, import.selection_fits()),
             profiles: self.shell.profiles().listed().count(),
             profile_in_game: self.world.unit.is_some()
@@ -4731,6 +5038,7 @@ impl State {
             return None;
         }
         let in_first_boot = self.shell.first_boot().is_some();
+        let in_setup = in_first_boot || self.shell.installer().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
         // The keys of text entry have tests of their own.
         let typing = self.shell.is_typing();
@@ -4853,7 +5161,10 @@ impl State {
                     Happening::Event(&["no-controller"])
                 } else if !asleep && !idle && self.shell.idle.is_idle() {
                     Happening::Event(&["idle"])
-                } else if due.is_none() && asked && self.world.request.is_none() {
+                } else if due.is_none()
+                    && asked
+                    && (self.world.request.is_none() || self.on_stack(POWER_MENU))
+                {
                     Happening::Event(&["sleep-timer"])
                 } else if let Some(event) = due {
                     Happening::Event(event)
@@ -4861,8 +5172,13 @@ impl State {
                     Happening::Unseen
                 });
             }
-            Symbol::PowerKey => {
+            Symbol::PowerKeyHeld if !self.world.power_key_held => return None,
+            Symbol::PowerKey | Symbol::PowerKeyHeld => {
                 self.handle(Input::PowerKey { pressed: true });
+                let held = symbol == Symbol::PowerKeyHeld;
+                if held {
+                    self.now += POWER_HOLD_MS;
+                }
                 self.handle(Input::PowerKey { pressed: false });
                 // While a choice waits for the answer, the key asks nothing.
                 if self.shell.request_pending() {
@@ -4873,14 +5189,16 @@ impl State {
                 // shuts down.
                 return Some(if asleep || self.shell.screen == Screen::ShuttingDown {
                     Happening::Unseen
+                } else if held {
+                    Happening::Event(&["power-key-held"])
                 } else {
                     Happening::Event(&["power-key-short"])
                 });
             }
             Symbol::Sleep => {
                 // logind does one at a time. The graph has no sleep in the first
-                // boot, nor during a write, which only the lid can start then.
-                if in_first_boot
+                // boot and the installer, nor during a write, which only the lid can start then.
+                if in_setup
                     || asleep
                     || self.shell.screen == Screen::ShuttingDown
                     || self.world.copying.is_some()
@@ -4910,10 +5228,10 @@ impl State {
                 return Some(Happening::Event(&["prepare-for-shutdown"]));
             }
             Symbol::ShutdownCancelled => {
-                // In a first boot, the graph names no target: the step that
-                // showed is not on its stack any more. Without a controller, two
+                // In the first boot and the installer, the graph names no target:
+                // the step that showed is not on its stack any more. Without a controller, two
                 // events happen at once: the no-controller state opens too.
-                if in_first_boot
+                if in_setup
                     || self.shell.screen != Screen::ShuttingDown
                     || self.world.controller == Some(None)
                 {
@@ -4936,6 +5254,8 @@ impl State {
             | Symbol::StorageFull
             | Symbol::UpdateReady
             | Symbol::UpdateStopped
+            | Symbol::Installed
+            | Symbol::InstallFailed
                 if asleep || self.shell.screen == Screen::ShuttingDown =>
             {
                 return None;
@@ -4956,6 +5276,8 @@ impl State {
                 self.report_drives();
                 return Some(if first && self.on_stack("Import: No drive") {
                     Happening::Event(&["drive-present"])
+                } else if self.world.updates && self.on_stack(UPDATE_NONE) {
+                    Happening::Event(&["update-found"])
                 } else {
                     Happening::Unseen
                 });
@@ -5001,6 +5323,18 @@ impl State {
                 self.world.updating?;
                 self.update_ends(updates::Report::Stopped(Failure::Damaged));
                 return Some(Happening::Event(&["update-stopped"]));
+            }
+            Symbol::Installed | Symbol::InstallFailed => {
+                if !self.shell.installing() {
+                    return None;
+                }
+                let (report, event) = if symbol == Symbol::Installed {
+                    (installation::Report::Installed, &["install-done"])
+                } else {
+                    (installation::Report::Failed, &["install-failed"])
+                };
+                self.handle(Input::Installation(report));
+                return Some(Happening::Event(event));
             }
             Symbol::CopyDone | Symbol::StorageFull => {
                 self.world.copying?;
@@ -5375,6 +5709,7 @@ fn boot(
     profiles: Vec<Profile>,
     settings: Settings,
     first_step: Option<Step>,
+    installs: bool,
 ) -> (Shell, Result<(), String>) {
     let mut shell = Shell::new(settings);
     let mut acted = Vec::new();
@@ -5386,6 +5721,9 @@ fn boot(
     let scene = view(&shell).node;
     if let Some(step) = first_step {
         shell.handle(0, Input::FirstBoot(step));
+    }
+    if installs {
+        shell.handle(0, Input::Installer(installation::Found::Nothing));
     }
     shell.handle(0, opening_for(profiles, library));
     shell.handle(0, Input::ScreenReady);
@@ -5399,6 +5737,7 @@ fn boot(
                 "event:first-boot-incomplete",
                 "first-incomplete-step:First boot",
             ),
+            _ if installs => ("event:removable-boot", first),
             _ => ("event:first-screen-ready", first),
         };
         let edge = node.actions.iter().find(|edge| edge.button == event);
@@ -5419,9 +5758,10 @@ fn walk(
     found: &Arc<Found>,
 ) -> Result<Walk, String> {
     let mut settings = Settings::default();
+    settings.preferences.sleep_after = SleepAfter::Never;
     (
         settings.preferences.screen_off,
-        settings.preferences.sleep_after,
+        settings.preferences.sleep_after_on_tv,
     ) = plan.timers;
     let library = if plan.options {
         library_with_buttons(plan.games).map_err(|error| error.to_string())?
@@ -5434,6 +5774,7 @@ fn walk(
         players(plan.profiles),
         settings,
         plan.first_boot,
+        plan.installer.is_some(),
     );
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     // Each tab of the pictures in one row.
@@ -5463,6 +5804,14 @@ fn walk(
             shell.handle(0, Input::Controller(player));
         }
         shell.handle(0, Input::Controller(ControllerEvent::Done));
+    }
+    if let Some(disks) = plan.installer {
+        let disk = |index| Disk {
+            name: format!("nvme{index}n1"),
+            model: None,
+            size: 512_000_000_000,
+        };
+        shell.handle(0, Input::Disks((0..disks).map(disk).collect()));
     }
     if plan.controllers {
         for event in connected(CONTROLLERS[0], None) {
@@ -5504,6 +5853,7 @@ fn walk(
             external: plan.displays.then_some(false),
             panel: plan.displays,
             can_sleep: plan.can_sleep,
+            power_key_held: plan.power_key_held,
             system_row: plan.system_row,
             profile_button: plan.profile_button,
             drives: plan.drives.then(Vec::new),

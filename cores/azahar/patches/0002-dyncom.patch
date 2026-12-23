@@ -1,0 +1,135 @@
+Leave out the DynCom interpreter
+
+ENABLE_DYNCOM=OFF leaves out the interpreter that runs only without the JIT and
+without FastInterp. Its floating-point code comes from Linux and is licensed
+under version 2 of the GPL only, and so may be the header with the names of its
+status bits. Two places outside of it used these names; the values were already
+beside them.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c02466c..978a8c0 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -164,2 +164,3 @@ option(ENABLE_BUILTIN_KEYBLOB "Enable the inclusion of the default crypto keys b
+ option(ENABLE_BUILTIN_CERTIFICATES "Enable the inclusion of the certificates of a retail console" ON)
++option(ENABLE_DYNCOM "Enable the DynCom interpreter" ON)
+ 
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 76859be..4ff722b 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -7,13 +7,2 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     arm/dynarmic/arm_tick_counts.h
+-    arm/dyncom/arm_dyncom.cpp
+-    arm/dyncom/arm_dyncom.h
+-    arm/dyncom/arm_dyncom_dec.cpp
+-    arm/dyncom/arm_dyncom_dec.h
+-    arm/dyncom/arm_dyncom_interpreter.cpp
+-    arm/dyncom/arm_dyncom_interpreter.h
+-    arm/dyncom/arm_dyncom_run.h
+-    arm/dyncom/arm_dyncom_thumb.cpp
+-    arm/dyncom/arm_dyncom_thumb.h
+-    arm/dyncom/arm_dyncom_trans.cpp
+-    arm/dyncom/arm_dyncom_trans.h
+     arm/exclusive_monitor.cpp
+@@ -21,13 +10,3 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
+     arm/skyeye_common/arm_regformat.h
+-    arm/skyeye_common/armstate.cpp
+     arm/skyeye_common/armstate.h
+-    arm/skyeye_common/armsupp.cpp
+-    arm/skyeye_common/armsupp.h
+-    arm/skyeye_common/vfp/asm_vfp.h
+-    arm/skyeye_common/vfp/vfp.cpp
+-    arm/skyeye_common/vfp/vfp.h
+-    arm/skyeye_common/vfp/vfp_helper.h
+-    arm/skyeye_common/vfp/vfpdouble.cpp
+-    arm/skyeye_common/vfp/vfpinstr.cpp
+-    arm/skyeye_common/vfp/vfpsingle.cpp
+     cheats/cheat_base.cpp
+@@ -571,2 +550,29 @@ endif()
+ 
++if (ENABLE_DYNCOM)
++    target_compile_definitions(citra_core PUBLIC HAVE_DYNCOM)
++    target_sources(citra_core PRIVATE
++        arm/dyncom/arm_dyncom.cpp
++        arm/dyncom/arm_dyncom.h
++        arm/dyncom/arm_dyncom_dec.cpp
++        arm/dyncom/arm_dyncom_dec.h
++        arm/dyncom/arm_dyncom_interpreter.cpp
++        arm/dyncom/arm_dyncom_interpreter.h
++        arm/dyncom/arm_dyncom_run.h
++        arm/dyncom/arm_dyncom_thumb.cpp
++        arm/dyncom/arm_dyncom_thumb.h
++        arm/dyncom/arm_dyncom_trans.cpp
++        arm/dyncom/arm_dyncom_trans.h
++        arm/skyeye_common/armstate.cpp
++        arm/skyeye_common/armsupp.cpp
++        arm/skyeye_common/armsupp.h
++        arm/skyeye_common/vfp/asm_vfp.h
++        arm/skyeye_common/vfp/vfp.cpp
++        arm/skyeye_common/vfp/vfp.h
++        arm/skyeye_common/vfp/vfp_helper.h
++        arm/skyeye_common/vfp/vfpdouble.cpp
++        arm/skyeye_common/vfp/vfpinstr.cpp
++        arm/skyeye_common/vfp/vfpsingle.cpp
++    )
++endif()
++
+ # FastInterp's dispatch loop requires GCC/Clang computed goto; MSVC builds
+diff --git a/src/core/arm/arm_interface.h b/src/core/arm/arm_interface.h
+index 9445e7d..02796ed 100644
+--- a/src/core/arm/arm_interface.h
++++ b/src/core/arm/arm_interface.h
+@@ -13,3 +13,2 @@
+ #include "core/arm/skyeye_common/arm_regformat.h"
+-#include "core/arm/skyeye_common/vfp/asm_vfp.h"
+ #include "core/core_timing.h"
+diff --git a/src/core/core.cpp b/src/core/core.cpp
+index 9ddbbdb..498515e 100644
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -24,3 +24,5 @@
+ #endif
++#ifdef HAVE_DYNCOM
+ #include "core/arm/dyncom/arm_dyncom.h"
++#endif
+ #ifdef HAVE_FASTINTERP
+@@ -654,4 +656,8 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
+ #endif
+-#ifdef HAVE_FASTINTERP
++#if defined(HAVE_FASTINTERP) && defined(HAVE_DYNCOM)
+     } else if (Settings::values.use_fastinterp) {
++#else
++    } else {
++#endif
++#ifdef HAVE_FASTINTERP
+         for (u32 i = 0; i < num_cores; ++i) {
+@@ -661,3 +667,6 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
+ #endif
++#if defined(HAVE_FASTINTERP) && defined(HAVE_DYNCOM)
+     } else {
++#endif
++#ifdef HAVE_DYNCOM
+         for (u32 i = 0; i < num_cores; ++i) {
+@@ -666,2 +675,3 @@ System::ResultStatus System::Init(Frontend::EmuWindow& emu_window,
+         }
++#endif
+     }
+diff --git a/src/core/hle/kernel/svc.cpp b/src/core/hle/kernel/svc.cpp
+index 4da03e0..ff16ff0 100644
+--- a/src/core/hle/kernel/svc.cpp
++++ b/src/core/hle/kernel/svc.cpp
+@@ -1322,3 +1322,3 @@ Result SVC::CreateThread(Handle* out_handle, u32 entry_point, u32 arg, VAddr sta
+     thread->context.fpscr =
+-        FPSCR_DEFAULT_NAN | FPSCR_FLUSH_TO_ZERO | FPSCR_ROUND_TOZERO; // 0x03C00000
++        0x03C00000; // Default NaN, flush to zero, round towards zero
+ 
+diff --git a/src/core/hle/kernel/thread.cpp b/src/core/hle/kernel/thread.cpp
+index 5750e16..a8747a8 100644
+--- a/src/core/hle/kernel/thread.cpp
++++ b/src/core/hle/kernel/thread.cpp
+@@ -501,3 +501,3 @@ std::shared_ptr<Thread> SetupMainThread(KernelSystem& kernel, u32 entry_point, u
+     thread->context.fpscr =
+-        FPSCR_DEFAULT_NAN | FPSCR_FLUSH_TO_ZERO | FPSCR_ROUND_TOZERO | FPSCR_IXC; // 0x03C00010
++        0x03C00010; // Default NaN, flush to zero, round towards zero, inexact
+ 

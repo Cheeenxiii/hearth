@@ -18,9 +18,9 @@ use zbus::fdo::PropertiesProxy;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedFd};
 
-use crate::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
 use crate::state::{DisplayEvent, Input, PowerRequest};
-use crate::system_units;
+use hearth_system::bus::{CALL_TIMEOUT, RECONNECT_AFTER, system, system_waiting, within};
+use hearth_system::system_units;
 
 const DESTINATION: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -86,6 +86,14 @@ pub(crate) async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus:
     reply.body().deserialize()
 }
 
+/// Keeps the console awake during a write, or else lets a sleep delay the write.
+pub(crate) async fn stay_awake(bus: &Connection) -> Option<OwnedFd> {
+    inhibit_through(bus, Inhibit::Sleep)
+        .await
+        .inspect_err(|error| warn!(%error, "cannot keep the console awake"))
+        .ok()
+}
+
 /// logind's answer to a [`PowerRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Answer {
@@ -147,7 +155,8 @@ async fn serve_through(
                         system_units::run(&connect(None).await?, system_units::FACTORY_RESET).await
                     };
                     report(match reset.await {
-                        Ok(()) => Input::ShuttingDown,
+                        // The bus goes away as the console restarts.
+                        Ok(()) | Err(system_units::Error::Lost) => Input::ShuttingDown,
                         Err(error) => {
                             error!(%error, "cannot reset the console");
                             Input::ResetRefused

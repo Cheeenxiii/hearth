@@ -1,6 +1,5 @@
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // The boundary feedback: a short push in the direction pressed, which springs
 // back. A press with no direction (B where there is nowhere to go back to)
@@ -10,12 +9,13 @@ Translate {
 
     required property Metrics metrics
 
+    // `direction` is a Controller.Direction.
     function play(direction) {
         if (Motion.reduced)
             return;
         const distance = metrics.boundaryNudge;
-        offset.to = direction === Shell.Up || direction === Shell.Left ? -distance : distance;
-        offset.property = direction === Shell.Left || direction === Shell.Right ? "x" : "y";
+        offset.to = direction === Controller.Up || direction === Controller.Left ? -distance : distance;
+        offset.property = direction === Controller.Left || direction === Controller.Right ? "x" : "y";
         root.x = 0;
         root.y = 0;
         push.restart();

@@ -62,6 +62,14 @@ pub mod ffi {
         fn newShellController(setup: ShellSetup) -> UniquePtr<ShellController>;
     }
 
+    // SAFETY: the enums of the bridge of hearth-design, declared with its header.
+    #[namespace = "hearth::Controller"]
+    unsafe extern "C++" {
+        include!("hearth-design/src/bridge.cxxqt.h");
+        type ButtonLabels = hearth_design::bridge::ButtonLabels;
+        type Direction = hearth_design::bridge::Direction;
+    }
+
     /// The state a new `ShellController` takes over.
     #[namespace = "hearth"]
     struct ShellSetup {
@@ -86,6 +94,7 @@ pub mod ffi {
         SettingsScreen,
         FirstBoot,
         ImportScreen,
+        InstallerScreen,
         ProfilesScreen,
     }
 
@@ -97,6 +106,7 @@ pub mod ffi {
         NoButton,
         ImportButton,
         SettingsButton,
+        PowerButton,
         ProfileButton,
     }
 
@@ -132,7 +142,6 @@ pub mod ffi {
         AtPairing,
         AtLanguage,
         AtDateAndTime,
-        AtUpdate,
         AtUpdateStage,
         AtAbout,
         AtFactoryReset,
@@ -155,11 +164,13 @@ pub mod ffi {
         InterfaceSizeRow,
         ScreenOffRow,
         SleepAfterRow,
+        SleepAfterOnTvRow,
         PictureRow,
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
         ButtonsInGamesRow,
+        VolumeSettingRow,
         InterfaceSoundsRow,
         VibrationRow,
         PairControllerRow,
@@ -345,24 +356,6 @@ pub mod ffi {
         MarkStart,
     }
 
-    /// A button of the player's controller, by its place.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum ControllerButton {
-        BottomButton,
-        RightButton,
-        TopButton,
-        LeftButton,
-        L1Button,
-        R1Button,
-        L2Button,
-        R2Button,
-        L3Button,
-        R3Button,
-        SelectButton,
-        StartButton,
-    }
-
     /// What a colour of the drawing of a controller stands for.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -425,6 +418,7 @@ pub mod ffi {
         SwitchProfileDialog,
         RemoveProfileDialog,
         EraseDialog,
+        InstallDialog,
         ForgetNetworkDialog,
         JoiningDialog,
         JoinFailedDialog,
@@ -457,6 +451,7 @@ pub mod ffi {
         DamagedFile,
         NeedsNewerHearth,
         NotRecognised,
+        EncryptedGame,
         UnreadableFile,
         NoSpace,
         NotCopied,
@@ -520,6 +515,9 @@ pub mod ffi {
         Charging,
         Charged,
         WaitForUpdate,
+        WaitForInstallation,
+        ConnectToUpdate,
+        ConnectToInstall,
         UpdateFound,
         UpdateDamaged,
         UpdateReady,
@@ -548,20 +546,12 @@ pub mod ffi {
         DangerTone,
     }
 
-    /// The row of the System update page.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum UpdateRow {
-        NoUpdateRow,
-        InstallRow,
-        RestartRow,
-    }
-
     /// What the stage of the update shows.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum UpdateStep {
         NoUpdateStep,
+        UpdateStageWaiting,
         UpdateStageFound,
         UpdateStageApplying,
         UpdateStageReady,
@@ -599,7 +589,20 @@ pub mod ffi {
         ControllerStep,
         DateAndTimeStep,
         InterfaceSizeStep,
+        ProfileStep,
         GamesStep,
+    }
+
+    /// What the installer shows.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum InstallerStep {
+        InstallerLanguage,
+        InstallerDisk,
+        InstallerNoDisk,
+        InstallerWriting,
+        InstallerDone,
+        InstallerFailed,
     }
 
     /// The rows of the clock, and the button of its step of the first boot.
@@ -656,30 +659,6 @@ pub mod ffi {
     enum Level {
         VolumeLevel,
         BrightnessLevel,
-    }
-
-    /// `hearth_shell_v1.button_labels`: the labels printed on the face
-    /// buttons of the controller last used. The C++ side asserts that the
-    /// values match the protocol's.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum ButtonLabels {
-        Position,
-        Xbox,
-        PlayStation,
-        Nintendo,
-    }
-
-    /// The direction of a move that reached an edge; `InPlace` for a press
-    /// with nothing to do.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum Direction {
-        Up,
-        Down,
-        Left,
-        Right,
-        InPlace,
     }
 
     /// What a finger does on the on-screen keyboard.
@@ -775,6 +754,13 @@ pub mod ffi {
         #[qproperty(bool, first_boot_help, READ = first_boot_help, NOTIFY = first_boot_help_changed)]
         #[qproperty(i32, first_boot_steps, READ = first_boot_steps, CONSTANT)]
         #[qproperty(QList_i32, interface_sizes, READ = interface_sizes, CONSTANT)]
+        #[qproperty(bool, installer_open, READ = installer_open, NOTIFY = installer_changed)]
+        #[qproperty(InstallerStep, installer_step, READ = installer_step, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_focus, READ = installer_focus, NOTIFY = installer_changed)]
+        #[qproperty(QList_QVariant, installer_disks, READ = installer_disks, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_chosen, READ = installer_chosen, NOTIFY = installer_changed)]
+        #[qproperty(i32, installer_percent, READ = installer_percent, NOTIFY = installer_changed)]
+        #[qproperty(bool, installation_needs_charger, READ = installation_needs_charger, NOTIFY = installer_changed)]
         #[qproperty(QStringList, languages, READ = languages, CONSTANT)]
         #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
@@ -789,10 +775,10 @@ pub mod ffi {
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
-        #[qproperty(UpdateRow, update_row, READ = update_row, NOTIFY = update_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
+        #[qproperty(bool, update_needs_charger, READ = update_needs_charger, NOTIFY = update_changed)]
         #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
         #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
@@ -843,6 +829,7 @@ pub mod ffi {
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
         #[qproperty(i32, sleep_minutes, READ = sleep_minutes, NOTIFY = sleep_minutes_changed)]
+        #[qproperty(i32, sleep_on_tv_minutes, READ = sleep_on_tv_minutes, NOTIFY = sleep_on_tv_minutes_changed)]
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
@@ -1047,6 +1034,20 @@ pub mod ffi {
         fn first_boot_steps(self: &ShellController) -> i32;
         /// The sizes of the interface, as `InterfaceSize` values.
         fn interface_sizes(self: &ShellController) -> QList_i32;
+        fn installer_open(self: &ShellController) -> bool;
+        fn installer_step(self: &ShellController) -> InstallerStep;
+        /// The focused row or button of the step, from top to bottom; -1
+        /// without one.
+        fn installer_focus(self: &ShellController) -> i32;
+        /// The disks to install on: `{ model, size }`, the model empty when it
+        /// is unknown and the size in bytes.
+        fn installer_disks(self: &ShellController) -> QList_QVariant;
+        /// The place in `installerDisks` of the disk to install on, or -1.
+        fn installer_chosen(self: &ShellController) -> i32;
+        /// How much of the system is copied, from 0 to 100.
+        fn installer_percent(self: &ShellController) -> i32;
+        /// Whether the battery is too low to start an installation.
+        fn installation_needs_charger(self: &ShellController) -> bool;
         /// The languages of the interface, each in itself.
         fn languages(self: &ShellController) -> QStringList;
         /// The one of `languages` in use.
@@ -1147,12 +1148,13 @@ pub mod ffi {
         fn who_plays_marked(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
-        fn update_row(self: &ShellController) -> UpdateRow;
         fn update_step(self: &ShellController) -> UpdateStep;
         /// The version offered, being applied or ready.
         fn update_version(self: &ShellController) -> QString;
         /// How far the update is; -1 unless it is being applied.
         fn update_percent(self: &ShellController) -> i32;
+        /// Whether the battery is too low to start an update.
+        fn update_needs_charger(self: &ShellController) -> bool;
         /// Whether the only update there is, on a drive, is damaged.
         fn update_damaged(self: &ShellController) -> bool;
         fn update_end(self: &ShellController) -> UpdateEnd;
@@ -1174,8 +1176,11 @@ pub mod ffi {
         fn ui_scale(self: &ShellController) -> f64;
         /// The "Screen off after" setting, in minutes; 0 for never.
         fn screen_off_minutes(self: &ShellController) -> i32;
-        /// The "Sleep after" setting, in minutes; 0 for never.
+        /// How long before the console sleeps while its own screen shows the
+        /// picture, in minutes; 0 for never.
         fn sleep_minutes(self: &ShellController) -> i32;
+        /// The same, while an external display shows it.
+        fn sleep_on_tv_minutes(self: &ShellController) -> i32;
         /// How games' pixels are drawn.
         fn picture(self: &ShellController) -> Picture;
         /// What fills the screen around a game's picture.
@@ -1371,6 +1376,8 @@ pub mod ffi {
         #[qsignal]
         fn first_boot_help_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn installer_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn controllers_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn time_zone_changed(self: Pin<&mut ShellController>);
@@ -1422,6 +1429,8 @@ pub mod ffi {
         fn screen_off_minutes_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn sleep_minutes_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sleep_on_tv_minutes_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn picture_changed(self: Pin<&mut ShellController>);
         #[qsignal]

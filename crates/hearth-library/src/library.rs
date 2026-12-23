@@ -16,9 +16,11 @@
 //! A directory under `games/` is always a whole game. An import writes the game's row,
 //! not installed, then moves the synced directory into `games/`, then marks the row
 //! installed; a removal moves the directory out to `incoming/` and deletes it before
-//! marking the row removed. [`Library::open`] completes either after a crash. Rows are
-//! never deleted: a removed game keeps its title, which names its saves, and its favourites
-//! and play times, which come back if it is imported again, as its saves do.
+//! marking the row removed. [`Library::open`] completes either after a crash. A game
+//! completed by a set of discs swaps its directory in one step, with its row in the same
+//! transaction. Rows are never deleted: a removed game keeps its title, which names its
+//! saves, and its favourites and play times, which come back if it is imported again, as its
+//! saves do.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -37,6 +39,7 @@ use crate::catalog::{self, Catalog};
 use crate::chd::DiscReader;
 use crate::cover::ArtFormat;
 use crate::database;
+use crate::discs;
 use crate::files::{self, DriveFolder, Found};
 use crate::format::{self, GameFormat};
 use crate::interrupt::Interrupt;
@@ -101,6 +104,8 @@ pub(crate) struct Installed<'a> {
     pub cover: Option<ArtFormat>,
     pub size: u64,
     pub added: SystemTime,
+    /// For a game on discs, the digests of its data files.
+    pub disc_files: &'a [[u8; 32]],
 }
 
 /// The game library. Methods take `&self` and may be called from several threads: an
@@ -365,33 +370,80 @@ impl Library {
 
     /// Records the source of a game already installed.
     pub(crate) fn add_source(&self, id: &GameId, name: &str, size: u64) -> Result<()> {
-        self.db().execute(
-            "INSERT OR REPLACE INTO sources (name, size, game) VALUES (?1, ?2, ?3)",
-            params![name, sql_size(size), id.to_string()],
+        write_source(&self.db(), id, (name, size))
+    }
+
+    /// The digests of the data files of every game on discs that was ever on the console,
+    /// but for the games whose record of them is lost or damaged. A game of one disc needs
+    /// none when it has one data file, whose digest is its id.
+    pub(crate) fn disc_games(&self) -> Result<Vec<(GameId, HashSet<[u8; 32]>)>> {
+        let db = self.db();
+        let mut statement = db.prepare(
+            "SELECT id, digests FROM games LEFT JOIN disc_files ON game = id
+             WHERE system = ?1 AND (digests IS NOT NULL OR extension <> ?2)",
         )?;
-        Ok(())
+        let rows =
+            statement.query_map([discs::SYSTEM.as_str(), GameFormat::SET.extension], |row| {
+                decoded(row.get::<_, String>(0).and_then(|id| {
+                    let digests: Option<Vec<u8>> = row.get(1)?;
+                    Ok((id, digests))
+                }))
+            })?;
+        let mut games = Vec::new();
+        for row in rows {
+            let Some((id, digests)) = row? else {
+                continue;
+            };
+            let Ok(id) = id.parse::<GameId>() else {
+                warn!(id, "disc game this version cannot represent");
+                continue;
+            };
+            let files = match digests.as_deref().map(<[u8]>::as_chunks) {
+                None => HashSet::from([*id.as_bytes()]),
+                Some((digests @ [_, ..], [])) => digests.iter().copied().collect(),
+                Some(_) => {
+                    warn!(%id, "damaged record of the files of a disc game");
+                    continue;
+                }
+            };
+            games.push((id, files));
+        }
+        Ok(games)
     }
 
     /// Writes the row of a game, not installed if it is new.
     pub(crate) fn record(&self, game: &Installed<'_>) -> Result<()> {
-        self.db().execute(
-            "INSERT INTO games
-                 (id, system, title, extension, cover, size, added, entry, installed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
-             ON CONFLICT (id) DO UPDATE SET system = ?2, title = ?3, extension = ?4,
-                 cover = ?5, size = ?6, added = ?7, entry = ?8",
-            params![
-                game.id.to_string(),
-                game.system.as_str(),
-                game.title,
-                game.extension,
-                game.cover.map(ArtFormat::extension),
-                sql_size(game.size),
-                unix_seconds(game.added),
-                game.entry,
-            ],
-        )?;
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        write_game(&transaction, game)?;
+        transaction.commit()?;
         Ok(())
+    }
+
+    /// Records the new content of an installed game and the file it came from, once
+    /// `exchange` has put it in the place of the old. When either fails, `exchange` runs
+    /// again to bring the old content back, and the record stays.
+    pub(crate) fn replace(
+        &self,
+        game: &Installed<'_>,
+        source: (&str, u64),
+        exchange: impl Fn() -> io::Result<()>,
+    ) -> Result<Game> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        write_game(&transaction, game)?;
+        write_source(&transaction, &game.id, source)?;
+        exchange()?;
+        if let Err(error) = sync_dir(&self.root.join("games"))
+            .map_err(Error::from)
+            .and_then(|()| Ok(transaction.commit()?))
+        {
+            exchange()?;
+            return Err(error);
+        }
+        drop(db);
+        self.game(&game.id)?
+            .ok_or(Error::Database(rusqlite::Error::QueryReturnedNoRows))
     }
 
     /// Marks installed a game whose directory was moved into place, and records the file
@@ -403,10 +455,7 @@ impl Library {
             "UPDATE games SET installed = 1 WHERE id = ?1",
             [id.to_string()],
         )?;
-        transaction.execute(
-            "INSERT OR REPLACE INTO sources (name, size, game) VALUES (?1, ?2, ?3)",
-            params![source.0, sql_size(source.1), id.to_string()],
-        )?;
+        write_source(&transaction, id, source)?;
         transaction.commit()?;
         drop(db);
         self.game(id)?
@@ -484,6 +533,7 @@ impl Library {
             cover: game.cover,
             size: game.size,
             added: game.added,
+            disc_files: &[],
         })?;
         self.set_installed(&id, true)?;
         Ok(true)
@@ -516,11 +566,50 @@ impl Library {
             cover: cover
                 .as_deref()
                 .and_then(ArtFormat::of_extension)
-                .map(|art| dir.join(format!("cover.{}", art.extension()))),
+                .map(|art| dir.join(art.file_name())),
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
         }))
     }
+}
+
+/// Writes the row of a game, installed if it was, and the digests of its disc files.
+fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
+    let id = game.id.to_string();
+    db.execute(
+        "INSERT INTO games
+             (id, system, title, extension, cover, size, added, entry, installed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
+         ON CONFLICT (id) DO UPDATE SET system = ?2, title = ?3, extension = ?4,
+             cover = ?5, size = ?6, added = ?7, entry = ?8",
+        params![
+            id,
+            game.system.as_str(),
+            game.title,
+            game.extension,
+            game.cover.map(ArtFormat::extension),
+            sql_size(game.size),
+            unix_seconds(game.added),
+            game.entry,
+        ],
+    )?;
+    db.execute("DELETE FROM disc_files WHERE game = ?1", [&id])?;
+    if !game.disc_files.is_empty() {
+        db.execute(
+            "INSERT INTO disc_files (game, digests) VALUES (?1, ?2)",
+            params![id, game.disc_files.as_flattened()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Writes the name and size of a file that a game was imported from.
+fn write_source(db: &Connection, id: &GameId, (name, size): (&str, u64)) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO sources (name, size, game) VALUES (?1, ?2, ?3)",
+        params![name, sql_size(size), id.to_string()],
+    )?;
+    Ok(())
 }
 
 /// The path of the file the engine opens in its game's directory: `entry` below the

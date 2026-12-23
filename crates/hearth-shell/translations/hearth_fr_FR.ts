@@ -390,6 +390,24 @@
         <source>You can change it later in Settings.</source>
         <translation>Vous pourrez la changer plus tard dans Paramètres.</translation>
     </message>
+    <message>
+        <source>Your profile</source>
+        <translation>Votre profil</translation>
+    </message>
+    <message>
+        <source>Choose a picture and a name. You can change them later from home.</source>
+        <translation>Choisissez une image et un nom. Vous pourrez les changer plus tard depuis l’accueil.</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <extracomment>What a player is called.</extracomment>
+        <translation>Nom</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <extracomment>The picture that stands for a player.</extracomment>
+        <translation>Image</translation>
+    </message>
 </context>
 <context>
     <name>ForgetDeviceDialog</name>
@@ -711,6 +729,11 @@
         <translation>Préparer une clé USB</translation>
     </message>
     <message>
+        <source>Hearth takes .hearth packages and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
+        <translation>Hearth accepte les paquets .hearth et les fichiers de jeu suivants&#xa0;: %1. Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+    </message>
+    <message>
         <source>On a computer, format the drive as exFAT or FAT32.</source>
         <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
     </message>
@@ -719,13 +742,8 @@
         <translation>Branchez la clé sur la console et choisissez Importer.</translation>
     </message>
     <message>
-        <source>To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
-        <translation>Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
-    </message>
-    <message>
-        <source>Copy your games anywhere on the drive: .hearth packages, or game files (%1).</source>
-        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
-        <translation>Copiez vos jeux n’importe où sur la clé&#xa0;: des paquets .hearth ou des fichiers de jeu (%1).</translation>
+        <source>Copy your games anywhere on the drive.</source>
+        <translation>Copiez vos jeux n’importe où sur la clé.</translation>
     </message>
 </context>
 <context>
@@ -745,10 +763,6 @@
     <message>
         <source>Open</source>
         <translation>Ouvrir</translation>
-    </message>
-    <message>
-        <source>Go to home</source>
-        <translation>Aller à l’accueil</translation>
     </message>
     <message>
         <source>Choose</source>
@@ -928,6 +942,112 @@
         <source>%1 in %2</source>
         <extracomment>A file inside another: %1 is its name, %2 the archive&apos;s.</extracomment>
         <translation>%1 dans %2</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <extracomment>Closes a screen that has nothing more to do.</extracomment>
+        <translation>OK</translation>
+    </message>
+</context>
+<context>
+    <name>InstallDialog</name>
+    <message>
+        <source>Erase and install</source>
+        <translation>Effacer et installer</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Erase %1?</source>
+        <extracomment>%1 is an internal drive of the console: its name and its size.</extracomment>
+        <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Everything on it will be erased. This can&apos;t be undone.</source>
+        <translation>Tout son contenu sera effacé. Cette action est irréversible.</translation>
+    </message>
+</context>
+<context>
+    <name>InstallerView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <extracomment>The button that installs the system.</extracomment>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Internal storage</source>
+        <translation>Stockage interne</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install.</source>
+        <translation>Branchez le chargeur pour installer.</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Install Hearth</source>
+        <translation>Installer Hearth</translation>
+    </message>
+    <message>
+        <source>Hearth will be installed on this console&apos;s internal storage. Everything on it will be erased, including any other system.</source>
+        <translation>Hearth sera installé sur le stockage interne de cette console. Tout son contenu sera effacé, y compris tout autre système.</translation>
+    </message>
+    <message>
+        <source>No internal storage large enough was found. Hearth needs at least 32&#xa0;GB.</source>
+        <translation>Aucun stockage interne assez grand n’a été trouvé. Hearth a besoin d’au moins 32&#xa0;Go.</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected and the console turned on.</source>
+        <translation>Laissez la clé USB branchée et la console allumée.</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%L1 is how much of the system is written, from 0 to 100.</extracomment>
+        <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Installation complete</source>
+        <translation>Installation terminée</translation>
+    </message>
+    <message>
+        <source>Power off the console, remove the USB drive, then turn the console on.</source>
+        <translation>Éteignez la console, retirez la clé USB, puis rallumez la console.</translation>
+    </message>
+    <message>
+        <source>Installation failed</source>
+        <translation>L’installation a échoué</translation>
+    </message>
+    <message>
+        <source>The internal storage couldn&apos;t be written.</source>
+        <translation>Impossible d’écrire sur le stockage interne.</translation>
     </message>
 </context>
 <context>
@@ -1203,6 +1323,11 @@
         <extracomment>A button of home: opens the import of games from a USB drive.</extracomment>
         <translation>Importer</translation>
     </message>
+    <message>
+        <source>Power</source>
+        <extracomment>The button that opens the menu to sleep, restart or power off.</extracomment>
+        <translation>Alimentation</translation>
+    </message>
 </context>
 <context>
     <name>RemoveProfileDialog</name>
@@ -1344,15 +1469,6 @@
         <translation>Image des jeux</translation>
     </message>
     <message>
-        <source>Screens</source>
-        <extracomment>The header of the settings of the console&apos;s and external displays.</extracomment>
-        <translation>Écrans</translation>
-    </message>
-    <message>
-        <source>Accessibility</source>
-        <translation>Accessibilité</translation>
-    </message>
-    <message>
         <source>Software</source>
         <extracomment>The header of what concerns the system itself.</extracomment>
         <translation>Logiciel</translation>
@@ -1428,10 +1544,6 @@
     <message>
         <source>Erases games, profiles, saves and settings.</source>
         <translation>Efface les jeux, les profils, les sauvegardes et les réglages.</translation>
-    </message>
-    <message>
-        <source>Reset</source>
-        <translation>Réinitialiser</translation>
     </message>
     <message>
         <source>Known</source>
@@ -1545,6 +1657,19 @@
     <message>
         <source>Turns off Wi-Fi, and Bluetooth unless your controller needs it.</source>
         <translation>Coupe le Wi-Fi, et le Bluetooth sauf si votre manette en a besoin.</translation>
+    </message>
+    <message>
+        <source>Sleep after on this screen</source>
+        <extracomment>&quot;This screen&quot; is the console&apos;s own.</extracomment>
+        <translation>Mise en veille sur cet écran après</translation>
+    </message>
+    <message>
+        <source>Sleep after on a TV</source>
+        <translation>Mise en veille sur un téléviseur après</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Volume</translation>
     </message>
 </context>
 <context>
@@ -1879,6 +2004,10 @@
     <message>
         <source>Needs a newer Hearth</source>
         <translation>Nécessite une version plus récente de Hearth</translation>
+    </message>
+    <message>
+        <source>Encrypted game</source>
+        <translation>Jeu chiffré</translation>
     </message>
     <message>
         <source>Couldn&apos;t be read</source>
@@ -2270,6 +2399,18 @@
         <source>The device couldn&apos;t be forgotten</source>
         <translation>L’appareil n’a pas pu être oublié</translation>
     </message>
+    <message>
+        <source>Wait until the installation finishes</source>
+        <translation>Attendez la fin de l’installation</translation>
+    </message>
+    <message>
+        <source>Connect the charger to update</source>
+        <translation>Branchez le chargeur pour mettre à jour</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install</source>
+        <translation>Branchez le chargeur pour installer</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -2303,42 +2444,6 @@
         <source>Type %1 on the keyboard, then press Enter.</source>
         <extracomment>%1 is a code of digits.</extracomment>
         <translation>Tapez %1 sur le clavier, puis appuyez sur Entrée.</translation>
-    </message>
-</context>
-<context>
-    <name>UpdatePage</name>
-    <message>
-        <source>System update</source>
-        <translation>Mise à jour du système</translation>
-    </message>
-    <message>
-        <source>Version</source>
-        <translation>Version</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>Redémarrer</translation>
-    </message>
-    <message>
-        <source>Keep the USB drive connected until the update is ready.</source>
-        <translation>Laissez la clé USB branchée jusqu’à ce que la mise à jour soit prête.</translation>
-    </message>
-    <message>
-        <source>Ready, restart to finish</source>
-        <translation>Prête, redémarrez pour terminer</translation>
-    </message>
-    <message>
-        <source>Update stopped</source>
-        <translation>Mise à jour interrompue</translation>
-    </message>
-    <message>
-        <source>Plug in a USB drive that holds an update.</source>
-        <translation>Branchez une clé USB qui contient une mise à jour.</translation>
-    </message>
-    <message>
-        <source>Install version</source>
-        <extracomment>The version of the system that the update brings follows.</extracomment>
-        <translation>Installer la version</translation>
     </message>
 </context>
 <context>
@@ -2406,8 +2511,22 @@
         <translation>%L1&#xa0;%</translation>
     </message>
     <message>
+        <source>Connect the charger to update.</source>
+        <translation>Branchez le chargeur pour mettre à jour.</translation>
+    </message>
+    <message>
         <source>OK</source>
+        <extracomment>Closes a screen that has nothing more to do.</extracomment>
         <translation>OK</translation>
+    </message>
+    <message>
+        <source>Plug in a USB drive that holds an update.</source>
+        <translation>Branchez une clé USB qui contient une mise à jour.</translation>
+    </message>
+    <message>
+        <source>Plug in a USB drive that holds an update. This console has version %1.</source>
+        <extracomment>%1 is the version of the system of the console.</extracomment>
+        <translation>Branchez une clé USB qui contient une mise à jour. Cette console a la version %1.</translation>
     </message>
 </context>
 <context>

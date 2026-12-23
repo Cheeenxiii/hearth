@@ -26,7 +26,7 @@ use crate::library::Library;
 use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
-use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, UiScale};
+use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -105,6 +105,7 @@ fn attended() -> Settings {
     let mut settings = Settings::default();
     settings.preferences.screen_off = ScreenOff::Never;
     settings.preferences.sleep_after = SleepAfter::Never;
+    settings.preferences.sleep_after_on_tv = SleepAfterOnTv::Never;
     settings
 }
 
@@ -253,6 +254,7 @@ impl Console {
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
+                | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
                 | Subject::Battery => None,
@@ -4099,7 +4101,10 @@ fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
     assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     assert_eq!(*console.screen(), Screen::SETTINGS);
     assert_eq!(console.place(), place);
-    assert_eq!(console.shell.settings_row(), Some(SettingsRow::ScreenOff));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::ReducedMotion)
+    );
 
     console.press(Action::Quick);
     console.press(Action::Guide);
@@ -4560,6 +4565,16 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
     };
     console.import(Report::Imported(new));
     assert_eq!(console.recent()[0], 3, "in front");
+    let completed = hearth_library::Game {
+        content: "/library/games/0003/content/game.m3u".into(),
+        ..console.shell.library().get(3).ok_or("not listed")?.clone()
+    };
+    assert_eq!(
+        console.import(Report::Imported(completed.clone())),
+        [Effect::TitleChanged { game: 3 }]
+    );
+    assert_eq!(console.shell.library().get(3), Some(&completed));
+    assert_eq!(console.shell.library().len(), 4);
 
     console.press(Action::Quick);
     assert_eq!(
@@ -4622,6 +4637,23 @@ fn a_copy_stops_only_once_confirmed() -> ImportResult {
     console.press(Action::Accept);
     assert_eq!(*console.screen(), home());
     assert_eq!(console.shell.home().system_focus, None, "on the new games");
+    Ok(())
+}
+
+#[test]
+fn an_import_leads_to_its_games_beside_a_paused_one() -> ImportResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    console.copy(&three_games()?);
+    let imported = console.recent()[3];
+    let mut report = report_of(ImportEnd::Completed, 0)?;
+    report.imported = vec![game(imported)?.id];
+    console.import(Report::Finished(report));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().system_focus, None);
+    assert_eq!(console.shell.home().recent_focus, 3);
     Ok(())
 }
 
@@ -4896,11 +4928,65 @@ fn the_first_boot_goes_through_its_steps_to_home_and_records_each() -> TestResul
             Effect::RecordFirstBoot(Step::InterfaceSize)
         ]
     );
+    assert_eq!(console.first_boot_step(), Some(Step::Profile));
+    assert_eq!(
+        console.accept_of(1),
+        [Effect::RecordFirstBoot(Step::Profile)],
+        "the first profile has a name and a picture already"
+    );
     assert_eq!(console.first_boot_step(), Some(Step::Games));
     assert_eq!(console.accept_of(1), [Effect::RecordFirstBoot(Step::Games)]);
     assert_eq!(console.shell.first_boot(), None);
     assert_eq!(*console.screen(), home());
     assert_eq!(console.shell.home().recent_focus, 0);
+    Ok(())
+}
+
+#[test]
+fn the_first_boot_names_the_first_profile_and_gives_it_a_picture() -> TestResult {
+    let mut console = first_boot(Step::Profile)?;
+    console.input(Input::DefaultName("Profile %1".into()));
+    let element = |console: &Console| {
+        let first_boot = console.shell.first_boot();
+        first_boot.map(FirstBoot::profile_element)
+    };
+    assert_eq!(element(&console), Some(ProfileElement::Next));
+
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(console.shell.first_boot_pictures());
+    console.press(Action::Back);
+    assert!(!console.shell.first_boot_pictures());
+    assert_eq!(element(&console), Some(ProfileElement::Picture));
+    console.press(Action::Accept);
+    console.press(Action::R1);
+    let set = ProfileRequest::SetAvatar {
+        profile: profile(0).id,
+        avatar: COLLECTIONS[1].pictures[0],
+    };
+    assert_eq!(console.press(Action::Accept), [Effect::Profile(set)]);
+    assert!(!console.shell.first_boot_pictures());
+
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(console.shell.is_typing());
+    console.typing(text_entry::Input::Typed('a'));
+    console.press(Action::Quick);
+    assert!(!console.shell.is_typing());
+    console.press(Action::Quick);
+    assert!(console.shell.is_typing(), "the menu keeps the text");
+    let rename = ProfileRequest::Rename {
+        profile: profile(0).id,
+        name: "Profile 1a".into(),
+    };
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Profile(rename.clone())]
+    );
+    assert_eq!(element(&console), Some(ProfileElement::Name));
+    console.profiles(ProfileReport::Failed(rename));
+    assert_eq!(console.profile_notices(), [NoticeKind::ProfileNotChanged]);
+    assert_eq!(console.first_boot_step(), Some(Step::Profile));
     Ok(())
 }
 
@@ -5037,8 +5123,15 @@ fn back_returns_to_what_led_on_or_to_the_current_value() -> TestResult {
     console.press(Action::Down);
     console.press(Action::Down);
     console.press(Action::Accept);
+    console.press(Action::Accept);
     assert_eq!(console.first_boot_step(), Some(Step::Games));
 
+    assert_eq!(console.press(Action::Back), []);
+    let element = |console: &Console| {
+        let first_boot = console.shell.first_boot();
+        first_boot.map(FirstBoot::profile_element)
+    };
+    assert_eq!(element(&console), Some(ProfileElement::Next));
     assert_eq!(console.press(Action::Back), []);
     let scale = |console: &Console| console.shell.first_boot().map(FirstBoot::ui_scale);
     assert_eq!(scale(&console), Some(UiScale::Larger));
@@ -7191,6 +7284,143 @@ fn the_power_key_does_not_light_the_screen_unless_it_opens_its_menu() -> TestRes
 }
 
 #[test]
+fn the_console_sleeps_later_while_a_television_shows_the_picture() -> TestResult {
+    let mut console = left_alone()?;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::TwoHours;
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    console.dock();
+    console.press(Action::Right);
+    assert_eq!(console.wait(120 * MINUTE_MS - 1), []);
+    assert_eq!(console.wait(1), sleep);
+    Ok(())
+}
+
+#[test]
+fn another_screen_gives_its_whole_delay() -> TestResult {
+    let mut console = left_alone()?;
+    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::OneHour;
+    console.dock();
+    console.press(Action::Right);
+    assert_eq!(console.wait(20 * MINUTE_MS), []);
+    console.input(Input::Display(DisplayEvent::Removed(TELEVISION)));
+    console.configured(2, &[PANEL], PANEL);
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    assert!(!console.wait(10 * MINUTE_MS - 1).contains(&sleep));
+    assert!(console.wait(1).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_key_held_opens_the_power_menu() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS - 1);
+    assert_eq!(console.shell.power_menu(), None);
+    console.wait(1);
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert_eq!(
+        console.input(Input::PowerKey { pressed: false }),
+        [],
+        "the hold has acted"
+    );
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_menu_left_alone_puts_the_console_to_sleep() -> TestResult {
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    let mut console = Console::new(20)?;
+    console.play(1, UNIT);
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false });
+    console.wait(POWER_MENU_SLEEP_MS - 1);
+    console.press(Action::Down);
+    assert_eq!(console.wait(POWER_MENU_SLEEP_MS - 1), []);
+    assert_eq!(console.wait(1), sleep, "over a game too");
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert!(!console.wait(60_000).contains(&sleep[0]), "asked only once");
+
+    let mut console = Console::new(3)?;
+    console.input(Input::SleepAvailable(false));
+    short_power_press(&mut console);
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Restart));
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    Ok(())
+}
+
+#[test]
+fn the_power_menu_does_not_sleep_while_no_controller_can_answer_it() -> TestResult {
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    let mut console = power_menu_over_home()?;
+    console.wait(POWER_MENU_SLEEP_MS - 1);
+    console.unplug_keyboard();
+    assert!(console.shell.no_controller().is_some());
+    assert!(!console.wait(POWER_MENU_SLEEP_MS).contains(&sleep));
+    console.connect(1, None);
+    console.controller(ControllerEvent::Active { id: 1 });
+    assert_eq!(console.shell.no_controller(), None);
+    assert!(!console.wait(POWER_MENU_SLEEP_MS - 1).contains(&sleep));
+    assert!(console.wait(1).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_key_answers_the_power_menu() -> TestResult {
+    let sleep = [Effect::Request(PowerRequest::Sleep)];
+    let mut console = power_menu_over_home()?;
+    console.wait(POWER_MENU_SLEEP_MS - 1);
+    console.input(Input::PowerKey { pressed: true });
+    assert_eq!(console.wait(POWER_HOLD_MS), []);
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(short_power_press(&mut console), sleep);
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert!(!console.wait(60_000).contains(&sleep[0]), "asked only once");
+    Ok(())
+}
+
+#[test]
+fn a_choice_refused_in_the_power_menu_does_not_become_a_sleep() -> TestResult {
+    let mut console = power_menu_over_home()?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.wait(POWER_MENU_SLEEP_MS + 1);
+    let refused = console.input(Input::RequestRefused(PowerRequest::Restart));
+    let sleep = Effect::Request(PowerRequest::Sleep);
+    assert!(!refused.contains(&sleep));
+    assert!(!console.wait(POWER_MENU_SLEEP_MS).contains(&sleep));
+    Ok(())
+}
+
+#[test]
+fn the_power_button_of_home_opens_the_power_menu() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.press(Action::Down);
+    console.presses(Action::Right, 2);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.power_menu(), Some(PowerRequest::Sleep));
+    console.press(Action::Back);
+    assert_eq!(console.shell.power_menu(), None);
+    assert_eq!(console.shell.home().system_focus, Some(SystemButton::Power));
+
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.presses(Action::Right, 2);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.power_menu(), None);
+    assert!(console.kinds().contains(&NoticeKind::WaitForImport));
+    Ok(())
+}
+
+#[test]
 fn a_display_that_turns_on_takes_the_light_of_the_console() -> TestResult {
     let mut console = left_alone()?;
     console.wait(2 * MINUTE_MS);
@@ -7228,7 +7458,7 @@ fn the_boot_scene_never_dims_and_goes_dark_with_a_sleep() -> TestResult {
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, opening(library(10)?));
     assert_eq!(shell.idle.light, Light::Lit);
-    let timers = |shell: &Shell| shell.idle.next_deadline_ms(&shell.preferences, true);
+    let timers = |shell: &Shell| shell.idle.next_deadline_ms(shell.idle_delays());
     assert_eq!(timers(&shell), None);
 
     shell.handle(0, Input::GoingToSleep);
@@ -8189,21 +8419,26 @@ impl Console {
         self.settle();
     }
 
-    /// Opens the System update page from Settings.
-    fn open_update_page(&mut self) {
+    /// Opens the stage of the update from Settings.
+    fn open_update(&mut self) {
         self.open_settings();
         self.open_section(Section::System);
         self.focus_setting(SettingsRow::SystemUpdate);
         self.press(Action::Accept);
-        assert_eq!(self.place(), (Section::System, Place::Update));
+        assert!(self.update_step().is_some());
+    }
+
+    /// Connects drive 1, which holds an update, and opens its stage.
+    fn open_update_stage(&mut self) {
+        self.open_update();
+        assert_eq!(self.update_step(), Some(UpdateStep::Waiting));
+        self.offer_update(1);
+        assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
     }
 
     /// Connects drive 1, which holds an update, and applies it.
     fn apply_update(&mut self) {
-        self.open_update_page();
-        self.offer_update(1);
-        self.press(Action::Accept);
-        assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        self.open_update_stage();
         assert_eq!(
             self.press(Action::Accept),
             [Effect::ApplyUpdate(update_on(1))]
@@ -8232,8 +8467,12 @@ impl Console {
         }
     }
 
-    fn update_row(&self) -> Option<UpdateRow> {
-        self.shell.system_update().row()
+    /// The step the stage shows once closed and opened again.
+    fn reopened_step(&mut self) -> Option<UpdateStep> {
+        self.press(Action::Back);
+        assert_eq!(self.place().1, Place::Rows);
+        self.press(Action::Accept);
+        self.update_step()
     }
 }
 
@@ -8268,7 +8507,37 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     }
     console.input(Input::RequestRefused(PowerRequest::Restart));
     console.press(Action::Back);
-    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_stage();
+    console.input(battery(29, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(DriveId(1))),
+        "it stays"
+    );
+    assert_eq!(console.kinds(), [NoticeKind::ConnectToUpdate]);
+    assert_eq!(console.sound(Action::Accept), None);
+
+    console.input(battery(29, Charge::Charging, Warning::None));
+    console.settle();
+    assert_eq!(console.kinds(), [NoticeKind::Charging(29)]);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::ApplyUpdate(update_on(1))]);
+
+    let mut console = Console::new(3)?;
+    console.open_update_stage();
+    console.input(battery(30, Charge::Discharging, Warning::None));
+    console.settle();
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::ApplyUpdate(update_on(1))]);
     Ok(())
 }
 
@@ -8276,20 +8545,15 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
 fn an_update_goes_on_while_its_stage_is_closed() -> TestResult {
     let mut console = Console::new(3)?;
     console.apply_update();
-    console.press(Action::Back);
-    assert_eq!(console.place().1, Place::Update);
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
-    console.press(Action::Accept);
-    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    assert_eq!(console.reopened_step(), Some(UpdateStep::Applying));
     console.press(Action::Back);
     assert_eq!(console.input(Input::PowerKey { pressed: true }), []);
     console.input(Input::PowerKey { pressed: false });
     assert_eq!(console.kinds(), [NoticeKind::WaitForUpdate]);
 
     console.update_ready();
-    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.place().1, Place::Rows);
     assert!(console.kinds().contains(&NoticeKind::UpdateReady));
-    assert_eq!(console.update_row(), Some(UpdateRow::Restart));
     assert!(!console.shell.writing());
     console.press(Action::Accept);
     assert_eq!(console.update_step(), Some(UpdateStep::Ready));
@@ -8297,19 +8561,19 @@ fn an_update_goes_on_while_its_stage_is_closed() -> TestResult {
 }
 
 #[test]
-fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_page() -> TestResult {
+fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_stage() -> TestResult {
     let mut console = Console::new(3)?;
     console.offer_update(1);
     let found = NoticeKind::UpdateFound(NEXT.into());
     assert_eq!(console.kinds(), std::slice::from_ref(&found));
     console.drives(&[]);
     assert!(!console.kinds().contains(&found), "it left with the drive");
-    assert_eq!(console.update_row(), None);
 
-    console.open_update_page();
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     console.offer_update(2);
     assert!(!console.kinds().contains(&found));
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
     Ok(())
 }
 
@@ -8322,7 +8586,8 @@ fn a_drive_there_at_the_start_is_not_announced() -> TestResult {
     }]));
     console.update(updates::Report::Found(update_on(1)));
     assert_eq!(console.kinds(), []);
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
     Ok(())
 }
 
@@ -8332,19 +8597,30 @@ fn an_update_that_is_not_for_the_console_is_told_and_not_offered() -> TestResult
     console.drives(&[1]);
     console.update(updates::Report::Untrusted(DriveId(1)));
     assert_eq!(console.kinds(), [NoticeKind::UpdateDamaged]);
-    assert_eq!(console.update_row(), None);
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     Ok(())
 }
 
 #[test]
-fn the_stage_of_an_update_found_closes_with_its_drive() -> TestResult {
+fn the_stage_waits_for_a_drive_again_once_its_own_is_gone() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
+    console.drives(&[1, 2]);
+    console.update(updates::Report::Found(update_on(2)));
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.drives(&[2]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
+    assert_eq!(
+        console.press(Action::Accept),
+        [],
+        "a press meant for the update that was offered"
+    );
     console.drives(&[]);
-    assert_eq!(console.place().1, Place::Update);
-    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.kinds(), [], "the stage tells it");
     Ok(())
 }
 
@@ -8363,9 +8639,8 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
     assert_eq!(console.update_stop(), Some(Stop::DriveRemoved));
     console.press(Action::Accept);
-    assert_eq!(console.place().1, Place::Update);
+    assert_eq!(console.place().1, Place::Rows);
     assert_eq!(console.update_stop(), None, "the stage has told it");
-    assert_eq!(console.update_row(), None);
 
     console.offer_update(2);
     console.press(Action::Accept);
@@ -8373,14 +8648,36 @@ fn an_update_that_stops_says_why_and_can_be_started_again() -> TestResult {
     console.press(Action::Back);
     console.update(updates::Report::Stopped(Failure::Damaged));
     assert!(console.kinds().contains(&NoticeKind::UpdateStopped));
-    assert_eq!(console.update_row(), Some(UpdateRow::Install));
-    assert!(console.update_stop().is_some(), "the page tells it");
+    console.press(Action::Accept);
+    assert_eq!(console.update_step(), Some(UpdateStep::Stopped));
+    assert!(console.update_stop().is_some());
     console.drives(&[2, 3]);
     console.update(updates::Report::NotFound(DriveId(3)));
     assert!(console.update_stop().is_some());
     console.drives(&[2, 3, 4]);
     console.update(updates::Report::Untrusted(DriveId(4)));
+    assert!(console.update_stop().is_some(), "until it is closed");
+    console.press(Action::Back);
     assert_eq!(console.update_stop(), None);
+    Ok(())
+}
+
+#[test]
+fn a_stage_opened_before_the_first_report_follows_the_update() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update();
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    console.update(updates::Report::Applying {
+        version: NEXT.into(),
+        source: update_on(1).source,
+        progress: 40,
+    });
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+
+    let mut console = Console::new(3)?;
+    console.open_update();
+    console.update_ready();
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
     Ok(())
 }
 
@@ -8437,13 +8734,13 @@ fn the_removal_of_the_drive_leaves_the_notice_of_the_end() -> TestResult {
 }
 
 #[test]
-fn a_damaged_update_shows_on_its_page() -> TestResult {
+fn a_damaged_update_shows_on_the_stage() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.drives(&[1]);
     console.update(updates::Report::Untrusted(DriveId(1)));
     assert!(console.shell.system_update().damaged());
-    assert_eq!(console.kinds(), [], "the page tells it");
+    assert_eq!(console.kinds(), [], "the stage tells it");
 
     console.drives(&[1, 2]);
     console.update(updates::Report::Found(update_on(2)));
@@ -8475,15 +8772,14 @@ fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
         console.copy(&three_games()?);
         console.update(updates::Report::Found(update_on(1)));
         console.press(Action::Back);
-        console.open_update_page();
-        console.press(Action::Accept);
+        console.open_update();
         assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
         if removal_first {
             console.drives(&[]);
         }
         console.import(Report::Finished(report_of(removed, 1)?));
-        assert_eq!(console.place().1, Place::Update);
         console.drives(&[]);
+        assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
         assert_eq!(
             console.kinds(),
             [NoticeKind::RemovedDuringImport {
@@ -8500,8 +8796,7 @@ fn an_update_that_starts_withdraws_its_offer() -> TestResult {
     let mut console = Console::new(3)?;
     console.offer_update(1);
     assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
-    console.open_update_page();
-    console.press(Action::Accept);
+    console.open_update();
     console.press(Action::Accept);
     assert_eq!(console.update_step(), Some(UpdateStep::Applying));
     assert_eq!(console.kinds(), []);
@@ -8511,9 +8806,8 @@ fn an_update_that_starts_withdraws_its_offer() -> TestResult {
 #[test]
 fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
     console.drives(&[1, 2]);
     console.update(updates::Report::Found(Update {
         version: "0.3.0".into(),
@@ -8528,26 +8822,24 @@ fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
 }
 
 #[test]
-fn the_stage_closes_while_its_drive_is_looked_at_again() -> TestResult {
+fn the_stage_waits_while_its_drive_is_looked_at_again() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
     let mut drive = usb(1);
     drive.mounts.push("/run/media/1/late".into());
     console.input(Input::Drives(vec![drive]));
-    assert_eq!(console.place().1, Place::Update);
-    assert_eq!(console.kinds(), [], "the drive is still there");
-    assert_eq!(console.update_row(), None);
-    console.drives(&[]);
-    assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    console.update(updates::Report::Found(update_on(1)));
+    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    assert_eq!(console.kinds(), []);
     Ok(())
 }
 
 #[test]
 fn the_console_stays_awake_to_show_the_end_of_an_update() -> TestResult {
     let mut console = Console::new(3)?;
-    console.shell.preferences.sleep_after = SleepAfter::TenMinutes;
+    console.shell.preferences.sleep_after_on_tv = SleepAfterOnTv::OneHour;
     let sleep = Effect::Request(PowerRequest::Sleep);
     console.apply_update();
     assert!(!console.wait(3_600_000).contains(&sleep));
@@ -8937,6 +9229,7 @@ fn each_press_on_home_and_in_the_menus_has_its_sound() -> TestResult {
 #[test]
 fn each_press_in_settings_has_its_sound() -> TestResult {
     let mut console = Console::new(3)?;
+    console.input(Input::Volume(Some(heard(50))));
     console.hears(&[
         (Action::Down, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
@@ -8949,6 +9242,7 @@ fn each_press_in_settings_has_its_sound() -> TestResult {
         (Action::Back, Some(Sound::Back)),
         (Action::Down, Some(Sound::Move)),
         (Action::Right, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
         (Action::Left, Some(Sound::Move)),
         (Action::Back, Some(Sound::Back)),
     ]);
@@ -9025,6 +9319,33 @@ fn the_first_boot_has_its_sounds() -> TestResult {
 }
 
 #[test]
+fn the_installer_has_its_sounds() -> TestResult {
+    let disks = [internal_disk("nvme0n1"), internal_disk("sda")];
+    let mut console = installer(&disks)?;
+    console.hears(&[
+        (Action::Up, Some(Sound::Boundary)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Back, Some(Sound::Back)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Accept, None),
+    ]);
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    console.hears(&[
+        (Action::Down, Some(Sound::Move)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
 fn the_import_has_its_sounds() -> ImportResult {
     let games = found(&[Finding::new("One"), Finding::new("Two")])?;
     let mut console = Console::new(3)?;
@@ -9063,15 +9384,15 @@ fn a_press_that_acts_presses_the_focused_element() -> TestResult {
 fn interface_sounds_can_be_turned_off() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_settings();
-    console.press(Action::Down);
-    console.press(Action::Right);
+    console.open_section(Section::Sound);
+    console.focus_setting(SettingsRow::InterfaceSounds);
     assert_eq!(
         console.shell.settings_row(),
         Some(SettingsRow::InterfaceSounds)
     );
     console.hears(&[
         (Action::Accept, None),
-        (Action::Up, None),
+        (Action::Down, None),
         (Action::Back, None),
         (Action::Accept, None),
         (Action::Accept, Some(Sound::Toggle)),
@@ -9386,8 +9707,7 @@ fn the_restart_of_an_update_is_refused_while_an_import_copies() -> ImportResult 
     console.copy(&three_games()?);
     console.press(Action::Back);
     console.update_ready();
-    console.open_update_page();
-    console.press(Action::Accept);
+    console.open_update();
     assert_eq!(console.update_step(), Some(UpdateStep::Ready));
     console.press(Action::Accept);
     assert!(console.kinds().contains(&NoticeKind::WaitForImport));
@@ -9408,11 +9728,10 @@ fn an_update_that_stops_on_its_stage_sounds_as_an_error() -> TestResult {
 }
 
 #[test]
-fn a_held_direction_stops_when_the_update_page_opens_its_stage() -> TestResult {
+fn a_held_direction_stops_when_the_stage_of_the_update_opens() -> TestResult {
     let mut console = Console::new(3)?;
-    console.open_update_page();
+    console.open_update();
     console.offer_update(1);
-    console.press(Action::Accept);
     console.input(Input::Pressed(Action::Down));
     console.press(Action::Back);
     console.press(Action::Accept);
@@ -9967,6 +10286,196 @@ fn the_power_key_opens_no_menu_that_nobody_can_use() -> TestResult {
     console.input(Input::SleepAvailable(false));
     assert_eq!(power_key(&mut console), []);
     assert_eq!(console.shell.power_menu(), None);
+    Ok(())
+}
+
+fn internal_disk(name: &str) -> Disk {
+    Disk {
+        name: name.into(),
+        model: None,
+        size: 512_000_000_000,
+    }
+}
+
+/// A console that started from the installation medium, where an earlier shell
+/// left what `found` says.
+fn started_from_medium(found: installation::Found) -> Result<Console, InvalidGameId> {
+    let mut shell = Shell::new(attended());
+    shell.handle(0, Input::Installer(found));
+    Ok(Console::with(ready(shell, library(0)?, players(1))))
+}
+
+/// An installer that shows the choice among `disks`.
+fn installer(disks: &[Disk]) -> Result<Console, InvalidGameId> {
+    let mut console = started_from_medium(installation::Found::Nothing)?;
+    console.input(Input::Disks(disks.to_vec()));
+    let effects = console.press(Action::Accept);
+    assert!(matches!(
+        effects[..],
+        [
+            Effect::SetLanguage(_),
+            Effect::RecordFirstBoot(Step::Language)
+        ]
+    ));
+    Ok(console)
+}
+
+#[test]
+fn the_installation_starts_once_confirmed() -> TestResult {
+    let disk = internal_disk("nvme0n1");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let install = [Effect::Install(disk)];
+    assert_eq!(console.press(Action::Accept), install);
+
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForInstallation]);
+    assert_eq!(console.shell.power_menu(), None);
+
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), install, "tried again");
+    console.input(Input::Installation(installation::Report::Installed));
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Request(PowerRequest::PowerOff)]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_installation_waits_for_the_charger_below_50_percent() -> TestResult {
+    let disk = internal_disk("nvme0n1");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    let asks = Screen::Installer {
+        dialog: Some(Dialog::new(Confirm::Install)),
+    };
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    assert_eq!(console.kinds(), [NoticeKind::ConnectToInstall]);
+
+    console.input(battery(50, Charge::Discharging, Warning::None));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), asks);
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [], "it ran down meanwhile");
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+
+    console.input(battery(49, Charge::Charging, Warning::None));
+    console.settle();
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let install = [Effect::Install(disk)];
+    assert_eq!(console.press(Action::Accept), install);
+    console.input(Input::Installation(installation::Report::Failed));
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [], "tried again");
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Failed));
+    console.input(battery(49, Charge::Full, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), install);
+    Ok(())
+}
+
+#[test]
+fn a_shell_that_starts_again_finds_the_installation() -> TestResult {
+    let mut console = started_from_medium(installation::Found::UnderWay("nvme0n1".into()))?;
+    console.input(Input::Disks(vec![internal_disk("nvme0n1")]));
+    assert_eq!(console.press(Action::Accept), []);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Installing { percent: 0 }));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForInstallation]);
+    assert_eq!(console.shell.power_menu(), None);
+
+    // It does not know which disk the player had chosen.
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), []);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Disk));
+
+    let console = started_from_medium(installation::Found::Installed)?;
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Done));
+    Ok(())
+}
+
+#[test]
+fn a_failure_never_erases_a_disk_that_took_the_place_of_the_one_confirmed() -> TestResult {
+    let disk = internal_disk("sda");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::Install(disk)]);
+    console.input(Input::Installation(installation::Report::Failed));
+    let other = Disk {
+        size: 256_000_000_000,
+        ..internal_disk("sda")
+    };
+    console.input(Input::Disks(vec![other.clone()]));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), []);
+    let installer = console.shell.installer();
+    assert_eq!(installer.map(Installer::step), Some(installer::Step::Disk));
+    assert_eq!(installer.and_then(Installer::chosen), Some(&other));
+    Ok(())
+}
+
+#[test]
+fn a_press_does_not_choose_a_disk_that_just_took_the_place_of_another() -> TestResult {
+    let (first, second) = (internal_disk("nvme0n1"), internal_disk("nvme1n1"));
+    let third = internal_disk("sda");
+    let mut console = installer(&[first.clone(), second, third.clone()])?;
+    console.press(Action::Down);
+    console.input(Input::Disks(vec![first.clone(), third]));
+    console.press(Action::Accept);
+    let chosen = console.shell.installer().and_then(Installer::chosen);
+    assert_eq!(chosen, Some(&first));
+    Ok(())
+}
+
+#[test]
+fn the_dialog_closes_when_its_disk_goes() -> TestResult {
+    let (removable, internal) = (internal_disk("mmcblk0"), internal_disk("nvme0n1"));
+    let mut console = installer(&[removable, internal.clone()])?;
+    console.press(Action::Down);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    let asks = Screen::Installer {
+        dialog: Some(Dialog::new(Confirm::Install)),
+    };
+    assert_eq!(*console.screen(), asks);
+    console.input(Input::Disks(vec![internal]));
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    assert_eq!(console.press(Action::Accept), [], "the disk just changed");
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    Ok(())
+}
+
+#[test]
+fn the_installer_never_sleeps() -> TestResult {
+    let mut console = installer(&[])?;
+    console.input(Input::SleepAvailable(true));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(
+        console.shell.power_rows(),
+        [PowerRequest::Restart, PowerRequest::PowerOff]
+    );
     Ok(())
 }
 
@@ -11169,6 +11678,29 @@ fn a_pairing_asks_for_its_code() -> TestResult {
 }
 
 #[test]
+fn the_sound_settings_change_the_volume_as_the_home_menu_does() -> TestResult {
+    let volume = |percent| Volume {
+        percent,
+        muted: false,
+    };
+    let mut console = Console::new(3)?;
+    console.input(Input::Volume(Some(volume(95))));
+    console.open_settings();
+    console.open_section(Section::Sound);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Volume));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::SetVolume(volume(100))]
+    );
+    console.input(Input::Volume(Some(volume(100))));
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_paired_device_is_forgotten_from_its_page() -> TestResult {
     let mut console = Console::with_bluetooth(Section::Controllers)?;
     console.bluetooth(bluetooth::Event::Paired(vec![
@@ -11459,5 +11991,28 @@ fn the_quick_menu_switches_airplane_mode_on_a_handheld() -> TestResult {
     );
     console.input(Input::Battery(None));
     assert!(!offered(&console), "a console that stays plugged in");
+    Ok(())
+}
+
+#[test]
+fn nothing_surrounds_a_picture_that_fills_the_screen() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_settings();
+    console.open_section(Section::Display);
+    console.focus_setting(SettingsRow::FillScreen);
+    assert!(
+        console
+            .shell
+            .settings_rows()
+            .contains(&SettingsRow::Surround)
+    );
+    console.press(Action::Accept);
+    assert!(
+        !console
+            .shell
+            .settings_rows()
+            .contains(&SettingsRow::Surround)
+    );
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::FillScreen));
     Ok(())
 }

@@ -56,6 +56,11 @@ impl ArtFormat {
         }
     }
 
+    /// The name of a cover of this format in the directory of its game.
+    pub(crate) fn file_name(self) -> String {
+        format!("cover.{}", self.extension())
+    }
+
     /// Whether `bytes` are a still image of this format, no side of which is zero or
     /// over [`SIDE_LIMIT`].
     pub(crate) fn accepts(self, bytes: &[u8]) -> bool {

@@ -131,5 +131,36 @@
       call that made it returns.
     -->
     <property name="Vibration" type="b" access="readwrite"/>
+
+    <!--
+      How many discs the game has; 0 or 1 when there is nothing to change.
+      It never changes.
+    -->
+    <property name="Discs" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+
+    <!--
+      The disc in the drive of the game's console, or going in, from 1; 0
+      without a drive. A write changes the disc as a player does: the lid
+      opens, stays open for 3 seconds of the game's time, and closes on the
+      disc written. The write returns once the choice is recorded, and the lid
+      opens with the next frame: that of a paused game once it resumes. A
+      write before the lid opens replaces the last one, and the disc in the
+      drive cancels it; one while it is open starts the 3 seconds again. Any
+      other number than 1 to Discs is refused with InvalidArgs; the current
+      value changes and announces nothing, but for DiscError (see there). Announced with
+      PropertiesChanged like Vibration, and when a change fails.
+    -->
+    <property name="Disc" type="u" access="readwrite"/>
+
+    <!--
+      The last change failed, for instance because the disc could not be read:
+      the one before it is back in the drive, and Disc says so. When that one
+      cannot be read either, the lid stays open until the next write of Disc,
+      which may be the same value. The game goes on. False again at the next write of Disc. Changes are announced with
+      PropertiesChanged.
+    -->
+    <property name="DiscError" type="b" access="read"/>
   </interface>
 </node>

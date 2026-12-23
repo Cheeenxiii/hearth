@@ -109,6 +109,12 @@ pub enum NoticeKind {
     ProfileNotRemoved,
     /// Nor while an update is applied.
     WaitForUpdate,
+    /// Nor while the system is installed.
+    WaitForInstallation,
+    /// The battery is too low to start an update.
+    ConnectToUpdate,
+    /// Nor an installation.
+    ConnectToInstall,
     /// A USB drive connected holds this newer version of the system.
     UpdateFound(String),
     /// A USB drive connected holds an update that its signature does not
@@ -176,6 +182,9 @@ impl NoticeKind {
             | Self::NothingSelected
             | Self::WaitForImport
             | Self::WaitForUpdate
+            | Self::WaitForInstallation
+            | Self::ConnectToUpdate
+            | Self::ConnectToInstall
             | Self::UpdateFound(_)
             | Self::UpdateReady
             | Self::Updated(_)
@@ -243,6 +252,9 @@ impl NoticeKind {
             | Self::NothingSelected
             | Self::WaitForImport
             | Self::WaitForUpdate
+            | Self::WaitForInstallation
+            | Self::ConnectToUpdate
+            | Self::ConnectToInstall
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
@@ -290,6 +302,8 @@ pub enum Subject {
     Profiles,
     /// The update of the system.
     Update,
+    /// The installation of the system.
+    Installation,
     /// The update that a USB drive holds.
     UpdateOn(DriveId),
     /// A USB drive.

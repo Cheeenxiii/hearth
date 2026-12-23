@@ -15,7 +15,6 @@ Item {
         required property bool open
 
         anchors.fill: parent
-        shell: root.shell
         metrics: root.metrics
         showsFocus: root.showsFocus
         opacity: open ? 1 : 0

@@ -185,9 +185,9 @@ Item {
             anchors.leftMargin: metrics.panelPaddingX
             anchors.rightMargin: metrics.panelPaddingX
             anchors.top: header.bottom
-            anchors.bottom: bottomRow.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: metrics.marginBottom + metrics.glyphSize
             metrics: metrics
-            shell: root.shell
             focusIndex: root.shell.menuFocus
             // The last entry stays clear of the hints.
             endRoom: metrics.panelFade + metrics.space4
@@ -303,22 +303,6 @@ Item {
                     //: %1 is how long a game has been played since it started, such as "47 min".
                     qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
                 ]
-            }
-        }
-
-        Item {
-            id: bottomRow
-
-            anchors.left: parent.left
-            anchors.leftMargin: metrics.panelPaddingX
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: metrics.marginBottom
-            height: metrics.glyphSize
-
-            DisplayModeIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                metrics: metrics
-                mode: root.shell.displayMode
             }
         }
 
