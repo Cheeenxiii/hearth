@@ -2,12 +2,23 @@
 //! (`docs/design/content.md`, "Game options", "Game details" and "Buttons of
 //! a game").
 
-use hearth_games::{ButtonMarks, ConsoleButtons, GameButton, Position};
+use hearth_games::{ButtonMarks, GameButton, Position};
 
-use super::{Action, Direction, step_in};
+use super::{Direction, step_in};
 
-/// The choice of a button closes by itself after this long.
-pub const CHOOSE_BUTTON_MS: u64 = 5000;
+/// The buttons of the controller, as the page has them on each side of its
+/// drawing, down.
+const LEFT_SIDE: [Position; 4] = [Position::Select, Position::L2, Position::L1, Position::L3];
+const RIGHT_SIDE: [Position; 8] = [
+    Position::Start,
+    Position::R2,
+    Position::R1,
+    Position::North,
+    Position::West,
+    Position::East,
+    Position::South,
+    Position::R3,
+];
 
 /// An entry of the panel, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,48 +49,71 @@ pub enum GamePage {
 /// The page of the buttons of a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonsPage {
-    pub focus: ButtonsRow,
-    /// While the player is asked for the button to put the focused one on.
-    pub question: Option<ButtonQuestion>,
+    pub focus: ButtonsFocus,
+    /// The list over the page, while the player chooses what the focused
+    /// button does.
+    pub choice: Option<ButtonChoice>,
 }
 
+/// The buttons of the game's console, to choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ButtonQuestion {
-    /// When it closes by itself.
-    pub until_ms: u64,
-    /// The marks of the controller that asked, which the places on the page
-    /// are for: the answer may come from another one.
+pub struct ButtonChoice {
+    pub focus: GameButton,
+    /// The marks of the controller that opened the list, which the places on
+    /// screen are for: the choice may come from another one.
     pub marks: ButtonMarks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ButtonsRow {
+pub enum ButtonsFocus {
     /// Left and right change it.
     Layout,
-    /// A button of the game's console: A asks where to put it.
-    Button(GameButton),
+    /// A button of the player's controller: A lists what it can do.
+    Button(Position),
 }
 
-impl ButtonsRow {
-    pub(super) fn all(console: &ConsoleButtons) -> Vec<Self> {
-        let buttons = console.original().map(|(button, _)| Self::Button(button));
-        std::iter::once(Self::Layout).chain(buttons).collect()
+impl ButtonsFocus {
+    /// The next one in `direction`; none at an edge. The layout is above both
+    /// sides, and leads to the left one.
+    pub(super) fn step(self, direction: Direction) -> Option<Self> {
+        let Self::Button(position) = self else {
+            return (direction == Direction::Down).then_some(Self::Button(LEFT_SIDE[0]));
+        };
+        let row = |side: &[Position]| side.iter().position(|&it| it == position);
+        let (side, other, across, row): (&[_], &[Position], _, _) = match row(&LEFT_SIDE) {
+            Some(row) => (&LEFT_SIDE, &RIGHT_SIDE, Direction::Right, row),
+            None => (&RIGHT_SIDE, &LEFT_SIDE, Direction::Left, row(&RIGHT_SIDE)?),
+        };
+        match direction {
+            Direction::Up if row == 0 => Some(Self::Layout),
+            Direction::Up | Direction::Down => {
+                step_in(side, Some(position), direction).map(Self::Button)
+            }
+            _ if direction == across => other.get(row).or(other.last()).copied().map(Self::Button),
+            _ => None,
+        }
     }
 }
 
 impl ButtonsPage {
     pub(super) const OPENED: Self = Self {
-        focus: ButtonsRow::Layout,
-        question: None,
+        focus: ButtonsFocus::Layout,
+        choice: None,
     };
 
-    /// The console's button the player is asked to place.
-    pub fn choosing(&self) -> Option<GameButton> {
-        match (self.focus, self.question) {
-            (ButtonsRow::Button(button), Some(_)) => Some(button),
-            _ => None,
-        }
+    /// The buttons of the controller, those on the left of its drawing first.
+    pub fn positions() -> impl Iterator<Item = (Position, Side)> {
+        let left = LEFT_SIDE.map(|position| (position, Side::Left));
+        let right = RIGHT_SIDE.map(|position| (position, Side::Right));
+        left.into_iter().chain(right)
     }
+}
+
+/// Where the page has a button, beside the drawing of the controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
 }
 
 /// The panel of `game`, from its opening until it closes.
@@ -132,36 +166,11 @@ impl Options {
         }
     }
 
-    /// Nothing asks for a button any more.
+    /// The list of what a button does is closed.
     pub(super) fn without_choice(mut self) -> Self {
         if let Some(GamePage::Buttons(page)) = &mut self.page {
-            page.question = None;
+            page.choice = None;
         }
         self
-    }
-}
-
-/// The button of the controller that `action` comes from; none for a direction
-/// and for HOME, which no game's button can be put on.
-pub(super) fn position_of(action: Action) -> Option<Position> {
-    match action {
-        Action::Accept => Some(Position::South),
-        Action::Back => Some(Position::East),
-        Action::Context => Some(Position::West),
-        Action::Action => Some(Position::North),
-        Action::L1 => Some(Position::L1),
-        Action::R1 => Some(Position::R1),
-        Action::L2 => Some(Position::L2),
-        Action::R2 => Some(Position::R2),
-        Action::L3 => Some(Position::L3),
-        Action::R3 => Some(Position::R3),
-        Action::Select => Some(Position::Select),
-        Action::Option => Some(Position::Start),
-        Action::Up
-        | Action::Down
-        | Action::Left
-        | Action::Right
-        | Action::Guide
-        | Action::Quick => None,
     }
 }

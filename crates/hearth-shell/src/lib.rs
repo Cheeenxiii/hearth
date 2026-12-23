@@ -7,6 +7,7 @@ pub mod bridge;
 mod bus;
 pub mod clock;
 pub mod controller;
+mod drawing;
 pub mod drives;
 mod files;
 pub mod first_boot;

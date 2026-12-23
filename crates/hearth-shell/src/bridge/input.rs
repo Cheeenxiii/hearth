@@ -22,8 +22,6 @@ pub mod ffi {
         R2 = 13,
         Guide = 14,
         Quick = 15,
-        L3 = 16,
-        R3 = 17,
     }
 
     /// `hearth_shell_v1.system_key`, asserted like [`ShellAction`].

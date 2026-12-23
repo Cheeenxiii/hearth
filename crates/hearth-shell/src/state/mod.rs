@@ -82,9 +82,7 @@ pub use notices::{
     Class, FAILURE_MS, INFO_MS, MAX_NOTICES, Notice, NoticeKind, Notices, SAVE_ERROR_EVERY_MS,
     Subject,
 };
-pub use options::{
-    ButtonQuestion, ButtonsPage, ButtonsRow, CHOOSE_BUTTON_MS, GameOption, GamePage, Options,
-};
+pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
 pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateRow, UpdateStep};
 
@@ -139,17 +137,15 @@ pub enum Action {
     Quick,
     /// ≡: the options of the focused game.
     Option,
-    /// The buttons that only type, in text entry, or take a button of a game.
-    Context,
+    /// Y: puts back the buttons of a game, on their page. It types, in text
+    /// entry.
     Action,
+    /// The buttons that only type, in text entry.
+    Context,
     L1,
     R1,
     L2,
     R2,
-    /// The buttons that only take a button of a game.
-    L3,
-    R3,
-    Select,
 }
 
 impl Action {
@@ -164,9 +160,8 @@ impl Action {
     }
 
     /// What the action does on every screen once it acts, outside text
-    /// entry and the choice of a button; none for ≡, which belongs to home,
-    /// for HOME and `quick`, which act above the screens, and for the buttons
-    /// that act only there.
+    /// entry; none for ≡ and Y, which belong to home, for HOME and `quick`,
+    /// which act above the screens, and for the buttons that only type.
     fn act(self) -> Option<Act> {
         match self {
             Self::Accept => Some(Act::Accept),
@@ -877,8 +872,10 @@ enum Accepts {
     },
     Library,
     GamePage(GameOption),
-    /// Asks where to put the button.
-    ChooseFor(GameButton),
+    /// Lists what the button can do.
+    ChooseFor(Position),
+    /// Has the button do that of the game's console.
+    Choose(Position, GameButton),
     Close {
         game: usize,
     },
@@ -1144,10 +1141,11 @@ impl Shell {
 
     /// Opens text entry over home or Settings, which asks for one text at a
     /// time; `answer` gets the text, or none when the player cancels or
-    /// leaves that screen. The letters stand as the player last chose.
+    /// leaves that screen. The list of what a button does closes. The letters
+    /// stand as the player last chose.
     pub fn ask_text(&mut self, subject: TextSubject, request: Request, answer: TextAnswer) {
         self.held = None;
-        self.close_choice();
+        self.set_button_choice(None);
         self.asked_text = Some(AskedText {
             subject,
             over: self.asker(),
@@ -1295,17 +1293,13 @@ impl Shell {
             .map(Options::without_choice)
     }
 
-    /// The rows of the page of a game's buttons, each button with its place on
-    /// the controller last used; none while the page is closed.
-    pub fn button_rows(&self) -> Vec<(ButtonsRow, Option<Position>)> {
-        let Some(options) = self.options().filter(|it| it.buttons_page().is_some()) else {
-            return Vec::new();
-        };
-        let places = self.button_places(options.game, self.marks);
-        let buttons = places.iter().flat_map(ButtonPlaces::iter);
-        std::iter::once((ButtonsRow::Layout, None))
-            .chain(buttons.map(|(button, place)| (ButtonsRow::Button(button), Some(place))))
-            .collect()
+    /// Where the buttons of the game's console are, on the open page of its
+    /// buttons.
+    pub fn placed_buttons(&self) -> Option<ButtonPlaces> {
+        let options = self.options()?;
+        let page = options.buttons_page()?;
+        let marks = page.choice.map_or(self.marks, |choice| choice.marks);
+        self.button_places(options.game, marks)
     }
 
     /// The layout chosen for the game; the console's when the places kept for
@@ -1743,8 +1737,6 @@ impl Shell {
             self.held.map(|held| held.repeat.next_ms),
             self.held_level_key.map(|held| held.repeat.next_ms),
             self.indicator.map(|indicator| indicator.until_ms),
-            self.buttons_page()
-                .and_then(|page| Some(page.question?.until_ms)),
             self.spinner_shown
                 .filter(|_| self.launch_with_spinner().is_none())
                 .map(|shown| shown.since_ms + SPINNER_MINIMUM_MS),
@@ -1989,9 +1981,9 @@ impl Shell {
         bluetooth_effects(commands)
     }
 
-    /// Which layers are open: the options panel, a page over it, the choice of
-    /// a button over that, a dialog over home, the HOME menu, a dialog over it,
-    /// the power menu, and the no-controller layer.
+    /// Which layers are open: the options panel, a page over it, the list of
+    /// what a button does over that, a dialog over home, the HOME menu, a dialog
+    /// over it, the power menu, and the no-controller layer.
     fn layers(&self) -> [bool; 8] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
@@ -2014,7 +2006,7 @@ impl Shell {
         [
             options.is_some(),
             options.is_some_and(|options| options.page.is_some()),
-            self.choosing_for().is_some(),
+            self.button_choice().is_some(),
             over_home,
             menu,
             over_menu,
@@ -2384,31 +2376,25 @@ impl Shell {
         if self.is_typing() {
             return self.type_text(text_entry::Input::Pressed(action));
         }
-        if self.choosing_for().is_some() {
-            let effects = self.choose_button(action);
-            let refused = effects
-                .iter()
-                .any(|effect| matches!(effect, Effect::Boundary(_)));
-            self.sound = Some(if refused {
-                Sound::Boundary
-            } else {
-                Sound::Accept
-            });
-            return effects;
-        }
         if let Some(direction) = action.direction() {
             self.held = Some(Held::new(direction, self.now_ms));
         }
         match action.act() {
             Some(act) => self.act(act, false),
-            None => {
-                if action == Action::Option {
+            None => match action {
+                Action::Option => {
                     let before = self.scene();
                     self.toggle_options();
                     self.sound = self.options_answer(&before);
+                    Vec::new()
                 }
-                Vec::new()
-            }
+                Action::Action => {
+                    let effects = self.reset_buttons();
+                    self.sound = (!effects.is_empty()).then_some(Sound::Accept);
+                    effects
+                }
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -2491,10 +2477,12 @@ impl Shell {
                 dialog: None,
             } => match options.focus {
                 _ if options.page.is_some() => match options.buttons_page() {
-                    Some(page) if page.question.is_none() => match page.focus {
-                        ButtonsRow::Button(button) => Accepts::ChooseFor(button),
-                        ButtonsRow::Layout => Accepts::Nothing,
-                    },
+                    Some(ButtonsPage {
+                        focus: ButtonsFocus::Button(position),
+                        choice,
+                    }) => choice.map_or(Accepts::ChooseFor(position), |choice| {
+                        Accepts::Choose(position, choice.focus)
+                    }),
                     _ => Accepts::Nothing,
                 },
                 GameOption::Play => Accepts::Game {
@@ -2697,7 +2685,6 @@ impl Shell {
     }
 
     fn open_power_menu(&mut self) {
-        self.close_choice();
         self.sound = Some(Sound::PanelOpen);
         self.idle.activity(self.now_ms);
         self.power_menu = self.power_rows().first().copied();
@@ -2956,13 +2943,6 @@ impl Shell {
         if self.screen.shows_the_game() && self.sleep != Sleep::Asleep {
             self.tell_save_error();
         }
-        if let Some(page) = self.buttons_page()
-            && page
-                .question
-                .is_some_and(|question| now_ms >= question.until_ms)
-        {
-            self.close_choice();
-        }
         let mut effects = self.closing_deadlines();
         effects.extend(bluetooth_effects(self.no_controller.tick(self.now_ms)));
         let applied = self.displays.tick(self.now_ms);
@@ -3146,7 +3126,6 @@ impl Shell {
             return Vec::new();
         }
         self.power_menu = None;
-        self.close_choice();
         let over = match self.screen {
             Screen::HomeMenu { over, .. } => {
                 self.close_menu(over);
@@ -3271,53 +3250,93 @@ impl Shell {
         repeat: bool,
     ) -> Vec<Effect> {
         match (action, page) {
+            (
+                _,
+                GamePage::Buttons(ButtonsPage {
+                    focus: ButtonsFocus::Button(position),
+                    choice: Some(choice),
+                }),
+            ) => return self.act_button_choice(position, choice, action, repeat),
             (Act::Back, _) => options.page = None,
             (Act::Move(direction), GamePage::Buttons(page)) => {
                 return self.move_on_buttons(options, page, direction, repeat);
             }
-            (Act::Accept, GamePage::Buttons(mut page))
-                if matches!(page.focus, ButtonsRow::Button(_)) =>
-            {
-                page.question = Some(ButtonQuestion {
-                    until_ms: self.now_ms + CHOOSE_BUTTON_MS,
-                    marks: self.marks,
-                });
-                options.page = Some(GamePage::Buttons(page));
-            }
             (Act::Move(direction), GamePage::Details) => {
                 return self.boundary(Some(direction), repeat);
             }
-            (Act::Accept, _) => return Vec::new(),
+            (Act::Accept, GamePage::Buttons(page)) => {
+                let ButtonsFocus::Button(position) = page.focus else {
+                    return Vec::new();
+                };
+                let Some(places) = self.placed_buttons() else {
+                    return Vec::new();
+                };
+                let does = places.at(position);
+                let choice = does
+                    .or(places.iter().map(|(button, _)| button).next())
+                    .map(|focus| ButtonChoice {
+                        focus,
+                        marks: self.marks,
+                    });
+                options.page = Some(GamePage::Buttons(ButtonsPage { choice, ..page }));
+            }
+            (Act::Accept, GamePage::Details) => return Vec::new(),
         }
         self.screen = Screen::home(Some(options));
         Vec::new()
     }
 
-    /// Up and down go through the rows; left and right change the layout.
+    /// Up and down go through the buttons, left and right to the other side of
+    /// the controller; on the layout, they change it.
     fn move_on_buttons(
         &mut self,
         mut options: Options,
-        mut page: ButtonsPage,
+        page: ButtonsPage,
         direction: Direction,
         repeat: bool,
     ) -> Vec<Effect> {
-        match direction {
-            Direction::Up | Direction::Down => {
-                let rows = self.library.buttons(options.game).map(ButtonsRow::all);
-                let next = rows.and_then(|rows| step_in(&rows, Some(page.focus), direction));
-                let Some(row) = next else {
+        if page.focus == ButtonsFocus::Layout
+            && matches!(direction, Direction::Left | Direction::Right)
+        {
+            self.stop_repeat();
+            return self.change_layout(options.game, direction == Direction::Right);
+        }
+        let Some(focus) = page.focus.step(direction) else {
+            return self.boundary(Some(direction), repeat);
+        };
+        options.page = Some(GamePage::Buttons(ButtonsPage { focus, ..page }));
+        self.screen = Screen::home(Some(options));
+        Vec::new()
+    }
+
+    /// The list of what the button at `position` can do.
+    fn act_button_choice(
+        &mut self,
+        position: Position,
+        choice: ButtonChoice,
+        action: Act,
+        repeat: bool,
+    ) -> Vec<Effect> {
+        match action {
+            Act::Move(direction @ (Direction::Up | Direction::Down)) => {
+                let places = self.placed_buttons();
+                let buttons: Vec<_> = places
+                    .iter()
+                    .flat_map(ButtonPlaces::iter)
+                    .map(|(button, _)| button)
+                    .collect();
+                let Some(focus) = step_in(&buttons, Some(choice.focus), direction) else {
                     return self.boundary(Some(direction), repeat);
                 };
-                page.focus = row;
-                options.page = Some(GamePage::Buttons(page));
-                self.screen = Screen::home(Some(options));
+                self.set_button_choice(Some(ButtonChoice { focus, ..choice }));
                 Vec::new()
             }
-            Direction::Left | Direction::Right if page.focus == ButtonsRow::Layout => {
-                self.stop_repeat();
-                self.change_layout(options.game, direction == Direction::Right)
+            Act::Move(direction) => self.boundary(Some(direction), repeat),
+            Act::Accept => self.choose_button(position, choice.focus),
+            Act::Back => {
+                self.set_button_choice(None);
+                Vec::new()
             }
-            Direction::Left | Direction::Right => self.boundary(Some(direction), repeat),
         }
     }
 
@@ -3347,51 +3366,72 @@ impl Shell {
         vec![Effect::StoreSettings]
     }
 
-    fn buttons_page(&self) -> Option<ButtonsPage> {
-        self.options()?.buttons_page()
-    }
-
-    /// The button of the game's console that the player is asked to place.
-    pub fn choosing_for(&self) -> Option<GameButton> {
-        self.buttons_page()?.choosing()
-    }
-
-    /// The button pressed takes the one of the game's console, which gives its
-    /// own to the one that was there. The layout becomes the player's own,
-    /// from the places shown; it stays as it is when the button is already
-    /// there.
-    fn choose_button(&mut self, action: Action) -> Vec<Effect> {
-        let Some(place) = options::position_of(action) else {
-            return self.boundary(action.direction(), false);
-        };
-        let question = self.buttons_page().and_then(|page| page.question);
-        let Some(((question, button), options)) =
-            question.zip(self.choosing_for()).zip(self.options())
+    /// Y on the page of the buttons of a game gives it the console's layout
+    /// again. The player's own, if any, is kept among the layouts.
+    fn reset_buttons(&mut self) -> Vec<Effect> {
+        let Screen::Home {
+            options: Some(options),
+            dialog: None,
+        } = self.screen
         else {
             return Vec::new();
         };
-        self.close_choice();
+        let on_page = options
+            .buttons_page()
+            .is_some_and(|page| page.choice.is_none());
         let game = options.game;
-        let Some(mut places) = self.button_places(game, question.marks) else {
-            return Vec::new();
-        };
-        if places.get(button) == Some(place) {
+        if !on_page
+            || self.power_menu.is_some()
+            || self.layout_choice(game) == LayoutChoice::Console
+        {
             return Vec::new();
         }
-        places.put(button, place);
+        let custom = self.custom_places(game).cloned();
         self.set_game_layout(
             game,
+            GameLayout {
+                choice: LayoutChoice::Console,
+                custom,
+            },
+        )
+    }
+
+    /// The list of what a button does, while it is open.
+    pub fn button_choice(&self) -> Option<ButtonChoice> {
+        self.options()?.buttons_page()?.choice
+    }
+
+    fn set_button_choice(&mut self, choice: Option<ButtonChoice>) {
+        if let Some(Options {
+            page: Some(GamePage::Buttons(page)),
+            ..
+        }) = self.options_mut()
+        {
+            page.choice = choice;
+        }
+    }
+
+    /// The button at `position` does `button` of the game's console from now
+    /// on, and what it did goes to the button that did that. The layout becomes
+    /// the player's own, from the places shown; it stays as it is when nothing
+    /// changes.
+    fn choose_button(&mut self, position: Position, button: GameButton) -> Vec<Effect> {
+        let shown = self.placed_buttons();
+        self.set_button_choice(None);
+        let Some((mut places, options)) = shown.zip(self.options()) else {
+            return Vec::new();
+        };
+        if places.get(button) == Some(position) {
+            return Vec::new();
+        }
+        places.put(button, position);
+        self.set_game_layout(
+            options.game,
             GameLayout {
                 choice: LayoutChoice::Custom,
                 custom: Some(places),
             },
         )
-    }
-
-    fn close_choice(&mut self) {
-        if let Some(options) = self.options_mut() {
-            *options = options.without_choice();
-        }
     }
 
     /// Opens a confirm dialog over home, and over the options panel if it is
