@@ -9,8 +9,9 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT, MEDIUM_UNIT, Machine, ROUND_TRIPS,
-    SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
+    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT, MEDIUM_UNIT, Machine, RECOVERY_UNIT,
+    ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
+    WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -188,7 +189,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::SystemFailure
         | Scenario::Rescue
         | Scenario::DamagedSystem
-        | Scenario::AlteredKernel => &[],
+        | Scenario::AlteredKernel
+        | Scenario::NoSession => &[],
     }
 }
 
@@ -621,12 +623,16 @@ const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 /// factory reset in the recovery one.
 const BREAK_SHELL_SERVICE: &str = "hearth-vm-break-shell.service";
 
+/// Drop-in that leaves a program without a graphics driver.
+const NO_GRAPHICS: &str = "[Service]\nEnvironment=__EGL_VENDOR_LIBRARY_DIRS=/nonexistent\n";
+
 fn break_shell_unit(scenario: Scenario) -> String {
     let condition = if scenario == Scenario::Rollback {
         ON_TRIAL
     } else {
         NOT_RESET
     };
+    let drop_in = NO_GRAPHICS.escape_default();
     format!(
         "\
 [Unit]
@@ -639,7 +645,7 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/mkdir --parents /run/systemd/user/hearth-shell.service.d
-ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nEnvironment=__EGL_VENDOR_LIBRARY_DIRS=/nonexistent\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
+ExecStart=/usr/bin/sh -c 'printf \"{drop_in}\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
 "
     )
 }
@@ -795,6 +801,20 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 session_unit_tmpfiles(DATA_UNIT, &data_unit()),
             ),
         ]),
+        Scenario::NoSession => {
+            let drop_ins: String = [SHELL_UNIT, RECOVERY_UNIT]
+                .map(|unit| {
+                    let drop_ins = format!("{RUNTIME_USER_UNITS}/{unit}.d");
+                    let drop_in = file(&format!("{drop_ins}/50-vm.conf"), NO_GRAPHICS);
+                    [directory(&drop_ins), drop_in].concat()
+                })
+                .concat();
+            let user_units = directory(RUNTIME_USER_UNITS);
+            credentials.push(Credential::new(
+                "tmpfiles.extra",
+                [user_units, drop_ins].concat(),
+            ));
+        }
         Scenario::Install => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -979,6 +999,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
+        | Scenario::NoSession
         | Scenario::Services => {}
     }
     if outputs.iter().any(|output| output.built_in) {
