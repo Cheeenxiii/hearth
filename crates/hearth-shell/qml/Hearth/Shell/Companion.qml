@@ -13,7 +13,7 @@ WindowContent {
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
             return shell.gameAtRow(shell.libraryFocus);

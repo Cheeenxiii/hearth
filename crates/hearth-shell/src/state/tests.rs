@@ -4,8 +4,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use hearth_design::avatars::COLLECTIONS;
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
-use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
+use hearth_library::{
+    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
+};
 use hearth_wireless::bluetooth::{self, DeviceId};
 use hearth_wireless::network::{
     Command, JoinFailure, Link, Network, NetworkId, Passphrase, Refusal, Security, Signal, Ssid,
@@ -19,7 +22,9 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
-use crate::library::tests::{PLAYER, added, game, library, library_with_buttons, played};
+use crate::library::tests::{added, game, library, library_with_buttons, played};
+use crate::profiles::Player;
+use crate::profiles::tests::{players, profile};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 use crate::updates::{self, Failure, Update};
 
@@ -32,14 +37,19 @@ type TestResult = Result<(), InvalidGameId>;
 /// A shell whose first screen is ready, past the time when the first A is
 /// swallowed.
 pub(crate) fn opened(library: Library, settings: Settings) -> Shell {
-    ready(Shell::new(settings), library)
+    opened_for(players(1), library, settings)
+}
+
+/// [`opened`], with `profiles`, the first one current.
+pub(crate) fn opened_for(profiles: Vec<Profile>, library: Library, settings: Settings) -> Shell {
+    ready(Shell::new(settings), library, profiles)
 }
 
 /// [`opened`], at `step` of the first boot.
 fn opened_at(step: Step, library: Library, settings: Settings) -> Shell {
     let mut shell = Shell::new(settings);
     shell.handle(0, Input::FirstBoot(step));
-    ready(shell, library)
+    ready(shell, library, players(1))
 }
 
 /// A keyboard that drives the interface, so that no controller is missed.
@@ -50,13 +60,27 @@ pub(super) const KEYBOARD: KeyboardEvent = KeyboardEvent::Connected {
 };
 
 /// Past the times when the first A is swallowed and controllers come back.
-fn ready(mut shell: Shell, library: Library) -> Shell {
+fn ready(mut shell: Shell, library: Library, profiles: Vec<Profile>) -> Shell {
     shell.handle(0, Input::Keyboard(KEYBOARD));
-    shell.handle(0, Input::LibraryOpened(library));
+    shell.handle(0, opening_for(profiles, library));
     shell.handle(0, Input::ScreenReady);
     shell.handle(GRACE_MS, Input::Tick);
     shell.accept_from_ms = None;
     shell
+}
+
+/// The library opens, with one profile.
+fn opening(library: Library) -> Input {
+    opening_for(players(1), library)
+}
+
+/// [`opening`], with `profiles`, the first one current.
+pub(super) fn opening_for(profiles: Vec<Profile>, library: Library) -> Input {
+    Input::LibraryOpened {
+        library,
+        current: profiles[0].id,
+        profiles,
+    }
 }
 
 /// A shell, its clock, and what the supervisor knows of the game's
@@ -85,7 +109,13 @@ fn attended() -> Settings {
 
 impl Console {
     fn new(len: usize) -> Result<Self, InvalidGameId> {
-        Ok(Self::with(opened(library(len)?, attended())))
+        Self::with_profiles(len, 1)
+    }
+
+    /// The first of `profiles` profiles is the current one.
+    fn with_profiles(len: usize, profiles: usize) -> Result<Self, InvalidGameId> {
+        let shell = Shell::new(attended());
+        Ok(Self::with(ready(shell, library(len)?, players(profiles))))
     }
 
     fn with(shell: Shell) -> Self {
@@ -98,6 +128,7 @@ impl Console {
             lights: Vec::new(),
         };
         console.input(Input::LibraryColumns(COLUMNS));
+        console.input(Input::DefaultName("Profile %1".into()));
         console.input(Input::Foreground(None));
         console.input(Input::Recovered(None));
         console.input(Input::SleepAvailable(true));
@@ -218,6 +249,7 @@ impl Console {
                 Subject::Console
                 | Subject::Displays
                 | Subject::Import
+                | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
                 | Subject::UpdateOn(_)
@@ -368,7 +400,6 @@ fn the_recent_row_lists_games_by_last_play_then_the_library_tile() -> TestResult
 fn a_game_added_last_comes_before_older_games_never_played() -> TestResult {
     let shell = opened(
         Library::new(
-            *PLAYER,
             vec![game(0)?, added(1, 60)?, added(2, 10)?],
             HashMap::from([(game(0)?.id, played(50))]),
         ),
@@ -552,10 +583,12 @@ fn edges_nudge_once_and_never_wrap() -> TestResult {
         console.press(Action::Left),
         [Effect::Boundary(Some(Direction::Left))]
     );
+    console.press(Action::Up);
     assert_eq!(
         console.press(Action::Up),
         [Effect::Boundary(Some(Direction::Up))]
     );
+    console.press(Action::Down);
     console.open_library();
     assert_eq!(
         console.input(Input::Pressed(Action::Up)),
@@ -3671,7 +3704,7 @@ fn nothing_acts_on_the_boot_scene_nor_after_it() -> TestResult {
     assert_eq!(shell.screen(), &Screen::Starting);
 
     assert_eq!(
-        shell.handle(now, Input::LibraryOpened(library(3)?)),
+        shell.handle(now, opening(library(3)?)),
         [Effect::LoadScreens]
     );
     for action in every {
@@ -3691,11 +3724,11 @@ fn home_counts_as_shown_once_it_is_ready() -> TestResult {
     let shown = [Effect::Milestone(Milestone::HomeShown)];
     let mut shell = Shell::new(Settings::default());
     assert_eq!(shell.handle(0, Input::Foreground(None)), []);
-    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, opening(library(3)?));
     assert_eq!(shell.handle(0, Input::ScreenReady), shown);
 
     let mut shell = Shell::new(Settings::default());
-    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, opening(library(3)?));
     assert_eq!(shell.handle(0, Input::ScreenReady), []);
     assert_eq!(shell.handle(0, Input::Foreground(None)), shown);
     Ok(())
@@ -3706,7 +3739,7 @@ fn a_notice_waits_for_the_first_screen() -> TestResult {
     let mut shell = Shell::new(Settings::default());
     let refused = Input::RequestRefused(PowerRequest::Restart);
     assert_eq!(shell.handle(0, refused), []);
-    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, opening(library(3)?));
     assert_eq!(shell.notices(), []);
     assert_eq!(shell.handle(0, Input::ScreenReady), [Effect::MapNotices]);
     Ok(())
@@ -3717,7 +3750,7 @@ fn a_game_a_previous_shell_left_is_adopted_with_the_first_screen() -> TestResult
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
-    shell.handle(0, Input::LibraryOpened(library(10)?));
+    shell.handle(0, opening(library(10)?));
     assert_eq!(shell.handle(0, recovered(false)), []);
     assert_eq!(shell.screen(), &Screen::Starting);
     assert_eq!(shell.handle(0, Input::ScreenReady), [Effect::GameShown]);
@@ -3733,7 +3766,7 @@ fn a_game_a_previous_shell_left_is_let_go_before_the_first_screen() -> TestResul
         shell.handle(0, Input::GameMapped(UNIT.into()));
         let front = (!paused).then(|| UNIT.into());
         shell.handle(0, Input::Foreground(front));
-        shell.handle(0, Input::LibraryOpened(library(10)?));
+        shell.handle(0, opening(library(10)?));
         assert_eq!(shell.handle(0, recovered(paused)), []);
         Ok(shell)
     };
@@ -3764,7 +3797,7 @@ fn the_first_boot_follows_the_boot_scene_in_the_language_of_the_system() -> Test
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, Input::Language(french()));
     shell.handle(0, Input::FirstBoot(Step::Language));
-    shell.handle(0, Input::LibraryOpened(library(0)?));
+    shell.handle(0, opening(library(0)?));
     shell.handle(0, Input::ShuttingDown);
     shell.handle(0, Input::ScreenReady);
     assert_eq!(shell.screen(), &Screen::ShuttingDown);
@@ -3783,7 +3816,7 @@ fn the_first_boot_follows_the_boot_scene_in_the_language_of_the_system() -> Test
 fn a_shutdown_given_up_before_the_first_screen_goes_back_to_starting() -> TestResult {
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
-    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, opening(library(3)?));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::ShuttingDown);
     assert_eq!(shell.handle(0, Input::Foreground(None)), []);
@@ -3810,7 +3843,7 @@ fn a_shutdown_given_up_before_the_first_screen_goes_back_to_starting() -> TestRe
 fn a_shutdown_before_the_first_screen_goes_on_and_nothing_replaces_it() -> TestResult {
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, Input::Foreground(None));
-    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, opening(library(3)?));
     shell.handle(0, Input::Recovered(None));
     assert_eq!(shell.handle(0, Input::ShuttingDown), []);
     assert_eq!(shell.handle(0, Input::ScreenReady), []);
@@ -3911,7 +3944,7 @@ fn woken_before_the_first_screen(report: Input) -> Result<Shell, InvalidGameId> 
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, Input::GameMapped(UNIT.into()));
     shell.handle(0, Input::Foreground(Some(UNIT.into())));
-    shell.handle(0, Input::LibraryOpened(library(10)?));
+    shell.handle(0, opening(library(10)?));
     shell.handle(0, recovered(false));
     shell.handle(0, Input::GoingToSleep);
     shell.handle(0, report);
@@ -4779,7 +4812,7 @@ fn first_boot(step: Step) -> Result<Console, InvalidGameId> {
             shell.handle(0, Input::Controller(event));
         }
     }
-    Ok(Console::with(ready(shell, library(3)?)))
+    Ok(Console::with(ready(shell, library(3)?, players(1))))
 }
 
 impl Console {
@@ -5842,6 +5875,1142 @@ fn a_shutdown_withdraws_the_indicator_and_ends_the_level_keys() -> TestResult {
     Ok(())
 }
 
+/// Asks the library to make the `number`th profile the current one.
+fn make_current(number: usize) -> Effect {
+    Effect::Profile(ProfileRequest::MakeCurrent(profile(number).id))
+}
+
+/// The `number`th profile, which played `games` last, the last one first.
+fn player(number: usize, games: &[usize]) -> Result<Player, InvalidGameId> {
+    let history = games
+        .iter()
+        .zip((0..=100).rev())
+        .map(|(&index, seconds)| Ok((game(index)?.id, played(seconds))))
+        .collect::<Result<_, InvalidGameId>>()?;
+    Ok(Player {
+        profile: profile(number).id,
+        history,
+    })
+}
+
+impl Console {
+    /// A console with two profiles: game 1 of the first one, which is
+    /// current, is suspended and focused, before game 0.
+    fn with_a_game_suspended() -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(20)?;
+        console.suspend(1, UNIT);
+        console.profiles(ProfileReport::Added(profile(1)));
+        console.press(Action::Back);
+        console.presses(Action::Left, ROW_SLOTS);
+        console.settle();
+        assert_eq!(console.recent()[..2], [1, 0]);
+        Ok(console)
+    }
+
+    /// Opens Profiles from its button on home.
+    fn open_profiles(&mut self) {
+        while self.shell.home().system_focus != Some(SystemButton::Profile) {
+            self.press(Action::Up);
+        }
+        self.settle();
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(*self.screen(), profiles());
+    }
+
+    /// Chooses the profile whose tile is `steps` after the focused one.
+    fn choose_after(&mut self, steps: usize) -> Vec<Effect> {
+        self.presses(Action::Right, steps);
+        self.press(Action::Accept)
+    }
+
+    /// Opens the page of the profile whose tile is `steps` after the focused
+    /// one.
+    fn open_page_after(&mut self, steps: usize) {
+        self.presses(Action::Right, steps);
+        assert_eq!(self.press(Action::Action), []);
+        assert_eq!(self.shell.profiles().place(), ProfilesPlace::Page);
+    }
+
+    /// Opens the pictures from the page of a profile.
+    fn open_pictures(&mut self) {
+        self.press(Action::Down);
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(self.shell.profiles().place(), ProfilesPlace::Picture);
+    }
+
+    /// Removes the profile whose page shows.
+    fn remove(&mut self) -> Vec<Effect> {
+        self.presses(Action::Down, 2);
+        assert_eq!(self.shell.profile_row(), ProfileRow::Remove);
+        self.press(Action::Accept);
+        self.confirm()
+    }
+
+    /// Chooses the button that acts of the dialog that shows.
+    fn confirm(&mut self) -> Vec<Effect> {
+        self.press(Action::Right);
+        self.settle();
+        self.press(Action::Accept)
+    }
+
+    fn profiles(&mut self, report: ProfileReport) -> Vec<Effect> {
+        self.input(Input::Profile(report))
+    }
+
+    /// The library made the `number`th profile, which played `games`, the
+    /// current one.
+    fn made_current(
+        &mut self,
+        number: usize,
+        games: &[usize],
+    ) -> Result<Vec<Effect>, InvalidGameId> {
+        Ok(self.profiles(ProfileReport::MadeCurrent(player(number, games)?)))
+    }
+
+    fn current(&self) -> usize {
+        self.shell.profiles().current_index()
+    }
+
+    /// The profiles shown.
+    fn profiles_listed(&self) -> Vec<ProfileId> {
+        let listed = self.shell.profiles().listed();
+        listed.map(|profile| profile.id).collect()
+    }
+
+    fn profile_notices(&self) -> Vec<NoticeKind> {
+        let notices = self.shell.notices().iter();
+        notices
+            .filter(|notice| notice.subject == Subject::Profiles)
+            .map(|notice| notice.kind.clone())
+            .collect()
+    }
+}
+
+fn profiles() -> Screen {
+    Screen::Profiles { dialog: None }
+}
+
+fn is_launching(game: usize) -> impl Fn(&Screen) -> bool {
+    move |screen| matches!(screen, Screen::Launching(launch) if launch.game == game)
+}
+
+#[test]
+fn profiles_opens_on_the_current_profile_and_back_leads_to_its_button() -> TestResult {
+    let mut console = Console::with_profiles(3, 3)?;
+    console.open_profiles();
+    assert_eq!(console.shell.profiles().focus(), 0);
+    assert_eq!(
+        console.press(Action::Left),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
+    console.presses(Action::Right, 3);
+    assert!(console.shell.profiles().add_tile());
+    assert_eq!(console.shell.profiles().focus(), 3, "Add a profile");
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    assert_eq!(console.press(Action::Action), [], "nothing to edit there");
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.shell.home().system_focus,
+        Some(SystemButton::Profile)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_profile_chosen_shows_home_with_its_games_on_the_first_slot() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Right);
+    console.open_profiles();
+    assert_eq!(console.choose_after(1), [make_current(1)]);
+    assert_eq!(*console.screen(), profiles(), "not before it is stored");
+    assert_eq!(console.current(), 0);
+    assert_eq!(console.made_current(1, &[2, 1])?, [Effect::HistoryChanged]);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.current(), 1);
+    assert_eq!(console.recent(), [2, 1, 0]);
+    assert_eq!(console.shell.home().system_focus, None);
+    assert_eq!(console.shell.home().recent_focus, 0);
+    Ok(())
+}
+
+#[test]
+fn the_current_profile_chosen_shows_home_and_changes_nothing() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Right);
+    console.open_profiles();
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().recent_focus, 0);
+    assert_eq!(console.shell.profiles().waiting(), None);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_that_takes_long_shows_the_spinner_on_its_tile() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.wait(SPINNER_AFTER_MS - 1);
+    assert_eq!(console.shell.profiles().spinner(), None);
+    console.wait(1);
+    assert_eq!(console.shell.profiles().spinner(), Some(1));
+    console.made_current(1, &[])?;
+    console.wait(SPINNER_MINIMUM_MS - 1);
+    assert_eq!(console.shell.profiles().spinner(), Some(1));
+    console.wait(1);
+    assert_eq!(console.shell.profiles().spinner(), None);
+    Ok(())
+}
+
+#[test]
+fn a_later_choice_of_profile_replaces_the_one_that_waits() -> TestResult {
+    let mut console = Console::with_profiles(3, 3)?;
+    console.open_profiles();
+    assert_eq!(console.choose_after(1), [make_current(1)]);
+    assert_eq!(console.choose_after(1), [], "one change at a time");
+    assert_eq!(
+        console.made_current(1, &[])?,
+        [Effect::HistoryChanged, make_current(2)]
+    );
+    assert_eq!(*console.screen(), profiles());
+    console.made_current(2, &[])?;
+    assert_eq!((console.current(), console.screen()), (2, &home()));
+    Ok(())
+}
+
+#[test]
+fn the_profile_that_was_current_can_be_chosen_back_during_a_change() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.press(Action::Left);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.made_current(1, &[])?,
+        [Effect::HistoryChanged, make_current(0)]
+    );
+    console.made_current(0, &[])?;
+    assert_eq!(console.current(), 0);
+    Ok(())
+}
+
+#[test]
+fn another_profile_chosen_with_a_game_open_asks_to_close_it_first() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    assert_eq!(console.choose_after(1), []);
+    let asks = Dialog::new(Confirm::SwitchProfile { to: profile(1).id });
+    assert_eq!(*console.screen(), Screen::Profiles { dialog: Some(asks) });
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), profiles(), "Cancel has the focus");
+    assert_eq!(console.shell.profiles().waiting(), None);
+
+    console.press(Action::Accept);
+    assert_eq!(console.confirm(), [Effect::StopGame]);
+    assert_eq!(*console.screen(), profiles());
+    assert_eq!(console.current(), 0);
+    console.wait(SPINNER_AFTER_MS);
+    assert_eq!(console.shell.profiles().spinner(), Some(1));
+    assert_eq!(console.exit(Exit::Normal, UNIT), [make_current(1)]);
+    console.made_current(1, &[2])?;
+    assert_eq!((console.current(), console.screen()), (1, &home()));
+    assert_eq!(console.recent()[0], 2);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_leaves_the_player_where_they_went_meanwhile() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Right);
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.open_settings();
+    assert_eq!(
+        console.exit(Exit::Normal, UNIT).last(),
+        Some(&make_current(1))
+    );
+    console.made_current(1, &[])?;
+    assert_eq!(
+        (console.current(), console.screen()),
+        (1, &Screen::SETTINGS)
+    );
+    console.press(Action::Back);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().system_focus, None, "a fresh focus");
+    assert_eq!(console.shell.home().recent_focus, 0);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_under_who_plays_leaves_the_focus_on_its_game() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.presses(Action::Right, 2);
+    let game = console.recent()[2];
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.exit(Exit::Normal, UNIT).last(),
+        Some(&make_current(1))
+    );
+    console.made_current(1, &[])?;
+    assert_eq!(console.shell.who_plays(), Some((game, 1)));
+    let focused = |console: &Console| console.recent()[console.shell.home().recent_focus];
+    assert_eq!(focused(&console), game);
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::StartGame { game }]);
+    assert_eq!(focused(&console), game);
+    Ok(())
+}
+
+#[test]
+fn a_profile_chosen_while_a_game_closes_waits_for_its_end() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(1, UNIT);
+    console.profiles(ProfileReport::Added(profile(1)));
+    console.press(Action::Quick);
+    console.choose(MenuEntry::CloseGame);
+    console.confirm();
+    let stops = console.input(Input::Foreground(None));
+    assert!(stops.contains(&Effect::StopGame));
+    console.press(Action::Back);
+    console.open_profiles();
+    assert_eq!(console.choose_after(1), [], "no dialog: it closes already");
+    assert_eq!(*console.screen(), profiles());
+    assert_eq!(
+        console.exit(Exit::Normal, UNIT).last(),
+        Some(&make_current(1))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_stop_drops_the_change_of_profile_that_waited() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.input(Input::GameStopFailed);
+    assert_eq!(console.notices(), [(NoticeKind::CloseFailed, 1)]);
+    assert_eq!(*console.screen(), profiles());
+    assert_eq!(console.shell.suspended_game(), Some(1));
+    assert_eq!(console.shell.profiles().waiting(), None);
+    assert_eq!(console.exit(Exit::Normal, UNIT), []);
+    assert_eq!(console.current(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_closes_the_dialog_to_switch_profiles_without_acting() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.press(Action::Quick);
+    console.exit(Exit::Normal, UNIT);
+    console.press(Action::Quick);
+    assert_eq!(*console.screen(), profiles());
+    assert_eq!(console.shell.profiles().waiting(), None);
+    Ok(())
+}
+
+#[test]
+fn a_game_asks_who_plays_with_several_profiles_only() -> TestResult {
+    let mut console = Console::new(3)?;
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+
+    let mut console = Console::with_profiles(3, 3)?;
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(
+        console.shell.who_plays(),
+        Some((1, 0)),
+        "the current profile"
+    );
+    for edge in [Action::Left, Action::Up, Action::Down] {
+        assert_eq!(console.press(edge), [Effect::Boundary(edge.direction())]);
+    }
+    console.press(Action::Right);
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    assert_eq!(console.shell.profiles().waiting(), None);
+
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 1 }],
+        "the current profile plays at once"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_starts_once_the_profile_that_plays_it_is_stored() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Accept);
+    assert_eq!(console.choose_after(1), [make_current(1)]);
+    assert!(is_launching(0)(console.screen()));
+    assert_eq!(
+        console.made_current(1, &[2])?,
+        [Effect::StartGame { game: 0 }]
+    );
+    assert_eq!(console.current(), 1);
+    assert_eq!(console.recent(), [0, 1, 2], "home keeps still for a launch");
+
+    console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    console.input(Input::GameMapped(UNIT.into()));
+    assert_eq!(console.recent(), [0, 1, 2], "nor under the cross-fade");
+    assert!(
+        console
+            .input(Input::Foreground(Some(UNIT.into())))
+            .contains(&Effect::HistoryChanged)
+    );
+    assert_eq!(
+        console.recent(),
+        [0, 2, 1],
+        "the game open, then those they played"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_launch_cancelled_before_its_profile_is_stored_starts_nothing() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    console.choose_after(1);
+    console.wait(SPINNER_AFTER_MS);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.made_current(1, &[])?, [Effect::HistoryChanged]);
+    assert_eq!(console.current(), 1, "the choice stands");
+    assert_eq!(console.shell.home().recent_focus, 0);
+    assert_eq!(console.shell.session_game(), None);
+    Ok(())
+}
+
+#[test]
+fn who_plays_comes_before_the_switch_of_games_and_waits_for_its_answer() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Right);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(console.shell.who_plays(), Some((0, 0)));
+    assert_eq!(console.choose_after(1), []);
+    let asks = Dialog::new(Confirm::Switch { to: 0 });
+    assert_eq!(
+        *console.screen(),
+        Screen::Home {
+            options: None,
+            dialog: Some(asks)
+        }
+    );
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.who_plays(), Some((0, 1)), "Cancel goes back");
+    assert_eq!(console.current(), 0);
+
+    console.press(Action::Accept);
+    assert_eq!(console.confirm(), [Effect::StopGame]);
+    assert!(is_launching(0)(console.screen()));
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(console.current(), 0, "the game that closes is theirs");
+    assert_eq!(console.exit(Exit::Normal, UNIT), [make_current(1)]);
+    assert_eq!(
+        console.made_current(1, &[])?,
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_options_ask_who_plays_and_back_leads_to_them() -> TestResult {
+    let mut console = Console::with_profiles(20, 2)?;
+    console.press(Action::Option);
+    assert_eq!(console.press(Action::Accept), []);
+    let panel = Screen::home(Some(Options::new(0)));
+    assert_eq!(console.shell.who_plays(), Some((0, 0)));
+    assert_eq!(*console.screen(), panel, "the panel stays under it");
+    console.press(Action::Option);
+    assert_eq!(console.shell.who_plays(), Some((0, 0)), "≡ does nothing");
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(*console.screen(), panel);
+
+    console.press(Action::Accept);
+    assert_eq!(console.choose_after(1), [make_current(1)]);
+    assert!(is_launching(0)(console.screen()), "the layers close");
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(
+        console.made_current(1, &[])?,
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_stop_closes_who_plays_about_that_game() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::StopGame]);
+    console.settle();
+    console.press(Action::Option);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.who_plays(), Some((1, 0)));
+
+    console.input(Input::GameStopFailed);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(*console.screen(), Screen::home(Some(Options::new(1))));
+    assert_eq!(console.shell.suspended_game(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn the_options_ask_who_plays_before_the_switch_of_games() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Right);
+    console.press(Action::Option);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(console.shell.who_plays(), Some((0, 0)));
+    console.choose_after(1);
+    assert_eq!(
+        *console.screen(),
+        Screen::Home {
+            options: Some(Options::new(0)),
+            dialog: Some(Dialog::new(Confirm::Switch { to: 0 })),
+        }
+    );
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    console.press(Action::Back);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_eq!(*console.screen(), Screen::home(Some(Options::new(0))));
+
+    console.press(Action::Back);
+    console.press(Action::Left);
+    console.press(Action::Option);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::Playing, "Resume never asks");
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_under_the_options_leaves_the_focus_on_their_game() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.presses(Action::Right, 3);
+    let game = console.recent()[3];
+    console.press(Action::Option);
+    assert_eq!(console.exit(Exit::Normal, UNIT), [make_current(1)]);
+    assert_eq!(
+        console.made_current(1, &[7, game])?,
+        [Effect::HistoryChanged]
+    );
+    assert_eq!(*console.screen(), Screen::home(Some(Options::new(game))));
+    assert_eq!(console.recent()[..2], [7, game]);
+    console.press(Action::Back);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn who_plays_opens_on_the_profile_that_waits() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    let profiles = console.shell.profiles();
+    assert_eq!((profiles.current_index(), profiles.next_index()), (0, 1));
+
+    console.input(Input::GameStopFailed);
+    let profiles = console.shell.profiles();
+    assert_eq!(profiles.next_index(), 0, "the change is dropped");
+    Ok(())
+}
+
+#[test]
+fn resuming_a_game_never_asks_who_plays() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.settle();
+    assert!(console.press(Action::Accept).contains(&Effect::ShowGame {
+        instance: UNIT.into()
+    }));
+    assert_eq!(console.shell.who_plays(), None);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_under_who_plays_leaves_it_and_closes_the_switch() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Right);
+    console.settle();
+    console.press(Action::Accept);
+    console.choose_after(1);
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [make_current(1)]);
+    Ok(())
+}
+
+#[test]
+fn closing_the_game_from_the_menu_closes_who_plays() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.press(Action::Right);
+    console.settle();
+    console.press(Action::Accept);
+    console.press(Action::Quick);
+    console.choose(MenuEntry::CloseGame);
+    assert_eq!(console.confirm(), [Effect::StopGame, Effect::UnmapMenu]);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.who_plays(), None);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_that_fails_gives_its_launch_up() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    console.choose_after(1);
+    let request = ProfileRequest::MakeCurrent(profile(1).id);
+    console.profiles(ProfileReport::Failed(request));
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().recent_focus, 1);
+    assert_eq!(console.profile_notices(), [NoticeKind::ProfileNotChanged]);
+    assert_eq!(console.current(), 0);
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 1 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_fails_during_play_leaves_its_player_current() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Accept);
+    console.choose_after(1);
+    console.made_current(1, &[2])?;
+    let effects = console.input(Input::GameStartFailed(None));
+    assert!(effects.contains(&Effect::HistoryChanged));
+    assert_eq!(*console.screen(), home());
+    assert_eq!((console.current(), console.recent()), (1, vec![2, 0, 1]));
+    assert_eq!(
+        console.shell.home().recent_focus,
+        1,
+        "on the game that failed"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_new_profile_takes_the_focus_of_the_tile_that_adds_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::New);
+    console.press(Action::Back);
+    assert_eq!(console.shell.profiles().focus(), 1);
+    console.press(Action::Accept);
+    let avatar = COLLECTIONS[0].pictures[0];
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Profile(ProfileRequest::Add { avatar })]
+    );
+    assert_eq!(console.shell.profiles().adding(), Some(avatar));
+    assert_eq!(console.press(Action::Accept), [Effect::Boundary(None)]);
+    console.profiles(ProfileReport::Added(profile(1)));
+    assert_eq!(console.profiles_listed(), [profile(0).id, profile(1).id]);
+    assert_eq!(console.current(), 0, "not the current one");
+
+    assert_eq!(console.text().as_deref(), Some("Profile 2"));
+    assert_eq!(console.press(Action::Accept), [], "a press come too late");
+    assert_eq!(console.text().as_deref(), Some("Profile 2"));
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.text(), None);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
+    assert_eq!(console.shell.profiles().focus(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_profile_added_once_the_player_has_left_the_pictures_asks_for_no_name() -> TestResult {
+    let mut console = Console::with_profiles(3, 1)?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    console.profiles(ProfileReport::Added(profile(1)));
+    assert_eq!(console.text(), None);
+    assert_eq!(console.shell.profiles().focus(), 1);
+
+    console.choose_after(1);
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    console.press(Action::Left);
+    console.profiles(ProfileReport::Added(profile(2)));
+    assert_eq!(console.shell.profiles().focus(), 1, "where the player went");
+
+    console.presses(Action::Right, 2);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.press(Action::Guide);
+    assert_eq!(*console.screen(), home());
+    console.profiles(ProfileReport::Added(profile(3)));
+    assert_eq!(console.text(), None);
+    Ok(())
+}
+
+#[test]
+fn a_profile_that_could_not_be_added_leaves_its_picture_to_choose_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.choose_after(1);
+    let avatar = COLLECTIONS[0].pictures[0];
+    let add = ProfileRequest::Add { avatar };
+    let asks = [Effect::Profile(add.clone())];
+    assert_eq!(console.press(Action::Accept), asks);
+    console.profiles(ProfileReport::Failed(add));
+    assert_eq!(console.profile_notices(), [NoticeKind::ProfileNotAdded]);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::New);
+    assert_eq!(console.press(Action::Accept), asks);
+    Ok(())
+}
+
+#[test]
+fn the_name_row_renames_the_profile_whose_page_shows() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.open_profiles();
+    console.open_page_after(1);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.text().as_deref(), Some("Profile 2"));
+    console.presses(Action::Context, 9);
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Boundary(None)],
+        "no name is empty"
+    );
+    console.press(Action::Action);
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Boundary(None)],
+        "nor made of spaces"
+    );
+    for c in "Zoë ".chars() {
+        console.typing(text_entry::Input::Typed(c));
+    }
+    let (profile, name) = (profile(1).id, "Zoë".to_owned());
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Profile(ProfileRequest::Rename {
+            profile,
+            name: name.clone()
+        })]
+    );
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Page);
+    assert_eq!(console.shell.profile_row(), ProfileRow::Name);
+    console.profiles(ProfileReport::Renamed { profile, name });
+
+    console.press(Action::Accept);
+    assert_eq!(console.text().as_deref(), Some("Zoë"));
+    assert_eq!(console.press(Action::Option), [], "the same name");
+    Ok(())
+}
+
+#[test]
+fn a_default_name_left_as_it_is_goes_on_following_the_language() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    for (wording, shown) in [("Profile %1", "Profile 1"), ("Profil %1", "Profil 1")] {
+        console.input(Input::DefaultName(wording.into()));
+        console.press(Action::Accept);
+        assert_eq!(console.text().as_deref(), Some(shown));
+        assert_eq!(console.press(Action::Option), []);
+    }
+    Ok(())
+}
+
+#[test]
+fn leaving_the_name_of_a_profile_with_home_keeps_the_one_it_has() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    console.press(Action::Accept);
+    console.typing(text_entry::Input::Typed('x'));
+    console.press(Action::Quick);
+    console.press(Action::Back);
+    assert_eq!(console.text().as_deref(), Some("Profile 1x"));
+    assert_eq!(console.press(Action::Guide), []);
+    assert_eq!((console.screen(), console.text()), (&home(), None));
+    Ok(())
+}
+
+#[test]
+fn a_console_has_eight_profiles_at_most() -> TestResult {
+    let mut console = Console::with_profiles(3, MAX_PROFILES - 1)?;
+    console.open_profiles();
+    console.presses(Action::Right, MAX_PROFILES - 1);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Boundary(None)],
+        "the last one is on its way"
+    );
+    console.profiles(ProfileReport::Added(profile(MAX_PROFILES - 1)));
+    assert!(!console.shell.profiles().add_tile());
+    assert_eq!(console.shell.profiles().focus(), MAX_PROFILES - 1);
+    console.press(Action::Back);
+    assert_eq!(
+        console.press(Action::Right),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_recovered_library_with_more_profiles_shows_them_all_and_adds_none() -> TestResult {
+    let mut console = Console::with_profiles(3, MAX_PROFILES + 1)?;
+    console.open_profiles();
+    assert_eq!(console.profiles_listed().len(), MAX_PROFILES + 1);
+    assert!(!console.shell.profiles().add_tile());
+    for left in [MAX_PROFILES, MAX_PROFILES - 1] {
+        console.open_page_after(1);
+        console.remove();
+        assert_eq!(console.profiles_listed().len(), left);
+        assert_eq!(console.shell.profiles().add_tile(), left < MAX_PROFILES);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_picture_opens_on_the_one_in_effect_and_changes_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    assert_eq!(
+        console.shell.profile_rows(),
+        [ProfileRow::Name, ProfileRow::Picture]
+    );
+    console.open_pictures();
+    assert_eq!(console.shell.profiles().picture(), 0, "none chosen yet");
+    console.input(Input::AvatarColumns(0));
+    console.press(Action::Down);
+    assert_eq!(console.shell.profiles().picture(), 1);
+    console.input(Input::AvatarColumns(7));
+    console.press(Action::Down);
+    assert_eq!(console.shell.profiles().picture(), 8);
+    let (profile, avatar) = (profile(0).id, COLLECTIONS[0].pictures[8]);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Profile(ProfileRequest::SetAvatar {
+            profile,
+            avatar
+        })]
+    );
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Page);
+    console.profiles(ProfileReport::AvatarSet { profile, avatar });
+    console.press(Action::Accept);
+    assert_eq!(console.shell.profiles().picture(), 8);
+    console.presses(Action::Back, 2);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
+    Ok(())
+}
+
+#[test]
+fn l1_and_r1_change_the_tab_of_the_pictures() -> TestResult {
+    let mut console = Console::new(3)?;
+    let shown = |console: &Console| {
+        let profiles = console.shell.profiles();
+        (profiles.collection(), profiles.picture())
+    };
+    console.open_profiles();
+    assert_eq!(console.press(Action::R1), [], "no tab there");
+    console.open_page_after(0);
+    console.open_pictures();
+    console.input(Input::AvatarColumns(10));
+    assert_eq!(shown(&console), (0, 0));
+    assert_eq!(
+        console.press(Action::L1),
+        [Effect::Boundary(Some(Direction::Left))]
+    );
+    let last = COLLECTIONS.len() - 1;
+    for tab in 1..=last {
+        console.press(Action::Right);
+        assert_eq!(console.press(Action::R1), []);
+        assert_eq!(shown(&console), (tab, 0), "its first picture");
+    }
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::R1),
+        [Effect::Boundary(Some(Direction::Right))]
+    );
+    assert_eq!(shown(&console), (last, 1), "the focus stays");
+    console.press(Action::L1);
+    assert_eq!(shown(&console), (last - 1, 0));
+    Ok(())
+}
+
+#[test]
+fn a_held_direction_stops_with_the_tab() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    console.open_pictures();
+    console.input(Input::AvatarColumns(10));
+    console.input(Input::Pressed(Action::Right));
+    assert_eq!(console.shell.profiles().picture(), 1);
+    console.press(Action::R1);
+    console.wait(REPEAT_FAST_AFTER_MS);
+    assert_eq!(console.shell.profiles().picture(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_pictures_open_on_the_tab_of_the_one_in_effect() -> TestResult {
+    let mut console = Console::new(3)?;
+    let id = profile(0).id;
+    for (avatar, place) in [
+        ("prints/owl-on-bare-branch", (6, 1)),
+        ("emoji/panda", (5, 1)),
+        ("cubes/gone", (0, 0)),
+    ] {
+        console.profiles(ProfileReport::AvatarSet {
+            profile: id,
+            avatar,
+        });
+        console.open_profiles();
+        console.open_page_after(0);
+        console.open_pictures();
+        let profiles = console.shell.profiles();
+        assert_eq!(
+            (profiles.collection(), profiles.picture()),
+            place,
+            "{avatar}"
+        );
+        console.presses(Action::Back, 3);
+    }
+    console.profiles(ProfileReport::AvatarSet {
+        profile: id,
+        avatar: "prints/owl-on-bare-branch",
+    });
+    console.open_profiles();
+    console.press(Action::Right);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::New);
+    let profiles = console.shell.profiles();
+    assert_eq!((profiles.collection(), profiles.picture()), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn a_profile_whose_game_is_not_over_cannot_be_removed() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.open_profiles();
+    let both = [ProfileRow::Name, ProfileRow::Picture, ProfileRow::Remove];
+    console.open_page_after(1);
+    assert_eq!(console.shell.profile_rows(), both);
+    console.press(Action::Back);
+    console.press(Action::Left);
+    console.open_page_after(0);
+    assert_eq!(
+        console.shell.profile_rows(),
+        [ProfileRow::Name, ProfileRow::Picture]
+    );
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(console.shell.profile_rows(), both);
+    Ok(())
+}
+
+#[test]
+fn a_profile_removed_goes_at_once_and_its_neighbour_takes_the_focus() -> TestResult {
+    let mut console = Console::with_profiles(3, 3)?;
+    console.open_profiles();
+    console.open_page_after(1);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    let asks = Dialog::new(Confirm::RemoveProfile);
+    assert_eq!(*console.screen(), Screen::Profiles { dialog: Some(asks) });
+    console.press(Action::Accept);
+    assert_eq!(console.profiles_listed().len(), 3, "Cancel has the focus");
+
+    let removed = profile(1).id;
+    assert_eq!(
+        console.remove(),
+        [Effect::Profile(ProfileRequest::Remove(removed))]
+    );
+    assert_eq!(console.profiles_listed(), [profile(0).id, profile(2).id]);
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Profiles);
+    assert_eq!(console.shell.profiles().focus(), 1, "the one after it");
+    console.profiles(ProfileReport::Removed {
+        profile: removed,
+        player: None,
+    });
+    assert_eq!(console.profiles_listed(), [profile(0).id, profile(2).id]);
+
+    console.open_page_after(0);
+    console.remove();
+    assert_eq!(
+        console.shell.profiles().focus(),
+        0,
+        "the one before the last"
+    );
+    console.open_page_after(0);
+    assert_eq!(
+        console.shell.profile_rows(),
+        [ProfileRow::Name, ProfileRow::Picture],
+        "the last profile stays"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_oldest_profile_left_plays_after_the_current_one_is_removed() -> TestResult {
+    let mut console = Console::with_profiles(3, 3)?;
+    console.open_profiles();
+    console.open_page_after(0);
+    console.remove();
+    assert_eq!(console.current(), 0);
+    assert_eq!(console.profiles_listed(), [profile(1).id, profile(2).id]);
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.who_plays(), Some((0, 0)));
+    assert_eq!(
+        console.press(Action::Accept),
+        [],
+        "not before the removal is stored"
+    );
+    assert_eq!(
+        console.profiles(ProfileReport::Removed {
+            profile: profile(0).id,
+            player: Some(player(1, &[2])?),
+        }),
+        [Effect::StartGame { game: 0 }]
+    );
+    Ok(())
+}
+
+#[test]
+fn what_the_library_could_not_do_shows_a_notice_and_changes_nothing() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    let avatar = COLLECTIONS[0].pictures[0];
+    console.open_profiles();
+    console.open_page_after(0);
+    console.remove();
+    for (request, notice) in [
+        (
+            ProfileRequest::Remove(profile(0).id),
+            NoticeKind::ProfileNotRemoved,
+        ),
+        (
+            ProfileRequest::SetAvatar {
+                profile: profile(0).id,
+                avatar,
+            },
+            NoticeKind::ProfileNotChanged,
+        ),
+        (
+            ProfileRequest::Rename {
+                profile: profile(0).id,
+                name: "Ada".into(),
+            },
+            NoticeKind::ProfileNotChanged,
+        ),
+        (ProfileRequest::Add { avatar }, NoticeKind::ProfileNotAdded),
+    ] {
+        console.profiles(ProfileReport::Failed(request));
+        assert_eq!(console.profile_notices().last(), Some(&notice));
+        assert_eq!(console.profiles_listed(), [profile(0).id, profile(1).id]);
+        assert_eq!(console.current(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_game_imported_after_a_change_has_the_history_of_the_new_profile() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.open_profiles();
+    console.choose_after(1);
+    console.made_current(1, &[3])?;
+    console.import(Report::Imported(game(3)?));
+    assert_eq!(console.shell.library().play(3), played(100));
+    assert_eq!(console.recent()[0], 3);
+    Ok(())
+}
+
+#[test]
+fn the_menu_opens_over_profiles_and_who_plays_and_home_leaves_them() -> TestResult {
+    let mut console = Console::with_profiles(3, 2)?;
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Quick);
+    assert_eq!(*console.screen(), menu_over_home());
+    console.press(Action::Quick);
+    assert_eq!(console.shell.who_plays(), Some((0, 1)));
+    assert_eq!(console.press(Action::Guide), []);
+    assert_eq!(console.shell.who_plays(), None);
+    assert_on_home(&console);
+
+    console.open_profiles();
+    console.open_page_after(1);
+    console.press(Action::Guide);
+    assert_on_home(&console);
+    console.open_profiles();
+    console.open_page_after(1);
+    console.press(Action::Quick);
+    assert!(console.shell.profiles_open());
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), profiles());
+    assert_eq!(console.shell.profiles().place(), ProfilesPlace::Page);
+
+    console.press(Action::Back);
+    console.press(Action::Accept);
+    console.press(Action::Quick);
+    console.made_current(1, &[])?;
+    assert_eq!(*console.screen(), menu_over_home(), "the menu stays");
+    Ok(())
+}
+
 const MINUTE_MS: u64 = 60_000;
 
 /// A handheld whose screen turns off after 2 min, and that sleeps after 10.
@@ -6056,7 +7225,7 @@ fn assert_on_home(console: &Console) {
 #[test]
 fn the_boot_scene_never_dims_and_goes_dark_with_a_sleep() -> TestResult {
     let mut shell = Shell::new(Settings::default());
-    shell.handle(0, Input::LibraryOpened(library(10)?));
+    shell.handle(0, opening(library(10)?));
     assert_eq!(shell.idle.light, Light::Lit);
     let timers = |shell: &Shell| shell.idle.next_deadline_ms(&shell.preferences, true);
     assert_eq!(timers(&shell), None);
@@ -6858,6 +8027,115 @@ fn text_entry_closes_with_the_screen_that_asked() -> TestResult {
     console.press(Action::Guide);
     assert_eq!(*console.screen(), Screen::HOME);
     assert_eq!((answers(), console.text()), (vec![None], None));
+    Ok(())
+}
+
+#[test]
+fn profiles_and_who_plays_left_alone_dim_then_ask_for_sleep() -> TestResult {
+    for who_plays in [false, true] {
+        let mut console = left_alone()?;
+        console.profiles(ProfileReport::Added(profile(1)));
+        if who_plays {
+            console.press(Action::Accept);
+        } else {
+            console.open_profiles();
+        }
+        console.wait(2 * MINUTE_MS - DIM_LEAD_MS);
+        assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+        let place = |console: &Console| {
+            let profiles = console.shell.profiles();
+            (
+                profiles.place(),
+                profiles.focus(),
+                console.shell.who_plays(),
+            )
+        };
+        let before = place(&console);
+        for action in [Action::Right, Action::Action, Action::Accept] {
+            console.lights();
+            console.press(action);
+            assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+            assert_eq!(place(&console), before, "{action:?} only lights the screen");
+            console.wait(2 * MINUTE_MS);
+        }
+        assert_eq!(
+            console.wait(8 * MINUTE_MS),
+            [Effect::Request(PowerRequest::Sleep)]
+        );
+        console.input(Input::GoingToSleep);
+        console.input(Input::Woke);
+        let shown = if who_plays { home() } else { profiles() };
+        assert_eq!(*console.screen(), shown);
+        assert_eq!(console.shell.who_plays(), None, "sleep closes the layers");
+    }
+    Ok(())
+}
+
+#[test]
+fn no_idle_timer_runs_while_a_change_of_profile_waits() -> TestResult {
+    let mut console = left_alone()?;
+    console.suspend(1, UNIT);
+    console.profiles(ProfileReport::Added(profile(1)));
+    console.lights();
+    console.open_profiles();
+    console.choose_after(1);
+    assert_eq!(console.confirm(), [Effect::StopGame]);
+    assert_eq!(console.wait(60 * MINUTE_MS), []);
+    assert_eq!(console.lights(), []);
+    assert_eq!(console.end(Exit::Normal), [make_current(1)]);
+    console.made_current(1, &[])?;
+    assert_eq!(*console.screen(), home());
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS - 1);
+    assert_eq!(console.lights(), []);
+    console.wait(1);
+    assert_eq!(console.lights(), [(PANEL, Light::Dimmed)]);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_profile_that_waits_through_a_sleep_acts_after_the_wake() -> TestResult {
+    let mut console = left_alone()?;
+    console.suspend(1, UNIT);
+    console.profiles(ProfileReport::Added(profile(1)));
+    console.open_profiles();
+    console.choose_after(1);
+    console.confirm();
+    console.lights();
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+    assert_eq!(console.end(Exit::Normal), []);
+    assert_eq!(console.lights(), [], "the screen stays off");
+    let effects = console.input(Input::Woke);
+    assert_eq!(effects.last(), Some(&make_current(1)));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+
+    // The library answers as the console falls asleep again.
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.made_current(1, &[])?, []);
+    assert_eq!(*console.screen(), profiles());
+    assert_eq!(console.lights(), [(PANEL, Light::Off)]);
+    let effects = console.input(Input::Woke);
+    assert!(effects.contains(&Effect::HistoryChanged));
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.current(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_game_closed_for_another_profile_tells_that_it_was_not_saved() -> TestResult {
+    let mut console = Console::with_a_game_suspended()?;
+    console.input(Input::SaveError(Some(SaveError::NoSpace)));
+    console.open_profiles();
+    console.choose_after(1);
+    assert_eq!(console.shell.save_error(), Some(SaveError::NoSpace));
+    assert_eq!(console.confirm(), [Effect::StopGame]);
+    let effects = console.end(Exit::SaveFailed);
+    assert!(effects.contains(&make_current(1)));
+    let notices = console.shell.notices();
+    let last = notices.last().map(|notice| (&notice.kind, notice.subject));
+    assert_eq!(last, Some((&NoticeKind::ClosedUnsaved, Subject::Game(1))));
+    console.made_current(1, &[])?;
+    assert_eq!(console.shell.save_error(), None);
     Ok(())
 }
 
@@ -8188,7 +9466,7 @@ impl Console {
     /// A console whose home screen has just shown, with nothing to drive it.
     fn starting(len: usize) -> Result<Self, InvalidGameId> {
         let mut shell = Shell::new(attended());
-        shell.handle(0, Input::LibraryOpened(library(len)?));
+        shell.handle(0, opening(library(len)?));
         shell.handle(0, Input::ScreenReady);
         Ok(Self::with(shell))
     }
@@ -8266,7 +9544,7 @@ impl Console {
 #[test]
 fn a_console_without_a_controller_says_so_after_a_grace() -> TestResult {
     let mut console = Console::with(Shell::new(attended()));
-    console.input(Input::LibraryOpened(library(3)?));
+    console.input(opening(library(3)?));
     assert_eq!(console.wait(60_000), [], "nothing has shown yet");
     console.input(Input::ScreenReady);
     assert_eq!(console.wait(GRACE_MS - 1), []);
@@ -8968,7 +10246,7 @@ fn the_critical_dialog_waits_for_the_first_screen() -> TestResult {
     let mut shell = Shell::new(Settings::default());
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, battery(5, Charge::Discharging, Warning::Critical));
-    shell.handle(0, Input::LibraryOpened(library(3)?));
+    shell.handle(0, opening(library(3)?));
     assert_eq!(shell.critical_dialog(), None);
     shell.handle(0, Input::ScreenReady);
     assert!(shell.critical_dialog().is_some());

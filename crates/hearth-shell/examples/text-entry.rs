@@ -4,11 +4,15 @@
 //! or system services.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::SystemTime;
 
 use anyhow::{Context, anyhow};
 use clap::Parser;
 use cxx_qt_lib::QGuiApplication;
+use hearth_design::avatars;
 use hearth_games::ProfileId;
+use hearth_library::{Profile, ProfileName};
 use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
@@ -67,7 +71,13 @@ fn main() -> anyhow::Result<()> {
             },
         )
     };
-    let library = Library::new(ProfileId::generate(), Vec::new(), HashMap::new());
+    let library = Library::new(Vec::new(), HashMap::new());
+    let player = Profile {
+        id: ProfileId::generate(),
+        name: ProfileName::Default(1),
+        avatar: avatars::DEFAULT.to_owned(),
+        created: SystemTime::now(),
+    };
     let mut shell = Shell::new(Settings::default());
     let language = Language::all()
         .find(|language| language.locale() == cli.language)
@@ -75,7 +85,11 @@ fn main() -> anyhow::Result<()> {
     // Text entry opens over a home that shows already.
     for input in [
         Input::Language(language),
-        Input::LibraryOpened(library),
+        Input::LibraryOpened {
+            library,
+            current: player.id,
+            profiles: vec![player],
+        },
         Input::ScreenReady,
     ] {
         shell.handle(now_ms(), input);
@@ -116,7 +130,7 @@ fn main() -> anyhow::Result<()> {
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services);
+    let controller = ShellController::create(shell, services, PathBuf::new());
     let mut host = Host::bind(controller, Finds::default())?;
     host.load()?;
     // The state is past its first screen already: only the views are left to

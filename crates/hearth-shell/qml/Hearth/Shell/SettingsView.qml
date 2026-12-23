@@ -233,7 +233,7 @@ Item {
         case Shell.SystemUpdateRow:
             return qsTr("Update from a USB drive.");
         case Shell.FactoryResetRow:
-            return qsTr("Erases games, saves and settings.");
+            return qsTr("Erases games, profiles, saves and settings.");
         default:
             return "";
         }

@@ -8,6 +8,7 @@ Rectangle {
 
     required property Metrics metrics
     required property bool shown
+    property alias spacing: column.spacing
     default property alias content: column.data
 
     width: metrics.dialogWidth
