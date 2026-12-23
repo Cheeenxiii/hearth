@@ -146,10 +146,10 @@ impl Frontend for Players {
 
 /// The console running a disc.
 pub struct Console {
-    core: Core,
+    pub core: Core,
     pub players: Players,
     // Holds the disc and the directories the core was given.
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
 }
 
 impl Console {
@@ -157,6 +157,29 @@ impl Console {
     /// No frame has run yet.
     pub fn load(disc: &Disc, players: usize) -> anyhow::Result<Console> {
         let directory = tempfile::tempdir()?;
+        write(disc, directory.path())?;
+        Console::start(directory, "game.cue", players)
+    }
+
+    /// Puts the first of `discs` in the console, the game being all of them.
+    pub fn load_set(discs: &[Disc], players: usize) -> anyhow::Result<Console> {
+        let directory = tempfile::tempdir()?;
+        let mut list = String::new();
+        for (number, disc) in (1..).zip(discs) {
+            let folder = directory.path().join(number.to_string());
+            std::fs::create_dir(&folder)?;
+            write(disc, &folder)?;
+            list += &format!("{number}/game.cue\n");
+        }
+        std::fs::write(directory.path().join("game.m3u"), list)?;
+        Console::start(directory, "game.m3u", players)
+    }
+
+    fn start(
+        directory: tempfile::TempDir,
+        content: &str,
+        players: usize,
+    ) -> anyhow::Result<Console> {
         let c_path = |path: &Path| CString::new(path.as_os_str().as_encoded_bytes());
         let environment = Environment::new(
             c_path(directory.path())?,
@@ -164,10 +187,7 @@ impl Console {
             manifest::<OptionOverride>("--option")?,
         );
         let library = CoreLibrary::open(&core_library()?, environment)?;
-        std::fs::write(directory.path().join(IMAGE_NAME), &disc.image)?;
-        let cue = directory.path().join("game.cue");
-        std::fs::write(&cue, &disc.cue)?;
-        let mut core = library.load(&cue, None)?;
+        let mut core = library.load(&directory.path().join(content), None)?;
         core.connect(&manifest::<Controller>("--controller")?);
         Ok(Console {
             core,
@@ -177,8 +197,13 @@ impl Console {
                 heard: false,
                 motors: vec![(0, 0); players],
             },
-            _directory: directory,
+            directory,
         })
+    }
+
+    /// Takes the files of a disc of a set away.
+    pub fn remove_disc(&self, number: usize) -> std::io::Result<()> {
+        std::fs::remove_dir_all(self.directory.path().join(number.to_string()))
     }
 
     pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {
@@ -188,6 +213,11 @@ impl Console {
         }
         Ok(())
     }
+}
+
+fn write(disc: &Disc, folder: &Path) -> std::io::Result<()> {
+    std::fs::write(folder.join(IMAGE_NAME), &disc.image)?;
+    std::fs::write(folder.join("game.cue"), &disc.cue)
 }
 
 /// The values the engine manifest gives for `flag`, as the host reads them.

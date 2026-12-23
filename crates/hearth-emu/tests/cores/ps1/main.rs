@@ -3,7 +3,7 @@
 //! compositor ([ADR 0022](../../../../../docs/adr/0022-libretro-cores.md),
 //! "Acceptance"). The console starts with the free BIOS built into the core,
 //! without its opening screen. The scenarios of this file run the game host;
-//! [`controls`] runs the core in this process ([`console`]).
+//! [`controls`] and [`disc_change`] run the core in this process ([`console`]).
 //!
 //! `HEARTH_CORES_DIR` names the directory of the built cores, as for the
 //! `cores` target. Run it with `cargo test -p hearth-emu --test cores-ps1`.
@@ -11,6 +11,9 @@
 mod console;
 mod controls;
 mod disc;
+mod disc_change;
+#[path = "../../../src/discs.rs"]
+mod discs;
 mod game;
 #[path = "../../../src/video/layout.rs"]
 #[allow(

@@ -3,9 +3,11 @@
 //! main process of a game unit.
 
 pub mod control;
+mod discs;
 mod save_error;
 mod settings;
 pub mod unit;
 
+pub use discs::DiscStatus;
 pub use save_error::SaveError;
 pub use settings::{Picture, PictureSettings, Surround};

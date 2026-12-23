@@ -793,6 +793,58 @@ fn an_invalid_setting_is_refused_and_the_current_one_is_written_at_once() -> any
     Ok(())
 }
 
+#[test]
+fn a_disc_chosen_while_paused_goes_in_once_resumed() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch_with(test_core::DISCS_CONTENT)?;
+    let client = game.connect()?;
+    ensure!((client.discs()?, client.disc()?) == (3, 1));
+    for refused in [client.set_disc(0), client.set_disc(4)] {
+        ensure!(
+            matches!(&refused, Err(zbus::Error::FDO(error))
+                if matches!(**error, zbus::fdo::Error::InvalidArgs(_))),
+            "{refused:?}"
+        );
+    }
+
+    client.pause()?;
+    client.set_disc(2)?;
+    ensure!(client.disc()? == 2);
+    thread::sleep(Duration::from_millis(200));
+    ensure!(!game.log().contains("lid open"), "the game cannot see it");
+    let resumed = Instant::now();
+    client.resume()?;
+    wait_until(
+        || game.log().contains("lid closed on disc 2"),
+        "disc 2 to go in",
+    )?;
+    ensure!(resumed.elapsed() >= Duration::from_millis(2_900));
+
+    client.set_disc(3)?;
+    ensure!(!client.disc_error()?);
+    wait_until(
+        || client.disc_error().is_ok_and(|failed| failed),
+        "the change to fail",
+    )?;
+    ensure!(client.disc()? == 2, "the disc before is back");
+    ensure!(game.log().matches("lid closed on disc 2").count() == 2);
+    client.set_disc(2)?;
+    ensure!(!client.disc_error()?);
+    Ok(())
+}
+
+#[test]
+fn a_game_of_one_disc_has_none_to_change() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = session.launch()?;
+    let client = game.connect()?;
+    ensure!((client.discs()?, client.disc()?) == (0, 0));
+    ensure!(client.set_disc(1).is_err());
+    Ok(())
+}
+
 // "Original screen" (ADR 0024). The headless compositor's GLES is software
 // rendering: it has timer queries, and every level takes longer than a
 // quarter of a frame on it, so the game host settles the lightest level here.

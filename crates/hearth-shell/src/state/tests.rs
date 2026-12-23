@@ -4560,6 +4560,16 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
     };
     console.import(Report::Imported(new));
     assert_eq!(console.recent()[0], 3, "in front");
+    let completed = hearth_library::Game {
+        content: "/library/games/0003/content/game.m3u".into(),
+        ..console.shell.library().get(3).ok_or("not listed")?.clone()
+    };
+    assert_eq!(
+        console.import(Report::Imported(completed.clone())),
+        [Effect::TitleChanged { game: 3 }]
+    );
+    assert_eq!(console.shell.library().get(3), Some(&completed));
+    assert_eq!(console.shell.library().len(), 4);
 
     console.press(Action::Quick);
     assert_eq!(
