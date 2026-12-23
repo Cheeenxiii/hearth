@@ -32,11 +32,11 @@ A small program had Vulkan clear an exported image of 640x480 to a new colour 20
 - **The core's image goes to the compositor as it is.** It would lose the host's scaling, its screens and the original screen.
 - **Sharing by dma-buf** (`VK_EXT_image_drm_format_modifier`, imported through EGL): made for two processes or two GPUs. It brings formats and modifiers to negotiate; both contexts here are of one Mesa build and one GPU.
 - **An OpenGL context for Cemu and the others.** 0040 rejects sharing one with the host's, and it leaves the Nintendo 64 out.
-- **Waiting for M10.** The PSP and the 3DS would ship with the renderer that draws less, and change it later.
+- **Vulkan before the beta.** The PSP and the Nintendo 3DS would lose their approximations sooner, but the beta does not need it, and it would delay the milestones that lead there. Until then they draw with OpenGL ES.
 - **Both renderers offered, or one chosen per game.** Twice the tests, and a setting the player cannot judge.
 
 ## Consequences
-- The work follows the integration of the Nintendo 3DS and comes before M10: the host's side with a test core that draws with Vulkan, then the 3DS and the PSP.
+- The work opens M10, after the beta: the host's side with a test core that draws with Vulkan, then the Nintendo 3DS and the PSP, then the new consoles. No code comes before.
 - The image needs the Vulkan loader and the drivers for AMD and Intel, which Windows games bring ([0032](0032-windows-games-through-proton.md)). CI needs Mesa's software Vulkan driver.
 - `hearth-emu` gains `ash`, the Rust bindings of Vulkan, and loads the loader at run time, for a core that asks for it only. A core that links against the loader is refused by `cargo xtask cores`, as today: libretro gives it the functions.
 - The semaphores need a test in the cloud before a console moves to Vulkan. Zink over Mesa's software Vulkan driver has both from Mesa 25.3 on, by Mesa's own table (unverified by a run); CI's Ubuntu has 25.2. If no driver in the cloud can run them, the wait on the CPU becomes the only path, rather than one that ships untested.
