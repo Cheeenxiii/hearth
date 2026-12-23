@@ -320,6 +320,13 @@ impl Driver {
         self.wait(&[INPUT_TO_GAME])
     }
 
+    /// As `capture`, with A held, which the game shows.
+    pub fn capture_play(&mut self, name: &str) -> Result<()> {
+        self.controller.set(Press::A, true)?;
+        self.capture(name)?;
+        self.controller.set(Press::A, false)
+    }
+
     /// Has the harness unplug the television, and waits until the console has seen it.
     pub fn unplug_television(&mut self) -> Result<()> {
         println!("unplug the television");
@@ -394,7 +401,7 @@ impl Driver {
     }
 
     /// Has the harness take a picture of the screen, once at rest, under `name`.
-    pub fn capture(&mut self, name: &str) -> Result<()> {
+    fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
         let captured = Path::new(RESULTS_DIR).join(format!("captured-{name}"));
         // The picture that an earlier boot asked for.

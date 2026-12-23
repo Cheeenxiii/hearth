@@ -481,6 +481,10 @@ mod tests {
             ]
         );
         assert_eq!(
+            option_values(&args, "-vnc"),
+            ["unix:/out/vm/boot/television.sock,display=gpu0,head=1"]
+        );
+        assert_eq!(
             option_values(&args, "-virtfs"),
             [
                 "local,path=/out/vm/boot/guest,mount_tag=hearth-results,\

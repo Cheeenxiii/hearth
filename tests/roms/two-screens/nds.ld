@@ -13,6 +13,8 @@ MEMORY {
 SECTIONS {
     .header : {
         KEEP(*(.header))
+        /* The engine gives a game it does not know an 8 KiB save chip, and
+           none to one whose program starts before this. */
         . = 0x4000;
     } > rom
 

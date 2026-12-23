@@ -98,7 +98,8 @@ fn directories_of<Id: FromStr>(dir: &Path) -> Result<Vec<PathBuf>> {
 fn played(scenario: Scenario) -> u32 {
     match scenario {
         Scenario::Play => PLAY_SECONDS,
-        Scenario::TwoScreens => PLAY_SECONDS + 2 * RECORDING_SECONDS,
+        // Whole replays until the time is over, then one on the panel and one on both.
+        Scenario::TwoScreens => (PLAY_SECONDS.div_ceil(RECORDING_SECONDS) + 2) * RECORDING_SECONDS,
         Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
         _ => RECORDING_SECONDS,
     }

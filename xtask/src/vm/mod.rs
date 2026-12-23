@@ -943,7 +943,8 @@ fn check_played(
 }
 
 /// Checks that every output shows what it must at the end of the scenario and in each
-/// picture taken during it, and that these are of different screens.
+/// picture taken during it, and that these are of different screens where what they must show
+/// does not tell.
 fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output]) -> Result<()> {
     for output in outputs {
         let read = |name: Option<&str>| {
@@ -954,22 +955,22 @@ fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output
                 .with_context(|| format!("wrong picture {}", path.display()))
         };
         read(None)?;
-        let mut screens: Vec<(&str, Picture)> = Vec::new();
+        let mut screens: Vec<(&str, Content, Picture)> = Vec::new();
         for name in scenario.pictures() {
             let (content, picture) = read(Some(name))?;
             if content == Content::Off {
                 continue;
             }
-            if let Some((other, _)) = screens
-                .iter()
-                .find(|(_, other)| !picture.shows_other_screen(other))
-            {
+            if let Some((other, ..)) = screens.iter().find(|(_, other_content, other)| {
+                [content, *other_content].contains(&Content::Screen)
+                    && !picture.shows_other_screen(other)
+            }) {
                 bail!(
                     "the pictures of {other} and {name} on {} show the same screen",
                     output.connector
                 );
             }
-            screens.push((name, picture));
+            screens.push((name, content, picture));
         }
     }
     Ok(())

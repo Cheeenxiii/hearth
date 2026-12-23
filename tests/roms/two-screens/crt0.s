@@ -17,9 +17,10 @@
     .word   __rom_size
     .word   0x4000                  @ Size of the header.
     .fill   0xC0 - 0x88, 1, 0
-    .fill   156, 1, 0               @ The boot logo is left blank: the ROM
-    .hword  0xCF56                  @ runs only without the console's BIOS,
-                                    @ which reads the logo's checksum alone.
+    .fill   156, 1, 0               @ The boot logo is left blank, but not
+    .hword  0xCF56                  @ its checksum. The console's own BIOS
+                                    @ would refuse the ROM, for the logo and
+                                    @ for the header's checksum, left out too.
 
     @ Cartridges encrypt the first 2 KiB of the main processor's program. These
     @ words say that this one is decrypted.

@@ -128,10 +128,10 @@ const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
 const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
-/// The picture it asks for in the two screens scenario while the television is unplugged, after
-/// one of the game on both outputs.
+/// The pictures it asks for in the two screens scenario, with a button held: before the
+/// television is unplugged, while it is, and once it is plugged in again.
 pub const PANEL_ALONE_PICTURE: &str = "panel-alone";
-const TWO_SCREENS_PICTURES: [&str; 2] = ["both-outputs", PANEL_ALONE_PICTURE];
+const TWO_SCREENS_PICTURES: [&str; 3] = ["both-outputs", PANEL_ALONE_PICTURE, "both-outputs-again"];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
@@ -352,9 +352,9 @@ pub struct FirstFrame {
 pub struct CompositorRun {
     pub pid: u32,
     pub first_frames: Vec<FirstFrame>,
-    /// The connector of the primary output, once the process logged it. It is no longer
-    /// followed after a display went.
+    /// The connector of the primary output, once the process logged it.
     pub primary: Option<String>,
+    /// A display of the machine went.
     pub display_gone: bool,
 }
 
@@ -687,10 +687,7 @@ impl Observations {
         if let Some((pid, frame)) = first_frame(entry) {
             self.run(pid).first_frames.push(frame);
         } else if let Some((pid, connector)) = primary_output(entry) {
-            let run = self.run(pid);
-            if !run.display_gone {
-                run.primary = Some(connector);
-            }
+            self.run(pid).primary = Some(connector);
         } else if let Some(pid) = display_disconnected(entry) {
             self.run(pid).display_gone = true;
         } else if let Some(core_dump) = compositor_core_dump(entry) {
@@ -796,7 +793,8 @@ impl Observations {
     /// Processes that showed every output, in order of first appearance.
     ///
     /// Fails if a process showed a first frame on an unknown output or at the wrong size,
-    /// or showed every output with another primary than the VM's displays call for.
+    /// or showed every output with another primary than the VM's displays call for. One that
+    /// lost a display is complete once the primary is back.
     fn complete_runs(&self, outputs: &[Output]) -> Result<Vec<u32>, String> {
         let mut complete = Vec::new();
         for run in &self.runs {
@@ -890,14 +888,14 @@ fn boot_and_unit(
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, two screens, round trips, shell killed, import and InputPlumber killed pass once the session is
-///   up, one game was launched in one game host process, the gamepad's drive is done and the
-///   game was resumed as often as the scenario goes home; the shell starts twice in shell
-///   killed. They fail if the drive or a game unit fails, or the game host exits during
-///   play.
+/// - Play, two screens, round trips, shell killed, import and InputPlumber killed pass once
+///   the session is up, one game was launched in one game host process, the gamepad's drive is
+///   done and the game was resumed as often as the scenario goes home; the shell starts twice
+///   in shell killed, and the television is the primary output again in two screens. They fail
+///   if the drive or a game unit fails, or the game host exits during play.
 ///
-/// All fail on a first frame on an output the VM does not have or at the wrong size, and
-/// if the session as a whole restarts.
+/// All fail on a first frame on an output the VM does not have or at the wrong size, if the
+/// session as a whole restarts, and, but for two screens, if the compositor loses a display.
 /// A passing verdict holds only for the entries seen so far: the caller keeps watching
 /// for a while and decides again.
 pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observations) -> Verdict {
@@ -907,6 +905,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
     };
     if observations.session_restarts > 0 {
         return Verdict::Failed("the whole session restarted".to_owned());
+    }
+    if !scenario.unplugs_television() && observations.runs.iter().any(|run| run.display_gone) {
+        return Verdict::Failed("the compositor lost a display".to_owned());
     }
     match scenario {
         Scenario::Games => match session(machine, observations, &complete, 0) {
@@ -1351,6 +1352,9 @@ fn check_run(outputs: &[Output], run: &CompositorRun) -> Result<bool, String> {
     let complete = shown == outputs.len();
     let primary = expected_primary(outputs).map(|output| &output.connector);
     if complete && run.primary.as_ref() != primary {
+        if run.display_gone {
+            return Ok(false);
+        }
         return Err(format!(
             "the primary output is {:?}, expected {primary:?}",
             run.primary
@@ -2054,19 +2058,6 @@ mod tests {
             evaluate(&[primary("Virtual-1"), frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Failed(reason) if reason.contains("primary output is Some(\"Virtual-1\")")
         ));
-        assert_eq!(
-            evaluate(&[
-                primary("Virtual-2"),
-                frame_1(P1),
-                frame_2(P1),
-                started(),
-                shell_started(),
-                compositor(P1, DISPLAY_DISCONNECTED),
-                primary("Virtual-1"),
-            ]),
-            Verdict::Passed,
-            "the primary output goes with a television unplugged"
-        );
         assert!(matches!(
             boot(&[primary("Virtual-2"), frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Failed(reason) if reason.contains("primary output")
