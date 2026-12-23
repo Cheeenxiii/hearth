@@ -1,4 +1,4 @@
-# 0044: Saves and profiles that another console recognises
+# 0046: Saves and profiles that another console recognises
 
 Status: accepted (2026-12-23), amends [0029](0029-player-profiles.md) and [0041](0041-recipes.md)
 
