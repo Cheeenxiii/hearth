@@ -11,6 +11,7 @@
 
 use anyhow::{Context as _, bail};
 use glow::HasContext as _;
+use hearth_engine::{Picture, PictureSettings, Surround};
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -22,7 +23,6 @@ use super::pass::Image;
 use super::rendering::{Inputs, Kind, Rendering, State};
 use crate::libretro::{Frame, FrameFormat, HardwareFrame, PixelFormat};
 use crate::video::layout::{self, Rect};
-use crate::video::{Picture, PictureSettings, Surround};
 
 const VERTEX_SHADER: &str = r"#version 300 es
 uniform vec2 crop;

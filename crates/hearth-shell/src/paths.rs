@@ -17,6 +17,8 @@ pub struct Paths {
     pub engines: PathBuf,
     /// Catalog files that name games by their hash.
     pub catalog: PathBuf,
+    /// The program that reads discs for the library.
+    pub disc_reader: PathBuf,
     /// The files of the pictures that profiles have.
     pub avatars: PathBuf,
     /// The console-wide settings the player changed.
@@ -28,13 +30,21 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// Paths of an installed system: engines, catalog and pictures from the
-    /// image, player data under `data`, normally `/var/lib/hearth`.
-    pub fn new(engines: PathBuf, catalog: PathBuf, avatars: PathBuf, data: &Path) -> Self {
+    /// Paths of an installed system: engines, catalog, reader of discs and
+    /// pictures from the image, player data under `data`, normally
+    /// `/var/lib/hearth`.
+    pub fn new(
+        engines: PathBuf,
+        catalog: PathBuf,
+        disc_reader: PathBuf,
+        avatars: PathBuf,
+        data: &Path,
+    ) -> Self {
         Self {
             data: data.to_owned(),
             engines,
             catalog,
+            disc_reader,
             avatars,
             settings: data.join("settings.toml"),
             update: data.join("update.toml"),

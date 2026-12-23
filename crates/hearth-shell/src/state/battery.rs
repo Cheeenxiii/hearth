@@ -15,6 +15,13 @@ pub struct Battery {
     pub warning: Warning,
 }
 
+impl Battery {
+    /// Whether it runs down with less than `percent` left.
+    pub(super) fn is_short_of(self, percent: u8) -> bool {
+        self.charge == Charge::Discharging && self.percent < percent
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Charge {
     Discharging,
@@ -168,16 +175,13 @@ impl CriticalDialog {
 
     /// The buttons from the left, the safe one first as in every dialog.
     pub fn buttons(&self) -> impl Iterator<Item = CriticalButton> + use<> {
-        let safe = Self::safe(self.request);
-        let all = [
-            self.request.map(CriticalButton::Power),
-            Some(CriticalButton::Dismiss),
-        ];
-        let others = all
-            .into_iter()
-            .flatten()
-            .filter(move |&button| button != safe);
-        std::iter::once(safe).chain(others)
+        let (first, second) = match self.request {
+            Some(sleep @ PowerRequest::Sleep) => {
+                (CriticalButton::Power(sleep), Some(CriticalButton::Dismiss))
+            }
+            request => (CriticalButton::Dismiss, request.map(CriticalButton::Power)),
+        };
+        std::iter::once(first).chain(second)
     }
 
     /// The button that has the focus after a move; none at the edge.

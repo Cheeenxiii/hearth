@@ -196,10 +196,6 @@
         <translation>Continuer à jouer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Sleep</source>
         <translation>Mettre en veille</translation>
     </message>
@@ -224,7 +220,7 @@
     <message>
         <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
         <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
-        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde du jeu sera perdue.</translation>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
     </message>
     <message>
         <source>Connect the charger, or the console will power off in %1 s.</source>
@@ -935,6 +931,107 @@
     </message>
 </context>
 <context>
+    <name>InstallDialog</name>
+    <message>
+        <source>Erase and install</source>
+        <translation>Effacer et installer</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Erase %1?</source>
+        <extracomment>%1 is an internal drive of the console: its name and its size.</extracomment>
+        <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Everything on it will be erased. This can&apos;t be undone.</source>
+        <translation>Tout son contenu sera effacé. Cette action est irréversible.</translation>
+    </message>
+</context>
+<context>
+    <name>InstallerView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <extracomment>The button that installs the system.</extracomment>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Internal storage</source>
+        <translation>Stockage interne</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install.</source>
+        <translation>Branchez le chargeur pour installer.</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Install Hearth</source>
+        <translation>Installer Hearth</translation>
+    </message>
+    <message>
+        <source>Hearth will be installed on this console&apos;s internal storage. Everything on it will be erased, including any other system.</source>
+        <translation>Hearth sera installé sur le stockage interne de cette console. Tout son contenu sera effacé, y compris tout autre système.</translation>
+    </message>
+    <message>
+        <source>No internal storage large enough was found. Hearth needs at least 32&#xa0;GB.</source>
+        <translation>Aucun stockage interne assez grand n’a été trouvé. Hearth a besoin d’au moins 32&#xa0;Go.</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected and the console turned on.</source>
+        <translation>Laissez la clé USB branchée et la console allumée.</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%L1 is how much of the system is written, from 0 to 100.</extracomment>
+        <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Installation complete</source>
+        <translation>Installation terminée</translation>
+    </message>
+    <message>
+        <source>Power off the console, remove the USB drive, then turn the console on.</source>
+        <translation>Éteignez la console, retirez la clé USB, puis rallumez la console.</translation>
+    </message>
+    <message>
+        <source>Installation failed</source>
+        <translation>L’installation a échoué</translation>
+    </message>
+    <message>
+        <source>The internal storage couldn&apos;t be written.</source>
+        <translation>Impossible d’écrire sur le stockage interne.</translation>
+    </message>
+</context>
+<context>
     <name>JoinDialog</name>
     <message>
         <source>Cancel</source>
@@ -972,10 +1069,6 @@
     <message>
         <source>The network refused the connection or stopped answering.</source>
         <translation>Le réseau a refusé la connexion ou ne répond plus.</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
     </message>
     <message>
         <source>Try again</source>
@@ -1770,10 +1863,6 @@
         <translation>Annuler</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Enter a name</source>
         <translation>Entrez un nom</translation>
     </message>
@@ -2282,6 +2371,25 @@
         <source>The device couldn&apos;t be forgotten</source>
         <translation>L’appareil n’a pas pu être oublié</translation>
     </message>
+    <message>
+        <source>Wait until the installation finishes</source>
+        <translation>Attendez la fin de l’installation</translation>
+    </message>
+    <message>
+        <source>Connect the charger to update</source>
+        <translation>Branchez le chargeur pour mettre à jour</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install</source>
+        <translation>Branchez le chargeur pour installer</translation>
+    </message>
+</context>
+<context>
+    <name>TextEntryScreen</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
 </context>
 <context>
     <name>TimeRow</name>
@@ -2362,10 +2470,6 @@
         <translation>Redémarrer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Back</source>
         <translation>Retour</translation>
     </message>
@@ -2413,6 +2517,14 @@
         <source>%L1 %</source>
         <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
         <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Connect the charger to update.</source>
+        <translation>Branchez le chargeur pour mettre à jour.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
     </message>
 </context>
 <context>

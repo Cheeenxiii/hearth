@@ -63,10 +63,10 @@ struct Package {
 }
 
 impl Graph {
-    /// The crates that `programs`, packages of the workspace at `workspace`, are
+    /// The crates that `packages` of the workspace at `workspace` are
     /// built from. Fails for a crate whose licence the rule refuses, or which has
     /// no licence text, neither in its own files nor in `supplements`.
-    pub fn load(workspace: &Path, programs: &[&str], supplements: &Path) -> Result<Self> {
+    pub fn load(workspace: &Path, packages: &[&str], supplements: &Path) -> Result<Self> {
         let metadata = cargo(
             workspace,
             &["metadata", "--locked", "--format-version", "1"],
@@ -74,8 +74,8 @@ impl Graph {
         let metadata: Metadata =
             serde_json::from_slice(&metadata).context("unexpected output of `cargo metadata`")?;
         let mut tree = vec!["tree", "--locked", "--edges", "normal", "--prefix", "none"];
-        for program in programs {
-            tree.extend(["--package", program]);
+        for package in packages {
+            tree.extend(["--package", package]);
         }
         let tree = String::from_utf8(cargo(workspace, &tree)?)
             .context("unexpected output of `cargo tree`")?;

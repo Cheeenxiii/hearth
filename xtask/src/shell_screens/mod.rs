@@ -3,8 +3,9 @@
 //! geometric checks of home on the captures.
 //!
 //! A console that has no controller asks for one, until two are connected.
-//! One starts for the first time, and goes through its first boot. Then, for
-//! each library (no game, 3 games, and more than the recent row holds)
+//! One starts from the installation medium, and goes through the installer.
+//! Another starts for the first time, and goes through its first boot. Then,
+//! for each library (no game, 3 games, and more than the recent row holds)
 //! and each size, a fresh compositor drives one virtual output, beside which
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
@@ -35,6 +36,7 @@ mod devices;
 mod engine;
 mod first_boot;
 mod fixture;
+mod installer;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
@@ -253,6 +255,7 @@ pub fn run(args: &Args) -> Result<()> {
                 localed: &localed,
                 timedated: &timedated,
             };
+            fs::write(session.kernel_command_line(), "quiet\n")?;
             let found =
                 visit(&session, &data, &catalog).with_context(|| format!("{name} at {size}"))?;
             failures.extend(
@@ -288,6 +291,17 @@ pub fn run(args: &Args) -> Result<()> {
     at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         lifecycle::capture(session, &engine, data, catalog)
+    })?;
+    at_each_size("installer", 0, &|session, data, catalog| {
+        installer::capture_all(
+            session,
+            &plumber,
+            &udisks,
+            &upower,
+            data,
+            catalog,
+            engine.manifests(),
+        )
     })?;
     at_each_size("first-boot", 0, &|session, data, catalog| {
         first_boot::capture_all(
@@ -349,6 +363,16 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
+    /// The kernel command line that the shell reads.
+    fn kernel_command_line(&self) -> PathBuf {
+        self.runtime.join("cmdline")
+    }
+
+    /// What the installer shares with the unit that installs the system.
+    fn installation(&self) -> PathBuf {
+        self.runtime.join("installation")
+    }
+
     /// Starts a compositor with one output, and the shell on it.
     fn start(&self, data: &Path, catalog: &Path, engines: &Path) -> Result<Console> {
         let shell_log = self.log_path("shell");
@@ -1382,7 +1406,7 @@ impl Session<'_> {
             capture("update-applying", STILL, &step, "the update being applied")?;
             self.sysupdate.end(DAMAGED)?;
             capture("update-stopped", STILL, &step, "the update that stopped")?;
-            for _ in ["Close", "Install version", "Update"] {
+            for _ in ["OK", "Install version", "Update"] {
                 press(plumber, "ui_accept")?;
             }
             capture("update-again", STILL, &step, "the update applied again")?;
@@ -1452,6 +1476,10 @@ impl Session<'_> {
                 .arg(engines)
                 .arg("--updates")
                 .arg(self.runtime.join("updates"))
+                .arg("--kernel-command-line")
+                .arg(self.kernel_command_line())
+                .arg("--installation")
+                .arg(self.installation())
                 .env("XDG_RUNTIME_DIR", user_runtime()?)
                 .env("WAYLAND_DISPLAY", SOCKET_NAME)
                 .env("QT_QPA_PLATFORM", "wayland")

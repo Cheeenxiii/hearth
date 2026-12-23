@@ -4,7 +4,6 @@
 //! or system services.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::SystemTime;
 
 use anyhow::{Context, anyhow};
@@ -24,6 +23,12 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
 use hearth_shell::state::{Input, Shell, TextSubject};
 use tracing_subscriber::EnvFilter;
+
+/// The pictures of the profiles.
+const AVATARS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../hearth-design/assets/avatars"
+);
 
 #[derive(Debug, Parser)]
 struct Cli {
@@ -112,6 +117,7 @@ fn main() -> anyhow::Result<()> {
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (updates, _update_commands) = async_channel::unbounded();
+    let (installer, _disks) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
     let (network, _network_commands) = async_channel::unbounded();
     let services = Services {
@@ -124,13 +130,14 @@ fn main() -> anyhow::Result<()> {
         clock,
         importer,
         updates,
+        installer,
         bluetooth,
         network,
     };
 
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
-    let controller = ShellController::create(shell, services, PathBuf::new());
+    let controller = ShellController::create(shell, services, AVATARS.into());
     let mut host = Host::bind(controller, Finds::default())?;
     host.load()?;
     // The state is past its first screen already: only the views are left to

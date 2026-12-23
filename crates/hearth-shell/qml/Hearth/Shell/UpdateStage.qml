@@ -1,5 +1,3 @@
-pragma ComponentBehavior: Bound
-
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
@@ -11,9 +9,10 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step and its version show until the stage has faded out.
+    // The step, its version and its failure show until the stage has faded out.
     property int step: Shell.UpdateStageFound
     property string version
+    property int end: Shell.NoEnd
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -22,7 +21,7 @@ StageTemplate {
         case Shell.UpdateStageReady:
             return [qsTr("Restart"), qsTr("Later")];
         case Shell.UpdateStageStopped:
-            return [qsTr("Close")];
+            return [qsTr("OK")];
         default:
             return [];
         }
@@ -44,7 +43,7 @@ StageTemplate {
     }
 
     // The subject of the failure.
-    icon: step !== Shell.UpdateStageStopped ? "" : shell.updateEnd === Shell.UpdateNotWritten ? "hard-drive" : "usb"
+    icon: step !== Shell.UpdateStageStopped ? "" : end === Shell.UpdateNotWritten ? "hard-drive" : "usb"
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:
@@ -65,7 +64,7 @@ StageTemplate {
             //: %1 is the version of the system that the update brings.
             return qsTr("Restart to finish. The console restarts with version %1.").arg(version);
         case Shell.UpdateStageStopped:
-            return Strings.updateEnd(shell.updateEnd);
+            return Strings.updateEnd(end);
         default:
             if (shell.consoleVersion === "")
                 //: %1 is the version of the system that the update brings.
@@ -93,6 +92,12 @@ StageTemplate {
         restoreMode: Binding.RestoreNone
     }
 
+    Binding on end {
+        when: root.shell.updateStep !== Shell.NoUpdateStep
+        value: root.shell.updateEnd
+        restoreMode: Binding.RestoreNone
+    }
+
     Column {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
@@ -117,29 +122,16 @@ StageTemplate {
             text: qsTr("%L1 %").arg(Math.max(0, root.shell.updatePercent))
         }
 
-        Column {
-            id: buttons
+        ButtonStack {
+            readonly property bool needsCharger: root.step === Shell.UpdateStageFound && root.shell.updateNeedsCharger
 
-            // As wide as the longest label asks.
-            readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
-
-            spacing: parent.spacing
-
-            Repeater {
-                model: root.labels
-
-                delegate: PillButton {
-                    required property int index
-                    required property string modelData
-
-                    minWidth: root.metrics.buttonStackWidth
-                    width: buttons.buttonWidth
-                    metrics: root.metrics
-                    focused: root.showsFocus && index === root.shell.settingsPageFocus
-                    held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
-                    text: modelData
-                }
-            }
+            width: parent.width
+            metrics: root.metrics
+            labels: root.labels
+            focusIndex: root.showsFocus ? root.shell.settingsPageFocus : -1
+            held: root.shell.requestPending
+            firstHeld: needsCharger || root.step === Shell.UpdateStageReady && root.shell.writing
+            reason: needsCharger ? qsTr("Connect the charger to update.") : ""
         }
     }
 }

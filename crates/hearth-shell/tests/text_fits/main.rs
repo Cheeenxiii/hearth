@@ -28,6 +28,7 @@ use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
+use hearth_shell::installation::{self, Disk};
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
@@ -56,9 +57,11 @@ const SIZES: [&str; 5] = [
     "2560x1080",
     "3840x2160",
 ];
+/// The model of a disk, in place of a name.
+const DISK: &str = "Western Digital WD_BLACK SN850X NVMe Solid State Drive";
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 8] = [
-    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, NETWORK, PROFILE,
+const NAMES: [&str; 9] = [
+    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
@@ -113,6 +116,7 @@ fn at_this_scale() -> Result<()> {
     profiles(&mut check, scale)?;
     home_menu(&mut check, scale)?;
     importing(&mut check, scale)?;
+    installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
@@ -314,6 +318,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "UpdatePage", "system update, one found");
     console.press(Action::Accept);
     check.home(&mut console, "UpdateStage", "the update found");
+    refuse_without_charger(check, &mut console, "UpdateStage", "the update found");
     console.press(Action::Accept);
     console.input(Input::Update(updates::Report::Applying {
         version: version(),
@@ -980,6 +985,66 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         found: Some(found(ScanId(1))?),
     });
     check.home(&mut console, "FirstBootView", "first boot, games to import");
+    Ok(())
+}
+
+/// `scene` with a battery too low for the button in focus, then its notice;
+/// the charger is connected again after that.
+fn refuse_without_charger(check: &mut Check, console: &mut Console, focus: &str, scene: &str) {
+    let battery = |charge| {
+        Input::Battery(Some(Battery {
+            percent: 20,
+            charge,
+            warning: Warning::None,
+        }))
+    };
+    console.input(battery(Charge::Discharging));
+    check.home(console, focus, &format!("{scene}, a low battery"));
+    console.press(Action::Accept);
+    let scene = format!("{scene}, refused by a low battery");
+    check.view(console, "NoticeLayer", "NoticeLayer", &scene);
+    console.input(battery(Charge::Charging));
+}
+
+/// The installer, from its choice of a language to each of its ends.
+fn installer(check: &mut Check, scale: UiScale) -> Result<()> {
+    let disk = |name: &str, model: Option<&str>| Disk {
+        name: name.to_owned(),
+        model: model.map(str::to_owned),
+        size: 2_000_398_934_016,
+    };
+    let mut console = Console::installer(scale)?;
+    check.home(&mut console, "InstallerView", "installer, language");
+    console.press(Action::Accept);
+    check.home(&mut console, "InstallerView", "installer, no disk");
+    console.input(Input::Disks(vec![disk("nvme0n1", Some(DISK))]));
+    check.home(&mut console, "InstallerView", "installer, one disk");
+    console.input(Input::Disks(vec![
+        disk("mmcblk0", None),
+        disk("nvme0n1", Some(DISK)),
+    ]));
+    check.home(&mut console, "InstallerView", "installer, two disks");
+    refuse_without_charger(check, &mut console, "InstallerView", "installer, two disks");
+    console.presses(&[Action::Up, Action::Accept, Action::Down, Action::Accept]);
+    check.home(&mut console, "InstallDialog", "installer, confirmation");
+    console.presses(&[Action::Right, Action::Accept]);
+    console.input(Input::Installation(installation::Report::Progress(100)));
+    // Nothing to focus while the system is written.
+    check.home(&mut console, "ProgressBar", "installer, writing");
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "installer, a refused power key",
+    );
+    console.input(Input::Installation(installation::Report::Failed));
+    check.home(&mut console, "InstallerView", "installer, failed");
+    refuse_without_charger(check, &mut console, "InstallerView", "installer, failed");
+    console.press(Action::Accept);
+    console.input(Input::Installation(installation::Report::Installed));
+    check.home(&mut console, "InstallerView", "installer, done");
     Ok(())
 }
 

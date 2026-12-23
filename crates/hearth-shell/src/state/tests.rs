@@ -253,6 +253,7 @@ impl Console {
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
+                | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
                 | Subject::Battery => None,
@@ -8198,12 +8199,17 @@ impl Console {
         assert_eq!(self.place(), (Section::System, Place::Update));
     }
 
-    /// Connects drive 1, which holds an update, and applies it.
-    fn apply_update(&mut self) {
+    /// Connects drive 1, which holds an update, and opens its stage.
+    fn open_update_stage(&mut self) {
         self.open_update_page();
         self.offer_update(1);
         self.press(Action::Accept);
         assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    }
+
+    /// Connects drive 1, which holds an update, and applies it.
+    fn apply_update(&mut self) {
+        self.open_update_stage();
         assert_eq!(
             self.press(Action::Accept),
             [Effect::ApplyUpdate(update_on(1))]
@@ -8269,6 +8275,36 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     console.input(Input::RequestRefused(PowerRequest::Restart));
     console.press(Action::Back);
     assert_eq!(console.place().1, Place::Update);
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_stage();
+    console.input(battery(29, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(DriveId(1))),
+        "it stays"
+    );
+    assert_eq!(console.kinds(), [NoticeKind::ConnectToUpdate]);
+    assert_eq!(console.sound(Action::Accept), None);
+
+    console.input(battery(29, Charge::Charging, Warning::None));
+    console.settle();
+    assert_eq!(console.kinds(), [NoticeKind::Charging(29)]);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::ApplyUpdate(update_on(1))]);
+
+    let mut console = Console::new(3)?;
+    console.open_update_stage();
+    console.input(battery(30, Charge::Discharging, Warning::None));
+    console.settle();
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::ApplyUpdate(update_on(1))]);
     Ok(())
 }
 
@@ -9019,6 +9055,33 @@ fn the_first_boot_has_its_sounds() -> TestResult {
         (Action::Right, Some(Sound::Move)),
         (Action::Down, Some(Sound::Move)),
         (Action::Accept, Some(Sound::Accept)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
+fn the_installer_has_its_sounds() -> TestResult {
+    let disks = [internal_disk("nvme0n1"), internal_disk("sda")];
+    let mut console = installer(&disks)?;
+    console.hears(&[
+        (Action::Up, Some(Sound::Boundary)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Back, Some(Sound::Back)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Accept, None),
+    ]);
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    console.hears(&[
+        (Action::Down, Some(Sound::Move)),
         (Action::Back, Some(Sound::Back)),
     ]);
     Ok(())
@@ -9967,6 +10030,196 @@ fn the_power_key_opens_no_menu_that_nobody_can_use() -> TestResult {
     console.input(Input::SleepAvailable(false));
     assert_eq!(power_key(&mut console), []);
     assert_eq!(console.shell.power_menu(), None);
+    Ok(())
+}
+
+fn internal_disk(name: &str) -> Disk {
+    Disk {
+        name: name.into(),
+        model: None,
+        size: 512_000_000_000,
+    }
+}
+
+/// A console that started from the installation medium, where an earlier shell
+/// left what `found` says.
+fn started_from_medium(found: installation::Found) -> Result<Console, InvalidGameId> {
+    let mut shell = Shell::new(attended());
+    shell.handle(0, Input::Installer(found));
+    Ok(Console::with(ready(shell, library(0)?, players(1))))
+}
+
+/// An installer that shows the choice among `disks`.
+fn installer(disks: &[Disk]) -> Result<Console, InvalidGameId> {
+    let mut console = started_from_medium(installation::Found::Nothing)?;
+    console.input(Input::Disks(disks.to_vec()));
+    let effects = console.press(Action::Accept);
+    assert!(matches!(
+        effects[..],
+        [
+            Effect::SetLanguage(_),
+            Effect::RecordFirstBoot(Step::Language)
+        ]
+    ));
+    Ok(console)
+}
+
+#[test]
+fn the_installation_starts_once_confirmed() -> TestResult {
+    let disk = internal_disk("nvme0n1");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    console.press(Action::Accept);
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let install = [Effect::Install(disk)];
+    assert_eq!(console.press(Action::Accept), install);
+
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForInstallation]);
+    assert_eq!(console.shell.power_menu(), None);
+
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), install, "tried again");
+    console.input(Input::Installation(installation::Report::Installed));
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Request(PowerRequest::PowerOff)]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_installation_waits_for_the_charger_below_50_percent() -> TestResult {
+    let disk = internal_disk("nvme0n1");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    let asks = Screen::Installer {
+        dialog: Some(Dialog::new(Confirm::Install)),
+    };
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    assert_eq!(console.kinds(), [NoticeKind::ConnectToInstall]);
+
+    console.input(battery(50, Charge::Discharging, Warning::None));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), asks);
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [], "it ran down meanwhile");
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+
+    console.input(battery(49, Charge::Charging, Warning::None));
+    console.settle();
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let install = [Effect::Install(disk)];
+    assert_eq!(console.press(Action::Accept), install);
+    console.input(Input::Installation(installation::Report::Failed));
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [], "tried again");
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Failed));
+    console.input(battery(49, Charge::Full, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), install);
+    Ok(())
+}
+
+#[test]
+fn a_shell_that_starts_again_finds_the_installation() -> TestResult {
+    let mut console = started_from_medium(installation::Found::UnderWay("nvme0n1".into()))?;
+    console.input(Input::Disks(vec![internal_disk("nvme0n1")]));
+    assert_eq!(console.press(Action::Accept), []);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Installing { percent: 0 }));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(console.kinds(), [NoticeKind::WaitForInstallation]);
+    assert_eq!(console.shell.power_menu(), None);
+
+    // It does not know which disk the player had chosen.
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), []);
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Disk));
+
+    let console = started_from_medium(installation::Found::Installed)?;
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Done));
+    Ok(())
+}
+
+#[test]
+fn a_failure_never_erases_a_disk_that_took_the_place_of_the_one_confirmed() -> TestResult {
+    let disk = internal_disk("sda");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [Effect::Install(disk)]);
+    console.input(Input::Installation(installation::Report::Failed));
+    let other = Disk {
+        size: 256_000_000_000,
+        ..internal_disk("sda")
+    };
+    console.input(Input::Disks(vec![other.clone()]));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), []);
+    let installer = console.shell.installer();
+    assert_eq!(installer.map(Installer::step), Some(installer::Step::Disk));
+    assert_eq!(installer.and_then(Installer::chosen), Some(&other));
+    Ok(())
+}
+
+#[test]
+fn a_press_does_not_choose_a_disk_that_just_took_the_place_of_another() -> TestResult {
+    let (first, second) = (internal_disk("nvme0n1"), internal_disk("nvme1n1"));
+    let third = internal_disk("sda");
+    let mut console = installer(&[first.clone(), second, third.clone()])?;
+    console.press(Action::Down);
+    console.input(Input::Disks(vec![first.clone(), third]));
+    console.press(Action::Accept);
+    let chosen = console.shell.installer().and_then(Installer::chosen);
+    assert_eq!(chosen, Some(&first));
+    Ok(())
+}
+
+#[test]
+fn the_dialog_closes_when_its_disk_goes() -> TestResult {
+    let (removable, internal) = (internal_disk("mmcblk0"), internal_disk("nvme0n1"));
+    let mut console = installer(&[removable, internal.clone()])?;
+    console.press(Action::Down);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    let asks = Screen::Installer {
+        dialog: Some(Dialog::new(Confirm::Install)),
+    };
+    assert_eq!(*console.screen(), asks);
+    console.input(Input::Disks(vec![internal]));
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    assert_eq!(console.press(Action::Accept), [], "the disk just changed");
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    Ok(())
+}
+
+#[test]
+fn the_installer_never_sleeps() -> TestResult {
+    let mut console = installer(&[])?;
+    console.input(Input::SleepAvailable(true));
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    assert_eq!(
+        console.shell.power_rows(),
+        [PowerRequest::Restart, PowerRequest::PowerOff]
+    );
     Ok(())
 }
 

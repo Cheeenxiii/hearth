@@ -1290,7 +1290,9 @@ impl Home {
     }
 
     /// Text entry: the field alone in the middle of its line, with the
-    /// keyboard as wide as the margins allow under it.
+    /// keyboard as wide as the margins allow under it. A narrow output makes
+    /// the field narrower: it is looked for halfway to its right end, past a
+    /// short text.
     pub fn shows_text_entry(&self, frame: &Frame) -> bool {
         let bottom = self.height - self.px(DESCRIPTION_BOTTOM);
         let top = self.px(CONTENT_TOP);
@@ -1298,10 +1300,9 @@ impl Home {
             .px(KEYBOARD_MAX_HEIGHT)
             .min(bottom - top - self.px(TEXT_FIELD_ZONE));
         let field = (top + bottom - keyboard) / 2.0;
-        let half = self.px(TEXT_FIELD_WIDTH / 2.0);
         let middle = self.width / 2.0;
         let key = bottom - keyboard / 10.0;
-        frame.is(middle - half + self.px(ROW_PADDING / 2.0), field, BG_RAISED) == Some(true)
+        frame.is(middle + self.px(TEXT_FIELD_WIDTH / 4.0), field, BG_RAISED) == Some(true)
             && frame.is_background(self.px(MARGIN_X) + INSET, field) == Some(true)
             && frame.is_background(middle, key) == Some(false)
     }

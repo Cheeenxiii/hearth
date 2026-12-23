@@ -20,6 +20,7 @@ use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
+use hearth_shell::installation::Found;
 use hearth_shell::language;
 use hearth_shell::library::Library;
 use hearth_shell::logind::Inhibit;
@@ -29,7 +30,9 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, clock, drives, first_boot, logind, sounds, updates, upower};
+use hearth_shell::{
+    audio, backlight, clock, drives, first_boot, installation, logind, sounds, updates, upower,
+};
 use hearth_wireless::{bluetooth, network};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -50,6 +53,10 @@ struct Cli {
     #[arg(long, value_name = "DIR", default_value = AVATARS_DIR)]
     avatars: PathBuf,
 
+    /// The program that reads discs.
+    #[arg(long, value_name = "FILE", default_value = hearth_library::DISC_READER)]
+    disc_reader: PathBuf,
+
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
     engines: PathBuf,
@@ -58,6 +65,14 @@ struct Cli {
     /// USB drive that holds one.
     #[arg(long, value_name = "LINK", default_value = updates::SOURCE)]
     updates: PathBuf,
+
+    /// The kernel command line, which tells the installation medium.
+    #[arg(long, value_name = "FILE", default_value = installation::KERNEL_COMMAND_LINE)]
+    kernel_command_line: PathBuf,
+
+    /// What the installer shares with the unit that installs the system.
+    #[arg(long, value_name = "DIR", default_value = installation::DIRECTORY)]
+    installation: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -100,7 +115,18 @@ fn init_logging() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, cli.catalog, cli.avatars, &cli.data_dir);
+    let mut paths = Paths::new(
+        cli.engines,
+        cli.catalog,
+        cli.disc_reader,
+        cli.avatars,
+        &cli.data_dir,
+    );
+    let installs = installation::is_offered(&cli.kernel_command_line)
+        .context("cannot read the kernel command line")?;
+    if installs {
+        paths.first_boot = installation::first_boot_record(&cli.installation);
+    }
     let avatars = paths.avatars.clone();
     let settings = Settings::load(&paths.settings);
 
@@ -116,6 +142,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (network, network_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
+    let (installer, disks) = async_channel::unbounded();
+    let under_way = installer.clone();
     let finds = Finds::default();
     let supervised = settings.clone();
     let update_files = updates::Files {
@@ -128,7 +156,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         .name("supervisor".into())
         .spawn(move || {
             async_io::block_on(async move {
-                let (opened, language) = future::join(open(&paths), language::current()).await;
+                let (opened, language, installation) =
+                    future::join3(open(&paths), language::current(), async {
+                        if installs {
+                            Some(installation::found().await)
+                        } else {
+                            None
+                        }
+                    })
+                    .await;
                 let Ok(qt_thread) = controller_ready.recv() else {
                     return;
                 };
@@ -163,7 +199,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     Ok(language) => report(Input::Language(language)),
                     Err(error) => error!(%error, "cannot read the system locale"),
                 }
-                if let Some(step) = first_step {
+                if let Some(found) = installation {
+                    if let Found::UnderWay(disk) = &found
+                        && under_way.try_send(disk.clone()).is_err()
+                    {
+                        error!("nothing follows the installation");
+                    }
+                    report(Input::Installer(found));
+                } else if let Some(step) = first_step {
                     report(Input::FirstBoot(step));
                 }
                 report(Input::LibraryOpened {
@@ -198,6 +241,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let language_answer = report.clone();
                 let clock_answer = report.clone();
                 let zone_report = report.clone();
+                let followed = if installs {
+                    drives::Kind::Installable
+                } else {
+                    drives::Kind::Usb
+                };
+                let install_report = report.clone();
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
                 let follow_system = future::join5(
@@ -224,7 +273,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     ),
                     future::join4(
                         importer.serve(imports),
-                        drives::follow(report.clone()),
+                        future::join(
+                            installation::serve(cli.installation, disks, move |report| {
+                                install_report(Input::Installation(report));
+                            }),
+                            drives::follow(followed, report.clone()),
+                        ),
                         bluetooth::serve(bluetooth_commands, move |event| {
                             bluetooth_report(Input::Bluetooth(event));
                         }),
@@ -262,6 +316,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         clock,
         importer,
         updates,
+        installer,
         bluetooth,
         network,
     };
@@ -308,9 +363,11 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
     let (data, catalog) = (paths.data.clone(), paths.catalog.clone());
-    let store = blocking::unblock(move || hearth_library::Library::open(&data, &catalog))
-        .await
-        .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
+    let disc_reader = paths.disc_reader.clone();
+    let store =
+        blocking::unblock(move || hearth_library::Library::open(&data, &catalog, &disc_reader))
+            .await
+            .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
     let store = Arc::new(store);
     let reader = Arc::clone(&store);
     let ((profiles, player), titles) = blocking::unblock(move || {

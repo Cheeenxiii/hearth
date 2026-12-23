@@ -176,7 +176,7 @@ fn region(region: Region) -> ffi::ZoneRegion {
 
 type QVariantMap = QMap<QMapPair_QString_QVariant>;
 
-fn map<const N: usize>(entries: [(&str, QVariant); N]) -> QVariantMap {
+pub(crate) fn map<const N: usize>(entries: [(&str, QVariant); N]) -> QVariantMap {
     let mut map = QVariantMap::default();
     for (key, value) in entries {
         map.insert(QString::from(key), value);
@@ -191,7 +191,7 @@ fn city(city: &City) -> QVariantMap {
     ])
 }
 
-fn variants(maps: impl Iterator<Item = QVariantMap>) -> QList<QVariant> {
+pub(crate) fn variants(maps: impl Iterator<Item = QVariantMap>) -> QList<QVariant> {
     let mut list = QList::default();
     for map in maps {
         list.append(QVariant::from(&map));

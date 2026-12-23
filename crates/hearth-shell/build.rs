@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,11 +21,13 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 103] = [
+const QML_FILES: [&str; 106] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
+    "qml/Hearth/Shell/InstallerView.qml",
+    "qml/Hearth/Shell/InstallDialog.qml",
     "qml/Hearth/Shell/HomeMenu.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",
@@ -122,6 +125,7 @@ const QML_FILES: [&str; 103] = [
     "qml/Hearth/Shell/RowList.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/PillButton.qml",
+    "qml/Hearth/Shell/ButtonStack.qml",
     "qml/Hearth/Shell/Spinner.qml",
     "qml/Hearth/Shell/UiText.qml",
 ];
@@ -179,6 +183,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
 
+    forget_types_of_last_build()?;
     let module = QmlModule::new("Hearth.Shell")
         .depend("QtQuick")
         .depend("Hearth.Design")
@@ -243,6 +248,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
     Ok(())
+}
+
+/// Removes the description of the module's types that the last build left.
+///
+/// cxx-qt-build 0.10 runs `qmlcachegen` before it writes this file. A first
+/// build therefore compiles the QML without the module's types, and a later one
+/// with those of the build before: the output differs, and `qmlcachegen` 6.12.1
+/// crashes on CriticalBattery.qml.
+fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
+    let modules = PathBuf::from(env::var("OUT_DIR")?).join("qt-build-utils/qml_modules");
+    match std::fs::remove_file(modules.join("Hearth/Shell/plugin.qmltypes")) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Compiles each `translations/hearth_<locale>.ts`, and lists the locales
