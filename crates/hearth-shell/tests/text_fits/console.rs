@@ -131,7 +131,11 @@ fn play(index: usize) -> Play {
 pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let (library, drive) = (dir.path().join("library"), dir.path().join("drive"));
-    let library = hearth_library::Library::open(&library, &dir.path().join("catalog"))?;
+    let library = hearth_library::Library::open(
+        &library,
+        &dir.path().join("catalog"),
+        Path::new(hearth_library::DISC_READER),
+    )?;
     fs::create_dir(&drive)?;
     let drive = [drive];
     let read = || -> Result<DriveContents, Box<dyn Error>> {

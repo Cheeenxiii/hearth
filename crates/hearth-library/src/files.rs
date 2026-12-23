@@ -2,13 +2,17 @@
 //! ([ADR 0031](../../../docs/adr/0031-games-of-several-files.md)).
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs::{self, File, Metadata};
+use std::io::{Read, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use hearth_games::SystemId;
+
+use crate::chd::DiscReader;
 use crate::cue;
-use crate::format::{GameFormat, Layout};
+use crate::disc::{self, Image};
+use crate::format::{FileType, GameFormat, System};
 use crate::package::{self, Archive, PackageError};
 
 /// Longest path of a file below `content/`, in bytes, which leaves the system room for the
@@ -76,26 +80,56 @@ pub(crate) struct Found {
     pub version: u128,
 }
 
+impl Found {
+    pub(crate) fn on_drive(path: PathBuf, metadata: &Metadata) -> Self {
+        Self {
+            size: metadata.len(),
+            version: metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_nanos()),
+            at: At::File(path),
+        }
+    }
+}
+
 /// The folder a game was found in, on a drive or in an archive.
 pub(crate) trait Folder {
     /// The file at `path`, relative to the folder, whatever the case of its name there.
     fn find(&mut self, path: &str) -> Result<Option<Found>, PackageError>;
 
-    /// The first `limit` bytes of a file found in the folder.
-    fn read(&mut self, file: &Found, limit: u64) -> Result<Vec<u8>, PackageError>;
+    /// Up to `limit` bytes of a file found in the folder, from `offset`.
+    fn read_at(&mut self, file: &Found, offset: u64, limit: u64) -> Result<Vec<u8>, PackageError>;
+
+    /// The console of the disc in a CHD file of the folder, or `None` when it is not known.
+    fn system_of_chd(&mut self, file: &Found) -> Result<Option<SystemId>, PackageError>;
 }
 
-/// The files of the game whose entry file, of format `format`, is `name` in `folder`: the
-/// entry first, none for a game of one file.
+/// The game whose entry file, of type `kind`, is `entry`, called `name` in `folder`: its
+/// format, and its files, the entry first, or none for a game of one file.
 pub(crate) fn of_game(
-    format: GameFormat,
+    kind: FileType,
     name: &str,
+    entry: &Found,
     folder: &mut dyn Folder,
-) -> Result<Vec<GameFile>, PackageError> {
-    let files = match format.layout {
-        Layout::OneFile => return Ok(Vec::new()),
-        Layout::Cue => cue::files(name, folder)?,
+) -> Result<(GameFormat, Vec<GameFile>), PackageError> {
+    let image = match kind.system {
+        System::Of(system) => return Ok((kind.format(system), Vec::new())),
+        System::InDisc(image) => image,
     };
+    let files = match image {
+        Image::Cue => distinct(cue::files(name, folder)?)?,
+        Image::Iso | Image::Cso | Image::Chd => Vec::new(),
+    };
+    let system = disc::system(image, entry, &files, folder)?
+        .filter(|system| image.systems().contains(system))
+        .ok_or(PackageError::NotRecognised)?;
+    Ok((kind.format(system), files))
+}
+
+/// The files of a game, whose paths must not be one another's.
+fn distinct(files: Vec<GameFile>) -> Result<Vec<GameFile>, PackageError> {
     // Paths that differ by case alone would be one file to some games.
     let mut paths = HashSet::new();
     let distinct = files
@@ -160,15 +194,17 @@ impl<T> Names<T> {
 
 /// A folder of a mounted drive. Each of its folders is listed once, when a game first asks
 /// for a file of it.
-pub(crate) struct DriveFolder {
+pub(crate) struct DriveFolder<'a> {
     dir: PathBuf,
+    disc_reader: DiscReader<'a>,
     listed: HashMap<PathBuf, Names<PathBuf>>,
 }
 
-impl DriveFolder {
-    pub(crate) fn new(dir: PathBuf) -> Self {
+impl<'a> DriveFolder<'a> {
+    pub(crate) fn new(dir: PathBuf, disc_reader: DiscReader<'a>) -> Self {
         Self {
             dir,
+            disc_reader,
             listed: HashMap::new(),
         }
     }
@@ -193,7 +229,7 @@ impl DriveFolder {
     }
 }
 
-impl Folder for DriveFolder {
+impl Folder for DriveFolder<'_> {
     fn find(&mut self, path: &str) -> Result<Option<Found>, PackageError> {
         let mut at = self.dir.clone();
         let mut names = path.split('/').peekable();
@@ -204,15 +240,9 @@ impl Folder for DriveFolder {
             // A link is not followed: it could leave the drive.
             let metadata = fs::symlink_metadata(&child).map_err(package::from_io)?;
             if names.peek().is_none() {
-                return Ok(metadata.is_file().then(|| Found {
-                    size: metadata.len(),
-                    version: metadata
-                        .modified()
-                        .ok()
-                        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
-                        .map_or(0, |since| since.as_nanos()),
-                    at: At::File(child),
-                }));
+                return Ok(metadata
+                    .is_file()
+                    .then(|| Found::on_drive(child, &metadata)));
             }
             if !metadata.is_dir() {
                 return Ok(None);
@@ -222,19 +252,56 @@ impl Folder for DriveFolder {
         Ok(None)
     }
 
-    fn read(&mut self, file: &Found, limit: u64) -> Result<Vec<u8>, PackageError> {
-        file.at.read(&self.dir, None, limit)
+    fn read_at(&mut self, file: &Found, offset: u64, limit: u64) -> Result<Vec<u8>, PackageError> {
+        match &file.at {
+            At::File(path) => {
+                let mut file = File::open(path).map_err(package::from_io)?;
+                file.seek(SeekFrom::Start(offset))
+                    .map_err(package::from_io)?;
+                read_limited(file, limit)
+            }
+            At::Entry(_) => Err(PackageError::NotRecognised),
+        }
+    }
+
+    fn system_of_chd(&mut self, file: &Found) -> Result<Option<SystemId>, PackageError> {
+        match &file.at {
+            At::File(path) => self.disc_reader.system(path),
+            At::Entry(_) => Ok(None),
+        }
     }
 }
 
 /// A folder of a ZIP archive.
 pub(crate) struct ArchiveFolder<'a> {
-    pub source: &'a Path,
-    pub archive: &'a mut Archive,
+    archive: &'a mut Archive,
     /// Every entry of the archive, by its name with `/` as separator.
-    pub names: &'a Names<usize>,
+    names: &'a Names<usize>,
     /// The start of the names in the folder: empty, or ending with `/`.
-    pub folder: &'a str,
+    folder: &'a str,
+    unpacked: Option<Unpacked>,
+}
+
+/// The start of the entry last read. An entry can only be unpacked from its start.
+struct Unpacked {
+    index: usize,
+    bytes: Vec<u8>,
+    /// Nothing is left to unpack, whatever size the archive declares.
+    whole: bool,
+}
+
+impl<'a> ArchiveFolder<'a> {
+    /// Fewest bytes of an entry unpacked at once.
+    const UNPACKED: u64 = 1 << 20;
+
+    pub(crate) fn new(archive: &'a mut Archive, names: &'a Names<usize>, folder: &'a str) -> Self {
+        Self {
+            archive,
+            names,
+            folder,
+            unpacked: None,
+        }
+    }
 }
 
 impl Folder for ArchiveFolder<'_> {
@@ -245,8 +312,35 @@ impl Folder for ArchiveFolder<'_> {
         package::found(self.archive, index).map(Some)
     }
 
-    fn read(&mut self, file: &Found, limit: u64) -> Result<Vec<u8>, PackageError> {
-        file.at.read(self.source, Some(self.archive), limit)
+    fn read_at(&mut self, file: &Found, offset: u64, limit: u64) -> Result<Vec<u8>, PackageError> {
+        let At::Entry(index) = file.at else {
+            return Err(PackageError::NotRecognised);
+        };
+        let end = offset.saturating_add(limit).min(file.size);
+        let mut unpacked = match self.unpacked.take() {
+            Some(unpacked) if unpacked.index == index => unpacked,
+            _ => Unpacked {
+                index,
+                bytes: Vec::new(),
+                whole: false,
+            },
+        };
+        let length = unpacked.bytes.len() as u64;
+        if length < end && !unpacked.whole {
+            // Twice as far each time, so that reads further and further on stay few.
+            let size = end.max(2 * length).max(Self::UNPACKED);
+            let entry = self.archive.by_index(index).map_err(package::from_zip)?;
+            unpacked.bytes = read_limited(entry, size)?;
+            unpacked.whole = (unpacked.bytes.len() as u64) < size;
+        }
+        let bytes = &self.unpacked.insert(unpacked).bytes;
+        let end = bytes.len().min(end as usize);
+        Ok(bytes[end.min(offset as usize)..end].to_vec())
+    }
+
+    /// Its map is at its end: an entry would have to be unpacked whole for it.
+    fn system_of_chd(&mut self, _: &Found) -> Result<Option<SystemId>, PackageError> {
+        Ok(None)
     }
 }
 

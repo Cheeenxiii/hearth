@@ -2,31 +2,72 @@
 
 use hearth_games::SystemId;
 
-/// File extensions of raw game files, lowercase, by system, and how such a game is laid
-/// out. An extension belongs to one system only; extensions several systems use (`bin`) are
-/// not recognised.
-const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
-    ("gba", SystemId::Gba, Layout::OneFile),
-    ("gb", SystemId::Gb, Layout::OneFile),
-    ("gbc", SystemId::Gbc, Layout::OneFile),
-    ("nes", SystemId::Nes, Layout::OneFile),
-    ("sfc", SystemId::Snes, Layout::OneFile),
-    ("smc", SystemId::Snes, Layout::OneFile),
-    ("md", SystemId::Md, Layout::OneFile),
-    ("gen", SystemId::Md, Layout::OneFile),
-    ("nds", SystemId::Nds, Layout::OneFile),
-    ("chd", SystemId::Ps1, Layout::OneFile),
-    ("cue", SystemId::Ps1, Layout::Cue),
-    ("cso", SystemId::Psp, Layout::OneFile),
+use crate::disc::Image;
+
+/// File extensions of raw game files, lowercase, and what says the system of such a game.
+/// Extensions that say neither the system nor how the file is laid out (`bin`) are not
+/// recognised.
+const TYPES: &[FileType] = &[
+    FileType::of("gba", SystemId::Gba),
+    FileType::of("gb", SystemId::Gb),
+    FileType::of("gbc", SystemId::Gbc),
+    FileType::of("nes", SystemId::Nes),
+    FileType::of("sfc", SystemId::Snes),
+    FileType::of("smc", SystemId::Snes),
+    FileType::of("md", SystemId::Md),
+    FileType::of("gen", SystemId::Md),
+    FileType::of("nds", SystemId::Nds),
+    FileType::disc("chd", Image::Chd),
+    FileType::disc("cue", Image::Cue),
+    FileType::disc("cso", Image::Cso),
+    FileType::disc("iso", Image::Iso),
 ];
 
-/// How the files of a game are found from the one recognised.
+/// A type of game file, by its extension.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Layout {
-    /// It is the whole game.
-    OneFile,
-    /// It is a sheet that names the tracks of a disc.
-    Cue,
+pub(crate) struct FileType {
+    extension: &'static str,
+    pub system: System,
+}
+
+/// What says the system of a game file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum System {
+    /// Its extension.
+    Of(SystemId),
+    /// The disc it holds.
+    InDisc(Image),
+}
+
+impl FileType {
+    const fn of(extension: &'static str, system: SystemId) -> Self {
+        Self {
+            extension,
+            system: System::Of(system),
+        }
+    }
+
+    const fn disc(extension: &'static str, image: Image) -> Self {
+        Self {
+            extension,
+            system: System::InDisc(image),
+        }
+    }
+
+    /// Whether such a file may hold a game for one of `systems`.
+    pub(crate) fn may_be_for(self, systems: &[SystemId]) -> bool {
+        match self.system {
+            System::Of(system) => systems.contains(&system),
+            System::InDisc(image) => image.systems().iter().any(|one| systems.contains(one)),
+        }
+    }
+
+    pub(crate) fn format(self, system: SystemId) -> GameFormat {
+        GameFormat {
+            system,
+            extension: self.extension,
+        }
+    }
 }
 
 /// Extension of Hearth game packages.
@@ -40,21 +81,16 @@ pub(crate) const ZIP_EXTENSION: &str = "zip";
 pub(crate) struct GameFormat {
     pub system: SystemId,
     pub extension: &'static str,
-    pub layout: Layout,
 }
 
-/// The format of a game file from its name (a file name, or a ZIP entry name with `/` or
+/// The type of a game file from its name (a file name, or a ZIP entry name with `/` or
 /// `\` separators), whatever the case of its extension.
-pub(crate) fn game_format(name: &str) -> Option<GameFormat> {
+pub(crate) fn file_type(name: &str) -> Option<FileType> {
     let extension = extension_of(name)?;
-    EXTENSIONS
+    TYPES
         .iter()
-        .find(|(known, ..)| *known == extension)
-        .map(|&(extension, system, layout)| GameFormat {
-            system,
-            extension,
-            layout,
-        })
+        .find(|known| known.extension == extension)
+        .copied()
 }
 
 /// Whether a folder or file name on a drive, or a component of a ZIP entry name, is
@@ -92,10 +128,10 @@ pub(crate) fn extension_of(name: &str) -> Option<String> {
 /// The extensions of raw game files for `systems`, in the order of the table, for the
 /// import help. Packages (`.hearth`) and ZIP archives are not included.
 pub fn extensions(systems: &[SystemId]) -> Vec<&'static str> {
-    EXTENSIONS
+    TYPES
         .iter()
-        .filter(|(_, system, _)| systems.contains(system))
-        .map(|&(extension, ..)| extension)
+        .filter(|kind| kind.may_be_for(systems))
+        .map(|kind| kind.extension)
         .collect()
 }
 
@@ -105,12 +141,12 @@ mod tests {
 
     #[test]
     fn every_extension_is_lowercase_and_unique() {
-        for (index, (extension, ..)) in EXTENSIONS.iter().enumerate() {
+        for (index, FileType { extension, .. }) in TYPES.iter().enumerate() {
             assert_eq!(*extension, extension.to_ascii_lowercase());
             assert!(
-                EXTENSIONS[index + 1..]
+                TYPES[index + 1..]
                     .iter()
-                    .all(|(other, ..)| other != extension),
+                    .all(|other| other.extension != *extension),
                 "{extension}"
             );
             assert_ne!(*extension, PACKAGE_EXTENSION);
@@ -119,14 +155,17 @@ mod tests {
     }
 
     fn system(name: &str) -> Option<SystemId> {
-        game_format(name).map(|format| format.system)
+        match file_type(name)?.system {
+            System::Of(system) => Some(system),
+            System::InDisc(_) => None,
+        }
     }
 
     #[test]
-    fn game_format_ignores_case_and_folders() {
+    fn a_file_type_ignores_case_and_folders() {
         assert_eq!(system("a/Game.SFC"), Some(SystemId::Snes));
         assert_eq!(system("a\\b\\game.gen"), Some(SystemId::Md));
-        assert_eq!(game_format("x.Gba").map(|f| f.extension), Some("gba"));
+        assert_eq!(file_type("x.Gba").map(|kind| kind.extension), Some("gba"));
         assert_eq!(system("GAME.NDS"), Some(SystemId::Nds));
         assert_eq!(system("game.bin"), None);
         assert_eq!(system("gba"), None);
@@ -165,6 +204,6 @@ mod tests {
         );
         assert_eq!(extensions(&[SystemId::Nds]), ["nds"]);
         assert_eq!(extensions(&[SystemId::Ps1]), ["chd", "cue"]);
-        assert_eq!(extensions(&[SystemId::Psp]), ["cso"]);
+        assert_eq!(extensions(&[SystemId::Psp]), ["chd", "cso", "iso"]);
     }
 }

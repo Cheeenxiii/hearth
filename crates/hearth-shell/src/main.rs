@@ -50,6 +50,10 @@ struct Cli {
     #[arg(long, value_name = "DIR", default_value = AVATARS_DIR)]
     avatars: PathBuf,
 
+    /// The program that reads discs.
+    #[arg(long, value_name = "FILE", default_value = hearth_library::DISC_READER)]
+    disc_reader: PathBuf,
+
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
     engines: PathBuf,
@@ -100,7 +104,13 @@ fn init_logging() {
 }
 
 fn run(cli: Cli) -> anyhow::Result<i32> {
-    let paths = Paths::new(cli.engines, cli.catalog, cli.avatars, &cli.data_dir);
+    let paths = Paths::new(
+        cli.engines,
+        cli.catalog,
+        cli.disc_reader,
+        cli.avatars,
+        &cli.data_dir,
+    );
     let avatars = paths.avatars.clone();
     let settings = Settings::load(&paths.settings);
 
@@ -308,9 +318,11 @@ async fn open(paths: &Paths) -> anyhow::Result<Opened> {
     let engines = Engines::load(&paths.engines)
         .with_context(|| format!("cannot load the engines in {}", paths.engines.display()))?;
     let (data, catalog) = (paths.data.clone(), paths.catalog.clone());
-    let store = blocking::unblock(move || hearth_library::Library::open(&data, &catalog))
-        .await
-        .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
+    let disc_reader = paths.disc_reader.clone();
+    let store =
+        blocking::unblock(move || hearth_library::Library::open(&data, &catalog, &disc_reader))
+            .await
+            .with_context(|| format!("cannot open the library in {}", paths.data.display()))?;
     let store = Arc::new(store);
     let reader = Arc::clone(&store);
     let ((profiles, player), titles) = blocking::unblock(move || {

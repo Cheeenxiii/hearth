@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
-    Candidate, DriveContents, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption,
-    Library, Play, Reason,
+    Candidate, DISC_READER, DriveContents, ImportEnd, ImportEvent, ImportReport, Interrupt,
+    Interruption, Library, Play, Reason,
 };
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
@@ -41,7 +41,11 @@ struct Console {
 /// Opens the library whose database and games are in `root`.
 fn open(root: &Path, catalog: &Path) -> Result<Library, hearth_library::Error> {
     assert!(root.ends_with("library"));
-    Library::open(root.parent().unwrap_or(root), catalog)
+    Library::open(
+        root.parent().unwrap_or(root),
+        catalog,
+        Path::new(DISC_READER),
+    )
 }
 
 impl Console {
@@ -52,7 +56,7 @@ impl Console {
         let catalog = dir.path().join("usr/share/hearth/catalog");
         fs::create_dir_all(&drive)?;
         fs::create_dir_all(&catalog)?;
-        let library = Library::open(&data, &catalog)?;
+        let library = Library::open(&data, &catalog, Path::new(DISC_READER))?;
         let player = library.create_profile("cat")?.id;
         Ok(Self {
             dir,
