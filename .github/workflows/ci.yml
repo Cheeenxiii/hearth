@@ -112,9 +112,14 @@ jobs:
             qt: false
             build: --package hearth-compositor
             test: --package hearth-emu
+          # One test, as long as all the others together.
+          - crates: navigation of the shell
+            qt: true
+            test: '--package hearth-shell --lib -- state::conformance::'
+            packages: fontconfig
           - crates: all others
             qt: true
-            test: --workspace --exclude hearth-emu
+            test: '--workspace --exclude hearth-emu -- --skip state::conformance::'
             packages: fontconfig
     env:
       # Full debug info of the whole workspace outgrows the runner's disk.
@@ -135,6 +140,9 @@ jobs:
       # The game host's harness runs the compositor binary of target/debug.
       - if: ${{ matrix.build }}
         run: cargo build --locked ${{ matrix.build }}
+      # Ubuntu confines unprivileged user namespaces, which the engine for
+      # Windows games mounts its layers in.
+      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked ${{ matrix.test }}
 
   cores:
