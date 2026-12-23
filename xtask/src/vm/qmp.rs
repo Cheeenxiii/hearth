@@ -1,6 +1,6 @@
 //! Minimal QMP client over a Unix socket.
 
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -15,6 +15,16 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// signal to QEMU have their own.
 const GUEST_SHUTDOWN: &str = "guest-shutdown";
 
+/// Whether a command failed because QEMU has ended.
+pub fn is_closed(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<io::Error>().is_some_and(|err| {
+        matches!(
+            err.kind(),
+            ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+        )
+    })
+}
+
 pub struct Qmp {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
@@ -28,7 +38,7 @@ impl Qmp {
         Self::handshake(stream)
     }
 
-    fn handshake(stream: UnixStream) -> Result<Self> {
+    pub(super) fn handshake(stream: UnixStream) -> Result<Self> {
         let mut qmp = Self {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,
@@ -92,7 +102,10 @@ impl Qmp {
         self.reader.get_ref().set_read_timeout(Some(timeout))?;
         let mut line = String::new();
         match self.reader.read_line(&mut line) {
-            Ok(0) => bail!("QMP connection closed"),
+            Ok(0) => {
+                let closed = io::Error::new(ErrorKind::UnexpectedEof, "QMP connection closed");
+                Err(closed.into())
+            }
             Ok(_) => serde_json::from_str(&line)
                 .map(Some)
                 .with_context(|| format!("invalid QMP message: {line}")),
@@ -161,6 +174,8 @@ mod tests {
         let error = qmp.execute("quit", None).err().map(|err| err.to_string());
         assert_eq!(error.as_deref(), Some("QMP command `quit` failed: nope"));
         assert!(server.join().is_ok());
+        let closed = qmp.execute("quit", None).err();
+        assert!(closed.is_some_and(|err| is_closed(&err)));
         Ok(())
     }
 
