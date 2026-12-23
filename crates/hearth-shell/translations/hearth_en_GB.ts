@@ -71,11 +71,11 @@
 <context>
     <name>ResetDialog</name>
     <message numerus="yes">
-        <source>%Ln games and their saves will be deleted. This can&apos;t be undone.</source>
+        <source>%Ln games, their saves and the settings will be erased. This can&apos;t be undone.</source>
         <extracomment>%Ln is the number of games on the console.</extracomment>
         <translation>
-            <numerusform>%Ln game and its saves will be deleted. This can&apos;t be undone.</numerusform>
-            <numerusform>%Ln games and their saves will be deleted. This can&apos;t be undone.</numerusform>
+            <numerusform>%Ln game, its saves and the settings will be erased. This can&apos;t be undone.</numerusform>
+            <numerusform>%Ln games, their saves and the settings will be erased. This can&apos;t be undone.</numerusform>
         </translation>
     </message>
 </context>

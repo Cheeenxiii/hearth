@@ -2102,7 +2102,7 @@ hint = "Import <k> games"
 button = "A"
 on = "button:Import <k> games"
 when = "selection-fits, nothing-selected"
-effect = "greyed: notice Turn on a game to import it"
+effect = "greyed: notice Include a game to import it"
 hint = "Import <k> games"
 [[node.action]]
 button = "A"

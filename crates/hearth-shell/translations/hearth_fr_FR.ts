@@ -305,15 +305,11 @@
         <translation>Taille de l’interface</translation>
     </message>
     <message>
-        <source>You can change it later in Settings&#xa0;›&#xa0;Display.</source>
-        <translation>Vous pourrez la changer plus tard dans Paramètres&#xa0;›&#xa0;Affichage.</translation>
-    </message>
-    <message>
         <source>Your games</source>
         <translation>Vos jeux</translation>
     </message>
     <message>
-        <source>Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.</source>
+        <source>Copy your games onto a USB drive, then plug it into the console. Hearth offers to import them.</source>
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console. Hearth vous proposera de les importer.</translation>
     </message>
     <message>
@@ -323,6 +319,10 @@
     <message>
         <source>Set the clock of the console. You can change it later in Settings.</source>
         <translation>Réglez l’horloge de la console. Vous pourrez la régler à nouveau plus tard dans Paramètres.</translation>
+    </message>
+    <message>
+        <source>You can change it later in Settings.</source>
+        <translation>Vous pourrez la changer plus tard dans Paramètres.</translation>
     </message>
 </context>
 <context>
@@ -373,7 +373,7 @@
     <message>
         <source>Same as Settings</source>
         <extracomment>The layout of the buttons of a game: the one chosen in Settings.</extracomment>
-        <translation>Comme dans les paramètres</translation>
+        <translation>Comme dans Paramètres</translation>
     </message>
     <message>
         <source>Button layout</source>
@@ -598,8 +598,8 @@
 <context>
     <name>ImportChoice</name>
     <message>
-        <source>No game is turned on</source>
-        <translation>Aucun jeu n’est activé</translation>
+        <source>No game is included</source>
+        <translation>Aucun jeu n’est inclus</translation>
     </message>
     <message>
         <source>Not enough space</source>
@@ -755,8 +755,8 @@
         <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
     </message>
     <message>
-        <source>Leave the drive plugged in.</source>
-        <translation>Laissez la clé branchée.</translation>
+        <source>Keep the USB drive connected.</source>
+        <translation>Laissez la clé USB branchée.</translation>
     </message>
     <message>
         <source>Prepare it on a computer as described in the help, then copy your games again.</source>
@@ -785,8 +785,8 @@
         <translation>Espace libre après l’importation&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Leave the drive plugged in until the end. You can go back home and play while games are copied.</source>
-        <translation>Laissez la clé branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
+        <source>Keep the USB drive connected until the end. You can go back home and play while games are copied.</source>
+        <translation>Laissez la clé USB branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
     </message>
     <message numerus="yes">
         <source>They are at the front of home. You can unplug the drive.</source>
@@ -804,9 +804,9 @@
         <translation>Rebranchez la clé pour importer le reste.</translation>
     </message>
     <message>
-        <source>Not enough space: %1 needed, %2 free. Turn off some games.</source>
+        <source>Not enough space: %1 needed, %2 free. Exclude some games.</source>
         <extracomment>%1 and %2 are sizes, such as &quot;1.3 GB&quot;.</extracomment>
-        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Désactivez des jeux.</translation>
+        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Excluez des jeux.</translation>
     </message>
     <message>
         <source>How to prepare the drive</source>
@@ -903,17 +903,6 @@
         <source>Couldn&apos;t connect to %1</source>
         <extracomment>%1 is the name of a Wi-Fi network.</extracomment>
         <translation>Impossible de se connecter à %1</translation>
-    </message>
-</context>
-<context>
-    <name>LibraryView</name>
-    <message>
-        <source>No games yet</source>
-        <translation>Aucun jeu pour l’instant</translation>
-    </message>
-    <message>
-        <source>Copy your games onto a USB drive, then plug it into the console.</source>
-        <translation>Copiez vos jeux sur une clé USB, puis branchez-la sur la console.</translation>
     </message>
 </context>
 <context>
@@ -1038,15 +1027,15 @@
 <context>
     <name>ResetDialog</name>
     <message>
-        <source>Saves and settings will be deleted. This can&apos;t be undone.</source>
-        <translation>Les sauvegardes et les réglages seront supprimés. Cette action est irréversible.</translation>
+        <source>Saves and settings will be erased. This can&apos;t be undone.</source>
+        <translation>Les sauvegardes et les réglages seront effacés. Cette action est irréversible.</translation>
     </message>
     <message numerus="yes">
-        <source>%Ln games and their saves will be deleted. This can&apos;t be undone.</source>
+        <source>%Ln games, their saves and the settings will be erased. This can&apos;t be undone.</source>
         <extracomment>%Ln is the number of games on the console.</extracomment>
         <translation>
-            <numerusform>%Ln&#xa0;jeu et ses sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
-            <numerusform>%Ln&#xa0;jeux et leurs sauvegardes seront supprimés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeu, ses sauvegardes et les réglages seront effacés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln&#xa0;jeux, leurs sauvegardes et les réglages seront effacés. Cette action est irréversible.</numerusform>
         </translation>
     </message>
     <message>
@@ -1085,7 +1074,7 @@
     <message>
         <source>Adjust</source>
         <extracomment>What left and right do on a setting: they go through its choices.</extracomment>
-        <translation>Changer</translation>
+        <translation>Régler</translation>
     </message>
     <message>
         <source>Display</source>
@@ -1250,8 +1239,8 @@
         <translation>Réinitialisation</translation>
     </message>
     <message>
-        <source>Deletes games, saves and settings.</source>
-        <translation>Supprime les jeux, les sauvegardes et les réglages.</translation>
+        <source>Erases games, saves and settings.</source>
+        <translation>Efface les jeux, les sauvegardes et les réglages.</translation>
     </message>
     <message>
         <source>Reset</source>
@@ -1309,8 +1298,8 @@
         <translation>Connecte la console quand un câble réseau est branché.</translation>
     </message>
     <message>
-        <source>System updates and the clock can use a network. The console works without one.</source>
-        <translation>Les mises à jour et l’horloge peuvent utiliser un réseau. La console s’en passe très bien.</translation>
+        <source>The console works without a network.</source>
+        <translation>La console fonctionne sans réseau.</translation>
     </message>
     <message>
         <source>Joins a network that doesn&apos;t show its name.</source>
@@ -1752,8 +1741,8 @@
         </translation>
     </message>
     <message>
-        <source>Turn on a game to import it</source>
-        <translation>Activez un jeu pour l’importer</translation>
+        <source>Include a game to import it</source>
+        <translation>Incluez un jeu pour l’importer</translation>
     </message>
     <message>
         <source>Wait until the import finishes</source>
@@ -1982,9 +1971,9 @@
         <translation>Attendez la fin de la mise à jour</translation>
     </message>
     <message>
-        <source>Version %1 is on the USB drive, ready to install from Settings &gt; System</source>
+        <source>Version %1 is on the USB drive, ready to install from Settings&#xa0;›&#xa0;System</source>
         <extracomment>%1 is the version of the system that the update brings.</extracomment>
-        <translation>La version %1 est sur la clé USB, prête à installer depuis Paramètres &gt; Système</translation>
+        <translation>La version %1 est sur la clé USB, prête à installer depuis Paramètres&#xa0;›&#xa0;Système</translation>
     </message>
     <message>
         <source>The update on this USB drive is damaged</source>
@@ -1996,7 +1985,7 @@
     </message>
     <message>
         <source>The system update stopped, and this console is unchanged</source>
-        <translation>La mise à jour du système s’est arrêtée, la console n’a pas été modifiée</translation>
+        <translation>La mise à jour du système a été interrompue, la console n’a pas été modifiée</translation>
     </message>
     <message>
         <source>Updated to version %1</source>

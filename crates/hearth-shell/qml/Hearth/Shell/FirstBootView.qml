@@ -235,7 +235,7 @@ Item {
         Stage {
             stage: Shell.InterfaceSizeStep
             title: qsTr("Interface size")
-            body: qsTr("You can change it later in Settings\u00a0›\u00a0Display.")
+            body: qsTr("You can change it later in Settings.")
 
             ChoiceList {
                 anchors.verticalCenter: parent.verticalCenter
@@ -255,7 +255,7 @@ Item {
         Stage {
             stage: Shell.GamesStep
             title: qsTr("Your games")
-            body: qsTr("Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.")
+            body: qsTr("Copy your games onto a USB drive, then plug it into the console. Hearth offers to import them.")
 
             Column {
                 id: buttons
