@@ -1,6 +1,6 @@
 # 0041: Recipes: native games, apps and player engines, in developer mode
 
-Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console), [a catalogue by the project owner](#a-catalogue-by-the-project-owner), [apps](#apps), [what the image offers](#the-engine-hearth-native), [no legal opinion awaited](#what-changes-in-other-records)). Amends [0011](0011-input-focus-in-the-compositor.md), [0012](0012-shell-protocol-input-and-outputs.md), [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md), [0034](0034-button-layouts-of-games.md), [0035](0035-on-screen-keyboard.md) and [0038](0038-home-goes-home.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision. Amended by [0046](0046-saves-and-profiles-across-consoles.md): the key `[saves]`, for what a game keeps on one console only, and what sync leaves out.
+Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console), [a catalogue by the project owner](#a-catalogue-by-the-project-owner), [apps](#apps), [the drives an app reads](#the-drives-an-app-reads), [what the image offers](#the-engine-hearth-native), [no legal opinion awaited](#what-changes-in-other-records)). Amends [0011](0011-input-focus-in-the-compositor.md), [0012](0012-shell-protocol-input-and-outputs.md), [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md), [0034](0034-button-layouts-of-games.md), [0035](0035-on-screen-keyboard.md) and [0038](0038-home-goes-home.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision. Amended by [0046](0046-saves-and-profiles-across-consoles.md): the key `[saves]`, for what a game keeps on one console only, and what sync leaves out.
 
 ## Context
 Some programs worth having on a console are neither a file for an engine nor a Windows game:
@@ -39,6 +39,7 @@ title = "Example Quest"         # the title rules of 0018; see also "Part of the
 version = "1.4.0"               # shown in the details
 cover = "cover.png"             # optional, the checks of 0021
 network = false                 # as in 0020, false by default
+drives = false                  # apps only: reads the USB drives, false by default
 licence = "GPL-2.0-only"        # SPDX expression, of the program
 sources = "https://example.org/quest"  # where the sources of this build are
 build = "official"              # or "rebuilt", "modified", with builder = "<name>"
@@ -174,6 +175,15 @@ A film being watched keeps the console awake. An app left on its menus, or on a 
 - **Four hours without a press** end the effect of an inhibitor, until the next press. The compositor counts them. The Switch puts itself to sleep after four hours of media too, when its option that suspends this is off ([Nintendo](https://en-americas-support.nintendo.com/app/answers/detail/a_id/22353)). It also bounds a program that asks all the time, as some libraries do by default. "Sleep after: Never" still means never.
 - **Paused by HOME**, an app changes nothing: home is in front and its timers run.
 
+#### The drives an app reads
+A film client shows the films of a USB drive as it shows those of a server. With `drives = true`, for apps only, the app reads every USB drive that the shell has mounted, at `/run/media`, where udisks2 mounts them.
+- **All of `/run/media` is bound**, read-only (`BindReadOnlyPaths=`), when the app starts. A drive plugged in later appears in the sandbox, and one that is unplugged leaves it: the mounts of the system reach the namespace of a unit, and none goes the other way. Tried in a mount namespace of an unprivileged user, a bind made read-only shows a file system mounted under it afterwards, itself read-only; unverified with systemd and udisks2. The image creates `/run/media` at each start, since udisks2 only does so for the first drive and a unit started before would have nothing to bind.
+- **The app follows them by itself**: `/proc/self/mountinfo` lists the mounts, and `poll` tells when one comes or goes. Hearth adds no message for it.
+- **Nothing changes for the drive.** It is mounted as for an import, `ro,nosuid,nodev,noexec`, and can be unplugged at any time, a film being played or paused included. The app says itself that the drive is gone.
+- **It sees whole drives**, not only films: Hearth cannot tell what a file is for. The dialog of an installation, or of an update that adds the key, says that the app reads the USB drives, beside whether it uses the network, since an app with both could send what a drive holds.
+- **The notice of a drive** without games or an update, "no games found", is not shown while such an app is in front: the player plugged it in for the app. The other notices keep their rules.
+- **Not for games and engines**: what they need from a drive is a `[[file]]` or a game of the library, which stays once the drive is gone. The key in their recipe refuses it.
+
 #### What an app can be told
 An app can connect to the Unix socket named by `HEARTH_APP`, in the runtime directory of its unit, which `hearth-native` serves to one connection. Each message is one line of text. The app ignores those it does not know, so that a later Hearth can add some.
 - **A pause coming.** A film client has a position to send before it is frozen. An app that wants to know sends the line `pause-notice` once connected. On `Pause()`, for HOME, sleep or any other cause, it gets the line `pause`, and answers `ready` when it is done. The engine waits 1 s at most, then syncs and returns, within the 2 s of `org.hearth.Game1`. On `Resume()` it gets `resume`. A late `ready` is ignored, and anything else the app sends closes the connection. A program that did not ask is frozen as a game is, without waiting.
@@ -190,7 +200,7 @@ An app can connect to the Unix socket named by `HEARTH_APP`, in the runtime dire
 5. **The preparation** runs `prepare.exec` through `hearth-native`, in the same sandbox without display, sound, devices or network, `setup/` being its upper layer, stopped past `space` or the 512 MB reserve as an unpacking is. Status 0 is success. On any other the shell shows the last lines of its output, as text, and offers to pick other files. A line `progress <0 to 1>` on the standard output moves the bar. The player can stop it.
 6. **The whole directory** is moved into the library in one rename, as in 0031. An installation cut short leaves only its downloads, in `incoming/`, which can go on. They are deleted once installed, or when another installation starts.
 
-The dialog before the first step gives the title, the size, where the recipe comes from, whether the program uses the network, its licence, or "Several licences" when its expression names more than one, choices included, and, according to the recipe, who built it and who publishes its other parts. The details give the whole expression, and the licences of the other parts. No launcher, setup window or technical name shows after that.
+The dialog before the first step gives the title, the size, where the recipe comes from, whether the program uses the network and, for an app, reads the USB drives, its licence, or "Several licences" when its expression names more than one, choices included, and, according to the recipe, who built it and who publishes its other parts. The details give the whole expression, and the licences of the other parts. No launcher, setup window or technical name shows after that.
 
 - **Hearth does not interpret the player's files.** It never says which copy is the right one and checks none; the program decides. The labels, and the names that select what is offered, are the words of the recipe's author, shown as such.
 - **Identity.** The id in the library is the SHA-256 of `hearth recipe 1\n` and the recipe's `id`, so it outlives versions, and the saves with it.
@@ -259,6 +269,8 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **Apps on a screen of their own**, or on a button of the system row: one more place to go to, for the few a console has, and the system row is for what every console has.
 - **Apps among the games of the library**: a film client is not a game, and would be in the way in their tabs, counts and sorts.
 - **An app that never lets the console sleep**, as a game: a menu left on a television would stay on all night.
+- **A file picker of Hearth's for the films of a drive**, which would give the app one file at a time: the player would browse files, and the app could show neither posters nor the next episode.
+- **Copying the films of a drive to the console**: a film takes gigabytes, and a drive is brought to be watched.
 - **Sound as the sign that a film plays**: menus have music, and a film has silence.
 - **A game kept paused behind an app**: two programs open at once, against the rule that one is, for memory that small consoles do not have.
 
@@ -271,7 +283,7 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **Combinations need a patch of InputPlumber.** A mapping can already send several buttons, read in its source at the pinned commit, but it sends them 80 ms apart, for the shortcuts of another system. A second press or a change of focus in between would mix with the late ones, and one could reach the menus. With the patch, the buttons of a mapping are pressed at once, in order, and released at once, as a single one is. Unverified on a device.
 - The image gains the Vulkan loader and drivers, which it does not have yet, and names the packages of [what it offers](#the-engine-hearth-native) that it has only as dependencies today, with the test that finds them. The games of 0032 need both.
 - The page "Buttons" is to be designed for names longer than a button's mark, and for actions on no button ([content.md](../design/content.md#buttons-of-a-game)).
-- To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test, keeps the console awake only while it plays, and sends its position before a pause; an app that does not ask for the notice, paused without a wait; the activity of a controller seen by the compositor while an app has it, without which the console would sleep under a player who browses.
+- To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test, keeps the console awake only while it plays, and sends its position before a pause; an app that does not ask for the notice, paused without a wait; an app that reads a drive plugged in while it is open, cannot write to it, and goes on when it is unplugged; the activity of a controller seen by the compositor while an app has it, without which the console would sleep under a player who browses.
 
 ## What would change it
 - A legal opinion against the catalogue, or a claim that its rules do not settle: it closes. Hearth changes only if the opinion also reaches sources, as the next point says.
