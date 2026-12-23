@@ -9,10 +9,11 @@
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
 //! InputPlumber on a private system bus, through which the buttons are
-//! pressed. It also gets a notification socket, on which it must report
-//! readiness once, as `hearth-shell.service` (`Type=notify`) expects, and
-//! its log must hold the journal lines of the shell contract
-//! (`ARCHITECTURE.md`) and no warning of the QML engine.
+//! pressed, and the battery of a fake UPower there. It also gets a
+//! notification socket, on which it must report readiness once, as
+//! `hearth-shell.service` (`Type=notify`) expects, and its log must hold the
+//! journal lines of the shell contract (`ARCHITECTURE.md`) and no warning of
+//! the QML engine.
 //!
 //! The life of a console comes first, at each size: the boot scene while the
 //! library opens, home, a shell that goes and the next one, between which
@@ -50,7 +51,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
+use hearth_test_inputplumber::{DisplayDevice, FakeInputPlumber, FakeUPower, SystemBus};
 use hearth_test_localed::FakeLocaled;
 use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Updates, Writing};
 use hearth_test_timedated::FakeTimedated;
@@ -59,6 +60,7 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
     CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
+    SUCCESS, WARNING,
 };
 use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
@@ -120,6 +122,31 @@ const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
 /// end of an import (`ACCEPT_SWALLOW_MS`).
 const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
+/// The console's battery, but while its notices are captured.
+const BATTERY: DisplayDevice = DisplayDevice {
+    present: true,
+    percentage: 62.0,
+    state: 2,
+    warning_level: 1,
+};
+/// The battery at UPower's low level.
+const LOW_BATTERY: DisplayDevice = DisplayDevice {
+    percentage: 15.0,
+    warning_level: 3,
+    ..BATTERY
+};
+/// The charger connected at the low level.
+const CHARGING_BATTERY: DisplayDevice = DisplayDevice {
+    state: 1,
+    warning_level: 1,
+    ..LOW_BATTERY
+};
+/// The battery at UPower's critical level.
+const CRITICAL_BATTERY: DisplayDevice = DisplayDevice {
+    percentage: 5.0,
+    warning_level: 4,
+    ..BATTERY
+};
 /// Time between a press and its release.
 pub(crate) const PRESS: Duration = Duration::from_millis(60);
 /// How long HOME is held to open or close the HOME menu, which takes 500 ms.
@@ -174,6 +201,7 @@ pub fn run(args: &Args) -> Result<()> {
     let udisks = FakeUdisks::start(bus.address())?;
     let localed = FakeLocaled::start(bus.address())?;
     let timedated = FakeTimedated::start(bus.address())?;
+    let upower = FakeUPower::start(&bus, BATTERY)?;
     let sysupdate = FakeSysupdate::start(
         bus.address(),
         Updates {
@@ -230,7 +258,7 @@ pub fn run(args: &Args) -> Result<()> {
         "no-controller",
         PLAYED_LIBRARY,
         &|session, data, catalog| {
-            no_controller::capture_all(session, data, catalog, engine.manifests())
+            no_controller::capture_all(session, &upower, data, catalog, engine.manifests())
         },
     )?;
     let mut plumber = FakeInputPlumber::start(&bus)?;
@@ -239,6 +267,11 @@ pub fn run(args: &Args) -> Result<()> {
     at_each_size("network", PLAYED_LIBRARY, &|session, data, catalog| {
         network::capture_all(session, &plumber, data, catalog, engine.manifests())
     })?;
+    let stand_ins = StandIns {
+        plumber: &plumber,
+        udisks: &udisks,
+        upower: &upower,
+    };
     at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         lifecycle::capture(session, &engine, data, catalog)
@@ -259,7 +292,7 @@ pub fn run(args: &Args) -> Result<()> {
             games,
             &|session, data, catalog| {
                 first_boot::complete(data)?;
-                session.capture_all(&plumber, &udisks, data, catalog, engine.manifests(), games)
+                session.capture_all(&stand_ins, data, catalog, engine.manifests(), games)
             },
         )?;
     }
@@ -280,6 +313,13 @@ pub(crate) fn build_dir(root: &Path) -> PathBuf {
 /// Goes through a session on the data and the catalog of a console, and
 /// returns what its checks found.
 type Visit<'a> = &'a dyn Fn(&Session, &Path, &Path) -> Result<Vec<String>>;
+
+/// The services of the console that the captures drive.
+struct StandIns<'a> {
+    plumber: &'a FakeInputPlumber,
+    udisks: &'a FakeUdisks,
+    upower: &'a FakeUPower,
+}
 
 /// One output size: its compositor, its shell and their files.
 struct Session<'a> {
@@ -311,17 +351,21 @@ impl Session<'_> {
     /// Captures home, the HOME menu's choice of screens and the companion
     /// while a display is connected, the HOME menu over home, a game with a
     /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
-    /// and off, the recent row scrolled to its end, then, past the row's
-    /// slots, the library and the HOME menu over it, and from
-    /// `PLAYED_LIBRARY` the level indicator, over home then over a game
-    /// played, moved to the display and back, and closed, with its options
-    /// before it is played and while it is paused, and a slow launch
-    /// cancelled, or into `IMPORT_LIBRARY` an import from a USB drive, then an
-    /// update of the system; returns what the checks found.
+    /// and off, the notices and the dialog of the battery, the recent row
+    /// scrolled to its end, then, past the row's slots, the library and the
+    /// HOME menu over it, and from `PLAYED_LIBRARY` the level indicator, over
+    /// home then over a game played, moved to the display and back, and
+    /// closed, with its options before it is played and while it is paused,
+    /// the dialog of the battery over it, and a slow launch cancelled, or
+    /// into `IMPORT_LIBRARY` an import from a USB drive, then an update of
+    /// the system; returns what the checks found.
     fn capture_all(
         &self,
-        plumber: &FakeInputPlumber,
-        udisks: &FakeUdisks,
+        &StandIns {
+            plumber,
+            udisks,
+            upower,
+        }: &StandIns,
         data: &Path,
         catalog: &Path,
         engines: &Path,
@@ -685,6 +729,37 @@ impl Session<'_> {
             "home after Settings",
         )?;
 
+        upower.set(LOW_BATTERY)?;
+        capture(
+            "battery-low",
+            STILL,
+            &|frame| layout.shows_notice(frame, WARNING),
+            "the notice of a low battery",
+        )?;
+        upower.set(CRITICAL_BATTERY)?;
+        capture(
+            "battery-critical",
+            MOVING,
+            &|frame| layout.shows_dialog(frame),
+            "the dialog of a critical battery",
+        )?;
+        press(plumber, "ui_back")?;
+        upower.set(CHARGING_BATTERY)?;
+        capture(
+            "battery-charging",
+            STILL,
+            &|frame| layout.shows_notice(frame, SUCCESS),
+            "the notice of a connected charger",
+        )?;
+        let charging = capture(
+            "battery-status",
+            STILL,
+            &|frame| !layout.shows_a_notice(frame),
+            "the status bar after the notices",
+        )?;
+        failures.extend(layout.check_status(&charging));
+        upower.set(BATTERY)?;
+
         for _ in 1..tiles {
             press(plumber, "ui_right")?;
         }
@@ -808,6 +883,23 @@ impl Session<'_> {
                 "the level indicator over the game",
             )?;
             self.wait_volume(VOLUME - 2 * VOLUME_STEP)?;
+            upower.set(CRITICAL_BATTERY)?;
+            capture(
+                "game-battery-critical",
+                MOVING,
+                &|frame| layout.shows_dialog(frame),
+                "the dialog of a critical battery over the game",
+            )?;
+            plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+            press(plumber, "ui_back")?;
+            plumber.wait_mode(CONTROLLER, GAME_MODE)?;
+            upower.set(BATTERY)?;
+            capture(
+                "game-after-battery",
+                MOVING,
+                &|frame| layout.shows_the_game(frame),
+                "the game after the dialog",
+            )?;
             // The display comes back in the mode Both, and takes the game.
             command(&control, &format!("connect {DISPLAY}:{DISPLAY_SIZE}"))?;
             let path = self.out.join(format!("{}-game-display.png", self.name));

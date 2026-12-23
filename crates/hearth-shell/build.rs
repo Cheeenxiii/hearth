@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 82] = [
+const QML_FILES: [&str; 85] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -62,6 +62,7 @@ const QML_FILES: [&str; 82] = [
     "qml/Hearth/Shell/JoinFailedDialog.qml",
     "qml/Hearth/Shell/ForgetNetworkDialog.qml",
     "qml/Hearth/Shell/NetworkPage.qml",
+    "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/EntryField.qml",
@@ -83,11 +84,13 @@ const QML_FILES: [&str; 82] = [
     "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/HintBar.qml",
     "qml/Hearth/Shell/StatusBar.qml",
+    "qml/Hearth/Shell/StatusGroup.qml",
+    "qml/Hearth/Shell/BatteryLevel.qml",
     "qml/Hearth/Shell/Clock.qml",
-    "qml/Hearth/Shell/SystemStatus.qml",
     "qml/Hearth/Shell/ControllerStatus.qml",
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",
+    "qml/Hearth/Shell/ToneIcon.qml",
     "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/MenuRuler.qml",

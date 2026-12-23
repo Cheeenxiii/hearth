@@ -31,6 +31,14 @@
     </message>
 </context>
 <context>
+    <name>BatteryLevel</name>
+    <message>
+        <source>%1 %</source>
+        <extracomment>The charge of the battery: %1 is a percentage.</extracomment>
+        <translation>%1&#xa0;%</translation>
+    </message>
+</context>
+<context>
     <name>ChooseButtonDialog</name>
     <message>
         <source>Cancel</source>
@@ -110,6 +118,59 @@
         <source>To play %1</source>
         <extracomment>Why the open game must close: %1 is the title of the other game.</extracomment>
         <translation>Pour lancer %1</translation>
+    </message>
+</context>
+<context>
+    <name>CriticalBattery</name>
+    <message>
+        <source>OK</source>
+        <extracomment>A button: closes the dialog of a battery almost empty.</extracomment>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Keep playing</source>
+        <extracomment>A button: goes back to the game paused under the dialog.</extracomment>
+        <translation>Continuer à jouer</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Sleep</source>
+        <translation>Mettre en veille</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Connect the charger now.</source>
+        <translation>Branchez le chargeur maintenant.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde du jeu sera perdue.</translation>
+    </message>
+    <message>
+        <source>Connect the charger, or the console will power off in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>Battery almost empty</source>
+        <translation>Batterie presque vide</translation>
     </message>
 </context>
 <context>
@@ -1735,6 +1796,10 @@
         <translation>Nintendo 3DS</translation>
     </message>
     <message>
+        <source>PlayStation Portable</source>
+        <translation>PlayStation Portable</translation>
+    </message>
+    <message>
         <source>Matching labels</source>
         <translation>Lettres de la manette</translation>
     </message>
@@ -1882,8 +1947,23 @@
         <translation>Nom du réseau</translation>
     </message>
     <message>
-        <source>The console can&apos;t join a network that needs a user account</source>
-        <translation>La console ne peut pas utiliser un réseau qui demande un compte</translation>
+        <source>Battery low: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>Batterie faible&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Battery almost empty: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>Batterie presque vide&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Charging: %1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>En charge&#xa0;: %1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Battery charged</source>
+        <translation>Batterie chargée</translation>
     </message>
     <message>
         <source>The USB drive was removed. This console is unchanged.</source>
@@ -1931,6 +2011,10 @@
     <message>
         <source>The console can&apos;t join a network whose protection is too old</source>
         <translation>La console ne peut pas utiliser un réseau à la protection trop ancienne</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t join a network that needs a user account</source>
+        <translation>La console ne peut pas utiliser un réseau qui demande un compte</translation>
     </message>
 </context>
 <context>

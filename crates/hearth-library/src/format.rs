@@ -17,6 +17,7 @@ const EXTENSIONS: &[(&str, SystemId, Layout)] = &[
     ("nds", SystemId::Nds, Layout::OneFile),
     ("chd", SystemId::Ps1, Layout::OneFile),
     ("cue", SystemId::Ps1, Layout::Cue),
+    ("cso", SystemId::Psp, Layout::OneFile),
 ];
 
 /// How the files of a game are found from the one recognised.
@@ -164,5 +165,6 @@ mod tests {
         );
         assert_eq!(extensions(&[SystemId::Nds]), ["nds"]);
         assert_eq!(extensions(&[SystemId::Ps1]), ["chd", "cue"]);
+        assert_eq!(extensions(&[SystemId::Psp]), ["cso"]);
     }
 }

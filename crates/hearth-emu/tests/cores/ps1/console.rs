@@ -6,11 +6,12 @@ use std::ffi::{CString, c_uint};
 use std::path::Path;
 
 use anyhow::Context as _;
+use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet};
 
 use crate::disc::{Disc, IMAGE_NAME};
 use crate::game::{BLACK, Rgb, WIDTH};
-use crate::input::layout::{Button, Layout};
+use crate::input::layout::{Button, Layout, Side};
 use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{
     Controller, Core, CoreLibrary, DEVICE_ANALOG, DEVICE_ID_ANALOG_X, DEVICE_ID_JOYPAD_MASK,
@@ -202,12 +203,16 @@ fn manifest<T: std::str::FromStr<Err = String>>(flag: &str) -> anyhow::Result<Ve
 /// A controller at rest, with the layout of the engine manifest.
 fn controller() -> anyhow::Result<Mapper> {
     let buttons = manifest::<Button>("--button")?;
-    let stick_moves_dpad = manifest_values("--stick-moves-dpad")? == ["true"];
+    let dpad = manifest_values("--dpad-stick")?
+        .first()
+        .map(|side| Side::from_str(side, false))
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     let stick = |code| axis(code, -PUSHED - 1, PUSHED);
     Ok(Mapper::from_snapshot(
         FaceCodes::Xbox,
-        Layout::new(&buttons, stick_moves_dpad),
+        Layout::new(&buttons, dpad),
         &AttributeSet::new(),
         &[
             stick(AbsoluteAxisCode::ABS_X),

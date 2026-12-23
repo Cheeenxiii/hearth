@@ -22,7 +22,7 @@ WindowContent {
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
     // Whether a dialog or the HOME menu is over what the window shows.
-    readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0
+    readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.powerFocus >= 0 || shell.criticalFocus >= 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -246,7 +246,7 @@ WindowContent {
     StatusBar {
         metrics: metrics
         shell: root.shell
-        showsStatus: root.recentOpen
+        showsTime: root.recentOpen
 
         ControllerStatus {
             visible: (root.stageOpen || root.shell.importOpen || root.shell.firstBootOpen) && root.shell.players.length > 0
@@ -375,7 +375,7 @@ WindowContent {
         kind: Shell.SwitchDialog
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
         panelWidth: root.shell.optionsOpen ? metrics.overlayPanelWidth : 0
         panelAtLeft: true
     }
@@ -386,7 +386,7 @@ WindowContent {
         kind: Shell.CloseDialog
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
         panelWidth: metrics.overlayPanelWidth
         panelAtLeft: true
     }
@@ -400,7 +400,7 @@ WindowContent {
     StopImportDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     ResetDialog {
@@ -408,7 +408,13 @@ WindowContent {
         metrics: metrics
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    CriticalBattery {
+        shell: root.shell
+        metrics: metrics
+        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
     }
 
     ForgetNetworkDialog {
@@ -433,6 +439,6 @@ WindowContent {
     PowerMenu {
         shell: root.shell
         metrics: metrics
-        here: root.shell.screen !== Shell.HomeMenu
+        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame
     }
 }

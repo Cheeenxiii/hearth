@@ -1,0 +1,145 @@
+Draw the letters of the console's dialogs from a free font
+
+The atlas in the source has letters of commercial fonts. The script takes Roboto
+Condensed, which is in the source, and the images of the buttons from the drawing
+that replaced the files it names, which the tool learns to read. The tool also
+gave a random size to the letters that the font does not have.
+
+diff --git a/ext/native/tools/atlastool.cpp b/ext/native/tools/atlastool.cpp
+index bbc0396..e039f52 100644
+--- a/ext/native/tools/atlastool.cpp
++++ b/ext/native/tools/atlastool.cpp
+@@ -18,6 +18,7 @@
+ // line height
+ // dist-per-pixel
+ 
++#include <cmath>
+ #include <cstdio>
+ #include <assert.h>
+ #include <cstring>
+@@ -43,6 +44,11 @@
+ #include "Common/Data/Format/ZIMSave.h"
+ #include "kanjifilter.h"
+ 
++#define NANOSVG_IMPLEMENTATION
++#define NANOSVGRAST_IMPLEMENTATION
++#include "ext/nanosvg/src/nanosvg.h"
++#include "ext/nanosvg/src/nanosvgrast.h"
++
+ 
+ constexpr int supersample = 16;
+ constexpr int distmult = 64 * 3;  // this is "one pixel in the final version equals 64 difference". reduce this number to increase the "blur" radius, increase it to make things "sharper"
+@@ -64,6 +70,7 @@ using namespace std;
+ struct ImageDesc {
+ 	std::string name;
+ 	std::string fileName;
++	int height;
+ 	int result_index;
+ };
+ 
+@@ -228,7 +235,7 @@ void RasterizeFonts(const FontReferenceList &fontRefs, vector<CharRange> &ranges
+ 			if (!foundMatch || filtered || 0 != FT_Load_Char(font, kar, FT_LOAD_RENDER | FT_LOAD_MONOCHROME)) {
+ 				Image img;
+ 				img.resize(1, 1);
+-				Data dat;
++				Data dat{};
+ 
+ 				dat.id = global_id++;
+ 
+@@ -467,7 +474,9 @@ void GetLocales(const char *locales, std::vector<CharRange> &ranges)
+ 			ranges.push_back(range(0x0370, 0x03FF));
+ 			break;
+ 		case 'R':  // Cyrillic (Russian, Bulgarian, etc.)
+-			ranges.push_back(range(0x0400, 0x04FF));
++			// Without the combining marks, taller than any letter and never drawn on one.
++			ranges.push_back(range(0x0400, 0x0482));
++			ranges.push_back(range(0x048A, 0x04FF));
+ 			break;
+ 		case 'H':  // Hebrew
+ 			ranges.push_back(range(0x0590, 0x05FF));
+@@ -556,6 +565,39 @@ static bool WriteCompressed(const void *src, size_t sz, size_t num, FILE *fp) {
+ 	return true;
+ }
+ 
++// The shape `id` of an SVG file, in an image `height` pixels high with a margin
++// around it.
++static bool LoadSVGShape(const char *filename, const char *id, int height, Image *img) {
++	NSVGimage *svg = nsvgParseFromFile(filename, "px", 96.0f);
++	if (!svg) {
++		return false;
++	}
++	bool found = false;
++	float bounds[4]{};
++	for (NSVGshape *shape = svg->shapes; shape; shape = shape->next) {
++		if (strcmp(shape->id, id) != 0) {
++			shape->flags &= ~NSVG_FLAGS_VISIBLE;
++			continue;
++		}
++		for (int i = 0; i < 4; i++) {
++			const float edge = shape->bounds[i];
++			bounds[i] = !found ? edge : i < 2 ? std::min(bounds[i], edge) : std::max(bounds[i], edge);
++		}
++		found = true;
++	}
++	if (found) {
++		const int margin = height / 8;
++		const float scale = (height - 2 * margin) / (bounds[3] - bounds[1]);
++		img->resize((int)ceilf((bounds[2] - bounds[0]) * scale) + 2 * margin, height);
++		NSVGrasterizer *rasterizer = nsvgCreateRasterizer();
++		nsvgRasterize(rasterizer, svg, margin - bounds[0] * scale, margin - bounds[1] * scale, scale,
++			(unsigned char *)img->dat.data(), img->width(), img->height(), img->width() * 4);
++		nsvgDeleteRasterizer(rasterizer);
++	}
++	nsvgDelete(svg);
++	return found;
++}
++
+ //argv[1], argv[2], argv[3]
+ int GenerateFromScript(const char *script_file, const char *atlas_name, bool highcolor) {
+ 	map<string, FontReferenceList> fontRefs;
+@@ -606,12 +648,13 @@ int GenerateFromScript(const char *script_file, const char *atlas_name, bool hig
+ 		} else if (!strcmp(word, "image")) {
+ 			char imagename[256];
+ 			char imagefile[256];
+-			char effectname[256];
+-			sscanf(rest, "%255s %255s %255s", imagename, imagefile, effectname);
++			int height = 0;
++			sscanf(rest, "%255s %255s %i", imagename, imagefile, &height);
+ 			printf("Image %s\n", imagefile);
+ 			ImageDesc desc;
+ 			desc.fileName = imagefile;
+ 			desc.name = imagename;
++			desc.height = height;
+ 			desc.result_index = 0;
+ 			images.push_back(desc);
+ 		} else {
+@@ -627,10 +670,10 @@ int GenerateFromScript(const char *script_file, const char *atlas_name, bool hig
+ 		image.result_index = (int)bucket.data.size();
+ 
+ 		Image img;
+-		bool success = img.LoadPNG(image.fileName.c_str());
++		bool success = LoadSVGShape(image.fileName.c_str(), image.name.c_str(), image.height, &img);
+ 		if (!success) {
+ 			fprintf(stderr, "Failed to load image %s\n", image.fileName.c_str());
+-			continue;
++			return 1;
+ 		}
+ 		bucket.AddImage(std::move(img), global_id);
+ 		global_id++;
+diff --git a/ppge_atlasscript.txt b/ppge_atlasscript.txt
+index 8075637..ab0eb6d 100644
+--- a/ppge_atlasscript.txt
++++ b/ppge_atlasscript.txt
+@@ -1,7 +1,6 @@
+ 2048
+-font UBUNTU24 C:/Windows/Fonts/KozGoPro-Medium.otf UWkhcJGRS 24
+-font UBUNTU24 C:/Windows/Fonts/ARIALUNI.ttf UWEhkcRGHKVTeS 24 0
+-image I_CROSS source_assets/image/cross.png copy
+-image I_CIRCLE source_assets/image/circle.png copy
+-image I_SQUARE source_assets/image/square.png copy
+-image I_TRIANGLE source_assets/image/triangle.png copy
++font UBUNTU24 assets/Roboto_Condensed-Regular.ttf UWEGRS 24
++image I_CROSS assets/ui_images/buttons.svg 36
++image I_CIRCLE assets/ui_images/buttons.svg 36
++image I_SQUARE assets/ui_images/buttons.svg 36
++image I_TRIANGLE assets/ui_images/buttons.svg 36

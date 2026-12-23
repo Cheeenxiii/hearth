@@ -1,5 +1,6 @@
 //! A core's recipe, `cores/<core>/recipe.toml`.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -19,6 +20,10 @@ pub struct Recipe {
     pub source: String,
     /// The full commit the core is built from.
     pub commit: String,
+    /// Whether the build needs the source's Git submodules, fetched
+    /// recursively at the commits the source records.
+    #[serde(default)]
+    pub submodules: bool,
     /// SPDX expression of the core's licence and that of everything built into it.
     pub license: String,
     /// Commands run in order from the source directory, as argument vectors.
@@ -28,6 +33,11 @@ pub struct Recipe {
     pub output: PathBuf,
     /// Licence files installed beside the library, relative to the source directory.
     pub license_files: Vec<PathBuf>,
+    /// The files of its own the core reads while it runs: each file's path in
+    /// the source, and its path in the directory the game host gives the core
+    /// as its system directory.
+    #[serde(default)]
+    pub data: BTreeMap<PathBuf, PathBuf>,
     /// Files compiled in whose licence could not be checked, relative to the
     /// source directory. The record of what is cleared or left out before a
     /// release.
@@ -77,10 +87,18 @@ impl Recipe {
         for path in std::iter::once(&self.output)
             .chain(&self.license_files)
             .chain(&self.unverified)
+            .chain(self.data.keys())
         {
             if !is_inside(path) {
                 bail!("{} is not a path inside the source", path.display());
             }
+        }
+        for path in self.data.values() {
+            ensure!(
+                is_inside(path),
+                "{} is not a path inside the core's data",
+                path.display()
+            );
         }
         Ok(())
     }
@@ -124,10 +142,17 @@ unverified = ["src/font.c"]
     fn a_recipe_is_parsed() -> Result<()> {
         let recipe = Recipe::parse(RECIPE)?;
         assert_eq!(recipe.systems, [SystemId::Gba]);
+        assert!(!recipe.submodules);
         assert_eq!(recipe.build[0], ["make", "-j{jobs}"]);
         assert_eq!(recipe.output, Path::new("build/core.so"));
         assert_eq!(recipe.license_files.len(), 2);
         assert_eq!(recipe.unverified, [Path::new("src/font.c")]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_recipe_asks_for_the_submodules() -> Result<()> {
+        assert!(Recipe::parse(&format!("submodules = true\n{RECIPE}"))?.submodules);
         Ok(())
     }
 
@@ -187,6 +212,19 @@ unverified = ["src/font.c"]
             error(&RECIPE.replace("\"LICENSE\"", "\"../LICENSE\"")).contains("inside the source")
         );
         assert!(error(&RECIPE.replace("src/font.c", "/etc/font.c")).contains("inside the source"));
+    }
+
+    #[test]
+    fn a_recipe_installs_the_data_of_the_core() -> Result<()> {
+        let data = |from: &str, to: &str| format!("{RECIPE}[data]\n{from:?} = {to:?}\n");
+        let recipe = Recipe::parse(&data("assets/games.ini", "Core/games.ini"))?;
+        assert_eq!(
+            recipe.data[Path::new("assets/games.ini")],
+            Path::new("Core/games.ini")
+        );
+        assert!(error(&data("../games.ini", "games.ini")).contains("inside the source"));
+        assert!(error(&data("games.ini", "/games.ini")).contains("inside the core's data"));
+        Ok(())
     }
 
     #[test]

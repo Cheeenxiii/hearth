@@ -4,19 +4,25 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The HOME menu, a panel from the right over any screen. The compositor
-// dims what is under it; the window is transparent elsewhere.
+// The HOME menu, a panel from the right over any screen, and what opens over
+// it, or over the game without it. The compositor dims what is under the
+// window, which is transparent elsewhere.
 Item {
     id: root
 
     required property ShellController shell
-    // Set by the host when it maps the window, and cleared when the menu
-    // must go; the panel then slides out and `dismissed` follows.
+    // Set by the host when it maps the window, and cleared when the window
+    // must go; the panel then slides out, and `dismissed` follows once
+    // nothing shows any more.
     property bool mapped: false
+    // Whether the panel shows. It stays until the window goes, whatever then
+    // comes to the front.
+    property bool panelOpen: false
+    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !criticalBattery.visible && !powerMenu.visible
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
-    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0
+    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0 && shell.criticalFocus < 0
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
@@ -110,7 +116,19 @@ Item {
         ];
     }
 
+    onGoneChanged: {
+        if (gone)
+            dismissed();
+    }
     onDismissed: entries.scroll = 0
+
+    Binding {
+        target: root
+        property: "panelOpen"
+        value: root.mapped
+        when: !root.mapped || root.shell.screen === Shell.HomeMenu
+        restoreMode: Binding.RestoreNone
+    }
 
     Metrics {
         id: metrics
@@ -125,9 +143,9 @@ Item {
         width: metrics.overlayPanelWidth
         height: parent.height
         anchors.right: parent.right
-        anchors.rightMargin: root.mapped || Motion.reduced ? 0 : -metrics.panelSlide
+        anchors.rightMargin: root.panelOpen || Motion.reduced ? 0 : -metrics.panelSlide
         enabled: root.shell.screen === Shell.HomeMenu
-        opacity: root.mapped ? 1 : 0
+        opacity: root.panelOpen ? 1 : 0
         color: Tokens.bgOverlay
 
         Behavior on anchors.rightMargin {
@@ -142,11 +160,7 @@ Item {
         Behavior on opacity {
             NumberAnimation {
                 duration: Tokens.durationBase
-                easing.type: root.mapped ? Tokens.easingEnter : Tokens.easingExit
-                onRunningChanged: {
-                    if (!running && !root.mapped)
-                        root.dismissed();
-                }
+                easing.type: root.panelOpen ? Tokens.easingEnter : Tokens.easingExit
             }
         }
 
@@ -262,12 +276,12 @@ Item {
                 width: parent.width
                 height: metrics.statusBarHeight
 
-                SystemStatus {
+                StatusGroup {
                     anchors.right: parent.right
                     anchors.rightMargin: metrics.marginX - metrics.panelPaddingX
                     anchors.verticalCenter: parent.verticalCenter
-                    metrics: metrics
                     shell: root.shell
+                    metrics: metrics
                 }
             }
 
@@ -313,20 +327,33 @@ Item {
     }
 
     ConfirmDialog {
+        id: confirmDialog
+
         shell: root.shell
         metrics: metrics
         kind: Shell.CloseDialog
         panelWidth: metrics.overlayPanelWidth
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
-        active: root.shell.screen === Shell.HomeMenu && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.HomeMenu && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    CriticalBattery {
+        id: criticalBattery
+
+        shell: root.shell
+        metrics: metrics
+        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        here: (root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame) && !root.shell.noControllerOpen
     }
 
     PowerMenu {
+        id: powerMenu
+
         shell: root.shell
         metrics: metrics
-        panelWidth: metrics.overlayPanelWidth
-        here: root.shell.screen === Shell.HomeMenu
+        panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
+        here: root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame
     }
 
     Connections {

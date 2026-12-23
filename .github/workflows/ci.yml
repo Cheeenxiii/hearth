@@ -147,7 +147,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
-          packages: g++ make cmake git python3 bsdextrautils
+          packages: g++ make cmake git python3 bsdextrautils libfreetype-dev
           qt: false
       # Kept for the whole Ubuntu release: a compiler update within it does not
       # change what these tests check, and the image has its own build.

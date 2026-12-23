@@ -63,8 +63,8 @@ fn a_frame_larger_than_the_framebuffer_ends_the_game_with_its_save_written() -> 
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     let mut game = session.launch_with(LARGE_GPU_CONTENT)?;
-    game.connect()?;
-    ensure!(game.exit_code()? == 4, "log:\n{}", game.log());
+    let status = game.wait_own_exit()?;
+    ensure!(status.code() == Some(4), "{status}; log:\n{}", game.log());
     let saved = saved_frame(&session.save_dir()?);
     ensure!(saved == Some(OFF_FRAME), "the save is from frame {saved:?}");
     ensure_context_outlives_the_game(&game)

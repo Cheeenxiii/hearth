@@ -3,13 +3,14 @@ import Hearth.Design
 import Hearth.Shell
 
 // The top line of a screen: its own content on the left and, on Home, the
-// system status on the right, hidden while a notice or the level indicator covers it.
+// Wi-Fi icon, the battery and the time on the right, hidden while a notice or
+// the level indicator covers them.
 Item {
     id: root
 
     required property Metrics metrics
     required property ShellController shell
-    property bool showsStatus
+    property bool showsTime
     default property alias leading: leadingRow.data
 
     anchors.left: parent.left
@@ -27,13 +28,13 @@ Item {
         spacing: root.metrics.space3
     }
 
-    SystemStatus {
-        opacity: root.showsStatus ? 1 : 0
+    StatusGroup {
+        opacity: root.showsTime ? 1 : 0
         visible: opacity > 0 && root.shell.notices.length === 0 && !root.shell.indicatorShown
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        metrics: root.metrics
         shell: root.shell
+        metrics: root.metrics
 
         CrossFade on opacity {}
     }

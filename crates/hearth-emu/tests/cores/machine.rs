@@ -3,12 +3,15 @@
 use std::ffi::c_uint;
 use std::path::Path;
 
+use crate::games::Rgb;
+use crate::graphics::Graphics;
 use crate::input::pad::Mapper;
 use crate::libretro::{
-    self, CoreLibrary, DEVICE_ID_JOYPAD_MASK, DEVICE_JOYPAD, Environment, Frame, Frontend,
-    Geometry, OptionOverride, RumbleEffect, Timing,
+    self, CoreLibrary, DEVICE_ANALOG, DEVICE_ID_ANALOG_X, DEVICE_ID_ANALOG_Y,
+    DEVICE_ID_JOYPAD_MASK, DEVICE_INDEX_ANALOG_LEFT, DEVICE_JOYPAD, Environment, Frame, Frontend,
+    Geometry, HardwareFrame, OptionOverride, RumbleEffect, Timing,
 };
-use crate::{Core, core_library, manifest_values};
+use crate::{built_directory, core_library, manifest_values};
 
 /// The device of a pointer over the picture, and what is asked of it: the
 /// position, and whether it presses.
@@ -59,8 +62,13 @@ impl Frontend for Player {
         if (port, device, index) == (0, DEVICE_POINTER, 0) {
             return self.pointer(id);
         }
-        let buttons = match self.pads.get(port as usize) {
-            Some(mapper) if device == DEVICE_JOYPAD => mapper.pad().buttons,
+        let Some(pad) = self.pads.get(port as usize).map(Mapper::pad) else {
+            return 0;
+        };
+        let buttons = match (device, index, id) {
+            (DEVICE_JOYPAD, ..) => pad.buttons,
+            (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_X) => return pad.left.x,
+            (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_Y) => return pad.left.y,
             _ => return 0,
         };
         if id == DEVICE_ID_JOYPAD_MASK {
@@ -82,53 +90,78 @@ impl Frontend for Player {
 }
 
 /// A core running a game.
+// Fields drop in order: the core goes before the context it draws with.
 pub struct Machine {
     pub core: libretro::Core,
+    /// For a core that draws with the GPU.
+    graphics: Option<Graphics>,
+    /// The latest frame it drew.
+    frame: Option<HardwareFrame>,
     pub player: Player,
     // Holds the directories the core was given.
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
 }
 
 impl Machine {
-    /// Loads `rom` in the core with the options of its engine manifest. No
+    /// Loads `rom` in the core `name` with the options of its engine manifest. No
     /// frame has run yet.
     pub fn load(
-        core: &Core,
+        name: &str,
         file_name: &str,
         rom: Vec<u8>,
         pads: Vec<Mapper>,
     ) -> anyhow::Result<Machine> {
         let directory = tempfile::tempdir()?;
         let c_path = |path: &Path| std::ffi::CString::new(path.as_os_str().as_encoded_bytes());
-        let options = manifest_values(core.name, "--option")?
+        let options = manifest_values(name, "--option")?
             .iter()
             .map(|option| option.parse::<OptionOverride>())
             .collect::<Result<_, _>>()
             .map_err(anyhow::Error::msg)?;
-        let environment = Environment::new(
-            c_path(directory.path())?,
-            c_path(directory.path())?,
-            options,
-        );
-        let library = CoreLibrary::open(&core_library(core.name)?, environment)?;
+        let system = match manifest_values(name, "--system-dir")?.pop() {
+            Some(system) => built_directory(&system)?,
+            None => directory.path().to_owned(),
+        };
+        let environment = Environment::new(c_path(directory.path())?, c_path(&system)?, options);
+        let library = CoreLibrary::open(&core_library(name)?, environment)?;
         let file = directory.path().join(file_name);
         std::fs::write(&file, &rom)?;
+        let mut core = library.load(&file, Some(rom))?;
+        let mut player = Player {
+            pads,
+            pointer: None,
+            sound: Vec::new(),
+            picture: Vec::new(),
+        };
         Ok(Machine {
-            core: library.load(&file, Some(rom))?,
-            player: Player {
-                pads,
-                pointer: None,
-                sound: Vec::new(),
-                picture: Vec::new(),
-            },
-            _directory: directory,
+            graphics: Graphics::start(&mut core, &mut player)?,
+            core,
+            frame: None,
+            player,
+            directory,
         })
+    }
+
+    /// Where the core keeps the saves it writes itself.
+    pub fn save_directory(&self) -> &Path {
+        self.directory.path()
     }
 
     pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {
         for _ in 0..frames {
-            self.core.run(&mut self.player)?;
+            if let Some(frame) = self.core.run(&mut self.player)? {
+                self.frame = Some(frame);
+            }
         }
         Ok(())
+    }
+
+    /// The width of the picture the core last drew with the GPU, and its
+    /// pixels, row by row from the top.
+    pub fn drawn(&self) -> anyhow::Result<Option<(u32, Vec<Rgb>)>> {
+        let (Some(graphics), Some(frame)) = (&self.graphics, &self.frame) else {
+            return Ok(None);
+        };
+        Ok(Some((frame.size.0, graphics.read(frame)?)))
     }
 }

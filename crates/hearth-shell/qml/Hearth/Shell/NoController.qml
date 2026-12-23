@@ -118,4 +118,10 @@ Item {
             }
         }
     }
+
+    CriticalBattery {
+        shell: root.shell
+        metrics: metrics
+        here: root.shell.noControllerOpen
+    }
 }
