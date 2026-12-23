@@ -58,6 +58,9 @@ jobs:
           done
           for head in $ready; do
             git checkout --quiet --force --detach "$GITHUB_SHA"
+            # What the build before wrote beside its sources would leave its new
+            # crates behind as folders without a manifest.
+            git clean --quiet -ffdx --exclude=/target
             if ! git merge --no-edit "$head"; then
               report "$head" failure 'Conflicts with'
             elif cargo clippy --workspace --all-targets --locked -- -D warnings && cargo xtask translations check; then

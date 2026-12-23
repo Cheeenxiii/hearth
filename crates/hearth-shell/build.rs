@@ -103,7 +103,6 @@ const QML_FILES: [&str; 89] = [
     "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
-    "qml/Hearth/Shell/Spinner.qml",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
