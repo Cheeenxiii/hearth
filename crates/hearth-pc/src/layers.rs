@@ -1,0 +1,280 @@
+//! The layers a game runs over, as overlays in the engine's mount namespace:
+//!
+//! | Mounted at | Below | Above |
+//! |---|---|---|
+//! | [`MOUNT_POINT`] | the environment Proton prepared | the cache |
+//! | its prefix, `pfx` | the environment's | the player's directory |
+//! | the prefix's `C:\windows` and `C:\vrclient` | the environment's | the cache |
+//! | the directory of the game's files | itself | the player's directory |
+//!
+//! What goes to the cache is deleted when the game ends. The layers themselves
+//! are hidden from the game.
+
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
+use std::os::fd::AsRawFd as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::Context as _;
+use rustix::fs::{CWD, FlockOperation, flock, syncfs};
+use rustix::mount::{
+    FsMountFlags, FsOpenFlags, MountAttrFlags, MoveMountFlags, UnmountFlags, fsconfig_create,
+    fsconfig_set_flag, fsconfig_set_string, fsmount, fsopen, move_mount, unmount,
+};
+
+use crate::environment::Environment;
+use crate::proton::prefix;
+
+/// Where every game sees its environment. It never changes: programs write
+/// paths in their registry.
+const MOUNT_POINT: &str = "/tmp/hearth-pc";
+
+/// Directories of the environment's `C:` that belong to the system. Proton
+/// copies its libraries there at every start.
+const SYSTEM_DIRECTORIES: [&str; 2] = ["windows", "vrclient"];
+
+/// A directory the engine reaches although it is hidden from the game.
+#[derive(Debug)]
+struct Directory(File);
+
+impl Directory {
+    fn open(path: &Path) -> anyhow::Result<Directory> {
+        File::open(path)
+            .map(Directory)
+            .with_context(|| format!("cannot open {}", path.display()))
+    }
+
+    fn path(&self) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
+    }
+}
+
+/// The directory of one running game in the engine's cache, deleted with what
+/// it holds when the game ends.
+#[derive(Debug)]
+pub struct Scratch {
+    path: PathBuf,
+    parent: Directory,
+    name: String,
+    /// Held while the engine runs.
+    _lock: File,
+}
+
+impl Scratch {
+    /// Creates the directory of the game unit `name`, and deletes those of
+    /// engines that were killed.
+    pub fn create(cache: &Path, name: &str) -> anyhow::Result<Scratch> {
+        let running = cache.join("running");
+        fs::create_dir_all(&running)
+            .with_context(|| format!("cannot create {}", running.display()))?;
+        for entry in fs::read_dir(&running)? {
+            let path = entry?.path();
+            let stale = File::open(&path)
+                .is_ok_and(|other| flock(&other, FlockOperation::NonBlockingLockExclusive).is_ok());
+            if stale {
+                remove_tree(&path)?;
+            }
+        }
+        let path = running.join(name);
+        fs::create_dir(&path).with_context(|| format!("cannot create {}", path.display()))?;
+        let lock = File::open(&path)?;
+        flock(&lock, FlockOperation::NonBlockingLockExclusive)
+            .map_err(io::Error::from)
+            .context("cannot lock the game's directory in the cache")?;
+        Ok(Scratch {
+            parent: Directory::open(&running)?,
+            path,
+            name: name.to_owned(),
+            _lock: lock,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn remove(self) -> anyhow::Result<()> {
+        remove_tree(&self.parent.path().join(&self.name))
+    }
+}
+
+/// The player's directory of a game.
+#[derive(Debug)]
+pub struct Saves {
+    path: PathBuf,
+    directory: Directory,
+}
+
+/// The player's layers and the work directories the kernel asks for beside
+/// them.
+const PLAYER_LAYERS: [&str; 2] = ["environment", "game"];
+
+fn work_directory(layer: &str) -> String {
+    format!("{layer}.work")
+}
+
+impl Saves {
+    pub fn open(path: &Path) -> anyhow::Result<Saves> {
+        let saves = Saves {
+            path: path.to_owned(),
+            directory: Directory::open(path)?,
+        };
+        // Left by an engine that was killed.
+        saves.remove_work()?;
+        Ok(saves)
+    }
+
+    /// Returns once everything the game has written is on the storage.
+    pub fn sync(&self) -> anyhow::Result<()> {
+        sync_file_system(&self.directory.0).context("cannot sync the player's files")
+    }
+
+    /// Deletes the work directories. The kernel leaves in them a directory
+    /// nobody can open without privileges, which would keep the library from
+    /// deleting the save.
+    fn remove_work(&self) -> anyhow::Result<()> {
+        for layer in PLAYER_LAYERS {
+            remove_tree(&self.directory.path().join(work_directory(layer)))?;
+        }
+        Ok(())
+    }
+
+    fn overlay(&self, layer: &str, lower: &Path, target: &Path) -> anyhow::Result<()> {
+        overlay(
+            lower,
+            &self.path.join(layer),
+            &self.path.join(work_directory(layer)),
+            target,
+        )
+    }
+}
+
+/// The mounted layers of a running game.
+#[derive(Debug)]
+pub struct Layers {
+    /// In the order of the mounts.
+    mounts: Vec<PathBuf>,
+}
+
+impl Layers {
+    /// Mounts the layers, then hides the directories they are made of.
+    pub fn mount(
+        environment: &Environment,
+        content_dir: &Path,
+        saves: &Saves,
+        scratch: &Scratch,
+        cache: &Path,
+    ) -> anyhow::Result<Layers> {
+        let data = Path::new(MOUNT_POINT);
+        fs::create_dir_all(data).with_context(|| format!("cannot create {}", data.display()))?;
+        let mut layers = Layers { mounts: Vec::new() };
+        let transient = |name: &str, lower: &Path, target: &Path| {
+            overlay(
+                lower,
+                &scratch.path().join(name),
+                &scratch.path().join(work_directory(name)),
+                target,
+            )
+        };
+
+        transient("data", environment.path(), data)?;
+        layers.mounts.push(data.to_owned());
+        let lower = prefix(environment.path());
+        let prefix = prefix(data);
+        saves.overlay("environment", &lower, &prefix)?;
+        layers.mounts.push(prefix.clone());
+        for name in SYSTEM_DIRECTORIES {
+            let below = Path::new("drive_c").join(name);
+            let target = prefix.join(&below);
+            transient(name, &lower.join(&below), &target)?;
+            layers.mounts.push(target);
+        }
+        saves.overlay("game", content_dir, content_dir)?;
+        layers.mounts.push(content_dir.to_owned());
+
+        for hidden in [&saves.path, cache] {
+            hide(hidden)?;
+            layers.mounts.push(hidden.to_owned());
+        }
+        Ok(layers)
+    }
+
+    /// The environment, as Proton takes it.
+    pub fn data(&self) -> &Path {
+        Path::new(MOUNT_POINT)
+    }
+
+    /// Takes the layers apart, and removes the work directories.
+    pub fn unmount(self, saves: &Saves) -> anyhow::Result<()> {
+        for mount in self.mounts.iter().rev() {
+            unmount(mount, UnmountFlags::DETACH)
+                .map_err(io::Error::from)
+                .with_context(|| format!("cannot unmount {}", mount.display()))?;
+        }
+        saves.remove_work()
+    }
+}
+
+/// Mounts at `target` the directory `lower`, with every change going to
+/// `upper`. `work` is the kernel's, on the same file system as `upper`.
+fn overlay(lower: &Path, upper: &Path, work: &Path, target: &Path) -> anyhow::Result<()> {
+    for directory in [upper, work] {
+        fs::create_dir_all(directory)
+            .with_context(|| format!("cannot create {}", directory.display()))?;
+    }
+    let mount = || -> rustix::io::Result<()> {
+        let overlay = fsopen("overlay", FsOpenFlags::FSOPEN_CLOEXEC)?;
+        // Without privileges the kernel keeps its marks in the `user.`
+        // attributes.
+        fsconfig_set_flag(&overlay, "userxattr")?;
+        fsconfig_set_string(&overlay, "lowerdir", lower)?;
+        fsconfig_set_string(&overlay, "upperdir", upper)?;
+        fsconfig_set_string(&overlay, "workdir", work)?;
+        attach(overlay, MountAttrFlags::empty(), target)
+    };
+    mount()
+        .map_err(io::Error::from)
+        .with_context(|| format!("cannot mount the layers of {}", target.display()))
+}
+
+/// Covers `directory` with an empty one.
+fn hide(directory: &Path) -> anyhow::Result<()> {
+    let mount = || -> rustix::io::Result<()> {
+        let empty = fsopen("tmpfs", FsOpenFlags::FSOPEN_CLOEXEC)?;
+        attach(empty, MountAttrFlags::MOUNT_ATTR_RDONLY, directory)
+    };
+    mount()
+        .map_err(io::Error::from)
+        .with_context(|| format!("cannot hide {}", directory.display()))
+}
+
+fn attach(
+    file_system: std::os::fd::OwnedFd,
+    attributes: MountAttrFlags,
+    target: &Path,
+) -> rustix::io::Result<()> {
+    fsconfig_create(&file_system)?;
+    let mount = fsmount(&file_system, FsMountFlags::FSMOUNT_CLOEXEC, attributes)?;
+    move_mount(
+        &mount,
+        "",
+        CWD,
+        target,
+        MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
+    )
+}
+
+/// Writes everything pending on the file system of `file` to the storage.
+pub fn sync_file_system(file: &File) -> io::Result<()> {
+    syncfs(file).map_err(io::Error::from)
+}
+
+/// Deletes a directory, if there is one.
+pub fn remove_tree(path: &Path) -> anyhow::Result<()> {
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("cannot delete {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
