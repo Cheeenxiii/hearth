@@ -13,7 +13,7 @@
 //!   attempt fails at once for want of secrets, which is how a wrong password is recognised.
 //! - **A network left stays left.** NetworkManager would come back to it after a restart or a
 //!   sleep, so leaving it turns off the `autoconnect` of its profile, and using it again turns
-//!   it back on.
+//!   it back on, once, as the connection comes up: turned off later, it is being left.
 //! - **One wired profile**, whose presence is the "wired connection" setting.
 
 mod bus;
