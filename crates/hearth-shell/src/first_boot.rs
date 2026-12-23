@@ -69,8 +69,7 @@ pub fn first_step(file: &Path) -> Option<Step> {
 
 /// Records that the steps up to `completed` are done.
 pub fn record(file: &Path, completed: Step) -> io::Result<()> {
-    let text = toml::to_string(&Record { completed }).map_err(io::Error::other)?;
-    files::replace(file, &text)
+    files::replace(file, &Record { completed })
 }
 
 #[cfg(test)]

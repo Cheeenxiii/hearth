@@ -6,7 +6,8 @@
 //! is awake. `PrepareForSleep(true)` gives it the time to pause a game, and
 //! `PrepareForShutdown(true)` to close it; it then releases the inhibitor and
 //! the system goes on. It takes a new one on `PrepareForSleep(false)`, or if
-//! the shutdown is cancelled. An import holds a second one, which blocks sleep.
+//! the shutdown is cancelled. A write to the storage holds a second one, which
+//! blocks sleep.
 
 use std::time::Duration;
 
@@ -64,7 +65,7 @@ pub async fn inhibit(inhibit: Inhibit) -> zbus::Result<OwnedFd> {
     .await
 }
 
-async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus::Result<OwnedFd> {
+pub(crate) async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus::Result<OwnedFd> {
     let (what, why, mode) = match inhibit {
         Inhibit::Delay => (
             "sleep:shutdown",

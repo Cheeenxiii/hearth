@@ -28,7 +28,7 @@ use hearth_shell::service;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
-use hearth_shell::{audio, backlight, clock, drives, first_boot, logind, sounds, upower};
+use hearth_shell::{audio, backlight, clock, drives, first_boot, logind, sounds, updates, upower};
 use hearth_wireless::bluetooth;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -48,6 +48,11 @@ struct Cli {
     /// Engine manifests.
     #[arg(long, value_name = "DIR", default_value = hearth_games::ENGINES_DIR)]
     engines: PathBuf,
+
+    /// Where the system looks for updates: a link that the shell makes to the
+    /// USB drive that holds one.
+    #[arg(long, value_name = "LINK", default_value = updates::SOURCE)]
+    updates: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -103,8 +108,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (clock, clock_commands) = async_channel::unbounded();
     let (bluetooth, bluetooth_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
+    let (updates, update_commands) = async_channel::unbounded();
     let finds = Finds::default();
     let supervised = settings.clone();
+    let update_files = updates::Files {
+        source: cli.updates,
+        record: paths.update.clone(),
+    };
     let importer_finds = finds.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
@@ -153,6 +163,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
                 if let Err(error) = audio {
                     error!(%error, "cannot follow the volume");
+                }
+                let update_report = report.clone();
+                if let Err(error) = updates::start(update_files, update_commands, move |update| {
+                    update_report(Input::Update(update));
+                }) {
+                    error!(%error, "cannot update the system");
                 }
                 let importer = Importer::new(
                     Arc::clone(&store),
@@ -228,6 +244,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         language: language_choice,
         clock,
         importer,
+        updates,
         bluetooth,
     };
     let controller = ShellController::create(shell, services);

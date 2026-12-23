@@ -200,6 +200,8 @@ Item {
 
             readonly property string iconName: {
                 switch (kind) {
+                case Shell.Updated:
+                    return "check";
                 case Shell.NowOnThisScreen:
                 case Shell.NowOnExternalScreen:
                 case Shell.NowOnDisplay:
@@ -217,6 +219,9 @@ Item {
                 case Shell.NotEnoughSpace:
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
+                case Shell.WaitForUpdate:
+                case Shell.UpdateFound:
+                case Shell.UpdateReady:
                     return "download-simple";
                 case Shell.BatteryLow:
                 case Shell.BatteryAlmostEmpty:

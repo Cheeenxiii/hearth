@@ -216,8 +216,7 @@ impl Settings {
         }
     }
 
-    /// Replaces `file` in one step, so that a power cut leaves the settings
-    /// from before or after.
+    /// Replaces `file`.
     pub fn store(&self, file: &Path) -> io::Result<()> {
         let Preferences {
             ui_scale,
@@ -258,8 +257,7 @@ impl Settings {
                 .map(|(game, layout)| (game.to_string(), layout.clone()))
                 .collect(),
         };
-        let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        files::replace(file, &text)
+        files::replace(file, &stored)
     }
 }
 

@@ -21,9 +21,10 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
-//! opens, the USB drives with the Import screen, the options of a game, the
-//! first boot, a critical battery, the idle timers, and the controllers that
-//! go and come back each have walks of their own.
+//! opens, the USB drives with the Import screen, those that hold an update
+//! with the System update page, the options of a game, the first boot, a
+//! critical battery, the idle timers, and the controllers that go and come
+//! back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
@@ -31,6 +32,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -48,13 +50,14 @@ use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::tests::{library, library_with_buttons};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
+use crate::updates::{self, Failure, Update};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 45] = [
+const IMPLEMENTED: [&str; 50] = [
     ABOUT,
     LANGUAGE,
     DATE_AND_TIME,
@@ -100,11 +103,16 @@ const IMPLEMENTED: [&str; 45] = [
     ZONE_REGIONS,
     ZONE_CITIES,
     STOP_IMPORTING,
+    UPDATE_PAGE,
+    UPDATE_FOUND,
+    UPDATE_APPLYING,
+    UPDATE_READY,
+    UPDATE_STOPPED,
 ];
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 22] = [
+const GAPS: [(&str, &str); 21] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
@@ -117,7 +125,6 @@ const GAPS: [(&str, &str); 22] = [
     (SETTINGS, "row:audio-device"),
     (SETTINGS, "row:Screen arrangement"),
     (SETTINGS, "row:How to prepare a USB drive"),
-    (SETTINGS, "row:System update"),
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
@@ -178,6 +185,9 @@ struct Plan {
     options: bool,
     /// Whether the battery becomes critical and the charger is connected.
     battery: bool,
+    /// Whether each drive holds an update, and what it holds is not scanned
+    /// for games.
+    updates: bool,
     /// The values of the idle timers.
     timers: (ScreenOff, SleepAfter),
     /// Whether the only controller goes and comes back, and gamepads are
@@ -187,7 +197,7 @@ struct Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 21] = [
+const PLANS: [Plan; 22] = [
     Plan {
         games: 2,
         first_boot: None,
@@ -199,6 +209,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -230,6 +241,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -251,6 +263,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -273,6 +286,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -298,6 +312,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -316,6 +331,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -346,6 +362,43 @@ const PLANS: [Plan; 21] = [
         drives: true,
         options: false,
         battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[
+            Start {
+                path: &UPDATE_OFFERED,
+                node: UPDATE_PAGE,
+                game_open: false,
+            },
+            Start {
+                path: &UPDATE_APPLIES,
+                node: UPDATE_APPLYING,
+                game_open: false,
+            },
+            Start {
+                path: &UPDATE_WAITS,
+                node: UPDATE_READY,
+                game_open: false,
+            },
+            Start {
+                path: &UPDATE_SUSPENDED,
+                node: UPDATE_APPLYING,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: true,
+        options: false,
+        battery: false,
+        updates: true,
         timers: ATTENDED,
         controllers: false,
     },
@@ -381,6 +434,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: true,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -396,6 +450,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
     },
@@ -410,6 +465,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
     },
@@ -425,6 +481,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
         controllers: false,
     },
@@ -450,6 +507,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -468,6 +526,7 @@ const PLANS: [Plan; 21] = [
         drives: true,
         options: false,
         battery: false,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -487,6 +546,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
     },
@@ -503,6 +563,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
     },
@@ -517,6 +578,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: false,
+        updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
     },
@@ -540,6 +602,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: true,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -561,6 +624,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: true,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -586,6 +650,7 @@ const PLANS: [Plan; 21] = [
         drives: true,
         options: false,
         battery: true,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -604,6 +669,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: true,
+        updates: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -619,6 +685,7 @@ const PLANS: [Plan; 21] = [
         drives: false,
         options: false,
         battery: true,
+        updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
     },
@@ -694,9 +761,10 @@ const SETTINGS_OPEN: [Symbol; 3] = [
     Symbol::A,
 ];
 /// Its rows of Language and region.
-const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 3] = then(
+const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::A,
@@ -718,6 +786,26 @@ const COPY: [Symbol; 6] = [
     Symbol::Move(Direction::Up),
     Symbol::A,
 ];
+/// The page of the update that a drive holds.
+const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::Plug,
+    ],
+);
+const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 2] =
+    then(UPDATE_OFFERED, [Symbol::A, Symbol::A]);
+const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
+    then(UPDATE_APPLIES, [Symbol::UpdateReady]);
+const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
+    then(SUSPENDED, UPDATE_APPLIES);
 /// The most drives connected at once.
 const DRIVES: usize = 3;
 
@@ -755,6 +843,8 @@ const VOLUME: Volume = Volume {
     muted: false,
 };
 const BRIGHTNESS: u8 = 50;
+/// The version of the update that a drive holds.
+const UPDATE: &str = "0.2.0";
 /// The controllers of the first boot, by their player numbers.
 const CONTROLLERS: [u32; 2] = [1, 2];
 /// In a region and at a place there that are not the first.
@@ -812,6 +902,11 @@ const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
 const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
 const IMPORT_HELP: &str = "Import help";
 const STOP_IMPORTING: &str = "Stop importing";
+const UPDATE_PAGE: &str = "Update page";
+const UPDATE_FOUND: &str = "Update (found)";
+const UPDATE_APPLYING: &str = "Update (applying)";
+const UPDATE_READY: &str = "Update (ready)";
+const UPDATE_STOPPED: &str = "Update (stopped)";
 
 type Error = Box<dyn std::error::Error>;
 
@@ -1199,6 +1294,7 @@ impl Element {
                     SettingsRow::DateAndTime => "Date and time",
                     SettingsRow::TimeFormat => "Time format",
                     SettingsRow::ReducedMotion => "Reduced motion",
+                    SettingsRow::SystemUpdate => "System update",
                     SettingsRow::About => "About",
                     SettingsRow::FactoryReset => "Factory reset",
                 },
@@ -1480,6 +1576,45 @@ fn settings_view(shell: &Shell) -> View {
                 node: RESET,
                 elements: ResetButton::ALL.into_iter().map(button).collect(),
                 focus: Some(button(focused)),
+            };
+        }
+        Place::Update => {
+            let row = shell.system_update().row().map(|row| {
+                Element::named(
+                    "row",
+                    match row {
+                        UpdateRow::Install => "Install version",
+                        UpdateRow::Restart => "Restart",
+                    },
+                )
+            });
+            return View {
+                node: UPDATE_PAGE,
+                elements: row.iter().cloned().collect(),
+                focus: row,
+            };
+        }
+        Place::UpdateStage { step, focus } => {
+            let (node, main) = match step {
+                UpdateStep::Found(_) => (UPDATE_FOUND, "Update"),
+                UpdateStep::Applying => (UPDATE_APPLYING, ""),
+                UpdateStep::Ready => (UPDATE_READY, "Restart"),
+                UpdateStep::Stopped => (UPDATE_STOPPED, "Close"),
+            };
+            let button = |button: &UpdateButton| {
+                Element::named(
+                    "button",
+                    match button {
+                        UpdateButton::Main => main,
+                        UpdateButton::Later => "Later",
+                    },
+                )
+            };
+            let buttons = step.buttons();
+            return View {
+                node,
+                elements: buttons.iter().map(button).collect(),
+                focus: buttons.contains(&focus).then(|| button(&focus)),
             };
         }
         Place::Sections => Some(Element::section(screen.section())),
@@ -1823,6 +1958,10 @@ struct Expect<'a> {
     /// Whether a drive holds games.
     drive_with_games: bool,
     copying: bool,
+    /// Whether a connected drive holds an update.
+    update_found: bool,
+    updating: bool,
+    update_ready: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
 }
@@ -1894,7 +2033,13 @@ impl Expect<'_> {
             // The languages fit on a screen.
             "long-list" => false,
             "no-controller" => self.alone,
-            "write-in-progress" | "copy-running" => self.copying,
+            "write-in-progress" => self.copying || self.updating,
+            "copy-running" => self.copying,
+            "update-found" => self.update_found,
+            "update-running" => self.updating,
+            "update-ready" => self.update_ready,
+            // The shell does not read the battery yet.
+            "battery-low" => false,
             "import-on-stack" => self
                 .stack
                 .iter()
@@ -2007,7 +2152,7 @@ impl Expect<'_> {
     fn open(&self, edge: &Edge, target: &str) -> Outcome {
         let mut stack = self.stack.to_vec();
         match target {
-            "pop" => {
+            "pop" | "flow-opener" => {
                 stack.pop();
                 return self.with(stack, Entered::Return);
             }
@@ -2518,6 +2663,11 @@ struct World {
     battery_critical: Option<bool>,
     /// Whether the player closed the dialog of this critical battery.
     battery_answered: bool,
+    /// Whether each drive holds an update.
+    updates: bool,
+    /// The drive an update is applied from.
+    updating: Option<DriveId>,
+    update_ready: bool,
     /// What the shell asked of the system last, until it answers.
     request: Option<Asked>,
     /// Whether the shell let the system go on while a game ran that it had
@@ -2655,6 +2805,7 @@ impl World {
                     };
                     self.configured = Some((*serial, configuration));
                 }
+                Effect::ApplyUpdate(update) => self.updating = Some(update.drive),
                 Effect::ReadTimeZones => self.question = Some(Question::TimeZones),
                 Effect::ReadClock => self.question = Some(Question::Clock),
                 Effect::SetClock(ClockCommand::SetTimeZone(id)) => {
@@ -2728,6 +2879,8 @@ enum Symbol {
     Scanned(Scanned),
     CopyDone,
     StorageFull,
+    UpdateReady,
+    UpdateStopped,
     /// The only controller goes.
     ControllerGone,
     /// It comes back.
@@ -2757,7 +2910,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 41] = [
+const SYMBOLS: [Symbol; 43] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -2793,6 +2946,8 @@ const SYMBOLS: [Symbol; 41] = [
     Symbol::Scanned(Scanned::Unreadable),
     Symbol::CopyDone,
     Symbol::StorageFull,
+    Symbol::UpdateReady,
+    Symbol::UpdateStopped,
     Symbol::ControllerGone,
     Symbol::ControllerBack,
     Symbol::GamepadFound,
@@ -2842,6 +2997,7 @@ impl State {
     fn world_key(&self) -> World {
         let mut world = self.world.clone();
         world.copying = world.copying.and_then(|drive| self.place(drive));
+        world.updating = world.updating.and_then(|drive| self.place(drive));
         let removed = self.on_stack(IMPORT_DRIVE_REMOVED);
         for (id, drive) in (0..).map(DriveId).zip(world.drives.iter_mut().flatten()) {
             drive.id = id;
@@ -2880,6 +3036,8 @@ impl State {
             // They tell where buttons are in games, not where anything leads.
             game_layouts: _,
             marks: _,
+            // The world tells what of it the screens show.
+            update: _,
             // They tell when the idle timers fire, and where the buttons of the
             // first boot lead: elsewhere a state is walked on with the first
             // values that reach it.
@@ -3074,6 +3232,14 @@ impl State {
                 .flatten()
                 .any(|drive| drive.scanned == Some(Scanned::Games)),
             copying: self.world.copying.is_some(),
+            update_found: self.world.updates
+                && self
+                    .world
+                    .drives
+                    .as_ref()
+                    .is_some_and(|all| !all.is_empty()),
+            updating: self.world.updating.is_some(),
+            update_ready: self.world.update_ready,
             selection: (import.selection().0, import.selection_fits()),
         }
     }
@@ -3090,8 +3256,20 @@ impl State {
         Some(self.world.drives.as_ref()?.first()?.id)
     }
 
-    /// The drive that the state of the import reads, or copied from.
+    /// The drive that the state of the update or of the import reads, or
+    /// copied from.
     fn read_drive(&self) -> Option<DriveId> {
+        if self.on_stack(UPDATE_FOUND)
+            && let Place::UpdateStage {
+                step: UpdateStep::Found(drive),
+                ..
+            } = self.shell.settings_screen().place()
+        {
+            return Some(drive);
+        }
+        if self.on_stack(UPDATE_APPLYING) {
+            return self.world.updating;
+        }
         if self.on_stack(IMPORT_STORAGE_FULL) {
             return self.shell.import().outcome().map(|ended| ended.drive());
         }
@@ -3128,6 +3306,17 @@ impl State {
         }
         if effects.contains(&Effect::StopImport) {
             self.copy_ends(ImportEnd::Interrupted(Interruption::Stopped));
+        }
+        for effect in effects {
+            if let Effect::LookForUpdate { drive, .. } = effect
+                && self.world.updates
+            {
+                self.handle(Input::Update(updates::Report::Found(Update {
+                    drive,
+                    version: UPDATE.into(),
+                    source: PathBuf::new(),
+                })));
+            }
         }
         if let Some(foreground) = self.world.requested.take() {
             self.report_foreground(foreground);
@@ -3243,6 +3432,13 @@ impl State {
             already_on_console: 0,
             not_imported: Vec::new(),
         })));
+    }
+
+    /// The update ends as `report`.
+    fn update_ends(&mut self, report: updates::Report) {
+        self.world.updating = None;
+        self.world.update_ready = matches!(report, updates::Report::Ready { .. });
+        self.handle(Input::Update(report));
     }
 
     fn report_foreground(&mut self, foreground: Option<String>) {
@@ -3430,6 +3626,7 @@ impl State {
                     || asleep
                     || self.shell.screen == Screen::ShuttingDown
                     || self.world.copying.is_some()
+                    || self.world.updating.is_some()
                 {
                     return None;
                 }
@@ -3479,6 +3676,8 @@ impl State {
             | Symbol::Scanned(_)
             | Symbol::CopyDone
             | Symbol::StorageFull
+            | Symbol::UpdateReady
+            | Symbol::UpdateStopped
                 if asleep || self.shell.screen == Screen::ShuttingDown =>
             {
                 return None;
@@ -3522,13 +3721,29 @@ impl State {
                 if copied {
                     self.copy_ends(ImportEnd::Interrupted(Interruption::DriveRemoved));
                 }
+                if self.world.updating == Some(gone) {
+                    self.update_ends(updates::Report::Stopped(Failure::NotWritten));
+                }
                 return Some(if copied && !self.on_stack(IMPORT_COPY) {
                     Happening::Event(&["copy-drive-removed"])
                 } else {
                     Happening::Event(&["drive-removed"])
                 });
             }
+            Symbol::Scanned(_) if self.world.updates => return None,
             Symbol::Scanned(scanned) => return self.scan_ends(scanned),
+            Symbol::UpdateReady => {
+                self.world.updating?;
+                self.update_ends(updates::Report::Ready {
+                    version: UPDATE.into(),
+                });
+                return Some(Happening::Event(&["update-ready"]));
+            }
+            Symbol::UpdateStopped => {
+                self.world.updating?;
+                self.update_ends(updates::Report::Stopped(Failure::Damaged));
+                return Some(Happening::Event(&["update-stopped"]));
+            }
             Symbol::CopyDone | Symbol::StorageFull => {
                 self.world.copying?;
                 let (end, event) = if symbol == Symbol::CopyDone {
@@ -3944,6 +4159,7 @@ fn walk(
             drives: plan.drives.then(Vec::new),
             options: plan.options,
             battery_critical: plan.battery.then_some(false),
+            updates: plan.updates,
             controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
             ..World::default()
         },

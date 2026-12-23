@@ -38,6 +38,7 @@ mod sound;
 #[cfg(test)]
 pub(crate) mod tests;
 pub mod text_entry;
+mod update;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -57,6 +58,7 @@ use crate::importer::Report;
 use crate::language::Language;
 use crate::library::Library;
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
+use crate::updates::{self, Update};
 use battery::{BatteryStatus, Change};
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
@@ -89,6 +91,7 @@ pub use options::{
     ButtonQuestion, ButtonsPage, ButtonsRow, CHOOSE_BUTTON_MS, GameOption, GamePage, Options,
 };
 pub use settings::{Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
+pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateRow, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -344,6 +347,8 @@ pub enum Input {
     /// The number of lines the view shows at once of the list of what was
     /// not imported.
     ImportLines(usize),
+    /// What an update of the system comes to.
+    Update(updates::Report),
 }
 
 impl Input {
@@ -453,6 +458,13 @@ pub enum Effect {
     StopImport,
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
+    /// Looks for an update of the system on a USB drive; `Input::Update`
+    /// answers it if there is one.
+    LookForUpdate {
+        drive: DriveId,
+        mounts: Vec<PathBuf>,
+    },
+    ApplyUpdate(Update),
     Bluetooth(bluetooth::Command),
     /// Maps the no-controller layer, an `overlay` toplevel over the HOME
     /// menu.
@@ -889,6 +901,8 @@ enum Accepts {
     FirstBoot(Option<GamesButton>),
     Import(ImportAccept),
     Reset(ResetButton),
+    Update(UpdateStep, UpdateButton),
+    UpdateRow(UpdateRow),
     Entry(MenuEntry),
     Button(Dialog),
     Power(PowerRequest),
@@ -994,6 +1008,7 @@ pub struct Shell {
     /// The same, for `language`.
     chosen_language: Option<Language>,
     import: Import,
+    update: SystemUpdate,
     /// The settings but for the memory of the displays, which `displays`
     /// keeps.
     preferences: Preferences,
@@ -1091,6 +1106,7 @@ impl Shell {
             chosen_zone: None,
             chosen_language: None,
             import: Import::default(),
+            update: SystemUpdate::default(),
             preferences: settings.preferences,
             game_layouts: settings.game_layouts,
             marks: ButtonMarks::Unknown,
@@ -1462,7 +1478,7 @@ impl Shell {
 
     /// The entries of the HOME menu; none while it is closed. Close game
     /// shows while a game is open, Screen while there is a choice of screens.
-    /// Sleep and Power hide while an import copies.
+    /// Sleep and Power hide while something is written.
     pub fn menu_entries(&self) -> Vec<MenuEntry> {
         if !matches!(self.screen, Screen::HomeMenu { .. }) {
             return Vec::new();
@@ -1846,16 +1862,21 @@ impl Shell {
                     | Input::Battery(_)
                     | Input::Drives(_)
                     | Input::Import(_)
+                    | Input::Update(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
         let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
+        let was_writing = self.writing();
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
         effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
+        if was_writing && !self.writing() {
+            self.idle.write_ended(now_ms);
+        }
         // Sleep closes a menu too, but waking shows the focus as it was.
         if choices_were_covered && self.choices_in_front() && self.sleep != Sleep::Asleep {
             self.return_to_choices();
@@ -2303,10 +2324,18 @@ impl Shell {
                 command.map(Effect::Bluetooth).into_iter().collect()
             }
             Input::Display(event) => self.display_changed(event),
-            Input::Drives(drives) => self.drives_changed(drives),
+            Input::Drives(drives) => {
+                let mut effects = self.follow_update_drives(&drives);
+                effects.extend(self.drives_changed(drives));
+                effects
+            }
             Input::Import(report) => self.import_reported(report),
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
+                Vec::new()
+            }
+            Input::Update(report) => {
+                self.update_reported(report);
                 Vec::new()
             }
         }
@@ -2673,6 +2702,11 @@ impl Shell {
                     .settings_row()
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
+                Place::Update => self
+                    .update
+                    .row()
+                    .map_or(Accepts::Nothing, Accepts::UpdateRow),
+                Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
                 Place::DateAndTime(edited) => Accepts::Clock(edited),
                 Place::Language(_) | Place::About => Accepts::Nothing,
                 Place::FactoryReset(button) => Accepts::Reset(button),
@@ -2710,7 +2744,7 @@ impl Shell {
     /// console cannot sleep; it does not light a console left alone by
     /// itself. A long press is logind's: it powers off before the key is
     /// released, and the sleep asked for then is refused as already under way.
-    /// While an import copies, a notice asks to wait.
+    /// While an import copies or an update is applied, a notice asks to wait.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
@@ -2734,6 +2768,12 @@ impl Shell {
         } else {
             self.power_key_menu()
         }
+    }
+
+    /// Whether something is written that sleep or a restart would break: an
+    /// import that copies, or an update.
+    pub fn writing(&self) -> bool {
+        self.import.copying().is_some() || self.update.applying()
     }
 
     /// A level key acts on every screen, a game in front included, and over
@@ -2810,7 +2850,12 @@ impl Shell {
 
     /// The notice that tells to wait for the end of a write.
     fn ask_to_wait(&mut self) -> Vec<Effect> {
-        self.notify(NoticeKind::WaitForImport, Subject::Import);
+        let (kind, subject) = if self.update.applying() {
+            (NoticeKind::WaitForUpdate, Subject::Update)
+        } else {
+            (NoticeKind::WaitForImport, Subject::Import)
+        };
+        self.notify(kind, subject);
         Vec::new()
     }
 
@@ -3683,6 +3728,10 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Update, _) => self.act_update_page(action, repeat),
+            (Place::UpdateStage { step, focus }, _) => {
+                self.act_update_stage(step, focus, action, repeat)
+            }
             (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
             (
                 Place::Language(_) | Place::DateAndTime(_) | Place::About | Place::FactoryReset(_),
@@ -3814,9 +3863,12 @@ impl Shell {
                     .map(|_| ClockRow::TimeZone),
                 Place::DateAndTime(Edited::Date) => Some(ClockRow::Date),
                 Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
-                Place::Sections | Place::Language(_) | Place::About | Place::FactoryReset(_) => {
-                    None
-                }
+                Place::Sections
+                | Place::Language(_)
+                | Place::About
+                | Place::FactoryReset(_)
+                | Place::Update
+                | Place::UpdateStage { .. } => None,
             };
         }
         self.first_boot
