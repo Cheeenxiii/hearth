@@ -240,7 +240,7 @@ impl Library {
         let staged = if several {
             self.stage_several(candidate, interrupt, progress)?
         } else {
-            self.stage_one(candidate, interrupt, &mut |bytes| progress(bytes, 0))?
+            self.stage_one(candidate, added, interrupt, &mut |bytes| progress(bytes, 0))?
         };
         let game = self.install(candidate, added, catalog, staged);
         // The copy left its staging directory, whatever the outcome.
@@ -250,10 +250,12 @@ impl Library {
         game
     }
 
-    /// Copies a game of one file into its staging directory.
+    /// Copies a game of one file into its staging directory. The file is dated `added`,
+    /// which a library that lost its database reads from it.
     fn stage_one(
         &self,
         candidate: &Candidate,
+        added: SystemTime,
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Staged, Failure> {
@@ -295,7 +297,8 @@ impl Library {
         }
         .map_err(fail)?;
         destination
-            .sync_all()
+            .set_modified(added)
+            .and_then(|()| destination.sync_all())
             .map_err(|error| fail(CopyFailure::Write(error)))?;
         Ok(Staged {
             data: vec![copied.sha256],

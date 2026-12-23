@@ -320,6 +320,12 @@ fn discs_survive_a_lost_database() -> TestResult {
     };
     let imported = games(&library)?;
     assert_eq!(imported.len(), files.len());
+    let mut dates = Vec::new();
+    for game in &imported {
+        dates.push(fs::metadata(&game.content)?.modified()?);
+    }
+    dates.dedup();
+    assert_eq!(dates.len(), 1, "each file has the date of the import");
     drop(library);
     fs::remove_file(data.join("library/library.sqlite"))?;
     assert_eq!(games(&open(&data, &catalog)?)?, imported);

@@ -1,13 +1,13 @@
-//! `Icons` and `Glyphs`, the QML singletons that serve the path data of the
-//! vendored icons (`crate::icons`) and button glyphs (`crate::glyphs`), and
-//! the crate's only unsafe code besides `init`.
+//! The QML singletons that serve the vendored art, `Icons` and `Glyphs` the
+//! path data of the icons (`crate::icons`) and button glyphs
+//! (`crate::glyphs`), and the crate's only unsafe code besides `init`.
 
 #![allow(unsafe_code)]
 
 #[cxx_qt::bridge]
 pub mod ffi {
-    // SAFETY: a type from cxx-qt-lib, declared with the header that defines
-    // it.
+    // SAFETY: types from cxx-qt-lib, declared with the headers that define
+    // them.
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;

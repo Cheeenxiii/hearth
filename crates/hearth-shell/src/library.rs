@@ -9,20 +9,18 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use hearth_games::{ConsoleButtons, Engines, GameId, ProfileId, SystemId};
+use hearth_games::{ConsoleButtons, Engines, GameId, SystemId};
 use hearth_library::{Game, Play};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
-    /// None until the library is open.
-    profile: Option<ProfileId>,
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
     /// The systems whose games the console runs.
     systems: Vec<SystemId>,
-    /// What the profile did with each game it played or marked, listed or
-    /// not: a game added later has its history here.
+    /// What the current profile did with each game it played or marked,
+    /// listed or not: a game added later has its history here.
     history: HashMap<GameId, Play>,
     /// The buttons of each system whose engine places them.
     buttons: HashMap<SystemId, ConsoleButtons>,
@@ -33,12 +31,11 @@ fn title_order(game: &Game) -> (String, GameId) {
 }
 
 impl Library {
-    /// `games`, and the `history` of `profile`.
-    pub fn new(profile: ProfileId, mut games: Vec<Game>, history: HashMap<GameId, Play>) -> Self {
+    /// `games`, and the current profile's `history` of them.
+    pub fn new(mut games: Vec<Game>, history: HashMap<GameId, Play>) -> Self {
         games.sort_by_cached_key(title_order);
         let rows = (0..games.len()).collect();
         Self {
-            profile: Some(profile),
             games,
             rows,
             systems: Vec::new(),
@@ -49,7 +46,6 @@ impl Library {
 
     /// The games of `games` that an engine of `engines` runs.
     pub fn playable(
-        profile: ProfileId,
         mut games: Vec<Game>,
         history: HashMap<GameId, Play>,
         engines: &Engines,
@@ -69,13 +65,8 @@ impl Library {
         Self {
             systems,
             buttons,
-            ..Self::new(profile, games, history)
+            ..Self::new(games, history)
         }
-    }
-
-    /// The profile whose history the library has, and which plays the games.
-    pub fn profile(&self) -> Option<ProfileId> {
-        self.profile
     }
 
     pub fn len(&self) -> usize {
@@ -95,7 +86,7 @@ impl Library {
         &self.systems
     }
 
-    /// The profile's history of the game at `index`.
+    /// The current profile's history of the game at `index`.
     pub fn play(&self, index: usize) -> Play {
         self.get(index)
             .and_then(|game| self.history.get(&game.id))
@@ -160,6 +151,11 @@ impl Library {
         self.position(&id)
     }
 
+    /// Replaces the history of every game by that of another profile.
+    pub fn set_history(&mut self, history: HashMap<GameId, Play>) {
+        self.history = history;
+    }
+
     /// Every game, most recent activity first: its last play or the
     /// time it was added, whichever is later. Equal times keep the library's
     /// order.
@@ -186,15 +182,11 @@ pub fn key_hue(id: &GameId) -> u16 {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;
-    use std::sync::LazyLock;
     use std::time::{Duration, SystemTime};
 
     use hearth_games::{InvalidGameId, SystemId};
 
     use super::*;
-
-    /// The profile whose library the tests show.
-    pub(crate) static PLAYER: LazyLock<ProfileId> = LazyLock::new(ProfileId::generate);
 
     /// A GBA game titled and identified by `index`.
     pub(crate) fn game(index: usize) -> Result<Game, InvalidGameId> {
@@ -214,7 +206,6 @@ pub(crate) mod tests {
     /// index.
     pub(crate) fn library(len: usize) -> Result<Library, InvalidGameId> {
         Ok(Library::new(
-            *PLAYER,
             (0..len).map(game).collect::<Result<_, _>>()?,
             HashMap::new(),
         ))
@@ -247,7 +238,6 @@ pub(crate) mod tests {
     #[test]
     fn games_sort_by_title_whatever_the_case() -> Result<(), InvalidGameId> {
         let library = Library::new(
-            *PLAYER,
             vec![
                 titled(0, "zelda")?,
                 titled(1, "Advance Wars")?,
@@ -275,7 +265,6 @@ pub(crate) mod tests {
             ..game(1)?
         };
         let library = Library::playable(
-            *PLAYER,
             vec![game(0)?, nes],
             HashMap::new(),
             &Engines::load(engines.path())?,
@@ -296,7 +285,6 @@ pub(crate) mod tests {
         )?;
         let games = (0..len).map(game).collect::<Result<_, _>>()?;
         Ok(Library::playable(
-            *PLAYER,
             games,
             HashMap::new(),
             &Engines::load(engines.path())?,
@@ -316,7 +304,6 @@ pub(crate) mod tests {
     fn games_come_by_last_play_or_by_date_added_and_play_keeps_positions()
     -> Result<(), InvalidGameId> {
         let mut library = Library::new(
-            *PLAYER,
             vec![game(0)?, added(1, 10)?, game(2)?, added(3, 25)?],
             HashMap::from([(game(0)?.id, played(20)), (game(2)?.id, played(30))]),
         );
@@ -337,7 +324,6 @@ pub(crate) mod tests {
     #[test]
     fn a_game_added_takes_its_row_and_leaves_the_indexes() -> Result<(), InvalidGameId> {
         let mut library = Library::new(
-            *PLAYER,
             vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?],
             HashMap::new(),
         );
@@ -364,11 +350,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_game_added_has_the_history_the_profile_kept_of_it() -> Result<(), InvalidGameId> {
-        let mut library = Library::new(
-            *PLAYER,
-            vec![game(0)?],
-            HashMap::from([(game(1)?.id, played(20))]),
-        );
+        let mut library = Library::new(vec![game(0)?], HashMap::from([(game(1)?.id, played(20))]));
         assert_eq!(library.play(0), Play::default());
         assert_eq!(
             library.set_play(game(2)?.id, played(30)),
@@ -390,7 +372,7 @@ pub(crate) mod tests {
         let mut reversed = games.clone();
         reversed.reverse();
         for listed in [games.clone(), reversed] {
-            let library = Library::new(*PLAYER, listed.into(), HashMap::new());
+            let library = Library::new(listed.into(), HashMap::new());
             assert_eq!(library.by_activity(), [0, 1]);
             assert_eq!(
                 [library.get(0), library.get(1)],
