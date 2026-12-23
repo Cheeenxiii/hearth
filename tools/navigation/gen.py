@@ -688,7 +688,9 @@ INSTALLER_FLOW = [
                    *held(accept("button:Try again", "Try again", "Installer: Installing",
                                 when="not battery-low, not chosen-drive-gone"),
                          accept("button:Try again", "Try again", "Installer: Choose",
-                                when="not battery-low, chosen-drive-gone"),
+                                when="not battery-low, chosen-drive-gone, not no-internal-drive"),
+                         accept("button:Try again", "Try again", "Installer: No drive",
+                                when="not battery-low, chosen-drive-gone, no-internal-drive"),
                          accept("button:Try again", "Try again", when="battery-low", effect=CHARGER_NOTICE)),
                    *POWER_OFF),
 ]

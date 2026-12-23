@@ -219,7 +219,8 @@ impl Shell {
             Some(Element::Install | Element::TryAgain) if self.installation_needs_charger() => {
                 Accepts::Nothing
             }
-            _ => Accepts::Installer(focus),
+            Some(element) => Accepts::Installer(element),
+            None => Accepts::Nothing,
         }
     }
 

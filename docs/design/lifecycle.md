@@ -267,7 +267,7 @@ The erase at boot recreates a partition rather than overwriting it, so the stand
 
 The installer ends with Power off rather than Restart because the running system lives on the USB drive and the firmware may boot it again.
 
-**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused; "Try again" leads there too once the drive chosen is gone, so that no other one is erased without being confirmed. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** A press does nothing. Held, or `quick`: the quick menu with Volume, Screen (with `screen-choice`), Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
+**Back.** Choose and No drive: back to Language, its current value focused. Failed: back to Choose, Install focused; "Try again" leads there too once the drive chosen is gone, so that no other one is erased without being confirmed; both lead to No drive when no drive is left. Installing and Done: [Exceptions to B](navigation.md#exceptions-to-b). Done and Failed focus their first button. **HOME.** A press does nothing. Held, or `quick`: the quick menu with Volume, Screen (with `screen-choice`), Brightness and Power only, without Sleep in its power menu; during Installing without its Power entry (a long press still powers off; the internal storage is then left unbootable and the installer can run again).
 
 **Idle.** Dimming and screen off apply; sleep is unavailable in the installer ([System events](navigation.md#system-events)).
 

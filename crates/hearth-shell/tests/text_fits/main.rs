@@ -826,6 +826,7 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "FirstBootView", "first boot, games to import");
     Ok(())
 }
+
 /// `scene` with a battery too low for the button in focus, then its notice;
 /// the charger is connected again after that.
 fn refuse_without_charger(check: &mut Check, console: &mut Console, focus: &str, scene: &str) {

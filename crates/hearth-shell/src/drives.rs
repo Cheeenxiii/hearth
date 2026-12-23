@@ -606,7 +606,11 @@ async fn watch(
         }));
         let drives = kind.read(devices);
         if *reported != drives {
-            info!(?drives, "drives");
+            if let Input::Drives(usb) = &drives {
+                info!(drives = usb.len(), "USB drives");
+            } else {
+                info!(?drives, "internal disks");
+            }
             reported.clone_from(&drives);
             report(drives);
         }

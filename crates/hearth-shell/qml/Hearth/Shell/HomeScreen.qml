@@ -434,36 +434,36 @@ WindowContent {
         active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
-    CriticalBattery {
-        shell: root.shell
-        metrics: metrics
-        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
-    }
-
     InstallDialog {
         shell: root.shell
         metrics: metrics
         disk: installer.chosenDisk
-        active: root.shell.screen === Shell.InstallerScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.InstallerScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     ForgetNetworkDialog {
         shell: root.shell
         metrics: metrics
         network: settings.network
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     JoinDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     JoinFailedDialog {
         shell: root.shell
         metrics: metrics
-        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    CriticalBattery {
+        shell: root.shell
+        metrics: metrics
+        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
     }
 
     PowerMenu {

@@ -972,7 +972,7 @@ enum Accepts {
     Clock(Edited),
     /// With the focused button of its last step.
     FirstBoot(Option<GamesButton>),
-    Installer(Option<installer::Element>),
+    Installer(installer::Element),
     Import(ImportAccept),
     Reset(ResetButton),
     Update(UpdateStep, UpdateButton),
@@ -4031,8 +4031,9 @@ impl Shell {
         ) && !self.system_layer_open()
     }
 
-    /// The first boot, the installer or Settings shows again once a menu over it closes: a
-    /// list of choices focuses the current one, the rest keeps its focus.
+    /// The first boot, the installer or Settings shows again once a menu over
+    /// it closes: a list of choices focuses the current one, the rest keeps its
+    /// focus.
     fn return_to_choices(&mut self) {
         let language = self.language();
         if let Place::Language(focused) = &mut self.settings_screen.place {

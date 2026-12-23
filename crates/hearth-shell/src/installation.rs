@@ -155,10 +155,18 @@ async fn install(
 ) -> Result<(), system_units::Error> {
     let run = async {
         let mut bus = connect().await?;
+        let mut lost = false;
         loop {
             let _awake = logind::stay_awake(&bus).await;
             match system_units::run(&bus, &unit(disk)).await {
-                Err(system_units::Error::Lost) => warn!("the bus went away: still installing"),
+                Err(system_units::Error::Lost) => {
+                    warn!("the bus went away: still installing");
+                    lost = true;
+                }
+                // systemd may come back to the bus after the shell does.
+                Err(system_units::Error::Bus(error)) if lost => {
+                    warn!(%error, "systemd does not answer: still installing");
+                }
                 ended => return ended,
             }
             bus = loop {
@@ -232,6 +240,8 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../image/mkosi.extra/usr/lib/hearth/install.repart.d"
     );
+
+    const SYSTEMD: &str = "org.freedesktop.systemd1";
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -339,7 +349,7 @@ mod tests {
                     result,
                 };
                 let _systemd = Builder::address(bus.address())
-                    .name("org.freedesktop.systemd1")
+                    .name(SYSTEMD)
                     .serve_at("/org/freedesktop/systemd1", manager)
                     .build()
                     .await?;
@@ -363,20 +373,27 @@ mod tests {
                 progress: dir.path().join("progress"),
                 result: "done",
             };
-            let _systemd = Builder::address(bus.address())
-                .name("org.freedesktop.systemd1")
+            let systemd = Builder::address(bus.address())
+                .name(SYSTEMD)
                 .serve_at("/org/freedesktop/systemd1", manager)
                 .build()
                 .await?;
             let connections = Cell::new(0);
             let connect = async || {
                 let console = Builder::address(bus.address()).build().await?;
-                if connections.replace(connections.get() + 1) == 0 {
-                    let lost = console.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(POLL_INTERVAL);
-                        block_on(lost.close())
-                    });
+                match connections.replace(connections.get() + 1) {
+                    0 => {
+                        let lost = console.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(POLL_INTERVAL);
+                            block_on(lost.close())
+                        });
+                    }
+                    // systemd comes back after the shell.
+                    1 => {
+                        systemd.release_name(SYSTEMD).await?;
+                    }
+                    _ => systemd.request_name(SYSTEMD).await?,
                 }
                 Ok(console)
             };
@@ -384,7 +401,7 @@ mod tests {
             let ended = install(connect, "nvme0n1", &progress, |_| ()).await;
             zbus::Result::Ok((ended, connections.get()))
         })?;
-        assert!(matches!(ended, (Ok(()), 2)), "{ended:?}");
+        assert!(matches!(ended, (Ok(()), 3)), "{ended:?}");
         Ok(())
     }
 
@@ -406,7 +423,7 @@ mod tests {
             let bus = SystemBus::start(dir.path())?;
             let found = block_on(async {
                 let _systemd = Builder::address(bus.address())
-                    .name("org.freedesktop.systemd1")
+                    .name(SYSTEMD)
                     .serve_at("/org/freedesktop/systemd1", Listing(units))
                     .build()
                     .await?;

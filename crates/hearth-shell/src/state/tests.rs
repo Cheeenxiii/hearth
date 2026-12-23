@@ -7782,6 +7782,33 @@ fn the_first_boot_has_its_sounds() -> TestResult {
 }
 
 #[test]
+fn the_installer_has_its_sounds() -> TestResult {
+    let disks = [internal_disk("nvme0n1"), internal_disk("sda")];
+    let mut console = installer(&disks)?;
+    console.hears(&[
+        (Action::Up, Some(Sound::Boundary)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Back, Some(Sound::Back)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Down, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Right, Some(Sound::Move)),
+        (Action::Accept, Some(Sound::Accept)),
+        (Action::Accept, None),
+    ]);
+    console.input(Input::Installation(installation::Report::Failed));
+    console.settle();
+    console.hears(&[
+        (Action::Down, Some(Sound::Move)),
+        (Action::Back, Some(Sound::Back)),
+    ]);
+    Ok(())
+}
+
+#[test]
 fn the_import_has_its_sounds() -> ImportResult {
     let games = found(&[Finding::new("One"), Finding::new("Two")])?;
     let mut console = Console::new(3)?;
