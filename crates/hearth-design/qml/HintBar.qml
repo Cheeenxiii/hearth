@@ -20,10 +20,14 @@ Row {
 
     required property Metrics metrics
     required property int buttonLabels
+    // Whether the right face button accepts and the bottom one goes back, as
+    // on Nintendo's consoles.
+    property bool confirmsRight: false
     property var hints: []
 
-    // Accept is the south face button, back the east one, action the north
-    // one and menu the one on the right of the middle.
+    // Accept is the bottom face button and back the right one, unless
+    // confirmsRight swaps them; action is the top one and menu the one on the
+    // right of the middle.
     function glyph(button) {
         switch (button) {
         case HintBar.LeftRight:
@@ -31,13 +35,13 @@ Row {
         case HintBar.UpDown:
             return "xbox_dpad_vertical_outline";
         case HintBar.Back:
-            return ControllerGlyphs.glyph(Controller.RightButton, buttonLabels);
+            return ControllerGlyphs.glyph(confirmsRight ? Controller.BottomButton : Controller.RightButton, buttonLabels);
         case HintBar.Action:
             return ControllerGlyphs.glyph(Controller.TopButton, buttonLabels);
         case HintBar.Menu:
             return ControllerGlyphs.glyph(Controller.StartButton, buttonLabels);
         default:
-            return ControllerGlyphs.glyph(Controller.BottomButton, buttonLabels);
+            return ControllerGlyphs.glyph(confirmsRight ? Controller.RightButton : Controller.BottomButton, buttonLabels);
         }
     }
 
