@@ -46,6 +46,8 @@ StageTemplate {
             return Strings.connecting;
         case Shell.FailedDevice:
             return qsTr("Couldn't connect");
+        case Shell.WaitingDevice:
+            return Strings.waitForDevice;
         default:
             return "";
         }

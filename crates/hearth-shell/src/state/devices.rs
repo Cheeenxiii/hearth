@@ -6,7 +6,7 @@ use hearth_design::sounds::Sound;
 use hearth_wireless::bluetooth::{Code, Command, Device, DeviceId, Event, Failure, Kind};
 
 use super::{
-    Confirm, Direction, Effect, NoticeKind, Place, SettingsRow, Shell, Sleep, Subject,
+    Confirm, Direction, Effect, NoticeKind, Place, Screen, SettingsRow, Shell, Sleep, Subject,
     bluetooth_effects,
 };
 
@@ -112,10 +112,9 @@ impl Shell {
 
     /// The device of the focused row, which is that of the page open from it.
     pub fn focused_device(&self) -> Option<&Device> {
-        let Some(SettingsRow::Device(index)) = self.settings_row() else {
-            return None;
-        };
-        self.paired_devices().nth(index)
+        self.settings_screen
+            .focused_device()
+            .and_then(|row| self.paired_devices().nth(row))
     }
 
     /// The devices found, in the order of their rows, while the page that
@@ -206,9 +205,20 @@ impl Shell {
             .paired_devices()
             .position(|device| device.id == *focused);
         if let Some(row) = row {
-            self.settings_screen.focus(SettingsRow::Device(row));
-        } else if self.settings_screen.place() == Place::Device {
-            self.close_device_page();
+            self.settings_screen.devices_listed(row);
+        } else {
+            // A was for the device that went.
+            self.swallow_settings_accept();
+            if self.settings_screen.place() == Place::Device {
+                self.close_device_page();
+            }
+        }
+    }
+
+    /// Ignores A for a moment, unless something in front of Settings takes it.
+    fn swallow_settings_accept(&mut self) {
+        if matches!(self.screen, Screen::Settings { .. }) && !self.system_layer_open() {
+            self.swallow_accept();
         }
     }
 
@@ -240,7 +250,7 @@ impl Shell {
     fn pairing_ended(&mut self, device: DeviceId, result: Result<(), Failure>) {
         self.close_code();
         // A was for what showed before.
-        self.swallow_accept();
+        self.swallow_settings_accept();
         let Some(pairing) = &mut self.pairing else {
             return;
         };
@@ -379,7 +389,7 @@ impl Shell {
         pairing.list(found.cloned().collect());
         if focused.is_some() && pairing.focused != focused {
             // A was for the device that went.
-            self.swallow_accept();
+            self.swallow_settings_accept();
         }
         bluetooth_effects(commands)
     }

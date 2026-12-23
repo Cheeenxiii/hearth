@@ -627,10 +627,7 @@ impl Shell {
             self.notify(NoticeKind::WifiBlocked, Subject::Console);
             return Vec::new();
         }
-        let on = !self.wifi_on();
-        let mut effects = vec![Effect::Network(Command::SetWifi(on))];
-        effects.extend(self.keep_wifi(on));
-        effects
+        self.turn_wifi(!self.wifi_on())
     }
 
     pub(super) fn switch_wired(&mut self) -> Vec<Effect> {

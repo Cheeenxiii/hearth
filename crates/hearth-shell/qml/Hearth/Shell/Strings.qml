@@ -273,6 +273,9 @@ QtObject {
     }
 
     readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
+    readonly property string bluetoothOff: qsTr("Bluetooth is off in airplane mode")
+    readonly property string bluetoothNeeded: qsTr("The controller you're using needs Bluetooth")
+    readonly property string waitForDevice: qsTr("Wait for the other device")
     readonly property string airplaneMode: qsTr("Airplane mode")
     //: What a network being joined does, or a device being paired.
     readonly property string connecting: qsTr("Connecting…")
@@ -582,13 +585,13 @@ QtObject {
         case Shell.WifiBlocked:
             return wifiBlocked;
         case Shell.BluetoothOff:
-            return qsTr("Bluetooth is off in airplane mode");
+            return bluetoothOff;
         case Shell.BluetoothNeeded:
-            return qsTr("The controller you're using needs Bluetooth");
+            return bluetoothNeeded;
         case Shell.DeviceConnecting:
             return connecting;
         case Shell.WaitForDevice:
-            return qsTr("Wait for the other device");
+            return waitForDevice;
         case Shell.DeviceNotForgotten:
             return qsTr("The device couldn't be forgotten");
         default:

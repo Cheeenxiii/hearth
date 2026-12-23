@@ -12,8 +12,8 @@ use crate::settings::AirplaneMode;
 pub(super) struct Radios {
     /// Whether Bluetooth is to be on; none before there is an adapter.
     bluetooth: Option<bool>,
-    /// Wi-Fi is to turn off, and has yet to say so.
-    wifi_off_asked: bool,
+    /// What Wi-Fi was asked to be, until it says that it is.
+    wifi: Option<bool>,
 }
 
 impl Shell {
@@ -44,14 +44,24 @@ impl Shell {
             .needs_bluetooth(self.active_controller().map(|active| active.id))
     }
 
+    /// Whether Wi-Fi is on, or about to be.
+    fn wifi_wanted(&self) -> bool {
+        self.radios.wifi.unwrap_or_else(|| self.wifi_on())
+    }
+
+    fn ask_wifi(&mut self, on: bool) -> Effect {
+        self.radios.wifi = Some(on);
+        Effect::Network(wireless::Command::SetWifi(on))
+    }
+
     /// Bluetooth stays on for the player who needs it. Wi-Fi goes off in
     /// `follow_radios`.
     pub(super) fn switch_airplane_mode(&mut self) -> Vec<Effect> {
         let left = self.preferences.airplane.take();
         let mut effects = Vec::new();
         match left {
-            Some(airplane) if airplane.restores_wifi && !self.wifi_on() => {
-                effects.push(Effect::Network(wireless::Command::SetWifi(true)));
+            Some(airplane) if airplane.restores_wifi && !self.wifi_wanted() => {
+                effects.push(self.ask_wifi(true));
             }
             Some(_) => {}
             None => {
@@ -81,10 +91,14 @@ impl Shell {
     }
 
     /// The player switches Wi-Fi: airplane mode leaves it so.
-    pub(super) fn keep_wifi(&mut self, on: bool) -> Option<Effect> {
-        let airplane = self.preferences.airplane.as_mut()?;
-        airplane.wifi = on;
-        Some(Effect::StoreSettings)
+    pub(super) fn turn_wifi(&mut self, on: bool) -> Vec<Effect> {
+        let mut effects = vec![self.ask_wifi(on)];
+        if let Some(airplane) = &mut self.preferences.airplane {
+            airplane.wifi = on;
+            airplane.restores_wifi = false;
+            effects.push(Effect::StoreSettings);
+        }
+        effects
     }
 
     /// Brings the radios to what airplane mode asks, those that come while it
@@ -92,21 +106,19 @@ impl Shell {
     /// comes back on: a wireless controller may be the only one left.
     pub(super) fn follow_radios(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
-        let on = self.wifi_on();
-        self.radios.wifi_off_asked &= on;
+        if self.networks.wifi().is_none() || self.radios.wifi == Some(self.wifi_on()) {
+            self.radios.wifi = None;
+        }
+        let wifi = self.wifi_wanted();
         if let Some(airplane) = &mut self.preferences.airplane {
-            let mut changed = false;
-            if self.no_controller.is_listening() && !airplane.bluetooth {
-                airplane.bluetooth = true;
-                changed = true;
+            let bluetooth_back = self.no_controller.is_listening() && !airplane.bluetooth;
+            airplane.bluetooth |= bluetooth_back;
+            let wifi_off = wifi && !airplane.wifi;
+            airplane.restores_wifi |= wifi_off;
+            if wifi_off {
+                effects.push(self.ask_wifi(false));
             }
-            if on && !airplane.wifi && !self.radios.wifi_off_asked {
-                self.radios.wifi_off_asked = true;
-                airplane.restores_wifi = true;
-                changed = true;
-                effects.push(Effect::Network(wireless::Command::SetWifi(false)));
-            }
-            if changed {
+            if bluetooth_back || wifi_off {
                 effects.push(Effect::StoreSettings);
             }
         }

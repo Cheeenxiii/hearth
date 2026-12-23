@@ -272,7 +272,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 34] = [
+const PLANS: [Plan; 35] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -1090,6 +1090,31 @@ const PLANS: [Plan; 34] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: true,
+    },
+    // Over airplane mode, with both radios.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &SETTINGS_NETWORK,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 3,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: true,
         bluetooth: true,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
@@ -4940,9 +4965,10 @@ impl State {
                 return Some(Happening::OpenersGone);
             }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
-            // The walk over the controllers switches it.
+            // Too many states for the walk over the networks: two others switch it.
             Symbol::A
                 if self.world.network.is_some()
+                    && self.world.bluetooth.is_none()
                     && self.shell.settings_row() == Some(SettingsRow::AirplaneMode) =>
             {
                 return None;

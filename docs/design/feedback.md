@@ -199,7 +199,7 @@ Behaviour, in the pairing page; the [no-controller state](#pairing-without-a-con
 - Failure: a pairing dialog closes; the row's value reads "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then choose it." Focus stays.
 - **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller)). A confirmation never stands between a player and a controller they cannot yet use.
 - `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
-- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
+- `DisplayPasskey` (keyboards): T6 Dialog "Pair with <name>", body "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization`: accepted for the device being paired here, rejected for any other. `AuthorizeService`: accepted for trusted devices only.

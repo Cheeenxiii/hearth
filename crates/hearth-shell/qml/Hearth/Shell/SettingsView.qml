@@ -294,6 +294,10 @@ Item {
                 //: %1 is the number of a player, from 1.
                 return qsTr("Controller %L1").arg(device.player);
             return device.connected ? qsTr("Connected") : qsTr("Not connected");
+        case Shell.PairControllerRow:
+            return shell.bluetoothOn ? "" : Strings.bluetoothOff;
+        case Shell.BluetoothRow:
+            return shell.bluetoothNeeded ? Strings.bluetoothNeeded : "";
         case Shell.WifiRow:
             return shell.wifiBlocked ? Strings.wifiBlocked : "";
         case Shell.NetworkRow:

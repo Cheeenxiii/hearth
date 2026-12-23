@@ -11529,6 +11529,48 @@ fn a_radio_that_airplane_mode_found_off_stays_off_after_it() -> NetworkResult {
 }
 
 #[test]
+fn airplane_mode_switched_again_before_wifi_answers_keeps_its_promise() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.press(Action::Accept);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [switch_wifi(true), Effect::StoreSettings]);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&switch_wifi(false)), "{effects:?}");
+    console.wifi(off);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [switch_wifi(true), Effect::StoreSettings]);
+    Ok(())
+}
+
+#[test]
+fn wifi_turned_off_by_the_player_stays_off_after_airplane_mode() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.press(Action::Accept);
+    console.wifi(off.clone());
+    console.focus_setting(SettingsRow::Wifi);
+    console.press(Action::Accept);
+    console.wifi(wifi(&[]));
+    assert_eq!(
+        console.press(Action::Accept),
+        [switch_wifi(false), Effect::StoreSettings]
+    );
+    console.wifi(off);
+    while console.shell.settings_row() != Some(SettingsRow::AirplaneMode) {
+        console.press(Action::Up);
+    }
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    Ok(())
+}
+
+#[test]
 fn each_radio_turns_back_on_in_airplane_mode() -> NetworkResult {
     let mut console = Console::on_networks(wifi(&[]))?;
     console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On));

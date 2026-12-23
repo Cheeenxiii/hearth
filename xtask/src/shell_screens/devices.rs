@@ -120,11 +120,13 @@ pub fn capture_all(
     take("network", STILL, &shows_settings)?;
     press(plumber, "ui_accept")?;
     take("airplane-mode", STILL, &shows_settings)?;
+    presses(&["ui_back", "ui_up"])?;
+    take("list-airplane-mode", STILL, &shows_settings)?;
     presses(&["ui_quick", "ui_down"])?;
     take("quick-menu", STILL, &|layout, frame| {
         layout.shows_menu(frame)
     })?;
-    presses(&["ui_quick", "ui_back", "ui_back"])?;
+    presses(&["ui_quick", "ui_back"])?;
     take("home-airplane-mode", STILL, &|layout, frame| {
         layout.shows_home(frame)
     })?;

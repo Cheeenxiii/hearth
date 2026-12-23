@@ -342,7 +342,7 @@ impl State {
 
     fn pair(&mut self, id: DeviceId, now: Instant) {
         if let Some(pairing) = &mut self.pairing {
-            if pairing.id == id {
+            if pairing.id == id && pairing.given_up.is_none() {
                 pairing.automatic = false;
             } else {
                 self.report(Event::PairingEnded {

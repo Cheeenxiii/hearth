@@ -266,8 +266,8 @@ impl Preferences {
     /// Moves the value of `row` one on or one back, past its last value to
     /// the first, and switches a toggle. The displays keep the Screen row's,
     /// NetworkManager those of the network, airplane mode has parts of its
-    /// own, and those of the keyboard layout
-    /// and of the time format are at first the language's.
+    /// own, and those of the keyboard layout and of the time format are at
+    /// first the language's.
     pub(super) fn change(&mut self, row: SettingsRow, forward: bool) {
         match row {
             SettingsRow::InterfaceSize => cycle(&mut self.ui_scale, &UiScale::ALL, forward),
@@ -504,6 +504,20 @@ impl SettingsScreen {
             Some(SettingsRow::Network(network)) => Some(*network),
             _ => None,
         }
+    }
+
+    /// The place of the device focused last in Controllers.
+    pub(super) fn focused_device(&self) -> Option<usize> {
+        match self.focused.get(&Section::Controllers) {
+            Some(SettingsRow::Device(device)) => Some(*device),
+            _ => None,
+        }
+    }
+
+    /// The devices are listed anew: the one focused last is at `row` now.
+    pub(super) fn devices_listed(&mut self, row: usize) {
+        self.focused
+            .insert(Section::Controllers, SettingsRow::Device(row));
     }
 
     /// The networks are listed anew: the one focused last is at `row` now, if
