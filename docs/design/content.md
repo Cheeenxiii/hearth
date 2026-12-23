@@ -77,20 +77,24 @@ Hints: B Back; A Choose on a manage row. Back: B returns to game options with th
 
 ## Buttons of a game
 
-T3 List without a navigation column. Status bar title: "Buttons". Opened from game options. M3. Where each button of the game's own console is on the player's controller ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
+T9 Controller. Status bar title: "Buttons". Opened from game options. M3. What the buttons of the player's controller do in one game ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
 
-The rows are in the left half, `contentTop` down, and scroll by whole rows; the game's art is on the right, as in [Game details](#game-details), with the title on the tile of a game without art. The focused row's description stands at the bottom of the left half.
+The page starts from the controller in the player's hands, as the Switch, the PlayStation 5 and the Xbox do: the player presses a button they can see, and chooses what it does. The controller last used is [drawn](assets.md) in the middle, Xbox's for an unknown one, without the signs on its face buttons.
 
-| Row | Value | Control | Description |
+| Element | Text | Control | Description |
 |---|---|---|---|
-| Button layout | Same as Settings (default) · Original layout · Matching labels · Custom, once the player has made one | Left and right | That of [Buttons in games](#settings) |
-| After a `space4` gap, one row for each button of the console, by the mark on it: "A", "Start", "Cross" | The [glyph](interaction.md#button-glyphs) of the button that presses it on the controller last used | A opens the question below | "Choose which button of your controller presses it in this game." |
+| Button layout, above the controller | Same as Settings (default) · Original layout · Matching labels · Custom, once the player has made one | Left and right | One line for the layout shown: "The choice of Buttons in games, in Settings." · "Each button is where the game's own controller had it." · "A is on the button marked A, when your controller has one." · "The buttons you chose for this game." |
+| One callout for each button of the controller, on its side of the drawing and joined to it by a line. Left: select, L2, L1, L3. Right: start, R2, R1, the face buttons from the top one round to the bottom one, R3 | The [glyph](interaction.md#button-glyphs) of the button and what it does in the game, by the mark on the game's own controller: "A", "Start", "Cross"; "–" in `textTertiary` when it does nothing | A opens the list below | The glyph, then "on your controller is A in this game." or "on your controller does nothing in this game." |
 
-**The question**, a T6 dialog: "Press the button for A" and "If another one uses that button, the two trade places. Wait a moment to change nothing." The next button pressed takes the row's button, B included, and the button that was there goes where the row's was, so that every button of the console stays within reach. The layout becomes Custom, made from the places on screen, in place of the Custom layout made before, if any; a button already on the one pressed changes nothing. A direction plays the boundary feedback. After 5 s, or at HOME, the question closes and nothing changes. It has no hint, since every button answers it.
+The D-pad has a callout too, "Directions", which never takes focus: the directions of the game stay on the D-pad and the left stick. The four face buttons share one line and the ring around them. The focused button is lit on the drawing, and its line is white.
+
+Up and down move along a side, left and right cross to the callout of the same rank on the other, or its last one; the directions do not count. Up from the first callout goes to the layout, and down from there to the first at the left.
+
+**The list**, a T6 dialog as wide as `choiceWidth`: the glyph of the button, then "acts in this game as", and the buttons of the game's own console, each with the glyph of the one that does it now. It opens on what the button does now, marked "Current", or on the first. The focused row says what choosing it does: "Trades with", as the two buttons trade places so that every button of the console stays within reach, or "Taken from" when the button did nothing. A chooses, B changes nothing. The layout becomes Custom, made from the places on screen, in place of the Custom layout made before, if any.
 
 The layout applies at once, to the paused game too, and is kept by game id in the settings file of the console. Custom is kept while another layout is chosen, and holds one place for each button, the same on every controller, while the others follow the marks of each. When the buttons an engine gives a console change, a Custom layout made before no longer fits and the game goes back to Same as Settings.
 
-Hints: B Back; Adjust on the layout, A Choose on a button. Back: B returns to game options with the row focused.
+Hints: Y Reset, unless the layout is Same as Settings, which it goes back to; B Back; Adjust on the layout, A Choose on a button. Back: B returns to game options with the row focused.
 
 ## Import
 

@@ -22,8 +22,6 @@ QtObject {
     //: Beside the button that types: held on a letter, it shows its accented forms.
     readonly property string holdForAccents: qsTr("Hold for accents")
 
-    readonly property string buttonLayouts: qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.")
-
     function gameCount(count) {
         return qsTr("%Ln games", "", count);
     }

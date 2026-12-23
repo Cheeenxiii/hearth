@@ -15,6 +15,7 @@ Row {
         Back,
         LeftRight,
         UpDown,
+        Action,
         Menu
     }
 
@@ -22,34 +23,22 @@ Row {
     required property int buttonLabels
     property var hints: []
 
-    // Accept is the south face button, back the east one, menu the one on the
-    // right of the middle, drawn as printed. On an unknown controller, accept
-    // and back are drawn by their positions and menu by its three lines.
+    // Accept is the south face button, back the east one, action the north
+    // one and menu the one on the right of the middle.
     function glyph(button) {
-        if (button === HintBar.LeftRight)
+        switch (button) {
+        case HintBar.LeftRight:
             return "xbox_dpad_horizontal_outline";
-        if (button === HintBar.UpDown)
+        case HintBar.UpDown:
             return "xbox_dpad_vertical_outline";
-        if (button === HintBar.Menu) {
-            switch (buttonLabels) {
-            case Shell.PlayStation:
-                return "playstation5_button_options";
-            case Shell.Nintendo:
-                return "switch_button_plus";
-            default:
-                return "xbox_button_menu";
-            }
-        }
-        const accept = button === HintBar.Accept;
-        switch (buttonLabels) {
-        case Shell.Xbox:
-            return accept ? "xbox_button_a" : "xbox_button_b";
-        case Shell.PlayStation:
-            return accept ? "playstation_button_cross" : "playstation_button_circle";
-        case Shell.Nintendo:
-            return accept ? "xbox_button_b" : "xbox_button_a";
+        case HintBar.Back:
+            return ControllerGlyphs.glyph(Shell.RightButton, buttonLabels);
+        case HintBar.Action:
+            return ControllerGlyphs.glyph(Shell.TopButton, buttonLabels);
+        case HintBar.Menu:
+            return ControllerGlyphs.glyph(Shell.StartButton, buttonLabels);
         default:
-            return accept ? "switch_buttons_down_outline" : "switch_buttons_right_outline";
+            return ControllerGlyphs.glyph(Shell.BottomButton, buttonLabels);
         }
     }
 

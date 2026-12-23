@@ -880,11 +880,12 @@ impl Session<'_> {
                 &|frame| layout.shows_button_choice(frame),
                 "the choice of a button",
             )?;
-            press(plumber, "ui_l1")?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
             capture(
                 "buttons-custom",
                 STILL,
-                &|frame| layout.shows_buttons_focused(frame, 1),
+                &|frame| layout.shows_first_button_focused(frame),
                 "the buttons after a choice",
             )?;
             press(plumber, "ui_back")?;
