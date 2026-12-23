@@ -64,9 +64,9 @@ enum Mode {
     /// Imports the games of the USB drive into the empty console, starts the first one and
     /// plays it.
     Import { recording: PathBuf },
-    /// Imports the Windows game of the USB drive into the empty console, starts it and goes to
-    /// home and back, with pictures.
-    WindowsGame,
+    /// Imports the Windows game of the USB drive into the empty console, starts it, plays it,
+    /// goes to home and back, with pictures, and plays on.
+    WindowsGame { recording: PathBuf },
     /// Applies the update of the USB drive from Settings, then restarts the console.
     Update {
         /// Asks for a picture of the update that is ready.
@@ -128,11 +128,14 @@ fn main() -> Result<()> {
             driver.launch_first_game()?;
             driver.replay(&recording)?;
         }
-        Mode::WindowsGame => {
+        Mode::WindowsGame { recording } => {
+            let recording = read(&recording)?;
             let mut driver = Driver::start_with_drive(handheld)?;
             driver.import_games()?;
             driver.launch_first_windows_game()?;
+            driver.replay(&recording)?;
             driver.round_trip_with_pictures()?;
+            driver.replay(&recording)?;
         }
         Mode::Update { pictured } => {
             let mut driver = Driver::start_with_update(handheld)?;

@@ -1,6 +1,6 @@
 //! The save of the test ROM, or of the Windows test game, exported from the guest as it
 //! powers off. It proves what the journal cannot: that the game ran, that the gamepad reached
-//! the ROM, and that the save was written.
+//! it, and that the save was written.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,11 +23,12 @@ const PRESSES: usize = 12;
 const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
 
-/// The file to which `tests/windows/game.c` adds a byte at each tick, and the least it runs
-/// for: longer than until it is left for home, so that it must have carried on after.
-const WINDOWS_SAVE: &str = "played";
-const TICKS_PER_SECOND: u64 = 10;
-const WINDOWS_SECONDS: u64 = 10;
+/// What `tests/windows/game.c` writes, below its save directory: a byte in `picture` at each
+/// start, and in the directory of its data one in `played` at each tick and one in `presses`
+/// at each press.
+const WINDOWS_PICTURE: &str = "game/picture";
+const WINDOWS_DATA: &str = "environment/drive_c/users/steamuser/AppData/Roaming/Hearth Test";
+const TICKS_PER_SECOND: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Save {
@@ -61,6 +62,23 @@ impl Save {
             .with_context(|| format!("{} holds no save of the test ROM", game.display()))
     }
 
+    /// Reads the save of the Windows test game, the one game under `saves`.
+    fn read_windows(saves: &Path) -> Result<Self> {
+        let game = one_game(saves)?;
+        let length = |file: &Path| -> Result<u32> {
+            let path = game.join(file);
+            let metadata = fs::metadata(&path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            Ok(u32::try_from(metadata.len())?)
+        };
+        let data = Path::new(WINDOWS_DATA);
+        Ok(Self {
+            boots: length(Path::new(WINDOWS_PICTURE))?,
+            seconds: length(&data.join("played"))? / TICKS_PER_SECOND,
+            presses: length(&data.join("presses"))?,
+        })
+    }
+
     /// Checks that the game started once and was played with the recording for `played`
     /// seconds. It must have run for nine tenths of them and seen nine tenths of the
     /// presses, which leaves room for a slow virtual machine.
@@ -91,30 +109,6 @@ fn one_game(saves: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Checks that the Windows test game, whose save is the one under `saves`, ran for
-/// [`WINDOWS_SECONDS`] and kept what it wrote.
-pub fn check_windows(saves: &Path) -> Result<()> {
-    let game = one_game(saves)?;
-    let mut pending = vec![game];
-    while let Some(dir) = pending.pop() {
-        let context = || format!("failed to read {}", dir.display());
-        for entry in fs::read_dir(&dir).with_context(context)? {
-            let entry = entry.with_context(context)?;
-            let kind = entry.file_type().with_context(context)?;
-            if kind.is_dir() {
-                pending.push(entry.path());
-            } else if entry.file_name() == WINDOWS_SAVE {
-                let ticks = entry.metadata().with_context(context)?.len();
-                if ticks < WINDOWS_SECONDS * TICKS_PER_SECOND {
-                    bail!("the Windows game saved {ticks} ticks only");
-                }
-                return Ok(());
-            }
-        }
-    }
-    bail!("the Windows game left no save")
-}
-
 /// The entries of `dir` named by an id.
 fn directories_of<Id: FromStr>(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut directories = Vec::new();
@@ -132,7 +126,9 @@ fn directories_of<Id: FromStr>(dir: &Path) -> Result<Vec<PathBuf>> {
 fn played(scenario: Scenario) -> u32 {
     match scenario {
         Scenario::Play => PLAY_SECONDS,
-        Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
+        Scenario::ShellKilled | Scenario::WindowsGame | Scenario::InputPlumberKilled => {
+            2 * RECORDING_SECONDS
+        }
         _ => RECORDING_SECONDS,
     }
 }
@@ -140,7 +136,10 @@ fn played(scenario: Scenario) -> u32 {
 /// Checks the save that `scenario`, which plays, left under `saves`, and returns the
 /// seconds the game ran.
 pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
-    let save = Save::read(saves)?;
+    let save = match scenario {
+        Scenario::WindowsGame => Save::read_windows(saves)?,
+        _ => Save::read(saves)?,
+    };
     save.check(played(scenario))?;
     Ok(save.seconds)
 }

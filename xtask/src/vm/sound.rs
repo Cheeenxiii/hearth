@@ -20,8 +20,8 @@ const HEADER_LEN: usize = 44;
 /// Samples in the stretches whose loudness is measured: a tenth of a second.
 const BLOCK_SAMPLES: usize = SAMPLE_RATE as usize / 10;
 
-/// Samples in a cycle of the test ROM's square wave: 109 at 440 Hz and, while A is held, 55
-/// at 880 Hz. The cycle where the tone changes has a length in between. The margin is for
+/// Samples in a cycle of the square wave of the test ROM and of the Windows test game: 109 at
+/// 440 Hz and, in the ROM while A is held, 55 at 880 Hz. The cycle where the tone changes has a length in between. The margin is for
 /// the pitch, which moves by up to 1.5 % as the game host follows the display and the sound
 /// card.
 const CYCLE: std::ops::RangeInclusive<usize> = 52..=112;
@@ -34,11 +34,11 @@ const MIN_SWING: i32 = 64;
 /// which a slow virtual machine can cause.
 const MAX_UNHEARD_SECONDS: u32 = 10;
 
-/// The test ROM's sound in the recording. The recording stops while the guest uses no sound
+/// The test game's sound in the recording. The recording stops while the guest uses no sound
 /// card, so its length says nothing and only the time heard counts.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Sound {
-    /// Time for which the test ROM's tone was heard.
+    /// Time for which the test game's tone was heard.
     heard_seconds: u32,
     /// Times the tone stopped and came back: when the game was paused, and glitches.
     interruptions: u32,

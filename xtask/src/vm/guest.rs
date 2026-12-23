@@ -173,7 +173,12 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
-        Scenario::WindowsGame => &[GAMEPAD_BINARY, WINDOWS_GAME, WINDOWS_GAME_DATA],
+        Scenario::WindowsGame => &[
+            GAMEPAD_BINARY,
+            PLAY_RECORDING,
+            WINDOWS_GAME,
+            WINDOWS_GAME_DATA,
+        ],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -278,7 +283,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
-        Scenario::WindowsGame => "windows-game".to_owned(),
+        Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),

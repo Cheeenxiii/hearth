@@ -239,8 +239,8 @@ pub enum Scenario {
     /// those of a USB drive; then the first one starts, is played and writes its save as in
     /// `play`.
     Import,
-    /// As `import`, but the game is a Windows one, in a folder of several files: it starts,
-    /// draws, stands still at home, carries on, and is ended as the console powers off.
+    /// As `import`, but the game is a Windows one, in a folder of several files: it is
+    /// played, stands still at home, is played on, and ends as the console powers off.
     WindowsGame,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
@@ -266,12 +266,6 @@ impl Scenario {
                 | Self::WindowsGame
                 | Self::InputPlumberKilled
         )
-    }
-
-    /// Whether the scenario plays the test ROM, which counts the presses it sees and makes
-    /// sound.
-    pub fn plays_rom(self) -> bool {
-        self.plays() && self != Self::WindowsGame
     }
 
     /// Names of the pictures taken during the scenario that show each another screen.

@@ -666,10 +666,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
-    let sound = args
-        .scenario
-        .plays_rom()
-        .then(|| Sound::read(&results.sound()));
+    let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
     let powered_off = matches!(power_off, Some(Ok(())));
     if !matches!(verdict, Verdict::Passed)
         && let Some(Err(err)) = &power_off
@@ -684,18 +681,11 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .map(|err| format!("{err:#}"))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
-                if !args.scenario.plays() {
-                    return None;
-                }
+                let sound = sound.as_ref()?;
                 observations.play.check_power_off().or_else(|| {
-                    match &sound {
-                        Some(sound) => {
-                            check_played(args.scenario, results, &observations.play, sound)
-                        }
-                        None => save::check_windows(&results.guest_saves()),
-                    }
-                    .err()
-                    .map(|err| format!("{err:#}"))
+                    check_played(args.scenario, results, &observations.play, sound)
+                        .err()
+                        .map(|err| format!("{err:#}"))
                 })
             }),
         (Verdict::Failed(reason), _) => Some(reason),
