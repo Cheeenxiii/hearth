@@ -46,12 +46,13 @@ const SIGNATURE_AT: u32 = 0x258;
 const MODULE: u32 = 0x280;
 const LIBRARIES: u32 = 0x2C0;
 const FUNCTIONS: u32 = 0x350;
-const NAMES: u32 = 0x390;
+const NAMES: u32 = 0x3A0;
 const TONE: u32 = 0x400;
 const STUBS: u32 = 0x1000;
 const DRAWING: u32 = 0x10A0;
 const QUESTION: u32 = 0x1100;
-const SIZE: u32 = 0x1400;
+const SAVE: u32 = 0x1400;
+const SIZE: u32 = 0x1A00;
 
 /// The system's functions the program calls, by library, in the order of their
 /// stubs. A function is known by the start of the SHA-1 of its name.
@@ -99,6 +100,8 @@ const IMPORTS: [(&[u8], &[u32]); 7] = [
         &[
             0x2AD8_E239, // sceUtilityMsgDialogInitStart
             0x95FC_253B, // sceUtilityMsgDialogUpdate
+            0x50C4_CD57, // sceUtilitySavedataInitStart
+            0xD4B9_5FFB, // sceUtilitySavedataUpdate
         ],
     ),
     (
@@ -229,8 +232,9 @@ struct Change {
     code: &'static [u32],
 }
 
-/// Where the program begins to draw, its save made, and where it begins and ends
-/// a frame.
+/// Where the program has opened its new save, where it begins to draw, and where
+/// it begins and ends a frame.
+const WRITING: u32 = 0x94;
 const DISPLAY: u32 = 0xB4;
 const FRAME: u32 = 0xFC;
 const FRAME_END: u32 = 0x194;
@@ -260,12 +264,42 @@ const ASK: Change = Change { at: FRAME, code: &[
     0x3484_50A0, // ori a0, a0, %lo(drawing)
     0x0000_2825, // move a1, zero
     0x2406_FFFF, // li a2, -1
-    0x0E20_141E, // jal draw
+    0x0E20_1422, // jal draw
     0x0000_3825, // move a3, zero
     0x3C04_0880, // lui a0, %hi(question)
     0x0E20_141A, // jal ask
     0x3484_5100, // ori a0, a0, %lo(question)
     0x0E20_141C, // update: jal update_dialog
+    0x2404_0001, // li a0, 1
+    0x0E20_140E, // jal vblank
+    0x0000_0000, // nop
+    0x1000_FFFB, // b update
+    0x0000_0000, // nop
+] };
+
+/// The program writes 4 MB to its file, for ever: time enough to see half a write.
+const WRITTEN: u64 = 0x40_0000;
+#[rustfmt::skip]
+const WRITE: Change = Change { at: WRITING, code: &[
+    0x0200_2025, // again: move a0, s0
+    0x3C05_0880, // lui a1, %hi(start)
+    0x34A5_4000, // ori a1, a1, %lo(start)
+    0x0E20_1404, // jal write
+    0x3C06_0040, // lui a2, 0x40
+    0x0E20_140E, // jal vblank
+    0x0000_0000, // nop
+    0x1000_FFF8, // b again
+    0x0000_0000, // nop
+] };
+
+/// The program saves with the console's own function, which shows nothing.
+const SAVED: &str = "PSP/SAVEDATA/HRTH00001AUTO";
+#[rustfmt::skip]
+const AUTOSAVE: Change = Change { at: FRAME, code: &[
+    0x3C04_0880, // lui a0, %hi(save)
+    0x0E20_141E, // jal save
+    0x3484_5400, // ori a0, a0, %lo(save)
+    0x0E20_1420, // update: jal update_save
     0x2404_0001, // li a0, 1
     0x0E20_140E, // jal vblank
     0x0000_0000, // nop
@@ -311,6 +345,17 @@ fn image(change: Option<&Change>) -> Vec<u8> {
     put(QUESTION + 0x34, &1_u32.to_le_bytes()); // a text
     put(QUESTION + 0x3C, b"Save the game?");
     put(QUESTION + 0x23C, &0x10_u32.to_le_bytes()); // yes or no
+
+    // What `sceUtilitySavedataInitStart` takes: as above, to save at once and
+    // unasked, under a name of the game and one of the save.
+    let save = [1480_u32, 1, 1, 0x11, 0x13, 0x12, 0x10];
+    put(SAVE, &save.map(u32::to_le_bytes).concat());
+    put(SAVE + 0x30, &1_u32.to_le_bytes());
+    put(SAVE + 0x3C, b"HRTH00001");
+    put(SAVE + 0x4C, b"AUTO");
+    put(SAVE + 0x64, b"DATA.BIN");
+    let data = [BASE + SIGNATURE_AT, 4, 4]; // where it is, its room and its size
+    put(SAVE + 0x74, &data.map(u32::to_le_bytes).concat());
 
     let (mut name_at, mut function, mut entries) = (NAMES, 0, Vec::new());
     for (name, functions) in IMPORTS {
@@ -645,29 +690,48 @@ fn a_psp_game_pauses_and_resumes() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The game runs one frame for each the host asks for, and none on its own: a
-/// paused game does nothing.
+/// What the game writes in a frame is in the file when the host has run it, and the
+/// game goes no further on its own: a pause leaves no write under way.
 #[test]
-fn a_psp_game_waits_for_the_host() -> anyhow::Result<()> {
+fn a_psp_game_writes_nothing_between_two_frames() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let mut machine = Machine::load(CORE, FILE_NAME, game(Some(&COUNT)), Vec::new())?;
-    let mut count = |frames| -> anyhow::Result<u32> {
-        machine.run(frames)?;
-        let (_, pixels) = machine.drawn()?.context("no picture")?;
-        let [red, green, _] = pixels[0];
-        Ok(u32::from(red) | u32::from(green) << 8)
-    };
-    let mut last = count(30)?;
-    for frames in [1, 1, 5] {
-        std::thread::sleep(Duration::from_millis(100));
-        let now = count(frames)?;
-        ensure!(
-            now == last + frames as u32,
-            "{frames} frames: {last}, {now}"
-        );
-        last = now;
+    let mut machine = Machine::load(CORE, FILE_NAME, game(Some(&WRITE)), Vec::new())?;
+    let file = machine.save_directory().join(SAVE_FILE);
+    let written = || std::fs::metadata(&file).map_or(0, |file| file.len());
+    for _ in 0..30 {
+        machine.run(1)?;
+        let after = written();
+        ensure!(after % WRITTEN == 0, "half a write: {after} bytes");
+        std::thread::sleep(Duration::from_millis(10));
+        ensure!(written() == after, "the game went on");
     }
+    ensure!(written() >= 3 * WRITTEN, "it hardly wrote: {}", written());
     Ok(())
+}
+
+/// So is what the console's own function saves, which many games save with.
+///
+/// The console encrypts the data, after 16 bytes to read them with.
+#[test]
+fn a_save_of_the_console_is_whole_after_its_frame() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut machine = Machine::load(CORE, FILE_NAME, game(Some(&AUTOSAVE)), Vec::new())?;
+    let directory = machine.save_directory().join(SAVED);
+    for _ in 0..300 {
+        machine.run(1)?;
+        if directory.exists() {
+            let read = |name| std::fs::read(directory.join(name)).context(name);
+            let data = read("DATA.BIN")?;
+            ensure!(
+                data.len() == 16 + SIGNATURE.len(),
+                "{} bytes of data",
+                data.len()
+            );
+            ensure!(read("PARAM.SFO")?.starts_with(b"\0PSF"));
+            return Ok(());
+        }
+    }
+    bail!("no save")
 }
 
 /// The console's own dialogs, which many games save with, are written in letters

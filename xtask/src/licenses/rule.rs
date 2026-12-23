@@ -4,7 +4,8 @@
 use anyhow::{Result, bail};
 use spdx::{Expression, LicenseItem, ParseMode};
 
-/// The SPDX identifiers a core's licence expression may rely on.
+/// The SPDX identifiers a core's licence expression may rely on. That OFL-1.1 is for
+/// fonts alone is for the review to see: an expression does not say what it covers.
 const ALLOWED: [&str; 20] = [
     "GPL-3.0-only",
     "GPL-3.0-or-later",

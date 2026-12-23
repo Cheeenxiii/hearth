@@ -8,23 +8,23 @@ retro_load_game fails for the third: it waits for the boot, which went on behind
 it and crashed the frontend that unloaded the game before its first frame.
 
 diff --git a/Core/System.cpp b/Core/System.cpp
-index 9881887..2b9c90c 100644
+index 9881887..cbe9c9c 100644
 --- a/Core/System.cpp
 +++ b/Core/System.cpp
-@@ -755,6 +755,11 @@ void PSP_Shutdown(bool success) {
- 
- 	_assert_(g_bootState != BootState::Failed);
+@@ -753,6 +753,11 @@ void PSP_Shutdown(bool success) {
+ 		return;
+ 	}
  
 +	// Nobody has asked yet whether the boot was over.
 +	if (g_loadingThread.joinable()) {
 +		g_loadingThread.join();
 +	}
 +
- 	Core_Stop();
+ 	_assert_(g_bootState != BootState::Failed);
  
- 	if (g_Config.bFuncHashMap) {
+ 	Core_Stop();
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index 4fb6aa8..058fc0d 100644
+index 4fb6aa8..963b6d9 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
 @@ -6,6 +6,7 @@
@@ -96,19 +96,7 @@ index 4fb6aa8..058fc0d 100644
     return true;
  }
  
-@@ -1710,9 +1728,8 @@ void retro_run(void)
-       switch (state) {
-       case BootState::Failed:
-          g_pendingBoot = false;
--         ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
--         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
--         return;
-+         dprintf(STDERR_FILENO, "The game cannot be drawn: %s\n", g_bootErrorString.c_str());
-+         abort();
-       case BootState::Booting:
-          // Not done yet. Do maintenance stuff and bail.
-          retro_input();
-@@ -1741,6 +1758,12 @@ void retro_run(void)
+@@ -1741,6 +1759,12 @@ void retro_run(void)
        }
     }
  

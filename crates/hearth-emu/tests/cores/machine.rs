@@ -99,7 +99,7 @@ pub struct Machine {
     frame: Option<HardwareFrame>,
     pub player: Player,
     // Holds the directories the core was given.
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
 }
 
 impl Machine {
@@ -138,8 +138,13 @@ impl Machine {
             core,
             frame: None,
             player,
-            _directory: directory,
+            directory,
         })
+    }
+
+    /// Where the core keeps the saves it writes itself.
+    pub fn save_directory(&self) -> &Path {
+        self.directory.path()
     }
 
     pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {

@@ -4,12 +4,34 @@ The console's save dialog wrote its files on a thread of its own, and so did a
 game that writes more than 64 KB at once: they went on after retro_run, so a
 frontend that paused then could keep half a save and believe it whole. The thread
 that runs the game now writes them, before retro_run returns. The game is still
-told that it took the time the console takes.
+told that it took as long as before.
 
 diff --git a/Core/Dialog/PSPSaveDialog.cpp b/Core/Dialog/PSPSaveDialog.cpp
-index 07ed871..a5e40c3 100755
+index 07ed871..3f9cbd2 100755
 --- a/Core/Dialog/PSPSaveDialog.cpp
 +++ b/Core/Dialog/PSPSaveDialog.cpp
+@@ -797,8 +797,8 @@ int PSPSaveDialog::Update(int animSpeed)
+ 			EndDraw();
+ 		break;
+ 		case DS_SAVE_DONE:
+-			if (ioThread.joinable()) {
+-				ioThread.join();
++			if (ioThreadStatus == SAVEIO_DONE) {
++				ioThreadStatus = SAVEIO_NONE;
+ 				param.SetPspParam(param.GetPspParam());
+ 			}
+ 			StartDraw();
+@@ -1028,8 +1028,8 @@ int PSPSaveDialog::Update(int animSpeed)
+ 			EndDraw();
+ 		break;
+ 		case DS_DELETE_DONE:
+-			if (ioThread.joinable()) {
+-				ioThread.join();
++			if (ioThreadStatus == SAVEIO_DONE) {
++				ioThreadStatus = SAVEIO_NONE;
+ 				param.SetPspParam(param.GetPspParam());
+ 			}
+ 			StartDraw();
 @@ -1260,12 +1260,7 @@ void PSPSaveDialog::StartIOThread() {
  	}
  
