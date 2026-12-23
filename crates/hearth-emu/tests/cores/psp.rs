@@ -664,6 +664,20 @@ fn a_psp_game_closes_before_its_first_frame() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The disc plays in every kind of file that the library imports.
+#[test]
+fn a_psp_game_runs_from_an_image_and_a_chd_file() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let image = disc::iso(&program(None));
+    let chd = disc::chd(&image);
+    for (name, content) in [("game.iso", image), ("game.chd", chd)] {
+        let pads = vec![controls::controller(CORE)?];
+        let mut machine = Machine::load(CORE, name, content, pads)?;
+        run_until(&mut machine, screen(FIRST, 0, CENTRE)).context(name)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn a_psp_game_pauses_and_resumes() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

@@ -3,6 +3,11 @@
 # taken from.
 
 [[text]]
+file = "chd.txt"
+crates = ["chd"]
+source = "https://github.com/SnowflakePowered/chd-rs/blob/fcab65a097299f077aae1ac2158ac055c6a8815d/LICENSE.md"
+
+[[text]]
 file = "cookie-factory.txt"
 crates = ["cookie-factory"]
 source = "https://github.com/rust-bakery/cookie-factory/blob/d36b805dbd7dd65f2df947235c5bcc573afe2c76/LICENSES/MIT.txt"

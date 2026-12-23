@@ -138,9 +138,9 @@ impl Profiles {
 
     /// A session was recorded for the current profile: a history that waits to
     /// show gets it too.
-    pub(super) fn played(&mut self, game: &GameId, play: Play) {
+    pub(super) fn played(&mut self, game: GameId, play: Play) {
         if let Some(history) = &mut self.next_history {
-            history.insert(*game, play);
+            history.insert(game, play);
         }
     }
 
