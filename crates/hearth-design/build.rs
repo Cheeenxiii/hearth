@@ -1,5 +1,5 @@
-//! Builds the `Hearth.Design` QML module, with the `Icons` and `Glyphs`
-//! bridge, and exports it to the crates that depend on this one.
+//! Builds the `Hearth.Design` QML module, with the bridge of `Icons`,
+//! `Glyphs` and `Controller`, and exports it to the crates that depend on this one.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 

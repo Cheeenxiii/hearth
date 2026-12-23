@@ -1,6 +1,5 @@
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // A list of choices on a page of its own: its name, then its rows, which
 // scroll past the height of the page.
