@@ -18,7 +18,7 @@ use hearth_linguist::Translation;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 101] = [
+const QML_FILES: [&str; 96] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -32,7 +32,6 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/NoticeLayer.qml",
     "qml/Hearth/Shell/NoController.qml",
     "qml/Hearth/Shell/Companion.qml",
-    "qml/Hearth/Shell/CrossFade.qml",
     "qml/Hearth/Shell/RecentView.qml",
     "qml/Hearth/Shell/LibraryView.qml",
     "qml/Hearth/Shell/SettingsView.qml",
@@ -77,7 +76,6 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/Keyboard.qml",
     "qml/Hearth/Shell/KeyboardKey.qml",
     "qml/Hearth/Shell/KeyGlyph.qml",
-    "qml/Hearth/Shell/ControllerGlyph.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",
     "qml/Hearth/Shell/ButtonCallout.qml",
@@ -94,7 +92,6 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/Avatar.qml",
     "qml/Hearth/Shell/FocusRing.qml",
     "qml/Hearth/Shell/Nudge.qml",
-    "qml/Hearth/Shell/HintBar.qml",
     "qml/Hearth/Shell/Tabs.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/StatusGroup.qml",
@@ -114,12 +111,10 @@ const QML_FILES: [&str; 101] = [
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",
     "qml/Hearth/Shell/EditedRow.qml",
-    "qml/Hearth/Shell/RowList.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/PillButton.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
     "qml/Hearth/Shell/Spinner.qml",
-    "qml/Hearth/Shell/UiText.qml",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -180,9 +175,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .depend("QtQuick")
         .depend("Hearth.Design")
         .depend("QtQuick.Shapes")
-        .qml_file(QmlFile::from("qml/Hearth/Shell/Motion.qml").singleton(true))
         .qml_file(QmlFile::from("qml/Hearth/Shell/Strings.qml").singleton(true))
-        .qml_file(QmlFile::from("qml/Hearth/Shell/ControllerGlyphs.qml").singleton(true))
         .qml_files(QML_FILES);
     let builder = CxxQtBuilder::new_qml_module(module)
         // Only the directory of the headers: cxx-qt-build watches it for changes, and

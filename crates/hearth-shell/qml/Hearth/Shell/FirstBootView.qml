@@ -142,7 +142,6 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 maxHeight: root.bandHeight
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.LanguageStep ? root.shell.firstBootFocus : -1
@@ -163,7 +162,6 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 maxHeight: root.bandHeight
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.ControllerStep ? root.shell.firstBootFocus : -1
@@ -245,7 +243,6 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 maxHeight: root.bandHeight
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.InterfaceSizeStep ? root.shell.firstBootFocus : -1

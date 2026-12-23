@@ -23,6 +23,7 @@ use cxx_qt_lib::{
     QMapPair_QString_QVariant, QString, QStringList, QUrl, QVariant,
 };
 use hearth_design::avatars::{self, COLLECTIONS};
+use hearth_design::bridge::ControllerButton;
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
@@ -1977,7 +1978,7 @@ struct ButtonsPageView {
     /// The focused button; -1 for the layout.
     focus: i32,
     /// The buttons of the game's console, each with its place.
-    choices: Vec<(ffi::GameButtonMark, ffi::ControllerButton)>,
+    choices: Vec<(ffi::GameButtonMark, ControllerButton)>,
     /// The focused choice; -1 while the list is closed.
     choice_focus: i32,
 }
@@ -1985,7 +1986,7 @@ struct ButtonsPageView {
 /// A button of the controller, beside its drawing.
 #[derive(Clone, PartialEq)]
 struct ControllerButtonView {
-    place: ffi::ControllerButton,
+    place: ControllerButton,
     /// What it does in the game, if anything.
     mark: Option<ffi::GameButtonMark>,
     left: bool,
@@ -2964,20 +2965,20 @@ fn drawing_tone(tone: Tone) -> ffi::DrawingTone {
     }
 }
 
-fn controller_button(place: Position) -> ffi::ControllerButton {
+fn controller_button(place: Position) -> ControllerButton {
     match place {
-        Position::South => ffi::ControllerButton::BottomButton,
-        Position::East => ffi::ControllerButton::RightButton,
-        Position::North => ffi::ControllerButton::TopButton,
-        Position::West => ffi::ControllerButton::LeftButton,
-        Position::L1 => ffi::ControllerButton::L1Button,
-        Position::R1 => ffi::ControllerButton::R1Button,
-        Position::L2 => ffi::ControllerButton::L2Button,
-        Position::R2 => ffi::ControllerButton::R2Button,
-        Position::L3 => ffi::ControllerButton::L3Button,
-        Position::R3 => ffi::ControllerButton::R3Button,
-        Position::Select => ffi::ControllerButton::SelectButton,
-        Position::Start => ffi::ControllerButton::StartButton,
+        Position::South => ControllerButton::BottomButton,
+        Position::East => ControllerButton::RightButton,
+        Position::North => ControllerButton::TopButton,
+        Position::West => ControllerButton::LeftButton,
+        Position::L1 => ControllerButton::L1Button,
+        Position::R1 => ControllerButton::R1Button,
+        Position::L2 => ControllerButton::L2Button,
+        Position::R2 => ControllerButton::R2Button,
+        Position::L3 => ControllerButton::L3Button,
+        Position::R3 => ControllerButton::R3Button,
+        Position::Select => ControllerButton::SelectButton,
+        Position::Start => ControllerButton::StartButton,
     }
 }
 
