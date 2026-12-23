@@ -1,5 +1,7 @@
 //! The checks, run as the shell would run games.
 
+mod windows;
+
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::fs;
@@ -299,7 +301,7 @@ struct Run {
     blocked: usize,
 }
 
-pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
+pub fn run(player_data: PathBuf, windows_game: Option<&Path>) -> anyhow::Result<bool> {
     zbus::block_on(async {
         let root = tempfile::Builder::new()
             .prefix("hearth-games-")
@@ -315,6 +317,9 @@ pub fn run(player_data: PathBuf) -> anyhow::Result<bool> {
         run.abandoned_start().await;
         run.cancelled_start().await;
         run.recovery().await;
+        if let Some(program) = windows_game {
+            run.windows_games(program).await;
+        }
         println!(
             "done passed={} failed={} blocked={}",
             run.passed, run.failed, run.blocked

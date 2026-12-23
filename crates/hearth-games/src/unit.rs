@@ -6,7 +6,7 @@ use std::path::Path;
 
 use zbus::Variant;
 
-use crate::{GameId, ProfileId};
+use crate::{GameId, ProfileId, SystemId};
 
 const PREFIX: &str = "hearth-game-";
 const SUFFIX: &str = ".service";
@@ -184,9 +184,21 @@ pub(crate) fn is_apart(dir: &str, runtime_dir: &str) -> bool {
     !dir.is_empty() && apart(runtime_dir) && SANDBOX_MOUNTS.into_iter().all(apart)
 }
 
+/// The sockets a game of `system` may create, in a network of its own that leads nowhere.
+fn address_families(system: SystemId) -> &'static [&'static str] {
+    match system {
+        // Without netlink, the controllers a Windows program sees have no force feedback, and
+        // Proton then sees none at all; Windows programs talk to each other through the local
+        // address (ADR 0037).
+        SystemId::Pc => &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
+        _ => &["AF_UNIX"],
+    }
+}
+
 /// Everything a game unit is started from.
 pub(crate) struct UnitPlan<'a> {
     pub unit: &'a UnitName,
+    pub system: SystemId,
     pub program: &'a str,
     /// The command line, program first.
     pub command: Vec<String>,
@@ -262,7 +274,13 @@ impl UnitPlan<'_> {
             ("RestrictNamespaces", Variant::from(ALLOWED_NAMESPACES)),
             (
                 "RestrictAddressFamilies",
-                Variant::from((true, vec!["AF_UNIX".to_owned()])),
+                Variant::from((
+                    true,
+                    address_families(self.system)
+                        .iter()
+                        .map(|&family| family.to_owned())
+                        .collect::<Vec<_>>(),
+                )),
             ),
             (
                 "TemporaryFileSystem",
@@ -440,6 +458,7 @@ mod tests {
 
     struct Fixture {
         unit: UnitName,
+        system: SystemId,
         paths: RuntimePaths,
         content: String,
         save_dir: String,
@@ -449,6 +468,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 unit: UnitName::generate(),
+                system: SystemId::Gba,
                 paths: RuntimePaths::new(
                     "/run/user/1000".into(),
                     "/var/lib/hearth/.cache".into(),
@@ -464,6 +484,7 @@ mod tests {
         ) -> Result<Vec<(&'static str, Variant<'static>)>, Box<dyn std::error::Error>> {
             let plan = UnitPlan {
                 unit: &self.unit,
+                system: self.system,
                 program: "/usr/bin/hearth-emu",
                 command: vec!["/usr/bin/hearth-emu".to_owned(), "/games/a.gba".to_owned()],
                 game: GAME.parse()?,
@@ -549,6 +570,31 @@ mod tests {
             Variant::Array(array) => Ok(array.inner()),
             other => Err(format!("{name} is not an array: {other:?}")),
         }
+    }
+
+    #[test]
+    fn only_a_windows_game_creates_other_sockets_than_local_ones() -> TestResult {
+        for (system, families) in [
+            (SystemId::Gba, &["AF_UNIX"][..]),
+            (
+                SystemId::Pc,
+                &["AF_UNIX", "AF_NETLINK", "AF_INET", "AF_INET6"],
+            ),
+        ] {
+            let fixture = Fixture {
+                system,
+                ..Fixture::new()
+            };
+            let properties = fixture.properties()?;
+            let families: Vec<_> = families.iter().map(|&family| family.to_owned()).collect();
+            assert_eq!(
+                find(&properties, "RestrictAddressFamilies")?,
+                &Variant::from((true, families)),
+                "{system}"
+            );
+            assert_eq!(find(&properties, "PrivateNetwork")?, &Variant::from(true));
+        }
+        Ok(())
     }
 
     #[test]

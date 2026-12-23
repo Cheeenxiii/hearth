@@ -3,6 +3,8 @@
 Engines read InputPlumber's virtual gamepads and, for a console with a touch
 screen, the touches the compositor sends them with `wl_touch`. They never read
 keyboards, never read InputPlumber's D-Bus API, and do not use `wl_keyboard`.
+The programs of a Windows game are the exception: Wine binds `wl_keyboard`, as
+Windows gives every program a keyboard.
 
 - **Devices**: InputPlumber takes the physical controllers and hides them;
   each composite device presents one virtual gamepad as an evdev node, of the

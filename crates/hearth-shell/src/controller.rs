@@ -2485,6 +2485,7 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::Nds => ffi::System::NintendoDs,
         SystemId::N3ds => ffi::System::Nintendo3ds,
         SystemId::Psp => ffi::System::PlayStationPortable,
+        SystemId::Pc => ffi::System::Pc,
     }
 }
 

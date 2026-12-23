@@ -159,7 +159,7 @@ jobs:
       - uses: ./.github/actions/arch-snapshot
         with:
           packages: >-
-            rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
+            rustup gcc arm-none-eabi-gcc mingw-w64-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
             qemu-img edk2-ovmf virt-firmware hostapd iw busybox bluez-utils
 
@@ -173,7 +173,7 @@ jobs:
             out/mkosi/packages
             out/mkosi/databases
             out/mkosi/build
-          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
+          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'image/proton/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
           restore-keys: mkosi-${{ env.snapshot }}-
 
       # Cargo rebuilds what is newer than its output. A cache that main saved
@@ -210,6 +210,8 @@ jobs:
           executable=$(cargo test --package hearth-games --test systemd --locked --no-run --message-format=json \
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
           install -D --mode=0755 "$executable" out/payload/hearth-games-systemd
+          cargo --locked xtask test-windows-game
+          install -D --mode=0644 out/windows/hearth-test.exe out/payload/hearth-test.exe
 
       - name: Build the virtual gamepad
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
@@ -385,7 +387,7 @@ jobs:
 
       - name: Game units
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 600
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
