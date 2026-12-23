@@ -72,7 +72,7 @@ cargo xtask installer             # the installation medium, from the built imag
 
 `ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
 
-Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from. After a merge that changes the Rust toolchain or the Arch snapshot, run both by hand on `main`, or every run compiles everything until the night.
+Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain or the Arch snapshot, run both by hand on `main`, or every run compiles everything until the night.
 
 Two PRs that pass alone may not compile together, so merge only on a result newer than the last merge into `main`. One of these is enough:
 

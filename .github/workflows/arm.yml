@@ -1,8 +1,9 @@
 # The tests of CI on a 64-bit ARM machine. No merge waits for them yet: `Checks`
 # takes them in once they have proven stable. A draft does not run them, because
 # the runners are shared with the checks that a merge does wait for. For the same
-# reason it saves no compiled dependencies: a quarter of an hour does without them,
-# and all the caches of the repository share 10 GB.
+# reason it saves only packages, Qt and the built cores: all the caches of the
+# repository share 10 GB, and the tests take a quarter of an hour without
+# compiled dependencies.
 name: ARM
 
 on:
