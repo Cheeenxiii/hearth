@@ -1,6 +1,6 @@
 # 0020: Offline first, online as a bonus; player engines in developer mode
 
-Status: accepted (2026-12-21)
+Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines and for ports of single games, and sources the player adds)
 
 ## Context
 Hearth has been described as an offline console:
