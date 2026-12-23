@@ -115,6 +115,11 @@ protected:
         QMetaObject::invokeMethod(&m_host, &RecoveryHost::place, Qt::QueuedConnection);
     }
 
+    void hearth_shell_v1_confirm_button(std::uint32_t place) override
+    {
+        m_host.m_controller.setConfirmsRight(place == confirm_place_right);
+    }
+
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
     {
         m_host.m_controller.setButtonLabels(static_cast<Controller::ButtonLabels>(labels));

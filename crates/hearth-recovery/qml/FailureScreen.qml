@@ -85,6 +85,7 @@ Item {
         anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
         buttonLabels: root.controller.buttonLabels
+        confirmsRight: root.controller.confirmsRight
         hints: root.controller.pending ? [] : [
             {
                 button: HintBar.Accept,

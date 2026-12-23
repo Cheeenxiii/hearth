@@ -339,6 +339,9 @@ pub enum Input {
     Language(Language),
     /// `hearth_shell_v1.button_labels`: the marks on the controller last used.
     Marks(ButtonMarks),
+    /// `hearth_shell_v1.confirm_button`: whether the right button of that
+    /// controller confirms, and not the bottom one.
+    ConfirmsRight(bool),
     /// The time zone of the system, by its id.
     TimeZone(String),
     /// Answers [`Effect::SetClock`]: the clock took the change, or stays as
@@ -1173,6 +1176,7 @@ pub struct Shell {
     /// The buttons of the games that the player set apart from the console's.
     game_layouts: BTreeMap<GameId, GameLayout>,
     marks: ButtonMarks,
+    confirms_right: bool,
     screen: Screen,
     /// Over home and Settings, and under every other layer.
     asked_text: Option<AskedText>,
@@ -1279,6 +1283,7 @@ impl Shell {
             preferences: settings.preferences,
             game_layouts: settings.game_layouts,
             marks: ButtonMarks::Unknown,
+            confirms_right: false,
             screen: Screen::Starting,
             asked_text: None,
             installer: None,
@@ -1548,6 +1553,11 @@ impl Shell {
 
     pub fn marks(&self) -> ButtonMarks {
         self.marks
+    }
+
+    /// Whether the right button confirms on the controller last used.
+    pub fn confirms_right(&self) -> bool {
+        self.confirms_right
     }
 
     /// What has the focus in the recent row or the library; none in the
@@ -2606,6 +2616,10 @@ impl Shell {
             }
             Input::Marks(marks) => {
                 self.marks = marks;
+                Vec::new()
+            }
+            Input::ConfirmsRight(confirms_right) => {
+                self.confirms_right = confirms_right;
                 Vec::new()
             }
             Input::TimeZone(id) => {

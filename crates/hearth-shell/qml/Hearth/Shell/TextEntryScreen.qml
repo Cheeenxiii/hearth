@@ -93,6 +93,7 @@ Item {
         anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
         buttonLabels: root.shell.buttonLabels
+        confirmsRight: root.shell.confirmsRight
         hints: {
             const variantsOpen = root.entry.variants.length > 0;
             const back = {

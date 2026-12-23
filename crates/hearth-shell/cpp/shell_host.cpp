@@ -59,6 +59,8 @@ static_assert(static_cast<std::uint32_t>(SystemKey::Power) == Protocol::system_k
 static_assert(static_cast<std::uint32_t>(SystemKey::Mute) == Protocol::system_key_mute);
 static_assert(static_cast<std::uint32_t>(SystemKey::BrightnessUp) == Protocol::system_key_brightness_up);
 static_assert(static_cast<std::uint32_t>(SystemKey::BrightnessDown) == Protocol::system_key_brightness_down);
+static_assert(static_cast<std::uint32_t>(Shell::ConfirmChoice::FollowsController) == Protocol::confirm_choice_follow);
+static_assert(static_cast<std::uint32_t>(Shell::ConfirmChoice::AlwaysBottom) == Protocol::confirm_choice_bottom);
 static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::Position) == Protocol::button_labels_position);
 static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::Xbox) == Protocol::button_labels_xbox);
 static_assert(static_cast<std::uint32_t>(Controller::ButtonLabels::PlayStation) == Protocol::button_labels_playstation);
@@ -201,6 +203,11 @@ public:
         set_game_buttons(static_cast<std::uint32_t>(labels), words(buttons));
     }
 
+    void setConfirmButton(Shell::ConfirmChoice choice)
+    {
+        set_confirm_button(static_cast<std::uint32_t>(choice));
+    }
+
     // The connector of a display, by which Qt names its screen; empty once it
     // is gone.
     QString connector(std::uint32_t display) const
@@ -282,6 +289,11 @@ protected:
             }
         }
         m_host.setSecondaryOutputs(secondary);
+    }
+
+    void hearth_shell_v1_confirm_button(std::uint32_t place) override
+    {
+        m_host.m_controller.setConfirmsRight(place == confirm_place_right);
     }
 
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
@@ -473,6 +485,10 @@ bool ShellHost::bind()
                 m_protocol->setGameButtons(labels, buttons);
             },
             Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::confirmChoiceChanged, this,
+            [this] { m_protocol->setConfirmButton(m_controller.confirmChoice()); },
+            Qt::QueuedConnection);
+    m_protocol->setConfirmButton(m_controller.confirmChoice());
     connect(&m_controller, &ShellController::languageChanged, this, &ShellHost::applyLanguage,
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,
