@@ -71,6 +71,8 @@ enum Mode {
         #[arg(long)]
         pictured: bool,
     },
+    /// Installs the system from the installation medium, then restarts the console.
+    Install,
     /// Goes through the first boot, has the console erase everything from Settings while it
     /// writes an update, then goes through the first boot of the console made new again.
     FactoryReset,
@@ -115,6 +117,11 @@ fn main() -> Result<()> {
             driver.kill_shell()?;
             driver.replay(&recording)?;
             driver.round_trip()?;
+        }
+        Mode::Install => {
+            let mut driver = Driver::start_installer(handheld)?;
+            driver.install()?;
+            driver.restart()?;
         }
         Mode::FactoryReset => {
             let mut driver = Driver::start_with_update(handheld)?;

@@ -224,9 +224,12 @@ Item {
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
                 case Shell.WaitForUpdate:
+                case Shell.WaitForInstallation:
                 case Shell.UpdateFound:
                 case Shell.UpdateReady:
                     return "download-simple";
+                case Shell.ConnectToUpdate:
+                case Shell.ConnectToInstall:
                 case Shell.BatteryLow:
                 case Shell.BatteryAlmostEmpty:
                     return "battery-low";
