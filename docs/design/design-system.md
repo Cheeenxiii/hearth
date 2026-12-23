@@ -318,16 +318,17 @@ Motion answers the player. It shows that the press was felt, where the focus wen
 | Token | Duration | Use |
 |---|---|---|
 | `durationFast` | 100 ms | Change of colour, a level that moves; half of it, the push at an edge |
-| `durationBase` | 160 ms | Fade of panels, dialogs and notices |
+| `durationLeave` | 90 ms | Fade of a screen, a dialog or the panel of a game that leaves |
+| `durationBase` | 160 ms | Fade of the HOME menu and notices, and of a panel or a dialog that opens |
 | `durationSlow` | 240 ms | Screen changes, and home that dims around a launch |
 | `pressTime` | 75 ms | How long a pressed element is pushed in |
 
-Entering uses `easingEnter` (OutCubic), leaving `easingExit` (InCubic), moving `easingMove` (InOutCubic). Screens fade. The home-to-game cross-fade belongs to the compositor.
+Entering uses `easingEnter` (OutCubic), leaving `easingExit` (InCubic), moving `easingMove` (InOutCubic). A screen or a page that takes the place of another never shows through it: the one that leaves fades out as it was, focus and hints included, then the next one fades in (`Pages`). The pages are drawn through a picture for it, whose cost on a real GPU is unverified. A panel or a dialog also leaves as it was. The home-to-game cross-fade belongs to the compositor.
 
 | Answer | Movement | Spring |
 |---|---|---|
 | Focus | The ring moves at once. A tile, a profile or a picture to choose grows to `tileFocusScale`, a system button or the profile button to `buttonFocusScale`; the one left goes back | `lift` |
-| Press | A on an element that acts: it shrinks to `pressScale` of its size for `pressTime`, a row to `rowPressScale`. A key of the keyboard inverts instead | `lift` |
+| Press | A on an element that acts: it shrinks to `pressScale` of its size for `pressTime`, a row to `rowPressScale`. A key of the keyboard inverts instead, and where A leaves the screen or its dialog, the change of screen is the answer | `lift` |
 | Edge | What holds the focus is pushed by `boundaryNudge` in the direction pressed; down for B with nowhere to go. Once per press, however long it is held | `nudge` |
 | Launch | The tile grows to `launchScale` and stays there while the rest of the view fades to `launchDimLevel`. When home shows again, both go back, and the "Paused" badge grows in | `lift` |
 | Panel | Travels `panelSlide` from its edge as it fades in, and goes back the same way | `panel` |
