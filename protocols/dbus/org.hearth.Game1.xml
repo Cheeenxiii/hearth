@@ -129,6 +129,11 @@
       the write does not wait for. A change is announced with PropertiesChanged
       on every connection, in order with the other announcements, before the
       call that made it returns.
+      The shell also has the compositor apply the setting to every engine,
+      and turn off the motors a frozen game left on (set_vibration and
+      stop_vibration in protocols/wayland/hearth-shell-v1.xml): an engine that
+      does not make the controllers vibrate itself, as the one for Windows
+      games, only keeps the value.
     -->
     <property name="Vibration" type="b" access="readwrite"/>
   </interface>

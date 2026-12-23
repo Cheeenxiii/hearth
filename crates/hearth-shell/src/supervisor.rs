@@ -136,6 +136,10 @@ impl Session {
         }
     }
 
+    fn is_paused(&self) -> bool {
+        self.running_since.is_none()
+    }
+
     fn resumed(&mut self) {
         self.running_since.get_or_insert_with(Instant::now);
     }
@@ -438,6 +442,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         match game.configure(game_settings(&self.settings)).await {
             Ok(taken) => {
                 self.settings_owed = !taken;
+                if self.session.as_ref().is_some_and(Session::is_paused) {
+                    (self.report)(Input::GameFrozen);
+                }
                 false
             }
             Err(error) => self.out_of_control(error).await,
@@ -558,6 +565,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
+                (self.report)(Input::GameFrozen);
                 self.record_play().await;
                 false
             }

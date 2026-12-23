@@ -1331,6 +1331,9 @@ pub mod ffi {
             labels: ButtonLabels,
             buttons: &QList_u32,
         );
+        /// `Effect::StopVibration`.
+        #[qsignal]
+        fn vibration_stop_requested(self: Pin<&mut ShellController>);
         /// The next `Input::Tick` is due in `delay_ms`.
         #[qsignal]
         fn tick_scheduled(self: Pin<&mut ShellController>, delay_ms: i32);

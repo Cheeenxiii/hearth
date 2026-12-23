@@ -473,6 +473,11 @@ bool ShellHost::bind()
                 m_protocol->setGameButtons(labels, buttons);
             },
             Qt::QueuedConnection);
+    m_protocol->set_vibration(m_controller.vibration());
+    connect(&m_controller, &ShellController::vibrationChanged, this,
+            [this] { m_protocol->set_vibration(m_controller.vibration()); }, Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::vibrationStopRequested, this,
+            [this] { m_protocol->stop_vibration(); }, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::languageChanged, this, &ShellHost::applyLanguage,
             Qt::QueuedConnection);
     connect(&m_controller, &ShellController::lightRequested, this, &ShellHost::lightDisplay,

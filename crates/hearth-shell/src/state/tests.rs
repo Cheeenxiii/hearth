@@ -1529,6 +1529,14 @@ fn a_game_lost_track_of_before_it_is_resumed_is_not_resumed() -> TestResult {
 }
 
 #[test]
+fn a_frozen_game_leaves_no_motor_on() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    assert_eq!(console.input(Input::GameFrozen), [Effect::StopVibration]);
+    Ok(())
+}
+
+#[test]
 fn a_failed_pause_shows_home_under_the_menu_and_stops_the_game() -> TestResult {
     let mut console = Console::new(20)?;
     console.play(0, UNIT);

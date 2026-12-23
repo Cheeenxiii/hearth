@@ -229,6 +229,10 @@ impl Dispatch<HearthShellV1, ()> for State {
                 };
                 state.hearth.inputplumber.set_game_buttons(labels, buttons);
             }
+            hearth_shell_v1::Request::SetVibration { enabled } => {
+                state.hearth.inputplumber.set_vibration(enabled != 0);
+            }
+            hearth_shell_v1::Request::StopVibration => state.hearth.inputplumber.stop_vibration(),
         }
     }
 

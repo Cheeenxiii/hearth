@@ -336,6 +336,26 @@
            summary="12 game_button values, 32-bit unsigned integers in native byte order"/>
     </request>
 
+    <request name="set_vibration">
+      <description summary="choose whether games may make controllers vibrate">
+        With 0, no controller vibrates, whatever a game asks for; with any
+        other value, games decide, as before the first request. The choice
+        applies to what games ask for from then on: the shell makes it while
+        no game runs, or while the game is paused, after stop_vibration. It is
+        the compositor's state: it outlives this object and is not stored
+        across compositor restarts.
+      </description>
+      <arg name="enabled" type="uint"/>
+    </request>
+
+    <request name="stop_vibration">
+      <description summary="turn the motors of every controller off">
+        They stay off until a game uses them again. The shell sends this
+        each time it has frozen a game, which can no longer turn off what it
+        turned on.
+      </description>
+    </request>
+
     <event name="controller">
       <description summary="a controller is connected">
         Sent on bind for every controller, in player order, and whenever one

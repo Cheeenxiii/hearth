@@ -607,6 +607,20 @@ impl Client {
         Ok(())
     }
 
+    /// Chooses whether games may make controllers vibrate.
+    pub fn set_vibration(&mut self, enabled: bool) -> anyhow::Result<()> {
+        self.shell()?.set_vibration(enabled.into());
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    /// Turns the motors of every controller off.
+    pub fn stop_vibration(&mut self) -> anyhow::Result<()> {
+        self.shell()?.stop_vibration();
+        self.connection.flush()?;
+        Ok(())
+    }
+
     /// The object of the controller `id`.
     fn controller(&self, id: u32) -> anyhow::Result<&hearth_controller_v1::HearthControllerV1> {
         self.state

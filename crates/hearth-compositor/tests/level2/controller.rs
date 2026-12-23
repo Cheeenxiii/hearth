@@ -629,6 +629,41 @@ fn buttons_chosen_during_a_game_apply_at_once() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn the_shell_decides_whether_controllers_vibrate() -> anyhow::Result<()> {
+    let mut rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    shell.set_vibration(false)?;
+    rig.wait_mode(SHELL_MODE)?;
+    rig.plumber.add_motors(rig.controller)?;
+    rig.plumber.wait_vibration(rig.controller, false)?;
+
+    rig.plumber.fail_vibration_write();
+    shell.set_vibration(true)?;
+    rig.plumber.wait_vibration(rig.controller, true)?;
+
+    shell.set_vibration(false)?;
+    rig.plumber.wait_vibration(rig.controller, false)?;
+    rig.plumber.restart()?;
+    rig.plumber.wait_vibration(rig.controller, false)
+}
+
+#[test]
+fn the_shell_turns_off_the_motors_a_frozen_game_left_on() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    rig.plumber.add_motors(rig.controller)?;
+    shell.set_vibration(false)?;
+    rig.plumber.wait_vibration(rig.controller, false)?;
+    shell.set_vibration(true)?;
+    rig.plumber.wait_vibration(rig.controller, true)?;
+    shell.stop_vibration()?;
+    rig.plumber.wait_motors_off(rig.controller)
+}
+
 /// A game in front of the shell, whose buttons south and east are exchanged.
 fn start_game_with_moved_buttons(rig: &Rig) -> anyhow::Result<(Client, Game)> {
     let mut shell = start_shell(&rig.compositor)?;
