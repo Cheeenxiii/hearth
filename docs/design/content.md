@@ -152,7 +152,7 @@ Entry points: Home > Import (system row), Settings > Games > Import games, and f
 | Event | Text | Duration |
 |---|---|---|
 | Drive inserted, games found | "USB drive connected · <n> games to import" ("· no new games" when all are on the console) | 6 s |
-| Drive inserted, nothing importable and no update | "USB drive connected · no games found" | 6 s |
+| Drive inserted, nothing importable and no update; not shown over an app that [reads the drives](../adr/0041-recipes.md#the-drives-an-app-reads) | "USB drive connected · no games found" | 6 s |
 | Drive inserted, update newer than the running version found | "Version <v> is on the USB drive, ready to install from Settings > System" ([update](lifecycle.md#update)) | 6 s |
 | Drive inserted, update that its signature does not match | "The update on this USB drive is damaged" (Warning class, `warning` icon) | 6 s |
 | The drive of a running copy removed, Import off the stack | "USB drive removed · <n> of <total> games imported" | 6 s |

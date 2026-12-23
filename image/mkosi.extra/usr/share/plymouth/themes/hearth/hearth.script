@@ -1,0 +1,27 @@
+# No session can run (docs/design/lifecycle.md, Unrecoverable failure): the
+# colours bgBase and textPrimary, and bodySize, of the design system.
+
+Window.SetBackgroundTopColor(0.063, 0.067, 0.075);
+Window.SetBackgroundBottomColor(0.063, 0.067, 0.075);
+
+sentence = Sprite();
+
+# Every display shows the middle of one canvas, so they share one sentence, as
+# large as the smallest of them needs.
+fun show()
+{
+    height = Window.GetHeight(0);
+    for (display = 1; Window.GetHeight(display); display++)
+        height = Math.Min(height, Window.GetHeight(display));
+    if (height)
+    {
+        size = Math.Int(height * 32 / 1080);
+        text = Image.Text("The console couldn't start. Hold the power button to turn it off.", 0.95, 0.954, 0.962, 1, "Manrope " + size + "px");
+        sentence.SetImage(text);
+        sentence.SetX(Window.GetX(0) + (Window.GetWidth(0) - text.GetWidth()) / 2);
+        sentence.SetY(Window.GetY(0) + (Window.GetHeight(0) - text.GetHeight()) / 2);
+    }
+}
+
+show();
+Plymouth.SetDisplayHotplugFunction(show);
