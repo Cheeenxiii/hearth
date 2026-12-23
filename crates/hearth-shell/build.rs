@@ -14,7 +14,7 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 90] = [
+const QML_FILES: [&str; 89] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -104,7 +104,6 @@ const QML_FILES: [&str; 90] = [
     "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
-    "qml/Hearth/Shell/Spinner.qml",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
