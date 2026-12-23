@@ -2,22 +2,23 @@
 //! and shutdown, and stores the settings, one at a time, and reports their
 //! outcome as [`Input`]s.
 //!
-//! The supervisor runs on its own thread with its own executor, so a slow
-//! D-Bus call never blocks the UI thread. Commands arrive in the order the
-//! state machine issued them, so the inhibitor goes after the pause or the
-//! stop issued before. A start is answered by `GameStarted` or
-//! `GameStartFailed`; a stop that comes before its answer cancels it, and it
-//! is then answered once the unit has ended. A pause is answered by the length
-//! of its session; a stop by the game's exit, or by `GameStopFailed`. A kill
-//! is answered by the game's exit alone. A pause, a resume or a change of the
-//! settings is answered by `GameEffectFailed` when it fails, or by the game's
-//! exit if the game ended instead. A stop that finds no game is not answered:
-//! the game already ended by itself, and that exit was reported. A game whose
-//! end can no longer be watched is stopped, or killed if it cannot be, then
-//! reported as `GameLost`. While a game is open, `SaveError` reports whether
-//! its saves reach the storage, at first and at each change. Each time a game
-//! stops running, paused or ended, its play time is recorded and `Played`
-//! reports the profile's new history of it, before the end if it ended.
+//! The supervisor runs on its own thread with its own executor, so a slow D-Bus
+//! call never blocks the UI thread. Commands arrive in the order the state
+//! machine issued them, so the inhibitor goes after the pause or the stop
+//! issued before. A start is answered by `GameStarted` or `GameStartFailed`; a
+//! stop that comes before its answer cancels it, and it is then answered once
+//! the unit has ended. A pause is answered by the length of its session; a stop
+//! by the game's exit, or by `GameStopFailed`. A kill is answered by the game's
+//! exit alone. A pause, a resume or a change of the settings is answered by
+//! `GameEffectFailed` when it fails, or by the game's exit if the game ended
+//! instead. Each time it has frozen a game, it reports `GameFrozen`. A stop
+//! that finds no game is not answered: the game already ended by itself, and
+//! that exit was reported. A game whose end can no longer be watched is
+//! stopped, or killed if it cannot be, then reported as `GameLost`. While a
+//! game is open, `SaveError` reports whether its saves reach the storage, at
+//! first and at each change. Each time a game stops running, paused or ended,
+//! its play time is recorded and `Played` reports the profile's new history of
+//! it, before the end if it ended.
 //!
 //! A change of the profiles is answered by its
 //! [`profiles::Report`](crate::profiles::Report). It keeps its turn among the
@@ -230,6 +231,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                         }
                         Recovered::Paused(game, save) => {
                             log_paused_save(&game, save);
+                            (self.report)(Input::GameFrozen);
                             adopted =
                                 adopted.or(self.recover_game(game, true, games, player).await);
                         }

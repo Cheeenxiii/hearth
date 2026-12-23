@@ -563,9 +563,7 @@ impl Calls {
         let connection = self.connection.clone();
         let path = path.clone();
         self.spawn(async move {
-            let result = call(&connection, path.as_str(), FORCE_FEEDBACK, "Stop", &())
-                .await
-                .map(drop);
+            let result = stop_motors(&connection, &path).await;
             Completion::VibrationStopped { path, result }
         });
     }
@@ -806,8 +804,16 @@ async fn get_property(
         .deserialize::<OwnedValue>()
 }
 
+/// Turns the motors of the device at `path` off.
+async fn stop_motors(connection: &Connection, path: &OwnedObjectPath) -> zbus::Result<()> {
+    call(connection, path.as_str(), FORCE_FEEDBACK, "Stop", &())
+        .await
+        .map(drop)
+}
+
 /// Lets games make the device at `path` vibrate or not; a device that cannot
-/// vibrate has nothing to set.
+/// vibrate has nothing to set. The motors are stopped before games lose them:
+/// InputPlumber drops every request after that, those to stop included.
 async fn set_vibration(
     connection: &Connection,
     path: &OwnedObjectPath,
@@ -816,6 +822,9 @@ async fn set_vibration(
     let Some(enabled) = vibration else {
         return Ok(());
     };
+    if !enabled {
+        stop_motors(connection, path).await?;
+    }
     let body = (FORCE_FEEDBACK, "Enabled", Value::from(enabled));
     call(connection, path.as_str(), PROPERTIES, "Set", &body)
         .await
@@ -1137,8 +1146,8 @@ impl Bridge {
     }
 
     /// Waits before the next attempt to reach the bus, following changes of
-    /// the focus and of what games see and do of controllers meanwhile. Returns false when
-    /// the main loop stopped the bridge.
+    /// the focus and of what games see and do of controllers meanwhile.
+    /// Returns false when the main loop stopped the bridge.
     async fn wait_retry(&mut self) -> bool {
         let deadline = Instant::now() + BUS_RETRY_DELAY;
         loop {

@@ -1183,6 +1183,13 @@ impl FakeInputPlumber {
         serve_motors(self.connection()?, index, &self.shared)
     }
 
+    /// A game turns the motors of the controller on, if games may use them.
+    pub fn turn_motors_on(&self, index: u32) {
+        if let Some(motors) = self.shared.lock().motors.get_mut(&index) {
+            motors.turning |= motors.enabled;
+        }
+    }
+
     /// Makes the next write that lets games use the motors, or not, fail.
     pub fn fail_vibration_write(&self) {
         self.shared.lock().failing_vibration_writes = 1;

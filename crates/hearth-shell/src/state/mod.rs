@@ -288,8 +288,8 @@ pub enum Input {
     /// A `PauseGame`, a `ResumeGame` or the settings of a `StoreSettings`
     /// failed: the game's state is unknown.
     GameEffectFailed,
-    /// The open game was frozen: after a `PauseGame`, or again after a
-    /// `StoreSettings` thawed it.
+    /// A game was frozen: after a `PauseGame`, or again after the recovery
+    /// or a `StoreSettings` thawed it.
     GameFrozen,
     /// A `StopGame` failed: the unit may still be alive.
     GameStopFailed,

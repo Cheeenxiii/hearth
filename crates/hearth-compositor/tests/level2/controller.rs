@@ -638,6 +638,7 @@ fn the_shell_decides_whether_controllers_vibrate() -> anyhow::Result<()> {
     rig.wait_mode(SHELL_MODE)?;
     rig.plumber.add_motors(rig.controller)?;
     rig.plumber.wait_vibration(rig.controller, false)?;
+    rig.plumber.wait_motors_off(rig.controller)?;
 
     rig.plumber.fail_vibration_write();
     shell.set_vibration(true)?;
@@ -660,6 +661,7 @@ fn the_shell_turns_off_the_motors_a_frozen_game_left_on() -> anyhow::Result<()> 
     rig.plumber.wait_vibration(rig.controller, false)?;
     shell.set_vibration(true)?;
     rig.plumber.wait_vibration(rig.controller, true)?;
+    rig.plumber.turn_motors_on(rig.controller);
     shell.stop_vibration()?;
     rig.plumber.wait_motors_off(rig.controller)
 }

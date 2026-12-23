@@ -338,12 +338,10 @@
 
     <request name="set_vibration">
       <description summary="choose whether games may make controllers vibrate">
-        With 0, no controller vibrates, whatever a game asks for; with any
-        other value, games decide, as before the first request. The choice
-        applies to what games ask for from then on: the shell makes it while
-        no game runs, or while the game is paused, after stop_vibration. It is
-        the compositor's state: it outlives this object and is not stored
-        across compositor restarts.
+        With 0, the motors stop and no controller vibrates, whatever a game
+        asks for; with any other value, games decide, as before the first
+        request. The choice is the compositor's state: it outlives this
+        object and is not stored across compositor restarts.
       </description>
       <arg name="enabled" type="uint"/>
     </request>
