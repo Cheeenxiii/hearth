@@ -163,8 +163,8 @@ fn film(
 ///
 /// The firmware and the kernel show what they like. Hearth's first picture is the
 /// compositor's background; then come the boot scene, unless the first screen is ready
-/// before it, and screens. Once the power key is held, it shows screens, then the
-/// boot scene, then nothing.
+/// before it, and screens. Once the power key is held, it shows screens, which darken
+/// behind the power menu until the console turns off, then the boot scene, then nothing.
 fn check(frames: &[Frame]) -> Result<()> {
     let first = frames
         .iter()
@@ -190,8 +190,17 @@ fn check(frames: &[Frame]) -> Result<()> {
             .is_some_and(|frame| frame.shown == Shown::Screen),
         "no screen shows at the end of the start"
     );
-    in_order(&end, &[Shown::Screen, Shown::BootScene, Shown::Nothing])
-        .context("at the power-off")?;
+    in_order(
+        &end,
+        &[
+            Shown::Screen,
+            Shown::Dimmed,
+            Shown::Screen,
+            Shown::BootScene,
+            Shown::Nothing,
+        ],
+    )
+    .context("at the power-off")?;
     ensure!(
         end.iter().any(|frame| frame.shown == Shown::BootScene),
         "the boot scene does not show at the power-off"
@@ -270,17 +279,18 @@ mod tests {
 
     #[test]
     fn a_film_without_a_seam_passes() {
-        use Shown::{Background, BootScene, Nothing, Other, Screen};
+        use Shown::{Background, BootScene, Dimmed, Nothing, Other, Screen};
         let start = [Other, Nothing, Background, BootScene, Screen, Screen];
-        let end = [Screen, BootScene, Nothing];
+        let end = [Screen, Dimmed, Dimmed, Screen, BootScene, Nothing];
         assert!(passes(&start, &end));
         assert!(passes(&[Background, Screen], &end));
+        assert!(passes(&start, &[Screen, BootScene, Nothing]));
         assert!(passes(&start, &[BootScene]));
     }
 
     #[test]
     fn a_seam_fails() {
-        use Shown::{Background, BootScene, Nothing, Other, Screen};
+        use Shown::{Background, BootScene, Dimmed, Nothing, Other, Screen};
         let start = [Background, BootScene, Screen];
         let end = [Screen, BootScene, Nothing];
         for start in [
@@ -295,6 +305,7 @@ mod tests {
             &[Background, Other, Screen],
             &[Background, BootScene, Other, Screen],
             &[Background, BootScene, Background, Screen],
+            &[Background, Dimmed, Screen],
         ] {
             assert!(!passes(start, &end), "{start:?}");
         }
@@ -307,6 +318,7 @@ mod tests {
             &[BootScene, Screen],
             &[BootScene, Nothing, Screen],
             &[Background, BootScene],
+            &[Screen, Dimmed, BootScene, Dimmed],
         ] {
             assert!(!passes(&start, end), "{end:?}");
         }
