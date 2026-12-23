@@ -401,8 +401,8 @@ impl Console {
         self.presses(&[Action::Down, Action::Right, Action::Accept]);
         self.presses(&[Action::Down; 2]);
         self.press(Action::Right);
-        // Past Buttons in games and Vibration.
-        self.presses(&[Action::Down; 2]);
+        // Past Confirm button, Buttons in games and Vibration.
+        self.presses(&[Action::Down; 3]);
     }
 
     pub fn plug(&mut self, drives: u32) {

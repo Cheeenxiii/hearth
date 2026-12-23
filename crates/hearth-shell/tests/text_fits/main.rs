@@ -1200,7 +1200,8 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     notice(&mut console, "notice of a controller that needs Bluetooth");
     let mut console = in_airplane_mode(false)?;
     console.presses(&[Action::Back, Action::Up, Action::Right]);
-    console.presses(&[Action::Down, Action::Down, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.press(Action::Accept);
     notice(&mut console, "notice of Bluetooth off");
     let paired = device("paired", bluetooth::Kind::Gamepad);
     let mut console = Console::new(1, scale)?;

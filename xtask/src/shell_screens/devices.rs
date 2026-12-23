@@ -67,8 +67,8 @@ pub fn capture_all(
     for _ in 0..CONTROLLERS_SECTION {
         press(plumber, "ui_down")?;
     }
-    // Past Buttons in games, Vibration and Pair a controller.
-    presses(&["ui_right", "ui_down", "ui_down", "ui_down"])?;
+    // Past Confirm button, Buttons in games, Vibration and Pair a controller.
+    presses(&["ui_right", "ui_down", "ui_down", "ui_down", "ui_down"])?;
     take("list", STILL, &shows_settings)?;
     session.localed.set_locale(FRENCH)?;
     take("list-french", STILL, &shows_settings)?;
