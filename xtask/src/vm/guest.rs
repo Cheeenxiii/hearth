@@ -522,7 +522,8 @@ ExecStart=/usr/bin/sh -c 'if [ -e .vm-data ]; then sha256sum --quiet --check .vm
     )
 }
 
-/// System unit of the update scenarios that logs the version of the system.
+/// System unit of the update scenarios that logs the version of the system, unless the boot
+/// partition keeps what an update cut short left there.
 fn version_unit() -> String {
     format!(
         "\
@@ -533,6 +534,7 @@ ConditionPathExists=!/etc/initrd-release
 [Service]
 Type=oneshot
 SyslogIdentifier={VERSION_IDENTIFIER}
+ExecStart=/usr/bin/sh -c '! ls /boot/FSCK*.REC'
 ExecStart=/usr/bin/sh -c '. /usr/lib/os-release; echo $$IMAGE_VERSION'
 "
     )
