@@ -2,9 +2,9 @@
 //! postmortem debugger for an unhandled exception and nothing else, and the
 //! engine registers itself as that debugger.
 
-use std::fs::{self, File};
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::os::unix::net::UnixDatagram;
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -14,46 +14,58 @@ use hearth_engine::unit::runtime_directory;
 /// it would log the exception.
 pub const WINE_DEBUG: &str = "-all,err+seh";
 
-/// Name of the report in the unit's runtime directory.
-const REPORT: &str = "crashed";
+/// Name of the socket that takes the reports, in the unit's runtime directory.
+const SOCKET: &str = "crash.sock";
 
-/// How long the game may outlive a crash that ended it. A program that
-/// crashed longer ago was a helper the game went on without.
+/// How long the game may go on after the crash that ended it, pauses excluded.
+/// A program that crashed longer ago was a helper the game went on without.
 const LAST_WORDS: Duration = Duration::from_secs(10);
 
-/// Leaves the report for the engine, in the process Wine started.
+/// Tells the engine, from the process Wine started.
 pub fn report() -> anyhow::Result<()> {
-    let path = report_path()?;
-    File::create(&path).with_context(|| format!("cannot create {}", path.display()))?;
+    let path = runtime_directory()?.join(SOCKET);
+    UnixDatagram::unbound()?
+        .send_to(b"crashed", &path)
+        .with_context(|| format!("cannot reach the engine at {}", path.display()))?;
     Ok(())
 }
 
-/// Forgets a report left in the runtime directory.
-pub fn forget() -> anyhow::Result<()> {
-    let path = report_path()?;
-    match fs::remove_file(&path) {
-        Err(error) if error.kind() != ErrorKind::NotFound => {
-            Err(error).with_context(|| format!("cannot remove {}", path.display()))
-        }
-        _ => Ok(()),
+/// The reports of the running game.
+#[derive(Debug)]
+pub struct Reports {
+    socket: UnixDatagram,
+    /// Play time at the last crash.
+    last: Option<Duration>,
+}
+
+impl Reports {
+    pub fn listen() -> anyhow::Result<Reports> {
+        let path = runtime_directory()?.join(SOCKET);
+        let socket = UnixDatagram::bind(&path)
+            .with_context(|| format!("cannot listen on {}", path.display()))?;
+        socket.set_nonblocking(true)?;
+        Ok(Reports { socket, last: None })
     }
-}
 
-/// Whether a crash ended the game, which has just ended.
-pub fn ended_the_game() -> anyhow::Result<bool> {
-    let path = report_path()?;
-    let modified = match fs::metadata(&path) {
-        Ok(metadata) => metadata.modified()?,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
-        Err(error) => {
-            return Err(error).with_context(|| format!("cannot read {}", path.display()));
+    /// The socket, readable when a report has come.
+    pub fn socket(&self) -> io::Result<UnixDatagram> {
+        self.socket.try_clone()
+    }
+
+    /// Takes the reports that have come, at `play_time`.
+    pub fn collect(&mut self, play_time: Duration) {
+        let mut report = [0; 16];
+        while self.socket.recv(&mut report).is_ok() {
+            tracing::warn!("a Windows program crashed");
+            self.last = Some(play_time);
         }
-    };
-    Ok(modified.elapsed().is_ok_and(|age| age < LAST_WORDS))
-}
+    }
 
-fn report_path() -> anyhow::Result<PathBuf> {
-    Ok(runtime_directory()?.join(REPORT))
+    /// Whether a crash ended the game, which has just ended at `play_time`.
+    pub fn ended_the_game(&self, play_time: Duration) -> bool {
+        self.last
+            .is_some_and(|crash| play_time.saturating_sub(crash) < LAST_WORDS)
+    }
 }
 
 /// The registry entries that make `program` the postmortem debugger, for
@@ -79,6 +91,21 @@ pub fn registration(program: &Path) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_ends_the_game_only_if_the_game_ends_soon_after() -> anyhow::Result<()> {
+        let at = Duration::from_secs;
+        let mut reports = Reports {
+            socket: UnixDatagram::unbound()?,
+            last: None,
+        };
+        assert!(!reports.ended_the_game(at(60)));
+        reports.last = Some(at(60));
+        assert!(reports.ended_the_game(at(60)));
+        assert!(reports.ended_the_game(at(69)));
+        assert!(!reports.ended_the_game(at(70)));
+        Ok(())
+    }
 
     #[test]
     fn the_debugger_is_registered_for_both_kinds_of_programs() -> anyhow::Result<()> {

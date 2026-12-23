@@ -8,6 +8,7 @@ use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use calloop::channel::Sender;
 use calloop::generic::Generic;
 use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
@@ -21,10 +22,11 @@ use hearth_engine::{PictureSettings, SaveError};
 use rustix::process::{WaitOptions, waitpid};
 
 use crate::child::spawn;
+use crate::crash::Reports;
 use crate::environment::{Environment, Preparation};
 use crate::layers::{Layers, Saves, Scratch};
-use crate::proton::{Proton, Server, server_listens};
-use crate::{Run, crash, namespace};
+use crate::proton::{Proton, Server, ServerWatch};
+use crate::{Run, namespace};
 
 /// How often the player's files are synced while the game runs.
 const SYNC_INTERVAL: Duration = Duration::from_secs(5);
@@ -92,7 +94,7 @@ enum Stage {
     /// The registry of the new environment is being written.
     Settling(Preparation),
     /// Proton's script runs the game's first program.
-    Playing,
+    Playing(ServerWatch),
     /// That program has ended; others may be left.
     Emptying,
     /// The programs were told to end.
@@ -121,7 +123,10 @@ struct App {
     status: Status,
     /// Since when the game has been running, `None` while paused.
     running_since: Option<Instant>,
-    publisher: Publisher,
+    /// The control socket, from the start of the game on.
+    control: Option<(Control, Publisher)>,
+    requests: Sender<Request>,
+    reports: Reports,
     signal: LoopSignal,
     handle: LoopHandle<'static, App>,
 }
@@ -137,37 +142,17 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
 
     tracing::info!(content = %run.content.display(), "starting");
     let compositor = connect_to_compositor().status(Exit::WaylandLost.status())?;
-    crash::forget().status(Exit::FAILURE)?;
+    let reports = Reports::listen().status(Exit::FAILURE)?;
+    let reported = reports.socket().status(Exit::FAILURE)?;
     let game = Game::new(run)?;
-    let (stage, child) = if game.environment.is_prepared() {
-        (Stage::Playing, None)
-    } else {
-        extend_start(PREPARATION_TIMEOUT);
-        let program = std::env::current_exe().status(Exit::FAILURE)?;
-        let preparation = Preparation::new(game.scratch.path(), &program).status(Exit::FAILURE)?;
-        let child = spawn(&mut preparation.prepare(&game.proton)).status(Exit::FAILURE)?;
-        tracing::info!("preparing the environment");
-        (Stage::Preparing(preparation), Some(child))
-    };
-
-    let status = Status {
-        state: State::Running,
-        play_time: Duration::ZERO,
-        save_error: None,
-        picture: PictureSettings::default(),
-        vibration: run.vibration,
-    };
     let (requests, receiver) = calloop::channel::channel();
-    let (control, publisher) = control_socket_path()
-        .and_then(|path| Control::listen(&path, status, requests))
-        .status(Exit::FAILURE)?;
     let handle = event_loop.handle();
-    let (layers, child) = match child {
-        Some(child) => (None, child),
-        None => {
-            let (layers, child) = game.start().status(Exit::FAILURE)?;
-            (Some(layers), child)
-        }
+    let (stage, child, layers) = if game.environment.is_prepared() {
+        let (stage, child, layers) = game.start()?;
+        (stage, child, Some(layers))
+    } else {
+        let (stage, child) = game.prepare().status(Exit::FAILURE)?;
+        (stage, child, None)
     };
     let mut app = App {
         game,
@@ -175,14 +160,22 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         stage,
         child,
         exit: None,
-        status,
+        status: Status {
+            state: State::Running,
+            play_time: Duration::ZERO,
+            save_error: None,
+            picture: PictureSettings::default(),
+            vibration: run.vibration,
+        },
         running_since: None,
-        publisher,
+        control: None,
+        requests,
+        reports,
         signal: event_loop.get_signal(),
         handle: handle.clone(),
     };
     if app.layers.is_some() {
-        app.started();
+        app.started().status(Exit::FAILURE)?;
     }
 
     handle
@@ -211,6 +204,16 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
         .map_err(|e| e.error)
         .status(Exit::FAILURE)?;
     handle
+        .insert_source(
+            Generic::new(reported, Interest::READ, Mode::Level),
+            |_, _, app| {
+                app.reports.collect(app.play_time());
+                Ok(PostAction::Continue)
+            },
+        )
+        .map_err(|e| e.error)
+        .status(Exit::FAILURE)?;
+    handle
         .insert_source(Timer::from_duration(SYNC_INTERVAL), |_, (), app| {
             app.sync();
             TimeoutAction::ToDuration(SYNC_INTERVAL)
@@ -227,11 +230,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
             .status(Exit::FAILURE)?;
     }
     notify_stopping();
-    // The control socket stays open until the files are on the storage, so a
-    // pending call only ends with the process.
-    let exit = app.finish();
-    drop(control);
-    exit
+    app.finish()
 }
 
 impl Game {
@@ -260,32 +259,64 @@ impl Game {
         })
     }
 
+    /// Has Proton prepare the environment.
+    fn prepare(&self) -> anyhow::Result<(Stage, Child)> {
+        extend_start(PREPARATION_TIMEOUT);
+        let preparation = Preparation::new(self.scratch.path(), &std::env::current_exe()?)?;
+        let child = spawn(&mut preparation.prepare(&self.proton))?;
+        tracing::info!("preparing the environment");
+        Ok((Stage::Preparing(preparation), child))
+    }
+
     /// Mounts the layers and starts the game's program, in its own directory.
-    fn start(&self) -> anyhow::Result<(Layers, Child)> {
+    fn start(&self) -> Result<(Stage, Child, Layers), Failure> {
         let layers = Layers::mount(
             &self.environment,
             &self.content_dir,
             &self.saves,
             &self.scratch,
             &self.cache,
-        )?;
-        let directory = self.program.parent().unwrap_or(&self.content_dir);
-        let child = spawn(
-            self.proton
-                .run(layers.data())
-                .arg(&self.program)
-                .current_dir(directory),
-        )?;
-        Ok((layers, child))
+        )
+        .map_err(|error| Failure {
+            status: match SaveError::of(&error) {
+                SaveError::NoSpace => Exit::SaveFailed.status(),
+                SaveError::Failed => Exit::FAILURE,
+            },
+            error,
+        })?;
+        let start = || {
+            let watch = ServerWatch::new(layers.data())?;
+            let directory = self.program.parent().unwrap_or(&self.content_dir);
+            let child = spawn(
+                self.proton
+                    .run(layers.data())
+                    .arg(&self.program)
+                    .current_dir(directory),
+            )?;
+            anyhow::Ok((Stage::Playing(watch), child))
+        };
+        let (stage, child) = start().status(Exit::FAILURE)?;
+        Ok((stage, child, layers))
     }
 }
 
 impl App {
     /// The game's program was started.
-    fn started(&mut self) {
+    fn started(&mut self) -> anyhow::Result<()> {
+        let path = control_socket_path()?;
+        self.control = Some(Control::listen(&path, self.status, self.requests.clone())?);
         self.running_since = Some(Instant::now());
         notify_ready();
         tracing::info!("game started");
+        Ok(())
+    }
+
+    /// Time the game has been running, pauses excluded.
+    fn play_time(&self) -> Duration {
+        self.status.play_time
+            + self
+                .running_since
+                .map_or(Duration::ZERO, |since| since.elapsed())
     }
 
     /// Collects every process that has ended: as PID 1 of the unit, the engine
@@ -303,52 +334,47 @@ impl App {
         if self.exit.is_some() && !matches!(self.stage, Stage::Stopping) {
             return;
         }
-        if let Err(error) = self.advance(status) {
-            self.end(Err(Failure {
-                status: Exit::FAILURE,
-                error,
-            }));
+        if let Err(failure) = self.advance(status) {
+            self.end(Err(failure));
         }
     }
 
     /// Goes to the next stage, the child of this one having ended.
-    fn advance(&mut self, status: ExitStatus) -> anyhow::Result<()> {
+    fn advance(&mut self, status: ExitStatus) -> Result<(), Failure> {
         match std::mem::replace(&mut self.stage, Stage::Emptying) {
             Stage::Preparing(preparation) => {
-                anyhow::ensure!(
-                    status.success(),
-                    "Proton could not prepare the environment: {status}"
-                );
-                self.child = spawn(&mut preparation.settle(&self.game.proton))?;
+                succeeded(status, "Proton could not prepare the environment")?;
+                self.child =
+                    spawn(&mut preparation.settle(&self.game.proton)).status(Exit::FAILURE)?;
                 self.stage = Stage::Settling(preparation);
             }
             Stage::Settling(preparation) => {
-                self.game.environment.install(preparation)?;
+                succeeded(status, "the environment's registry may not be written")?;
+                self.game
+                    .environment
+                    .install(preparation)
+                    .status(Exit::FAILURE)?;
                 tracing::info!("environment prepared");
-                let (layers, child) = self.game.start()?;
+                let (stage, child, layers) = self.game.start()?;
                 self.layers = Some(layers);
                 self.child = child;
-                self.stage = Stage::Playing;
-                self.started();
+                self.stage = stage;
+                self.started().status(Exit::FAILURE)?;
             }
-            Stage::Playing => {
-                let data = self.data();
-                // The status is the program's, which may return any value; the
-                // script returns 1 for a failure of its own.
-                anyhow::ensure!(
-                    status.success() || server_listens(data)?,
-                    "Proton could not start the game: {status}"
-                );
+            Stage::Playing(mut watch) => {
+                if !status.success() && !watch.saw_server().status(Exit::FAILURE)? {
+                    succeeded(status, "Proton could not start the game")?;
+                }
                 tracing::info!(%status, "the game's first program ended");
-                self.child = spawn(&mut self.game.proton.server(data, Server::Wait))?;
+                self.child = spawn(&mut self.game.proton.server(self.data(), Server::Wait))
+                    .status(Exit::FAILURE)?;
             }
             Stage::Emptying => {
-                let exit = if crash::ended_the_game()? {
-                    Exit::Crashed
-                } else {
-                    Exit::Ended
-                };
-                self.end(Ok(exit));
+                succeeded(status, "cannot tell whether Windows programs are left")?;
+                let play_time = self.play_time();
+                self.reports.collect(play_time);
+                let crashed = self.reports.ended_the_game(play_time);
+                self.end(Ok(if crashed { Exit::Crashed } else { Exit::Ended }));
             }
             Stage::Stopping => self.signal.stop(),
         }
@@ -426,9 +452,8 @@ impl App {
             // pause, since Windows has none a game must obey.
             control::Command::Pause => {
                 self.sync();
-                if let Some(since) = self.running_since.take() {
-                    self.status.play_time += since.elapsed();
-                }
+                self.status.play_time = self.play_time();
+                self.running_since = None;
                 self.status.state = State::Paused;
                 tracing::info!("paused");
             }
@@ -454,11 +479,15 @@ impl App {
             self.status
                 .save_error
                 .get_or_insert_with(|| SaveError::of(&error));
-            self.publisher.publish_save_error(self.status.save_error);
+            if let Some((_, publisher)) = &self.control {
+                publisher.publish_save_error(self.status.save_error);
+            }
         }
     }
 
-    /// Leaves the player's files on the storage and nothing in the cache.
+    /// Leaves the player's files on the storage and nothing in the cache. The
+    /// control socket stays open until then, so that a pending call only ends
+    /// with the process.
     fn finish(mut self) -> Result<Exit, Failure> {
         self.sync();
         if let Some(layers) = self.layers.take()
@@ -477,6 +506,13 @@ impl App {
         tracing::info!(?exit, "exiting");
         Ok(exit)
     }
+}
+
+fn succeeded(status: ExitStatus, failure: &'static str) -> Result<(), Failure> {
+    if status.success() {
+        return Ok(());
+    }
+    Err(anyhow::anyhow!("{failure}: {status}")).status(Exit::FAILURE)
 }
 
 /// Connects as a Wayland client that never asks for anything.

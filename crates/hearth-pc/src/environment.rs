@@ -11,7 +11,7 @@ use std::process::Command;
 use anyhow::Context as _;
 
 use crate::crash;
-use crate::layers::{remove_tree, sync_file_system};
+use crate::layers::sync_file_system;
 use crate::proton::{Proton, Server};
 
 /// Changes when the engine prepares environments differently.
@@ -47,9 +47,12 @@ impl Environment {
         fs::create_dir_all(environments)
             .with_context(|| format!("cannot create {}", environments.display()))?;
         for entry in fs::read_dir(environments)? {
-            let path = entry?.path();
-            if path != self.path {
-                remove_tree(&path)?;
+            let entry = entry?;
+            // Out of its place in one step: deleted there, it could be left
+            // half gone and be used again after a rollback.
+            if entry.path() != self.path {
+                fs::rename(entry.path(), preparation.scratch.join(entry.file_name()))
+                    .with_context(|| format!("cannot remove {}", entry.path().display()))?;
             }
         }
         fs::remove_file(&preparation.registration)?;
@@ -72,6 +75,8 @@ impl Environment {
 /// An environment being prepared, apart from the one it will become.
 #[derive(Debug)]
 pub struct Preparation {
+    /// Where it is, deleted when the game ends.
+    scratch: PathBuf,
     data: PathBuf,
     registration: PathBuf,
 }
@@ -84,7 +89,11 @@ impl Preparation {
         let registration = data.join("crash.reg");
         fs::write(&registration, crash::registration(program)?)
             .with_context(|| format!("cannot write {}", registration.display()))?;
-        Ok(Preparation { data, registration })
+        Ok(Preparation {
+            scratch: scratch.to_owned(),
+            data,
+            registration,
+        })
     }
 
     /// Has Proton make the environment, and registers the engine in it.

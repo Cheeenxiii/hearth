@@ -122,6 +122,28 @@ fn the_environment_is_prepared_once_for_each_version_of_proton() -> TestResult {
 }
 
 #[test]
+fn an_interrupted_preparation_is_started_again() -> TestResult {
+    for (signal, status) in [("TERM", Some(0)), ("KILL", None)] {
+        let mut console = Console::new()?;
+        console.hold_preparation(true)?;
+        let mut game = console.play("ann", "")?;
+        wait_for(&console.path("log"))?;
+        assert!(
+            game.control().is_err(),
+            "a client sees an engine without a game"
+        );
+        game.signal(signal)?;
+        assert_eq!(game.wait()?.code(), status);
+        assert!(!console.path("cache/environments").exists());
+
+        console.hold_preparation(false)?;
+        assert_eq!(console.play("ann", "")?.status()?, 0);
+        assert_eq!(console.log().matches("prepared").count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_killed_engine_leaves_nothing_in_the_way_of_the_next() -> TestResult {
     let mut console = Console::new()?;
     let mut game = play_forever(&mut console)?;
@@ -161,7 +183,9 @@ fn a_crash_is_what_the_debugger_reports_whatever_the_status() -> TestResult {
     let engine = env!("CARGO_BIN_EXE_hearth-pc");
     let crash = format!("{engine} report-crash 32 152; exit 0");
     assert_eq!(console.play("ann", &crash)?.status()?, 3);
-    assert_eq!(console.play("ann", "exit 3")?.status()?, 0);
+    // The server is gone by the time the engine sees the program's status.
+    let quit = r#"rm "$SERVER/socket"; exit 3"#;
+    assert_eq!(console.play("ann", quit)?.status()?, 0);
     Ok(())
 }
 

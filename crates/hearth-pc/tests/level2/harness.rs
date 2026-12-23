@@ -70,6 +70,17 @@ impl Console {
         Ok(fs::write(self.path("log.broken"), "")?)
     }
 
+    /// Makes the preparation of an environment last until this is undone.
+    pub fn hold_preparation(&self, hold: bool) -> anyhow::Result<()> {
+        let path = self.path("log.slow");
+        if hold {
+            fs::write(path, "")?;
+        } else {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
     /// What the stand-ins noted, one word or two a line.
     pub fn log(&self) -> String {
         fs::read_to_string(self.path("log")).unwrap_or_default()

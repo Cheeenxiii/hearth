@@ -67,25 +67,27 @@ impl Scratch {
         let running = cache.join("running");
         fs::create_dir_all(&running)
             .with_context(|| format!("cannot create {}", running.display()))?;
+        // One engine at a time: a directory just created is not locked yet.
+        let parent = Directory::open(&running)?;
+        lock(&parent.0, FlockOperation::LockExclusive)?;
         for entry in fs::read_dir(&running)? {
             let path = entry?.path();
             let stale = File::open(&path)
-                .is_ok_and(|other| flock(&other, FlockOperation::NonBlockingLockExclusive).is_ok());
-            if stale {
-                remove_tree(&path)?;
+                .is_ok_and(|other| lock(&other, FlockOperation::NonBlockingLockExclusive).is_ok());
+            if stale && let Err(error) = remove_tree(&path) {
+                tracing::warn!("a game that was killed leaves files in the cache: {error:#}");
             }
         }
         let path = running.join(name);
         fs::create_dir(&path).with_context(|| format!("cannot create {}", path.display()))?;
-        let lock = File::open(&path)?;
-        flock(&lock, FlockOperation::NonBlockingLockExclusive)
-            .map_err(io::Error::from)
-            .context("cannot lock the game's directory in the cache")?;
+        let directory = File::open(&path)?;
+        lock(&directory, FlockOperation::NonBlockingLockExclusive)?;
+        lock(&parent.0, FlockOperation::Unlock)?;
         Ok(Scratch {
-            parent: Directory::open(&running)?,
+            parent,
             path,
             name: name.to_owned(),
-            _lock: lock,
+            _lock: directory,
         })
     }
 
@@ -262,6 +264,12 @@ fn attach(
         target,
         MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
     )
+}
+
+fn lock(directory: &File, operation: FlockOperation) -> anyhow::Result<()> {
+    flock(directory, operation)
+        .map_err(io::Error::from)
+        .context("cannot lock a directory of the cache")
 }
 
 /// Writes everything pending on the file system of `file` to the storage.

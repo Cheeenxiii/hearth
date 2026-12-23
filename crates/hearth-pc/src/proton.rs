@@ -1,11 +1,14 @@
 //! Proton's launch script and Wine's server, as child processes.
 
-use std::fs;
+use std::fs::{self, DirBuilder};
+use std::io::ErrorKind;
 use std::os::linux::fs::MetadataExt as _;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::Context as _;
+use inotify::{Inotify, WatchMask};
 use rustix::process::getuid;
 
 use crate::crash;
@@ -78,17 +81,51 @@ pub fn prefix(data: &Path) -> PathBuf {
     data.join("pfx")
 }
 
-/// Whether Wine's server listens for the environment `data`. It goes on for a
-/// few seconds after the last program.
-pub fn server_listens(data: &Path) -> anyhow::Result<bool> {
-    let prefix = prefix(data);
-    let metadata =
-        fs::metadata(&prefix).with_context(|| format!("cannot read {}", prefix.display()))?;
-    let socket = format!(
-        "/tmp/.wine-{}/server-{:x}-{:x}/socket",
-        getuid().as_raw(),
-        metadata.st_dev(),
-        metadata.st_ino()
-    );
-    Ok(Path::new(&socket).exists())
+/// Tells whether Wine ran in an environment. Proton's script ends with the
+/// status of the program, which may be any, and with 1 for a failure of its
+/// own: only a server that never came tells the second from the first.
+#[derive(Debug)]
+pub struct ServerWatch(Inotify);
+
+impl ServerWatch {
+    /// Watches from now on for the server of the environment `data`.
+    pub fn new(data: &Path) -> anyhow::Result<ServerWatch> {
+        let prefix = prefix(data);
+        let metadata =
+            fs::metadata(&prefix).with_context(|| format!("cannot read {}", prefix.display()))?;
+        // Where the server listens, which it creates for its user alone.
+        let directory = PathBuf::from(format!(
+            "/tmp/.wine-{}/server-{:x}-{:x}",
+            getuid().as_raw(),
+            metadata.st_dev(),
+            metadata.st_ino()
+        ));
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&directory)
+            .with_context(|| format!("cannot create {}", directory.display()))?;
+        let inotify = Inotify::init()?;
+        inotify
+            .watches()
+            .add(&directory, WatchMask::CREATE)
+            .with_context(|| format!("cannot watch {}", directory.display()))?;
+        Ok(ServerWatch(inotify))
+    }
+
+    /// Whether the server has listened, even if it is gone.
+    pub fn saw_server(&mut self) -> anyhow::Result<bool> {
+        let mut buffer = [0; 1024];
+        loop {
+            match self.0.read_events(&mut buffer) {
+                Ok(mut events) => {
+                    if events.any(|event| event.name.is_some_and(|name| name == "socket")) {
+                        return Ok(true);
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(false),
+                Err(error) => return Err(error).context("cannot read what Wine's server did"),
+            }
+        }
+    }
 }
