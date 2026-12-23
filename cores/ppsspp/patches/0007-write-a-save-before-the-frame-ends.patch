@@ -1,0 +1,65 @@
+Write a save before the frame ends
+
+The console's save dialog wrote its files on a thread of its own, and so did a
+game that writes more than 64 KB at once: they went on after retro_run, so a
+frontend that paused then could keep half a save and believe it whole. The thread
+that runs the game now writes them, before retro_run returns. The game is still
+told that it took the time the console takes.
+
+diff --git a/Core/Dialog/PSPSaveDialog.cpp b/Core/Dialog/PSPSaveDialog.cpp
+index 07ed871..a5e40c3 100755
+--- a/Core/Dialog/PSPSaveDialog.cpp
++++ b/Core/Dialog/PSPSaveDialog.cpp
+@@ -1260,12 +1260,7 @@ void PSPSaveDialog::StartIOThread() {
+ 	}
+ 
+ 	ioThreadStatus = SAVEIO_PENDING;
+-	ioThread = std::thread([this]() {
+-		SetCurrentThreadName("SaveIO");
+-
+-		AndroidJNIThreadContext jniContext;
+-		this->ExecuteIOAction();
+-	});
++	ExecuteIOAction();
+ }
+ 
+ int PSPSaveDialog::Shutdown(bool force) {
+diff --git a/Core/HLE/sceIo.cpp b/Core/HLE/sceIo.cpp
+index 32f19be..5e76e89 100644
+--- a/Core/HLE/sceIo.cpp
++++ b/Core/HLE/sceIo.cpp
+@@ -1236,28 +1236,14 @@ static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
+ 			return true;
+ 		}
+ 
+-		bool useThread = __KernelIsDispatchEnabled() && ioManagerThreadEnabled && size > IO_THREAD_MIN_DATA_SIZE;
+-		if (useThread) {
+-			// If there's a pending operation on this file, wait for it to finish and don't overwrite it.
+-			useThread = !ioManager.HasOperation(f->handle);
+-			if (!useThread) {
+-				ioManager.SyncThread();
+-			}
++		// If there's a pending operation on this file, wait for it to finish and don't overwrite it.
++		if (ioManager.HasOperation(f->handle)) {
++			ioManager.SyncThread();
+ 		}
+-		if (useThread) {
+-			AsyncIOEvent ev = IO_EVENT_WRITE;
+-			ev.handle = f->handle;
+-			ev.buf = (u8 *) data_ptr;
+-			ev.bytes = validSize;
+-			ev.invalidateAddr = 0;
+-			ioManager.ScheduleOperation(ev);
+-			return false;
++		if (GetIOTimingMethod() != IOTIMING_REALISTIC) {
++			result = (int)pspFileSystem.WriteFile(f->handle, (u8 *) data_ptr, validSize);
+ 		} else {
+-			if (GetIOTimingMethod() != IOTIMING_REALISTIC) {
+-				result = (int)pspFileSystem.WriteFile(f->handle, (u8 *) data_ptr, validSize);
+-			} else {
+-				result = (int)pspFileSystem.WriteFile(f->handle, (u8 *) data_ptr, validSize, us);
+-			}
++			result = (int)pspFileSystem.WriteFile(f->handle, (u8 *) data_ptr, validSize, us);
+ 		}
+ 		return true;
+ 	} else {

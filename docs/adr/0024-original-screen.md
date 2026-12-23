@@ -51,7 +51,7 @@ The game host owns the map from system id to screen, since it owns the picture. 
 
 A Game Boy Color plays the games of both consoles, so both have its screen; those of the Game Boy are drawn in greys, as their core gives them. authentic_gbc is drawn at its highest brightness: lower ones, closer to the console, darken a picture that has no sun to light it. Even so its stripes leave white with about 60 % of the light, which no shader can give back in SDR.
 
-Later systems bring their row: PSP (its colour shader and grid), Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
+Later rows: PSP (its colour shader and grid), Nintendo 64 (television, composite). A system without a row draws "Original screen" as "Soft".
 
 The colorburst phase from one line to the next is the console's: a PlayStation line lasts 3413 clocks of 1/15 of a cycle, 227 8/15 cycles. Its interlaced pictures of 480 lines are drawn as pictures of 480 lines, whose scanlines a television did not show; their look is unverified.
 

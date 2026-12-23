@@ -7,6 +7,7 @@ mod disc;
 
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
 use hearth_games::GameButton;
@@ -228,9 +229,11 @@ struct Change {
     code: &'static [u32],
 }
 
-/// Where the program begins to draw, its save made, and where it begins a frame.
+/// Where the program begins to draw, its save made, and where it begins and ends
+/// a frame.
 const DISPLAY: u32 = 0xB4;
 const FRAME: u32 = 0xFC;
+const FRAME_END: u32 = 0x194;
 
 #[rustfmt::skip]
 const QUIT: Change = Change { at: DISPLAY, code: &[
@@ -241,6 +244,12 @@ const QUIT: Change = Change { at: DISPLAY, code: &[
 const CRASH: Change = Change { at: DISPLAY, code: &[
     0x0000_0008, // jr zero                                   ; no memory there
     0x0000_0000, // nop
+] };
+
+/// The colour of the upper half goes up by one at each frame.
+#[rustfmt::skip]
+const COUNT: Change = Change { at: FRAME_END, code: &[
+    0x2631_0001, // addiu s1, s1, 1                           ; runs before the jump to the next frame
 ] };
 
 /// The program asks a question in a dialog of the console, which draws where the
@@ -443,7 +452,7 @@ fn run_until(machine: &mut Machine, expected: [Rgb; 3]) -> anyhow::Result<()> {
             }
             seen = Some(shown);
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(1));
     }
     bail!("expected {expected:02x?} within {LIMIT} frames, saw {seen:02x?}")
 }
@@ -539,7 +548,7 @@ fn ppsspp_runs_a_psp_game_and_finds_its_save_again() -> anyhow::Result<()> {
     let content = game(None);
     for run in [FIRST, AGAIN] {
         let mut game = start_game(&session, &content)?;
-        let client = game.connect()?;
+        game.connect()?;
         let size = ["width", "height"].map(|name| game_loaded_field(&game, name));
         let [Ok(width), Ok(height)] = size else {
             bail!("no size of the picture:\n{}", game.log());
@@ -550,10 +559,6 @@ fn ppsspp_runs_a_psp_game_and_finds_its_save_again() -> anyhow::Result<()> {
             .capture_until(expected)
             .with_context(|| format!("log:\n{}", game.log()))?;
         wait_until(|| is_saved(&session), "the save file")?;
-
-        client.pause()?;
-        client.resume()?;
-        session.capture_until(expected)?;
         game.signal(Signal::TERM)?;
         ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
         ensure!(is_saved(&session), "the save is gone after the game");
@@ -585,27 +590,83 @@ fn a_game_that_quits_ends() -> anyhow::Result<()> {
 fn a_game_that_crashes_is_a_crash() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
-    check_crash(&session, &game(Some(&CRASH)))?;
+    let mut game = start_game(&session, &game(Some(&CRASH)))?;
+    let status = game.wait_own_exit()?;
+    ensure!(
+        status.signal() == Some(libc::SIGABRT) && game.log().contains("The game crashed"),
+        "{status}; log:\n{}",
+        game.log()
+    );
     ensure!(is_saved(&session), "the save is gone");
     Ok(())
 }
 
-/// The core finds out on a thread of its own, once the host runs, that it cannot
-/// play a file.
+/// A disc whose program is not one is refused, as any file the core cannot play.
 #[test]
-fn a_game_that_cannot_start_is_a_crash() -> anyhow::Result<()> {
+fn a_disc_without_a_program_is_refused() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    check_crash(&Session::start()?, &disc::cso(&[0xA5; 0x1000]))
+    let session = Session::start()?;
+    let mut game = start_game(&session, &disc::cso(&[0xA5; 0x1000]))?;
+    ensure!(game.exit_code()? == 2, "log:\n{}", game.log());
+    Ok(())
 }
 
-fn check_crash(session: &Session, content: &[u8]) -> anyhow::Result<()> {
-    let mut game = start_game(session, content)?;
-    let status = game.wait_own_exit()?;
-    ensure!(
-        status.signal() == Some(libc::SIGABRT),
-        "{status}; log:\n{}",
-        game.log()
-    );
+/// A host that cannot open its window unloads the game before a first frame.
+#[test]
+fn a_psp_game_closes_before_its_first_frame() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    drop(Machine::load(CORE, FILE_NAME, game(None), Vec::new())?);
+    Ok(())
+}
+
+#[test]
+fn a_psp_game_pauses_and_resumes() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let game = start_game(&session, &game(Some(&COUNT)))?;
+    let client = game.connect()?;
+    let picture = picture();
+    let count = |frame: &Frame| frame.pixel(picture.x, picture.y);
+    let runs = || -> anyhow::Result<Rgb> {
+        let before = count(&session.capture()?);
+        session
+            .capture_until(|frame| ![BLACK, before].contains(&count(frame)))
+            .map(|frame| count(&frame))
+    };
+    runs()?;
+    client.pause()?;
+    // The last frame may still be on its way to the screen.
+    std::thread::sleep(Duration::from_millis(200));
+    let paused = count(&session.capture()?);
+    std::thread::sleep(Duration::from_millis(200));
+    ensure!(count(&session.capture()?) == paused, "it runs while paused");
+    client.resume()?;
+    runs()?;
+    Ok(())
+}
+
+/// The game runs one frame for each the host asks for, and none on its own: a
+/// paused game does nothing.
+#[test]
+fn a_psp_game_waits_for_the_host() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut machine = Machine::load(CORE, FILE_NAME, game(Some(&COUNT)), Vec::new())?;
+    let mut count = |frames| -> anyhow::Result<u32> {
+        machine.run(frames)?;
+        let (_, pixels) = machine.drawn()?.context("no picture")?;
+        let [red, green, _] = pixels[0];
+        Ok(u32::from(red) | u32::from(green) << 8)
+    };
+    let mut last = count(30)?;
+    for frames in [1, 1, 5] {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = count(frames)?;
+        ensure!(
+            now == last + frames as u32,
+            "{frames} frames: {last}, {now}"
+        );
+        last = now;
+    }
     Ok(())
 }
 

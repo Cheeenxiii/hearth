@@ -3,10 +3,28 @@ Tell the frontend how the game ended
 A game that quits, as by the console's own menu, went on as a black picture, and
 so did one that crashes, in the state the core keeps for its debugger. One that
 cannot start asked the frontend to shut down, which it cannot tell from a game
-that quits. The first now asks for that, and the other two are crashes.
+that quits. The first now asks for that, the second is a crash, and
+retro_load_game fails for the third: it waits for the boot, which went on behind
+it and crashed the frontend that unloaded the game before its first frame.
 
+diff --git a/Core/System.cpp b/Core/System.cpp
+index 9881887..2b9c90c 100644
+--- a/Core/System.cpp
++++ b/Core/System.cpp
+@@ -755,6 +755,11 @@ void PSP_Shutdown(bool success) {
+ 
+ 	_assert_(g_bootState != BootState::Failed);
+ 
++	// Nobody has asked yet whether the boot was over.
++	if (g_loadingThread.joinable()) {
++		g_loadingThread.join();
++	}
++
+ 	Core_Stop();
+ 
+ 	if (g_Config.bFuncHashMap) {
 diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
-index 4fb6aa8..18f01bb 100644
+index 4fb6aa8..058fc0d 100644
 --- a/libretro/libretro.cpp
 +++ b/libretro/libretro.cpp
 @@ -6,6 +6,7 @@
@@ -50,19 +68,47 @@ index 4fb6aa8..18f01bb 100644
  
     struct retro_core_option_display option_display;
  
-@@ -1710,9 +1720,8 @@ void retro_run(void)
+@@ -1566,9 +1576,6 @@ bool retro_load_game(const struct retro_game_info *game)
+ 
+    set_variable_visibility();
+ 
+-   // NOTE: At this point we haven't really booted yet, but "in-game" we'll just keep polling
+-   // PSP_InitUpdate until done.
+-
+    // Launch the init process.
+    if (!PSP_InitStart(coreParam)) {
+       g_bootErrorString = coreParam.errorString;
+@@ -1578,6 +1585,17 @@ bool retro_load_game(const struct retro_game_info *game)
+       return false;
+    }
+ 
++   // The rest of the boot needs the context of the frontend, so it is left to
++   // the first retro_run.
++   while (PSP_GetBootState() == BootState::Booting)
++      sleep_ms(1, "libretro-boot-poll");
++   if (PSP_GetBootState() == BootState::Failed) {
++      PSP_InitUpdate(&g_bootErrorString);
++      dprintf(STDERR_FILENO, "The game cannot start: %s\n", g_bootErrorString.c_str());
++      g_pendingBoot = false;
++      return false;
++   }
++
+    return true;
+ }
+ 
+@@ -1710,9 +1728,8 @@ void retro_run(void)
        switch (state) {
        case BootState::Failed:
           g_pendingBoot = false;
 -         ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
 -         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
 -         return;
-+         dprintf(STDERR_FILENO, "The game cannot start: %s\n", g_bootErrorString.c_str());
++         dprintf(STDERR_FILENO, "The game cannot be drawn: %s\n", g_bootErrorString.c_str());
 +         abort();
        case BootState::Booting:
           // Not done yet. Do maintenance stuff and bail.
           retro_input();
-@@ -1741,6 +1750,12 @@ void retro_run(void)
+@@ -1741,6 +1758,12 @@ void retro_run(void)
        }
     }
  

@@ -110,6 +110,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "Meta Platforms, Inc. and affiliates"
 SPDX-License-Identifier = "BSD-3-Clause"
 
+# The licence of the font PPSSPP's dialogs are drawn in, which its source leaves out.
+[[annotations]]
+path = "cores/ppsspp/licenses/roboto-condensed.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2011 The Roboto Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
 # Changes to BlastEm, whose licence they take.
 [[annotations]]
 path = "cores/blastem/patches/**"

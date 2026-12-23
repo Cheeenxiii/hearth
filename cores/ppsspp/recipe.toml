@@ -12,8 +12,8 @@ submodules = true
 # and SFMT (BSD-3-Clause), udis86 and xxHash (BSD-2-Clause), armips, Lua, sol,
 # rcheevos, RapidJSON, pugixml, gason, CityHash, the Vulkan memory allocator,
 # libretro-common and the RISC-V and LoongArch disassemblers (MIT), zlib
-# (Zlib), libpng (Libpng), minimp3 (CC0-1.0), and the LZMA SDK, AES, SHA-1 and
-# jpge (public domain).
+# (Zlib), libpng (Libpng), tinyformat (BSL-1.0), minimp3 (CC0-1.0), and the LZMA
+# SDK, AES, SHA-1 and jpge (public domain).
 #
 # The FFmpeg libraries in the source are binaries: the build removes them and
 # makes its own from the same submodule, with the decoders of the console's
@@ -24,14 +24,14 @@ submodules = true
 # the source are built in (ADR 0022).
 #
 # The letters of the console's own dialogs are drawn at the end, from the source's
-# Roboto Condensed (Apache-2.0), by a tool that is no part of the core. It needs
+# Roboto Condensed (OFL-1.1), by a tool that is no part of the core. It needs
 # FreeType, and a little of the source: the linker drops the rest of these files,
 # with what they would need.
 #
 # CMake asks for dependency files, which the notices need, from the C and C++
 # compilers only: `-MMD` asks the assembler's for its own. The tests of armips
 # hold an object that is not of this build, and are removed.
-license = "GPL-2.0-or-later AND GPL-3.0-or-later AND GPL-3.0-only AND LGPL-2.1-or-later AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Libpng AND CC0-1.0 AND LicenseRef-public-domain"
+license = "GPL-2.0-or-later AND GPL-3.0-or-later AND GPL-3.0-only AND LGPL-2.1-or-later AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Libpng AND BSL-1.0 AND OFL-1.1 AND CC0-1.0 AND LicenseRef-public-domain"
 build = [
     ["rm", "-rf", "ffmpeg/linux", "ext/armips/Tests"],
     [
@@ -103,11 +103,14 @@ license_files = [
 # which the project's README and its other files state. The disassembler has
 # terms of its own.
 unverified = [
+    "Common/Arm64Emitter.cpp",
     "Common/ArmCPUDetect.cpp",
+    "Common/ArmCommon.h",
     "Common/ArmEmitter.cpp",
     "Common/ArmEmitter.h",
     "Common/CPUDetect.cpp",
     "Common/CPUDetect.h",
+    "Common/CodeBlock.h",
     "Common/FakeCPUDetect.cpp",
     "Common/FakeEmitter.h",
     "Common/LoongArchCPUDetect.cpp",
