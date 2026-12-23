@@ -8,6 +8,7 @@
 mod app;
 mod audio;
 mod control;
+mod discs;
 mod input;
 mod libretro;
 mod multitap;
@@ -36,6 +37,7 @@ use tracing_subscriber::prelude::*;
 use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
+use crate::discs::DiscStatus;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
 use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::multitap::Multitaps;
@@ -311,6 +313,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         events,
         screens,
     } = display;
+    let discs = DiscStatus::of(&mut core);
     let (requests, receiver) = calloop::channel::channel();
     let socket = control_socket_path().status(STATUS_FAILURE)?;
     let initial = Status {
@@ -319,6 +322,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         save_error: saves.error(),
         picture,
         vibration: cli.vibration,
+        discs,
     };
     let (control, publisher) =
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
