@@ -46,10 +46,13 @@ use crate::video::{Cache, Game, Kind, Picture, PictureSettings, Presentation, Sp
 
 /// How long the service manager waits for a sign of life before it kills the
 /// game: a crashed game can keep its core in a frame for ever. It is asked for
-/// once the game is ready, and does not run while the unit is frozen. It is
-/// longer than the compositor's own: a game that waits for a compositor that
-/// hangs loses its connection first, and writes its save.
+/// once the game is ready, and does not run while the unit is frozen. The
+/// compositor's own is 5 s: a game that waits for one that hangs sees it end
+/// first, and writes its save.
 const WATCHDOG: Duration = Duration::from_secs(10);
+/// Time between two signs of life: a game that hangs just before one still
+/// has nearly the whole of [`WATCHDOG`].
+const PING_PERIOD: Duration = Duration::from_secs(1);
 
 /// Name of the control socket in the unit's runtime directory.
 const CONTROL_SOCKET: &str = "game.sock";
@@ -361,9 +364,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     // From the loop itself, so that a core that never returns from a frame
     // stops the pings.
     handle
-        .insert_source(Timer::from_duration(WATCHDOG / 2), |_, _, _| {
+        .insert_source(Timer::from_duration(PING_PERIOD), |_, _, _| {
             notify(&[NotifyState::Watchdog]);
-            TimeoutAction::ToDuration(WATCHDOG / 2)
+            TimeoutAction::ToDuration(PING_PERIOD)
         })
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;

@@ -8,6 +8,8 @@
 //! save data, its lower half shows a stripe for each button held, and the lower
 //! screen shows the touched cell in white.
 
+use std::os::unix::process::ExitStatusExt as _;
+
 use anyhow::{Context as _, ensure};
 use hearth_games::GameButton;
 use rustix::process::Signal;
@@ -149,9 +151,10 @@ const FILE_SYSTEM: usize = 0xA00;
 const FILE_SYSTEM_HEADER: usize = 0x200;
 
 /// The program keeps the signature in its save data, has the sound processor
-/// play a tone, then paints both screens into video memory for ever. In r4 and r6 it holds sessions, in r7 the
-/// colour that tells whether it found the signature, in r8 the state of the
-/// buttons and the touch screen, and in r11 its thread's command buffer.
+/// play a tone, then paints both screens into video memory for ever. In r4 and
+/// r6 it holds sessions, in r7 the colour that tells whether it found the
+/// signature, in r8 the state of the buttons and the touch screen, and in r11
+/// its thread's command buffer.
 #[rustfmt::skip]
 const PROGRAM: [u32; 344] = [
     0xEE1D_BF70, // 000 start: mrc p15, 0, r11, c13, c0, 3
@@ -507,6 +510,31 @@ const PROGRAM: [u32; 344] = [
     0x0001_0000, // 55c
 ];
 
+/// Where the program jumps back to its loop, after it painted.
+const LOOP_END: usize = 0x234;
+
+/// System calls that end the program: ExitProcess, and Break, which a game
+/// makes when it finds that it went wrong.
+const EXIT: u32 = 0xEF00_0003;
+const BREAK: u32 = 0xEF00_003C;
+
+/// The game, which ends with the system call `end` once it has painted.
+fn ending(end: u32) -> Vec<u8> {
+    let mut image = cxi();
+    write_words(
+        &mut image[FILE_SYSTEM + FILE_SYSTEM_HEADER + LOOP_END..],
+        &[end],
+    );
+    image
+}
+
+/// The game without its program.
+fn hollow() -> Vec<u8> {
+    let mut image = cxi();
+    image[FILE_SYSTEM..][..8].copy_from_slice(b"nothing\0");
+    image
+}
+
 /// The executable image: a header, the extended header that describes the
 /// program to the console's loader, and a file system that holds the program
 /// alone. Its signatures and hashes stay empty: the core does not check them.
@@ -774,25 +802,60 @@ fn wait_for(session: &Session, game: &Game, saved: bool, two_outputs: bool) -> a
         .with_context(|| format!("log:\n{}", game.log()))
 }
 
+/// Starts the game host on the file as the shell does.
+fn start_game(session: &Session, content: &[u8]) -> anyhow::Result<Game> {
+    let arguments = manifest_arguments(CORE)?;
+    session.start_game(&Launch {
+        core: &core_library(CORE)?,
+        system: "3ds",
+        file_name: FILE_NAME,
+        content,
+        options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
+        cache: None,
+    })
+}
+
+/// Exiting is how a game goes back to the console's menu.
+#[test]
+fn a_3ds_game_that_exits_ends() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    let mut game = start_game(&session, &ending(EXIT))?;
+    let status = game.wait_own_exit()?;
+    ensure!(status.success(), "{status}; log:\n{}", game.log());
+    Ok(())
+}
+
+/// The shell tells the player of a crash.
+#[test]
+fn a_3ds_game_that_crashes_or_cannot_start_is_a_crash() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let session = Session::start()?;
+    for (content, reason) in [
+        (ending(BREAK), "The game crashed"),
+        (hollow(), "The game cannot start"),
+    ] {
+        let mut game = start_game(&session, &content)?;
+        let status = game.wait_own_exit()?;
+        ensure!(
+            status.signal() == Some(libc::SIGABRT) && game.log().contains(reason),
+            "{status}; log:\n{}",
+            game.log()
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn azahar_runs_a_3ds_game_on_one_and_two_outputs() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let library = core_library(CORE)?;
-    let arguments = manifest_arguments(CORE)?;
     let session = Session::start()?;
     let saves = session.save_dir()?;
     let saved_file =
         || std::fs::read(saves.join("core").join(SAVE_FILE)).is_ok_and(|file| file == SIGNATURE);
-    let launch = Launch {
-        core: &library,
-        system: "3ds",
-        file_name: FILE_NAME,
-        content: &cxi(),
-        options: &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
-        cache: None,
-    };
+    let content = cxi();
 
-    let mut first = session.start_game(&launch)?;
+    let mut first = start_game(&session, &content)?;
     let client = first.connect()?;
     wait_for(&session, &first, false, false)?;
     wait_until(saved_file, "the save file")?;
@@ -803,7 +866,7 @@ fn azahar_runs_a_3ds_game_on_one_and_two_outputs() -> anyhow::Result<()> {
     first.signal(Signal::TERM)?;
     ensure!(first.exit_code()? == 0, "log:\n{}", first.log());
 
-    let mut second = session.start_game(&launch)?;
+    let mut second = start_game(&session, &content)?;
     second.connect()?;
     wait_for(&session, &second, true, false)?;
     session.connect_external()?;

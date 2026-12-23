@@ -5,8 +5,8 @@
 //! names; a package gives its own. A candidate whose file name and size match the source
 //! of a game installed earlier is marked as already on the console (a heuristic: the copy
 //! decides by game id). A game its console's keys still protect is refused from its
-//! headers, before the player chooses it. Covers are found by name, as [`crate::cover`] describes, and read
-//! only when shown.
+//! headers, before the player chooses it. Covers are found by name, as [`crate::cover`]
+//! describes, and read only when shown.
 
 use std::collections::HashSet;
 use std::fs;

@@ -344,8 +344,9 @@ kills the unit, which is a crash. It does not count the time the unit is
 frozen (systemd 258 or later, by its source; the image has 262), and starts
 again from zero when the unit is thawed. An engine that asks for nothing is
 never ended this way. `hearth-emu` asks for 10 s, since a crashed game can keep
-its core in a frame for ever; the compositor's own watchdog is shorter, so a
-compositor that hangs is ended before the game that waits for it.
+its core in a frame for ever, and gives a sign of life every second. The
+compositor's own watchdog is 5 s, so a compositor that hangs is ended before the
+game that waits for it.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and

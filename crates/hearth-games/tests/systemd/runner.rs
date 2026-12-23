@@ -835,21 +835,25 @@ impl Run {
     }
 
     /// systemd ends an engine that asked to be watched and gives no sign of life, but not
-    /// while the game is paused.
+    /// while the game is paused, and only after the whole time once it is resumed.
     async fn watched(&mut self) {
         let outcome = async {
             let game = self.start(&["--watchdog-ms", "3000"]).await.map_err(fail)?;
             self.pause_with(&game, PausedSave::Written).await?;
             async_io::Timer::after(Duration::from_secs(5)).await;
             self.expect_state(&game, GameState::Frozen).await?;
+            let resumed = Instant::now();
             game.resume(None).await.map_err(fail)?;
             self.expect_state(&game, GameState::Running).await?;
-            match within(Duration::from_secs(6), game.ended())
+            let exit = within(Duration::from_secs(6), game.ended())
                 .await?
-                .map_err(fail)?
-            {
-                Exit::Crashed(Termination::Signal(9)) => self.no_unit_left(),
-                exit => Err(format!("exit {exit:?}")),
+                .map_err(fail)?;
+            let lived = resumed.elapsed();
+            match exit {
+                Exit::Crashed(Termination::Signal(9)) if lived > Duration::from_secs(2) => {
+                    self.no_unit_left()
+                }
+                exit => Err(format!("exit {exit:?} after {lived:?}")),
             }
         }
         .await;

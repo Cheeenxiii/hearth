@@ -271,8 +271,9 @@ fn pause_stops_the_game_and_its_sound() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Twice as often as the 10 s that `hearth-emu` asks the service manager for.
-const PING_PERIOD: Duration = Duration::from_secs(5);
+/// The time after which the service manager ends a game without a sign of life,
+/// as `hearth-emu` asks for it.
+const WATCHDOG: Duration = Duration::from_secs(10);
 
 #[test]
 fn a_running_and_a_paused_game_ping_the_watchdog_they_ask_for() -> anyhow::Result<()> {
@@ -285,8 +286,11 @@ fn a_running_and_a_paused_game_ping_the_watchdog_they_ask_for() -> anyhow::Resul
         if paused {
             client.pause()?;
         }
-        let ping = game.notification(Instant::now() + PING_PERIOD + Duration::from_secs(2))?;
-        ensure!(ping.as_deref() == Some("WATCHDOG=1"), "{ping:?}");
+        // One sign of life may have been sent before the pause.
+        for _ in 0..3 {
+            let ping = game.notification(Instant::now() + WATCHDOG / 2)?;
+            ensure!(ping.as_deref() == Some("WATCHDOG=1"), "{ping:?}");
+        }
     }
     Ok(())
 }
@@ -299,8 +303,11 @@ fn a_game_that_never_ends_a_frame_stops_pinging_the_watchdog() -> anyhow::Result
     game.wait_notification("READY=1")?;
     game.wait_notification("WATCHDOG_USEC=10000000")?;
     game.show()?;
-    let ping = game.notification(Instant::now() + PING_PERIOD * 2)?;
-    ensure!(ping.is_none(), "{ping:?}");
+    // The game hangs at its second second.
+    let hung = Instant::now() + WATCHDOG;
+    while let Some(ping) = game.notification(Instant::now() + WATCHDOG)? {
+        ensure!(ping == "WATCHDOG=1" && Instant::now() < hung, "{ping:?}");
+    }
     Ok(())
 }
 

@@ -2,22 +2,24 @@ systems = ["3ds"]
 source = "https://github.com/azahar-emu/azahar"
 commit = "47578f8e8a46557774abd4d3b50d8b60d27ba694"
 submodules = true
-# Azahar is GPL-2.0-or-later, and GPL-3.0-or-later in its newer files. The
-# build includes faad2 (GPL-2.0-or-later), SoundTouch (LGPL-2.1-or-later),
-# teakra, fmt, ENet, mcl, Zydis, robin-map, microtar, cpp-httplib, JSON for
-# Modern C++, libretro-common, glad and texture filters (MIT), Zstandard,
-# Xbyak, nihstro, inih and GameMode's client (BSD-3-Clause), xxHash and dds-ktx
-# (BSD-2-Clause), Boost and Crypto++ (BSL-1.0, the latter with public-domain
-# code), dynarmic (0BSD) and LodePNG (Zlib). JSON for Modern C++ takes some code
-# from Abseil (Apache-2.0). Azahar's free replacements for the console's archives
-# draw their font from Montserrat and GNU Unifont (OFL-1.1).
+# Azahar is GPL-2.0-or-later, and GPL-3.0-or-later in its newer files. The build
+# includes faad2 (GPL-2.0-or-later), SoundTouch (LGPL-2.1-or-later), teakra,
+# fmt, ENet, mcl, Zydis, robin-map, microtar, cpp-httplib, JSON for Modern C++,
+# libretro-common, glad and texture filters (MIT), Zstandard, Xbyak, nihstro,
+# inih and GameMode's client (BSD-3-Clause), xxHash and dds-ktx (BSD-2-Clause),
+# Boost and Crypto++ (BSL-1.0, the latter with public-domain code and, in its
+# Poly1305, code of CRYPTOGAMS under BSD-3-Clause), dynarmic (0BSD) and LodePNG
+# (Zlib). JSON for Modern C++ takes some code from Abseil (Apache-2.0). The free
+# replacement for the console's shared font is drawn from Montserrat (OFL-1.1)
+# and GNU Unifont 10.0.05 (GPL-2.0-or-later, with its exception for embedding).
 #
 # ENABLE_BUILTIN_KEYBLOB=OFF leaves out the console's keys, so the core runs
 # decrypted games only. The patches leave out what has no option: the
 # certificates and the private key of a retail console, the interpreter whose
-# floating-point code is GPL-2.0-only, LibreSSL, whose licence includes
-# OpenSSL's, the emulator's name as the player's name, and the calibration data,
-# firmware tables and identifiers copied from a console.
+# floating-point code is GPL-2.0-only and the header that comes with it,
+# LibreSSL, whose licence includes OpenSSL's, the emulator's name as the
+# player's name, and the calibration data, firmware tables and identifiers
+# copied from a console.
 #
 # USING_GLES makes the core ask for OpenGL ES 3.2, the client API of the host's
 # own contexts, instead of OpenGL 4.3: EGL shares textures within one API only.
@@ -78,6 +80,8 @@ license_files = [
     "externals/zstd/LICENSE",
 ]
 unverified = [
+    "externals/open_source_archives/include/bad_word_list.app.romfs.h",
+    "externals/open_source_archives/include/country_list.app.romfs.h",
+    "externals/open_source_archives/include/mii.app.romfs.h",
     "externals/open_source_archives/include/shared_font.app.romfs.h",
-    "src/core/arm/skyeye_common/vfp/asm_vfp.h",
 ]
