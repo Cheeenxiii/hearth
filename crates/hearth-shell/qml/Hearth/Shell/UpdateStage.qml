@@ -10,7 +10,7 @@ StageTemplate {
     required property bool showsFocus
 
     // The step, its version and its failure show until the stage has faded out.
-    property int step: Shell.UpdateStageFound
+    property int step: Shell.UpdateStageWaiting
     property string version
     property int end: Shell.NoEnd
     readonly property var labels: {
@@ -21,6 +21,7 @@ StageTemplate {
         case Shell.UpdateStageReady:
             return [qsTr("Restart"), qsTr("Later")];
         case Shell.UpdateStageStopped:
+            //: Closes a screen that has nothing more to do.
             return [qsTr("OK")];
         default:
             return [];
@@ -42,8 +43,17 @@ StageTemplate {
         ];
     }
 
-    // The subject of the failure.
-    icon: step !== Shell.UpdateStageStopped ? "" : end === Shell.UpdateNotWritten ? "hard-drive" : "usb"
+    // What the stage waits for, or the subject of the failure.
+    icon: {
+        switch (step) {
+        case Shell.UpdateStageWaiting:
+            return "usb";
+        case Shell.UpdateStageStopped:
+            return end === Shell.UpdateNotWritten ? "hard-drive" : "usb";
+        default:
+            return "";
+        }
+    }
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:
@@ -58,6 +68,13 @@ StageTemplate {
     }
     body: {
         switch (step) {
+        case Shell.UpdateStageWaiting:
+            if (shell.updateDamaged)
+                return Strings.updateEnd(Shell.UpdateFilesDamaged);
+            if (shell.consoleVersion === "")
+                return qsTr("Plug in a USB drive that holds an update.");
+            //: %1 is the version of the system of the console.
+            return qsTr("Plug in a USB drive that holds an update. This console has version %1.").arg(shell.consoleVersion);
         case Shell.UpdateStageApplying:
             return qsTr("Keep the USB drive connected until the update is ready.");
         case Shell.UpdateStageReady:

@@ -21,6 +21,9 @@ pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 /// User unit of the shell.
 pub const SHELL_UNIT: &str = "hearth-shell.service";
 
+/// User unit of the recovery client, which takes the shell's place once it has failed for good.
+pub const RECOVERY_UNIT: &str = "hearth-recovery.service";
+
 /// System unit that runs the player's session.
 const SESSION_UNIT: &str = "hearth-session.service";
 
@@ -206,6 +209,10 @@ pub enum Scenario {
     /// update is being written; the same version then boots as in `boot`, without the
     /// player's data, and the player goes through the first boot again.
     FactoryReset,
+    /// The shell cannot draw, and reaches its start limit. With a gamepad, the player has the
+    /// recovery client erase everything; the same version then boots as in `boot`, without
+    /// the player's data, with a shell that starts, and the player goes through the first boot.
+    Recovery,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -293,7 +300,7 @@ impl Scenario {
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || self == Self::Install
+            || matches!(self, Self::Install | Self::Recovery)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
 
@@ -362,6 +369,8 @@ pub struct Observations {
     pub compositor_unit: UnitEvents,
     /// What the user manager reported of the shell unit.
     pub shell_unit: UnitEvents,
+    /// The user manager began to start the recovery client.
+    pub recovery_started: bool,
     /// Times the system manager restarted the whole session.
     pub session_restarts: u32,
     /// What the system manager reported in each boot, in order of first entry.
@@ -743,6 +752,8 @@ impl Observations {
             self.games
                 .error
                 .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
+        } else if entry.text("USER_UNIT") == Some(RECOVERY_UNIT) {
+            self.recovery_started = true;
         } else if !self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
             self.shell_unit.record(SHELL_UNIT, entry);
         }
@@ -963,7 +974,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Boot => session(machine, observations, &complete, 1),
-        Scenario::FactoryReset => {
+        Scenario::FactoryReset | Scenario::Recovery => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -1079,6 +1090,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 if events.starts > starts {
                     return Verdict::Failed(format!("{unit} started more than {}", times(starts)));
                 }
+            }
+            if observations.recovery_started {
+                return Verdict::Failed(RECOVERY_STARTED.to_owned());
             }
             if observations.runs.len() > 2 {
                 return Verdict::Failed("the compositor started more than twice".to_owned());
@@ -1210,7 +1224,7 @@ fn interrupted(observations: &Observations) -> Verdict {
     Verdict::Passed
 }
 
-/// Decides the boots of the factory reset scenario: the installed version twice, without the
+/// Decides the boots of the scenarios that erase everything: the installed version twice, without the
 /// player's data each time.
 fn reset(observations: &Observations) -> Verdict {
     match observations.boots.as_slice() {
@@ -1265,6 +1279,9 @@ fn session(
             });
         }
     }
+    if observations.recovery_started {
+        return Verdict::Failed(RECOVERY_STARTED.to_owned());
+    }
     if observations.runs.len() > 1 {
         return Verdict::Failed("the compositor started more than once".to_owned());
     }
@@ -1278,6 +1295,8 @@ fn session(
         Verdict::Passed
     }
 }
+
+const RECOVERY_STARTED: &str = "hearth-recovery.service started for a shell that restarts";
 
 fn times(count: u32) -> String {
     match count {
@@ -3026,6 +3045,14 @@ mod tests {
             ),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
         ));
+        let recovery = unit_event(RECOVERY_UNIT, UNIT_STARTED_MESSAGE_ID, "done");
+        assert_eq!(
+            verdict(
+                Scenario::ShellKilled,
+                &killed(vec![shell_started(), recovery])
+            ),
+            Verdict::Failed(RECOVERY_STARTED.to_owned())
+        );
         assert!(matches!(
             verdict(Scenario::Play, &played(vec![shell_failed()])),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")

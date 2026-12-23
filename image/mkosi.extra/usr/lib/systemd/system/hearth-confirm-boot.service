@@ -15,5 +15,5 @@ Type=oneshot
 RemainAfterExit=yes
 User=hearth
 Environment=XDG_RUNTIME_DIR=/run/user/1000
-# Returns once the shell has shown its first screen, or has failed.
+# Returns once the shell has shown its first screen, or has failed for good.
 ExecStart=/usr/bin/systemctl --user start hearth-shell.service

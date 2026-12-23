@@ -149,7 +149,8 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::Rollback
         | Scenario::PowerCuts
         | Scenario::Install
-        | Scenario::FactoryReset => &[GAMEPAD_BINARY],
+        | Scenario::FactoryReset
+        | Scenario::Recovery => &[GAMEPAD_BINARY],
         Scenario::Wireless => &[
             RADIOS_BINARY,
             RADIOS_GAMEPAD,
@@ -276,6 +277,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::PowerCuts => "update".to_owned(),
         Scenario::Install => "install".to_owned(),
         Scenario::FactoryReset => "factory-reset".to_owned(),
+        Scenario::Recovery => "recover".to_owned(),
         Scenario::InputPlumberKilled => {
             format!("kill-input-plumber /run/payload/{PLAY_RECORDING}")
         }
@@ -478,6 +480,9 @@ ExecStart=/run/payload/{RADIOS_BINARY}
 const ON_TRIAL: &str =
     "/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 
+/// The condition of a boot that did not carry out a factory reset.
+const NOT_RESET: &str = "!/run/systemd/factory-reset-complete";
+
 /// File among the player's data that tells that the update was applied, or is about to be.
 const UPDATE_APPLIED: &str = "/var/lib/hearth/.vm-update-applied";
 
@@ -567,17 +572,24 @@ ExecStop=/usr/bin/sh -c 'for kernel in /boot/EFI/Linux/hearth_*+3*.efi; do [ -s 
 /// File that tells that the first update was lost.
 const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 
-/// System unit of the rollback scenario: leaves the shell without a graphics driver while the
-/// version is on trial, so that it starts and ends before its first frame.
+/// System unit that leaves the shell without a graphics driver, so that it starts and ends
+/// before its first frame: while the version is on trial in the rollback scenario, until the
+/// factory reset in the recovery one.
 const BREAK_SHELL_SERVICE: &str = "hearth-vm-break-shell.service";
 
-fn break_shell_unit() -> String {
+fn break_shell_unit(scenario: Scenario) -> String {
+    let condition = if scenario == Scenario::Rollback {
+        ON_TRIAL
+    } else {
+        NOT_RESET
+    };
     format!(
         "\
 [Unit]
-Description=Keep the shell of a version on trial from drawing (VM rollback scenario)
+Description=Keep the shell from drawing (VM {scenario} scenario)
 ConditionPathExists=!/etc/initrd-release
-ConditionPathExists={ON_TRIAL}
+ConditionPathExists={condition}
+After=systemd-factory-reset-complete.service
 Before=hearth-session.service
 
 [Service]
@@ -686,7 +698,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
             credentials.push(if scenario == Scenario::Rollback {
                 Credential::new(
                     format!("systemd.extra-unit.{BREAK_SHELL_SERVICE}"),
-                    break_shell_unit(),
+                    break_shell_unit(scenario),
                 )
             } else {
                 Credential::new(
@@ -721,6 +733,22 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                     user_unit_tmpfiles(WRITE_UPDATE_UNIT, &write_update_unit()),
                 ]
                 .concat(),
+            ),
+        ]),
+        Scenario::Recovery => credentials.extend([
+            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+            Credential::new(
+                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                gamepad_unit(scenario, machine),
+            ),
+            Credential::new(format!("systemd.extra-unit.{VERSION_UNIT}"), version_unit()),
+            Credential::new(
+                format!("systemd.extra-unit.{BREAK_SHELL_SERVICE}"),
+                break_shell_unit(scenario),
+            ),
+            Credential::new(
+                "tmpfiles.extra",
+                session_unit_tmpfiles(DATA_UNIT, &data_unit()),
             ),
         ]),
         Scenario::Install => credentials.extend([
@@ -854,7 +882,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                 " systemd.wants={VERSION_UNIT} systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Rollback => {
+        Scenario::Rollback | Scenario::Recovery => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={VERSION_UNIT} systemd.wants={BREAK_SHELL_SERVICE} \

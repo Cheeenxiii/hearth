@@ -117,6 +117,7 @@ QtObject {
     readonly property real scrollIndicatorRadius: 2 * unit
     readonly property real playerDot: 40 * unit
     readonly property real readingWidth: 1040 * unit
+    readonly property real bootMessageWidth: 960 * unit
     readonly property real dialogArt: 120 * unit
     readonly property real panelArt: 96 * unit
     readonly property real rowArt: 56 * unit
