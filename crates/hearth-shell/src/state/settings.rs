@@ -8,7 +8,7 @@ use hearth_games::{ButtonLayout, Picture, Surround};
 use super::update::{UpdateButton, UpdateStep};
 use super::{Direction, Edited, step_in};
 use crate::language::Language;
-use crate::settings::{Preferences, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
+use crate::settings::{ConfirmButton, Preferences, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 
 /// The rows of the page of the date and the time.
 pub(super) const CLOCK_ROWS: [Edited; 2] = [Edited::Date, Edited::Time];
@@ -119,6 +119,7 @@ pub enum SettingsRow {
     Surround,
     Volume,
     InterfaceSounds,
+    ConfirmButton,
     ButtonsInGames,
     Vibration,
     /// Shows with a Bluetooth adapter.
@@ -185,7 +186,7 @@ pub enum Page {
 
 impl SettingsRow {
     /// But for the networks and the devices.
-    const ALL: [Self; 27] = [
+    const ALL: [Self; 28] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -197,6 +198,7 @@ impl SettingsRow {
         Self::Surround,
         Self::Volume,
         Self::InterfaceSounds,
+        Self::ConfirmButton,
         Self::ButtonsInGames,
         Self::Vibration,
         Self::PairController,
@@ -227,9 +229,11 @@ impl SettingsRow {
             | Self::Surround
             | Self::Screen => Section::Display,
             Self::Volume | Self::InterfaceSounds => Section::Sound,
-            Self::ButtonsInGames | Self::Vibration | Self::PairController | Self::Device(_) => {
-                Section::Controllers
-            }
+            Self::ConfirmButton
+            | Self::ButtonsInGames
+            | Self::Vibration
+            | Self::PairController
+            | Self::Device(_) => Section::Controllers,
             Self::AirplaneMode
             | Self::Bluetooth
             | Self::WiredConnection
@@ -255,6 +259,7 @@ impl SettingsRow {
             | Self::Surround
             | Self::Screen
             | Self::Volume
+            | Self::ConfirmButton
             | Self::ButtonsInGames
             | Self::KeyboardLayout
             | Self::TimeFormat => RowKind::Value,
@@ -305,6 +310,11 @@ impl Preferences {
                 forward,
             ),
             SettingsRow::FillScreen => self.picture.fill_screen = !self.picture.fill_screen,
+            SettingsRow::ConfirmButton => cycle(
+                &mut self.confirm_button,
+                &[ConfirmButton::Follow, ConfirmButton::Bottom],
+                forward,
+            ),
             SettingsRow::ButtonsInGames => cycle(
                 &mut self.buttons_in_games,
                 &[ButtonLayout::Original, ButtonLayout::Matching],

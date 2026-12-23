@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 
+use crate::input::ButtonLabels;
+
 /// Identifies a controller from its connection until it goes. Counts the
 /// connections since the compositor started and is never reused.
 pub type ControllerId = u32;
@@ -29,6 +31,7 @@ pub struct ControllerInfo {
     pub path: String,
     pub name: String,
     pub connection: ConnectionType,
+    pub labels: ButtonLabels,
     /// The sysfs path of the device its kernel driver is bound to; empty
     /// when unknown.
     pub syspath: String,
@@ -255,6 +258,16 @@ impl Registry {
         self.active
     }
 
+    /// The labels to expect of the next input while no connected controller
+    /// has reached the shell: those of player 1.
+    pub fn expected_labels(&self) -> Option<ButtonLabels> {
+        if self.active.is_some() {
+            return None;
+        }
+        let (first, _) = self.listing().next()?;
+        Some(self.controllers[&first].labels)
+    }
+
     pub fn info(&self, id: ControllerId) -> Option<&ControllerInfo> {
         self.controllers.get(&id)
     }
@@ -387,6 +400,7 @@ mod tests {
             path: path.to_owned(),
             name: format!("Pad {path}"),
             connection: ConnectionType::Usb,
+            labels: ButtonLabels::Position,
             syspath: String::new(),
         }
     }
@@ -896,6 +910,28 @@ mod tests {
         assert_eq!(registry.activate("b"), Some(Delta::Active(1)));
         assert_eq!(registry.activate("unknown"), None);
         assert_eq!(registry.active(), Some(1));
+    }
+
+    #[test]
+    fn the_labels_of_player_1_are_expected_until_a_controller_is_used() {
+        let mut registry = Registry::default();
+        assert_eq!(registry.expected_labels(), None);
+        let labelled = |path, labels| ControllerInfo {
+            labels,
+            ..info(path)
+        };
+        registry.update(
+            &[],
+            vec![
+                labelled("a", ButtonLabels::Nintendo),
+                labelled("b", ButtonLabels::Xbox),
+            ],
+        );
+        assert_eq!(registry.expected_labels(), Some(ButtonLabels::Nintendo));
+        registry.activate("a");
+        assert_eq!(registry.expected_labels(), None);
+        disconnect(&mut registry, &["a"]);
+        assert_eq!(registry.expected_labels(), Some(ButtonLabels::Xbox));
     }
 
     #[test]

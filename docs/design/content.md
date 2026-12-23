@@ -152,7 +152,7 @@ Entry points: Home > Import (system row), Settings > Games > Import games, and f
 | Event | Text | Duration |
 |---|---|---|
 | Drive inserted, games found | "USB drive connected · <n> games to import" ("· no new games" when all are on the console) | 6 s |
-| Drive inserted, nothing importable and no update | "USB drive connected · no games found" | 6 s |
+| Drive inserted, nothing importable and no update; not shown over an app that [reads the drives](../adr/0041-recipes.md#the-drives-an-app-reads) | "USB drive connected · no games found" | 6 s |
 | Drive inserted, update newer than the running version found | "Version <v> is on the USB drive, ready to install from Settings > System" ([update](lifecycle.md#update)) | 6 s |
 | Drive inserted, update that its signature does not match | "The update on this USB drive is damaged" (Warning class, `warning` icon) | 6 s |
 | The drive of a running copy removed, Import off the stack | "USB drive removed · <n> of <total> games imported" | 6 s |
@@ -263,11 +263,14 @@ The three "Game picture" settings are global; the picture itself is described in
 | *Connected* (section) | One row per connected controller that is not among the paired devices: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons." | M1 | InputPlumber (name, player order), UPower (battery) |
 | No controller | Read-only text "No controller connected." | — | — | M1 | — |
 | Button layout `caret-right` | Page | — | "Which button does what in menus." | M1 | — |
+| Confirm button | Follow the controller, Bottom button | Follow the controller | "A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller." | M3 | shell; compositor ([ADR 0044](../adr/0044-confirm-follows-the-controller.md)) |
 | Buttons in games | Original layout, Matching labels | Original layout | "Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one." | M3 | shell; compositor ([technical-needs.md](technical-needs.md#buttons-games-see)) |
 | Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; game host |
 | Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
 | Pair a controller † `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing); greyed while airplane mode keeps Bluetooth off, with the reason line "Bluetooth is off in airplane mode", which A shows as a notice | — | "Connects a wireless controller or keyboard by Bluetooth." (hidden without a Bluetooth adapter) | M7 | BlueZ |
 | *Paired devices* (section) † | One row per controller or keyboard paired by Bluetooth, by name: the icon of its type, its name, value "Controller <n>" while it plays, "Connected" or "Not connected", `caret-right`; opens its [page](#controller-page) | — | shown while Bluetooth is on and any is paired; the last rows, since the list grows | M7 | BlueZ |
+
+**Confirm button** is about menus only ([interaction.md](interaction.md#confirm-button)). It shows whatever is connected, and applies from the next press.
 
 **Buttons in games** is about games only: menus keep their buttons whatever it says, and so do their glyphs. It applies at once, to the paused game too, on every controller according to its own marks. A controller that has none of the marks of the game's console, or whose family is unknown, keeps the original layout with either value. A console's button whose mark no controller has takes the place its [engine manifest](../../protocols/engine-manifest.md#buttons) gives it: C and Z of a six-button controller go to R and L. The D-pad, the sticks and HOME never move.
 

@@ -256,7 +256,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let sections = [
         ("Display", 9),
         ("Sound", 2),
-        ("Controllers", 2),
+        ("Controllers", 3),
         ("Language and region", 5),
         ("System", 3),
     ];

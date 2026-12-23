@@ -282,7 +282,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 38] = [
+const PLANS: [Plan; 39] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -1056,18 +1056,37 @@ const PLANS: [Plan; 38] = [
         games: 1,
         first_boot: None,
         installer: None,
-        starts: &[
-            Start {
-                path: &IMPORT_COPIES,
-                node: IMPORT_COPY,
-                game_open: false,
-            },
-            Start {
-                path: &IMPORT_SUSPENDED,
-                node: IMPORT_COPY,
-                game_open: true,
-            },
-        ],
+        starts: &[Start {
+            path: &IMPORT_COPIES,
+            node: IMPORT_COPY,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &IMPORT_SUSPENDED,
+            node: IMPORT_COPY,
+            game_open: true,
+        }],
         depth: 5,
         displays: false,
         can_sleep: true,
@@ -2064,6 +2083,7 @@ impl Element {
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
+                    SettingsRow::ConfirmButton => "Confirm button",
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
@@ -4240,9 +4260,10 @@ impl State {
             import,
             profiles,
             who_plays,
-            // They tell where buttons are in games, not where anything leads.
+            // They tell where buttons are, not where anything leads.
             game_layouts: _,
             marks: _,
+            confirms_right: _,
             // The world tells what of it the screens show.
             update: _,
             // They tell when the idle timers fire, and where the buttons of the

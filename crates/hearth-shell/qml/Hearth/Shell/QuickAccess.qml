@@ -317,6 +317,7 @@ Item {
             anchors.rightMargin: metrics.panelPaddingX
             metrics: metrics
             buttonLabels: root.shell.buttonLabels
+            confirmsRight: root.shell.confirmsRight
             hints: root.hints()
         }
     }

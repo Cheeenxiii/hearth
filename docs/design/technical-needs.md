@@ -36,6 +36,10 @@ A request through which the shell sets the order of the players after the player
 
 The family of the active controller, so that hints show the matching button glyphs ([interaction.md](interaction.md#button-glyphs)). State: `hearth_shell_v1.button_labels`, from the udev property `HEARTH_BUTTON_LABELS` that the image's hwdb sets ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)). The controller scenario checks it with a wired Xbox 360 controller; the other controllers are unverified. To check among them: a controller that InputPlumber reads through hidraw, whose udev record InputPlumber removes and adds again while it takes the controller, so that a lookup in between would find no labels.
 
+### Confirm button
+
+Which face button is `accept` on each controller ([interaction.md](interaction.md#confirm-button)). State: decided by [ADR 0044](../adr/0044-confirm-follows-the-controller.md). Built: the request `hearth_shell_v1.set_confirm_button`, the event `confirm_button`, the setting, and the hints of the shell and of the recovery client. Not built: what apps get, which is the two buttons exchanged by their controllers' profiles and the button their hints show.
+
 ### Raw input of one controller
 
 Button and axis events of a single controller, for the test page ([content.md](content.md#controller-test)). State: decided by [ADR 0023](../adr/0023-controllers-in-the-shell-protocol.md): `hearth_controller_v1.start_input` returns a `hearth_controller_input_v1` with `button` and `axis` events, fed from an InputPlumber debug target while that controller is in intercept mode 1; granted only while no game is connected, because that input also reaches the controller's virtual gamepad. Built in the compositor (level 2, against a fake InputPlumber). Unverified until level 3: the debug target, its report format and its re-creation by a write of `GamepadOrder` in the pinned InputPlumber.

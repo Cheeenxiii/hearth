@@ -11,6 +11,7 @@ DialogLayer {
     shown: controller.confirming
     active: controller.confirming
     buttonLabels: controller.buttonLabels
+    confirmsRight: controller.confirmsRight
     hints: {
         if (controller.pending)
             return [];

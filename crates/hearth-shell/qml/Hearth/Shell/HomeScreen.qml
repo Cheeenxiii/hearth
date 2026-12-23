@@ -304,6 +304,7 @@ WindowContent {
                 anchors.rightMargin: metrics.marginX
                 metrics: metrics
                 buttonLabels: root.shell.buttonLabels
+                confirmsRight: root.shell.confirmsRight
                 hints: {
                     const open = {
                         button: HintBar.Accept,

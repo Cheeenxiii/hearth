@@ -147,6 +147,7 @@ Item {
             x: root.metrics.panelPaddingX
             metrics: root.metrics
             buttonLabels: root.shell.buttonLabels
+            confirmsRight: root.shell.confirmsRight
             hints: [
                 {
                     button: HintBar.Back,

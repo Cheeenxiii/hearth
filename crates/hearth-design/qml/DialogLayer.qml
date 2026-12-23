@@ -9,6 +9,8 @@ Item {
     required property Metrics metrics
     // The Controller.ButtonLabels of the hints.
     required property int buttonLabels
+    // As HintBar.confirmsRight.
+    property bool confirmsRight: false
     required property bool shown
     // Whether the dialog is the topmost layer, which has the focus.
     required property bool active
@@ -74,6 +76,7 @@ Item {
         anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
         buttonLabels: root.buttonLabels
+        confirmsRight: root.confirmsRight
         hints: root.hints
     }
 }

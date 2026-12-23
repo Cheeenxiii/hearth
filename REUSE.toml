@@ -170,7 +170,7 @@ SPDX-License-Identifier = "GPL-2.0-or-later"
 path = "docs/images/*.png"
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 The Hearth Authors", "The authors of the games shown, listed in docs/images/README.md"]
-SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-3.0-only AND MPL-2.0 AND CC-BY-4.0 AND MIT AND Zlib"
+SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-3.0-only AND MPL-2.0 AND CC-BY-4.0 AND MIT AND Zlib AND CC0-1.0"
 
 # Licence texts of crates published without one.
 [[annotations]]

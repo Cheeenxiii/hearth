@@ -374,6 +374,10 @@ QtObject {
         return qsTr("At least %Ln characters", "", count);
     }
 
+    function confirmChoice(choice) {
+        return choice === Shell.AlwaysBottom ? qsTr("Bottom button") : qsTr("Follow the controller");
+    }
+
     function buttonLayout(layout) {
         return layout === Shell.MatchingLabels ? qsTr("Matching labels") : qsTr("Original layout");
     }

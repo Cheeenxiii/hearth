@@ -54,6 +54,17 @@ impl LayoutChoice {
     pub const PRESETS: [Self; 3] = [Self::Console, Self::Original, Self::Matching];
 }
 
+/// Which button confirms in the interface.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfirmButton {
+    /// The one that does on the consoles of the controller's maker.
+    #[default]
+    Follow,
+    /// The bottom one of every controller.
+    Bottom,
+}
+
 /// The settings of the Settings screen, whatever is connected.
 ///
 /// The defaults are the ones `docs/design/content.md` and
@@ -67,6 +78,7 @@ pub struct Preferences {
     /// While an external display shows it.
     pub sleep_after_on_tv: SleepAfterOnTv,
     pub picture: PictureSettings,
+    pub confirm_button: ConfirmButton,
     pub buttons_in_games: ButtonLayout,
     /// Whether the interface has sounds.
     pub interface_sounds: bool,
@@ -102,6 +114,7 @@ impl Default for Preferences {
             sleep_after: SleepAfter::TenMinutes,
             sleep_after_on_tv: SleepAfterOnTv::OneHour,
             picture: PictureSettings::default(),
+            confirm_button: ConfirmButton::default(),
             buttons_in_games: ButtonLayout::default(),
             interface_sounds: true,
             vibration: true,
@@ -124,6 +137,7 @@ struct Stored {
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
+    confirm_button: ConfirmButton,
     buttons_in_games: ButtonLayout,
     interface_sounds: bool,
     vibration: bool,
@@ -204,6 +218,7 @@ impl Settings {
                 surround: reader.take("around-the-picture", default.picture.surround),
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
+            confirm_button: reader.take("confirm-button", default.confirm_button),
             buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
             interface_sounds: reader.take("interface-sounds", default.interface_sounds),
             vibration: reader.take("vibration", default.vibration),
@@ -247,6 +262,7 @@ impl Settings {
             sleep_after,
             sleep_after_on_tv,
             picture,
+            confirm_button,
             buttons_in_games,
             interface_sounds,
             vibration,
@@ -263,6 +279,7 @@ impl Settings {
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
+            confirm_button,
             buttons_in_games,
             interface_sounds,
             vibration,
@@ -448,6 +465,7 @@ mod tests {
                 surround: Surround::Blurred,
                 fill_screen: true,
             },
+            confirm_button: ConfirmButton::Bottom,
             buttons_in_games: ButtonLayout::Matching,
             interface_sounds: false,
             vibration: false,
@@ -513,6 +531,7 @@ sleep-after-on-tv = "two-hours"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
+confirm-button = "bottom"
 buttons-in-games = "matching"
 interface-sounds = false
 vibration = false
@@ -560,6 +579,7 @@ layout = "original"
                     surround: Surround::Blurred,
                     fill_screen: true,
                 },
+                confirm_button: ConfirmButton::Bottom,
                 buttons_in_games: ButtonLayout::Matching,
                 interface_sounds: false,
                 vibration: false,

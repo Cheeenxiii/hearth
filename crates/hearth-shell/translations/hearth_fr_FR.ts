@@ -1697,6 +1697,15 @@
         <source>Volume</source>
         <translation>Volume</translation>
     </message>
+    <message>
+        <source>Confirm button</source>
+        <extracomment>The button that chooses in menus.</extracomment>
+        <translation>Bouton pour valider</translation>
+    </message>
+    <message>
+        <source>A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller.</source>
+        <translation>Une manette Nintendo valide avec A, à droite. «&#xa0;Bouton du bas&#xa0;» valide au même endroit sur toutes les manettes.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -2441,6 +2450,14 @@
     <message>
         <source>Connect the charger to install</source>
         <translation>Branchez le chargeur pour installer</translation>
+    </message>
+    <message>
+        <source>Bottom button</source>
+        <translation>Bouton du bas</translation>
+    </message>
+    <message>
+        <source>Follow the controller</source>
+        <translation>Suivre la manette</translation>
     </message>
 </context>
 <context>

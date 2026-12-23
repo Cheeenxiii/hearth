@@ -18,15 +18,17 @@
 //! The volume keys of a device never come this way: they are keyboard events,
 //! which InputPlumber writes to its virtual keyboard in every mode used here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
-use crate::input::{ShellInput, UiAction};
+use crate::input::{ConfirmPlace, ShellInput, UiAction};
 
 /// The event name of the Guide button, the only one InputPlumber intercepts
 /// in pass mode, where its press switches the device to gamepad only by itself.
 pub const GUIDE_EVENT: &str = "ui_guide";
 
-/// The action an InputPlumber event name stands for.
+/// The action an InputPlumber event name stands for, where the bottom button
+/// confirms.
 fn action_of(event: &str) -> Option<UiAction> {
     Some(match event {
         "ui_accept" => UiAction::Accept,
@@ -49,6 +51,16 @@ fn action_of(event: &str) -> Option<UiAction> {
     })
 }
 
+/// What a press of the button of `action` does on a controller whose button at
+/// `confirm` confirms.
+fn placed(action: UiAction, confirm: ConfirmPlace) -> UiAction {
+    match (confirm, action) {
+        (ConfirmPlace::Right, UiAction::Accept) => UiAction::Back,
+        (ConfirmPlace::Right, UiAction::Back) => UiAction::Accept,
+        _ => action,
+    }
+}
+
 fn input(action: UiAction, pressed: bool, time_ms: u32) -> ShellInput {
     ShellInput::Action {
         action,
@@ -60,35 +72,42 @@ fn input(action: UiAction, pressed: bool, time_ms: u32) -> ShellInput {
 /// The pressed inputs of every InputPlumber device.
 #[derive(Debug, Default)]
 pub struct Decoder {
-    devices: HashMap<String, HashSet<UiAction>>,
+    /// By [`action_of`] each held button, what its press did, which its release
+    /// ends.
+    devices: HashMap<String, HashMap<UiAction, UiAction>>,
 }
 
 impl Decoder {
-    /// Decodes one `InputEvent` of `device` into the press or release it
-    /// causes, if any; events Hearth has no use for yield nothing.
+    /// Decodes one `InputEvent` of `device`, whose button at `confirm`
+    /// confirms, into the press or release it causes, if any; events Hearth
+    /// has no use for yield nothing.
     pub fn decode(
         &mut self,
         device: &str,
         event: &str,
         value: f64,
+        confirm: ConfirmPlace,
         time_ms: u32,
     ) -> Option<ShellInput> {
-        let action = action_of(event)?;
+        let button = action_of(event)?;
         let held = self.devices.entry(device.to_owned()).or_default();
-        let pressed = value != 0.0;
-        let changed = if pressed {
-            held.insert(action)
-        } else {
-            held.remove(&action)
+        if value == 0.0 {
+            return held
+                .remove(&button)
+                .map(|action| input(action, false, time_ms));
+        }
+        let Entry::Vacant(entry) = held.entry(button) else {
+            return None;
         };
-        changed.then(|| input(action, pressed, time_ms))
+        let action = *entry.insert(placed(button, confirm));
+        Some(input(action, true, time_ms))
     }
 
     /// Whether a device holds down Guide.
     pub fn holds_guide(&self) -> bool {
         self.devices
             .values()
-            .any(|held| held.contains(&UiAction::Guide))
+            .any(|held| held.contains_key(&UiAction::Guide))
     }
 
     /// Forgets every device for which `gone` holds, releasing what it held
@@ -99,7 +118,10 @@ impl Decoder {
             if !gone(name) {
                 return true;
             }
-            released.extend(held.drain().map(|action| input(action, false, time_ms)));
+            released.extend(
+                held.drain()
+                    .map(|(_, action)| input(action, false, time_ms)),
+            );
             false
         });
         released
@@ -122,10 +144,10 @@ impl Decoder {
     ) -> Vec<ShellInput> {
         let mut released = Vec::new();
         for (_, held) in self.devices.iter_mut().filter(|(name, _)| returned(name)) {
-            held.retain(|&action| {
-                let movable = action.is_movable_button();
+            held.retain(|button, action| {
+                let movable = button.is_movable_button();
                 if movable {
-                    released.push(input(action, false, time_ms));
+                    released.push(input(*action, false, time_ms));
                 }
                 !movable
             });
@@ -150,15 +172,21 @@ mod tests {
     fn buttons_press_and_release() {
         let mut decoder = Decoder::default();
         assert_eq!(
-            decoder.decode("pad", "ui_accept", 1.0, 7),
+            decoder.decode("pad", "ui_accept", 1.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, true))
         );
-        assert_eq!(decoder.decode("pad", "ui_accept", 1.0, 7), None);
         assert_eq!(
-            decoder.decode("pad", "ui_accept", 0.0, 7),
+            decoder.decode("pad", "ui_accept", 1.0, ConfirmPlace::Bottom, 7),
+            None
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, false))
         );
-        assert_eq!(decoder.decode("pad", "ui_accept", 0.0, 7), None);
+        assert_eq!(
+            decoder.decode("pad", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
+            None
+        );
     }
 
     #[test]
@@ -184,7 +212,7 @@ mod tests {
         for (name, expected) in names {
             let mut decoder = Decoder::default();
             assert_eq!(
-                decoder.decode("pad", name, 1.0, 7),
+                decoder.decode("pad", name, 1.0, ConfirmPlace::Bottom, 7),
                 Some(action(expected, true)),
                 "{name}"
             );
@@ -204,21 +232,25 @@ mod tests {
             "none",
             "custom",
         ] {
-            assert_eq!(decoder.decode("pad", name, 1.0, 7), None, "{name}");
+            assert_eq!(
+                decoder.decode("pad", name, 1.0, ConfirmPlace::Bottom, 7),
+                None,
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn guide_is_held_until_its_release_or_its_device_goes() {
         let mut decoder = Decoder::default();
-        decoder.decode("other", "ui_accept", 1.0, 7);
+        decoder.decode("other", "ui_accept", 1.0, ConfirmPlace::Bottom, 7);
         assert!(!decoder.holds_guide());
-        decoder.decode("pad", GUIDE_EVENT, 1.0, 7);
+        decoder.decode("pad", GUIDE_EVENT, 1.0, ConfirmPlace::Bottom, 7);
         assert!(decoder.holds_guide());
-        decoder.decode("pad", GUIDE_EVENT, 0.0, 7);
+        decoder.decode("pad", GUIDE_EVENT, 0.0, ConfirmPlace::Bottom, 7);
         assert!(!decoder.holds_guide());
 
-        decoder.decode("pad", GUIDE_EVENT, 1.0, 7);
+        decoder.decode("pad", GUIDE_EVENT, 1.0, ConfirmPlace::Bottom, 7);
         decoder.forget_where(|device| device == "pad", 7);
         assert!(!decoder.holds_guide());
     }
@@ -227,19 +259,19 @@ mod tests {
     fn devices_are_independent() {
         let mut decoder = Decoder::default();
         assert_eq!(
-            decoder.decode("one", "ui_accept", 1.0, 7),
+            decoder.decode("one", "ui_accept", 1.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, true))
         );
         assert_eq!(
-            decoder.decode("two", "ui_accept", 1.0, 7),
+            decoder.decode("two", "ui_accept", 1.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, true))
         );
         assert_eq!(
-            decoder.decode("one", "ui_accept", 0.0, 7),
+            decoder.decode("one", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, false))
         );
         assert_eq!(
-            decoder.decode("two", "ui_accept", 0.0, 7),
+            decoder.decode("two", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, false))
         );
     }
@@ -247,16 +279,16 @@ mod tests {
     #[test]
     fn forgetting_devices_releases_what_they_held() {
         let mut decoder = Decoder::default();
-        decoder.decode("pad", "ui_guide", 1.0, 7);
-        decoder.decode("pad", "ui_quick", 1.0, 7);
-        decoder.decode("other", "ui_accept", 1.0, 7);
+        decoder.decode("pad", "ui_guide", 1.0, ConfirmPlace::Bottom, 7);
+        decoder.decode("pad", "ui_quick", 1.0, ConfirmPlace::Bottom, 7);
+        decoder.decode("other", "ui_accept", 1.0, ConfirmPlace::Bottom, 7);
         let released = decoder.forget_where(|device| device == "pad", 7);
         assert_eq!(released.len(), 2);
         assert!(released.contains(&action(UiAction::Guide, false)));
         assert!(released.contains(&action(UiAction::Quick, false)));
         assert_eq!(decoder.forget_where(|device| device == "pad", 7), []);
         assert_eq!(
-            decoder.decode("other", "ui_accept", 0.0, 7),
+            decoder.decode("other", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Accept, false))
         );
     }
@@ -264,35 +296,75 @@ mod tests {
     #[test]
     fn forgetting_every_device_releases_what_they_held() {
         let mut decoder = Decoder::default();
-        decoder.decode("pad", "ui_guide", 1.0, 7);
-        decoder.decode("other", "ui_accept", 1.0, 7);
+        decoder.decode("pad", "ui_guide", 1.0, ConfirmPlace::Bottom, 7);
+        decoder.decode("other", "ui_accept", 1.0, ConfirmPlace::Bottom, 7);
         let released = decoder.forget_all(7);
         assert_eq!(released.len(), 2);
         assert!(released.contains(&action(UiAction::Guide, false)));
         assert!(released.contains(&action(UiAction::Accept, false)));
         assert_eq!(decoder.forget_all(7), []);
-        assert_eq!(decoder.decode("other", "ui_accept", 0.0, 7), None);
+        assert_eq!(
+            decoder.decode("other", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
+            None
+        );
     }
 
     #[test]
     fn buttons_that_are_themselves_again_are_released() {
         let mut decoder = Decoder::default();
         for event in ["ui_accept", "ui_guide", "ui_right"] {
-            decoder.decode("pad", event, 1.0, 7);
+            decoder.decode("pad", event, 1.0, ConfirmPlace::Bottom, 7);
         }
-        decoder.decode("other", "ui_accept", 1.0, 7);
+        decoder.decode("other", "ui_accept", 1.0, ConfirmPlace::Bottom, 7);
         assert_eq!(
             decoder.forget_movable_buttons(|device| device == "pad", 7),
             [action(UiAction::Accept, false)]
         );
-        assert_eq!(decoder.decode("pad", "ui_accept", 0.0, 7), None);
         assert_eq!(
-            decoder.decode("pad", "ui_guide", 0.0, 7),
+            decoder.decode("pad", "ui_accept", 0.0, ConfirmPlace::Bottom, 7),
+            None
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_guide", 0.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Guide, false))
         );
         assert_eq!(
-            decoder.decode("pad", "ui_right", 0.0, 7),
+            decoder.decode("pad", "ui_right", 0.0, ConfirmPlace::Bottom, 7),
             Some(action(UiAction::Right, false))
+        );
+    }
+
+    #[test]
+    fn the_right_button_confirms_where_the_controller_says_so() {
+        let mut decoder = Decoder::default();
+        for (event, pressed) in [
+            ("ui_accept", UiAction::Back),
+            ("ui_back", UiAction::Accept),
+            ("ui_context", UiAction::Context),
+            ("ui_action", UiAction::Action),
+        ] {
+            assert_eq!(
+                decoder.decode("pad", event, 1.0, ConfirmPlace::Right, 7),
+                Some(action(pressed, true))
+            );
+        }
+    }
+
+    #[test]
+    fn a_held_button_ends_what_it_began_when_another_confirms() {
+        let mut decoder = Decoder::default();
+        decoder.decode("pad", "ui_back", 1.0, ConfirmPlace::Right, 7);
+        assert_eq!(
+            decoder.decode("pad", "ui_back", 1.0, ConfirmPlace::Bottom, 7),
+            None
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_back", 0.0, ConfirmPlace::Bottom, 7),
+            Some(action(UiAction::Accept, false))
+        );
+        assert_eq!(
+            decoder.decode("pad", "ui_back", 1.0, ConfirmPlace::Bottom, 7),
+            Some(action(UiAction::Back, true))
         );
     }
 }

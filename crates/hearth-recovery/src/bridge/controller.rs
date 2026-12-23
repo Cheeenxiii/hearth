@@ -56,6 +56,7 @@ pub mod ffi {
         // A request holds the screen until its answer.
         #[qproperty(bool, pending)]
         #[qproperty(ButtonLabels, button_labels)]
+        #[qproperty(bool, confirms_right)]
         type RecoveryController = super::RecoveryControllerRust;
 
         /// `Effect::Press`.

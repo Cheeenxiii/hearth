@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::ensure;
 use tempfile::TempDir;
 
-use crate::client::{Action, ButtonLabels, Client, ShellEvent, WindowSpec};
+use crate::client::{Action, ButtonLabels, Client, ConfirmChoice, ShellEvent, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -525,6 +525,35 @@ fn a_controller_of_unknown_labels_keeps_position_glyphs() -> anyhow::Result<()> 
         "the shell was told labels again: {:?}",
         shell.state.shell_events
     );
+    Ok(())
+}
+
+#[test]
+fn the_bottom_button_confirms_without_labels_whatever_the_choice() -> anyhow::Result<()> {
+    let rig = Rig::start()?;
+    let mut shell = start_shell(&rig.compositor)?;
+    show_home(&mut shell)?;
+    rig.wait_mode(SHELL_MODE)?;
+    for choice in [ConfirmChoice::Bottom, ConfirmChoice::Follow] {
+        shell.set_confirm_button(choice)?;
+        shell.roundtrip()?;
+        shell.state.shell_events.clear();
+        rig.press("ui_accept")?;
+        shell.wait_shell_event_after(
+            "accept at home",
+            |event| *event == pressed(Action::Accept),
+            |event| *event == released(Action::Accept),
+        )?;
+        ensure!(
+            !shell
+                .state
+                .shell_events
+                .iter()
+                .any(|event| matches!(event, ShellEvent::ConfirmButton(_))),
+            "the shell was told of a button that did not change: {:?}",
+            shell.state.shell_events
+        );
+    }
     Ok(())
 }
 

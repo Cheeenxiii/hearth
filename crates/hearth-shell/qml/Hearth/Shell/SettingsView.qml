@@ -187,6 +187,9 @@ Item {
         case Shell.DisplayModeRow:
             //: Which screens are on.
             return qsTr("Screen");
+        case Shell.ConfirmButtonRow:
+            //: The button that chooses in menus.
+            return qsTr("Confirm button");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
         case Shell.VolumeSettingRow:
@@ -251,6 +254,8 @@ Item {
             return qsTr("Stretches the picture to the whole screen.");
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
+        case Shell.ConfirmButtonRow:
+            return qsTr("A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller.");
         case Shell.ButtonsInGamesRow:
             return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
         case Shell.InterfaceSoundsRow:
@@ -316,6 +321,8 @@ Item {
             return Strings.displayMode(shell.screenChoice);
         case Shell.VolumeSettingRow:
             return Strings.level(shell.volume, shell.muted);
+        case Shell.ConfirmButtonRow:
+            return Strings.confirmChoice(shell.confirmChoice);
         case Shell.ButtonsInGamesRow:
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
