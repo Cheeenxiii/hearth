@@ -17,14 +17,11 @@ Row {
 
     spacing: metrics.space4
 
-    GameTile {
+    GamePicture {
         width: root.metrics.panelArt
-        height: root.metrics.panelArt
         metrics: root.metrics
-        name: root.name
-        hue: root.game >= 0 ? root.shell.titleHue(root.game) : 0
-        cover: root.game >= 0 ? root.shell.titleCover(root.game) : ""
-        showsTitle: false
+        shell: root.shell
+        game: root.game
     }
 
     Column {

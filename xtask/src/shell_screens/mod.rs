@@ -21,9 +21,11 @@
 //! home stays, and the boot scene again at a shutdown, which waits for it.
 //! Before it, a console with networks in range joins one.
 //!
-//! With 3 games, the language of the system then changes to French, which the
-//! shell follows at once, and the shell plays a game, so that the HOME menu
-//! and its dialogs show over a real game: `hearth-emu` with the test core of
+//! The libraries with games have three profiles, and the other one lets the
+//! shell create its profile. With 3 games, the language of the system then
+//! changes to French, which the shell follows at once, and the shell plays one
+//! as another profile, chosen in "Who's playing?", so that the HOME menu and
+//! its dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
 //! must be systemd 257 or later, for `PrivatePIDs=`, allow unprivileged user
@@ -124,6 +126,13 @@ const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
 /// end of an import (`ACCEPT_SWALLOW_MS`).
 const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
+/// The tabs of the pictures captured after the first, each by its distance
+/// from the one before, with the name of the capture: one in the middle of
+/// the bar, and the last.
+const PICTURE_TABS: [(usize, &str); 2] = [
+    (3, "profile-pictures-birds"),
+    (3, "profile-pictures-prints"),
+];
 /// The console's battery, but while its notices are captured.
 const BATTERY: DisplayDevice = DisplayDevice {
     present: true,
@@ -375,11 +384,14 @@ impl Session<'_> {
     /// Captures home, the HOME menu's choice of screens and the companion
     /// while a display is connected, the HOME menu over home, a game with a
     /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
-    /// and off, the notices and the dialog of the battery, the recent row
-    /// scrolled to its end, then, past the row's slots, the library and the
-    /// HOME menu over it, and from `PLAYED_LIBRARY` the level indicator, over
-    /// home then over a game played, moved to the display and back, and
-    /// closed, with its options before it is played and while it is paused,
+    /// and off, the profile button and Profiles with a name to type and the
+    /// pictures, one of them for a profile added to a console without games,
+    /// the notices and the dialog of the battery, the recent row scrolled to
+    /// its end, then, past the row's slots, the library and the HOME menu over
+    /// it, and from `PLAYED_LIBRARY` "Who's playing?" from a tile and from the
+    /// options of a game, the level indicator over home and over a game
+    /// played, moved to the display and back, and closed, with its options
+    /// before it is played and while it is paused,
     /// the dialog of the battery over it, and a slow launch cancelled, or
     /// into `IMPORT_LIBRARY` an import from a USB drive, then an update of
     /// the system; returns what the checks found.
@@ -431,6 +443,7 @@ impl Session<'_> {
         failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
         failures.extend(layout.check_system_row(&home, None));
         failures.extend(layout.check_controllers(&home));
+        failures.extend(layout.check_profile_button(&home, false));
         failures.extend(layout.check_time(&home, true));
         let mut contract = ServiceContract::default();
         contract.read(&notify, &shell_log)?;
@@ -753,6 +766,112 @@ impl Session<'_> {
             "home after Settings",
         )?;
 
+        let profiles = if games == 0 {
+            1
+        } else {
+            fixture::PROFILES.len()
+        };
+        press(plumber, "ui_up")?;
+        capture(
+            "home-profile",
+            STILL,
+            &|frame| layout.check_profile_button(frame, true).is_empty(),
+            "the profile button",
+        )?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "profiles",
+            STILL,
+            &|frame| layout.check_profiles(frame, profiles, 0).is_empty(),
+            "Profiles",
+        )?;
+        press(plumber, "ui_action")?;
+        capture(
+            "profile-page",
+            STILL,
+            &|frame| layout.check_profile_page(frame).is_empty(),
+            "the profile's page",
+        )?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "profile-name",
+            STILL,
+            &|frame| layout.shows_text_entry(frame),
+            "the name of the profile, to type over",
+        )?;
+        press(plumber, "ui_back")?;
+        if profiles > 1 {
+            for _ in ["Picture", "Delete profile"] {
+                press(plumber, "ui_down")?;
+            }
+            press(plumber, "ui_accept")?;
+            capture(
+                "profile-remove",
+                STILL,
+                &|frame| layout.shows_dialog(frame),
+                "the dialog that removes a profile",
+            )?;
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_back")?;
+        for _ in 0..profiles {
+            press(plumber, "ui_right")?;
+        }
+        capture(
+            "profiles-add",
+            STILL,
+            &|frame| layout.check_profiles(frame, profiles, profiles).is_empty(),
+            "Add a profile",
+        )?;
+        press(plumber, "ui_accept")?;
+        capture(
+            "profile-pictures",
+            STILL,
+            &|frame| layout.check_pictures(frame, true).is_empty(),
+            "the pictures",
+        )?;
+        for (tab, name) in PICTURE_TABS {
+            for _ in 0..tab {
+                press(plumber, "ui_r1")?;
+            }
+            capture(
+                name,
+                STILL,
+                &|frame| layout.check_pictures(frame, false).is_empty(),
+                "another tab of the pictures",
+            )?;
+        }
+        if games == 0 {
+            press(plumber, "ui_accept")?;
+            capture(
+                "profile-added-name",
+                STILL,
+                &|frame| layout.shows_text_entry(frame),
+                "the name of the profile added",
+            )?;
+            press(plumber, "ui_option")?;
+            capture(
+                "profiles-added",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_profiles(frame, profiles + 1, profiles)
+                        .is_empty()
+                },
+                "the profile added, focused",
+            )?;
+        } else {
+            press(plumber, "ui_back")?;
+        }
+        press(plumber, "ui_back")?;
+        press(plumber, "ui_down")?;
+        capture(
+            "home-from-profiles",
+            STILL,
+            &|frame| layout.check_row(frame, 0, tiles).is_empty(),
+            "home after Profiles",
+        )?;
+
         upower.set(LOW_BATTERY)?;
         capture(
             "battery-low",
@@ -892,6 +1011,47 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home in French",
             )?;
+            press(plumber, "ui_option")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "options-who-plays",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_who_plays_beside_options(frame, profiles, 0)
+                        .is_empty()
+                },
+                "Who's playing? over the options of a game",
+            )?;
+            press(plumber, "ui_back")?;
+            let options = capture(
+                "options-french",
+                STILL,
+                &|frame| layout.shows_options(frame),
+                "the options of a game after Who's playing?",
+            )?;
+            failures.extend(layout.check_option_entries(&options, false, 0));
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "who-plays",
+                STILL,
+                &|frame| layout.check_who_plays(frame, profiles, 0).is_empty(),
+                "Who's playing?",
+            )?;
+            for _ in 0..fixture::PLAYER {
+                press(plumber, "ui_right")?;
+            }
+            capture(
+                "who-plays-other",
+                STILL,
+                &|frame| {
+                    layout
+                        .check_who_plays(frame, profiles, fixture::PLAYER)
+                        .is_empty()
+                },
+                "another profile in Who's playing?",
+            )?;
             press(plumber, "ui_accept")?;
             capture(
                 "game",
@@ -1023,6 +1183,19 @@ impl Session<'_> {
             for _ in ["the dialog", "the options"] {
                 press(plumber, "ui_back")?;
             }
+            press(plumber, "ui_up")?;
+            press(plumber, "ui_accept")?;
+            press(plumber, "ui_right")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "profile-switch",
+                STILL,
+                &|frame| layout.shows_dialog(frame),
+                "the dialog that closes the game for another profile",
+            )?;
+            for _ in ["Profiles", "home", "the game"] {
+                press(plumber, "ui_back")?;
+            }
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
             press(plumber, "ui_accept")?;
@@ -1121,7 +1294,9 @@ impl Session<'_> {
             for _ in 0..fixture::SLOW {
                 press(plumber, "ui_right")?;
             }
-            press(plumber, "ui_accept")?;
+            for _ in ["the tile", "the profile"] {
+                press(plumber, "ui_accept")?;
+            }
             let slow = capture(
                 "launch-slow",
                 MOVING,
@@ -1242,6 +1417,9 @@ impl Session<'_> {
         drop(shell);
         drop(compositor);
         failures.extend(qml_warnings(&read_log(&shell_log)?));
+        if games == PLAYED_LIBRARY {
+            failures.extend(fixture::check_player(data, catalog)?);
+        }
         Ok(failures)
     }
 
@@ -1288,6 +1466,8 @@ impl Session<'_> {
                 .arg(data)
                 .arg("--catalog")
                 .arg(catalog)
+                .arg("--avatars")
+                .arg(repo_root().join("crates/hearth-design/assets/avatars"))
                 .arg("--engines")
                 .arg(engines)
                 .arg("--updates")

@@ -102,6 +102,11 @@ pub enum NoticeKind {
     NothingSelected,
     /// The console cannot sleep or power off while an import copies.
     WaitForImport,
+    /// The library could not add the profile.
+    ProfileNotAdded,
+    /// The library could not change a picture, or who the current profile is.
+    ProfileNotChanged,
+    ProfileNotRemoved,
     /// Nor while an update is applied.
     WaitForUpdate,
     /// Nor while the system is installed.
@@ -204,7 +209,10 @@ impl NoticeKind {
             | Self::ClockFailed
             | Self::LanguageFailed
             | Self::SwitchFailed
-            | Self::UpdateStopped => Class::Failure,
+            | Self::UpdateStopped
+            | Self::ProfileNotAdded
+            | Self::ProfileNotChanged
+            | Self::ProfileNotRemoved => Class::Failure,
         }
     }
 
@@ -273,6 +281,8 @@ pub enum Subject {
     Displays,
     /// The import of games.
     Import,
+    /// The players.
+    Profiles,
     /// The update of the system.
     Update,
     /// The installation of the system.

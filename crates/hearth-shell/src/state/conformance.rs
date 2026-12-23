@@ -10,21 +10,22 @@
 //! where the node's actions, `back`, `home` and `menu` say, an action counting
 //! only while its `when` holds; the entries, buttons, tiles and rows the shell shows are
 //! those the node's actions name while one of them holds, but for the
-//! [`GAPS`]; a system event leads where an `event:` action of a node on
-//! the stack or a global event says; and focus lands on the node's
-//! `entry.fresh` on a fresh entry, on its `entry.return` on a return, and
-//! stays where it was otherwise. The walk reaches exactly the
-//! nodes the shell implements, [`IMPLEMENTED`]. An event the graph does not
-//! know is a failure.
+//! [`GAPS`] and [`BUTTON_GAPS`]; a system event leads where an `event:` action
+//! of a node on the stack or a global event says; and focus lands on the
+//! node's `entry.fresh` on a fresh entry, on its `entry.return` on a return,
+//! and stays where it was otherwise. The walk reaches exactly the nodes the
+//! shell implements, [`IMPLEMENTED`]. An event the graph does not know is a
+//! failure.
 //!
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
-//! with the System update page, the options of a game, the first boot, the
-//! installer, a critical battery, the idle timers, and the controllers that go
-//! and come back each have walks of their own.
+//! with the System update page, home's profile button with the Profiles
+//! screen, the options of a game, the first boot, the installer, a critical
+//! battery, the idle timers, over Profiles and "Who's playing?" too, and the
+//! controllers that go and come back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
@@ -32,13 +33,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use hearth_design::avatars::COLLECTIONS;
 use hearth_games::Exit;
 use hearth_library::{
-    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
+    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
 };
 use hearth_wireless::network::{
     Connection as Connecting, JoinFailure, Link, Network, NetworkId, Security, Signal, Ssid, Wifi,
@@ -46,13 +50,16 @@ use hearth_wireless::network::{
 };
 
 use super::settings::CLOCK_ROWS;
-use super::tests::KEYBOARD;
+use super::tests::{KEYBOARD, opening_for};
+use super::text_entry::{Key, Placed};
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::tests::{library, library_with_buttons};
+use crate::profiles::Player;
+use crate::profiles::tests::{players, profile};
 use crate::settings::{ScreenOff, SleepAfter, UiScale};
 use crate::updates::{self, Failure, Update};
 
@@ -61,13 +68,13 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 62] = [
+const IMPLEMENTED: [&str; 69] = [
     NETWORK_PAGE,
     FORGET_NETWORK,
     JOINING,
     JOIN_FAILED,
-    TEXT_ENTRY,
     ABOUT,
+    ADD_PROFILE,
     LANGUAGE,
     DATE_AND_TIME,
     "Asleep",
@@ -76,6 +83,7 @@ const IMPLEMENTED: [&str; 62] = [
     CHOOSE_BUTTON,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
+    CONFIRM_SWITCH_PROFILE,
     RESET,
     CONFIRM_RESET,
     EDITING,
@@ -114,11 +122,17 @@ const IMPLEMENTED: [&str; 62] = [
     NO_CONTROLLER,
     "Playing",
     POWER_MENU,
+    PROFILE_PAGE,
+    PROFILE_PICTURE,
+    PROFILES,
+    REMOVE_PROFILE,
     SETTINGS,
     SHUTTING_DOWN,
     ZONE_REGIONS,
     ZONE_CITIES,
     STOP_IMPORTING,
+    TEXT_ENTRY,
+    WHO_PLAYS,
     UPDATE_PAGE,
     UPDATE_FOUND,
     UPDATE_APPLYING,
@@ -200,6 +214,11 @@ struct Plan {
     system_row: bool,
     /// Whether USB drives come and go.
     drives: bool,
+    /// The profiles of the console at first.
+    profiles: usize,
+    /// Whether the walk goes to home's profile button, and to Profiles from
+    /// it.
+    profile_button: bool,
     /// Whether the walk presses ≡; its games have buttons to place then.
     options: bool,
     /// Whether the battery becomes critical and the charger is connected.
@@ -231,6 +250,8 @@ const INSTALLER: Plan = Plan {
     can_sleep: true,
     system_row: false,
     drives: false,
+    profiles: 1,
+    profile_button: false,
     options: false,
     battery: false,
     networks: false,
@@ -241,7 +262,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 28] = [
+const PLANS: [Plan; 33] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -261,6 +282,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -295,6 +318,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -319,6 +344,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -344,6 +371,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: false,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -372,6 +401,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -393,6 +424,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -426,6 +459,89 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        networks: false,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    // "Who's playing?" comes before every game that starts.
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED_BY_ONE,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        profiles: 2,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        networks: false,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            Start {
+                path: &PROFILES_OPEN,
+                node: PROFILES,
+                game_open: false,
+            },
+            Start {
+                path: &PROFILES_SUSPENDED,
+                node: PROFILES,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: true,
+        options: false,
+        battery: false,
+        updates: false,
+        networks: false,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    // One less than a console holds.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &PROFILES_OPEN,
+            node: PROFILES,
+            game_open: false,
+        }],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        profiles: MAX_PROFILES - 1,
+        profile_button: true,
         options: false,
         battery: false,
         updates: false,
@@ -464,6 +580,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: true,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: true,
@@ -502,6 +620,50 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: true,
+        battery: false,
+        updates: false,
+        networks: false,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    // The options of a game with several profiles, one of them waiting to
+    // become the current one or not.
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            Start {
+                path: &OPTIONS,
+                node: GAME_OPTIONS,
+                game_open: false,
+            },
+            Start {
+                path: &OPTIONS_SUSPENDED_BY_ONE,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+            Start {
+                path: &OPTIONS_OTHER_SUSPENDED_BY_ONE,
+                node: GAME_OPTIONS,
+                game_open: true,
+            },
+            Start {
+                path: &OPTIONS_PROFILE_WAITING,
+                node: GAME_OPTIONS,
+                game_open: false,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        profiles: 2,
+        profile_button: true,
         options: true,
         battery: false,
         updates: false,
@@ -520,6 +682,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -537,6 +701,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: false,
         system_row: true,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -555,6 +721,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -583,6 +751,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -604,6 +774,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: true,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -626,6 +798,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: false,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -645,6 +819,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -662,6 +838,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: false,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
@@ -688,6 +866,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: true,
         updates: false,
@@ -712,6 +892,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: false,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: true,
         updates: false,
@@ -740,6 +922,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: true,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: true,
         updates: false,
@@ -761,6 +945,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: true,
         updates: false,
@@ -783,6 +969,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: true,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: true,
         networks: false,
@@ -806,6 +994,8 @@ const PLANS: [Plan; 28] = [
         can_sleep: false,
         system_row: false,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: true,
         updates: false,
@@ -829,12 +1019,52 @@ const PLANS: [Plan; 28] = [
         can_sleep: true,
         system_row: true,
         drives: false,
+        profiles: 1,
+        profile_button: false,
         options: false,
         battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
         networks: true,
+    },
+    // Profiles, a change of profile that waits and "Who's playing?", left
+    // alone.
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED_BY_ONE,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+            Start {
+                path: &PROFILES_OPEN,
+                node: PROFILES,
+                game_open: false,
+            },
+            Start {
+                path: &PROFILES_SUSPENDED_BY_ONE,
+                node: PROFILES,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        profiles: 2,
+        profile_button: true,
+        options: false,
+        battery: false,
+        updates: false,
+        networks: false,
+        timers: DEFAULT_TIMERS,
+        controllers: false,
     },
 ];
 
@@ -894,6 +1124,15 @@ impl TestDisplay {
 
 /// The first game of the row, played, then suspended behind home.
 const SUSPENDED: [Symbol; 4] = [Symbol::A, Symbol::Started, Symbol::Mapped, Symbol::Home];
+/// As [`SUSPENDED`], the first of several profiles playing.
+const SUSPENDED_BY_ONE: [Symbol; 1 + SUSPENDED.len()] = then([Symbol::A], SUSPENDED);
+/// Profiles, opened from its button.
+const PROFILES_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Up), Symbol::A];
+const PROFILES_SUSPENDED: [Symbol; SUSPENDED.len() + PROFILES_OPEN.len()] =
+    then(SUSPENDED, PROFILES_OPEN);
+/// As [`PROFILES_SUSPENDED`], with several profiles.
+const PROFILES_SUSPENDED_BY_ONE: [Symbol; SUSPENDED_BY_ONE.len() + PROFILES_OPEN.len()] =
+    then(SUSPENDED_BY_ONE, PROFILES_OPEN);
 /// The library, opened from its tile.
 const LIBRARY: [Symbol; ROW_SLOTS + 1] = {
     let mut path = [Symbol::Move(Direction::Right); ROW_SLOTS + 1];
@@ -966,6 +1205,9 @@ const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
     then(SUSPENDED, UPDATE_APPLIES);
 /// The most drives connected at once.
 const DRIVES: usize = 3;
+/// How many pictures of profiles the walk goes through: they lead to the same
+/// places.
+const PICTURES: usize = 2;
 
 /// The options of the first game of the row, then of the second.
 const OPTIONS: [Symbol; 1] = [Symbol::Options];
@@ -974,6 +1216,28 @@ const OPTIONS_OTHER_SUSPENDED: [Symbol; SUSPENDED.len() + 2] =
     then(SUSPENDED, [Symbol::Move(Direction::Right), Symbol::Options]);
 const LIBRARY_OPTIONS_SUSPENDED: [Symbol; LIBRARY_SUSPENDED.len() + 1] =
     then(LIBRARY_SUSPENDED, OPTIONS);
+/// As the paths above, the first of several profiles playing.
+const OPTIONS_SUSPENDED_BY_ONE: [Symbol; SUSPENDED_BY_ONE.len() + 1] =
+    then(SUSPENDED_BY_ONE, OPTIONS);
+const OPTIONS_OTHER_SUSPENDED_BY_ONE: [Symbol; SUSPENDED_BY_ONE.len() + 2] = then(
+    SUSPENDED_BY_ONE,
+    [Symbol::Move(Direction::Right), Symbol::Options],
+);
+/// The options of the second game of the row, while the first one closes for
+/// the second profile.
+const OPTIONS_PROFILE_WAITING: [Symbol; PROFILES_SUSPENDED_BY_ONE.len() + 8] = then(
+    PROFILES_SUSPENDED_BY_ONE,
+    [
+        Symbol::Move(Direction::Right),
+        Symbol::A,
+        Symbol::Move(Direction::Right),
+        Symbol::A,
+        Symbol::B,
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Right),
+        Symbol::Options,
+    ],
+);
 
 /// The first boot up to its date and time.
 const TO_CLOCK: [Symbol; 3] = [Symbol::A; 3];
@@ -1073,6 +1337,13 @@ const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
 const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
 const IMPORT_HELP: &str = "Import help";
 const STOP_IMPORTING: &str = "Stop importing";
+const PROFILES: &str = "Profiles";
+const PROFILE_PAGE: &str = "Profile page";
+const PROFILE_PICTURE: &str = "Profile picture";
+const ADD_PROFILE: &str = "Add a profile";
+const REMOVE_PROFILE: &str = "Delete profile";
+const CONFIRM_SWITCH_PROFILE: &str = "Confirm (switch profile)";
+const WHO_PLAYS: &str = "Who's playing";
 const UPDATE_PAGE: &str = "Update page";
 const UPDATE_FOUND: &str = "Update (found)";
 const UPDATE_APPLYING: &str = "Update (applying)";
@@ -1323,6 +1594,18 @@ impl Graph {
         self.nodes.get(id).is_some_and(|node| node.kind == kind)
     }
 
+    /// Whether a node of `stack` opened on a game of the screen under it.
+    fn about_a_game(&self, stack: &[Entry]) -> bool {
+        stack.windows(2).any(|pair| {
+            self.nodes.get(&pair[0].node).is_some_and(|under| {
+                under.actions.iter().any(|edge| {
+                    edge.on.as_deref() == Some("game")
+                        && edge.target.as_deref() == Some(&pair[1].node)
+                })
+            })
+        })
+    }
+
     /// Whether `layer` opens over the HOME menu when the game shows.
     fn opens_over_menu(&self, layer: &str) -> bool {
         self.globals
@@ -1433,6 +1716,11 @@ impl Element {
         }
     }
 
+    /// A choice of a value, `current` the one in effect.
+    fn choice(id: impl std::fmt::Debug, current: bool) -> Self {
+        Self::listed("choice", id, current)
+    }
+
     fn section(section: Section) -> Self {
         Self {
             class: Some("section"),
@@ -1541,6 +1829,8 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
+            Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
+            Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
             Confirm::Install => (INSTALLER_CONFIRM, "Erase and install"),
             Confirm::ForgetNetwork => (FORGET_NETWORK, "Forget"),
@@ -1586,12 +1876,8 @@ fn view(shell: &Shell) -> View {
             focus: shell.power_menu().map(row),
         };
     }
-    if shell.is_typing() {
-        return View {
-            node: TEXT_ENTRY,
-            elements: Vec::new(),
-            focus: None,
-        };
+    if let Some((_, entry)) = shell.text_entry().filter(|_| shell.is_typing()) {
+        return text_entry_view(entry);
     }
     match &shell.screen {
         Screen::Starting => View {
@@ -1617,10 +1903,21 @@ fn view(shell: &Shell) -> View {
         | Screen::Settings {
             dialog: Some(shown),
         }
+        | Screen::Profiles {
+            dialog: Some(shown),
+        }
         | Screen::HomeMenu {
             dialog: Some(shown),
             ..
         } => dialog(shown),
+        Screen::Home { dialog: None, .. } if let Some((_, focus)) = shell.who_plays() => {
+            let elements = profile_choices(shell, shell.profiles().next_index());
+            View {
+                node: WHO_PLAYS,
+                focus: elements.get(focus).cloned(),
+                elements,
+            }
+        }
         Screen::Home {
             options: Some(options),
             dialog: None,
@@ -1640,6 +1937,7 @@ fn view(shell: &Shell) -> View {
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
+        Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
             let (_, elements, focus) = home_elements(shell);
             View {
@@ -1671,6 +1969,21 @@ fn view(shell: &Shell) -> View {
                 focus: shell.menu_entry().map(entry),
             }
         }
+    }
+}
+
+/// Text entry, whose keys are its elements. The graph names the one the focus
+/// starts on.
+fn text_entry_view(entry: &TextEntry) -> View {
+    let key = |(index, placed): (usize, &Placed)| Element {
+        class: (placed.key == Key::Char('g')).then_some("G"),
+        ..Element::unnamed("key", index)
+    };
+    let elements: Vec<_> = entry.keys().iter().enumerate().map(key).collect();
+    View {
+        node: TEXT_ENTRY,
+        focus: entry.focus().and_then(|focus| elements.get(focus).cloned()),
+        elements,
     }
 }
 
@@ -1884,6 +2197,55 @@ fn settings_view(shell: &Shell) -> View {
             .chain(rows.map(|row| Element::setting(shell, row)))
             .collect(),
         focus,
+    }
+}
+
+fn profile_choices(shell: &Shell, marked: usize) -> Vec<Element> {
+    shell
+        .profiles()
+        .listed()
+        .enumerate()
+        .map(|(index, profile)| Element::choice(profile.id, index == marked))
+        .collect()
+}
+
+fn profiles_view(shell: &Shell) -> View {
+    let profiles = shell.profiles();
+    let pictures = |chosen: Option<&str>| {
+        COLLECTIONS[profiles.collection()]
+            .pictures
+            .iter()
+            .map(|&name| Element::choice(name, chosen == Some(name)))
+            .collect::<Vec<_>>()
+    };
+    let (node, elements, focus) = match profiles.place() {
+        ProfilesPlace::Profiles => {
+            let mut elements = profile_choices(shell, profiles.current_index());
+            if profiles.add_tile() {
+                elements.push(Element::named("tile", "Add a profile"));
+            }
+            (PROFILES, elements, profiles.focus())
+        }
+        ProfilesPlace::Page => {
+            let rows = shell.profile_rows();
+            let focus = rows.iter().position(|&row| row == shell.profile_row());
+            let elements = rows.into_iter().map(|row| match row {
+                ProfileRow::Name => Element::named("row", "Name"),
+                ProfileRow::Picture => Element::named("row", "Picture"),
+                ProfileRow::Remove => Element::named("row", "Delete profile"),
+            });
+            (PROFILE_PAGE, elements.collect(), focus.unwrap_or(0))
+        }
+        ProfilesPlace::Picture => {
+            let chosen = profiles.focused().map(|profile| profile.avatar.as_str());
+            (PROFILE_PICTURE, pictures(chosen), profiles.picture())
+        }
+        ProfilesPlace::New => (ADD_PROFILE, pictures(None), profiles.picture()),
+    };
+    View {
+        node,
+        focus: elements.get(focus).cloned(),
+        elements,
     }
 }
 
@@ -2114,9 +2476,10 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
             let focus = match shell.home.system_focus {
                 Some(SystemButton::Import) => elements.len(),
                 Some(SystemButton::Settings) => elements.len() + 1,
+                Some(SystemButton::Profile) => elements.len() + 2,
                 None => shell.home.recent_focus,
             };
-            elements.extend(["Import", "Settings"].map(|button| Element {
+            elements.extend(["Import", "Settings", "Profile"].map(|button| Element {
                 inner: true,
                 ..Element::named("button", button)
             }));
@@ -2187,6 +2550,8 @@ enum Entered {
     /// The node on top did not change, and focus went one level into it or
     /// back out.
     Moved,
+    /// The node on top did not change, but for the tab it shows.
+    Tab,
     /// The node on top did not change: the row of the controller that pressed
     /// A has the focus and shows that it responds.
     Checked,
@@ -2256,6 +2621,15 @@ struct Expect<'a> {
     update_ready: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
+    /// The profiles of the console.
+    profiles: usize,
+    /// Whether the focused profile is the current one and a game's unit is
+    /// alive.
+    profile_in_game: bool,
+    /// Whether a change of profile waits to take effect.
+    profile_waiting: bool,
+    /// Whether text entry asks for the password or the name of a network.
+    text_for_network: bool,
     networks: NetworkConditions,
 }
 
@@ -2342,6 +2716,12 @@ impl Expect<'_> {
             "no-internal-drive" => self.disks == 0,
             // The walks change no disk.
             "chosen-drive-gone" => false,
+            "text-for-network" => self.text_for_network,
+            "several-profiles" => self.profiles > 1,
+            "profiles-full" => self.profiles == MAX_PROFILES,
+            "profile-current" => self.focus.is_some_and(|focus| focus.current),
+            "profile-in-game" => self.profile_in_game,
+            "profile-waiting" => self.profile_waiting,
             "drive-with-games" => self.drive_with_games,
             // The languages fit on a screen.
             "long-list" => false,
@@ -2391,7 +2771,6 @@ impl Expect<'_> {
             "network-connected" => self.networks.connected,
             "network-name-missing" => self.networks.name_missing,
             // Nothing else asks for text yet.
-            "text-for-network" => true,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -2400,7 +2779,8 @@ impl Expect<'_> {
 
     /// Whether `view`, the node on top, shows the elements the graph names:
     /// each named element of its actions while one of them holds, and no
-    /// other. A pending request holds the choices, which still show.
+    /// other, unless A acts on the whole node. A pending request holds the
+    /// choices, which still show.
     fn check_elements(&self, view: &View) -> Result<(), String> {
         let shown = Expect {
             pending: false,
@@ -2430,6 +2810,10 @@ impl Expect<'_> {
                 };
                 return Err(format!("the shell {does} `{on}`, the graph {should}"));
             }
+        }
+        let acts_on_any = |edge: &Edge| edge.button == "A" && edge.on.is_none();
+        if node.actions.iter().any(acts_on_any) {
+            return Ok(());
         }
         match view.elements.iter().find(|element| {
             element.name.or(element.class).is_some()
@@ -2500,13 +2884,9 @@ impl Expect<'_> {
         self.with(stack, Entered::Fresh)
     }
 
-    /// A on the focused element: the A action that accepts it leads to its
-    /// target, or into the section; with none, nothing changes.
-    fn accept(&self) -> Result<Outcome, String> {
-        self.press("A")
-    }
-
-    /// A button that acts on the focused element, or on the whole node.
+    /// A button that acts on the focused element, or on the whole node: its
+    /// action leads to its target, or into the section; with none, nothing
+    /// changes.
     fn press(&self, button: &str) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
         let edges = node.actions.iter().filter(|edge| {
@@ -2522,6 +2902,10 @@ impl Expect<'_> {
         Ok(match edge.target.as_deref() {
             Some(target) => self.open(edge, target),
             None if edge.on.as_deref() == Some("row:section") => self.moved(),
+            None if ["L1", "R1"].contains(&button) => Outcome {
+                entered: Entered::Tab,
+                ..self.same()
+            },
             None if edge.on.as_deref() == Some("row:controller") => Outcome {
                 entered: Entered::Checked,
                 ..self.same()
@@ -2729,12 +3113,14 @@ impl Expect<'_> {
             format!("the graph has no event {name:?} on `{}`", self.top())
         };
         match (happening, symbol) {
-            (Happening::Press, Symbol::A | Symbol::OtherA) => self.accept(),
+            (Happening::Press, Symbol::A | Symbol::OtherA) => self.press("A"),
             (Happening::Press, Symbol::B) => self.back(),
             (Happening::Press, Symbol::Home) => self.home(),
             (Happening::Press, Symbol::Hold | Symbol::Quick) => self.menu(),
             (Happening::Press, Symbol::Options) => self.press("option"),
             (Happening::Press, Symbol::Y) => self.press("Y"),
+            (Happening::Press, Symbol::L1) => self.press("L1"),
+            (Happening::Press, Symbol::R1) => self.press("R1"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
             (Happening::OpenersGone, _) => self.openers_gone(),
@@ -2967,6 +3353,28 @@ fn check_moved(before: &View, after: &View) -> Result<(), String> {
     }
 }
 
+/// Whether focus is on the first element of another tab, or where it was in
+/// the first or the last tab, which stays.
+fn check_tab(before: &View, after: &View) -> Result<(), String> {
+    let ids = |view: &View| -> Vec<_> {
+        let elements = view.elements.iter();
+        elements.map(|element| element.id.clone()).collect()
+    };
+    let (shown, focus) = (ids(after), after.focus.as_ref().map(|focus| &focus.id));
+    let expected = if shown == ids(before) {
+        before.focus.as_ref().map(|focus| &focus.id)
+    } else {
+        shown.first()
+    };
+    if focus == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "focus on {focus:?} after a change of tab, expected {expected:?}"
+        ))
+    }
+}
+
 /// What the shell asked and the console answers at once.
 #[derive(Debug, Clone, Hash)]
 enum Question {
@@ -2999,6 +3407,7 @@ struct World {
     panel: bool,
     can_sleep: bool,
     system_row: bool,
+    profile_button: bool,
     /// The USB drives, in the order they were connected; none on a console
     /// that no drive is plugged into.
     drives: Option<Vec<WalkedDrive>>,
@@ -3200,6 +3609,9 @@ enum Symbol {
     Options,
     /// Y, where the shell takes it.
     Y,
+    /// The next two, where it takes them.
+    L1,
+    R1,
     Move(Direction),
     Tick,
     Started,
@@ -3270,12 +3682,14 @@ impl Symbol {
                 | Self::Quick
                 | Self::Options
                 | Self::Y
+                | Self::L1
+                | Self::R1
                 | Self::Move(_)
         )
     }
 }
 
-const SYMBOLS: [Symbol; 51] = [
+const SYMBOLS: [Symbol; 53] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -3284,6 +3698,8 @@ const SYMBOLS: [Symbol; 51] = [
     Symbol::Quick,
     Symbol::Options,
     Symbol::Y,
+    Symbol::L1,
+    Symbol::R1,
     Symbol::Move(Direction::Up),
     Symbol::Move(Direction::Down),
     Symbol::Move(Direction::Left),
@@ -3364,6 +3780,18 @@ struct State {
     found: Arc<Found>,
     /// Drives connected so far.
     connections: u32,
+    /// The profile current in the library.
+    current: ProfileId,
+    histories: BTreeMap<ProfileId, HashMap<GameId, Play>>,
+    /// What the library did for the last symbol, until the stack follows.
+    profile_change: Option<ProfileChange>,
+}
+
+/// A change of the profiles that the graph's stack follows.
+#[derive(Debug, Clone, Copy)]
+enum ProfileChange {
+    MadeCurrent,
+    Added(ProfileId),
 }
 
 impl State {
@@ -3408,6 +3836,8 @@ impl State {
             chosen_zone,
             chosen_language,
             import,
+            profiles,
+            who_plays,
             // They tell where buttons are in games, not where anything leads.
             game_layouts: _,
             marks: _,
@@ -3473,6 +3903,41 @@ impl State {
         played.sort_unstable();
         for (_, index) in played {
             index.hash(&mut hasher);
+        }
+        for (id, history) in &self.histories {
+            let mut played: Vec<_> = history
+                .iter()
+                .map(|(game, play)| (play.last_played, game))
+                .collect();
+            played.sort_unstable();
+            (id, played.len()).hash(&mut hasher);
+            for (_, game) in played {
+                game.hash(&mut hasher);
+            }
+        }
+        for profile in profiles.listed() {
+            (profile.id, &profile.avatar).hash(&mut hasher);
+        }
+        (self.current, profiles.current(), profiles.waiting()).hash(&mut hasher);
+        profiles.spinner().hash(&mut hasher);
+        // What the screen last showed leads nowhere once it is closed.
+        if self.shell.profiles_open() {
+            let place = (profiles.place(), profiles.focus());
+            let picture = (profiles.collection(), profiles.picture());
+            (place, picture, self.shell.profile_row()).hash(&mut hasher);
+        }
+        who_plays.hash(&mut hasher);
+        // Whichever key has the focus and whatever is typed, the text leads to
+        // the same places: it counts by whether it is a name to give, and a
+        // new one.
+        let typed = asked_text.as_ref().map(|asked| {
+            let name = asked.entry.text();
+            (asked.entry.ready(), profiles.focused_name() != Some(name))
+        });
+        typed.hash(&mut hasher);
+        let mut stack = self.stack.clone();
+        for entry in &mut stack {
+            entry.focus.take_if(|_| entry.node == TEXT_ENTRY);
         }
         let mut screen = *screen;
         if let Screen::Launching(launch)
@@ -3575,13 +4040,7 @@ impl State {
         }
         displays.next_deadline_ms().is_some().hash(&mut hasher);
         displays.memory().hash(&mut hasher);
-        (
-            self.world_key(),
-            &self.stack,
-            self.behind_home,
-            &self.asleep,
-        )
-            .hash(&mut hasher);
+        (self.world_key(), &stack, self.behind_home, &self.asleep).hash(&mut hasher);
         hasher.finish()
     }
 
@@ -3646,6 +4105,18 @@ impl State {
             battery_low: self.world.battery_critical == Some(true),
             update_ready: self.world.update_ready,
             selection: (import.selection().0, import.selection_fits()),
+            profiles: self.shell.profiles().listed().count(),
+            profile_in_game: self.world.unit.is_some()
+                && self
+                    .shell
+                    .profiles()
+                    .focused()
+                    .is_some_and(|profile| profile.id == self.current),
+            profile_waiting: self.shell.profiles().waiting().is_some(),
+            text_for_network: self
+                .shell
+                .text_entry()
+                .is_some_and(|(subject, _)| subject != TextSubject::Name),
             networks: self.network_conditions(),
         }
     }
@@ -3717,8 +4188,8 @@ impl State {
     }
 
     /// Hands `input` to the shell; the compositor reports at once the
-    /// foreground and the displays the shell asks for, and the console
-    /// answers its questions.
+    /// foreground and the displays the shell asks for, the library what became
+    /// of the profiles, and the console answers its questions.
     fn handle(&mut self, input: Input) {
         if let Input::Display(DisplayEvent::Configured { configuration, .. }) = &input {
             self.world.panel = configuration.enabled.contains(&PANEL.id);
@@ -3732,7 +4203,10 @@ impl State {
             self.copy_ends(ImportEnd::Interrupted(Interruption::Stopped));
         }
         for effect in &effects {
-            if let Effect::LookForUpdate { drive, .. } = effect
+            if let Effect::Profile(request) = effect {
+                let report = self.carry_out(request.clone());
+                self.handle(Input::Profile(report));
+            } else if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
                 self.handle(Input::Update(updates::Report::Found(Update {
@@ -3925,6 +4399,54 @@ impl State {
             .is_some_and(|lists| lists.city().unwrap_or(lists.region()) + 1 >= ZONE_ROWS)
     }
 
+    /// What the library does of `request`. A new profile takes the id of one
+    /// removed, which keeps the states few.
+    fn carry_out(&mut self, request: ProfileRequest) -> ProfileReport {
+        match request {
+            ProfileRequest::Add { avatar } => {
+                let mut number = 0;
+                while self.histories.contains_key(&profile(number).id) {
+                    number += 1;
+                }
+                let added = hearth_library::Profile {
+                    avatar: avatar.to_owned(),
+                    ..profile(number)
+                };
+                self.histories.insert(added.id, HashMap::new());
+                self.profile_change = Some(ProfileChange::Added(added.id));
+                ProfileReport::Added(added)
+            }
+            ProfileRequest::SetAvatar { profile, avatar } => {
+                ProfileReport::AvatarSet { profile, avatar }
+            }
+            ProfileRequest::Rename { profile, name } => ProfileReport::Renamed { profile, name },
+            ProfileRequest::Remove(removed) => {
+                self.histories.remove(&removed);
+                let oldest = self.shell.profiles().listed().next();
+                let player = oldest
+                    .map(|oldest| oldest.id)
+                    .filter(|_| removed == self.current)
+                    .map(|oldest| self.make_current(oldest));
+                ProfileReport::Removed {
+                    profile: removed,
+                    player,
+                }
+            }
+            ProfileRequest::MakeCurrent(chosen) => {
+                self.profile_change = Some(ProfileChange::MadeCurrent);
+                ProfileReport::MadeCurrent(self.make_current(chosen))
+            }
+        }
+    }
+
+    fn make_current(&mut self, profile: ProfileId) -> Player {
+        self.current = profile;
+        Player {
+            profile,
+            history: self.histories.get(&profile).cloned().unwrap_or_default(),
+        }
+    }
+
     /// The external display connects or disconnects: the compositor says so,
     /// then which displays are enabled.
     fn external_display(&mut self, connected: bool) {
@@ -4039,6 +4561,10 @@ impl State {
                 ),
                 ..play
             };
+            self.histories
+                .entry(self.current)
+                .or_default()
+                .insert(game, play);
             self.handle(Input::Played { game, play });
         }
         self.handle(report);
@@ -4091,6 +4617,10 @@ impl State {
 
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
+        let node = view(&self.shell).node;
+        let on_recent_row = node == HOME_RECENT && self.shell.home.system_focus.is_none();
+        let on_last_picture = [PROFILE_PICTURE, ADD_PROFILE].contains(&node)
+            && self.shell.profiles.picture() + 1 >= PICTURES;
         // Nothing presses a button.
         if self.world.controller == Some(None) && symbol.is_button() {
             return None;
@@ -4102,7 +4632,7 @@ impl State {
         let typing = self.shell.is_typing();
         match symbol {
             Symbol::A | Symbol::Move(_) if typing => return None,
-            Symbol::Text if asleep || !typing => return None,
+            Symbol::Text if asleep || idle || !typing => return None,
             Symbol::Text => {
                 for character in "password".chars() {
                     self.handle(Input::Typing(text_entry::Input::Typed(character)));
@@ -4124,17 +4654,25 @@ impl State {
                 return Some(Happening::OpenersGone);
             }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
-            Symbol::OtherA if view(&self.shell).node != FIRST_BOOT_CONTROLLER => return None,
+            Symbol::OtherA if node != FIRST_BOOT_CONTROLLER => return None,
             Symbol::OtherA => self.accept_of(CONTROLLERS[1]),
             Symbol::A if in_first_boot => self.accept_of(CONTROLLERS[0]),
-            Symbol::Move(Direction::Down)
-                if !self.world.system_row && view(&self.shell).node == HOME_RECENT =>
-            {
+            Symbol::Move(Direction::Down) if on_recent_row && !self.world.system_row => {
                 return None;
             }
+            Symbol::Move(Direction::Up) if on_recent_row && !self.world.profile_button => {
+                return None;
+            }
+            Symbol::Move(Direction::Right) if on_last_picture => return None,
             Symbol::A => self.press(Action::Accept),
             Symbol::B => self.press(Action::Back),
             Symbol::Home => self.press(Action::Guide),
+            Symbol::Options if node == TEXT_ENTRY => {
+                self.press(Action::Option);
+                if self.shell.text_entry().is_none() {
+                    return Some(Happening::Event(&["text-entered"]));
+                }
+            }
             Symbol::Hold => {
                 self.handle(Input::Pressed(Action::Guide));
                 self.now += HOME_HOLD_MS;
@@ -4143,8 +4681,12 @@ impl State {
             Symbol::Quick => self.press(Action::Quick),
             Symbol::Options if !self.world.options => return None,
             Symbol::Options => self.press(Action::Option),
-            Symbol::Y if BUTTON_GAPS.contains(&(view(&self.shell).node, "Y")) => return None,
+            Symbol::Y if BUTTON_GAPS.contains(&(node, "Y")) => return None,
             Symbol::Y => self.press(Action::Action),
+            Symbol::L1 if BUTTON_GAPS.contains(&(node, "L1")) => return None,
+            Symbol::L1 => self.press(Action::L1),
+            Symbol::R1 if BUTTON_GAPS.contains(&(node, "R1")) => return None,
+            Symbol::R1 => self.press(Action::R1),
             Symbol::Move(direction) => self.press(match direction {
                 Direction::Up => Action::Up,
                 Direction::Down => Action::Down,
@@ -4677,6 +5219,7 @@ fn path(trace: &Trace, mut state: usize) -> Vec<Symbol> {
 fn boot(
     graph: &Graph,
     library: Library,
+    profiles: Vec<Profile>,
     settings: Settings,
     first_step: Option<Step>,
     installs: bool,
@@ -4695,7 +5238,7 @@ fn boot(
     if installs {
         shell.handle(0, Input::Installer(installation::Found::Nothing));
     }
-    shell.handle(0, Input::LibraryOpened(library));
+    shell.handle(0, opening_for(profiles, library));
     shell.handle(0, Input::ScreenReady);
     let first = view(&shell).node;
     let checked = graph.node(BOOT).and_then(|node| {
@@ -4740,11 +5283,16 @@ fn walk(
     let (mut shell, booted) = boot(
         graph,
         library,
+        players(plan.profiles),
         settings,
         plan.first_boot,
         plan.installer.is_some(),
     );
     shell.handle(0, Input::LibraryColumns(COLUMNS));
+    // Each tab of the pictures in one row.
+    let pictures = COLLECTIONS.map(|collection| collection.pictures.len());
+    shell.handle(0, Input::AvatarColumns(pictures.into_iter().sum()));
+    shell.handle(0, Input::DefaultName("Profile %1".into()));
     shell.handle(0, Input::Foreground(None));
     shell.handle(0, Input::Recovered(None));
     shell.handle(0, Input::SleepAvailable(plan.can_sleep));
@@ -4809,6 +5357,7 @@ fn walk(
             panel: plan.displays,
             can_sleep: plan.can_sleep,
             system_row: plan.system_row,
+            profile_button: plan.profile_button,
             drives: plan.drives.then(Vec::new),
             options: plan.options,
             battery_critical: plan.battery.then_some(false),
@@ -4821,6 +5370,11 @@ fn walk(
         asleep: Vec::new(),
         found: Arc::clone(found),
         connections: 0,
+        current: profile(0).id,
+        histories: (0..plan.profiles)
+            .map(|number| (profile(number).id, HashMap::new()))
+            .collect(),
+        profile_change: None,
     };
     let mut result = Walk {
         states: 0,
@@ -5003,7 +5557,8 @@ fn step(
         ));
     }
     let mut outcome = expect.outcome(happening, symbol)?;
-    let later = if matches!(symbol, Symbol::Wake | Symbol::ShutdownCancelled) {
+    let change = next.profile_change.take();
+    let mut later: Vec<_> = if matches!(symbol, Symbol::Wake | Symbol::ShutdownCancelled) {
         std::mem::take(&mut next.asleep)
     } else if symbol == Symbol::Battery
         && next.shell.no_controller().is_some()
@@ -5027,6 +5582,15 @@ fn step(
             .into_iter()
             .collect()
     };
+    // Nothing shows it during a shutdown.
+    if let Some(ProfileChange::MadeCurrent) = change
+        && next.shell.screen != Screen::ShuttingDown
+    {
+        later.push(Happening::Event(&["profile-changed"]));
+    }
+    if let Some(ProfileChange::Added(_)) = change {
+        later.push(Happening::Event(&["profile-added"]));
+    }
     for happening in later {
         let later = Expect {
             stack: &outcome.stack,
@@ -5041,6 +5605,33 @@ fn step(
             },
             ..later
         };
+    }
+    match change {
+        // Home takes its fresh focus, but for a launch and under what is about
+        // a game.
+        Some(ProfileChange::MadeCurrent)
+            if !graph.about_a_game(&outcome.stack)
+                && !outcome
+                    .stack
+                    .iter()
+                    .any(|entry| entry.node == LAUNCHING_SPINNER) =>
+        {
+            if let Some(root) = outcome.stack.first_mut() {
+                root.cleared = true;
+            }
+        }
+        // Its tile is the stored focus of Profiles.
+        Some(ProfileChange::Added(id)) => {
+            for entry in &mut outcome.stack {
+                if entry.node == PROFILES {
+                    entry.focus = Some(Focused {
+                        id: Element::choice(id, false).id,
+                        primary: false,
+                    });
+                }
+            }
+        }
+        _ => {}
     }
     let after = view(&next.shell);
     let node = graph.node(after.node)?;
@@ -5071,7 +5662,7 @@ fn step(
     }
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
-        Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
+        Entered::Return | Entered::Same if top.cleared => check_fresh(&node.fresh, &after),
         // Idle and a sleep give the focus back as it was, whatever the
         // node says of a return.
         Entered::Return if before.node == IDLE || symbol == Symbol::Wake => check_return(
@@ -5089,6 +5680,7 @@ fn step(
             gone_fresh,
         ),
         Entered::Moved => check_moved(before, &after),
+        Entered::Tab => check_tab(before, &after),
         Entered::Checked => {
             let row = Element::controller(expect.presser);
             if after.focus.as_ref() == Some(&row) && next.confirmed() {
@@ -5157,7 +5749,7 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             let button = edge.button.as_str();
             let pressed = match button {
                 "A" | "option" | "left-right" | "up-down" => true,
-                "Y" => !BUTTON_GAPS.contains(&(id, "Y")),
+                "Y" | "L1" | "R1" => !BUTTON_GAPS.contains(&(id, button)),
                 _ => false,
             };
             if !pressed && !button.starts_with("event:") {
@@ -5167,19 +5759,29 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
     }
     assert_eq!(untaken, BTreeSet::from(BUTTON_GAPS));
     let zones = Arc::new(time_zones(Language::default())?);
+    // One walk a core: the states of all at once would fill the memory.
+    let next_plan = AtomicUsize::new(0);
     let walks = std::thread::scope(|scope| {
-        PLANS
-            .each_ref()
-            .map(|plan| {
-                (
-                    plan.games,
-                    scope.spawn(|| walk(&graph, &zones, plan, &found)),
-                )
+        let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        let walkers: Vec<_> = (0..cores)
+            .map(|_| {
+                scope.spawn(|| {
+                    let plans =
+                        std::iter::from_fn(|| PLANS.get(next_plan.fetch_add(1, Ordering::Relaxed)));
+                    plans
+                        .map(|plan| (plan.games, walk(&graph, &zones, plan, &found)))
+                        .collect::<Vec<_>>()
+                })
             })
-            .map(|(games, walk)| (games, walk.join()))
-    });
-    for (games, walk) in walks {
-        let walk = walk.map_err(|_| "a walk panicked")??;
+            .collect();
+        walkers
+            .into_iter()
+            .map(std::thread::ScopedJoinHandle::join)
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .map_err(|_| "a walk panicked")?;
+    for (games, walk) in walks.into_iter().flatten() {
+        let walk = walk?;
         println!("{games} games: {} states", walk.states);
         reached.extend(walk.nodes);
         failures.extend(
