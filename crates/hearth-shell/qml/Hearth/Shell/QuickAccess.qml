@@ -41,6 +41,8 @@ Item {
             return "monitor";
         case Shell.BrightnessRow:
             return "sun";
+        case Shell.AirplaneEntry:
+            return "airplane";
         case Shell.SleepEntry:
             return "moon";
         case Shell.PowerEntry:
@@ -60,6 +62,8 @@ Item {
         case Shell.ScreenRow:
             //: Which screens are on.
             return qsTr("Screen");
+        case Shell.AirplaneEntry:
+            return Strings.airplaneMode;
         case Shell.SleepEntry:
             //: Puts the console to sleep.
             return qsTr("Sleep");
@@ -79,13 +83,14 @@ Item {
         return entry === Shell.VolumeRow ? shell.volume : shell.brightness;
     }
 
-    // The levels and the screen, then the game, then the ways to stop the
+    // The controls of the console, then the game, then the ways to stop the
     // console.
     function group(entry) {
         switch (entry) {
         case Shell.VolumeRow:
         case Shell.ScreenRow:
         case Shell.BrightnessRow:
+        case Shell.AirplaneEntry:
             return 0;
         case Shell.SleepEntry:
         case Shell.PowerEntry:
@@ -115,7 +120,7 @@ Item {
         return [back,
             {
                 button: HintBar.Accept,
-                label: qsTr("Choose")
+                label: focusedEntry === Shell.AirplaneEntry ? Strings.switches(shell.airplaneMode) : qsTr("Choose")
             }
         ];
     }
@@ -225,6 +230,8 @@ Item {
                         icon: root.icon(entry.modelData)
                         value: entry.modelData === Shell.ScreenRow ? Strings.displayMode(root.shell.screenChoice) : ""
                         valueMaxWidth: metrics.panelValueMaxWidth
+                        toggles: entry.modelData === Shell.AirplaneEntry
+                        on: root.shell.airplaneMode
                         held: root.shell.requestPending
                         focused: entry.focused
                     }
@@ -310,6 +317,7 @@ Item {
             anchors.rightMargin: metrics.panelPaddingX
             metrics: metrics
             buttonLabels: root.shell.buttonLabels
+            confirmsRight: root.shell.confirmsRight
             hints: root.hints()
         }
     }

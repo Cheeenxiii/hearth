@@ -32,6 +32,8 @@ WindowContent {
             return `update, step ${shell.updateStep}`;
         case Shell.AtFactoryReset:
             return "factory reset";
+        case Shell.AtPairing:
+            return "pairing";
         default:
             return "settings";
         }
@@ -44,7 +46,8 @@ WindowContent {
     // The stages of Settings take its place.
     readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
     readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
-    readonly property bool stageOpen: resetOpen || updateOpen
+    readonly property bool pairingOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtPairing
+    readonly property bool stageOpen: resetOpen || updateOpen || pairingOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
@@ -156,6 +159,17 @@ WindowContent {
                 active: root.takesFocus && root.updateOpen
                 showsFocus: root.showsFocus
                 visible: root.updateOpen
+            }
+
+            PairingStage {
+                id: pairingStage
+
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                active: root.takesFocus && root.pairingOpen
+                showsFocus: root.showsFocus
+                visible: root.pairingOpen
             }
 
             FirstBootView {
@@ -290,6 +304,7 @@ WindowContent {
                 anchors.rightMargin: metrics.marginX
                 metrics: metrics
                 buttonLabels: root.shell.buttonLabels
+                confirmsRight: root.shell.confirmsRight
                 hints: {
                     const open = {
                         button: HintBar.Accept,
@@ -319,6 +334,8 @@ WindowContent {
                                 label: qsTr("Cancel")
                             }
                         ];
+                    if (root.pairingOpen)
+                        return pairingStage.hints;
                     if (root.stageOpen)
                         return root.updateOpen ? updateStage.hints : resetStage.hints;
                     if (root.settingsOpen)
@@ -442,6 +459,25 @@ WindowContent {
     }
 
     JoinFailedDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    ForgetDeviceDialog {
+        shell: root.shell
+        metrics: metrics
+        device: settings.device
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    CompareCodeDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    TypeCodeDialog {
         shell: root.shell
         metrics: metrics
         active: root.shell.screen === Shell.SettingsScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0

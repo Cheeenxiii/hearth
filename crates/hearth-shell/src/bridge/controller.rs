@@ -138,6 +138,8 @@ pub mod ffi {
         AtSections,
         AtRows,
         AtNetwork,
+        AtDevice,
+        AtPairing,
         AtLanguage,
         AtDateAndTime,
         AtUpdateStage,
@@ -167,10 +169,16 @@ pub mod ffi {
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ConfirmButtonRow,
         ButtonsInGamesRow,
         VolumeSettingRow,
         InterfaceSoundsRow,
         VibrationRow,
+        PairControllerRow,
+        /// One for each of `devices`.
+        DeviceRow,
+        AirplaneModeRow,
+        BluetoothRow,
         WiredRow,
         WifiRow,
         /// One for each of `networks`.
@@ -225,6 +233,31 @@ pub mod ffi {
         OtherJoinError,
     }
 
+    /// What a device found is while the console pairs one.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum FoundState {
+        ReadyDevice,
+        ConnectingDevice,
+        /// It waits for the one that connects.
+        WaitingDevice,
+        FailedDevice,
+    }
+
+    /// What the line under the devices found says.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum PairingHint {
+        SearchingDevices,
+        /// Nothing is found after a while.
+        NoDeviceFound,
+        /// The device focused could not be paired.
+        TryDeviceAgain,
+        /// A switch of the device keeps Bluetooth off.
+        BluetoothBlocked,
+        CannotSearchDevices,
+    }
+
     /// How a display shows its picture (`lightRequested`).
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -257,6 +290,14 @@ pub mod ffi {
         MatchingLabels,
     }
 
+    /// `hearth_shell_v1.confirm_choice`.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ConfirmChoice {
+        FollowsController,
+        AlwaysBottom,
+    }
+
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Surround {
@@ -271,6 +312,7 @@ pub mod ffi {
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        AirplaneEntry,
         ChangeDisc,
         CloseGame,
         SleepEntry,
@@ -390,6 +432,9 @@ pub mod ffi {
         ForgetNetworkDialog,
         JoiningDialog,
         JoinFailedDialog,
+        ForgetDeviceDialog,
+        CompareCodeDialog,
+        TypeCodeDialog,
     }
 
     /// What the Import screen shows.
@@ -495,6 +540,11 @@ pub mod ffi {
         NetworkNeedsAccount,
         NetworkTooOld,
         WifiBlocked,
+        BluetoothOff,
+        BluetoothNeeded,
+        DeviceConnecting,
+        WaitForDevice,
+        DeviceNotForgotten,
     }
 
     /// What the colour of an icon says.
@@ -709,6 +759,7 @@ pub mod ffi {
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
+        #[qproperty(bool, confirms_right, READ = confirms_right, NOTIFY = confirms_right_changed)]
         #[qproperty(QMap_QString_QVariant, controller_drawing, READ = controller_drawing, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
@@ -797,6 +848,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ConfirmChoice, confirm_choice, READ = confirm_choice, NOTIFY = confirm_choice_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
@@ -813,6 +865,15 @@ pub mod ffi {
         #[qproperty(QString, joined_network, READ = joined_network, NOTIFY = network_changed)]
         #[qproperty(bool, looks_for_name, READ = looks_for_name, NOTIFY = network_changed)]
         #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
+        #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
+        #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
+        #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
+        #[qproperty(QString, coded_device, READ = coded_device, NOTIFY = devices_changed)]
+        #[qproperty(QString, pairing_code, READ = pairing_code, NOTIFY = devices_changed)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
         #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
@@ -969,6 +1030,9 @@ pub mod ffi {
         /// one.
         fn prompted_controller(self: &ShellController) -> QString;
         fn button_labels(self: &ShellController) -> ButtonLabels;
+        /// Whether the right button of that controller confirms, and not the
+        /// bottom one.
+        fn confirms_right(self: &ShellController) -> bool;
         /// The drawing of the controller with these labels, in units of its
         /// own: `{ left, top, width, height: int, shapes: [{ button:
         /// ControllerButton, path: string, fill: DrawingTone, stroke:
@@ -1148,6 +1212,8 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Which button confirms, as the player chose it.
+        fn confirm_choice(self: &ShellController) -> ConfirmChoice;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether the interface has sounds.
@@ -1180,6 +1246,24 @@ pub mod ffi {
         fn looks_for_name(self: &ShellController) -> bool;
         /// Why the join failed.
         fn join_error(self: &ShellController) -> JoinError;
+        fn airplane_mode(self: &ShellController) -> bool;
+        /// Whether Bluetooth is to be on, which only airplane mode changes.
+        fn bluetooth_on(self: &ShellController) -> bool;
+        /// Whether the player acts through Bluetooth, which stays on then.
+        fn bluetooth_needed(self: &ShellController) -> bool;
+        /// The controllers and keyboards paired, in the order of their rows,
+        /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
+        /// of a controller that plays, or 0.
+        fn devices(self: &ShellController) -> QList_QVariant;
+        /// The devices in pairing mode, as maps: `name`, `keyboard` and
+        /// `state` (a `FoundState`).
+        fn found_devices(self: &ShellController) -> QList_QVariant;
+        /// The place in it of the focused one; -1 for none.
+        fn found_focus(self: &ShellController) -> i32;
+        fn pairing_hint(self: &ShellController) -> PairingHint;
+        /// The name of the device whose pairing asks for a code, and the code.
+        fn coded_device(self: &ShellController) -> QString;
+        fn pairing_code(self: &ShellController) -> QString;
         /// The version of the system; empty when unknown.
         fn console_version(self: &ShellController) -> QString;
         /// The processor's name; empty when unknown.
@@ -1309,6 +1393,10 @@ pub mod ffi {
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn confirms_right_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn confirm_choice_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn system_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn first_boot_open_changed(self: Pin<&mut ShellController>);
@@ -1358,6 +1446,8 @@ pub mod ffi {
         fn settings_rows_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_sections_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn devices_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1556,6 +1646,8 @@ pub mod ffi {
         fn foreground(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.button_labels`.
         fn set_button_labels(self: Pin<&mut ShellController>, labels: ButtonLabels);
+        /// `hearth_shell_v1.confirm_button`.
+        fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
         /// `hearth_shell_v1.game_mapped`.
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.

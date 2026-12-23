@@ -9,8 +9,9 @@ use vsock::VMADDR_CID_HOST;
 use super::output::Output;
 use super::scenario::{
     DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT,
-    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT, MEDIUM_UNIT, Machine, ROUND_TRIPS,
-    SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
+    GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT, MEDIUM_UNIT, Machine, RECOVERY_UNIT,
+    ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario, VERSION_IDENTIFIER, VERSION_UNIT,
+    WIRELESS_UNIT,
 };
 
 /// 9p mount tag of the results share exported by QEMU.
@@ -127,11 +128,14 @@ const LIBRARY_BINARY: &str = "hearth-test-library";
 const TEST_ROM: &str = "games/hearth-test.gba";
 
 const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
+const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
+const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
 
-/// Folders of the payload that hold the games to import, and the game of the two screens
-/// scenario.
-pub const PAYLOAD_GAMES: &str = "games";
+/// Folders of the payload that hold the games to import, and those of the two screens and
+/// two discs scenarios.
+const PAYLOAD_GAMES: &str = "games";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
+const PAYLOAD_TWO_DISCS: &str = "two-discs";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
 /// settings: the checks, built like the gamepad, and for the host the Bluetooth gamepad with
@@ -179,6 +183,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             TWO_SCREEN_TEST_ROM,
         ],
         Scenario::Import => &[GAMEPAD_BINARY, PLAY_RECORDING, TEST_ROM],
+        Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
         Scenario::Boot
         | Scenario::Services
         | Scenario::Crash
@@ -188,7 +193,17 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         | Scenario::SystemFailure
         | Scenario::Rescue
         | Scenario::DamagedSystem
-        | Scenario::AlteredKernel => &[],
+        | Scenario::AlteredKernel
+        | Scenario::NoSession => &[],
+    }
+}
+
+/// The folder of the payload that holds the games `scenario` imports.
+pub fn games_folder(scenario: Scenario) -> &'static str {
+    match scenario {
+        Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
+        Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
+        _ => PAYLOAD_GAMES,
     }
 }
 
@@ -234,10 +249,7 @@ ExecStart=/usr/bin/install -D --mode=0755 /run/payload/{GAMES_CHECK_BINARY} {GAM
 const LIBRARY_SERVICE: &str = "hearth-vm-library.service";
 
 fn library_unit(scenario: Scenario) -> String {
-    let games = match scenario {
-        Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
-        _ => PAYLOAD_GAMES,
-    };
+    let games = games_folder(scenario);
     format!(
         "\
 [Unit]
@@ -293,6 +305,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         }
         Scenario::ShellKilled => format!("kill-shell /run/payload/{PLAY_RECORDING}"),
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
+        Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),
@@ -621,12 +634,16 @@ const UPDATE_LOST: &str = "/var/lib/hearth/.vm-update-lost";
 /// factory reset in the recovery one.
 const BREAK_SHELL_SERVICE: &str = "hearth-vm-break-shell.service";
 
+/// Drop-in that leaves a program without a graphics driver.
+const NO_GRAPHICS: &str = "[Service]\nEnvironment=__EGL_VENDOR_LIBRARY_DIRS=/nonexistent\n";
+
 fn break_shell_unit(scenario: Scenario) -> String {
     let condition = if scenario == Scenario::Rollback {
         ON_TRIAL
     } else {
         NOT_RESET
     };
+    let drop_in = NO_GRAPHICS.escape_default();
     format!(
         "\
 [Unit]
@@ -639,7 +656,7 @@ Before=hearth-session.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/mkdir --parents /run/systemd/user/hearth-shell.service.d
-ExecStart=/usr/bin/sh -c 'printf \"[Service]\\nEnvironment=__EGL_VENDOR_LIBRARY_DIRS=/nonexistent\\n\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
+ExecStart=/usr/bin/sh -c 'printf \"{drop_in}\" > /run/systemd/user/hearth-shell.service.d/50-vm.conf'
 "
     )
 }
@@ -795,6 +812,20 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 session_unit_tmpfiles(DATA_UNIT, &data_unit()),
             ),
         ]),
+        Scenario::NoSession => {
+            let drop_ins: String = [SHELL_UNIT, RECOVERY_UNIT]
+                .map(|unit| {
+                    let drop_ins = format!("{RUNTIME_USER_UNITS}/{unit}.d");
+                    let drop_in = file(&format!("{drop_ins}/50-vm.conf"), NO_GRAPHICS);
+                    [directory(&drop_ins), drop_in].concat()
+                })
+                .concat();
+            let user_units = directory(RUNTIME_USER_UNITS);
+            credentials.push(Credential::new(
+                "tmpfiles.extra",
+                [user_units, drop_ins].concat(),
+            ));
+        }
         Scenario::Install => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -841,7 +872,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 session_unit_tmpfiles(WIRELESS_UNIT, &wireless_unit()),
             ),
         ]),
-        Scenario::Controller => credentials.extend([
+        Scenario::Controller | Scenario::TwoDiscs => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
                 format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
@@ -946,7 +977,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         Scenario::Games => {
             let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
         }
-        Scenario::Controller | Scenario::Install => {
+        Scenario::Controller | Scenario::Install | Scenario::TwoDiscs => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
         Scenario::Wireless => {
@@ -979,6 +1010,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
+        | Scenario::NoSession
         | Scenario::Services => {}
     }
     if outputs.iter().any(|output| output.built_in) {
@@ -1188,13 +1220,20 @@ mod tests {
                 .any(|name| name.contains(LIBRARY_SERVICE)),
             "the games come from the USB drive alone"
         );
-        for (scenario, rom, folder) in [
-            (Scenario::Play, TEST_ROM, "games"),
-            (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM, "two-screens"),
+        for (scenario, game) in [
+            (Scenario::Play, TEST_ROM),
+            (Scenario::Import, TEST_ROM),
+            (Scenario::TwoScreens, TWO_SCREEN_TEST_ROM),
+            (Scenario::TwoDiscs, FIRST_TEST_DISC),
+            (Scenario::TwoDiscs, SECOND_TEST_DISC),
         ] {
-            assert!(rom.starts_with(&format!("{folder}/")));
+            assert!(payload_files(scenario).contains(&game));
+            assert!(game.starts_with(&format!("{}/", games_folder(scenario))));
+        }
+        for scenario in [Scenario::Play, Scenario::TwoScreens] {
             assert!(library_unit(scenario).contains(&format!(
-                "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{folder}\n"
+                "ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{}\n",
+                games_folder(scenario)
             )));
         }
         assert!(RESULTS_MOUNT_UNIT.contains(&format!("What={RESULTS_MOUNT_TAG}\n")));

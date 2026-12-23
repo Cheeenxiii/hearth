@@ -1,6 +1,6 @@
 # Pictures of the interface
 
-These are captures of the real interface at 1920x1080, drawn by Hearth's own compositor without a graphics card. The controller, shown as an Xbox one, and the USB drive are simulated.
+These are captures of the real interface at 1920x1080, drawn by Hearth's own compositor without a graphics card. The controller, shown as an Xbox one, the network and the USB drive are simulated. The player's picture is one of [those Hearth includes](../design/assets.md), by Kenney (CC0-1.0).
 
 The games are free homebrew. Hearth does not include them. Their pictures, enlarged and cropped to squares for the covers, belong to their authors, under these licences:
 

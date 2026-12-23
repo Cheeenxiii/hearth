@@ -4,9 +4,9 @@
 use anyhow::{Context, bail, ensure};
 use evdev::{AbsoluteAxisCode, EventType, InputEvent, KeyCode};
 use hearth_games::{GameButton, Position};
+use hearth_test_ps1::game::{self, Television};
 
 use crate::console::{Console, PUSHED, TRIGGER_MAX};
-use crate::game::{self, Television};
 use crate::pads::{self, ANSWER, Knows, PLAYERS};
 use crate::{SERIAL, close, manifest};
 

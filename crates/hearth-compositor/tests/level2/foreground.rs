@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, ensure};
 
 use crate::client::{
-    ButtonLabels, Client, Fill, KeyboardEvent, Role, ShellEvent, SystemKey, WindowSpec,
+    ButtonLabels, Client, ConfirmPlace, Fill, KeyboardEvent, Role, ShellEvent, SystemKey,
+    WindowSpec,
 };
 use crate::expected::{dimmed, opaque};
 use crate::harness::Compositor;
@@ -231,6 +232,7 @@ fn a_restarted_shell_recovers_the_game_in_the_foreground() -> anyhow::Result<()>
                     primary: Some(OUTPUT.to_owned()),
                 },
                 ShellEvent::PrimaryOutput(OUTPUT.to_owned()),
+                ShellEvent::ConfirmButton(ConfirmPlace::Bottom),
                 ShellEvent::ButtonLabels(ButtonLabels::Position),
                 ShellEvent::ControllersDone,
                 ShellEvent::RetainedFrame(OUTPUT.to_owned()),

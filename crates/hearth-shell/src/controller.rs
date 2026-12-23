@@ -36,6 +36,7 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::clock::{self, ClockCommand, time_zones};
+use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
@@ -47,7 +48,7 @@ use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
-use crate::settings::{LayoutChoice, UiScale};
+use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
@@ -202,7 +203,15 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 100] = [
+        let changes: [(bool, Notify); 103] = [
+            (
+                before.confirms_right != after.confirms_right,
+                Self::confirms_right_changed,
+            ),
+            (
+                before.confirm_choice != after.confirm_choice,
+                Self::confirm_choice_changed,
+            ),
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -497,6 +506,7 @@ impl ShellController {
                 Self::settings_sections_changed,
             ),
             (before.network != after.network, Self::network_changed),
+            (before.devices != after.devices, Self::devices_changed),
             (
                 before.settings_rows != after.settings_rows,
                 Self::settings_rows_changed,
@@ -952,6 +962,10 @@ impl ShellController {
 
     pub(crate) fn set_button_labels(self: Pin<&mut Self>, labels: ffi::ButtonLabels) {
         self.handle_now(Input::Marks(button_marks(labels)));
+    }
+
+    pub(crate) fn set_confirms_right(self: Pin<&mut Self>, right: bool) {
+        self.handle_now(Input::ConfirmsRight(right));
     }
 
     pub(crate) fn game_mapped(self: Pin<&mut Self>, instance: &QString) {
@@ -1468,6 +1482,10 @@ impl ShellController {
         self.view.button_labels
     }
 
+    pub(crate) fn confirms_right(&self) -> bool {
+        self.view.confirms_right
+    }
+
     pub(crate) fn system_focus(&self) -> ffi::SystemButton {
         self.view.system_focus
     }
@@ -1806,6 +1824,10 @@ impl ShellController {
         self.view.fill_screen
     }
 
+    pub(crate) fn confirm_choice(&self) -> ffi::ConfirmChoice {
+        self.view.confirm_choice
+    }
+
     pub(crate) fn buttons_in_games(&self) -> ffi::ButtonLayout {
         self.view.buttons_in_games
     }
@@ -1833,6 +1855,10 @@ impl ShellController {
                 .iter()
                 .map(|section| section.repr),
         )
+    }
+
+    pub(crate) fn devices_view(&self) -> &DevicesView {
+        &self.view.devices
     }
 
     pub(crate) fn network_view(&self) -> &NetworkView {
@@ -1922,6 +1948,7 @@ struct View {
     option_title: Option<TitleView>,
     buttons_page: ButtonsPageView,
     button_labels: ffi::ButtonLabels,
+    confirms_right: bool,
     menu_over_game: bool,
     menu_entries: Vec<ffi::MenuEntry>,
     menu_focus: i32,
@@ -1965,6 +1992,7 @@ struct View {
     settings_section: ffi::SettingsSection,
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
+    devices: DevicesView,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
     settings_page_focus: i32,
@@ -1976,6 +2004,7 @@ struct View {
     picture: ffi::Picture,
     surround: ffi::Surround,
     fill_screen: bool,
+    confirm_choice: ffi::ConfirmChoice,
     buttons_in_games: ffi::ButtonLayout,
     interface_sounds: bool,
     keyboard_layout: &'static str,
@@ -2545,6 +2574,7 @@ impl View {
             }),
             buttons_page: ButtonsPageView::of(shell),
             button_labels: button_labels(shell.marks()),
+            confirms_right: shell.confirms_right(),
             menu_focus: optional_index(
                 shell
                     .menu_entry()
@@ -2634,6 +2664,7 @@ impl View {
             picture: picture(preferences.picture.picture),
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
+            confirm_choice: confirm_choice(preferences.confirm_button),
             buttons_in_games: button_layout(preferences.buttons_in_games),
             interface_sounds: preferences.interface_sounds,
             keyboard_layout: shell.arrangement().name(),
@@ -2645,6 +2676,7 @@ impl View {
                 .map(settings_section)
                 .collect(),
             network: NetworkView::of(shell),
+            devices: DevicesView::of(shell),
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
             game_buttons: shell.game_buttons(),
         }
@@ -2711,7 +2743,7 @@ impl View {
 }
 
 /// A list of maps for QML, from the entries of each.
-fn maps<const LENGTH: usize>(
+pub fn maps<const LENGTH: usize>(
     items: impl Iterator<Item = [(&'static str, QVariant); LENGTH]>,
 ) -> QList<QVariant> {
     let mut maps = QList::default();
@@ -2784,6 +2816,9 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::ForgetNetwork) => ffi::Dialog::ForgetNetworkDialog,
         Some(Confirm::Joining) => ffi::Dialog::JoiningDialog,
         Some(Confirm::JoinFailed) => ffi::Dialog::JoinFailedDialog,
+        Some(Confirm::ForgetDevice) => ffi::Dialog::ForgetDeviceDialog,
+        Some(Confirm::CompareCode) => ffi::Dialog::CompareCodeDialog,
+        Some(Confirm::TypeCode) => ffi::Dialog::TypeCodeDialog,
     }
 }
 
@@ -2801,6 +2836,7 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Volume => ffi::MenuEntry::VolumeRow,
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
+        MenuEntry::AirplaneMode => ffi::MenuEntry::AirplaneEntry,
         MenuEntry::ChangeDisc => ffi::MenuEntry::ChangeDisc,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,
@@ -2868,6 +2904,8 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
         Place::Network(_) => ffi::SettingsPlace::AtNetwork,
+        Place::Device => ffi::SettingsPlace::AtDevice,
+        Place::Pairing => ffi::SettingsPlace::AtPairing,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
         Place::UpdateStage { .. } => ffi::SettingsPlace::AtUpdateStage,
@@ -2881,7 +2919,7 @@ fn settings_page_focus(settings: &SettingsScreen) -> i32 {
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
-        Place::Network(NetworkRow::Connection) => 0,
+        Place::Network(NetworkRow::Connection) | Place::Device => 0,
         Place::Network(NetworkRow::Forget) => 1,
         Place::FactoryReset(ResetButton::Back) => 0,
         Place::FactoryReset(ResetButton::Erase) => 1,
@@ -2918,10 +2956,15 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Surround => ffi::SettingsRow::SurroundRow,
         SettingsRow::FillScreen => ffi::SettingsRow::FillScreenRow,
         SettingsRow::Screen => ffi::SettingsRow::DisplayModeRow,
+        SettingsRow::ConfirmButton => ffi::SettingsRow::ConfirmButtonRow,
         SettingsRow::ButtonsInGames => ffi::SettingsRow::ButtonsInGamesRow,
         SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::PairController => ffi::SettingsRow::PairControllerRow,
+        SettingsRow::Device(_) => ffi::SettingsRow::DeviceRow,
+        SettingsRow::AirplaneMode => ffi::SettingsRow::AirplaneModeRow,
+        SettingsRow::Bluetooth => ffi::SettingsRow::BluetoothRow,
         SettingsRow::WiredConnection => ffi::SettingsRow::WiredRow,
         SettingsRow::Wifi => ffi::SettingsRow::WifiRow,
         SettingsRow::Network(_) => ffi::SettingsRow::NetworkRow,
@@ -2948,6 +2991,13 @@ fn ffi_light(light: Light) -> ffi::DisplayLight {
         Light::Lit => ffi::DisplayLight::Lit,
         Light::Dimmed => ffi::DisplayLight::Dimmed,
         Light::Off => ffi::DisplayLight::Off,
+    }
+}
+
+fn confirm_choice(button: ConfirmButton) -> ffi::ConfirmChoice {
+    match button {
+        ConfirmButton::Follow => ffi::ConfirmChoice::FollowsController,
+        ConfirmButton::Bottom => ffi::ConfirmChoice::AlwaysBottom,
     }
 }
 
@@ -3154,6 +3204,11 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NetworkNeedsAccount => ffi::NoticeKind::NetworkNeedsAccount,
         NoticeKind::NetworkTooOld => ffi::NoticeKind::NetworkTooOld,
         NoticeKind::WifiBlocked => ffi::NoticeKind::WifiBlocked,
+        NoticeKind::BluetoothOff => ffi::NoticeKind::BluetoothOff,
+        NoticeKind::BluetoothNeeded => ffi::NoticeKind::BluetoothNeeded,
+        NoticeKind::DeviceConnecting => ffi::NoticeKind::DeviceConnecting,
+        NoticeKind::WaitForDevice => ffi::NoticeKind::WaitForDevice,
+        NoticeKind::DeviceNotForgotten => ffi::NoticeKind::DeviceNotForgotten,
     }
 }
 
@@ -3234,7 +3289,7 @@ pub(crate) fn index(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-pub(crate) fn optional_index(value: Option<usize>) -> i32 {
+pub fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
 }
 
@@ -3302,6 +3357,22 @@ mod tests {
         assert_eq!(menu.ui_scale, UiScale::Larger.factor());
         assert_eq!((menu.screen_off_minutes, menu.sleep_minutes), (2, 10));
         assert!(menu.picture == ffi::Picture::SoftPicture);
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_follows_the_confirm_button() -> Result<(), InvalidGameId> {
+        let mut shell = opened(library(3)?, Settings::default());
+        let bottom = View::of(&shell);
+        assert!(!bottom.confirms_right);
+        assert!(bottom.confirm_choice == ffi::ConfirmChoice::FollowsController);
+        shell.handle(0, Input::ConfirmsRight(true));
+        assert!(View::of(&shell).confirms_right);
+
+        let mut settings = Settings::default();
+        settings.preferences.confirm_button = ConfirmButton::Bottom;
+        let shell = opened(library(3)?, settings);
+        assert!(View::of(&shell).confirm_choice == ffi::ConfirmChoice::AlwaysBottom);
         Ok(())
     }
 

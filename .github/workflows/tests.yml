@@ -8,6 +8,10 @@ on:
         description: The label of the hosted runner
         type: string
         required: true
+      save-cache:
+        description: Whether the runs of main at night or by hand save the compiled dependencies
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,33 +23,35 @@ jobs:
   test:
     name: Tests, levels 1 and 2 (${{ matrix.crates }})
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - crates: game host
             qt: false
+            cache: cores
             build: --package hearth-compositor
             test: --package hearth-emu
           # One test, as long as all the others together.
           - crates: navigation of the shell
             qt: true
+            cache: tests
             test: '--package hearth-shell --lib -- state::conformance::'
             packages: fontconfig
           - crates: all others
             qt: true
+            cache: tests
+            save-cache: ${{ inputs.save-cache }}
             test: '--workspace --exclude hearth-emu -- --skip state::conformance::'
             packages: fontconfig
-    env:
-      # Full debug info of the whole workspace outgrows the runner's disk.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
           qt: ${{ matrix.qt }}
-          cache-key: ${{ matrix.crates }}
+          cache: ${{ matrix.cache }}
+          save-cache: ${{ matrix.save-cache || false }}
           packages: ${{ matrix.packages }}
       # The shell's tests measure the text of the interface.
       - if: ${{ matrix.qt }}
@@ -81,19 +87,27 @@ jobs:
         with:
           packages: g++ make cmake git python3 bsdextrautils libfreetype-dev
           qt: false
+          cache: cores
+          save-cache: ${{ inputs.save-cache }}
       # Kept for the whole Ubuntu release: a compiler update within it does not
       # change what these tests check, and the image has its own build.
       - name: Restore the built cores
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: cores
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/cores-build/built
           key: cores-${{ runner.arch }}-${{ inputs.runner }}-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
           restore-keys: cores-${{ runner.arch }}-${{ inputs.runner }}-
       - name: Build the cores that changed
         run: cargo xtask cores build --toolchain ${{ inputs.runner }} --destdir target/cores
+      # Saved on main only, where every branch finds it.
+      - name: Save the built cores
+        if: ${{ github.ref == 'refs/heads/main' && steps.cores.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/cores-build/built
+          key: ${{ steps.cores.outputs.cache-primary-key }}
       # The harness runs the compositor binary of target/debug.
       - run: cargo build -p hearth-compositor --locked
-      # The `cores` targets have `test = false`, which `--all-targets` skips.
-      - run: cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
       - name: Run the cores in the game host
         run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --test cores-ps1 --locked

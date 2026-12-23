@@ -556,10 +556,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
         Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
-        Some(drive) if args.scenario == Scenario::Import => {
+        Some(drive) if args.scenario.imports() => {
             let games = payload
                 .as_ref()
-                .map(|payload| payload.join(guest::PAYLOAD_GAMES));
+                .map(|payload| payload.join(guest::games_folder(args.scenario)));
             make_usb_drive(drive, games.as_deref())?;
         }
         Some(drive) => make_usb_drive(drive, args.update.as_deref())?,
@@ -719,7 +719,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
-    let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
+    let sound = args
+        .scenario
+        .plays_recording()
+        .then(|| Sound::read(&results.sound()));
     let powered_off = matches!(power_off, Some(Ok(())));
     if !matches!(verdict, Verdict::Passed)
         && let Some(Err(err)) = &power_off
@@ -739,12 +742,14 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .or_else(|| filmed.err().map(|err| format!("{err:#}")))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
+                let plays = args.scenario.plays();
+                plays.then(|| observations.play.check_power_off()).flatten()
+            })
+            .or_else(|| {
                 let sound = sound.as_ref()?;
-                observations.play.check_power_off().or_else(|| {
-                    check_played(args.scenario, results, &observations.play, sound)
-                        .err()
-                        .map(|err| format!("{err:#}"))
-                })
+                check_played(args.scenario, results, &observations.play, sound)
+                    .err()
+                    .map(|err| format!("{err:#}"))
             }),
         (Verdict::Failed(reason), _) => Some(reason),
         (Verdict::Pending, _) => Some("scenario did not complete".to_owned()),

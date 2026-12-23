@@ -1337,6 +1337,7 @@ dependencies = [
  "hearth-engine",
  "hearth-games",
  "hearth-test-pipewire",
+ "hearth-test-ps1",
  "hearth-test-save",
  "inotify",
  "khronos-egl",
@@ -1604,6 +1605,13 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "hearth-test-ps1"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
 ]
 
 [[package]]
@@ -3858,6 +3866,7 @@ dependencies = [
  "hearth-test-inputplumber",
  "hearth-test-localed",
  "hearth-test-networkmanager",
+ "hearth-test-ps1",
  "hearth-test-save",
  "hearth-test-sysupdate",
  "hearth-test-timedated",

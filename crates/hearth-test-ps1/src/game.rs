@@ -6,8 +6,8 @@
 //! background takes colour A. It then draws a pattern, plays a tone and
 //! shows forever the buttons it reads.
 
-use super::disc::{Disc, LOAD_ADDRESS};
-use super::mips::{A0, A1, A2, A3, Assembler, Label, S0, S1, S2, S3, S4, T0, T1, T2, V0, ZERO};
+use crate::disc::{Disc, LOAD_ADDRESS};
+use crate::mips::{A0, A1, A2, A3, Assembler, Label, S0, S1, S2, S3, S4, T0, T1, T2, V0, ZERO};
 
 /// The bytes the game keeps in its file on the memory card.
 pub const SIGNATURE: &[u8; 4] = b"HRTH";

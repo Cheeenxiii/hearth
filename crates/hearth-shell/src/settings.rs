@@ -54,6 +54,17 @@ impl LayoutChoice {
     pub const PRESETS: [Self; 3] = [Self::Console, Self::Original, Self::Matching];
 }
 
+/// Which button confirms in the interface.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfirmButton {
+    /// The one that does on the consoles of the controller's maker.
+    #[default]
+    Follow,
+    /// The bottom one of every controller.
+    Bottom,
+}
+
 /// The settings of the Settings screen, whatever is connected.
 ///
 /// The defaults are the ones `docs/design/content.md` and
@@ -67,6 +78,7 @@ pub struct Preferences {
     /// While an external display shows it.
     pub sleep_after_on_tv: SleepAfterOnTv,
     pub picture: PictureSettings,
+    pub confirm_button: ConfirmButton,
     pub buttons_in_games: ButtonLayout,
     /// Whether the interface has sounds.
     pub interface_sounds: bool,
@@ -79,6 +91,19 @@ pub struct Preferences {
     /// Where the player put the letters of the on-screen keyboard; none
     /// follows the language.
     pub keyboard: Option<Arrangement>,
+    /// None while airplane mode is off.
+    pub airplane: Option<AirplaneMode>,
+}
+
+/// What airplane mode, once on, leaves on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct AirplaneMode {
+    /// Whether the player turned Wi-Fi back on.
+    pub wifi: bool,
+    /// Whether it turned Wi-Fi off, which comes back with its end.
+    pub restores_wifi: bool,
+    pub bluetooth: bool,
 }
 
 impl Default for Preferences {
@@ -89,12 +114,14 @@ impl Default for Preferences {
             sleep_after: SleepAfter::TenMinutes,
             sleep_after_on_tv: SleepAfterOnTv::OneHour,
             picture: PictureSettings::default(),
+            confirm_button: ConfirmButton::default(),
             buttons_in_games: ButtonLayout::default(),
             interface_sounds: true,
             vibration: true,
             reduced_motion: false,
             hour_cycle: None,
             keyboard: None,
+            airplane: None,
         }
     }
 }
@@ -110,6 +137,7 @@ struct Stored {
     picture: Picture,
     around_the_picture: Surround,
     fill_the_screen: bool,
+    confirm_button: ConfirmButton,
     buttons_in_games: ButtonLayout,
     interface_sounds: bool,
     vibration: bool,
@@ -118,6 +146,8 @@ struct Stored {
     time_format: Option<HourCycle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     keyboard: Option<Arrangement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    airplane_mode: Option<AirplaneMode>,
     displays: Vec<StoredDisplay>,
     /// By game id.
     game_buttons: BTreeMap<String, GameLayout>,
@@ -188,12 +218,14 @@ impl Settings {
                 surround: reader.take("around-the-picture", default.picture.surround),
                 fill_screen: reader.take("fill-the-screen", default.picture.fill_screen),
             },
+            confirm_button: reader.take("confirm-button", default.confirm_button),
             buttons_in_games: reader.take("buttons-in-games", default.buttons_in_games),
             interface_sounds: reader.take("interface-sounds", default.interface_sounds),
             vibration: reader.take("vibration", default.vibration),
             reduced_motion: reader.take("reduced-motion", default.reduced_motion),
             hour_cycle: reader.take("time-format", default.hour_cycle),
             keyboard: reader.take("keyboard", default.keyboard),
+            airplane: reader.take("airplane-mode", default.airplane),
         };
         let displays = reader
             .take::<Vec<toml::Value>>("displays", Vec::new())
@@ -230,12 +262,14 @@ impl Settings {
             sleep_after,
             sleep_after_on_tv,
             picture,
+            confirm_button,
             buttons_in_games,
             interface_sounds,
             vibration,
             reduced_motion,
             hour_cycle,
             keyboard,
+            airplane,
         } = self.preferences;
         let stored = Stored {
             interface_size: ui_scale,
@@ -245,12 +279,14 @@ impl Settings {
             picture: picture.picture,
             around_the_picture: picture.surround,
             fill_the_screen: picture.fill_screen,
+            confirm_button,
             buttons_in_games,
             interface_sounds,
             vibration,
             reduced_motion,
             time_format: hour_cycle,
             keyboard,
+            airplane_mode: airplane,
             displays: self
                 .displays
                 .iter()
@@ -429,12 +465,18 @@ mod tests {
                 surround: Surround::Blurred,
                 fill_screen: true,
             },
+            confirm_button: ConfirmButton::Bottom,
             buttons_in_games: ButtonLayout::Matching,
             interface_sounds: false,
             vibration: false,
             reduced_motion: true,
             hour_cycle: Some(HourCycle::Twelve),
             keyboard: Some(Arrangement::Qwertz),
+            airplane: Some(AirplaneMode {
+                wifi: false,
+                restores_wifi: true,
+                bluetooth: true,
+            }),
         };
         settings.displays = vec![
             (
@@ -489,11 +531,17 @@ sleep-after-on-tv = "two-hours"
 picture = "a picture of a newer version"
 around-the-picture = "blurred"
 fill-the-screen = true
+confirm-button = "bottom"
 buttons-in-games = "matching"
 interface-sounds = false
 vibration = false
 reduced-motion = true
 keyboard = "azerty"
+
+[airplane-mode]
+wifi = false
+restores-wifi = true
+bluetooth = false
 
 [[displays]]
 mode = "external"
@@ -531,12 +579,18 @@ layout = "original"
                     surround: Surround::Blurred,
                     fill_screen: true,
                 },
+                confirm_button: ConfirmButton::Bottom,
                 buttons_in_games: ButtonLayout::Matching,
                 interface_sounds: false,
                 vibration: false,
                 reduced_motion: true,
                 hour_cycle: None,
                 keyboard: Some(Arrangement::Azerty),
+                airplane: Some(AirplaneMode {
+                    wifi: false,
+                    restores_wifi: true,
+                    bluetooth: false,
+                }),
             }
         );
         assert_eq!(

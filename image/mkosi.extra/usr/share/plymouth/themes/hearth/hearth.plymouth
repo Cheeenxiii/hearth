@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Hearth
+Description=The sentence shown when no session can run
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/hearth
+ScriptFile=/usr/share/plymouth/themes/hearth/hearth.script

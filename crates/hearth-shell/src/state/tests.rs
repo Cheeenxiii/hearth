@@ -16,6 +16,7 @@ use hearth_wireless::network::{
 };
 
 use super::battery::CRITICAL_COUNT_MS;
+use super::devices::NOTHING_FOUND_MS;
 use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
 use crate::drives::{Drive, DriveId};
@@ -25,7 +26,7 @@ use crate::library::Library;
 use crate::library::tests::{added, game, library, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
-use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
+use crate::settings::{AirplaneMode, ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::updates::{self, Failure, Update};
 
 const UNIT: &str = "hearth-game-1.service";
@@ -9916,8 +9917,8 @@ fn keep(name: &str) -> Effect {
     bluetooth_command(bluetooth::Command::Keep(DeviceId(name.into())))
 }
 
-fn forget(name: &str) -> Effect {
-    bluetooth_command(bluetooth::Command::Forget(DeviceId(name.into())))
+fn release(name: &str) -> Effect {
+    bluetooth_command(bluetooth::Command::Release(DeviceId(name.into())))
 }
 
 const LISTEN: Effect = Effect::Bluetooth(bluetooth::Command::StartAutomaticPairing);
@@ -10199,7 +10200,7 @@ fn the_gamepads_nobody_presses_lose_their_pairing() -> TestResult {
         console.press(Action::Accept),
         [
             keep(OTHER_GAMEPAD),
-            forget(GAMEPAD),
+            release(GAMEPAD),
             STOP_LISTENING,
             Effect::UnmapNoController,
             Effect::MapNotices
@@ -10220,7 +10221,7 @@ fn a_gamepad_that_nobody_presses_is_forgotten_and_the_search_goes_on() -> TestRe
     console.starts_pairing(GAMEPAD);
     console.is_paired(GAMEPAD, &[GAMEPAD]);
     console.connect(1, Some(GAMEPAD));
-    assert_eq!(console.wait(PRESS_MS), [forget(GAMEPAD)]);
+    assert_eq!(console.wait(PRESS_MS), [release(GAMEPAD)]);
     assert_eq!(console.prompt(), Some(Prompt::Searching));
     console.controller(ControllerEvent::Active { id: 1 });
     assert_eq!(console.press(Action::Accept), [], "it is too late");
@@ -10248,7 +10249,7 @@ fn a_gamepad_that_fails_leaves_the_search_going_on() -> TestResult {
     // Paired, but never a controller.
     console.starts_pairing(GAMEPAD);
     console.is_paired(GAMEPAD, &[GAMEPAD]);
-    assert_eq!(console.wait(CONNECT_MS), [forget(GAMEPAD)]);
+    assert_eq!(console.wait(CONNECT_MS), [release(GAMEPAD)]);
     assert_eq!(console.prompt(), failed);
     Ok(())
 }
@@ -10261,14 +10262,14 @@ fn a_controller_that_connects_ends_the_pairing_under_way() -> TestResult {
         console.connect(1, None),
         [
             STOP_LISTENING,
-            forget(GAMEPAD),
+            release(GAMEPAD),
             Effect::UnmapNoController,
             Effect::MapNotices
         ]
     );
     assert_eq!(
         console.starts_pairing(OTHER_GAMEPAD),
-        [forget(OTHER_GAMEPAD)],
+        [release(OTHER_GAMEPAD)],
         "it began before the search stopped"
     );
     Ok(())
@@ -10285,7 +10286,7 @@ fn a_controller_paired_before_counts_at_once() -> TestResult {
         console.connect(1, Some(OTHER_GAMEPAD)),
         [
             STOP_LISTENING,
-            forget(GAMEPAD),
+            release(GAMEPAD),
             Effect::UnmapNoController,
             Effect::MapNotices
         ]
@@ -10304,7 +10305,7 @@ fn a_controller_that_bluez_names_late_counts_then() -> TestResult {
         console.bluetooth(bluetooth::Event::Paired(vec![known])),
         [
             STOP_LISTENING,
-            forget(GAMEPAD),
+            release(GAMEPAD),
             Effect::UnmapNoController,
             Effect::MapNotices
         ]
@@ -11447,6 +11448,7 @@ fn a_network_the_console_cannot_join_says_why() -> NetworkResult {
         ..wifi(&networks)
     };
     let mut console = Console::on_networks(wifi(&networks))?;
+    console.focus_setting(SettingsRow::Network(0));
     assert_eq!(console.wifi(blocked), [STOP_SCAN]);
     assert_eq!(console.listed(), []);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Wifi));
@@ -11607,6 +11609,216 @@ fn a_wrong_password_under_quick_access_is_asked_again() -> NetworkResult {
     Ok(())
 }
 
+const KEYPAD: &str = "keypad";
+
+fn switch_bluetooth(on: bool) -> Effect {
+    bluetooth_command(bluetooth::Command::SetPower(on))
+}
+
+fn switch_wifi(on: bool) -> Effect {
+    Effect::Network(Command::SetWifi(on))
+}
+
+fn keyboard(name: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        kind: bluetooth::Kind::Keyboard,
+        ..gamepad(name)
+    }
+}
+
+fn trusted(name: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        trusted: true,
+        ..gamepad(name)
+    }
+}
+
+fn pair(name: &str) -> Effect {
+    bluetooth_command(bluetooth::Command::Pair(DeviceId(name.into())))
+}
+
+fn cancel_pairing(name: &str) -> Effect {
+    bluetooth_command(bluetooth::Command::CancelPairing(DeviceId(name.into())))
+}
+
+const STOP_SEARCH: Effect = Effect::Bluetooth(bluetooth::Command::StopSearch);
+
+impl Console {
+    /// Settings, on the rows of `section`, with a Bluetooth adapter.
+    fn with_bluetooth(section: Section) -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(1)?;
+        console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On));
+        console.open_settings();
+        console.open_section(section);
+        Ok(console)
+    }
+
+    /// The page that pairs, with these devices found.
+    fn on_pairing(found: Vec<bluetooth::Device>) -> Result<Self, InvalidGameId> {
+        let mut console = Self::with_bluetooth(Section::Controllers)?;
+        console.focus_setting(SettingsRow::PairController);
+        assert_eq!(
+            console.press(Action::Accept),
+            [bluetooth_command(bluetooth::Command::StartSearch)]
+        );
+        console.bluetooth(bluetooth::Event::Found(found));
+        Ok(console)
+    }
+
+    fn pairing_ends(&mut self, name: &str, result: Result<(), bluetooth::Failure>) -> Vec<Effect> {
+        self.bluetooth(bluetooth::Event::PairingEnded {
+            device: DeviceId(name.into()),
+            result,
+        })
+    }
+
+    fn found(&self) -> Vec<(&str, Pairable)> {
+        let found = self.shell.found_devices();
+        found
+            .map(|(device, state)| (device.name.as_str(), state))
+            .collect()
+    }
+
+    fn settings_dialog(&self) -> Option<Confirm> {
+        self.shell.settings_dialog()
+    }
+}
+
+#[test]
+fn a_controller_is_paired_from_settings_and_its_row_takes_the_focus() -> TestResult {
+    let mut console = Console::on_pairing(vec![gamepad(GAMEPAD), keyboard(KEYPAD)])?;
+    assert_eq!(console.place().1, Place::Pairing);
+    assert_eq!(console.press(Action::Accept), [pair(GAMEPAD)]);
+    assert_eq!(
+        console.found(),
+        [(GAMEPAD, Pairable::Connecting), (KEYPAD, Pairable::Waits)]
+    );
+    console.press(Action::Accept);
+    let connecting = (&NoticeKind::DeviceConnecting, Subject::Console);
+    assert_eq!(console.notice_kinds(), [connecting]);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    let waits = (&NoticeKind::WaitForDevice, Subject::Console);
+    assert_eq!(console.notice_kinds(), [waits]);
+
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        trusted("another gamepad"),
+        trusted(GAMEPAD),
+    ]));
+    assert_eq!(console.pairing_ends(GAMEPAD, Ok(())), [STOP_SEARCH]);
+    assert_eq!(console.place().1, Place::Rows);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Device(1)));
+    Ok(())
+}
+
+#[test]
+fn a_device_that_cannot_be_paired_can_be_tried_again() -> TestResult {
+    let mut console = Console::on_pairing(vec![gamepad(GAMEPAD), keyboard(KEYPAD)])?;
+    console.press(Action::Accept);
+    console.pairing_ends(GAMEPAD, Err(bluetooth::Failure::NoAnswer));
+    assert_eq!(
+        console.found(),
+        [(GAMEPAD, Pairable::Failed), (KEYPAD, Pairable::Ready)]
+    );
+    assert_eq!(console.shell.pairing_hint(), Some(PairingHint::TryAgain));
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(console.press(Action::Accept), [pair(GAMEPAD)]);
+    assert_eq!(console.shell.pairing_hint(), Some(PairingHint::Searching));
+    assert_eq!(
+        console.press(Action::Back),
+        [cancel_pairing(GAMEPAD), STOP_SEARCH]
+    );
+    assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn the_page_that_pairs_tells_when_it_finds_nothing_and_why() -> TestResult {
+    let mut console = Console::on_pairing(Vec::new())?;
+    assert_eq!(console.shell.pairing_hint(), Some(PairingHint::Searching));
+    console.wait(NOTHING_FOUND_MS);
+    assert_eq!(
+        console.shell.pairing_hint(),
+        Some(PairingHint::NothingFound)
+    );
+    console.bluetooth(bluetooth::Event::Found(vec![gamepad(GAMEPAD)]));
+    assert_eq!(console.shell.pairing_hint(), Some(PairingHint::Searching));
+    console.bluetooth(bluetooth::Event::SearchFailed(bluetooth::Failure::Blocked));
+    assert_eq!(console.shell.pairing_hint(), Some(PairingHint::Blocked));
+    console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::Absent));
+    assert_eq!(console.place().1, Place::Rows);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Vibration));
+    Ok(())
+}
+
+#[test]
+fn the_focus_of_the_devices_found_follows_its_device() -> TestResult {
+    let mut console = Console::on_pairing(vec![gamepad("b"), gamepad("c")])?;
+    let found = |console: &mut Console, names: &[&str]| {
+        let found = names.iter().map(|name| gamepad(name)).collect();
+        console.bluetooth(bluetooth::Event::Found(found));
+        console.shell.focused_found()
+    };
+    assert_eq!(found(&mut console, &["a", "b", "c"]), Some(1));
+    assert_eq!(found(&mut console, &["a", "c"]), Some(1));
+    // A was for the device that went.
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(found(&mut console, &["a"]), Some(0));
+    assert_eq!(found(&mut console, &[]), None);
+    Ok(())
+}
+
+#[test]
+fn a_pairing_asks_for_its_code() -> TestResult {
+    let code = || bluetooth::Code::new("042042");
+    let asked = |device: bluetooth::Device| match device.kind {
+        bluetooth::Kind::Keyboard => bluetooth::Event::ShowCode {
+            device,
+            code: code(),
+        },
+        _ => bluetooth::Event::Confirm {
+            device,
+            code: code(),
+        },
+    };
+    let start = |device: bluetooth::Device| -> Result<Console, InvalidGameId> {
+        let mut console = Console::on_pairing(vec![device.clone()])?;
+        console.press(Action::Accept);
+        console.bluetooth(asked(device));
+        console.wait(ACCEPT_SWALLOW_MS);
+        Ok(console)
+    };
+
+    let mut console = start(gamepad(GAMEPAD))?;
+    assert_eq!(console.settings_dialog(), Some(Confirm::CompareCode));
+    let shown = console.shell.pairing_code();
+    assert_eq!(
+        shown.map(|(device, code)| (device.name.as_str(), code.as_str())),
+        Some((GAMEPAD, "042042"))
+    );
+    console.press(Action::Right);
+    let confirm = bluetooth::Command::Confirm(DeviceId(GAMEPAD.into()));
+    assert_eq!(console.press(Action::Accept), [bluetooth_command(confirm)]);
+    assert_eq!(console.settings_dialog(), None);
+    assert_eq!(console.found(), [(GAMEPAD, Pairable::Connecting)]);
+
+    let mut console = start(gamepad(GAMEPAD))?;
+    assert_eq!(console.press(Action::Accept), [cancel_pairing(GAMEPAD)]);
+    console.pairing_ends(GAMEPAD, Err(bluetooth::Failure::Cancelled));
+    assert_eq!(console.found(), [(GAMEPAD, Pairable::Ready)]);
+
+    let mut console = start(keyboard(KEYPAD))?;
+    assert_eq!(console.settings_dialog(), Some(Confirm::TypeCode));
+    console.bluetooth(bluetooth::Event::CodeWithdrawn);
+    assert_eq!(console.settings_dialog(), None);
+    assert_eq!(console.found(), [(KEYPAD, Pairable::Connecting)]);
+
+    let mut console = start(keyboard(KEYPAD))?;
+    assert_eq!(console.press(Action::Back), [cancel_pairing(KEYPAD)]);
+    assert_eq!(console.place().1, Place::Pairing);
+    Ok(())
+}
+
 #[test]
 fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
     let volume = |percent| Volume {
@@ -11627,6 +11839,300 @@ fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
         console.press(Action::Right),
         [Effect::Boundary(Some(Direction::Right))]
     );
+    Ok(())
+}
+
+#[test]
+fn a_paired_device_is_forgotten_from_its_page() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        trusted("a"),
+        trusted("b"),
+        gamepad("one that automatic pairing has yet to keep"),
+    ]));
+    assert_eq!(console.shell.paired_devices().count(), 2);
+    console.focus_setting(SettingsRow::Device(1));
+    console.press(Action::Accept);
+    assert_eq!(console.place().1, Place::Device);
+    console.press(Action::Accept);
+    assert_eq!(console.settings_dialog(), Some(Confirm::ForgetDevice));
+    console.press(Action::Right);
+    let forget = bluetooth::Command::Forget(DeviceId("b".into()));
+    assert_eq!(console.press(Action::Accept), [bluetooth_command(forget)]);
+    assert_eq!(console.place().1, Place::Rows);
+    console.bluetooth(bluetooth::Event::ForgetFailed {
+        device: DeviceId("b".into()),
+        failure: bluetooth::Failure::Other,
+    });
+    assert!(
+        console
+            .notice_kinds()
+            .contains(&(&NoticeKind::DeviceNotForgotten, Subject::Console))
+    );
+    Ok(())
+}
+
+#[test]
+fn the_page_of_a_device_follows_it_and_closes_with_it() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![trusted("b")]));
+    console.focus_setting(SettingsRow::Device(0));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.bluetooth(bluetooth::Event::Paired(vec![trusted("a"), trusted("b")]));
+    let focused = console.shell.focused_device();
+    assert_eq!(focused.map(|device| device.name.as_str()), Some("b"));
+    assert_eq!(console.settings_dialog(), Some(Confirm::ForgetDevice));
+    console.bluetooth(bluetooth::Event::Paired(vec![trusted("a")]));
+    assert_eq!(console.settings_dialog(), None);
+    assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn a_paired_controller_shows_its_player_number() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    console.connect(1, Some(GAMEPAD));
+    assert_eq!(console.shell.player_of(&trusted(GAMEPAD)), Some(1));
+    assert_eq!(console.shell.player_of(&trusted("another")), None);
+    Ok(())
+}
+
+#[test]
+fn airplane_mode_turns_the_radios_off_and_back_on() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On));
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::AirplaneMode)
+    );
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::StoreSettings,
+            Effect::StoreSettings,
+            switch_wifi(false),
+            switch_bluetooth(false)
+        ]
+    );
+    console.wifi(Wifi {
+        enabled: false,
+        ..wifi(&[])
+    });
+    assert!(console.shell.airplane_mode());
+    assert_eq!(
+        console.press(Action::Accept),
+        [
+            Effect::StoreSettings,
+            switch_wifi(true),
+            switch_bluetooth(true)
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_radio_that_airplane_mode_found_off_stays_off_after_it() -> NetworkResult {
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    let mut console = Console::on_networks(off.clone())?;
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+
+    // A Wi-Fi adapter that comes later turns off with the mode on.
+    console.press(Action::Accept);
+    let effects = console.wifi(wifi(&[]));
+    assert!(effects.contains(&switch_wifi(false)), "{effects:?}");
+    assert_eq!(console.wifi(wifi(&[])), [], "it was asked");
+    Ok(())
+}
+
+#[test]
+fn airplane_mode_switched_again_before_wifi_answers_keeps_its_promise() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.press(Action::Accept);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::StoreSettings, switch_wifi(true)]);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&switch_wifi(false)), "{effects:?}");
+    console.wifi(off);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::StoreSettings, switch_wifi(true)]);
+    Ok(())
+}
+
+#[test]
+fn wifi_comes_back_after_airplane_mode_once_it_can_be_asked() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On));
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.press(Action::Accept);
+    console.wifi(off.clone());
+    console.network_event(wireless::Event::State(None));
+    let effects = console.press(Action::Accept);
+    assert!(!effects.contains(&switch_wifi(true)), "{effects:?}");
+    let effects = console.wifi(off.clone());
+    assert!(effects.contains(&switch_wifi(true)), "{effects:?}");
+    assert_eq!(console.wifi(off), [], "it was asked");
+    Ok(())
+}
+
+#[test]
+fn wifi_turned_off_by_the_player_stays_off_after_airplane_mode() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.press(Action::Accept);
+    console.wifi(off.clone());
+    console.focus_setting(SettingsRow::Wifi);
+    console.press(Action::Accept);
+    console.wifi(wifi(&[]));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StoreSettings, switch_wifi(false)]
+    );
+    console.wifi(off);
+    while console.shell.settings_row() != Some(SettingsRow::AirplaneMode) {
+        console.press(Action::Up);
+    }
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    Ok(())
+}
+
+#[test]
+fn each_radio_turns_back_on_in_airplane_mode() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On));
+    console.press(Action::Accept);
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.wifi(off.clone());
+    console.focus_setting(SettingsRow::Bluetooth);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StoreSettings, switch_bluetooth(true)]
+    );
+    console.focus_setting(SettingsRow::Wifi);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StoreSettings, switch_wifi(true)]
+    );
+    let scan = Effect::Network(Command::Scan(true));
+    assert_eq!(console.wifi(wifi(&[])), [scan]);
+    while console.shell.settings_row() != Some(SettingsRow::AirplaneMode) {
+        console.press(Action::Up);
+    }
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    Ok(())
+}
+
+#[test]
+fn airplane_mode_leaves_bluetooth_to_the_controller_in_use() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Network)?;
+    console.connect(1, Some(GAMEPAD));
+    console.controller(ControllerEvent::Active { id: 1 });
+    assert_eq!(console.press(Action::Accept), [Effect::StoreSettings]);
+    assert!(console.shell.bluetooth_wanted());
+    console.focus_setting(SettingsRow::Bluetooth);
+    console.press(Action::Accept);
+    assert!(console.shell.bluetooth_wanted());
+    assert!(
+        console
+            .notice_kinds()
+            .contains(&(&NoticeKind::BluetoothNeeded, Subject::Console))
+    );
+    Ok(())
+}
+
+#[test]
+fn bluetooth_comes_back_on_when_nothing_else_can_drive_the_console() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Network)?;
+    console.press(Action::Accept);
+    assert!(!console.shell.bluetooth_wanted());
+    let effects = console.unplug_keyboard();
+    assert!(effects.contains(&switch_bluetooth(true)), "{effects:?}");
+    assert!(console.shell.airplane_mode());
+    Ok(())
+}
+
+#[test]
+fn airplane_mode_outlives_the_shell() -> TestResult {
+    let mut settings = attended();
+    settings.preferences.airplane = Some(AirplaneMode {
+        wifi: false,
+        restores_wifi: true,
+        bluetooth: false,
+    });
+    let mut console = Console::with(ready(Shell::new(settings), library(1)?, players(1)));
+    assert_eq!(
+        console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::Off)),
+        [switch_bluetooth(false)]
+    );
+    assert_eq!(
+        console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On)),
+        [],
+        "it was asked"
+    );
+    Ok(())
+}
+
+#[test]
+fn no_controller_is_paired_with_bluetooth_off() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Network)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![trusted(GAMEPAD)]));
+    console.press(Action::Accept);
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    console.focus_setting(SettingsRow::PairController);
+    console.press(Action::Accept);
+    assert_eq!(console.place().1, Place::Rows);
+    assert!(
+        console
+            .notice_kinds()
+            .contains(&(&NoticeKind::BluetoothOff, Subject::Console))
+    );
+    assert!(
+        !console.press(Action::Down).is_empty(),
+        "no device is listed"
+    );
+    Ok(())
+}
+
+#[test]
+fn quick_access_switches_airplane_mode_on_a_handheld() -> TestResult {
+    let mut console = Console::new(1)?;
+    let offered = |console: &Console| {
+        let entries = console.shell.menu_entries();
+        entries.contains(&MenuEntry::AirplaneMode)
+    };
+    console.input(battery(60, Charge::Discharging, Warning::None));
+    console.press(Action::Quick);
+    assert!(!offered(&console), "no radio");
+    console.bluetooth(bluetooth::Event::Adapter(bluetooth::Adapter::On));
+    assert!(offered(&console));
+    while console.shell.menu_entry() != Some(MenuEntry::AirplaneMode) {
+        console.press(Action::Down);
+    }
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StoreSettings, switch_bluetooth(false)]
+    );
+    console.input(Input::Battery(None));
+    assert!(!offered(&console), "a console that stays plugged in");
     Ok(())
 }
 

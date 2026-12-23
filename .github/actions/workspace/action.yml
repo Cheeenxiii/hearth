@@ -8,9 +8,12 @@ inputs:
   qt:
     description: Whether to install Qt, for the crates that show the shell
     default: "true"
-  cache-key:
-    description: Tells apart the caches of a job's matrix entries that build different crates
-    default: ""
+  cache:
+    description: The cache of compiled dependencies to use, shared by the jobs that build the same crates
+    required: true
+  save-cache:
+    description: Whether this job is the one that saves that cache
+    default: "false"
 
 runs:
   using: composite
@@ -29,33 +32,51 @@ runs:
     # Qt 6.8 LTS for hearth-shell (ADR 0010). The Linux desktop base
     # package carries QtWaylandClient, its private headers and
     # qtwaylandscanner.
-    - name: Install Qt
+    - name: Restore Qt
       if: ${{ inputs.qt == 'true' }}
-      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+      id: qt
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        version: "6.8.3"
-        target: desktop
-        cache: true
-        install-deps: false
+        path: ${{ runner.temp }}/qt
+        key: qt-6.8.3-${{ runner.arch }}
+
+    - name: Install Qt
+      if: ${{ inputs.qt == 'true' && steps.qt.outputs.cache-hit != 'true' }}
+      shell: bash
+      # Where it also leaves its log.
+      working-directory: ${{ runner.temp }}
+      run: >-
+        pipx run --spec aqtinstall==3.3.0
+        aqt install-qt ${{ runner.arch == 'ARM64' && 'linux_arm64' || 'linux' }} desktop 6.8.3
+        linux_gcc_${{ runner.arch == 'ARM64' && 'arm64' || '64' }} --outputdir qt
 
     # Qt's package for ARM has them, unlike the one for x86-64. They would link the
     # shell to Qt's version of ICU, with the headers of the system's.
     - name: Remove the development links of Qt's own ICU
-      if: ${{ inputs.qt == 'true' }}
+      if: ${{ inputs.qt == 'true' && steps.qt.outputs.cache-hit != 'true' }}
       shell: bash
-      run: rm --force "$QT_ROOT_DIR"/lib/libicu*.so
+      run: rm --force "$RUNNER_TEMP"/qt/6.8.3/*/lib/libicu*.so
 
-    - name: Point the build at Qt
+    # Saved on main only, where every branch finds it.
+    - name: Save Qt
+      if: ${{ inputs.qt == 'true' && steps.qt.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/qt
+        key: ${{ steps.qt.outputs.cache-primary-key }}
+
+    - name: Point the build and the programs at Qt
       if: ${{ inputs.qt == 'true' }}
       shell: bash
-      run: echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
+      run: |
+        qt="$RUNNER_TEMP/qt/6.8.3/gcc_${{ runner.arch == 'ARM64' && 'arm64' || '64' }}"
+        echo "QMAKE=$qt/bin/qmake" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$qt/lib" >> "$GITHUB_ENV"
 
     - name: Install the toolchain pinned in rust-toolchain.toml
       uses: ./.github/actions/toolchain
 
-    # Saved on main only, where every branch finds it: those of the branches
-    # would evict it.
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - uses: ./.github/actions/rust-cache
       with:
-        key: ${{ inputs.cache-key }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        name: ${{ inputs.cache }}
+        save: ${{ inputs.save-cache }}

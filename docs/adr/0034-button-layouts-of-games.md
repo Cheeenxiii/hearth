@@ -1,6 +1,6 @@
 # 0034: Button layouts of games are InputPlumber profiles loaded while the game has focus
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (named actions of native games, which can send several buttons)
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (named actions of native games, which can send several buttons) and [0044](0044-confirm-follows-the-controller.md) (a layout for apps too)
 
 ## Context
 A console's A is not where every controller has its A. The SNES and an Xbox controller both have A, B, X and Y, at exchanged places; a Mega Drive has A, B, C in a row and X, Y, Z above. Hearth keeps each button where the console's own controller had it, as the [engine manifests](../../protocols/engine-manifest.md) say. That is right for the hands and wrong for the eyes: "Press A" in the game is then the button marked B on an Xbox controller.
@@ -14,7 +14,7 @@ What each part knows:
 - InputPlumber already turns every button of a physical controller into one of the virtual gamepad, and can load another device profile at any time: `LoadProfileFromYaml` on a composite device, read in its source at the pinned commit.
 
 ## Decision
-**A layout is a device profile of InputPlumber.** While a game has focus, each controller has the profile that gives the game the buttons it is to see; the shell always gets every button as itself. The game, its engine and `org.hearth.Game1` know nothing of it, so one mechanism serves every game, and controllers with different labels each get their own.
+**A layout is a device profile of InputPlumber.** While a game has focus, each controller has the profile that gives the game the buttons it is to see; the shell never sees the layout. The game, its engine and `org.hearth.Game1` know nothing of it, so one mechanism serves every game, and controllers with different labels each get their own.
 
 - **The shell decides.** `hearth_shell_v1.set_game_buttons(labels, buttons)` says, for the controllers with these labels, which button games see for each of the twelve that can move: the face buttons, L, R, L2, R2, L3, R3, view and menu. The shell sends it for each family of labels when a game opens and when the setting changes.
 - **The compositor applies**, as the only client of InputPlumber ([0011](0011-input-focus-in-the-compositor.md)). When a game takes the focus it loads the profile, then lets events pass to the game; when the shell takes it back, it withdraws the events from the game, then restores the profile InputPlumber had given the controller. The mappings are added to that profile, which holds others (back paddles, dials, the quick button of [0012](0012-shell-protocol-input-and-outputs.md)), and are recognised by name, so that a restarted compositor takes out what the one before it left. While every button is seen as itself, no profile is loaded at all.
@@ -39,7 +39,7 @@ InputPlumber reserves a target button for the source button that pressed it unti
 - **In the options of each core**: per core, with their own names and limits, and nothing for PC games.
 - **In Wine or SDL mappings**: they name a controller by its product id, and controllers with different labels get virtual gamepads with the same one: an Xbox and a Switch Pro controller, for example.
 - **Keep the profile loaded in the shell too, and undo it there**: every action would depend on the last game, and a crash between the two would leave the menus with exchanged buttons.
-- **Exchange A and B in the menus as well**: another question, the meaning of confirm. The setting is about games.
+- **Exchange A and B in the menus as well**: another question, the meaning of confirm, which [0044](0044-confirm-follows-the-controller.md) answers. The setting is about games.
 
 ## Consequences
 - A change of focus costs one more method call per controller when a layout is in use. The two are ordered for the game: it sees no event under a wrong profile. The shell may see one, in the milliseconds between the change of mode and the profile's return.

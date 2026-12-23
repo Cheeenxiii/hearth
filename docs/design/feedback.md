@@ -179,7 +179,7 @@ With no game in the foreground (home, settings), a disconnection is a notice onl
 
 M7. BlueZ on the system bus (`org.bluez`). The shell registers one agent at start (`AgentManager1.RegisterAgent` with capability `DisplayYesNo`, then `RequestDefaultAgent`).
 
-Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboards) and Settings > Sound > "Pair headphones" (audio devices). Both rows are hidden when there is no adapter. Template: T4 Stage.
+Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboards) and Settings > Sound > "Pair headphones" (audio devices). Both rows are hidden without an adapter. Template: T4 Stage.
 
 | Region | Content |
 |---|---|
@@ -189,15 +189,16 @@ Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboar
 
 Behaviour, in the pairing page; the [no-controller state](#pairing-without-a-controller) follows it except where it says otherwise:
 
-- On open: `Adapter1.Powered = true`, a discovery filter (`Transport: auto`, `DuplicateData: true`), `StartDiscovery()`; `StopDiscovery()` on leaving. With several adapters, one is used at a time, those that are on first; when a search cannot start on one, the next is tried, in turn, and the page says that Bluetooth cannot search only when no adapter can. An adapter that a switch of the device keeps off cannot search: the description reads "Bluetooth is turned off by a switch on this device." in place of the spinner line.
+- The console's adapters are on (`Adapter1.Powered`) except in [airplane mode](content.md#airplane-mode), which greys the row that opens the page and closes the page itself; so does the loss of the last adapter.
+- On open: a discovery filter (`Transport: auto`, `DuplicateData: true`), `StartDiscovery()`; `StopDiscovery()` on leaving. With several adapters, one is used at a time, those that are on first; when a search cannot start on one, the next is tried, in turn, and the page says that Bluetooth cannot search only when no adapter can. An adapter that a switch of the device keeps off cannot search: the description reads "Bluetooth is turned off by a switch on this device." in place of the spinner line.
 - The console accepts pairings only while the page or the no-controller state shows (`Adapter1.Pairable`), and is never visible to other devices (`Discoverable` false). Paired devices reconnect at any time. They are listed whatever adapter they are paired with, and forgetting one removes its pairing on every adapter.
 - Rows: devices with `Device1` not yet paired, and paired ones that [need pairing again](#a-pairing-the-controller-has-lost), filtered by `Icon` (`input-gaming`, `input-keyboard`; or `audio-headset`, `audio-headphones`, `audio-card`). Devices whose alias is only an address, or has nothing to see in it, are hidden. New devices are appended, so rows never move under the focus.
-- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`, repeated until the device is connected or the pairing's time is up, as BlueZ may still be busy with it. Success returns to the page it came from (Settings > Controllers or Sound) with the new device focused; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
+- A on a row: value "Connecting…"; `Pair()`, then `Trusted = true`, then `Connect()`, repeated until the device is connected or the pairing's time is up, as BlueZ may still be busy with it. Success returns to the page it came from (Settings > Controllers or Sound) with the new device focused, a press of A meant for the page ignored; the usual "Controller <n> connected" or "Sound: <name>" notice shows.
 - One device pairs at a time: while one connects, the other rows are greyed too, with the reason line "Wait for the other device", which A shows as a notice. A pairing has 30 s, after which it fails. B leaves and cancels it (`CancelPairing`), and what it had paired is removed.
-- Failure: a pairing dialog closes; the row's value reads "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then press A." Focus stays.
+- Failure: a pairing dialog closes; the row's value reads "Couldn't connect"; the description under the list reads "Put it in pairing mode again, then choose it." Focus stays.
 - **Gamepads pair without confirmation** ("Just Works", unverified: a gamepad has no display and no keyboard, so BlueZ should ask the agent nothing and the pairing complete on A on its row, or automatically in the [no-controller state](#no-controller)). A confirmation never stands between a player and a controller they cannot yet use.
 - `RequestConfirmation`: shown only for a device that can display a code (BlueZ asks for it only then): T6 Dialog "Pair with <name>?", body "Check that <name> shows <code>.", buttons "Cancel" (focused) and "Pair".
-- `DisplayPasskey` (keyboards): T6 Dialog "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
+- `DisplayPasskey` (keyboards): T6 Dialog "Pair with <name>", body "Type <code> on the keyboard, then press Enter.", button "Cancel"; on success it closes with the pairing list, and the page that opened pairing returns as above ([Navigation stack](navigation.md#navigation-stack)).
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization`: accepted for the device being paired here, rejected for any other. `AuthorizeService`: accepted for trusted devices only.
@@ -237,7 +238,7 @@ Device names are shown as the device reports them; they name the player's hardwa
 
 M7. Hearth works without a network, so its absence or loss is not an event ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): no notice, dialog, badge, crossed-out icon or sound says that the console has no network, that it lost one, that it joined one by itself or that the clock was set by one, on any screen and during play.
 
-- **Status area.** `wifi-high` while the console is connected by Wi-Fi, always the same icon whatever the signal, and nothing otherwise. A wired connection shows no icon.
+- **Status area.** `airplane` in [airplane mode](content.md#airplane-mode). `wifi-high` while the console is connected by Wi-Fi, always the same icon whatever the signal, and nothing otherwise. A wired connection shows no icon.
 - **What the player does** answers where they do it, in Settings > Network ([content.md](content.md#network)): a toggle shows its value, a join has its dialog, a disconnection or a network forgotten shows in the row. The only notices are those of A on a greyed row.
 
 ## Displays
