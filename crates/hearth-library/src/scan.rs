@@ -15,7 +15,7 @@ use hearth_games::SystemId;
 use tracing::{debug, warn};
 
 use crate::chd::DiscReader;
-use crate::cover::{Cover, Images};
+use crate::cover::{ArtFormat, Cover, Images};
 use crate::disc::Image;
 use crate::files::{self, ArchiveFolder, At, DriveFolder, Found, GameFile, Names};
 use crate::format::{self, GameFormat, PACKAGE_EXTENSION, System, ZIP_EXTENSION};
@@ -23,6 +23,7 @@ use crate::interrupt::{Interrupt, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Library, Result};
 use crate::package::{self, Archive, Entry, Package, PackageError};
 use crate::title;
+use crate::windows;
 
 /// Deepest folder level searched, the drive's root being level 0.
 const MAX_DEPTH: usize = 16;
@@ -51,6 +52,10 @@ pub struct Candidate {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Source {
     File {
+        path: PathBuf,
+    },
+    /// The folder of a Windows game.
+    Folder {
         path: PathBuf,
     },
     ZipEntry {
@@ -129,7 +134,9 @@ impl Candidate {
 
     pub fn file_name(&self) -> FileName {
         match &self.source {
-            Source::File { path, .. } | Source::Package { path, .. } => FileName::of(path),
+            Source::File { path } | Source::Folder { path } | Source::Package { path, .. } => {
+                FileName::of(path)
+            }
             Source::ZipEntry { path, entry } => FileName::of_entry(path, entry),
         }
     }
@@ -137,6 +144,7 @@ impl Candidate {
     pub(crate) fn path(&self) -> &Path {
         match &self.source {
             Source::File { path }
+            | Source::Folder { path }
             | Source::ZipEntry { path, .. }
             | Source::Package { path, .. } => path,
         }
@@ -145,7 +153,7 @@ impl Candidate {
     /// The archive the game is in, if it is in one.
     pub(crate) fn open_archive(&self) -> Result<Option<Archive>, PackageError> {
         match &self.source {
-            Source::File { .. } => Ok(None),
+            Source::File { .. } | Source::Folder { .. } => Ok(None),
             Source::ZipEntry { path, .. } | Source::Package { path, .. } => {
                 package::open(path).map(Some)
             }
@@ -155,7 +163,7 @@ impl Candidate {
     /// The name and size that identify the source for the duplicate heuristic.
     pub(crate) fn source_key(&self) -> (String, u64) {
         match &self.source {
-            Source::File { .. } => (self.file_name().file, self.size),
+            Source::File { .. } | Source::Folder { .. } => (self.file_name().file, self.size),
             Source::ZipEntry { entry, .. } => {
                 (format::base_name(&entry.name).to_owned(), self.size)
             }
@@ -231,14 +239,17 @@ impl Library {
     ) -> Result<Option<DriveContents>> {
         let mut contents = DriveContents::default();
         let mut files = 0;
-        let mut pending: Vec<_> = mounts.iter().map(|mount| (mount.clone(), 0)).collect();
+        let mut pending: Vec<_> = mounts
+            .iter()
+            .map(|mount| (mount.clone(), 0, None))
+            .collect();
         let mut unread_mounts = 0;
         let mut unread = false;
         let disc_reader = DiscReader {
             program: &self.disc_reader,
             interrupt,
         };
-        while let Some((dir, depth)) = pending.pop() {
+        while let Some((dir, depth, cover)) = pending.pop() {
             let entries = match fs::read_dir(&dir) {
                 Ok(entries) => entries,
                 Err(error) => {
@@ -256,11 +267,32 @@ impl Library {
                     continue;
                 }
             };
+            // The drive itself is no game's folder, whatever programs are on it.
+            if depth > 0 && systems.contains(&SystemId::Pc) {
+                match examine_folder(&dir, cover, interrupt, &mut contents) {
+                    Ok(true) => {
+                        files += 1;
+                        checked(files);
+                        continue;
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        warn!(dir = %dir.display(), ?error, "cannot take the folder of a game");
+                        unread |= error == PackageError::Unreadable;
+                        contents.refused.push(NotImported {
+                            file: FileName::of(&dir),
+                            reason: error.into(),
+                        });
+                        continue;
+                    }
+                }
+            }
             // The whole folder is listed first, so that a game file finds the image
             // beside it wherever the folder lists it.
             let mut folder = DriveFolder::new(dir.clone(), disc_reader);
             let mut images = Images::default();
             let mut found = Vec::new();
+            let mut folders = Vec::new();
             for entry in entries {
                 if interrupt.get().is_some() {
                     return Ok(None);
@@ -286,13 +318,16 @@ impl Library {
                     }
                 };
                 if kind.is_dir() && depth < MAX_DEPTH {
-                    pending.push((entry.path(), depth + 1));
+                    folders.push((name, entry.path()));
                 } else if kind.is_file() {
                     images.add(&name, entry.path());
                     if may_hold_games(&name) {
                         found.push(entry.path());
                     }
                 }
+            }
+            for (name, path) in folders {
+                pending.push((path, depth + 1, cover_beside(images.beside_folder(&name))));
             }
             for path in found {
                 if interrupt.get().is_some() {
@@ -345,6 +380,41 @@ fn may_hold_games(name: &str) -> bool {
         )
 }
 
+/// The cover in an image found beside a game.
+fn cover_beside(image: Option<(&PathBuf, ArtFormat)>) -> Option<Cover> {
+    image.map(|(path, art)| Cover {
+        at: At::File(path.clone()),
+        art,
+        declared: false,
+    })
+}
+
+/// Adds the Windows game whose folder is `dir`, if it is one's, to `contents`; whether it
+/// is.
+fn examine_folder(
+    dir: &Path,
+    cover: Option<Cover>,
+    interrupt: &Interrupt,
+    contents: &mut DriveContents,
+) -> Result<bool, PackageError> {
+    let Some(files) = windows::game_in(dir, interrupt)? else {
+        return Ok(false);
+    };
+    let source = Source::Folder {
+        path: dir.to_owned(),
+    };
+    contents.games.push(Candidate {
+        title: title::clean(&FileName::of(dir).file),
+        size: size_of(0, &files),
+        already_on_console: false,
+        format: windows::FORMAT,
+        source,
+        files,
+        cover,
+    });
+    Ok(true)
+}
+
 /// Adds what the file at `path` holds to `contents`; false when the drive failed a read.
 /// `images` are those of its `folder`. Ends early once `interrupt` is set.
 fn examine(
@@ -359,11 +429,7 @@ fn examine(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let beside = images.beside(&name).map(|(path, art)| Cover {
-        at: At::File(path.clone()),
-        art,
-        declared: false,
-    });
+    let beside = cover_beside(images.beside(&name));
     let refuse = |contents: &mut DriveContents, reason: Reason| {
         contents.refused.push(NotImported {
             file: FileName::of(path),

@@ -17,7 +17,17 @@ Proton prepares a Windows environment (a "prefix") for each game. Prepared once,
 ### The engine
 - **`hearth-pc`, a program of its own, is the engine of the system `pc`.** Like every engine it is the main process of the game's unit, serves [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) and runs in the same sandbox. It mounts the layers below, starts Proton's script and waits.
 - **It starts games with `proton waitforexitandrun`**, the verb Steam and umu-launcher use for a game. The image leaves out the bundled `zenity`, whose absence the script provides for.
-- **Fixes are found by the store and number of a game**, which the script takes from its environment. A game Hearth cannot identify starts with the defaults. Which data identifies a game is for the importer of PC games.
+- **Fixes are found by the store and number of a game**, which the script takes from its environment. A game Hearth cannot identify starts with the defaults, which is every game brought in a folder for now.
+
+### Finding a game
+A Windows game comes from a drive as the folder it has on a computer, whole ([0031](0031-games-of-several-files.md)). Nothing in such a folder says that it is a game, or which program starts it, so the scan decides from what is there:
+- **A folder is a game's when it directly holds a Windows program**, or holds one in a folder such as `bin` or `Binaries/Win64`. The search does not go further down a game's folder. The drive itself is never one, so a program alone at its root is not offered.
+- **Some programs do not count**: those that install, remove or repair a game, or report its crashes, by their names, and files that hold no program for a 32-bit or 64-bit PC. An installer alone is therefore not offered yet.
+- **A folder with a console's game file in it is an emulator's**: it is not offered, and the games in it are found one by one. Discs do not count, since old PC games have some, nor does `.md`, which is also the extension of a text.
+- **Of several programs**, the one that starts the game is rather one with windows, rather not a launcher, a server or a settings program, rather one whose name starts the folder's, and then the largest.
+- **The title** is the name of the folder, cleaned as a file name is, and the cover an image with that name beside it.
+
+A wrong choice of program shows at the first start. Letting the player choose another, and reading what stores leave in the folders of their games, are not decided.
 
 ### Three layers
 The game sees one environment, an overlay mounted by the engine in its own mount namespace:
@@ -90,6 +100,7 @@ The changes are written in the protocols with the engine, for the system `pc` on
 - What a game changes belongs to the player, in its own directory as in the environment: two profiles never share settings of a PC game.
 - A commit of Hearth whose version of Proton is no longer published can only be built with the package kept in a cache, or by compiling that version.
 - [0013](0013-game-saves.md)'s container, generations and checksum do not apply: the files are the game's own.
+- An empty folder of a game is not copied, as [0031](0031-games-of-several-files.md) keeps files only: a game that needs one and does not create it fails.
 - The game layer, `setup/`, comes with the installers that write it: until then the engine mounts the two others.
 - To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound; the decided layers in the sandbox.
 

@@ -218,6 +218,13 @@ impl<T> Images<T> {
     pub(crate) fn beside(&self, name: &str) -> Option<(&T, ArtFormat)> {
         self.0.get(&key(name)).map(|image| (&image.at, image.art))
     }
+
+    /// The image with the name of the folder `name` beside it, and its format.
+    pub(crate) fn beside_folder(&self, name: &str) -> Option<(&T, ArtFormat)> {
+        self.0
+            .get(&name.to_lowercase())
+            .map(|image| (&image.at, image.art))
+    }
 }
 
 /// The folder and the name without extension, lowercase.

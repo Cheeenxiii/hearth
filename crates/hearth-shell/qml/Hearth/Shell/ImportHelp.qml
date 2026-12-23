@@ -20,7 +20,7 @@ StageTemplate {
         Repeater {
             model: [qsTr("On a computer, format the drive as exFAT or FAT32."),
                 //: %1 is a list of file name extensions: ".sfc, .md".
-                qsTr("Copy your games anywhere on the drive: .hearth packages, or game files (%1).").arg(root.shell.gameExtensions), qsTr("Plug the drive into the console and choose Import.")]
+                qsTr("Copy your games anywhere on the drive: .hearth packages, game files (%1), or the whole folder of a Windows game.").arg(root.shell.gameExtensions), qsTr("Plug the drive into the console and choose Import.")]
 
             delegate: Row {
                 id: row
