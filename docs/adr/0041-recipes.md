@@ -34,14 +34,14 @@ A recipe says where a program is published, how to start it and which files the 
 format = 1                      # a larger value needs a newer Hearth
 id = "example-quest"            # [a-z0-9-], 1 to 64 characters
 revision = 3                    # grows with each change of the recipe
-type = "game"                   # or "app"
+type = "game"                   # or "app", "engine"
 title = "Example Quest"         # the title rules of 0018
 version = "1.4.0"               # shown in the details
 cover = "cover.png"             # optional, the checks of 0021
 network = false                 # as in 0020, false by default
 licence = "GPL-2.0-only"        # SPDX expression, of the program
 sources = "https://example.org/quest"  # where the sources of this build are
-build = "official"              # or "rebuilt", "modified"
+build = "official"              # or "rebuilt", "modified", with builder = "<name>"
 
 exec = ["{program}/bin/quest", "--fullscreen", "--data", "{file:original}"]
 
@@ -60,15 +60,16 @@ names = ["quest.dat"]           # or extensions = ["exa"], or folder_with = "que
 
 [prepare]                       # optional
 exec = ["{program}/bin/quest", "--prepare", "{file:original}"]
+space = 300000000               # bytes it writes, at most
 
 [environment]                   # optional
 QUEST_MENUS = "controller"
 ```
 
 - **`[[download]]`.** `tar` has any compression `bsdtar` reads. `root` is the directory of the archive whose content is taken. `inner` names an AppImage inside a `zip` or `tar`, unpacked in its place. `file` is one file, written as `name`, and executable with `executable = true`. `into` puts a download in a directory of the program's, for a second one that adds data.
-- **`[[file]]`.** The player is offered the files with one of the `names`, case ignored, or one of the `extensions`, or the folders that directly hold the file `folder_with`, taken whole. `optional = true` lets the player go on without it; an argument that holds its placeholder is then left out. `place` says where a program that takes no argument looks for it, as `"home/.local/share/quest/"` or `"program/data.bin"`. A place that ends with `/` keeps the name, as the recipe spells it: several `names` are alternatives, such as a full game and its demo.
+- **`[[file]]`.** The player is offered the files with one of the `names`, case ignored, or one of the `extensions`, or the folders that directly hold the file `folder_with`, taken whole. `optional = true` lets the player go on without it; an argument that holds its placeholder is then left out. `place` says where a program that takes no argument looks for it, as `"home/.local/share/quest/"` or `"program/data.bin"`. A place that ends with `/` goes with `names`, and keeps the name as the recipe spells it: several `names` are alternatives, such as a full game and its demo.
 - **Files of the recipe.** Those under `program/` and `home/` in the archive are laid over what is downloaded: settings that start the program full screen, with its menus for a controller and its search for updates off; a small launch script, if it needs one.
-- **`{program}`, `{home}` and `{file:<id>}`** are fixed absolute paths, `/run/hearth/program`, `/run/hearth/home` and, for a file without a `place`, `/run/hearth/files/<id>/<name>`. Programs write them in their settings, so they never change. They may be part of an argument or of a variable. The first element of each `exec` is under `{program}`.
+- **`{program}`, `{home}` and `{file:<id>}`** are fixed absolute paths, `/run/hearth/program`, `/run/hearth/home` and, for a file without a `place`, `/run/hearth/files/<id>`, followed by the file's extension if it has one. Programs write them in their settings, so they never change. They may be part of an argument or of a variable. The first element of each `exec` is under `{program}`.
 - **`[environment]`** is given to the program only, never to the engine that starts it. It cannot set what Hearth sets (`HOME`, `XDG_*`, `WAYLAND_DISPLAY`, `HEARTH_*`, `APPDIR` for an AppImage, `SDL_JOYSTICK_DISABLE_UDEV`, and the variables of systemd).
 - **Unknown keys are refused**, so a key added later raises `format`. Paths are relative and plain, as in 0020.
 - **One recipe, one game or app.** A release that holds two games has two recipes.
@@ -76,7 +77,7 @@ QUEST_MENUS = "controller"
 A recipe can carry code, its launch script, and starts code, the program's. All of it runs in the sandbox, and none during the installation but the preparation.
 
 ### Player engines
-An archive that also holds an `engine.toml` is the recipe of a player engine: a program that opens many games of the library. That file is the manifest of 0020 (`{content}`, `{save_dir}`, `import_dir`, `control`, declared systems). `recipe.toml` then has only `format`, `id`, which is the engine's, `revision`, `version`, `licence`, `sources`, `build` and the downloads. These and the files under `program/` make `{engine_dir}`. An update replaces that directory and keeps `{engine_data}`. The `.hearth-engine` file stays, for an engine its author packs whole.
+A recipe of `type = "engine"` also holds an `engine.toml`: it is the recipe of a player engine: a program that opens many games of the library. That file is the manifest of 0020 (`{content}`, `{save_dir}`, `import_dir`, `control`, declared systems). `recipe.toml` then has only `format`, `type`, `id`, which is the engine's and at most 32 characters, `revision`, `title`, equal to the engine's `name`, `version`, `licence`, `sources`, `build` and the downloads. These and the files under `program/` make `{engine_dir}`. An update replaces that directory and keeps `{engine_data}`. The `.hearth-engine` file stays, for an engine its author packs whole.
 
 ### The engine `hearth-native`
 Native games and apps belong to the system `native`, run by one engine that Hearth ships and that knows none of them. It is the main process of the unit and serves [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), as `hearth-pc` does, and shares its code for the layers, the syncs and the connection to the compositor.
@@ -90,7 +91,7 @@ Native games and apps belong to the system `native`, run by one engine that Hear
 | `files/` | the player's files that have a `place` | the shell only |
 | `content/` | the downloads and the files of the recipe | the installation only |
 
-So a program that mixes its data, its settings and its saves in one directory, or that writes beside itself, needs no option for it, and each player has their own settings, saves and sign-ins. The other files of the player are bound read-only. `XDG_CACHE_HOME` is a directory for this program alone in the engine's cache, removed with it. The program sees neither the layers nor the rest of the cache, as in 0037.
+So a program that mixes its data, its settings and its saves in one directory, or that writes beside itself, needs no option for it, and each player has their own settings, saves and sign-ins. The other files of the player are bound read-only. `XDG_CACHE_HOME` is a directory for this program and this player alone in the engine's cache, removed with either. The program sees neither the layers nor the rest of the cache, as in 0037.
 
 - **Sandbox.** That of every game, with the socket families of 0037, which SDL needs to read controllers, in an empty network unless `network` is set.
 - **Pause, saves, vibration, keyboard.** The rules of 0037: `Pause()` syncs, then the freeze is the pause; files are synced every 5 s; the player opens the on-screen keyboard from the HOME menu, for a name, a server's address or a password. The picture settings have no effect. Windows are placed as [0032](0032-windows-games-through-proton.md) says.
@@ -108,36 +109,36 @@ As on the Switch, where a video app sits on the HOME Menu beside the games, an a
 
 ### Installing
 1. **The downloads.** For each, the shell looks on the mounted drives for a file of its `size`, whatever its name, and copies it while computing its SHA-256. If none is right, it downloads the file when the console is connected, and otherwise names the file to put on the drive. Nothing is unpacked before its SHA-256 is right.
-2. **Unpacking** runs in a unit of its own that sees the archive and an empty directory, with no network, devices or display. `unsquashfs` and `bsdtar`, from the distribution, read the archives; an AppImage is never run to unpack itself. The shell measures the directory while the unit runs, and stops it past `unpacked`, past 65,535 entries or when less than 512 MB would stay free. It then walks the result without following links. A device, a socket, a pipe, or a link that is absolute or leaves the directory refuses the download. Other links are kept, since AppImages have them. Files get the modes of 0020, directories 0755.
+2. **Unpacking** runs in a unit of its own that sees the archive and an empty directory, with no network, devices or display. `unsquashfs` and `bsdtar`, from the distribution, read the archives; an AppImage is never run to unpack itself. The shell measures the directory while the unit runs, every 100 ms, and stops it past `unpacked`, past 65,535 entries or when less than 512 MB is free; the reserve covers what is written between two measures. It then walks the result without following links. A device, a socket, a pipe, or a link that is absolute or leaves the directory refuses the download. Other links are kept, since AppImages have them. Files get the modes of 0020, directories 0755.
 3. **The files of the recipe** pass the archive checks of 0020 and are written in a directory of their own, then moved in place one by one, beneath the program's directory (`openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`).
 4. **The player's files.** For each `[[file]]` the shell shows its label and what matches on the drives, found by the scan of 0018, and among the games of the library. The player picks with the controller; nothing is typed. What comes from a drive is copied, a folder by the rules of 0031. What comes from the library is linked, or copied when it is on another file system; a link is safe because the file is only ever mounted read-only or in a lower layer.
-5. **The preparation** runs `prepare.exec` through `hearth-native`, in the same sandbox without display, sound, devices or network, `setup/` being its upper layer. Status 0 is success. On any other the shell shows the last lines of its output, as text, and offers to pick other files. A line `progress <0 to 1>` on the standard output moves the bar. The player can stop it.
-6. **The whole directory** is moved into the library in one rename, as in 0031. An installation cut short leaves only its downloads, which can go on.
+5. **The preparation** runs `prepare.exec` through `hearth-native`, in the same sandbox without display, sound, devices or network, `setup/` being its upper layer, stopped past `space` or the 512 MB reserve as an unpacking is. Status 0 is success. On any other the shell shows the last lines of its output, as text, and offers to pick other files. A line `progress <0 to 1>` on the standard output moves the bar. The player can stop it.
+6. **The whole directory** is moved into the library in one rename, as in 0031. An installation cut short leaves only its downloads, in `incoming/`, which can go on. They are deleted once installed, or when another installation starts.
 
-The dialog before the first step gives the title, the size, where the recipe comes from, whether the program uses the network, its licence and who built it. No launcher, setup window or technical name shows after that.
+The dialog before the first step gives the title, the size, where the recipe comes from, whether the program uses the network, its licence, and who built it according to the recipe. No launcher, setup window or technical name shows after that.
 
-- **Hearth does not interpret the player's files.** It never says which copy is the right one and checks none; the names and labels are the words of the recipe's author. The program decides. This is the rule of 0020's import.
+- **Hearth does not interpret the player's files.** It never says which copy is the right one and checks none; the program decides. The labels, and the names that select what is offered, are the words of the recipe's author, shown as such.
 - **Identity.** The id in the library is the SHA-256 of `hearth recipe 1\n` and the recipe's `id`, so it outlives versions, and the saves with it.
-- **One origin.** An installed recipe records whether it came from a drive or from which source, and only the same origin updates it. The same `id` from another one is installed after a dialog that says the new program will have the saves, or the engine's data.
+- **One origin.** The library's row, which outlives a removal, records the source an installed recipe came from, or that it came from a drive. Only the same source updates it without a question. A recipe from another source, or from any drive, when the same `id` is installed or has saves, is installed after a dialog that says the new program will have those saves and sign-ins, or the engine's data.
 
 ### Updates
-A higher `revision` from the same origin shows as an update. It is installed beside the present version, with the player's files linked over and the preparation run again, then takes its place in one exchange (`renameat2`). The `recipe.toml` kept in the directory is what says which version is installed: `Library::open` reads it again and clears the other copy, so a crash at any step leaves one whole version. If anything fails, the present one stays. A program that is open is not updated. Saves are not touched; whether a new version reads them is its own affair. A drive can bring back an older revision, after a confirmation.
+A higher `revision` from the same origin shows as an update. It is installed beside the present version, with the player's files linked over and the preparation run again, then takes its place in one exchange (`renameat2`). The `recipe.toml` kept in the directory is what says which version is installed: `Library::open` reads it again and clears the other copy, so a crash at any step leaves one whole version. If anything fails, the present one stays. The files are matched by the `id` of their `[[file]]`: a new one that is required, or one that no longer fits its entry, is asked of the player, and the present version stays if they decline. A program that is open is not updated. Saves are not touched; whether a new version reads them is its own affair. A drive can bring back an older revision, after a confirmation.
 
 ### Sources
 - **A source is a directory on a web server** with an `index.toml` and recipe files. Any static hosting does. The index holds a `format`, the source's `name` and, for each recipe, its `id`, `title`, `type`, `revision`, `file`, a path below the index, `size` and `sha256`. It is at most 1 MiB.
 - **The player adds it** by typing its address, or from a `.hearth-source` file on a drive, which holds the address. The dialog shows the address and says that Hearth checks nothing of what the source offers. Sources are a field of the shell's settings. Removing one keeps what it installed, without updates.
 - **Hearth ships no source and suggests none**: no default, no link in its documentation or its repositories. The page is empty until the player adds one.
 - **Nothing runs by itself.** An index is read when the player opens the page, never in the background. Without a network the page shows what was read last.
-- **Downloads** run `curl`, from the image, in a transient user unit that can write to one directory: `https` only, redirections included, stopped past the announced size, resumed after a cut. The requests say nothing of the console or the player. A source can name an address of the local network; what it answers is only kept if its SHA-256 is right.
+- **Downloads** run `curl`, from the image, in a transient user unit that can write to one directory: `https` only, redirections included, stopped past the announced size, resumed after a cut. The requests carry no identifier and a neutral user agent; a server still sees the console's address. A source can name an address of the local network; what it answers is kept only as an index that parses or a file whose SHA-256 is right.
 - **HTTPS and the SHA-256 are the whole chain.** A source that is taken over can offer a bad program, which the sandbox contains, as it contains a bad program from an honest one.
 
 ### Offline
-A drive with the recipe and its downloads beside it installs everything on a console that has never had a network. The scan of 0018 lists the recipes of a drive on the same page as those of the sources, and the import of games skips them.
+A drive with the recipe and its downloads beside it installs everything on a console that has never had a network. The scan of 0018 lists the recipes of a drive on the same page as those of the sources, and the import of games skips them, with the files they name.
 
 ### Builds made for Hearth
 Some projects publish nothing the rules above can use: a Flatpak only, no Linux build, or a program that needs a change to be used with a controller. The author of a recipe may then publish a build of their own, from the project's sources as they are (`build = "rebuilt"`) or changed (`"modified"`). It is a download like any other.
 - **Who publishes it answers for it**, where they host it, under the licence of the program. A copyleft licence asks for the exact sources of that build, its changes and its build scripts included: `sources` leads there, not to the original project. Other licences have terms of their own, such as saying that the program was changed, or forbidding any commercial use.
-- **The player is told**: "Official version", "Built by <source>" or "Modified by <source>", in the dialog and in the details.
+- **The player is told**: "Official version", "Built by <builder>" or "Modified by <builder>", in the dialog and in the details, under the words "According to the recipe": Hearth cannot check it.
 - **A change is offered to the project first.** A fork is for what it does not take, and follows its versions.
 - **The Hearth project publishes none**, in its repositories or its image.
 
@@ -146,11 +147,12 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 
 ### What changes in other records
 - **0020, what Hearth provides.** The shell downloads what a recipe points to, and lists what a source chosen by the player offers. The rule that Hearth never provides, names, lists or links a runner stands for what the project publishes.
+- **0020, the player's files.** Its import shows every file and says nothing of what is needed. A recipe's author can now name what is needed, and Hearth shows only what matches. Hearth itself still knows no file, and its documentation names none.
 - **0020, network.** For a recipe, `network` is a property of the game or app. It is still never a switch the player manages. Its unverified points hold back the recipes that set it.
 - **0020, opaque engines** (`control = "none"`) get the socket families of 0037 in the same empty network, and `SDL_JOYSTICK_DISABLE_UDEV=1`. Program runtimes open a netlink socket to watch addresses, and some end when it is refused.
 - **0031.** The id of a game from a recipe comes from the recipe, not from its data. `setup/` also holds a preparation. The whole of `content/` can be replaced, by an update.
 - **0037.** What it changes in the protocols for `pc` applies to `native`: several Wayland connections, `wl_keyboard`, the socket families, what `Pause()` stops.
-- **The legal review** behind 0020 did not consider sources, nor Hearth downloading a program. Neither ships until it has. A recipe with its downloads on a drive does not wait for it.
+- **The legal review** behind 0020 did not consider sources, Hearth downloading a program, nor a recipe that names the player's files. None ships until it has. A recipe without `[[file]]`, with its downloads on a drive, does not wait for it.
 
 ## Alternatives rejected
 - **A library of recipes run by the project**: rejected in 0020 for runners, and the same reasons hold.
