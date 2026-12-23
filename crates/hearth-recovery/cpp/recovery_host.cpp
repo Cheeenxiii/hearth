@@ -240,12 +240,18 @@ void RecoveryHost::place()
             auto window = std::make_unique<QQuickView>(&m_engine, nullptr);
             window->setScreen(screen);
             if (prepare(*window, false)) {
-                // Fullscreen names the output, which the window stays on.
-                m_others.emplace(screen, std::move(window)).first->second->showFullScreen();
+                // Fullscreen names the output, which the window stays on. Out of
+                // the map while it is shown, so that it outlives its screen.
+                window->showFullScreen();
+                if (screen) {
+                    m_others.emplace(screen, std::move(window));
+                }
             }
         }
     }
     if (!m_primary.isVisible()) {
+        connect(&m_primary, &QQuickWindow::frameSwapped, &m_controller, &RecoveryController::drawn,
+                static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
         m_primary.show();
         m_protocol->show_home();
     }

@@ -42,6 +42,8 @@ pub enum Input {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
+    /// Let the game in front go on, if the shell left it paused under its menu.
+    ResumeGame,
     /// Stop every game, which lets its engine write its save.
     StopGames,
     Restart,
@@ -95,6 +97,7 @@ pub struct Recovery {
 impl Recovery {
     pub fn handle(&mut self, input: Input) -> Vec<Effect> {
         match (input, self.scene) {
+            (Input::Foreground { game: true }, Scene::Hidden) => vec![Effect::ResumeGame],
             (Input::Foreground { game: false }, Scene::Hidden)
             | (Input::ShutdownCancelled, Scene::ShuttingDown) => {
                 *self = Self {
@@ -194,7 +197,10 @@ mod tests {
     #[test]
     fn a_game_is_played_on_until_home_is_pressed() {
         let mut recovery = Recovery::default();
-        assert_eq!(recovery.handle(Input::Foreground { game: true }), NOTHING);
+        assert_eq!(
+            recovery.handle(Input::Foreground { game: true }),
+            [Effect::ResumeGame]
+        );
         for button in [Button::Accept, Button::Back, Button::Down] {
             assert_eq!(press(&mut recovery, button), NOTHING);
         }

@@ -9,7 +9,6 @@ After=hearth-compositor.service
 PartOf=hearth-session.target
 StartLimitIntervalSec=60
 StartLimitBurst=4
-# Only once the limit is reached: a restart to come is not a failure.
 OnFailure=hearth-recovery.service
 
 [Service]
@@ -20,4 +19,6 @@ Type=notify
 WatchdogSec=5
 ExecStart=/usr/bin/hearth-shell
 Restart=on-failure
+# Only a failure past the start limit counts as one for OnFailure=.
+RestartMode=direct
 RestartSec=1

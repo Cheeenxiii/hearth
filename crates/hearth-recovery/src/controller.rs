@@ -80,19 +80,23 @@ impl RecoveryController {
         self.handle(Input::Foreground { game });
     }
 
+    pub(crate) fn drawn(&self) {
+        if self.rust().recovery.scene == Scene::Failure {
+            info!("failure screen shown");
+        }
+    }
+
     pub fn handle(mut self: Pin<&mut Self>, input: Input) {
         let before = self.rust().recovery;
         let effects = self.as_mut().rust_mut().recovery.handle(input);
         let recovery = self.rust().recovery;
         if recovery.scene != before.scene {
             info!(scene = ?recovery.scene, "scene");
-            if recovery.scene == Scene::Failure {
-                info!("failure screen shown");
-            }
         }
         // Before the focus moves: the element that acts is the focused one.
         for effect in effects {
             match effect {
+                Effect::ResumeGame => self.command(Command::ResumeGame),
                 Effect::StopGames => self.command(Command::StopGames),
                 Effect::Restart => self.command(Command::Restart),
                 Effect::Reset => self.command(Command::Reset),

@@ -21,6 +21,9 @@ pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 /// User unit of the shell.
 pub const SHELL_UNIT: &str = "hearth-shell.service";
 
+/// User unit of the recovery client, which takes the shell's place once it has failed for good.
+pub const RECOVERY_UNIT: &str = "hearth-recovery.service";
+
 /// System unit that runs the player's session.
 const SESSION_UNIT: &str = "hearth-session.service";
 
@@ -366,6 +369,8 @@ pub struct Observations {
     pub compositor_unit: UnitEvents,
     /// What the user manager reported of the shell unit.
     pub shell_unit: UnitEvents,
+    /// The user manager began to start the recovery client.
+    pub recovery_started: bool,
     /// Times the system manager restarted the whole session.
     pub session_restarts: u32,
     /// What the system manager reported in each boot, in order of first entry.
@@ -747,6 +752,8 @@ impl Observations {
             self.games
                 .error
                 .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
+        } else if entry.text("USER_UNIT") == Some(RECOVERY_UNIT) {
+            self.recovery_started = true;
         } else if !self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
             self.shell_unit.record(SHELL_UNIT, entry);
         }
@@ -1084,6 +1091,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                     return Verdict::Failed(format!("{unit} started more than {}", times(starts)));
                 }
             }
+            if observations.recovery_started {
+                return Verdict::Failed(RECOVERY_STARTED.to_owned());
+            }
             if observations.runs.len() > 2 {
                 return Verdict::Failed("the compositor started more than twice".to_owned());
             }
@@ -1269,6 +1279,9 @@ fn session(
             });
         }
     }
+    if observations.recovery_started {
+        return Verdict::Failed(RECOVERY_STARTED.to_owned());
+    }
     if observations.runs.len() > 1 {
         return Verdict::Failed("the compositor started more than once".to_owned());
     }
@@ -1282,6 +1295,8 @@ fn session(
         Verdict::Passed
     }
 }
+
+const RECOVERY_STARTED: &str = "hearth-recovery.service started for a shell that restarts";
 
 fn times(count: u32) -> String {
     match count {
@@ -3030,6 +3045,14 @@ mod tests {
             ),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
         ));
+        let recovery = unit_event(RECOVERY_UNIT, UNIT_STARTED_MESSAGE_ID, "done");
+        assert_eq!(
+            verdict(
+                Scenario::ShellKilled,
+                &killed(vec![shell_started(), recovery])
+            ),
+            Verdict::Failed(RECOVERY_STARTED.to_owned())
+        );
         assert!(matches!(
             verdict(Scenario::Play, &played(vec![shell_failed()])),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")

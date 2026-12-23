@@ -7,6 +7,9 @@ After=hearth-shell.service
 Requires=hearth-compositor.service
 After=hearth-compositor.service
 PartOf=hearth-session.target
+# Nothing is left to show then: the session ends, and hearth-session.service
+# starts a fresh one.
+FailureAction=exit
 StartLimitIntervalSec=60
 StartLimitBurst=4
 
@@ -16,4 +19,6 @@ Type=notify
 WatchdogSec=5
 ExecStart=/usr/bin/hearth-recovery
 Restart=on-failure
+# Only a failure past the start limit counts as one for FailureAction=.
+RestartMode=direct
 RestartSec=1

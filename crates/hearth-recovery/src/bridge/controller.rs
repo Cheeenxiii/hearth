@@ -68,6 +68,8 @@ pub mod ffi {
         fn press(self: Pin<&mut RecoveryController>, button: Button);
         /// Whether a game is in front.
         fn foreground(self: Pin<&mut RecoveryController>, game: bool);
+        /// The primary output shows the first frame of its window.
+        fn drawn(self: &RecoveryController);
     }
 
     impl cxx_qt::Threading for RecoveryController {}
