@@ -224,6 +224,8 @@ Item {
                 case Shell.UpdateFound:
                 case Shell.UpdateReady:
                     return "download-simple";
+                case Shell.ConnectToUpdate:
+                case Shell.ConnectToInstall:
                 case Shell.BatteryLow:
                 case Shell.BatteryAlmostEmpty:
                     return "battery-low";

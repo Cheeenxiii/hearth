@@ -923,6 +923,10 @@
         <source>The internal storage couldn&apos;t be written.</source>
         <translation>Impossible d&apos;écrire sur le stockage interne.</translation>
     </message>
+    <message>
+        <source>Connect the charger to install.</source>
+        <translation>Branchez le chargeur pour installer.</translation>
+    </message>
 </context>
 <context>
     <name>LibraryView</name>
@@ -1923,6 +1927,14 @@
         <source>Wait until the installation finishes</source>
         <translation>Attendez la fin de l&apos;installation</translation>
     </message>
+    <message>
+        <source>Connect the charger to update</source>
+        <translation>Branchez le chargeur pour mettre à jour</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install</source>
+        <translation>Branchez le chargeur pour installer</translation>
+    </message>
 </context>
 <context>
     <name>TimeRow</name>
@@ -2041,6 +2053,10 @@
         <source>%L1 %</source>
         <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
         <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Connect the charger to update.</source>
+        <translation>Branchez le chargeur pour mettre à jour.</translation>
     </message>
 </context>
 <context>

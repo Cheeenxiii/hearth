@@ -2773,9 +2773,7 @@ impl Shell {
                 Accepts::Nothing
             }
             Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
-            Screen::Installer { dialog: None } => {
-                Accepts::Installer(self.installer.as_ref().and_then(Installer::focus))
-            }
+            Screen::Installer { dialog: None } => self.installer_accepts(),
             Screen::Starting | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
                 Accepts::Nothing
             }

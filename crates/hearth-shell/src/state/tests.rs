@@ -6916,12 +6916,17 @@ impl Console {
         assert_eq!(self.place(), (Section::System, Place::Update));
     }
 
-    /// Connects drive 1, which holds an update, and applies it.
-    fn apply_update(&mut self) {
+    /// Connects drive 1, which holds an update, and opens its stage.
+    fn open_update_stage(&mut self) {
         self.open_update_page();
         self.offer_update(1);
         self.press(Action::Accept);
         assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    }
+
+    /// Connects drive 1, which holds an update, and applies it.
+    fn apply_update(&mut self) {
+        self.open_update_stage();
         assert_eq!(
             self.press(Action::Accept),
             [Effect::ApplyUpdate(update_on(1))]
@@ -6987,6 +6992,36 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     console.input(Input::RequestRefused(PowerRequest::Restart));
     console.press(Action::Back);
     assert_eq!(console.place().1, Place::Update);
+    Ok(())
+}
+
+#[test]
+fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update_stage();
+    console.input(battery(29, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(DriveId(1))),
+        "it stays"
+    );
+    assert_eq!(console.kinds(), [NoticeKind::ConnectToUpdate]);
+    assert_eq!(console.sound(Action::Accept), None);
+
+    console.input(battery(29, Charge::Charging, Warning::None));
+    console.settle();
+    assert_eq!(console.kinds(), [NoticeKind::Charging(29)]);
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::ApplyUpdate(update_on(1))]);
+
+    let mut console = Console::new(3)?;
+    console.open_update_stage();
+    console.input(battery(30, Charge::Discharging, Warning::None));
+    console.settle();
+    let effects = console.press(Action::Accept);
+    assert_eq!(effects, [Effect::ApplyUpdate(update_on(1))]);
     Ok(())
 }
 
@@ -8744,6 +8779,47 @@ fn the_installation_starts_once_confirmed() -> TestResult {
         console.press(Action::Accept),
         [Effect::Request(PowerRequest::PowerOff)]
     );
+    Ok(())
+}
+
+#[test]
+fn an_installation_waits_for_the_charger_below_50_percent() -> TestResult {
+    let disk = internal_disk("nvme0n1");
+    let mut console = installer(std::slice::from_ref(&disk))?;
+    let asks = Screen::Installer {
+        dialog: Some(Dialog::new(Confirm::Install)),
+    };
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+    assert_eq!(console.kinds(), [NoticeKind::ConnectToInstall]);
+
+    console.input(battery(50, Charge::Discharging, Warning::None));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), asks);
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    console.press(Action::Right);
+    assert_eq!(console.press(Action::Accept), [], "it ran down meanwhile");
+    assert_eq!(*console.screen(), Screen::INSTALLER);
+
+    console.input(battery(49, Charge::Charging, Warning::None));
+    console.settle();
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    let install = [Effect::Install(disk)];
+    assert_eq!(console.press(Action::Accept), install);
+    console.input(Input::Installation(installation::Report::Failed));
+    console.input(battery(49, Charge::Discharging, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), [], "tried again");
+    let step = console.shell.installer().map(Installer::step);
+    assert_eq!(step, Some(installer::Step::Failed));
+    console.input(battery(49, Charge::Full, Warning::None));
+    console.settle();
+    assert_eq!(console.press(Action::Accept), install);
     Ok(())
 }
 

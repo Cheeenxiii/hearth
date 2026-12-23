@@ -1605,6 +1605,10 @@ impl ShellController {
         self.view.update.percent
     }
 
+    pub(crate) fn update_needs_charger(&self) -> bool {
+        self.view.update.needs_charger
+    }
+
     pub(crate) fn update_damaged(&self) -> bool {
         self.view.update.damaged
     }
@@ -2009,6 +2013,7 @@ struct UpdateView {
     /// -1 unless it is being applied.
     percent: i32,
     end: ffi::UpdateEnd,
+    needs_charger: bool,
     damaged: bool,
 }
 
@@ -2039,6 +2044,7 @@ impl UpdateView {
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
+            needs_charger: shell.update_needs_charger(),
             damaged: update.damaged(),
         }
     }
@@ -2775,6 +2781,8 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,
         NoticeKind::WaitForInstallation => ffi::NoticeKind::WaitForInstallation,
+        NoticeKind::ConnectToUpdate => ffi::NoticeKind::ConnectToUpdate,
+        NoticeKind::ConnectToInstall => ffi::NoticeKind::ConnectToInstall,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
         NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,

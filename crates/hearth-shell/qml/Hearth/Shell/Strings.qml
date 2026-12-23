@@ -434,6 +434,10 @@ QtObject {
             return qsTr("Wait until the update finishes");
         case Shell.WaitForInstallation:
             return qsTr("Wait until the installation finishes");
+        case Shell.ConnectToUpdate:
+            return qsTr("Connect the charger to update");
+        case Shell.ConnectToInstall:
+            return qsTr("Connect the charger to install");
         case Shell.UpdateFound:
             //: %1 is the version of the system that the update brings.
             return qsTr("Version %1 is on the USB drive, ready to install from Settings > System").arg(name);

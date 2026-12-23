@@ -17,6 +17,7 @@ pub struct InstallerView {
     disks: Vec<Disk>,
     chosen: i32,
     percent: i32,
+    needs_charger: bool,
 }
 
 impl InstallerView {
@@ -29,6 +30,7 @@ impl InstallerView {
                 disks: Vec::new(),
                 chosen: -1,
                 percent: 0,
+                needs_charger: false,
             };
         };
         let disks = installer.disks();
@@ -50,6 +52,7 @@ impl InstallerView {
                 Step::Installing { percent } => percent.into(),
                 _ => 0,
             },
+            needs_charger: shell.installation_needs_charger(),
         }
     }
 }
@@ -94,5 +97,9 @@ impl ShellController {
 
     pub(crate) fn installer_percent(&self) -> i32 {
         self.installer_view().percent
+    }
+
+    pub(crate) fn installation_needs_charger(&self) -> bool {
+        self.installer_view().needs_charger
     }
 }

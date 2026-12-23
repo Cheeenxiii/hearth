@@ -76,30 +76,21 @@ Item {
         }
     }
 
-    component Buttons: Column {
-        id: buttons
-
+    component Buttons: ButtonStack {
         required property int stage
-        required property var labels
         // The focus of the first one.
         property int firstFocus: 0
 
-        spacing: root.metrics.space3
+        width: parent.width
+        metrics: root.metrics
+        focusIndex: root.showsFocus && root.shell.installerStep === stage ? root.shell.installerFocus - firstFocus : -1
+        held: root.shell.requestPending
+    }
 
-        Repeater {
-            model: buttons.labels
-
-            delegate: PillButton {
-                required property int index
-                required property string modelData
-
-                width: root.metrics.buttonStackWidth
-                metrics: root.metrics
-                text: modelData
-                focused: root.showsFocus && root.shell.installerStep === buttons.stage && root.shell.installerFocus === buttons.firstFocus + index
-                held: root.shell.requestPending
-            }
-        }
+    // The buttons of which the first starts the installation.
+    component InstallButtons: Buttons {
+        firstHeld: root.shell.installationNeedsCharger
+        reason: firstHeld ? qsTr("Connect the charger to install.") : ""
     }
 
     Stage {
@@ -152,7 +143,7 @@ Item {
                         }))
             }
 
-            Buttons {
+            InstallButtons {
                 id: install
 
                 stage: Shell.InstallerDisk
@@ -238,7 +229,7 @@ Item {
         title: qsTr("Installation failed")
         body: qsTr("The internal storage couldn't be written.")
 
-        Buttons {
+        InstallButtons {
             anchors.verticalCenter: parent.verticalCenter
             stage: Shell.InstallerFailed
             labels: [qsTr("Try again"), qsTr("Power off")]

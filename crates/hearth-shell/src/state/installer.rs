@@ -2,11 +2,15 @@
 //! (`docs/design/lifecycle.md`, "Installation").
 
 use super::{
-    Act, Confirm, Dialog, Direction, Effect, MenuOver, PowerRequest, Screen, Shell, step_in,
+    Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, PowerRequest, Screen,
+    Shell, Subject, step_in,
 };
 use crate::first_boot;
 use crate::installation::{Disk, Found, Report};
 use crate::language::Language;
+
+/// The charge an installation asks for without the charger, in percent.
+const MIN_CHARGE: u8 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
@@ -198,6 +202,27 @@ impl Shell {
             .is_some_and(|installer| matches!(installer.step, Step::Installing { .. }))
     }
 
+    /// Whether the battery is too low to start an installation.
+    pub fn installation_needs_charger(&self) -> bool {
+        self.battery()
+            .is_some_and(|battery| battery.is_short_of(MIN_CHARGE))
+    }
+
+    fn ask_for_charger_to_install(&mut self) -> Vec<Effect> {
+        self.notify(NoticeKind::ConnectToInstall, Subject::Battery);
+        Vec::new()
+    }
+
+    pub(super) fn installer_accepts(&self) -> Accepts {
+        let focus = self.installer.as_ref().and_then(Installer::focus);
+        match focus {
+            Some(Element::Install | Element::TryAgain) if self.installation_needs_charger() => {
+                Accepts::Nothing
+            }
+            _ => Accepts::Installer(focus),
+        }
+    }
+
     /// A dialog that asks to erase a disk that went closes, under the HOME
     /// menu or not.
     pub(super) fn disks_changed(&mut self, disks: Vec<Disk>) {
@@ -232,10 +257,14 @@ impl Shell {
         }
     }
 
-    /// Erases the disk chosen, which the player confirmed or tries again.
+    /// Erases the disk chosen, which the player confirmed or tries again. The
+    /// battery may have run down while the dialog asked.
     pub(super) fn install(&mut self) -> Vec<Effect> {
         self.screen = Screen::INSTALLER;
         self.stop_repeat();
+        if self.installation_needs_charger() {
+            return self.ask_for_charger_to_install();
+        }
         let disk = self.installer.as_mut().and_then(Installer::begin);
         disk.map(Effect::Install).into_iter().collect()
     }
@@ -245,6 +274,7 @@ impl Shell {
             return Vec::new();
         }
         let language = self.language();
+        let needs_charger = self.installation_needs_charger();
         let Some(installer) = &mut self.installer else {
             return Vec::new();
         };
@@ -273,6 +303,9 @@ impl Shell {
                 Some(Element::Disk(index)) => {
                     installer.choose(index);
                     Vec::new()
+                }
+                Some(Element::Install | Element::TryAgain) if needs_charger => {
+                    self.ask_for_charger_to_install()
                 }
                 Some(Element::Install) => {
                     self.screen = Screen::Installer {

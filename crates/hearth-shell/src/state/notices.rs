@@ -106,6 +106,10 @@ pub enum NoticeKind {
     WaitForUpdate,
     /// Nor while the system is installed.
     WaitForInstallation,
+    /// The battery is too low to start an update.
+    ConnectToUpdate,
+    /// Nor an installation.
+    ConnectToInstall,
     /// A USB drive connected holds this newer version of the system.
     UpdateFound(String),
     /// A USB drive connected holds an update that its signature does not
@@ -158,6 +162,8 @@ impl NoticeKind {
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
+            | Self::ConnectToUpdate
+            | Self::ConnectToInstall
             | Self::UpdateFound(_)
             | Self::UpdateReady
             | Self::Updated(_)
@@ -215,6 +221,8 @@ impl NoticeKind {
             | Self::WaitForImport
             | Self::WaitForUpdate
             | Self::WaitForInstallation
+            | Self::ConnectToUpdate
+            | Self::ConnectToInstall
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected

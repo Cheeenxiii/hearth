@@ -15,6 +15,13 @@ pub struct Battery {
     pub warning: Warning,
 }
 
+impl Battery {
+    /// Whether it runs down with less than `percent` left.
+    pub(super) fn is_short_of(self, percent: u8) -> bool {
+        self.charge == Charge::Discharging && self.percent < percent
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Charge {
     Discharging,

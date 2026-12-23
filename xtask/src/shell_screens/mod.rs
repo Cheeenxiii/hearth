@@ -279,6 +279,7 @@ pub fn run(args: &Args) -> Result<()> {
             session,
             &plumber,
             &udisks,
+            &upower,
             data,
             catalog,
             engine.manifests(),

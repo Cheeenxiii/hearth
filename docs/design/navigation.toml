@@ -2546,9 +2546,17 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "button:Erase and install"
+when = "not battery-low"
 target = "Installer: Installing"
 hint = "Erase and install"
 closes_layers = true
+[[node.action]]
+button = "A"
+on = "button:Erase and install"
+when = "battery-low"
+target = "pop"
+effect = "notice Connect the charger to install"
+hint = "Erase and install"
 [[node.action]]
 button = "A"
 on = "button:Cancel"

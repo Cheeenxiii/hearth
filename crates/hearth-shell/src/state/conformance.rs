@@ -230,7 +230,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 25] = [
+const PLANS: [Plan; 27] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -736,6 +736,32 @@ const PLANS: [Plan; 25] = [
         timers: ATTENDED,
         controllers: false,
     },
+    // One too low for an update and for an installation.
+    Plan {
+        games: 0,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &UPDATE_CHOSEN,
+            node: UPDATE_FOUND,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: true,
+        options: false,
+        battery: true,
+        updates: true,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    Plan {
+        displays: false,
+        battery: true,
+        ..INSTALLER
+    },
     // With no controller left, where it cannot sleep.
     Plan {
         games: 1,
@@ -866,6 +892,7 @@ const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
 );
 const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 2] =
     then(UPDATE_OFFERED, [Symbol::A, Symbol::A]);
+const UPDATE_CHOSEN: [Symbol; UPDATE_OFFERED.len() + 1] = then(UPDATE_OFFERED, [Symbol::A]);
 const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
@@ -2102,6 +2129,8 @@ struct Expect<'a> {
     /// The disks that the installer offers.
     disks: usize,
     installing: bool,
+    /// Whether the battery is too low for an update or an installation.
+    battery_low: bool,
     update_ready: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
@@ -2183,8 +2212,7 @@ impl Expect<'_> {
             "update-found" => self.update_found,
             "update-running" => self.updating,
             "update-ready" => self.update_ready,
-            // The shell does not read the battery yet.
-            "battery-low" => false,
+            "battery-low" => self.battery_low,
             "import-on-stack" => self
                 .stack
                 .iter()
@@ -3422,6 +3450,7 @@ impl State {
                 .installer()
                 .map_or(0, |installer| installer.disks().len()),
             installing: self.shell.installing(),
+            battery_low: self.world.battery_critical == Some(true),
             update_ready: self.world.update_ready,
             selection: (import.selection().0, import.selection_fits()),
         }

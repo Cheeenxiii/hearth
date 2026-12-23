@@ -7,17 +7,23 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
-use hearth_test_inputplumber::FakeInputPlumber;
+use hearth_test_inputplumber::{DisplayDevice, FakeInputPlumber, FakeUPower};
 use hearth_test_udisks::FakeUdisks;
 
 use super::{
-    Captures, Console, ENGLISH, STILL, Session, press, qml_warnings, read_log, wait_until,
+    BATTERY, Captures, Console, ENGLISH, STILL, Session, press, qml_warnings, read_log, wait_until,
 };
 
 const DISKS: [(&str, &str, u64); 2] = [
     ("nvme0n1", "Example NVMe 512GB", 512_110_190_592),
     ("mmcblk0", "", 63_864_569_856),
 ];
+/// The battery under the charge that an installation asks for, and above the
+/// level that UPower warns of.
+const SHORT_BATTERY: DisplayDevice = DisplayDevice {
+    percentage: 40.0,
+    ..BATTERY
+};
 /// What systemd-repart reports once this much of the system is copied.
 const PROGRESS: &str =
     "\u{1e}{\"object\":\"/usr/lib/hearth/install.repart.d/11-usr-a.conf\",\"progress\":42}\n";
@@ -27,6 +33,7 @@ pub fn capture_all(
     session: &Session,
     plumber: &FakeInputPlumber,
     udisks: &FakeUdisks,
+    upower: &FakeUPower,
     data: &Path,
     catalog: &Path,
     engines: &Path,
@@ -76,6 +83,9 @@ pub fn capture_all(
     let [internal, small] = DISKS;
     connect(internal)?;
     capture("2-one-drive")?;
+    upower.set(SHORT_BATTERY)?;
+    capture("2-battery-low")?;
+    upower.set(BATTERY)?;
     connect(small)?;
     presses(&["ui_up"])?;
     capture("2-two-drives")?;
