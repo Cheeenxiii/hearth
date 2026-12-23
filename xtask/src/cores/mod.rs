@@ -150,7 +150,8 @@ fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
 
 /// Checks that the engine manifest of core `name` parses as the shell reads
 /// it, runs the recipe's systems, places the buttons of each, loads the core the
-/// recipe builds, and names the core's list of multitap games if it has one.
+/// recipe builds, and names the core's data and its list of multitap games if it
+/// has them.
 fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) -> Result<()> {
     let engine = Engine::parse(name, manifest)?;
     let mut expected: Vec<SystemId> = recipe.systems.clone();
@@ -172,6 +173,12 @@ fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) ->
     if cores != [library.as_str()] {
         bail!("`--core` must be {library} once, not {cores:?}");
     }
+    let expected = (!recipe.data.is_empty()).then(|| format!("{DATA_DIR}/{name}"));
+    let actual = engine.flag_values("--system-dir");
+    ensure!(
+        actual == Vec::from_iter(expected.as_deref()),
+        "`--system-dir` must be {expected:?}, not {actual:?}"
+    );
     let expected = multitaps.then(|| format!("{MULTITAPS_DIR}/{name}.toml"));
     let actual = engine.flag_values("--multitaps");
     ensure!(
@@ -183,6 +190,8 @@ fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) ->
 
 /// Where the image installs the cores.
 const LIBRARY_DIR: &str = "/usr/lib/libretro";
+/// Where the image installs their data, in a directory each.
+const DATA_DIR: &str = "/usr/share/hearth/cores";
 /// Where the image installs their lists of multitap games.
 const MULTITAPS_DIR: &str = "/usr/share/hearth/multitaps";
 

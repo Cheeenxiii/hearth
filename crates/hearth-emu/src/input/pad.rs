@@ -2,14 +2,14 @@
 
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSetRef, EventType, InputEvent, KeyCode};
 
-use super::layout::{Layout, Position, id};
+use super::layout::{Layout, Position, Side, id};
 
 /// Trigger travel, in thousandths of the axis range, at which a trigger counts
 /// as pressed, and below which it counts as released again.
 const TRIGGER_PRESS: i64 = 300;
 const TRIGGER_RELEASE: i64 = 200;
 
-/// How far the left stick is pushed, in thousandths of its travel, when it
+/// How far a stick is pushed, in thousandths of its travel, when it
 /// starts to move the D-pad, and below which it lets go.
 const STICK_PRESS: i64 = 500;
 const STICK_RELEASE: i64 = 400;
@@ -164,7 +164,7 @@ pub struct Mapper {
     face_codes: FaceCodes,
     layout: Layout,
     pad: Pad,
-    /// The D-pad directions the left stick is pushed towards.
+    /// The D-pad directions the stick that moves it is pushed towards.
     stick: u16,
     ranges: Ranges,
     l2: bool,
@@ -236,13 +236,14 @@ impl Mapper {
         self.pad.buttons = self.layout.buttons(self.pad.held) | stick;
     }
 
-    /// Follows the left stick with the D-pad directions, when the layout asks
-    /// for it.
+    /// Follows a stick with the D-pad directions, when the layout asks for it.
     fn move_dpad(&mut self) {
-        if !self.layout.stick_moves_dpad {
-            return;
-        }
-        self.stick = directions(self.pad.left, self.stick != 0);
+        let stick = match self.layout.dpad_stick {
+            Some(Side::Left) => self.pad.left,
+            Some(Side::Right) => self.pad.right,
+            None => return,
+        };
+        self.stick = directions(stick, self.stick != 0);
         self.update_buttons();
     }
 
@@ -554,7 +555,7 @@ mod tests {
     /// A pad whose left stick moves the D-pad.
     fn stick_mapper() -> Mapper {
         mapper_with(
-            Layout::new(&[], true),
+            Layout::new(&[], Some(Side::Left)),
             &[
                 (AbsoluteAxisCode::ABS_X, SIGNED),
                 (AbsoluteAxisCode::ABS_Y, SIGNED),
@@ -615,6 +616,21 @@ mod tests {
     }
 
     #[test]
+    fn the_right_stick_moves_the_dpad_when_the_layout_says_so() {
+        let mut mapper = mapper_with(
+            Layout::new(&[], Some(Side::Right)),
+            &[
+                (AbsoluteAxisCode::ABS_X, SIGNED),
+                (AbsoluteAxisCode::ABS_RY, SIGNED),
+            ],
+        );
+        mapper.apply(abs(AbsoluteAxisCode::ABS_X, 30000));
+        assert_eq!(mapper.pad().buttons, 0);
+        mapper.apply(abs(AbsoluteAxisCode::ABS_RY, -30000));
+        assert_eq!(mapper.pad().buttons, 1 << id::UP);
+    }
+
+    #[test]
     fn the_left_stick_leaves_the_dpad_alone_by_default() {
         let mut mapper = mapper(&[(AbsoluteAxisCode::ABS_X, SIGNED)]);
         mapper.apply(abs(AbsoluteAxisCode::ABS_X, 32767));
@@ -623,7 +639,7 @@ mod tests {
 
     #[test]
     fn the_layout_applies_to_buttons_and_not_to_the_state_they_keep() -> Result<(), String> {
-        let layout = Layout::new(&["south=a".parse()?, "west=b".parse()?], false);
+        let layout = Layout::new(&["south=a".parse()?, "west=b".parse()?], None);
         let mut mapper = mapper_with(layout, &[]);
         mapper.apply(key(KeyCode::BTN_SOUTH, 1));
         mapper.apply(key(KeyCode::BTN_EAST, 1));

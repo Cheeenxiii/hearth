@@ -577,7 +577,7 @@ fn pointer_at((x, y): (u32, u32)) -> (i16, i16) {
 #[test]
 fn both_screens_the_save_and_the_stylus() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let mut first = Machine::load(&MELONDS_DS, FILE_NAME, screens_rom(), Vec::new())?;
+    let mut first = Machine::load(MELONDS_DS.name, FILE_NAME, screens_rom(), Vec::new())?;
     first.run(START_FRAMES)?;
     check_picture(
         &first,
@@ -594,7 +594,7 @@ fn both_screens_the_save_and_the_stylus() -> anyhow::Result<()> {
     ensure!(save.starts_with(SIGNATURE), "the game was not saved");
     drop(first);
 
-    let mut second = Machine::load(&MELONDS_DS, FILE_NAME, screens_rom(), Vec::new())?;
+    let mut second = Machine::load(MELONDS_DS.name, FILE_NAME, screens_rom(), Vec::new())?;
     second
         .core
         .memory_mut(Memory::SaveRam)
@@ -637,7 +637,7 @@ impl Play {
             .map_err(anyhow::Error::msg)?;
         let stylus = Stylus::new(button, false, split.touch_screen().aspect);
         let pads = vec![controller(name)?];
-        let mut machine = Machine::load(&MELONDS_DS, FILE_NAME, screens_rom(), pads)?;
+        let mut machine = Machine::load(MELONDS_DS.name, FILE_NAME, screens_rom(), pads)?;
         machine.run(START_FRAMES)?;
         Ok(Play {
             machine,

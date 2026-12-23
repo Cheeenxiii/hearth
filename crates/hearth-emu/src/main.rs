@@ -19,11 +19,11 @@ mod wayland;
 
 use std::ffi::CString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use calloop::EventLoop;
 use calloop::signals::{Signal, Signals};
 use clap::{ArgAction, Parser};
@@ -34,7 +34,7 @@ use tracing_subscriber::prelude::*;
 use crate::app::{App, Exit, Host};
 use crate::audio::Audio;
 use crate::control::{Control, State, Status};
-use crate::input::{Button, Gamepads, Layout, Position};
+use crate::input::{Button, Gamepads, Layout, Position, Side};
 use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
 use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
@@ -64,6 +64,11 @@ struct Cli {
     #[arg(long, value_name = "DIR")]
     save_dir: PathBuf,
 
+    /// Directory of the files the core reads beside its library, in place of an
+    /// empty one.
+    #[arg(long, value_name = "DIR")]
+    system_dir: Option<PathBuf>,
+
     /// How the game's pixels are drawn.
     #[arg(long, value_enum, default_value_t)]
     picture: Picture,
@@ -91,9 +96,9 @@ struct Cli {
     #[arg(long = "button", value_name = "POSITION=RETROPAD")]
     buttons: Vec<Button>,
 
-    /// Let the left stick move the D-pad too.
-    #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
-    stick_moves_dpad: bool,
+    /// Let a stick of the controller move the D-pad too.
+    #[arg(long, value_enum, value_name = "STICK")]
+    dpad_stick: Option<Side>,
 
     /// The libretro device connected for a player, in place of the core's
     /// default; given again for the same player, the last one wins.
@@ -187,9 +192,11 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let save_directory = directory_string(&save::core_directory(&cli.save_dir))
         .context("the save directory")
         .status(STATUS_FAILURE)?;
-    let system_directory = create_system_directory()
-        .context("cannot create the system directory")
-        .status(STATUS_FAILURE)?;
+    let system_directory = match &cli.system_dir {
+        Some(directory) => read_system_directory(directory).context("the system directory"),
+        None => create_system_directory().context("cannot create the system directory"),
+    }
+    .status(STATUS_FAILURE)?;
     let library = CoreLibrary::open(
         &cli.core,
         Environment::new(save_directory, system_directory, cli.options.clone()),
@@ -277,7 +284,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     tracing::info!("audio thread ready");
     let mut buttons = cli.buttons.clone();
     buttons.extend(cli.stylus.map(Button::unused));
-    let gamepads = Gamepads::open(cli.vibration, Layout::new(&buttons, cli.stick_moves_dpad))
+    let gamepads = Gamepads::open(cli.vibration, Layout::new(&buttons, cli.dpad_stick))
         .status(STATUS_FAILURE)?;
     let touch_screen = split.map(|split| {
         TouchScreen::new(cli.stylus.map(|button| {
@@ -426,9 +433,10 @@ fn control_socket_path() -> anyhow::Result<PathBuf> {
     Ok(runtime_directory()?.join(CONTROL_SOCKET))
 }
 
-/// The directory a core is told to read its firmware from. Hearth ships and
-/// keeps none, so it is empty and lasts as long as the unit; some cores need
-/// the directory to exist, and create files of their own in it.
+/// The directory given to a core that has no `--system-dir`: where it would read
+/// a console's firmware. Hearth ships and keeps none, so it is empty and lasts as
+/// long as the unit; some cores need the directory to exist, and create files of
+/// their own in it.
 fn create_system_directory() -> anyhow::Result<CString> {
     let directory = runtime_directory()?.join(SYSTEM_DIRECTORY);
     fs::create_dir_all(&directory)
@@ -436,7 +444,14 @@ fn create_system_directory() -> anyhow::Result<CString> {
     directory_string(&directory)
 }
 
-fn directory_string(directory: &std::path::Path) -> anyhow::Result<CString> {
+/// The `--system-dir`, which must be there: a core without its files plays on,
+/// badly.
+fn read_system_directory(directory: &Path) -> anyhow::Result<CString> {
+    ensure!(directory.is_dir(), "{} is missing", directory.display());
+    directory_string(directory)
+}
+
+fn directory_string(directory: &Path) -> anyhow::Result<CString> {
     CString::new(directory.as_os_str().as_encoded_bytes()).context("the path contains a NUL byte")
 }
 

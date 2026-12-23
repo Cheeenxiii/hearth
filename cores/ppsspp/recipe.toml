@@ -1,0 +1,125 @@
+systems = ["psp"]
+source = "https://github.com/hrydgard/ppsspp"
+commit = "fa50bb1976065c4f8b1b47af227d367fe9771555"
+submodules = true
+# PPSSPP is GPL-2.0-or-later. The build includes the security engine (libkirk)
+# and aemu_postoffice (GPL-3.0-or-later), the arithmetic of the former
+# (GPL-2.0-only or GPL-3.0-only, here the latter), xBRZ (GPL-3.0-only),
+# FFmpeg and at3_standalone (LGPL-2.1-or-later), cpu_features and Basis
+# Universal (Apache-2.0), SPIRV-Cross (Apache-2.0 or MIT), glslang
+# (BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0, and a parser under
+# GPL-3.0-or-later with Bison's exception), snappy, libzip, libchdr, Zstandard
+# and SFMT (BSD-3-Clause), udis86 and xxHash (BSD-2-Clause), armips, Lua, sol,
+# rcheevos, RapidJSON, pugixml, gason, CityHash, the Vulkan memory allocator,
+# libretro-common and the RISC-V and LoongArch disassemblers (MIT), zlib
+# (Zlib), libpng (Libpng), minimp3 (CC0-1.0), and the LZMA SDK, AES, SHA-1 and
+# jpge (public domain).
+#
+# The FFmpeg libraries in the source are binaries: the build removes them and
+# makes its own from the same submodule, with the decoders of the console's
+# films and sounds alone, and none of FFmpeg's GPL or non-free parts.
+#
+# USING_GLES2 is the OpenGL ES renderer; the first patch has it ask for
+# version 3, the client API of the host's own contexts. The console's keys in
+# the source are built in (ADR 0022).
+#
+# The letters of the console's own dialogs are drawn at the end, from the source's
+# Roboto Condensed (Apache-2.0), by a tool that is no part of the core. It needs
+# FreeType, and a little of the source: the linker drops the rest of these files,
+# with what they would need.
+#
+# CMake asks for dependency files, which the notices need, from the C and C++
+# compilers only: `-MMD` asks the assembler's for its own. The tests of armips
+# hold an object that is not of this build, and are removed.
+license = "GPL-2.0-or-later AND GPL-3.0-or-later AND GPL-3.0-only AND LGPL-2.1-or-later AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Libpng AND CC0-1.0 AND LicenseRef-public-domain"
+build = [
+    ["rm", "-rf", "ffmpeg/linux", "ext/armips/Tests"],
+    [
+        "cmake", "-E", "chdir", "ffmpeg", "./configure",
+        "--prefix=linux/x86_64", "--arch=x86_64",
+        "--extra-cflags=-D__STDC_CONSTANT_MACROS",
+        "--enable-static", "--disable-shared", "--enable-pic", "--disable-yasm",
+        "--disable-everything", "--disable-programs", "--disable-doc",
+        "--disable-avdevice", "--disable-avfilter", "--disable-postproc", "--disable-network",
+        "--disable-zlib", "--disable-bzlib", "--disable-lzma", "--disable-iconv",
+        "--disable-libxcb", "--disable-xlib", "--disable-sdl",
+        "--disable-vaapi", "--disable-vdpau",
+        "--enable-decoder=h264", "--enable-decoder=aac",
+        "--enable-decoder=atrac3", "--enable-decoder=atrac3p",
+        "--enable-demuxer=mpegps", "--enable-parser=h264", "--enable-parser=aac",
+    ],
+    ["make", "-C", "ffmpeg", "-j{jobs}", "install"],
+    [
+        "cmake", "-S", ".", "-B", "build",
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_ASM_FLAGS=-MMD",
+        "-DLIBRETRO=ON",
+        "-DUSING_GLES2=ON",
+        "-DUSE_MINIUPNPC=OFF", "-DUSE_DISCORD=OFF",
+        "-DUSE_WAYLAND_WSI=OFF", "-DUSING_X11_VULKAN=OFF",
+        "-DUSE_SYSTEM_LIBPNG=OFF", "-DUSE_CCACHE=OFF",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_X11=ON",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-undefined",
+    ],
+    ["cmake", "--build", "build", "--target", "ppsspp_libretro", "--parallel", "{jobs}"],
+    ["strip", "--strip-unneeded", "build/lib/ppsspp_libretro.so"],
+    [
+        "g++", "-std=c++17", "-O2", "-DSYSTEM_FREETYPE",
+        "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+        "-I.", "-I/usr/include/freetype2", "-Iext/libpng17", "-Iext/zlib", "-Iext/zstd/lib",
+        "-o", "build/atlastool",
+        "ext/native/tools/atlastool.cpp",
+        "Common/Render/AtlasGen.cpp",
+        "Common/Data/Encoding/Utf8.cpp",
+        "Common/Data/Format/PNGLoad.cpp", "Common/Data/Format/ZIMSave.cpp",
+        "Common/File/AndroidContentURI.cpp", "Common/File/FileUtil.cpp", "Common/File/Path.cpp",
+        "Common/Log.cpp", "Common/Log/LogManager.cpp", "Common/Net/URL.cpp",
+        "Common/StringUtils.cpp", "Common/SysError.cpp", "Common/TimeUtil.cpp",
+        "build/lib/libpng17.a", "build/lib/liblibzstd_static.a", "build/lib/libzlib.a",
+        "-lfreetype",
+    ],
+    ["build/atlastool", "ppge_atlasscript.txt", "build/ppge"],
+]
+output = "build/lib/ppsspp_libretro.so"
+license_files = [
+    "LICENSE.TXT",
+    "ext/aemu_postoffice/gpl-3.0.txt",
+    "ext/armips/LICENSE.txt",
+    "ext/cityhash/COPYING",
+    "ext/cpu_features/LICENSE",
+    "ext/gason/LICENSE",
+    "ext/glslang/LICENSE.txt",
+    "ext/libchdr/LICENSE.txt",
+    "ext/rapidjson/license.txt",
+    "ext/rcheevos/LICENSE",
+    "ext/snappy/COPYING",
+    "ext/SPIRV-Cross/LICENSE",
+    "ext/udis86/LICENSE",
+    "ext/zlib/LICENSE",
+    "ext/zstd/LICENSE",
+    "ffmpeg/COPYING.LGPLv2.1",
+]
+# The notices of all but the last name version 2.0 of the GPL without "or later",
+# which the project's README and its other files state. The disassembler has
+# terms of its own.
+unverified = [
+    "Common/ArmCPUDetect.cpp",
+    "Common/ArmEmitter.cpp",
+    "Common/ArmEmitter.h",
+    "Common/CPUDetect.cpp",
+    "Common/CPUDetect.h",
+    "Common/FakeCPUDetect.cpp",
+    "Common/FakeEmitter.h",
+    "Common/LoongArchCPUDetect.cpp",
+    "Common/RiscVCPUDetect.cpp",
+    "Core/ELF/PrxDecrypter.h",
+    "ext/disarm.cpp",
+]
+
+[data]
+# What the core changes for the games that need it, and the words and letters of
+# the console's own dialogs.
+"assets/compat.ini" = "PPSSPP/compat.ini"
+"assets/lang/en_US.ini" = "PPSSPP/lang/en_US.ini"
+"build/ppge_atlas.meta" = "PPSSPP/ppge_atlas.meta"
+"build/ppge_atlas.zim" = "PPSSPP/ppge_atlas.zim"

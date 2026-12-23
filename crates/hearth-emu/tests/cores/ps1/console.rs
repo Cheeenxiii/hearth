@@ -202,12 +202,11 @@ fn manifest<T: std::str::FromStr<Err = String>>(flag: &str) -> anyhow::Result<Ve
 /// A controller at rest, with the layout of the engine manifest.
 fn controller() -> anyhow::Result<Mapper> {
     let buttons = manifest::<Button>("--button")?;
-    let stick_moves_dpad = manifest_values("--stick-moves-dpad")? == ["true"];
     let axis = |axis, min, max| (axis, AbsInfo::new(0, min, max, 0, 0, 0));
     let stick = |code| axis(code, -PUSHED - 1, PUSHED);
     Ok(Mapper::from_snapshot(
         FaceCodes::Xbox,
-        Layout::new(&buttons, stick_moves_dpad),
+        Layout::new(&buttons, manifest("--dpad-stick")?.pop()),
         &AttributeSet::new(),
         &[
             stick(AbsoluteAxisCode::ABS_X),

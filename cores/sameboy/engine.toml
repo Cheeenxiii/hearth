@@ -10,7 +10,7 @@ exec = [
     "--surround", "{surround}",
     "--fill-screen", "{fill_screen}",
     "--vibration", "{vibration}",
-    "--stick-moves-dpad", "true",
+    "--dpad-stick", "left",
     "{content}",
 ]
 

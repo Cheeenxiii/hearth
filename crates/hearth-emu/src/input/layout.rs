@@ -6,6 +6,8 @@
 
 use std::str::FromStr;
 
+use clap::ValueEnum;
+
 /// RetroPad button ids: the bit positions of `RETRO_DEVICE_ID_JOYPAD_*`.
 pub mod id {
     pub const B: u16 = 0;
@@ -113,35 +115,42 @@ impl FromStr for Button {
     }
 }
 
+/// A stick of the player's controller, by its side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Side {
+    Left,
+    Right,
+}
+
 /// How the player's controller drives the RetroPad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     /// For each position, as the id of its RetroPad button, the mask of what it
     /// presses.
     presses: [u16; BUTTONS],
-    /// Whether the left stick also moves the D-pad, for the consoles whose
-    /// controller has no stick.
-    pub stick_moves_dpad: bool,
+    /// The stick that also moves the D-pad, for the consoles whose controller
+    /// lacks it.
+    pub dpad_stick: Option<Side>,
 }
 
 impl Default for Layout {
     /// Every button presses the RetroPad button of its position.
     fn default() -> Layout {
-        Layout::new(&[], false)
+        Layout::new(&[], None)
     }
 }
 
 impl Layout {
     /// The default layout with `buttons` moved; of two for the same position,
     /// the last wins.
-    pub fn new(buttons: &[Button], stick_moves_dpad: bool) -> Layout {
+    pub fn new(buttons: &[Button], dpad_stick: Option<Side>) -> Layout {
         let mut presses = std::array::from_fn(|id| 1 << id);
         for button in buttons {
             presses[usize::from(button.position.0)] = button.presses.map_or(0, |id| 1 << id);
         }
         Layout {
             presses,
-            stick_moves_dpad,
+            dpad_stick,
         }
     }
 
@@ -209,8 +218,8 @@ mod tests {
     #[test]
     fn moved_buttons_press_what_the_layout_says() -> Result<(), String> {
         let buttons = ["west=b".parse()?, "south=y".parse()?, "south=a".parse()?];
-        let layout = Layout::new(&buttons, false);
-        let unused = Layout::new(&["west=none".parse()?], false);
+        let layout = Layout::new(&buttons, None);
+        let unused = Layout::new(&["west=none".parse()?], None);
         assert_eq!(unused.buttons(1 << id::Y | 1 << id::B), 1 << id::B);
         assert_eq!(layout.buttons(1 << id::Y), 1 << id::B);
         assert_eq!(layout.buttons(1 << id::B), 1 << id::A, "the last wins");

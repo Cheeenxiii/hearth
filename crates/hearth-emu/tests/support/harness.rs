@@ -367,6 +367,28 @@ impl Game {
         }
     }
 
+    /// Waits for the end of a game that ends by itself, showing it once it is
+    /// ready: the end may come before or after.
+    pub fn wait_own_exit(&mut self) -> anyhow::Result<ExitStatus> {
+        self.notify.set_read_timeout(Some(POLL))?;
+        let deadline = Instant::now() + START_TIMEOUT;
+        let mut buffer = [0; 4096];
+        while Instant::now() < deadline {
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
+            }
+            let ready = self.notify.recv(&mut buffer).is_ok_and(|len| {
+                String::from_utf8_lossy(&buffer[..len])
+                    .lines()
+                    .any(|line| line == "READY=1")
+            });
+            if ready {
+                lock(&self.shell).ask_to_show_game(&self.instance_id)?;
+            }
+        }
+        bail!("the game did not end; log:\n{}", self.log())
+    }
+
     /// The exit status, which must be a normal exit.
     pub fn exit_code(&mut self) -> anyhow::Result<i32> {
         let status = self.wait_exit()?;

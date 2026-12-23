@@ -1,0 +1,77 @@
+Tell the frontend how the game ended
+
+A game that quits, as by the console's own menu, went on as a black picture, and
+so did one that crashes, in the state the core keeps for its debugger. One that
+cannot start asked the frontend to shut down, which it cannot tell from a game
+that quits. The first now asks for that, and the other two are crashes.
+
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 4fb6aa8..18f01bb 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -6,6 +6,7 @@
+ #include <vector>
+ #include <cstdlib>
+ #include <mutex>
++#include <unistd.h>
+ 
+ #include "Common/CPUDetect.h"
+ #include "Common/Log.h"
+@@ -1357,6 +1358,8 @@ namespace Libretro
+ {
+    bool useEmuThread = false;
+    std::atomic<EmuThreadState> emuThreadState(EmuThreadState::DISABLED);
++   // Set by the thread that runs the game, for the one the frontend listens to.
++   static std::atomic<bool> gameEnded(false);
+ 
+    static std::thread emuThread;
+    static void EmuFrame()
+@@ -1374,8 +1377,14 @@ namespace Libretro
+ 
+       PSP_RunLoopWhileState();
+       switch (coreState) {
+-      case CORE_NEXTFRAME:
+       case CORE_POWERDOWN:
++         gameEnded = true;
++         break;
++      case CORE_STEPPING_CPU:
++      case CORE_RUNTIME_ERROR:
++         dprintf(STDERR_FILENO, "The game crashed\n");
++         abort();
++      case CORE_NEXTFRAME:
+          // Reached the end of the frame while running at full blast, all good. Set back to running for the next frame
+          coreState = CORE_RUNNING_CPU;
+          break;
+@@ -1548,6 +1557,7 @@ bool retro_load_game(const struct retro_game_info *game)
+    coreParam.cpuCore         =  (CPUCore)g_Config.iCpuCore;
+ 
+    g_pendingBoot = true;
++   gameEnded = false;
+ 
+    struct retro_core_option_display option_display;
+ 
+@@ -1710,9 +1720,8 @@ void retro_run(void)
+       switch (state) {
+       case BootState::Failed:
+          g_pendingBoot = false;
+-         ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
+-         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+-         return;
++         dprintf(STDERR_FILENO, "The game cannot start: %s\n", g_bootErrorString.c_str());
++         abort();
+       case BootState::Booting:
+          // Not done yet. Do maintenance stuff and bail.
+          retro_input();
+@@ -1741,6 +1750,12 @@ void retro_run(void)
+       }
+    }
+ 
++   if (gameEnded)
++   {
++      environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++      return;
++   }
++
+    // TODO: This seems dubious.
+    if (softwareRenderInitHack)
+    {

@@ -1448,6 +1448,10 @@
         <translation>Nintendo 3DS</translation>
     </message>
     <message>
+        <source>PlayStation Portable</source>
+        <translation>PlayStation Portable</translation>
+    </message>
+    <message>
         <source>Matching labels</source>
         <translation>Lettres de la manette</translation>
     </message>
