@@ -1402,7 +1402,7 @@ impl Session<'_> {
             capture("update-applying", STILL, &step, "the update being applied")?;
             self.sysupdate.end(DAMAGED)?;
             capture("update-stopped", STILL, &step, "the update that stopped")?;
-            for _ in ["Close", "Install version", "Update"] {
+            for _ in ["OK", "Install version", "Update"] {
                 press(plumber, "ui_accept")?;
             }
             capture("update-again", STILL, &step, "the update applied again")?;

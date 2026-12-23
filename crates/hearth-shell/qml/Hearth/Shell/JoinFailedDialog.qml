@@ -23,12 +23,12 @@ DialogTemplate {
 
     shown: shell.homeDialog === Shell.JoinFailedDialog
     hints: {
-        const close = {
+        const cancel = {
             button: HintBar.Back,
-            label: qsTr("Close")
+            label: Strings.cancel
         };
-        // A on Close reads the same as B.
-        return shell.homeDialogFocus === 1 ? [close] : [close,
+        // A on Cancel reads the same as B.
+        return shell.homeDialogFocus === 1 ? [cancel] : [cancel,
             {
                 button: HintBar.Accept,
                 label: qsTr("Try again")
@@ -61,7 +61,7 @@ DialogTemplate {
     DialogButtons {
         width: parent.width
         metrics: root.metrics
-        labels: [qsTr("Try again"), qsTr("Close")]
+        labels: [qsTr("Try again"), Strings.cancel]
         focusIndex: root.active ? root.shell.homeDialogFocus : -1
     }
 }

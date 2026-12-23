@@ -178,10 +178,6 @@
         <translation>Continuer à jouer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Sleep</source>
         <translation>Mettre en veille</translation>
     </message>
@@ -206,7 +202,7 @@
     <message>
         <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
         <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
-        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde du jeu sera perdue.</translation>
+        <translation>Le jeu est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
     </message>
     <message>
         <source>Connect the charger, or the console will power off in %1 s.</source>
@@ -1033,10 +1029,6 @@
         <translation>Le réseau a refusé la connexion ou ne répond plus.</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Try again</source>
         <translation>Réessayer</translation>
     </message>
@@ -1758,10 +1750,6 @@
         <translation>Annuler</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Enter a name</source>
         <translation>Entrez un nom</translation>
     </message>
@@ -2249,6 +2237,13 @@
     </message>
 </context>
 <context>
+    <name>TextEntryScreen</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+</context>
+<context>
     <name>TimeRow</name>
     <message>
         <source>Time</source>
@@ -2314,10 +2309,6 @@
         <translation>Redémarrer</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Fermer</translation>
-    </message>
-    <message>
         <source>Back</source>
         <translation>Retour</translation>
     </message>
@@ -2369,6 +2360,10 @@
     <message>
         <source>Connect the charger to update.</source>
         <translation>Branchez le chargeur pour mettre à jour.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
     </message>
 </context>
 <context>

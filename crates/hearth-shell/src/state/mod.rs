@@ -3627,7 +3627,7 @@ impl Shell {
         Vec::new()
     }
 
-    /// "Keep playing" closes every layer; B, "Close" and "OK" close the
+    /// "Keep playing" closes every layer; B, "Cancel" and "OK" close the
     /// dialog.
     fn act_critical_dialog(
         &mut self,
