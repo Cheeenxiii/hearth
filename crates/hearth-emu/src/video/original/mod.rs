@@ -24,7 +24,7 @@ use self::television::Television;
 use super::pass::{Filter, Format, Image, Pass, Target, Wrap};
 use super::renderer::texel_function;
 use super::rendering::{self, Handheld, Level, Rendering};
-use crate::libretro::PixelFormat;
+use crate::libretro::FrameFormat;
 
 /// What the passes of a chain are given.
 struct Scene<'a> {
@@ -65,7 +65,7 @@ pub struct Picture {
 }
 
 impl Original {
-    fn new(gl: &Rc<glow::Context>, format: PixelFormat, chain: Chain) -> anyhow::Result<Original> {
+    fn new(gl: &Rc<glow::Context>, format: FrameFormat, chain: Chain) -> anyhow::Result<Original> {
         // SAFETY: the context is current on this thread, and every object
         // created here belongs to it.
         let decode = unsafe {
@@ -87,7 +87,7 @@ impl Original {
 
     fn television(
         gl: &Rc<glow::Context>,
-        format: PixelFormat,
+        format: FrameFormat,
         phase_per_scanline: f32,
         level: Level,
     ) -> anyhow::Result<Original> {
@@ -98,7 +98,7 @@ impl Original {
 
     fn lcd(
         gl: &Rc<glow::Context>,
-        format: PixelFormat,
+        format: FrameFormat,
         handheld: Handheld,
     ) -> anyhow::Result<Original> {
         // SAFETY: the context is current on this thread.

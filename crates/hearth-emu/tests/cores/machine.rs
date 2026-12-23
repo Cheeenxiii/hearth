@@ -125,9 +125,10 @@ impl Machine {
         })
     }
 
-    pub fn run(&mut self, frames: usize) {
+    pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {
         for _ in 0..frames {
-            self.core.run(&mut self.player);
+            self.core.run(&mut self.player)?;
         }
+        Ok(())
     }
 }

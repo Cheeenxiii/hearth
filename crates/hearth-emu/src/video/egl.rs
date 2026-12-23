@@ -4,7 +4,6 @@
 //! hands them over.
 #![allow(unsafe_code)]
 
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -15,19 +14,19 @@ use wayland_client::Proxy;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_egl::WlEglSurface;
 
+use super::hardware::functions;
+
 /// `EGL_PLATFORM_WAYLAND_KHR`, from `EGL_KHR_platform_wayland`.
 const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Instance = egl::Instance<egl::Static>;
 
-/// The OpenGL ES 3 context of the process, which draws to every [`Surface`].
+/// The OpenGL ES 3 context the host draws with, on every [`Surface`].
 pub struct Gpu {
     egl: Instance,
     display: egl::Display,
     config: egl::Config,
     context: egl::Context,
-    /// The surface the context is current on.
-    current: Cell<Option<egl::Surface>>,
     // Keeps the `wl_display` that `display` uses open; dropped last.
     _connection: Connection,
 }
@@ -79,13 +78,18 @@ impl Gpu {
             display,
             config,
             context,
-            current: Cell::new(None),
             _connection: connection.clone(),
         })
     }
 
+    /// Whether the context is current and draws to `surface`.
+    fn is_current(&self, surface: egl::Surface) -> bool {
+        self.egl.get_current_context() == Some(self.context)
+            && self.egl.get_current_surface(egl::DRAW) == Some(surface)
+    }
+
     fn make_current(&self, surface: egl::Surface) -> anyhow::Result<()> {
-        if self.current.get() == Some(surface) {
+        if self.is_current(surface) {
             return Ok(());
         }
         self.egl
@@ -95,9 +99,7 @@ impl Gpu {
                 Some(surface),
                 Some(self.context),
             )
-            .context("cannot make the OpenGL ES context current")?;
-        self.current.set(Some(surface));
-        Ok(())
+            .context("cannot make the OpenGL ES context current")
     }
 }
 
@@ -143,15 +145,9 @@ impl Surface {
         gpu.egl
             .swap_interval(gpu.display, 0)
             .context("cannot disable the swap interval")?;
-        // SAFETY: the context is current on this thread, and the loader
-        // returns its functions, which are called only while it is.
-        let gl = Rc::new(unsafe {
-            glow::Context::from_loader_function(|name| {
-                gpu.egl
-                    .get_proc_address(name)
-                    .map_or(std::ptr::null(), |f| f as *const c_void)
-            })
-        });
+        // SAFETY: the context is current on this thread, and its functions
+        // are called only while it is.
+        let gl = Rc::new(unsafe { functions(&gpu.egl) });
         Ok(Surface {
             surface: egl_surface,
             window,
@@ -189,8 +185,7 @@ impl Drop for Surface {
     fn drop(&mut self) {
         let gpu = &self.gpu;
         // Errors are irrelevant here: the process is leaving the display.
-        if gpu.current.get() == Some(self.surface) {
-            gpu.current.set(None);
+        if gpu.is_current(self.surface) {
             let _ = gpu.egl.make_current(gpu.display, None, None, None);
         }
         let _ = gpu.egl.destroy_surface(gpu.display, self.surface);

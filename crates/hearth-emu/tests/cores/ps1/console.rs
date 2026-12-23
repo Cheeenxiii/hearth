@@ -180,11 +180,12 @@ impl Console {
         })
     }
 
-    pub fn run(&mut self, frames: usize) {
+    pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {
         for _ in 0..frames {
             self.players.heard = false;
-            self.core.run(&mut self.players);
+            self.core.run(&mut self.players)?;
         }
+        Ok(())
     }
 }
 

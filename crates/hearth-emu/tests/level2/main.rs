@@ -10,6 +10,7 @@
 //! commit. The 240x160 picture is shown at 5x on the 1280x800 output,
 //! centred: source pixel (x, y) covers screen pixels from (40 + 5x, 5y).
 
+mod hardware;
 #[path = "../support/mod.rs"]
 mod support;
 mod test_core;

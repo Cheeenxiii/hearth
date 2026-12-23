@@ -12,7 +12,7 @@ use crate::libretro::{self, Core, Frame, Frontend, Geometry, Memory, RumbleEffec
 use crate::pacing::Pacing;
 use crate::save::{Media, Saves};
 use crate::touch::TouchScreen;
-use crate::video::{Picture, PictureSettings, Screens, TOUCH_SCREEN};
+use crate::video::{CoreContext, Picture, PictureSettings, Screens, TOUCH_SCREEN};
 use crate::wayland::{Event, Touch, Wayland};
 
 /// The player who holds the stylus: consoles with a touch screen have one.
@@ -139,12 +139,11 @@ impl Host {
             _ => 0,
         }
     }
-}
 
-impl Frontend for Host {
-    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
-        let Some(frame) = frame else { return };
-        match self.screens.upload(&frame) {
+    /// Records whether the latest frame reached the windows, and logs a new
+    /// error.
+    fn shown(&mut self, result: anyhow::Result<()>) {
+        match result {
             Ok(()) => self.video_error = None,
             Err(error) => {
                 let message = format!("{error:#}");
@@ -154,6 +153,14 @@ impl Frontend for Host {
                 }
             }
         }
+    }
+}
+
+impl Frontend for Host {
+    fn video_frame(&mut self, frame: Option<Frame<'_>>) {
+        let Some(frame) = frame else { return };
+        let uploaded = self.screens.upload(&frame);
+        self.shown(uploaded);
     }
 
     fn audio(&mut self, samples: &[i16]) {
@@ -225,6 +232,7 @@ impl Frontend for Host {
 }
 
 pub struct App {
+    // Dropped before the windows of `host`: see `start_hardware`.
     core: Core,
     host: Host,
     saves: Saves,
@@ -289,6 +297,21 @@ impl App {
             placement: Placement::Placed,
             entered: false,
         }
+    }
+
+    /// Gives a core that draws with the GPU its rendering context. The game
+    /// owns the core and the windows by now, and drops the core first: its
+    /// context shares the display and the objects of theirs.
+    pub fn start_hardware(&mut self) -> anyhow::Result<()> {
+        let Some(version) = self.core.hardware_version() else {
+            return Ok(());
+        };
+        let (geometry, _) = self.core.av_info();
+        let context = CoreContext::new(version, (geometry.max_width, geometry.max_height))?;
+        self.core
+            .start_hardware(Box::new(context), &mut self.host)?;
+        tracing::info!("the core draws with the GPU");
+        Ok(())
     }
 
     /// The play time is the one at the last pause: it is updated on
@@ -592,7 +615,18 @@ impl App {
             .set_refresh_rate(self.wayland.events.refresh_rate());
         for _ in 0..self.pacing.frames_due(Instant::now()) {
             self.host.move_stylus(self.pacing.frame_period());
-            self.core.run(&mut self.host);
+            match self.core.run(&mut self.host) {
+                Ok(Some(frame)) => {
+                    let copied = self.host.screens.copy(&frame);
+                    self.host.shown(copied);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("the core cannot draw with the GPU: {error:#}");
+                    self.stop(Exit::Gpu);
+                    return;
+                }
+            }
             self.host.frame_passed();
             self.saves.frame(media(&self.core));
             if self.host.powered_off {
