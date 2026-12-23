@@ -96,7 +96,7 @@ StageTemplate {
                     textElide: Text.ElideRight
                     value: root.value(modelData.state)
                     cycles: false
-                    held: modelData.state === Shell.WaitingDevice
+                    held: modelData.state === Shell.ConnectingDevice || modelData.state === Shell.WaitingDevice
                     focused: index === root.shell.foundFocus && root.showsFocus
                 }
             }

@@ -3842,8 +3842,7 @@ impl State {
             settings_screen,
             networks,
             pairing,
-            // They follow from the preferences and the adapter.
-            radios: _,
+            radios,
             first_boot,
             zone_lists,
             editor,
@@ -3910,6 +3909,7 @@ impl State {
             element_pressed: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
+        radios.hash(&mut hasher);
         // The order of the games' last plays, not their times.
         let mut played: Vec<_> = (0..library.len())
             .filter_map(|index| Some((library.play(index).last_played?, index)))
@@ -5794,16 +5794,25 @@ fn step(
     let mut stack = outcome.stack;
     if symbol == Symbol::Adapter {
         // The rows that go with it give the focus to others, which keep it.
-        let settings = stack.iter_mut().filter(|entry| entry.node == SETTINGS);
-        settings.for_each(|entry| entry.focus = None);
+        let rows = settings_view(&next.shell).elements;
+        for entry in stack.iter_mut().filter(|entry| entry.node == SETTINGS) {
+            entry
+                .focus
+                .take_if(|focus| rows.iter().all(|row| row.id != focus.id));
+        }
     }
     if symbol == Symbol::Paired
         && let Some(settings) = stack.iter_mut().find(|entry| entry.node == SETTINGS)
     {
         // The row of the device just paired takes the focus.
-        let row = next.shell.focused_device();
+        let radio = state.world.bluetooth.as_ref();
+        let paired = radio.and_then(|radio| radio.pairing.as_ref());
+        let device = next
+            .shell
+            .paired_devices()
+            .find(|device| Some(&device.id) == paired);
         settings.focus = Focused::of(&View {
-            focus: row.map(|device| Element::paired(Some(device))),
+            focus: device.map(|device| Element::paired(Some(device))),
             ..settings_view(&next.shell)
         });
     }

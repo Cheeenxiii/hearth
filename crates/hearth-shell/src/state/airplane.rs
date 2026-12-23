@@ -7,13 +7,15 @@ use hearth_wireless::network as wireless;
 use super::{Effect, NoticeKind, Shell, Subject};
 use crate::settings::AirplaneMode;
 
-/// What the console was last asked of its radios.
-#[derive(Debug, Clone, Copy, Default)]
+/// What is asked of the radios of the console.
+#[derive(Debug, Clone, Copy, Default, Hash)]
 pub(super) struct Radios {
-    /// Whether Bluetooth is to be on; none before there is an adapter.
+    /// What Bluetooth was last asked to be; none before there is an adapter.
     bluetooth: Option<bool>,
-    /// What Wi-Fi was asked to be, until it says that it is.
+    /// What Wi-Fi is to be, until it says that it is.
     wifi: Option<bool>,
+    /// Whether the Wi-Fi that is there was asked so.
+    wifi_asked: bool,
 }
 
 impl Shell {
@@ -49,19 +51,17 @@ impl Shell {
         self.radios.wifi.unwrap_or_else(|| self.wifi_on())
     }
 
-    fn ask_wifi(&mut self, on: bool) -> Effect {
+    fn ask_wifi(&mut self, on: bool) {
         self.radios.wifi = Some(on);
-        Effect::Network(wireless::Command::SetWifi(on))
+        self.radios.wifi_asked = false;
     }
 
-    /// Bluetooth stays on for the player who needs it. Wi-Fi goes off in
+    /// Bluetooth stays on for the player who needs it. The radios follow in
     /// `follow_radios`.
     pub(super) fn switch_airplane_mode(&mut self) -> Vec<Effect> {
-        let left = self.preferences.airplane.take();
-        let mut effects = Vec::new();
-        match left {
+        match self.preferences.airplane.take() {
             Some(airplane) if airplane.restores_wifi && !self.wifi_wanted() => {
-                effects.push(self.ask_wifi(true));
+                self.ask_wifi(true);
             }
             Some(_) => {}
             None => {
@@ -72,8 +72,7 @@ impl Shell {
                 });
             }
         }
-        effects.push(Effect::StoreSettings);
-        effects
+        vec![Effect::StoreSettings]
     }
 
     /// Switches Bluetooth, in airplane mode only.
@@ -92,13 +91,13 @@ impl Shell {
 
     /// The player switches Wi-Fi: airplane mode leaves it so.
     pub(super) fn turn_wifi(&mut self, on: bool) -> Vec<Effect> {
-        let mut effects = vec![self.ask_wifi(on)];
-        if let Some(airplane) = &mut self.preferences.airplane {
-            airplane.wifi = on;
-            airplane.restores_wifi = false;
-            effects.push(Effect::StoreSettings);
-        }
-        effects
+        self.ask_wifi(on);
+        let Some(airplane) = &mut self.preferences.airplane else {
+            return Vec::new();
+        };
+        airplane.wifi = on;
+        airplane.restores_wifi = false;
+        vec![Effect::StoreSettings]
     }
 
     /// Brings the radios to what airplane mode asks, those that come while it
@@ -106,7 +105,9 @@ impl Shell {
     /// comes back on: a wireless controller may be the only one left.
     pub(super) fn follow_radios(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
-        if self.networks.wifi().is_none() || self.radios.wifi == Some(self.wifi_on()) {
+        let has_wifi = self.networks.wifi().is_some();
+        self.radios.wifi_asked &= has_wifi;
+        if self.radios.wifi_asked && self.radios.wifi == Some(self.wifi_on()) {
             self.radios.wifi = None;
         }
         let wifi = self.wifi_wanted();
@@ -116,11 +117,18 @@ impl Shell {
             let wifi_off = wifi && !airplane.wifi;
             airplane.restores_wifi |= wifi_off;
             if wifi_off {
-                effects.push(self.ask_wifi(false));
+                self.ask_wifi(false);
             }
             if bluetooth_back || wifi_off {
                 effects.push(Effect::StoreSettings);
             }
+        }
+        if let Some(wifi) = self.radios.wifi
+            && has_wifi
+            && !self.radios.wifi_asked
+        {
+            self.radios.wifi_asked = true;
+            effects.push(Effect::Network(wireless::Command::SetWifi(wifi)));
         }
         let bluetooth = self.bluetooth_wanted();
         if self.has_bluetooth() && self.radios.bluetooth != Some(bluetooth) {
