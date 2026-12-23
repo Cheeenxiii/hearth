@@ -1,6 +1,6 @@
 # 0041: Recipes: native games, apps and player engines, in developer mode
 
-Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console)). Amends [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md) and [0034](0034-button-layouts-of-games.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision.
+Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console), [a catalogue by the project owner](#a-catalogue-by-the-project-owner)). Amends [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md) and [0034](0034-button-layouts-of-games.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision.
 
 ## Context
 Some programs worth having on a console are neither a file for an engine nor a Windows game:
@@ -186,13 +186,20 @@ Some projects publish nothing the rules above can use: a Flatpak or a distributi
 - **`build` speaks of the program alone**: the game, app or engine that `title` names, not its launch script or the parts beside it. It is `"official"` when the project's own build is used as published. Settings, a launch script, data or a library the build lacks leave it so. A recipe that replaces code of the build, or has it load a library in place of one it brings, makes it `"modified"`, whether that comes from a download or from a file of the recipe. `builder` is then the recipe's author, and `sources` leads to the changed code too, unless it is in a part with `sources` of its own.
 - **The other parts are told too**, under the same words: a sentence says who publishes them, from the names in `from`, and the details give each with its licence and sources.
 - **A change is offered to the project first.** A fork is for what it does not take, and follows its versions.
-- **The Hearth project publishes none**, in its repositories or its image.
+- **Hearth's repository and image hold none.** What its owner publishes elsewhere is the subject of the next section.
+
+### A catalogue by the project owner
+The project owner also publishes a public catalogue of recipes, for programs that Hearth does not review. It has a repository of its own, but the same owner, and exists for Hearth: calling it separate would not change who answers for it. The owner agrees to answer for what it lists.
+- **Hearth does not lead to it.** The code, the image, the documentation and this record neither ship, name, suggest nor link to it. It is a source like any other, which the player adds, without any privilege in the format or in the shell.
+- **What it accepts.** Code written independently of the original game, or released by those who hold its rights. An exception is named and justified in the catalogue itself.
+- **What it refuses.** A program that needs or carries a key, a firmware or an encrypted console program, or that circumvents a protection in any other way; a download that holds data of a commercial game, or its code translated by a machine.
+- **A contested recipe** is removed quickly: the catalogue gives a contact for that.
 
 ### Developer mode
 All of this exists only while developer mode is on, under the rules of 0020: turned off, what recipes installed stays on the console with its saves and is not shown. Opening apps or games to every player would be a decision of its own.
 
 ### What changes in other records
-- **0020, what Hearth provides.** The shell downloads what a recipe points to, and lists what a source chosen by the player offers. The rule that Hearth never provides, names, lists or links a runner stands for what the project publishes.
+- **0020, what Hearth provides.** The shell downloads what a recipe points to, and lists what a source chosen by the player offers. The rule that Hearth never provides, names, lists or links a runner stands for its code, its image, its documentation and its repository. It no longer covers every repository its owner runs: [the catalogue](#a-catalogue-by-the-project-owner) is the exception.
 - **0020, the player's files.** Its import shows every file and says nothing of what is needed. A recipe's author can now name what is needed, and Hearth shows only what matches. Hearth itself still knows no file, and its documentation names none.
 - **0020, network.** For a recipe, `network` is a property of the game or app. It is still never a switch the player manages. Its unverified points hold back the recipes that set it.
 - **0020, opaque engines** (`control = "none"`) get the socket families of 0037 in the same empty network, and `SDL_JOYSTICK_DISABLE_UDEV=1`. Program runtimes open a netlink socket to watch addresses, and some end when it is refused.
@@ -200,10 +207,10 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **0034.** A recipe takes the place of `[buttons.<system>]`, with actions for buttons. What a game sees for a button can be several, so `set_game_buttons` takes an ordered list for each, in a new version of the protocol. A layout can leave an action on no button.
 - **0031.** The id of a game from a recipe comes from the recipe, not from its data. `setup/` also holds a preparation. The whole of `content/` can be replaced, by an update.
 - **0037.** What it changes in the protocols for `pc` applies to `native`: several Wayland connections, `wl_keyboard`, the socket families, what `Pause()` stops.
-- **The legal review** behind 0020 did not consider sources, Hearth downloading a program, nor a recipe that names the player's files. None ships until it has. A recipe without `[[file]]`, with its downloads on a drive, does not wait for it.
+- **The legal review** behind 0020 did not consider sources, Hearth downloading a program, nor a recipe that names the player's files. Research made since (2026-12-23, kept outside the repository) found no obstacle to sources the player adds, to their downloads, nor to naming files of PC games that nothing protects. It is not a lawyer's opinion, and does not settle how the rules on links apply to a recipe, so none of the three ships in Hearth without one. The catalogue, already public, does not wait for it: that is the risk its owner accepts. A recipe without `[[file]]`, with its downloads on a drive, does not wait for it.
 
 ## Alternatives rejected
-- **A library of recipes run by the project**: rejected in 0020 for runners, and the same reasons hold.
+- **A library of recipes that Hearth ships or suggests**: rejected in 0020 for runners, for two reasons. Circumvention is kept out of the catalogue by what it refuses. Answering for code that Hearth does not review remains, and is accepted by the owner for the catalogue alone, not for the console every player receives.
 - **Flatpak**, which some projects publish and nothing else: a second sandbox, a second set of system libraries of over a gigabyte, and a store of its own to keep up to date.
 - **A manifest that some native games already ship for desktop launchers**: it covers three systems, asks for console keys by name and edits settings files. A recipe's author can start from one.
 - **Running the project's own launcher**: windows, updates and file dialogs that a controller cannot be relied on to drive.
@@ -228,6 +235,7 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test.
 
 ## What would change it
+- A legal opinion against the catalogue, or a claim that its rules do not settle: it closes, and nothing in Hearth changes.
 - A legal opinion that adding a source makes Hearth answerable for what it lists: sources and downloads go, recipes with their downloads on a drive stay.
 - Programs published for Windows only that are worth having: the engine of 0037 has the same layers, so a later format could name it.
 - A game made for a USB accessory, which the sandbox does not give: a capability to decide for that kind of device, as 0020 says.

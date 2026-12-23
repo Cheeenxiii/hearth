@@ -1,6 +1,6 @@
 # 0020: Offline first, online as a bonus; player engines in developer mode
 
-Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, and sources the player adds)
+Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner)
 
 ## Context
 Hearth has been described as an offline console:
@@ -75,7 +75,7 @@ A store or an installer that cannot be used with a controller alone is not integ
 - **A generic mechanism, nothing more.** Hearth provides a way to run an engine the player brings, as its own program in its own unit, never inside `hearth-emu`.
   - Hearth never names, provides, lists, links, downloads or promotes a particular runner, and it publishes no compatibility list.
   - Its documentation shows the format with a neutral example that names no real runner.
-  - Neither the project repository nor any repository Hearth runs accepts runners.
+  - The project repository accepts no runner. The one exception among the repositories of its owner is [the catalogue of 0041](0041-recipes.md#a-catalogue-by-the-project-owner), which Hearth neither ships nor links.
   - Hearth defines system ids only for systems its shipped engines run. Any other system exists on a console only because a player engine declares it.
 - **Developer mode.** Settings > System > "Developer mode" is off by default. It lies outside the principle that the player forgets emulation: developer settings show engines by the names their manifests give.
   - **Turning it on** is a deliberate action, confirmed in a dialog. The dialog says that engines added by the player are not checked by Hearth, may use the network if they declare it, and are contained only by the game sandbox.
