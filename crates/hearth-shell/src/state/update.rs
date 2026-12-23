@@ -15,9 +15,6 @@ use crate::updates::{Failure, Report, Update};
 /// short.
 const REMOVAL_LAG_MS: u64 = 2000;
 
-/// The charge an update asks for without the charger, in percent.
-const MIN_CHARGE: u8 = 30;
-
 /// The row of the System update page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateRow {
@@ -217,12 +214,6 @@ impl Shell {
             }
             _ => self.update.version(),
         }
-    }
-
-    /// Whether the battery is too low to start an update.
-    pub fn update_needs_charger(&self) -> bool {
-        self.battery()
-            .is_some_and(|battery| battery.is_short_of(MIN_CHARGE))
     }
 
     /// The step the stage shows, under the HOME menu or not.
@@ -524,10 +515,6 @@ impl Shell {
 
     fn go_on_with_update(&mut self, step: UpdateStep) -> Vec<Effect> {
         match step {
-            UpdateStep::Found(_) if self.update_needs_charger() => {
-                self.notify(NoticeKind::ConnectToUpdate, Subject::Battery);
-                Vec::new()
-            }
             UpdateStep::Found(drive) => {
                 let Some(update) = self.update.on(drive).cloned() else {
                     return Vec::new();
@@ -551,12 +538,7 @@ impl Shell {
     }
 
     pub(super) fn update_accepts(&self, step: UpdateStep, focus: UpdateButton) -> Accepts {
-        let refused = focus == UpdateButton::Main
-            && match step {
-                UpdateStep::Found(_) => self.update_needs_charger(),
-                UpdateStep::Ready => self.writing(),
-                UpdateStep::Applying | UpdateStep::Stopped => false,
-            };
+        let refused = step == UpdateStep::Ready && focus == UpdateButton::Main && self.writing();
         if step.buttons().contains(&focus) && !refused {
             Accepts::Update(step, focus)
         } else {

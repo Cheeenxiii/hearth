@@ -7,22 +7,6 @@ use zbus::{Connection, OwnedObjectPath, proxy};
 /// Requests a factory reset for the next start, then restarts the console.
 pub const FACTORY_RESET: &str = "systemd-factory-reset-request.service";
 
-/// A unit as systemd lists it: its name, its description, whether it is loaded,
-/// its state, its state in the terms of its kind, the unit it follows, its
-/// path, then its job.
-pub(crate) type Listed = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    OwnedObjectPath,
-    u32,
-    String,
-    OwnedObjectPath,
-);
-
 #[proxy(
     interface = "org.freedesktop.systemd1.Manager",
     default_service = "org.freedesktop.systemd1",
@@ -32,12 +16,6 @@ trait Manager {
     fn subscribe(&self) -> zbus::Result<()>;
 
     fn start_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
-
-    fn list_units_by_patterns(
-        &self,
-        states: &[&str],
-        patterns: &[&str],
-    ) -> zbus::Result<Vec<Listed>>;
 
     #[zbus(signal)]
     fn job_removed(
@@ -55,13 +33,11 @@ pub enum Error {
     Bus(#[from] zbus::Error),
     #[error("the unit ended as {0}")]
     Failed(String),
-    /// The unit may still run.
-    #[error("the bus went away before the unit ended")]
-    Lost,
 }
 
-/// Starts `unit`, a oneshot, and waits until it has run. One that runs already
-/// is waited for too.
+/// Starts `unit`, a oneshot, and waits until it has run. An error means that
+/// it did not: a bus that goes away meanwhile, as it does when the console
+/// restarts, is none.
 pub async fn run(bus: &Connection, unit: &str) -> Result<(), Error> {
     let manager = ManagerProxy::new(bus).await?;
     manager.subscribe().await?;
@@ -76,20 +52,7 @@ pub async fn run(bus: &Connection, unit: &str) -> Result<(), Error> {
             };
         }
     }
-    Err(Error::Lost)
-}
-
-/// The units whose name matches `pattern` that run or have run, each with its
-/// state.
-pub async fn started(bus: &Connection, pattern: &str) -> zbus::Result<Vec<(String, String)>> {
-    let manager = ManagerProxy::new(bus).await?;
-    let units = manager
-        .list_units_by_patterns(&["activating", "active"], &[pattern])
-        .await?;
-    Ok(units
-        .into_iter()
-        .map(|(name, _, _, state, ..)| (name, state))
-        .collect())
+    Ok(())
 }
 
 #[cfg(test)]

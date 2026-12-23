@@ -13,7 +13,7 @@ WindowContent {
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.HomeMenu && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.firstBootOpen || shell.installerOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
             return shell.gameAtRow(shell.libraryFocus);
@@ -69,7 +69,7 @@ WindowContent {
     Wordmark {
         anchors.centerIn: parent
         metrics: metrics
-        opacity: root.shell.firstBootOpen || root.shell.installerOpen ? 1 : 0
+        opacity: root.shell.firstBootOpen ? 1 : 0
         visible: opacity > 0
 
         CrossFade on opacity {}
@@ -77,7 +77,7 @@ WindowContent {
 
     ClockBlock {
         clockColor: Tokens.textPrimary
-        opacity: !root.playing && !root.shell.firstBootOpen && !root.shell.installerOpen && root.focusedGame < 0 ? 1 : 0
+        opacity: !root.playing && !root.shell.firstBootOpen && root.focusedGame < 0 ? 1 : 0
 
         UiText {
             metrics: metrics

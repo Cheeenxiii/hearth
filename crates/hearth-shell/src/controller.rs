@@ -42,7 +42,6 @@ use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
 use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
-use crate::installer_view::InstallerView;
 use crate::language::Language;
 use crate::library::{Library, key_hue};
 use crate::logind::PowerCommand;
@@ -82,8 +81,6 @@ pub struct Services {
     pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
     pub updates: Sender<updates::Command>,
-    /// The name of the disk to install the system on.
-    pub installer: Sender<String>,
     pub bluetooth: Sender<bluetooth::Command>,
     pub network: Sender<network::Command>,
 }
@@ -202,7 +199,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 99] = [
+        let changes: [(bool, Notify); 98] = [
             (before.screen != after.screen, Self::screen_changed),
             (before.language != after.language, Self::language_changed),
             (
@@ -418,7 +415,6 @@ impl ShellController {
                 before.system_focus != after.system_focus,
                 Self::system_focus_changed,
             ),
-            (before.installer != after.installer, Self::installer_changed),
             (
                 before.first_boot.open != after.first_boot.open,
                 Self::first_boot_open_changed,
@@ -667,12 +663,6 @@ impl ShellController {
             }
             Effect::ApplyUpdate(update) => {
                 return self.ask_updates(updates::Command::Apply(update));
-            }
-            Effect::Install(disk) => {
-                if self.services.installer.try_send(disk.name).is_err() {
-                    error!("nothing installs the system any more");
-                }
-                return;
             }
             Effect::Bluetooth(command) => {
                 if self.services.bluetooth.try_send(command).is_err() {
@@ -1089,10 +1079,6 @@ impl ShellController {
 
     pub(crate) fn language(&self) -> Language {
         self.view.language
-    }
-
-    pub(crate) fn installer_view(&self) -> &InstallerView {
-        &self.view.installer
     }
 
     pub(crate) fn first_boot_view(&self) -> &FirstBootView {
@@ -1735,10 +1721,6 @@ impl ShellController {
         self.view.update.percent
     }
 
-    pub(crate) fn update_needs_charger(&self) -> bool {
-        self.view.update.needs_charger
-    }
-
     pub(crate) fn update_damaged(&self) -> bool {
         self.view.update.damaged
     }
@@ -1944,7 +1926,6 @@ struct View {
     prompted_controller: String,
     system_focus: ffi::SystemButton,
     first_boot: FirstBootView,
-    installer: InstallerView,
     settings_open: bool,
     import: ImportView,
     profiles: ProfilesView,
@@ -2289,7 +2270,6 @@ struct UpdateView {
     /// -1 unless it is being applied.
     percent: i32,
     end: ffi::UpdateEnd,
-    needs_charger: bool,
     damaged: bool,
 }
 
@@ -2320,7 +2300,6 @@ impl UpdateView {
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
-            needs_charger: shell.update_needs_charger(),
             damaged: update.damaged(),
         }
     }
@@ -2389,10 +2368,9 @@ impl NoticeView {
                 Subject::Import => -3,
                 Subject::Update => -4,
                 Subject::Battery => -5,
-                Subject::Installation => -6,
-                Subject::Profiles => -7,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -7),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -8),
+                Subject::Profiles => -6,
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -2413,14 +2391,12 @@ impl View {
         let (home_dialog, menu_dialog) = match screen {
             Screen::Home { dialog, .. }
             | Screen::Settings { dialog }
-            | Screen::Installer { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog, None),
             Screen::HomeMenu {
                 over:
                     MenuOver::Home { dialog: under, .. }
                     | MenuOver::Settings { dialog: under }
-                    | MenuOver::Installer { dialog: under }
                     | MenuOver::Import { dialog: under }
                     | MenuOver::Profiles { dialog: under },
                 dialog,
@@ -2459,7 +2435,6 @@ impl View {
                 Screen::Home { .. } => ffi::Screen::Home,
                 Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
-                Screen::Installer { .. } => ffi::Screen::InstallerScreen,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
@@ -2578,7 +2553,6 @@ impl View {
                 .collect(),
             system_focus: system_button(home.system_focus),
             first_boot: FirstBootView::of(shell),
-            installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
@@ -2740,7 +2714,6 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
         Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
-        Some(Confirm::Install) => ffi::Dialog::InstallDialog,
         Some(Confirm::ForgetNetwork) => ffi::Dialog::ForgetNetworkDialog,
         Some(Confirm::Joining) => ffi::Dialog::JoiningDialog,
         Some(Confirm::JoinFailed) => ffi::Dialog::JoinFailedDialog,
@@ -3106,9 +3079,6 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::Charging(_) => ffi::NoticeKind::Charging,
         NoticeKind::Charged => ffi::NoticeKind::Charged,
         NoticeKind::WaitForUpdate => ffi::NoticeKind::WaitForUpdate,
-        NoticeKind::WaitForInstallation => ffi::NoticeKind::WaitForInstallation,
-        NoticeKind::ConnectToUpdate => ffi::NoticeKind::ConnectToUpdate,
-        NoticeKind::ConnectToInstall => ffi::NoticeKind::ConnectToInstall,
         NoticeKind::UpdateFound(_) => ffi::NoticeKind::UpdateFound,
         NoticeKind::UpdateDamaged => ffi::NoticeKind::UpdateDamaged,
         NoticeKind::UpdateReady => ffi::NoticeKind::UpdateReady,
@@ -3156,7 +3126,7 @@ fn import_failure(reason: Reason) -> ffi::ImportFailure {
 }
 
 /// A number of bytes as QML's `real`, exact for any storage.
-pub(crate) fn bytes(value: u64) -> f64 {
+fn bytes(value: u64) -> f64 {
     value as f64
 }
 

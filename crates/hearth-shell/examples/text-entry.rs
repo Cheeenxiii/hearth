@@ -117,7 +117,6 @@ fn main() -> anyhow::Result<()> {
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (updates, _update_commands) = async_channel::unbounded();
-    let (installer, _disks) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
     let (network, _network_commands) = async_channel::unbounded();
     let services = Services {
@@ -130,7 +129,6 @@ fn main() -> anyhow::Result<()> {
         clock,
         importer,
         updates,
-        installer,
         bluetooth,
         network,
     };

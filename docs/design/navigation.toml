@@ -2829,17 +2829,9 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "button:Erase and install"
-when = "not battery-low"
 target = "Installer: Installing"
 hint = "Erase and install"
 closes_layers = true
-[[node.action]]
-button = "A"
-on = "button:Erase and install"
-when = "battery-low"
-target = "pop"
-effect = "notice Connect the charger to install"
-hint = "Erase and install"
 [[node.action]]
 button = "A"
 on = "button:Cancel"
@@ -2908,20 +2900,8 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "button:Try again"
-when = "not battery-low, not chosen-drive-gone, not request-pending"
+when = "not battery-low, not request-pending"
 target = "Installer: Installing"
-hint = "Try again"
-[[node.action]]
-button = "A"
-on = "button:Try again"
-when = "not battery-low, chosen-drive-gone, not no-internal-drive, not request-pending"
-target = "Installer: Choose"
-hint = "Try again"
-[[node.action]]
-button = "A"
-on = "button:Try again"
-when = "not battery-low, chosen-drive-gone, no-internal-drive, not request-pending"
-target = "Installer: No drive"
 hint = "Try again"
 [[node.action]]
 button = "A"

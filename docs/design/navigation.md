@@ -364,7 +364,6 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `section-has-focusable-row` | The focused section of the Settings navigation column has a focusable row |
 | `drive-mounted` | A USB drive is mounted (udisks2) |
 | `no-internal-drive` | No internal drive is large enough to install on |
-| `chosen-drive-gone` | The internal drive chosen in the installer is no longer connected |
 | `drive-with-games` | A connected USB drive holds games to import; it implies `drive-mounted` |
 | `read-drive-mounted` | The drive that the node's state reads is mounted |
 | `read-drive` | The drive that a drive-removed event removes is the one that the node's state reads (the drive scanned, copied from or updated from) |

@@ -31,7 +31,6 @@ mod first_boot;
 mod home;
 mod idle;
 mod import;
-pub mod installer;
 mod levels;
 mod network;
 mod no_controller;
@@ -60,7 +59,6 @@ use hearth_wireless::{bluetooth, network as wireless};
 use crate::clock::{ClockCommand, Date, Time, TimeZones};
 use crate::drives::{Drive, DriveId};
 use crate::importer::Report;
-use crate::installation::{self, Disk};
 use crate::language::Language;
 use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
@@ -72,7 +70,6 @@ use devices::Pairing;
 use displays::{DisplayEffect, Displays};
 use idle::Idle;
 use import::ImportAccept;
-use installer::Installer;
 use levels::Indicator;
 use network::Networks;
 use no_controller::NoController;
@@ -233,9 +230,6 @@ pub enum Input {
     /// On startup, after the language and before the library, on a console
     /// whose first boot is not done: its first step not completed.
     FirstBoot(Step),
-    /// On startup, in place of [`Input::FirstBoot`] on a console that started
-    /// from the installation medium: what an earlier shell left.
-    Installer(installation::Found),
     /// On startup, once: the library is open, with these games and profiles.
     LibraryOpened {
         library: Library,
@@ -370,10 +364,6 @@ pub enum Input {
     Display(DisplayEvent),
     /// The USB drives, after each change of them.
     Drives(Vec<Drive>),
-    /// The disks that the installer may erase.
-    Disks(Vec<Disk>),
-    /// How the installation goes.
-    Installation(installation::Report),
     /// The importer reported a scan or an import.
     Import(Report),
     /// The number of lines the view shows at once of the list of what was
@@ -482,9 +472,6 @@ pub enum Effect {
     ReadClock,
     /// Records that the first boot is done up to this step.
     RecordFirstBoot(Step),
-    /// Erases the disk and installs the system on it; `Input::Installation`
-    /// answers it.
-    Install(Disk),
     /// Scans a USB drive for games.
     ScanDrive {
         drive: DriveId,
@@ -587,8 +574,6 @@ pub enum Confirm {
     RemoveProfile,
     /// Erase everything and restart; over Settings.
     Erase,
-    /// Erase the disk chosen and install the system on it; over the installer.
-    Install,
     /// Forget the network of the page open; over Settings, as those below.
     ForgetNetwork,
     /// Give up the join under way.
@@ -614,7 +599,6 @@ impl Confirm {
             | Self::Close
             | Self::StopImport
             | Self::Erase
-            | Self::Install
             | Self::ForgetNetwork
             | Self::ForgetDevice
             | Self::CompareCode => &[DialogButton::Cancel, DialogButton::Confirm],
@@ -680,9 +664,6 @@ pub enum Screen {
     Settings { dialog: Option<Dialog> },
     /// The first boot; [`Shell::first_boot`] tells where in it.
     FirstBoot,
-    /// The installer, with a confirm dialog over it or not;
-    /// [`Shell::installer`] tells where in it.
-    Installer { dialog: Option<Dialog> },
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -785,10 +766,6 @@ pub enum MenuOver {
         dialog: Option<Dialog>,
     },
     FirstBoot,
-    /// The installer, with its dialog, as home.
-    Installer {
-        dialog: Option<Dialog>,
-    },
     /// The Import screen, with its dialog, as home.
     Import {
         dialog: Option<Dialog>,
@@ -811,7 +788,6 @@ impl MenuOver {
 impl Screen {
     const HOME: Self = Self::home(None);
     const SETTINGS: Self = Self::Settings { dialog: None };
-    const INSTALLER: Self = Self::Installer { dialog: None };
     const MENU_OVER_GAME: Self = Self::HomeMenu {
         over: MenuOver::Game,
         dialog: None,
@@ -833,7 +809,6 @@ impl Screen {
             Self::Home { .. }
                 | Self::Settings { .. }
                 | Self::FirstBoot
-                | Self::Installer { .. }
                 | Self::Import { .. }
                 | Self::Profiles { .. }
                 | Self::HomeMenu { .. }
@@ -844,7 +819,6 @@ impl Screen {
         match self {
             Self::Home { dialog, .. }
             | Self::Settings { dialog }
-            | Self::Installer { dialog }
             | Self::Import { dialog }
             | Self::Profiles { dialog }
             | Self::HomeMenu { dialog, .. } => dialog.as_mut(),
@@ -1036,7 +1010,6 @@ enum Accepts {
     Clock(Edited),
     /// With the focused button of its last step.
     FirstBoot(Option<GamesButton>),
-    Installer(installer::Element),
     Import(ImportAccept),
     Profiles(ProfilesAccept),
     Reset(ResetButton),
@@ -1164,8 +1137,6 @@ pub struct Shell {
     screen: Screen,
     /// Over home and Settings, and under every other layer.
     asked_text: Option<AskedText>,
-    /// In the installer, whose screens replace home.
-    installer: Option<Installer>,
     /// The HOME menu's focused entry; none while the menu is closed or has
     /// no entry.
     menu_entry: Option<MenuEntry>,
@@ -1265,7 +1236,6 @@ impl Shell {
             marks: ButtonMarks::Unknown,
             screen: Screen::Starting,
             asked_text: None,
-            installer: None,
             menu_entry: None,
             power_menu: None,
             critical_dialog: None,
@@ -1414,7 +1384,6 @@ impl Shell {
             } => Some(Asker::Profiles),
             Screen::Starting
             | Screen::FirstBoot
-            | Screen::Installer { .. }
             | Screen::Launching { .. }
             | Screen::Playing
             | Screen::Import { .. }
@@ -1613,11 +1582,6 @@ impl Shell {
         }
     }
 
-    /// The installer; none on a console that has the system.
-    pub fn installer(&self) -> Option<&Installer> {
-        self.installer.as_ref()
-    }
-
     pub fn settings_sections(&self) -> Vec<Section> {
         Section::shown(self.conditions())
     }
@@ -1693,7 +1657,7 @@ impl Shell {
             (MenuEntry::Brightness, self.brightness().is_some()),
             (
                 MenuEntry::AirplaneMode,
-                self.battery().is_some() && self.has_radio() && self.is_set_up(),
+                self.battery().is_some() && self.has_radio() && self.first_boot.is_none(),
             ),
             (MenuEntry::CloseGame, game_open),
             (MenuEntry::Sleep, self.sleep_offered()),
@@ -1716,14 +1680,9 @@ impl Shell {
             .copied()
     }
 
-    /// Whether the console is installed and its first boot is done.
-    fn is_set_up(&self) -> bool {
-        self.first_boot.is_none() && self.installer.is_none()
-    }
-
-    /// The console does not sleep before it is set up, nor during a write.
+    /// The console does not sleep before its first boot is done, nor during a write.
     fn sleep_offered(&self) -> bool {
-        self.sleep_available && self.is_set_up() && !self.writing()
+        self.sleep_available && self.first_boot.is_none() && !self.writing()
     }
 
     /// The rows of the power menu.
@@ -1896,7 +1855,6 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::Profiles { .. }
             | Screen::FirstBoot
-            | Screen::Installer { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -1928,7 +1886,6 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::Profiles { .. }
             | Screen::FirstBoot
-            | Screen::Installer { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }
@@ -2092,8 +2049,6 @@ impl Shell {
                     | Input::Bluetooth(_)
                     | Input::Network(_)
                     | Input::Update(_)
-                    | Input::Disks(_)
-                    | Input::Installation(_)
             ))
         .then(|| self.accepts());
         let menu_was_open = self.menu_open();
@@ -2328,7 +2283,6 @@ impl Shell {
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
             | Screen::Settings { dialog }
-            | Screen::Installer { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog.is_some(), false, false),
             Screen::HomeMenu { over, dialog } => {
@@ -2338,7 +2292,6 @@ impl Shell {
                         dialog: Some(_),
                         ..
                     } | MenuOver::Settings { dialog: Some(_) }
-                        | MenuOver::Installer { dialog: Some(_) }
                         | MenuOver::Import { dialog: Some(_) }
                         | MenuOver::Profiles { dialog: Some(_) }
                 );
@@ -2376,7 +2329,6 @@ impl Shell {
             Screen::Home { .. }
             | Screen::Settings { .. }
             | Screen::FirstBoot
-            | Screen::Installer { .. }
             | Screen::Import { .. }
             | Screen::Profiles { .. } => true,
             // Nobody plays a game that waits for a controller.
@@ -2423,10 +2375,6 @@ impl Shell {
                     self.language(),
                     self.preferences.ui_scale,
                 ));
-                Vec::new()
-            }
-            Input::Installer(found) => {
-                self.installer = Some(Installer::new(self.language(), &found));
                 Vec::new()
             }
             Input::LibraryOpened {
@@ -2600,14 +2548,6 @@ impl Shell {
                 Vec::new()
             }
             Input::Display(event) => self.display_changed(event),
-            Input::Disks(disks) => {
-                self.disks_changed(disks);
-                Vec::new()
-            }
-            Input::Installation(report) => {
-                self.installation_reported(report);
-                Vec::new()
-            }
             Input::Drives(drives) => {
                 let mut effects = self.follow_update_drives(&drives);
                 effects.extend(self.drives_changed(drives));
@@ -2918,9 +2858,6 @@ impl Shell {
                 dialog: Some(dialog),
                 ..
             }
-            | Screen::Installer {
-                dialog: Some(dialog),
-            }
             | Screen::Import {
                 dialog: Some(dialog),
             }
@@ -3027,7 +2964,6 @@ impl Shell {
                 Accepts::Nothing
             }
             Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
-            Screen::Installer { dialog: None } => self.installer_accepts(),
             Screen::Starting | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
                 Accepts::Nothing
             }
@@ -3047,7 +2983,7 @@ impl Shell {
     /// console cannot sleep; it does not light a console left alone by
     /// itself. A long press is logind's: it powers off before the key is
     /// released, and the sleep asked for then is refused as already under way.
-    /// During a write, a notice asks to wait.
+    /// While an import copies or an update is applied, a notice asks to wait.
     fn power_key(&mut self, pressed: bool) -> Vec<Effect> {
         if self.swallowed() {
             return Vec::new();
@@ -3074,9 +3010,9 @@ impl Shell {
     }
 
     /// Whether something is written that sleep or a restart would break: an
-    /// import that copies, an update or an installation.
+    /// import that copies, or an update.
     pub fn writing(&self) -> bool {
-        self.import.copying().is_some() || self.update.applying() || self.installing()
+        self.import.copying().is_some() || self.update.applying()
     }
 
     /// A level key acts on every screen, a game in front included, and over
@@ -3155,8 +3091,6 @@ impl Shell {
     fn ask_to_wait(&mut self) -> Vec<Effect> {
         let (kind, subject) = if self.update.applying() {
             (NoticeKind::WaitForUpdate, Subject::Update)
-        } else if self.installing() {
-            (NoticeKind::WaitForInstallation, Subject::Installation)
         } else {
             (NoticeKind::WaitForImport, Subject::Import)
         };
@@ -3261,14 +3195,6 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::FirstBoot;
-                Vec::new()
-            }
-            Screen::Installer { .. }
-            | Screen::HomeMenu {
-                over: MenuOver::Installer { .. },
-                ..
-            } => {
-                self.screen = Screen::INSTALLER;
                 Vec::new()
             }
             Screen::Import { .. }
@@ -3382,7 +3308,7 @@ impl Shell {
         effects
     }
 
-    /// The console stays on: what sets it up shows again, or home with the
+    /// The console stays on: the first boot shows again, or home with the
     /// game suspended if it was not stopped yet. A press begun during the
     /// shutdown does not act on it.
     fn shutdown_cancelled(&mut self) -> Vec<Effect> {
@@ -3584,7 +3510,6 @@ impl Shell {
             Screen::Home { .. } => self.act_home(action, repeat),
             Screen::Settings { .. } => self.act_settings(action, repeat),
             Screen::FirstBoot => self.act_first_boot(action, repeat),
-            Screen::Installer { .. } => self.act_installer(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Profiles { .. } => self.act_profiles(action, repeat),
             Screen::Launching(launch) => match (action, launch.spinner) {
@@ -3597,11 +3522,11 @@ impl Shell {
     }
 
     /// HOME goes home, its row first focused; every layer closes without
-    /// acting. The first boot and the installer have no home to go to. Over a
-    /// launch, it asks for the game to stay behind home, and only the layers
-    /// over the launch close.
+    /// acting. The first boot has no home to go to. Over a launch, it asks for
+    /// the game to stay behind home, and only the layers over the launch
+    /// close.
     fn press_home(&mut self) -> Vec<Effect> {
-        if self.request_pending() || self.first_boot.is_some() || self.installer.is_some() {
+        if self.request_pending() || self.first_boot.is_some() {
             return Vec::new();
         }
         self.held = None;
@@ -3635,7 +3560,6 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::Profiles { .. }
             | Screen::FirstBoot
-            | Screen::Installer { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. } => self.go_home(),
@@ -3683,7 +3607,6 @@ impl Shell {
             Screen::Settings { dialog } => MenuOver::Settings { dialog },
             Screen::Profiles { dialog } => MenuOver::Profiles { dialog },
             Screen::FirstBoot => MenuOver::FirstBoot,
-            Screen::Installer { dialog } => MenuOver::Installer { dialog },
             Screen::Import { dialog } => MenuOver::Import { dialog },
             Screen::Launching(launch) => MenuOver::Launching(launch),
         };
@@ -4235,18 +4158,13 @@ impl Shell {
         }
     }
 
-    /// Whether the first boot, the installer or Settings shows, with no menu
-    /// over it.
+    /// Whether the first boot or Settings shows, with no menu over it.
     fn choices_in_front(&self) -> bool {
-        matches!(
-            self.screen,
-            Screen::FirstBoot | Screen::INSTALLER | Screen::SETTINGS
-        ) && !self.system_layer_open()
+        matches!(self.screen, Screen::FirstBoot | Screen::SETTINGS) && !self.system_layer_open()
     }
 
-    /// The first boot, the installer or Settings shows again once a menu over
-    /// it closes: a list of choices focuses the current one, the rest keeps its
-    /// focus.
+    /// The first boot or Settings shows again once a menu over it closes: a
+    /// list of choices focuses the current one, the rest keeps its focus.
     fn return_to_choices(&mut self) {
         let language = self.language();
         if let Place::Language(focused) = &mut self.settings_screen.place {
@@ -4254,9 +4172,6 @@ impl Shell {
         }
         if let Some(first_boot) = &mut self.first_boot {
             first_boot.focus_choices(language, self.preferences.ui_scale);
-        }
-        if let Some(installer) = &mut self.installer {
-            installer.focus_language(language);
         }
         if let Some(lists) = &mut self.zone_lists {
             lists.focus_current_city();
@@ -4702,7 +4617,6 @@ impl Shell {
     fn dismiss_dialog(&mut self) {
         if let Screen::Home { dialog, .. }
         | Screen::Settings { dialog }
-        | Screen::Installer { dialog }
         | Screen::Import { dialog }
         | Screen::Profiles { dialog }
         | Screen::HomeMenu { dialog, .. } = &mut self.screen
@@ -4717,7 +4631,6 @@ impl Shell {
             (Confirm::Close, Screen::HomeMenu { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
             (Confirm::StopImport, _) => self.stop_import(),
-            (Confirm::Install, _) => self.install(),
             (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),
             (Confirm::RemoveProfile, _) => self.remove_profile(),
             (Confirm::ForgetNetwork, _) => self.forget_network(),
@@ -4869,7 +4782,6 @@ impl Shell {
             MenuOver::Home { options, dialog } => Screen::Home { options, dialog },
             MenuOver::Settings { dialog } => Screen::Settings { dialog },
             MenuOver::FirstBoot => Screen::FirstBoot,
-            MenuOver::Installer { dialog } => Screen::Installer { dialog },
             MenuOver::Import { dialog } => Screen::Import { dialog },
             MenuOver::Profiles { dialog } => Screen::Profiles { dialog },
             MenuOver::Launching(launch) => Screen::Launching(launch),
@@ -4919,10 +4831,6 @@ impl Shell {
                 self.screen = Screen::FirstBoot;
                 stop
             }
-            MenuOver::Installer { .. } => {
-                self.screen = Screen::INSTALLER;
-                stop
-            }
         }
     }
 
@@ -4936,11 +4844,9 @@ impl Shell {
         vec![Effect::StopGame]
     }
 
-    /// The installer, or the first boot until it is done, then home.
+    /// The first boot until it is done, then home.
     fn enter_first_screen(&mut self) {
-        if self.installer.is_some() {
-            self.screen = Screen::INSTALLER;
-        } else if self.first_boot.is_some() {
+        if self.first_boot.is_some() {
             self.screen = Screen::FirstBoot;
         } else {
             self.enter_home();
@@ -5100,7 +5006,6 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::Launching(_)
             | Screen::FirstBoot
-            | Screen::Installer { .. }
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::HomeMenu { .. }

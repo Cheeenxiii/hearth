@@ -54,7 +54,7 @@ jobs:
             ^Cargo\.toml$
             ^cores/
             ^crates/hearth-compositor/src/backend/drm/
-            ^crates/hearth-shell/src/(drives|installation|system_units|updates|state/(installer|settings|update))\.rs$
+            ^crates/hearth-shell/src/(updates|system_units|state/(settings|update))\.rs$
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -290,7 +290,7 @@ jobs:
 
       - name: Installation from a USB drive to the internal disk
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --payload out/payload --timeout 600
+        run: target/debug/xtask vm --twin tv-1080p --scenario install --label install --timeout 300
 
       - name: Update from a USB drive
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}

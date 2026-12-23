@@ -34,7 +34,7 @@ Records 0001 and 0019 settle that `/usr` is a read-only erofs image checked by d
 - State encrypted and bound to the TPM: see above. The file in `/etc` that overrides `/usr` (record 0019) stays possible for someone who holds the disk, who owns the console.
 
 ## Consequences
-- A disk smaller than 21.25 GiB is refused by systemd-repart; `cargo xtask vm` gives its machine 28 GiB, sparse.
+- A disk smaller than 21.25 GiB is refused by systemd-repart; `cargo xtask vm` gives its machine 24 GiB, sparse.
 - dm-verity checks a block when it is read. Damage that keeps `/usr` from being mounted restarts the machine, as every boot failure does, after systemd has waited 90 s for the partition; the level 3 scenario `damaged-system` covers this case. Damage elsewhere is a read error in the program that meets it.
 - An update that the firmware refuses, because it was built with another key, uses up its attempts like one that fails to start, and the previous version is back (the return is unverified). A version already confirmed that the firmware refuses leaves the player in the firmware's own menu. The level 3 scenario `altered-kernel` changes one digit of the kernel command line and checks that nothing starts.
 - A version that already started once and can no longer be mounted restarts forever. The screen for a console that cannot start ([lifecycle.md](../design/lifecycle.md#unrecoverable-failure)) does not cover it, since nothing can be read to draw one.

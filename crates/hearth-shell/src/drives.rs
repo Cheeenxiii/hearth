@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use async_io::Timer;
@@ -27,7 +27,6 @@ use zbus::{
 };
 
 use crate::bus::{self, CALL_TIMEOUT, RECONNECT_AFTER, within};
-use crate::installation::Disk;
 use crate::state::Input;
 
 const DESTINATION: &str = "org.freedesktop.UDisks2";
@@ -40,11 +39,6 @@ const ALREADY_MOUNTED: &str = "org.freedesktop.UDisks2.Error.AlreadyMounted";
 const MOUNT_OPTIONS: &str = "ro,nosuid,nodev,noexec";
 /// A large drive that was not unplugged cleanly takes a while to mount.
 const MOUNT_TIMEOUT: Duration = Duration::from_secs(60);
-/// Where the image links each disk that the installer may erase, by its name.
-const INSTALLABLE: &str = "/dev/hearth/install";
-/// The smallest disk the installer offers, in bytes: one sold as 32 GB holds
-/// a little less.
-const MINIMUM_INSTALLABLE: u64 = 30_000_000_000;
 /// Where udisks2 mounts drives for a session.
 const SESSION_MOUNTS: &str = "/run/media";
 
@@ -84,13 +78,10 @@ struct Block {
     drive: String,
     label: String,
     ignored: bool,
-    /// The other names of its device, in `/dev`.
-    symlinks: Vec<PathBuf>,
 }
 
 #[derive(Debug, Default)]
 struct DriveFacts {
-    model: String,
     /// What it is connected through.
     bus: String,
     removable: bool,
@@ -115,15 +106,6 @@ fn read<T: TryFrom<OwnedVariant>>(properties: &Properties, name: &str, field: &m
     }
 }
 
-/// Sets `field` to the paths of the property `name`, if `properties` hold it.
-fn read_paths(properties: &Properties, name: &str, field: &mut Vec<PathBuf>) {
-    if properties.contains_key(name) {
-        let mut raw = Vec::new();
-        read(properties, name, &mut raw);
-        *field = paths(raw);
-    }
-}
-
 impl Block {
     fn update(&mut self, properties: &Properties) {
         let mut drive = OwnedObjectPath::default();
@@ -133,13 +115,11 @@ impl Block {
         }
         read(properties, "IdLabel", &mut self.label);
         read(properties, "HintIgnore", &mut self.ignored);
-        read_paths(properties, "Symlinks", &mut self.symlinks);
     }
 }
 
 impl DriveFacts {
     fn update(&mut self, properties: &Properties) {
-        read(properties, "Model", &mut self.model);
         read(properties, "ConnectionBus", &mut self.bus);
         read(properties, "Removable", &mut self.removable);
         read(properties, "Size", &mut self.size);
@@ -154,7 +134,11 @@ impl DriveFacts {
 
 impl Filesystem {
     fn update(&mut self, properties: &Properties) {
-        read_paths(properties, "MountPoints", &mut self.mount_points);
+        let mut mount_points = Vec::new();
+        read(properties, "MountPoints", &mut mount_points);
+        if properties.contains_key("MountPoints") {
+            self.mount_points = paths(mount_points);
+        }
     }
 }
 
@@ -360,30 +344,6 @@ impl Devices {
         self.objects.get(path)?.drive.as_ref()
     }
 
-    /// The internal disks large enough for the system, but for the one it
-    /// runs from.
-    fn installable(&self) -> Vec<Disk> {
-        self.objects
-            .values()
-            .filter_map(|object| {
-                let block = object.block.as_ref()?;
-                let link = block.symlinks.iter().find(|link| {
-                    link.parent()
-                        .is_some_and(|parent| parent == Path::new(INSTALLABLE))
-                })?;
-                let drive = self.drive(&block.drive)?;
-                if drive.is_removable() || drive.size < MINIMUM_INSTALLABLE {
-                    return None;
-                }
-                Some(Disk {
-                    name: link.file_name()?.to_str()?.to_owned(),
-                    model: Some(drive.model.trim().to_owned()).filter(|model| !model.is_empty()),
-                    size: drive.size,
-                })
-            })
-            .collect()
-    }
-
     /// The file systems to mount, each with its attempt: those of the drives,
     /// but for those mounted already, by a previous shell or after the wait
     /// for their mount ended. They count as asked from now on.
@@ -486,41 +446,20 @@ async fn mount(bus: &Connection, path: &str) -> zbus::Result<PathBuf> {
     }
 }
 
-/// What the shell follows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// The USB drives, which it mounts.
-    Usb,
-    /// The disks that the installer may erase, left as they are.
-    Installable,
-}
-
-impl Kind {
-    fn read(self, devices: &mut Devices) -> Input {
-        match self {
-            Self::Usb => Input::Drives(devices.drives()),
-            Self::Installable => Input::Disks(devices.installable()),
-        }
-    }
-}
-
-/// Reports the drives of `kind`, now and at each change, for as long as the
-/// process lives.
-pub async fn follow(kind: Kind, report: impl Fn(Input)) {
+/// Reports the drives, now and at each change, for as long as the process
+/// lives.
+pub async fn follow(report: impl Fn(Input)) {
     let mut devices = Devices::default();
-    let mut reported = kind.read(&mut devices);
+    let mut reported = Vec::new();
     let mut lost = false;
     loop {
         let result = match bus::system_waiting(Some(MOUNT_TIMEOUT)).await {
-            Ok(bus) => {
-                let following = || lost = false;
-                watch(&bus, kind, &mut devices, &mut reported, &report, following).await
-            }
+            Ok(bus) => watch(&bus, &mut devices, &mut reported, &report, || lost = false).await,
             Err(error) => Err(error),
         };
         if !std::mem::replace(&mut lost, true) {
             let error = result.err().map(|error| error.to_string());
-            error!(error, "cannot follow the drives");
+            error!(error, "cannot follow USB drives");
         }
         Timer::after(RECONNECT_AFTER).await;
     }
@@ -563,9 +502,8 @@ impl Event {
 /// does.
 async fn watch(
     bus: &Connection,
-    kind: Kind,
     devices: &mut Devices,
-    reported: &mut Input,
+    reported: &mut Vec<Drive>,
     report: &impl Fn(Input),
     following: impl FnOnce(),
 ) -> zbus::Result<()> {
@@ -595,24 +533,16 @@ async fn watch(
     following();
     let mut mounting = FuturesUnordered::new();
     loop {
-        let unmounted = match kind {
-            Kind::Usb => devices.take_unmounted(),
-            Kind::Installable => Vec::new(),
-        };
-        let unmounted = unmounted.into_iter();
+        let unmounted = devices.take_unmounted().into_iter();
         mounting.extend(unmounted.map(|(path, attempt)| async move {
             let result = mount(bus, &path).await;
             (path, attempt, result)
         }));
-        let drives = kind.read(devices);
-        if *reported != drives {
-            if let Input::Drives(usb) = &drives {
-                info!(drives = usb.len(), "USB drives");
-            } else {
-                info!(?drives, "internal disks");
-            }
+        let drives = devices.drives();
+        if drives != *reported {
+            info!(drives = drives.len(), "USB drives");
             reported.clone_from(&drives);
-            report(drives);
+            report(Input::Drives(drives));
         }
         let mounted = async {
             match mounting.next().await {
@@ -680,34 +610,20 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    /// Follows the USB drives on `bus`; returns the reports.
+    /// Follows udisks2 on `bus` on a thread of its own; returns the reports.
     fn follow(bus: &SystemBus) -> zbus::Result<Receiver<Vec<Drive>>> {
-        follow_kind(bus, Kind::Usb, |input| match input {
-            Input::Drives(drives) => Some(drives),
-            _ => None,
-        })
-    }
-
-    /// Follows udisks2 on `bus` on a thread of its own; returns what `read`
-    /// takes from the reports.
-    fn follow_kind<T: Send + 'static>(
-        bus: &SystemBus,
-        kind: Kind,
-        read: impl Fn(Input) -> Option<T> + Send + 'static,
-    ) -> zbus::Result<Receiver<T>> {
         let bus = block_on(Builder::address(bus.address()).build())?;
         let (sender, reports) = mpsc::channel();
         thread::spawn(move || {
             block_on(async {
                 // The test may have ended.
                 let report = |input| {
-                    if let Some(drives) = read(input) {
+                    if let Input::Drives(drives) = input {
                         let _ = sender.send(drives);
                     }
                 };
                 let mut devices = Devices::default();
-                let mut reported = kind.read(&mut devices);
-                watch(&bus, kind, &mut devices, &mut reported, &report, || ()).await
+                watch(&bus, &mut devices, &mut Vec::new(), &report, || ()).await
             })
         });
         Ok(reports)
@@ -750,41 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn the_installer_offers_the_internal_disks_large_enough_and_mounts_nothing() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let bus = SystemBus::start(dir.path())?;
-        let udisks = FakeUdisks::start(bus.address())?;
-        let link = |name: &str| Path::new(INSTALLABLE).join(name);
-        udisks.plug(&USB)?;
-        udisks.connect("small", "Small", 16_000_000_000, &link("mmcblk0"))?;
-        udisks.connect(
-            "system",
-            "Medium",
-            64_000_000_000,
-            Path::new("/dev/disk/system"),
-        )?;
-        udisks.connect("console", "Disk 512 ", 512_110_190_592, &link("nvme0n1"))?;
-        let disks = follow_kind(&bus, Kind::Installable, |input| match input {
-            Input::Disks(disks) => Some(disks),
-            _ => None,
-        })?;
-        let console = Disk {
-            name: "nvme0n1".into(),
-            model: Some("Disk 512".into()),
-            size: 512_110_190_592,
-        };
-        assert_eq!(disks.recv_timeout(TIMEOUT)?, std::slice::from_ref(&console));
-        udisks.connect("unnamed", "", 31_268_536_320, &link("mmcblk1"))?;
-        let unnamed = Disk {
-            name: "mmcblk1".into(),
-            model: None,
-            size: 31_268_536_320,
-        };
-        assert_eq!(disks.recv_timeout(TIMEOUT)?, [console, unnamed]);
-        Ok(())
-    }
-
-    #[test]
     fn a_drive_that_cannot_be_mounted_is_reported_without_a_mount() -> TestResult {
         let dir = tempfile::tempdir()?;
         let bus = SystemBus::start(dir.path())?;
@@ -811,7 +692,6 @@ mod tests {
                     drive: "/drive".into(),
                     label: String::new(),
                     ignored,
-                    symlinks: Vec::new(),
                 }),
                 drive: None,
                 filesystem: Some(Filesystem {

@@ -20,7 +20,7 @@ RowFrame {
     // With the value at the size it has beside the label.
     readonly property bool stacked: value !== "" && label.implicitWidth + metrics.space3 + valueSize.advanceWidth + (checked ? trailing.spacing + metrics.chevronSize : 0) > room
 
-    leadingWidth: player > 0 || icon !== "" ? metrics.iconRow : 0
+    leadingWidth: player > 0 ? metrics.iconRow : 0
     textHeight: metrics.bodyLine + (detail.visible || stacked ? metrics.captionLine : 0)
 
     TextMetrics {

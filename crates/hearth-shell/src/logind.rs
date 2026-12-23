@@ -86,14 +86,6 @@ pub(crate) async fn inhibit_through(bus: &Connection, inhibit: Inhibit) -> zbus:
     reply.body().deserialize()
 }
 
-/// Keeps the console awake during a write, or else lets a sleep delay the write.
-pub(crate) async fn stay_awake(bus: &Connection) -> Option<OwnedFd> {
-    inhibit_through(bus, Inhibit::Sleep)
-        .await
-        .inspect_err(|error| warn!(%error, "cannot keep the console awake"))
-        .ok()
-}
-
 /// logind's answer to a [`PowerRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Answer {
@@ -155,8 +147,7 @@ async fn serve_through(
                         system_units::run(&connect(None).await?, system_units::FACTORY_RESET).await
                     };
                     report(match reset.await {
-                        // The bus goes away as the console restarts.
-                        Ok(()) | Err(system_units::Error::Lost) => Input::ShuttingDown,
+                        Ok(()) => Input::ShuttingDown,
                         Err(error) => {
                             error!(%error, "cannot reset the console");
                             Input::ResetRefused

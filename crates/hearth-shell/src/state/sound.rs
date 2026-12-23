@@ -4,7 +4,6 @@ use hearth_design::sounds::Sound;
 
 use super::clock::Editor;
 use super::import::ImportAccept;
-use super::installer::Installer;
 use super::profiles::ProfilesAccept;
 use super::text_entry::{self, Reply};
 use super::{
@@ -22,7 +21,6 @@ pub(super) struct Scene {
     home: Home,
     settings: SettingsScreen,
     first_boot: Option<FirstBoot>,
-    installer: Option<Installer>,
     /// The focused region, and city once one is open.
     zones: Option<(usize, Option<usize>)>,
     editor: Option<Editor>,
@@ -94,7 +92,6 @@ impl Scene {
             || self.home != before.home
             || self.settings != before.settings
             || self.first_boot != before.first_boot
-            || self.installer != before.installer
             || self.zones != before.zones
             || self.editor != before.editor
             || self.import != before.import
@@ -125,7 +122,6 @@ impl Shell {
             home: self.home.clone(),
             settings: self.settings_screen.clone(),
             first_boot: self.first_boot.clone(),
-            installer: self.installer.clone(),
             zones: self
                 .zone_lists
                 .as_ref()
