@@ -45,3 +45,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted |
 | [0041](0041-recipes.md) | Recipes: native games, apps and player engines, in developer mode | accepted, amended |
+| [0042](0042-a-shared-interface-library.md) | Hearth's interface library is shared from its repository | accepted |

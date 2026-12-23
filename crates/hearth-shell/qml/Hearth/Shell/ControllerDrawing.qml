@@ -12,7 +12,7 @@ Item {
 
     // As `ShellController.controllerDrawing`.
     required property var drawing
-    // The Shell.ControllerButton to light; -1 for none.
+    // The Controller.ControllerButton to light; -1 for none.
     required property int litButton
     // Whether the signs on the face buttons are known.
     required property bool showsSigns

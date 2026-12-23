@@ -1,6 +1,5 @@
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // The rows of a list, one under the other at their own heights, each at the
 // `top` of its place. When they do not fit they scroll by whole rows, the
@@ -10,9 +9,8 @@ Flickable {
     id: root
 
     required property Metrics metrics
-    required property ShellController shell
     required property int focusIndex
-    // The rows, in order, which are RowFrames or have their `gapAbove`.
+    // The rows, in order; one may have a `gapAbove` and a `headerHeight`.
     readonly property var items: Array.from(contentItem.children).filter(item => !(item instanceof Repeater))
     // A `{ top, bottom, stop }` for each row.
     property var places: {

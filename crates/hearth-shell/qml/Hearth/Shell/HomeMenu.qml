@@ -183,7 +183,6 @@ Item {
             anchors.top: header.bottom
             anchors.bottom: bottomRow.top
             metrics: metrics
-            shell: root.shell
             focusIndex: root.shell.menuFocus
             // The last entry stays clear of the hints.
             endRoom: metrics.panelFade + metrics.space4

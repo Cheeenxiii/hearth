@@ -110,7 +110,6 @@ Item {
             x: root.metrics.panelPaddingX
             width: parent.width - 2 * x
             metrics: root.metrics
-            shell: root.shell
             focusIndex: root.shell.optionFocus
             endRoom: root.metrics.panelFade + root.metrics.space4
             transform: Nudge {

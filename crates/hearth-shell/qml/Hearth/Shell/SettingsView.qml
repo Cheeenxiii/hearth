@@ -394,7 +394,6 @@ Item {
                 y: root.metrics.contentTop - headerRoom
                 height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
                 metrics: root.metrics
-                shell: root.shell
                 focusIndex: root.shell.settingsFocus
 
                 Repeater {
@@ -522,7 +521,6 @@ Item {
             y: root.metrics.contentTop
             width: parent.width
             height: root.contentBottom - y
-            shell: root.shell
             metrics: root.metrics
             title: qsTr("Language")
             rows: root.shell.languages.map((name, i) => ({
