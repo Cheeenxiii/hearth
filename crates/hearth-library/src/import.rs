@@ -5,9 +5,13 @@
 //! computed, synced, then the directory is moved into `games/` and recorded, as
 //! [`crate::library`] describes. Games of several files are copied by [`crate::kept`]. A
 //! game is never visible half-copied, and a game found identical to an installed one is
-//! discarded. Runs on the caller's thread, which should have an idle I/O priority so that a
+//! discarded. A set of discs that completes a game, as
+//! [ADR 0031](../../../docs/adr/0031-games-of-several-files.md) defines it, takes its place
+//! and its id. Runs on the caller's thread, which should have an idle I/O priority so that a
 //! game played meanwhile is not slowed.
 
+use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,13 +19,15 @@ use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use hearth_games::GameId;
-use rustix::fs::statvfs;
+use rustix::fs::{CWD, RenameFlags, renameat_with, statvfs};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
 use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
+use crate::discs;
+use crate::format::GameFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
 use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
@@ -100,7 +106,8 @@ pub(crate) struct Copied {
 
 /// A game copied into its staging directory.
 pub(crate) struct Staged {
-    pub id: GameId,
+    /// The SHA-256 of its data files, in their order.
+    pub data: Vec<[u8; 32]>,
     /// Of its first data file, which the catalog knows it by.
     pub sha1: [u8; 20],
     pub cover: Option<ArtFormat>,
@@ -294,7 +301,7 @@ impl Library {
             .and_then(|()| destination.sync_all())
             .map_err(|error| fail(CopyFailure::Write(error)))?;
         Ok(Staged {
-            id: GameId::from_digest(copied.sha256),
+            data: vec![copied.sha256],
             sha1: copied.sha1,
             cover,
             staging,
@@ -302,7 +309,7 @@ impl Library {
     }
 
     /// Moves a game copied into the library: the game, or `None` when it is already
-    /// installed.
+    /// installed. A set of discs that completes a game takes its place.
     fn install(
         &self,
         candidate: &Candidate,
@@ -311,7 +318,7 @@ impl Library {
         staged: Staged,
     ) -> Result<Option<Game>, Failure> {
         let Staged {
-            id,
+            data,
             sha1,
             cover,
             staging,
@@ -323,17 +330,29 @@ impl Library {
         };
         let (source_name, source_size) = candidate.source_key();
         let _commit = lock(&self.commit_lock);
-        if self.is_installed(&id)? {
+        let known = if format == GameFormat::SET {
+            self.completed_by(&data)?
+        } else {
+            None
+        };
+        let (id, complete) = known.unwrap_or_else(|| (GameId::of_files(data.clone()), true));
+        let on_console = self.game(&id)?;
+        if on_console.is_some() && complete {
             self.add_source(&id, &source_name, source_size)?;
             return Ok(None);
         }
-        let title = match package_title {
-            Some(title) => title.to_owned(),
-            None => catalog
+        let title = match (&on_console, package_title) {
+            (Some(game), _) => game.title.clone(),
+            (None, Some(title)) => title.to_owned(),
+            (None, None) => catalog
                 .title(format.system, &sha1)
                 .unwrap_or_else(|| candidate.title().to_owned()),
         };
-        self.record(&Installed {
+        let cover = match on_console.as_ref().and_then(|game| game.cover.as_deref()) {
+            Some(kept) => staging.keep_cover(kept, cover)?,
+            None => cover,
+        };
+        let game = Installed {
             id,
             system: format.system,
             title: &title,
@@ -342,9 +361,59 @@ impl Library {
             cover,
             size: candidate.size(),
             added,
-        })?;
+            disc_files: if format.system == discs::SYSTEM {
+                &data
+            } else {
+                &[]
+            },
+        };
+        if on_console.is_some() {
+            info!(game = %id, "a set of discs completes a game");
+            // Staged under the same names, the old content must not pass for this copy.
+            self.forget_kept()?;
+            let place = self.game_dir(&id);
+            staging.sync()?;
+            return Ok(Some(self.replace(
+                &game,
+                (&source_name, source_size),
+                || staging.exchange(&place),
+            )?));
+        }
+        self.record(&game)?;
         staging.commit(&self.game_dir(&id), &self.incoming_dir())?;
         Ok(Some(self.mark_installed(&id, (&source_name, source_size))?))
+    }
+
+    /// The game on discs that a set whose data files are `data` completes, one whose data
+    /// files it holds all, and whether that game holds all of the set's already. Of
+    /// several, a game already whole on the console comes first, then one with a save, then
+    /// the one with the most files, then the one of the earliest disc.
+    fn completed_by(&self, data: &[[u8; 32]]) -> Result<Option<(GameId, bool)>> {
+        let set: HashSet<_> = data.iter().copied().collect();
+        let games: Vec<_> = self
+            .disc_games()?
+            .into_iter()
+            .filter(|(_, files)| files.is_subset(&set))
+            .collect();
+        if games.is_empty() {
+            return Ok(None);
+        }
+        let saved: HashSet<_> = self.saves()?.into_iter().map(|save| save.game).collect();
+        let mut best = None;
+        for (id, files) in games {
+            let complete = files.len() == set.len();
+            let rank = (
+                complete && self.is_installed(&id)?,
+                saved.contains(&id),
+                files.len(),
+                Reverse(data.iter().position(|digest| files.contains(digest))),
+                *id.as_bytes(),
+            );
+            if best.as_ref().is_none_or(|(highest, _)| rank > *highest) {
+                best = Some((rank, (id, complete)));
+            }
+        }
+        Ok(best.map(|(_, game)| game))
     }
 }
 
@@ -370,6 +439,46 @@ impl Staging {
         }
         fs::create_dir(&path)?;
         Ok(Self::of(path))
+    }
+
+    fn sync(&self) -> io::Result<()> {
+        sync_dir(&self.path)
+    }
+
+    /// Copies `kept`, the cover of the game that this one completes, in place of `cover`,
+    /// the one staged. One that cannot be opened leaves the game with the other.
+    fn keep_cover(&self, kept: &Path, cover: Option<ArtFormat>) -> io::Result<Option<ArtFormat>> {
+        let Some((name, art)) = kept
+            .file_name()
+            .and_then(|name| Some((name, ArtFormat::of_name(name.to_str()?)?)))
+        else {
+            return Ok(cover);
+        };
+        let mut source = match File::open(kept) {
+            Ok(source) => source,
+            Err(error) => {
+                warn!(cover = %kept.display(), %error, "cannot keep the cover of a game");
+                return Ok(cover);
+            }
+        };
+        if let Some(cover) = cover {
+            fs::remove_file(self.path.join(cover.file_name()))?;
+        }
+        let mut copy = File::create_new(self.path.join(name))?;
+        io::copy(&mut source, &mut copy)?;
+        copy.sync_all()?;
+        Ok(Some(art))
+    }
+
+    /// Swaps the staging directory with `place`, in one step.
+    fn exchange(&self, place: &Path) -> io::Result<()> {
+        Ok(renameat_with(
+            CWD,
+            &self.path,
+            CWD,
+            place,
+            RenameFlags::EXCHANGE,
+        )?)
     }
 
     /// Syncs the staging directory and moves it to `destination` durably. A directory
@@ -511,7 +620,7 @@ pub(crate) fn install_cover(
             return Ok(None);
         }
     };
-    let path = staging.join(format!("cover.{}", cover.art.extension()));
+    let path = staging.join(cover.art.file_name());
     let mut file = File::create_new(path).map_err(CopyFailure::Write)?;
     file.write_all(&bytes).map_err(CopyFailure::Write)?;
     file.sync_all().map_err(CopyFailure::Write)?;
@@ -550,7 +659,48 @@ pub(crate) fn space(path: &Path) -> io::Result<Space> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use hearth_games::SystemId;
+
     use super::*;
+
+    #[test]
+    fn a_replacement_that_fails_brings_the_old_content_back()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(dir.path(), &dir.path().join("catalog"), Path::new("disc"))?;
+        let game = |title| Installed {
+            id: GameId::from_digest([1; 32]),
+            system: SystemId::Ps1,
+            title,
+            extension: "chd",
+            entry: None,
+            cover: None,
+            size: 1,
+            added: SystemTime::UNIX_EPOCH,
+            disc_files: &[],
+        };
+        library.record(&game("Old"))?;
+        let old = library.mark_installed(&game("Old").id, ("old.chd", 1))?;
+
+        // Without its directory, `games/` cannot be synced.
+        let (games, aside) = (library.root().join("games"), dir.path().join("aside"));
+        let swapped = Cell::new(false);
+        let exchange = || {
+            if swapped.replace(!swapped.get()) {
+                fs::rename(&aside, &games)
+            } else {
+                fs::rename(&games, &aside)
+            }
+        };
+        let replaced = library.replace(&game("New"), ("new.chd", 2), exchange);
+        assert!(replaced.is_err());
+        assert!(!swapped.get());
+        assert_eq!(library.game(&old.id)?, Some(old));
+        assert!(!library.has_source("new.chd", 2)?);
+        Ok(())
+    }
 
     #[test]
     fn a_full_storage_ends_the_import() -> Result<(), io::Error> {

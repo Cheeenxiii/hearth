@@ -17,6 +17,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileTypeExt;
@@ -36,6 +37,7 @@ use zbus::connection::Builder;
 use zbus::object_server::{Interface, InterfaceRef};
 use zbus::{Connection, Guid, Variant, fdo, interface};
 
+use crate::discs::DiscStatus;
 use crate::save_error::SaveError;
 use crate::settings::{Picture, PictureSettings, Surround};
 
@@ -78,6 +80,8 @@ pub struct Status {
     pub picture: PictureSettings,
     /// Whether games may make controllers vibrate.
     pub vibration: bool,
+    /// The discs of the game.
+    pub discs: DiscStatus,
 }
 
 /// What a client asked the engine to do.
@@ -95,6 +99,8 @@ pub enum Command {
     FillScreen(bool),
     /// A write of `Vibration`.
     Vibration(bool),
+    /// A write of `Disc`, one of the game's.
+    Disc(u32),
 }
 
 /// A method call or property write waiting for the main thread.
@@ -142,6 +148,11 @@ impl Publisher {
     pub fn publish_save_error(&self, save_error: Option<SaveError>) {
         self.shared.update(|stored| stored.save_error = save_error);
     }
+
+    /// Stores what the drive did on its own, announced like the save error.
+    pub fn publish_discs(&self, discs: DiscStatus) {
+        self.shared.update(|stored| stored.discs = discs);
+    }
 }
 
 /// The properties whose value changed.
@@ -154,6 +165,8 @@ struct Changes {
     surround: bool,
     fill_screen: bool,
     vibration: bool,
+    disc: bool,
+    disc_error: bool,
 }
 
 impl Changes {
@@ -166,6 +179,8 @@ impl Changes {
             surround: old.picture.surround != new.picture.surround,
             fill_screen: old.picture.fill_screen != new.picture.fill_screen,
             vibration: old.vibration != new.vibration,
+            disc: old.discs.disc != new.discs.disc,
+            disc_error: old.discs.error != new.discs.error,
         }
     }
 
@@ -177,6 +192,8 @@ impl Changes {
             || self.surround
             || self.fill_screen
             || self.vibration
+            || self.disc
+            || self.disc_error
     }
 }
 
@@ -294,6 +311,12 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     }
     if changes.vibration {
         property_changed(&iface, "Vibration", game.shared.status().vibration).await?;
+    }
+    if changes.disc {
+        property_changed(&iface, "Disc", game.shared.status().discs.disc).await?;
+    }
+    if changes.disc_error {
+        game.disc_error_changed(iface.signal_emitter()).await?;
     }
     Ok(())
 }
@@ -427,9 +450,33 @@ impl Game {
     async fn set_vibration(&self, value: bool) {
         self.forward(Command::Vibration(value)).await;
     }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    async fn discs(&self) -> u32 {
+        self.shared.status().discs.discs
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn disc(&self) -> u32 {
+        self.shared.status().discs.disc
+    }
+
+    #[zbus(property)]
+    async fn set_disc(&self, value: u32) -> fdo::Result<()> {
+        if !(1..=self.shared.status().discs.discs).contains(&value) {
+            return Err(invalid("Disc", &value));
+        }
+        self.forward(Command::Disc(value)).await;
+        Ok(())
+    }
+
+    #[zbus(property)]
+    async fn disc_error(&self) -> bool {
+        self.shared.status().discs.error
+    }
 }
 
-fn invalid(property: &str, value: &str) -> fdo::Error {
+fn invalid(property: &str, value: &(impl fmt::Debug + ?Sized)) -> fdo::Error {
     fdo::Error::InvalidArgs(format!("{value:?} is not a value of {property}"))
 }
 
@@ -620,6 +667,12 @@ mod tests {
         fn vibration(&self) -> zbus::Result<bool>;
         #[zbus(property)]
         fn set_vibration(&self, value: bool) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn disc(&self) -> zbus::Result<u32>;
+        #[zbus(property)]
+        fn set_disc(&self, value: u32) -> zbus::Result<()>;
+        #[zbus(property)]
+        fn disc_error(&self) -> zbus::Result<bool>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -670,6 +723,7 @@ mod tests {
                             status.picture.fill_screen = fill_screen
                         }
                         Command::Vibration(vibration) => status.vibration = vibration,
+                        Command::Disc(disc) => status.discs.disc = disc,
                     }
                     match behaviour {
                         Behaviour::Obey => request.reply(status),
@@ -689,6 +743,11 @@ mod tests {
             save_error: None,
             picture: PictureSettings::default(),
             vibration: true,
+            discs: DiscStatus {
+                discs: 2,
+                disc: 1,
+                error: false,
+            },
         }
     }
 
@@ -761,6 +820,34 @@ mod tests {
             assert!(!change.get().await?);
             caller.set_vibration(true).await?;
             assert!(caller.vibration().await?);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn a_disc_that_does_not_go_in_is_announced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let caller = client(&path).await?;
+            let mut discs = caller.receive_disc_changed().await;
+            let mut errors = caller.receive_disc_error_changed().await;
+            discs.next().await;
+            errors.next().await;
+            caller.set_disc(2).await?;
+            let change = discs.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, 2);
+
+            publisher.publish_discs(DiscStatus {
+                error: true,
+                ..initial().discs
+            });
+            let failed = errors.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert!(failed.get().await?);
+            let change = discs.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert_eq!(change.get().await?, 1);
+            assert!(caller.set_disc(3).await.is_err());
             Ok(())
         });
         Ok(())
