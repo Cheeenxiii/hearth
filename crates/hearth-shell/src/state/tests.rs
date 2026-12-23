@@ -1017,6 +1017,148 @@ fn resuming_before_home_is_in_front_keeps_the_menu_until_the_game_is() -> TestRe
     Ok(())
 }
 
+/// The discs numbered `numbers`, the one at `current` in the drive.
+fn drive(numbers: &[u32], current: usize) -> Discs {
+    Discs {
+        numbers: numbers.to_vec(),
+        current,
+        failed: false,
+    }
+}
+
+/// Discs 1 and 3 of game 3, in front, the first one in the drive.
+fn playing_two_discs() -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(20)?;
+    console.play(3, UNIT);
+    console.input(Input::Discs(drive(&[1, 3], 0)));
+    Ok(console)
+}
+
+#[test]
+fn the_menu_offers_other_discs_only_over_a_game_that_has_some() -> TestResult {
+    let offers = |console: &Console| {
+        console
+            .shell
+            .menu_entries()
+            .contains(&MenuEntry::ChangeDisc)
+    };
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    assert_eq!(console.screen(), &menu_over_game());
+    assert!(offers(&console));
+
+    console.input(Input::Discs(drive(&[1], 0)));
+    assert!(!offers(&console));
+    console.input(Input::Discs(drive(&[1, 3], 0)));
+    console.press(Action::Quick);
+
+    console.press(Action::Guide);
+    console.input(Input::Foreground(None));
+    console.press(Action::Quick);
+    assert_eq!(console.screen(), &menu_over_home());
+    assert!(!offers(&console), "the game is not in front");
+    Ok(())
+}
+
+#[test]
+fn another_disc_goes_in_and_the_game_goes_on() -> TestResult {
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    assert_eq!(console.choose(MenuEntry::ChangeDisc), []);
+    assert_eq!(console.shell.disc_menu(), Some(0));
+    assert_eq!(
+        console.press(Action::Up),
+        [Effect::Boundary(Some(Direction::Up))]
+    );
+    assert_eq!(console.press(Action::Down), []);
+    assert_eq!(
+        console.press(Action::Down),
+        [Effect::Boundary(Some(Direction::Down))]
+    );
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&Effect::ChangeDisc(1)), "{effects:?}");
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.shell.disc_menu(), None);
+
+    console.input(Input::Discs(drive(&[1, 3], 1)));
+    console.press(Action::Quick);
+    console.choose(MenuEntry::ChangeDisc);
+    assert_eq!(console.shell.disc_menu(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn the_disc_in_the_drive_and_back_lead_back_to_the_menu() -> TestResult {
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    for action in [Action::Accept, Action::Back] {
+        console.choose(MenuEntry::ChangeDisc);
+        assert_eq!(console.press(action), []);
+        assert_eq!(console.shell.disc_menu(), None);
+        assert_eq!(console.screen(), &menu_over_game());
+        assert_eq!(console.shell.menu_entry(), Some(MenuEntry::ChangeDisc));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_disc_that_cannot_go_in_is_told_and_can_be_put_in_again() -> TestResult {
+    let mut console = playing_two_discs()?;
+    let failed = Discs {
+        failed: true,
+        ..drive(&[1, 3], 0)
+    };
+    console.input(Input::Discs(drive(&[1, 3], 1)));
+    console.input(Input::Discs(failed.clone()));
+    assert_eq!(console.notices(), [(NoticeKind::DiscNotChanged, 3)]);
+    console.wait(FAILURE_MS);
+    console.input(Input::Discs(failed));
+    assert_eq!(console.notices(), [], "it was told");
+
+    console.press(Action::Quick);
+    console.choose(MenuEntry::ChangeDisc);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&Effect::ChangeDisc(0)), "{effects:?}");
+
+    console.input(Input::DiscNotTaken);
+    assert_eq!(console.notices(), [(NoticeKind::DiscNotChanged, 3)]);
+    Ok(())
+}
+
+#[test]
+fn the_discs_told_before_a_recovered_game_is_adopted_are_offered_then() -> TestResult {
+    let mut shell = opened(library(10)?, Settings::default());
+    shell.handle(0, recovered(false));
+    shell.handle(0, Input::GameMapped(UNIT.into()));
+    shell.handle(0, Input::Discs(drive(&[1, 3], 0)));
+    shell.handle(0, Input::Foreground(Some(UNIT.into())));
+    shell.handle(0, Input::Pressed(Action::Quick));
+    assert_eq!(shell.screen(), &menu_over_game());
+    assert!(shell.menu_entries().contains(&MenuEntry::ChangeDisc));
+    Ok(())
+}
+
+#[test]
+fn the_list_of_discs_closes_with_its_game() -> TestResult {
+    let mut console = playing_two_discs()?;
+    console.press(Action::Quick);
+    console.choose(MenuEntry::ChangeDisc);
+    console.exit(Exit::Normal, UNIT);
+    assert_eq!(console.shell.disc_menu(), None);
+    assert_eq!(console.screen(), &menu_over_home());
+    console.press(Action::Quick);
+
+    console.play(4, OTHER_UNIT);
+    console.press(Action::Quick);
+    assert!(
+        !console
+            .shell
+            .menu_entries()
+            .contains(&MenuEntry::ChangeDisc)
+    );
+    Ok(())
+}
+
 #[test]
 fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
     let mut console = Console::new(20)?;

@@ -10,14 +10,16 @@
 //! is then answered once the unit has ended. A pause is answered by the length
 //! of its session; a stop by the game's exit, or by `GameStopFailed`. A kill
 //! is answered by the game's exit alone. A pause, a resume or a change of the
-//! settings is answered by `GameEffectFailed` when it fails, or by the game's
-//! exit if the game ended instead. A stop that finds no game is not answered:
-//! the game already ended by itself, and that exit was reported. A game whose
-//! end can no longer be watched is stopped, or killed if it cannot be, then
-//! reported as `GameLost`. While a game is open, `SaveError` reports whether
-//! its saves reach the storage, at first and at each change. Each time a game
-//! stops running, paused or ended, its play time is recorded and `Played`
-//! reports the profile's new history of it, before the end if it ended.
+//! settings or of the disc is answered by `GameEffectFailed` when it fails, or
+//! by the game's exit if the game ended instead; a disc that the engine does not
+//! take, by `DiscNotTaken`. A stop that finds no game is not answered: the game
+//! already ended by itself, and that exit was reported. A game whose end can no
+//! longer be watched is stopped, or killed if it cannot be, then reported as
+//! `GameLost`. While a game is open, `SaveError` reports whether its saves reach
+//! the storage, and `Discs` which of its discs is in the drive, at first and at
+//! each change. Each time a game stops running, paused or ended, its play time
+//! is recorded and `Played` reports the profile's new history of it, before the
+//! end if it ended.
 //!
 //! A change of the profiles is answered by its
 //! [`profiles::Report`](crate::profiles::Report). It keeps its turn among the
@@ -36,8 +38,8 @@ use futures_util::future::{self, Either};
 use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
-    Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId, Recovered,
-    SaveError, SystemId,
+    DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId,
+    Recovered, SaveError, SystemId,
 };
 use tracing::{error, info, warn};
 
@@ -47,7 +49,7 @@ use crate::logind::{self, Inhibit};
 use crate::paths::Paths;
 use crate::profiles;
 use crate::settings::Settings;
-use crate::state::{Input, RecoveredGame};
+use crate::state::{Discs, Input, RecoveredGame};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -63,6 +65,8 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
+    /// Puts the disc at this place in the discs of the open game in the drive.
+    ChangeDisc(usize),
     /// Reports how long the open game has been played.
     ReadSession,
     /// Releases the inhibitor of sleep and shutdown: the system may go on.
@@ -95,6 +99,8 @@ enum StartError {
 enum Event {
     /// Why its last save failed, or none while its saves reach the storage.
     Save(zbus::Result<Option<SaveError>>),
+    /// The disc drive of its console.
+    Discs(zbus::Result<DiscDrive>),
     Ended(hearth_games::Result<Exit>),
 }
 
@@ -311,6 +317,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 Either::Right(Event::Save(Err(error))) => {
                     warn!(%error, "cannot read whether the game's saves reach the storage");
                 }
+                Either::Right(Event::Discs(Ok(drive))) => self.report_discs(drive).await,
+                Either::Right(Event::Discs(Err(error))) => {
+                    warn!(%error, "cannot read which disc is in the drive");
+                }
                 Either::Right(Event::Ended(result)) => {
                     let input = match result {
                         Ok(exit) => Input::GameExited(exit),
@@ -333,8 +343,11 @@ impl<R: Fn(Input)> Supervisor<R> {
             return stream::pending().boxed().fuse();
         };
         let saves = game.save_errors().await.map(Event::Save);
+        let discs = game.disc_drive().await.map(Event::Discs);
         let ended = async move { Event::Ended(game.ended().await) }.into_stream();
-        stream::select(saves, ended).boxed().fuse()
+        stream::select(stream::select(saves, discs), ended)
+            .boxed()
+            .fuse()
     }
 
     /// Runs one command; returns whether the current game changed. The
@@ -381,6 +394,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                 }
                 false
             }
+            Command::ChangeDisc(place) => self.change_disc(place).await,
             Command::ReadSession => {
                 self.report_session();
                 false
@@ -474,6 +488,52 @@ impl<R: Fn(Input)> Supervisor<R> {
             }
             Err(error) => self.out_of_control(error).await,
         }
+    }
+
+    /// Asks the open game for another disc; returns whether it ended instead.
+    async fn change_disc(&mut self, place: usize) -> bool {
+        let Some(game) = &self.current else {
+            return false;
+        };
+        let disc = u32::try_from(place + 1).unwrap_or(u32::MAX);
+        match game.change_disc(disc).await {
+            Ok(taken) => {
+                if !taken {
+                    (self.report)(Input::DiscNotTaken);
+                }
+                false
+            }
+            Err(error) => self.out_of_control(error).await,
+        }
+    }
+
+    /// Reports the discs of the open game under the numbers they have in the
+    /// library, unless it has no other to change to.
+    async fn report_discs(&self, drive: DiscDrive) {
+        let Some(game) = self.current.as_ref().filter(|_| drive.discs > 1) else {
+            return;
+        };
+        let library = Arc::clone(&self.library);
+        let id = game.id();
+        let numbers = blocking::unblock(move || {
+            let game = library.game(&id)?;
+            Ok::<_, hearth_library::Error>(game.map(|game| game.disc_numbers()).transpose()?)
+        })
+        .await;
+        let places = 1..=drive.discs;
+        let numbers = match numbers {
+            Ok(Some(numbers)) if numbers.len() == places.clone().count() => numbers,
+            Ok(_) => places.collect(),
+            Err(error) => {
+                error!(%error, "cannot read the numbers of the discs");
+                places.collect()
+            }
+        };
+        (self.report)(Input::Discs(Discs {
+            numbers,
+            current: usize::try_from(drive.disc.saturating_sub(1)).unwrap_or(usize::MAX),
+            failed: drive.failed,
+        }));
     }
 
     /// The current game could not be paused, resumed or changed; returns

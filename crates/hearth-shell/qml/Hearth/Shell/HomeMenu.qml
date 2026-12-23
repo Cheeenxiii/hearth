@@ -18,11 +18,11 @@ Item {
     // Whether the panel shows. It stays until the window goes, whatever then
     // comes to the front.
     property bool panelOpen: false
-    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !criticalBattery.visible && !powerMenu.visible
+    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !discMenu.visible && !criticalBattery.visible && !powerMenu.visible
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
-    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0 && shell.criticalFocus < 0
+    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.discFocus < 0 && shell.powerFocus < 0 && shell.criticalFocus < 0
     readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
@@ -31,6 +31,8 @@ Item {
 
     function icon(entry) {
         switch (entry) {
+        case Shell.ChangeDisc:
+            return "disc";
         case Shell.CloseGame:
             return "x";
         case Shell.VolumeRow:
@@ -50,6 +52,9 @@ Item {
 
     function label(entry) {
         switch (entry) {
+        case Shell.ChangeDisc:
+            //: Opens the list of the discs of a game that comes on several.
+            return qsTr("Change disc");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
@@ -319,6 +324,14 @@ Item {
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
         active: root.shell.screen === Shell.HomeMenu && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    DiscMenu {
+        id: discMenu
+
+        shell: root.shell
+        metrics: metrics
+        panelWidth: metrics.overlayPanelWidth
     }
 
     CriticalBattery {

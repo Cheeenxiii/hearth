@@ -222,6 +222,27 @@
     </message>
 </context>
 <context>
+    <name>DiscMenu</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Change disc</source>
+        <extracomment>The title of the list of the discs of a game that comes on several.</extracomment>
+        <translation>Changer de disque</translation>
+    </message>
+    <message>
+        <source>Disc %L1</source>
+        <extracomment>%1 is the number written on a disc of a game.</extracomment>
+        <translation>Disque %L1</translation>
+    </message>
+</context>
+<context>
     <name>FactoryResetStage</name>
     <message>
         <source>Erase everything</source>
@@ -561,6 +582,11 @@
 </context>
 <context>
     <name>HomeMenu</name>
+    <message>
+        <source>Change disc</source>
+        <extracomment>Opens the list of the discs of a game that comes on several.</extracomment>
+        <translation>Changer de disque</translation>
+    </message>
     <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>
@@ -1976,6 +2002,11 @@
     <message>
         <source>Wait until the import finishes</source>
         <translation>Attendez la fin de l’importation</translation>
+    </message>
+    <message>
+        <source>The disc couldn&apos;t be changed</source>
+        <extracomment>The player chose another disc of the open game, which could not be read.</extracomment>
+        <translation>Le disque n’a pas pu être changé</translation>
     </message>
     <message>
         <source>The profile couldn&apos;t be added</source>

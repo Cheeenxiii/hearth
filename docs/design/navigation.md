@@ -115,6 +115,7 @@ A **fresh entry** is the first time a screen shows after it was opened from anot
 | HOME menu | Fixed every time: Volume, on which A does nothing, so that a stray A neither leaves the game nor sleeps the console | As it was: the entry that opened the layer over it, or the one focused when a system event opened over it (a controller connecting, the charger). When the end of a game removes the focused entry: the fresh-entry focus | PS5 control center and Switch quick settings open fixed: unverified |
 | Game options, sort and filter (temporary panels) | Fixed: the first entry | Game options: the entry that opened the layer over it | PS5 options menu opens on its first item: unverified |
 | Confirmation dialog | The safe choice (Cancel, Keep) when the action destroys something, powers off, or pairs or forgets a device or a network (the pairing confirmation focuses Cancel, [feedback.md](feedback.md#bluetooth-pairing)), and in a dialog that waits for a result ([Joining a network](content.md#joining-a-network)); otherwise the action the player asked for | The element that had focus | General practice; the consoles do not document it: unverified |
+| Change disc | The disc in the drive (`current-value`) | The element that had focus (`stable-id`) | |
 | Power menu | First entry: Sleep, or Restart where Sleep is absent | The element that had focus (`stable-id`) | The Switch lists Sleep, Restart, Turn off in that order: unverified |
 | Step flows (first boot, import, update, installer) | The step's current value, its primary action or its first row, as each step states | A single-choice step: its current value. Any other: the element that opened the node above it or led on (`opener`; the first boot's Date and time: the Time zone row, or Next; its Your profile: Name, Picture or Next) | — |
 | No-controller layer | Nothing is focusable; it closes by itself | The fresh rule: nothing is focusable | — |
@@ -249,7 +250,7 @@ A hold of HOME, or `quick`, opens the quick menu everywhere except in these plac
 | `Boot`, `Shutting down`, `Failure`, `Failure (confirm)`, `No session` | Nothing: no shell is on screen to draw a menu, or the recovery client has none |
 | `Idle`, `Asleep` | Nothing: any input wakes the screen and is swallowed |
 | `No-controller state` | Nothing: no input device exists to press HOME |
-| `Confirm (close)`, `Power menu`, `Controller lost`, `Battery critical` | Over the quick menu: closes the dialog and the menu together (`close-all`); the game or the screen under the menu takes the buttons back. Opened without the HOME menu under it, it closes the dialog and acts as it does on the node under it (`menu_else`): the quick menu opens in its place, and a dialog of the same kind under it closes too. So no dialog, and no second power menu, stays under the menu |
+| `Confirm (close)`, `Change disc`, `Power menu`, `Controller lost`, `Battery critical` | Over the quick menu: closes the dialog and the menu together (`close-all`); the game or the screen under the menu takes the buttons back. Opened without the HOME menu under it, it closes the dialog and acts as it does on the node under it (`menu_else`): the quick menu opens in its place, and a dialog of the same kind under it closes too. So no dialog, and no second power menu, stays under the menu |
 | `HOME menu`, `Factory reset (confirm)`, `Installer: No drive`, `Installer: Done`, `Installer: Failed`, `Update (ready)`, while a request is pending | Nothing: it waits with B for the answer (the node has a `request` action, [Power requests](#system-events)), so no menu opens over a request in flight. The same holds for the power menu and the critical battery dialog above |
 | `Editing (date/time field)` | Ends editing and keeps the previous value, then opens the quick menu over the page (`menu = "replace"`), so the menu never opens over a half-edited field |
 ## Navigation graph
@@ -314,7 +315,7 @@ A file has one `[meta]` table, any number of `[[global_event]]` tables and any n
 | `editing` | `true` on a field being edited: A reads "Keep", up and down "Adjust", B "Cancel" |
 | `ended_by_events` | `true` on a node that a global event with a target that is not an overlay ends: the node closes first and the event opens over the node under it (a field being edited, the idle state; [System events](#system-events)) |
 | `slots` | `true` on a node whose row holds empty slots (Home's recent row): an `A`, `option` or `Y` action there names its element with `on`, since an empty slot accepts none |
-| `ends_with_game` | `true` on a dialog about the open game (the close, switch and switch profile dialogs, controller lost): when that game ends without the player asking, in the foreground or suspended, the dialog closes without acting, before the event applies to the rest of the stack ([End of a game](#end-of-a-game)). It is set on exactly the layers that open only while a game is open |
+| `ends_with_game` | `true` on a dialog about the open game (the close, switch and switch profile dialogs, the discs of the game, controller lost): when that game ends without the player asking, in the foreground or suspended, the dialog closes without acting, before the event applies to the rest of the stack ([End of a game](#end-of-a-game)). It is set on exactly the layers that open only while a game is open |
 | `admits` | The only global events that open a layer or a screen over this node (the no-controller state); absent when every event of its phases does |
 | `flow`, `step` | The flow a state belongs to, and the step it shows (the step indicator's position, from 1); several states may show the same step (the installer's Choose and No drive). States outside the sequence (import errors, update states) have no `step` |
 | `spec` | Required. The document and section that specify the node |
@@ -358,6 +359,8 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `game-suspended` | The game of the focused tile, row, panel or page is the suspended one |
 | `other-game-suspended` | Another game than that one is suspended |
 | `playing` | The node is Playing: a game is in the foreground, with nothing over it |
+| `several-discs` | The open game comes on several discs |
+| `disc-in-drive` | The disc of the focused row is in the drive of the game's console, or going in, and the last change did not fail |
 | `two-screens-one-output` | Both screens of the open two-screen game share one output |
 | `backlight` | An enabled built-in panel has a backlight |
 | `battery-low` | The battery is under the action's threshold and not charging |
