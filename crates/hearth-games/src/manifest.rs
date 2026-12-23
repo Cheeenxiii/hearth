@@ -563,10 +563,13 @@ exec = [
             PictureSettings::default(),
             true,
         );
-        assert_eq!(command[..2], ["/usr/bin/hearth-pc", "run"]);
         assert_eq!(
-            command[4..],
+            command,
             [
+                "/usr/bin/hearth-pc",
+                "run",
+                "--proton",
+                "/usr/lib/hearth/proton",
                 "--save-dir",
                 "/saves/a",
                 "--content-dir",

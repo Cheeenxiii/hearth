@@ -3,9 +3,9 @@
 # sources, and installs them and Proton into the image. Called by
 # mkosi.build.chroot.
 #
-# Each build stays in the build directory and is built again only when its own sources
-# change, or what they are all built with: the Arch snapshot, which also fixes the
-# version of every library, and the build packages of mkosi.conf.
+# Each build stays in the build directory and is made again only when its own
+# sources change, or what they are all built with: the Arch snapshot, which also
+# fixes the version of every library, and the build packages of mkosi.conf.
 set -euo pipefail
 
 cd "$SRCDIR"

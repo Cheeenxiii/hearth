@@ -15,8 +15,8 @@ use super::{Outcome, Run, fail, within};
 /// Where the image has the manifests of its engines.
 const ENGINES_DIR: &str = "/usr/share/hearth/engines";
 
-/// Time for the first start, which prepares the Windows environment.
-const START_LIMIT: Duration = Duration::from_secs(150);
+/// Time for a start; the first prepares the Windows environment.
+const START_LIMIT: Duration = Duration::from_secs(120);
 
 /// Time for the game to draw its window and write its first saves.
 const PLAY_LIMIT: Duration = Duration::from_secs(60);
@@ -75,10 +75,13 @@ impl Run {
                 }
                 .await;
                 self.record("windows-saves", saves);
-                self.record(
-                    "windows-loopback",
-                    fs::metadata(files.data("loopback")).map(drop).map_err(fail),
-                );
+                // Written before the window is there.
+                let loopback = if files.data("loopback").exists() {
+                    Ok(())
+                } else {
+                    Err("no message came back through the local address".to_owned())
+                };
+                self.record("windows-loopback", loopback);
                 let paused = self.pause_windows(&game, &files).await;
                 self.record("windows-pause", paused);
                 let stopped = self.stop_normally(&game).await;
