@@ -133,7 +133,7 @@ A rented machine is a server with a Mesa-supported GPU that runs the level 2 bin
 
 ## Milestones
 
-**Order after M0 and M1, which are closed: M2, M3, M6, M4, M5, M7, M8, which is the beta, then M9, M10, M11, M12.** The numbers are names. The first milestone of this order still open is the current one, and what it lacks is on [its page](https://github.com/Cheeenxiii/hearth/milestones). New work starts in the current milestone only ([working rules](AGENTS.md#conventions)).
+**Order after M0 and M1, which are closed: M2, M3, M6, M4, M5, M7, M8, which is the beta, then M9, M10, M11, M13, M12.** The numbers are names. The first milestone of this order still open is the current one, and what it lacks is on [its page](https://github.com/Cheeenxiii/hearth/milestones). New work starts in the current milestone only ([working rules](AGENTS.md#conventions)).
 
 From M1, each closes with a scenario passing in CI on the real image, driven by a controller alone unless it tests another input. What fixes a data format (profiles, games of several files) is settled before the first release.
 
@@ -152,7 +152,8 @@ From M1, each closes with a scenario passing in CI on the real image, driven by 
 | M9 Stores | After the beta: PC stores, Epic first, then Steam, each with its ADR | Deferred to each store's ADR |
 | M10 More consoles | In this order, each with its core ([0022](docs/adr/0022-libretro-cores.md)): Master System and Game Gear; GameCube and Wii; Nintendo 64; Wii U; Dreamcast; PlayStation 2. It opens with Vulkan in the game host, with a record of its own: the Nintendo 64 and the Wii U need it, and the PSP and the 3DS move to it if their tests show a more faithful picture. The record on importing the player's BIOS comes with the first system that needs it, at the latest the PlayStation 2. After the beta | Each console closes with its core's acceptance test and a game the test wrote, imported and played on the image; the Wii U with its two screens on two outputs |
 | M11 Companion screen | A phone, a tablet or a computer on the local network as a second screen, with touch, and as a controller. A prototype comes early, once M6 is closed; the rest after the beta, with its ADR | Deferred to its ADR |
-| M12 Achievements | A record of achievements of Hearth's own, with one look for every game, then RetroAchievements in its casual mode, unlocked offline and sent later; with its ADR | Deferred to its ADR |
+| M12 Achievements | A record of achievements of Hearth's own, with one look for every game, then RetroAchievements in its casual mode, unlocked offline and sent later. Off until the player turns them on, with one setting for each profile: while off, nothing in the interface mentions them, and nothing is tracked or downloaded. With its ADR | Deferred to its ADR |
+| M13 Preparation tool | A program for the player's computer that prepares games for Hearth: a `.hearth` package with its cover and details, games of several files or discs, Windows games, recipes. Always optional: the console never needs a computer, and games copied to a USB drive as they are keep importing | Deferred to its ADR |
 
 The beta is a console that installs and is used from end to end with a controller and without a network, for retro and PC games, with profiles and updates.
 
@@ -164,10 +165,11 @@ What the order rests on:
 - **M8**: recipes share the layers of the engine for Windows games and need the Vulkan drivers that come with it (M4). Apps, a notion apart from games, come after native games; they need the network (M7) and a sandbox without the microphone. A recipe that asks the player for a file, which the exit criterion has, waits for a lawyer's opinion ([0041](docs/adr/0041-recipes.md#what-changes-in-other-records)).
 - **M10**: Vulkan in the game host touches the same code as the 3DS (M6), so comes after it, and needs the drivers of M4 in the image.
 - **M11**: games on two screens (M6), touch (M5) and Wi-Fi (M7). Its prototype needs only the parts of M5 and M7 that are built. Its ADR must settle the rule of [0020](docs/adr/0020-offline-first-and-player-engines.md) that no service of Hearth listens on the network.
-- **M12**: profiles (M5) and the network (M7). It waits for the service to say whether it accepts games started offline, and for a fix of the Mega Drive core, which the service considers problematic.
+- **M12**: profiles (M5) and the network (M7). The Mega Drive core, which the service considers problematic, is fixed first. How long the service accepts an unlock made offline is unverified. Its hardcore mode, which needs its approval, is not offered.
+- **M13**: it writes the formats that `hearth-library` reads today ([0018](docs/adr/0018-game-library.md)) and the recipes of M8, with the code of the same crates, so that a file it makes is one the console accepts. The command that checks a recipe and packs it comes in M8. It precedes M12, whose lists of achievements it may bring.
 - **Programs with a repository of their own** hold back no milestone.
 
-Not scheduled: save states, LAN sync, album, graphical packaging tool, ARM.
+Not scheduled: save states, LAN sync, album, ARM.
 
 Not decided: NVIDIA graphics. The image has neither their firmware nor their Vulkan driver.
 
