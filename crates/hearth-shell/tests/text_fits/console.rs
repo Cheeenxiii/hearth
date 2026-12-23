@@ -24,6 +24,9 @@ use hearth_shell::state::{
     Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
     ScanId, Shell, Volume,
 };
+use hearth_wireless::network::{
+    Event, InvalidSsid, Network, NetworkId, Security, Signal, Ssid, State, Wifi, Wired, WiredLink,
+};
 
 /// The names the console is given, as long as they come.
 pub const GAME: &str = "The Extraordinary Voyage of the Lantern Bearers: Return to the Drowned Kingdom of Aldermoor – Definitive Edition";
@@ -33,6 +36,33 @@ pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wire
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
+
+pub const NETWORK: &str = "The Old Harbour District Library";
+
+/// A network of this kind, under [`NETWORK`].
+pub fn network(
+    security: Security,
+    signal: Option<Signal>,
+    known: bool,
+) -> Result<Network, InvalidSsid> {
+    let ssid = Ssid::new(NETWORK)?;
+    Ok(Network {
+        id: NetworkId { ssid, security },
+        signal,
+        known,
+    })
+}
+
+/// Wi-Fi turned on, not connected.
+pub fn wifi(networks: Vec<Network>) -> Wifi {
+    Wifi {
+        enabled: true,
+        hardware_blocked: false,
+        networks,
+        connection: None,
+        failure: None,
+    }
+}
 
 /// Every engine manifest of `cores/`.
 fn engines() -> Result<Engines, Box<dyn Error>> {
@@ -181,6 +211,7 @@ impl Console {
             importer: async_channel::unbounded().0,
             updates: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,
+            network: async_channel::unbounded().0,
         };
         let mut console = Self {
             controller: ShellController::create(shell, services),
@@ -280,6 +311,25 @@ impl Console {
         self.play();
         self.press(Action::Guide);
         self.input(Input::Foreground(None));
+    }
+
+    /// Gives it a network port and an adapter for these networks.
+    pub fn networks(&mut self, wifi: Wifi) {
+        let wired = Some(Wired {
+            enabled: true,
+            link: WiredLink::Connected,
+        });
+        let wifi = Some(wifi);
+        self.input(Input::Network(Event::State(Some(State { wifi, wired }))));
+    }
+
+    /// Opens the rows of Settings > Network, on the first network.
+    pub fn open_networks(&mut self) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.presses(&[Action::Down; 3]);
+        self.press(Action::Right);
+        // Past Wired connection and Wi-Fi.
+        self.presses(&[Action::Down; 2]);
     }
 
     pub fn plug(&mut self, drives: u32) {

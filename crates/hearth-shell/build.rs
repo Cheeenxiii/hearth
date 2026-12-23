@@ -20,7 +20,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 81] = [
+const QML_FILES: [&str; 85] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -58,6 +58,10 @@ const QML_FILES: [&str; 81] = [
     "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
+    "qml/Hearth/Shell/JoinDialog.qml",
+    "qml/Hearth/Shell/JoinFailedDialog.qml",
+    "qml/Hearth/Shell/ForgetNetworkDialog.qml",
+    "qml/Hearth/Shell/NetworkPage.qml",
     "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",

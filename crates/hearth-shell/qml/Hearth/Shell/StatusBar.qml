@@ -3,8 +3,8 @@ import Hearth.Design
 import Hearth.Shell
 
 // The top line of a screen: its own content on the left and, on Home, the
-// battery and the time on the right, hidden while a notice or the level
-// indicator covers them.
+// Wi-Fi icon, the battery and the time on the right, hidden while a notice or
+// the level indicator covers them.
 Item {
     id: root
 

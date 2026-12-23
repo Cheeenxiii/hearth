@@ -31,9 +31,11 @@ Rectangle {
         shell: root.shell
 
         UiText {
+            width: Math.min(implicitWidth, root.width - 2 * root.metrics.marginX)
             metrics: root.metrics
             textStyle: UiText.Title
-            text: Strings.entryTitle(root.entry.subject)
+            elide: Text.ElideRight
+            text: field.title
         }
     }
 
@@ -48,7 +50,7 @@ Rectangle {
         metrics: root.metrics
         entry: root.entry
         onCaretRequested: position => root.shell.placeTextCaret(position)
-        title: Strings.entryTitle(root.entry.subject)
+        title: Strings.entryTitle(root.entry.subject, root.shell.joinedNetwork)
     }
 
     UiText {
