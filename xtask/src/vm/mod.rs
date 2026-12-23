@@ -559,7 +559,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         _ => None,
     };
     let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
-    let keyboard = args.scenario != Scenario::Wireless;
+    let wireless = args.scenario == Scenario::Wireless;
+    let keyboard = !wireless;
     let qemu_args = qemu::args(&qemu::Config {
         accel,
         cpu_model: twin.as_ref().and_then(|twin| twin.cpu.as_deref()),
@@ -570,6 +571,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
         bluetooth: gamepad.as_ref().map(|gamepad| gamepad.adapter.as_path()),
+        cable: wireless,
         keyboard,
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,

@@ -32,7 +32,7 @@ const WPA2_OR_WPA3: &str = "wpa-psk";
 const WPA3: &str = "sae";
 /// The longest wait for an address, in seconds.
 const ADDRESS_TIMEOUT: i32 = 20;
-/// The identity of the one wired profile, Hearth's.
+/// The identity of the one wired profile, Hearth's, which the image brings.
 pub const WIRED_UUID: &str = "6d1a3c5e-8f0b-4e57-9d3c-2b7f4a90e618";
 
 /// What a profile is for.
@@ -154,4 +154,19 @@ pub fn wired() -> Settings {
         ),
         (WIRED, HashMap::new()),
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_image_brings_the_wired_profile() {
+        let profile = include_str!(
+            "../../../../image/mkosi.extra/usr/lib/NetworkManager/system-connections/hearth-wired.nmconnection"
+        );
+        let has = |line: &str| profile.lines().any(|it| it == line);
+        assert!(has(&format!("uuid={WIRED_UUID}")));
+        assert!(has("type=ethernet"));
+    }
 }

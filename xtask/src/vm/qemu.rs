@@ -129,6 +129,8 @@ pub struct Config<'a> {
     pub usb_drive: Option<&'a Path>,
     /// Socket of an emulated Bluetooth adapter, plugged into the second serial port.
     pub bluetooth: Option<&'a Path>,
+    /// Whether a cable leads to a network, which goes no further than its own addresses.
+    pub cable: bool,
     /// Whether the machine has a keyboard, on its PS/2 port.
     pub keyboard: bool,
     pub dmi: Option<&'a Dmi>,
@@ -220,6 +222,10 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push("-device", gpu_device(config.outputs));
     push("-display", "none".to_owned());
     push("-nic", "none".to_owned());
+    if config.cable {
+        push("-netdev", "user,id=cable,restrict=on".to_owned());
+        push("-device", "virtio-net-pci,netdev=cable,romfile=".to_owned());
+    }
     push(
         "-audiodev",
         format!(
@@ -407,6 +413,7 @@ mod tests {
             payload: Some(Path::new("/out/payload")),
             usb_drive: None,
             bluetooth: None,
+            cable: false,
             keyboard: true,
             dmi: Some(&dmi),
             guest_cid: 1234,
@@ -503,6 +510,7 @@ mod tests {
             payload: None,
             usb_drive: None,
             bluetooth: None,
+            cable: false,
             keyboard: true,
             dmi: None,
             guest_cid: 3,
