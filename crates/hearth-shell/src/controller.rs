@@ -2450,7 +2450,7 @@ impl View {
             | Screen::Installer { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog, None),
-            Screen::HomeMenu {
+            Screen::QuickAccess {
                 over:
                     MenuOver::Home { dialog: under, .. }
                     | MenuOver::Settings { dialog: under }
@@ -2459,7 +2459,7 @@ impl View {
                     | MenuOver::Profiles { dialog: under },
                 dialog,
             } => (under, dialog),
-            Screen::HomeMenu {
+            Screen::QuickAccess {
                 over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
@@ -2498,14 +2498,14 @@ impl View {
                 Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
                 Screen::Playing => ffi::Screen::Playing,
-                Screen::HomeMenu { .. } => ffi::Screen::HomeMenu,
+                Screen::QuickAccess { .. } => ffi::Screen::QuickAccess,
                 Screen::ShuttingDown => ffi::Screen::ShuttingDown,
             },
             language: shell.language(),
             library_open: home.view == HomeView::Library,
             menu_over_game: matches!(
                 screen,
-                Screen::HomeMenu {
+                Screen::QuickAccess {
                     over: MenuOver::Game,
                     ..
                 }
@@ -2659,7 +2659,7 @@ impl View {
             self.dialog_target = before.dialog_target;
         }
         self.profiles = self.profiles.after(&before.profiles);
-        if self.screen != ffi::Screen::HomeMenu {
+        if self.screen != ffi::Screen::QuickAccess {
             self.menu_entries.clone_from(&before.menu_entries);
             self.menu_focus = before.menu_focus;
         }
@@ -3295,7 +3295,7 @@ mod tests {
         press(&mut shell, Action::Right);
         press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
-        assert!(menu.screen == ffi::Screen::HomeMenu && menu.settings_open);
+        assert!(menu.screen == ffi::Screen::QuickAccess && menu.settings_open);
         assert!(menu.settings_place == ffi::SettingsPlace::AtRows);
         assert_eq!(menu.settings_focus, 3);
         assert!(menu.interface_size == ffi::InterfaceSize::LargerSize);
@@ -3406,7 +3406,7 @@ mod tests {
         press(&mut shell, Action::Down);
         press(&mut shell, Action::Accept);
         let menu = View::of(&shell);
-        assert!(menu.screen == ffi::Screen::HomeMenu);
+        assert!(menu.screen == ffi::Screen::QuickAccess);
         assert!(menu.menu_dialog == ffi::Dialog::CloseDialog);
         assert!(menu.home_dialog == ffi::Dialog::NoDialog);
         assert!(
@@ -3422,7 +3422,7 @@ mod tests {
 
         shell.handle(0, Input::GameExited(Exit::GpuFailed));
         let ended = View::of(&shell);
-        assert!(ended.screen == ffi::Screen::HomeMenu);
+        assert!(ended.screen == ffi::Screen::QuickAccess);
         assert!(ended.menu_dialog == ffi::Dialog::NoDialog);
         assert!(
             ended.notices
@@ -3449,7 +3449,7 @@ mod tests {
         assert!(!home.library_tile);
         press(&mut shell, Action::Quick);
         let menu = View::of(&shell);
-        assert!(menu.screen == ffi::Screen::HomeMenu);
+        assert!(menu.screen == ffi::Screen::QuickAccess);
         assert_eq!((menu.menu_entries.len(), menu.menu_focus), (2, 0));
 
         press(&mut shell, Action::Back);

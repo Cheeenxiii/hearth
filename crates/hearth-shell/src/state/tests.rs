@@ -355,14 +355,14 @@ fn home() -> Screen {
 }
 
 fn menu_over_game() -> Screen {
-    Screen::HomeMenu {
+    Screen::QuickAccess {
         over: MenuOver::Game,
         dialog: None,
     }
 }
 
 fn menu_over_home() -> Screen {
-    Screen::HomeMenu {
+    Screen::QuickAccess {
         over: MenuOver::Home {
             options: None,
             dialog: None,
@@ -552,7 +552,7 @@ fn a_hold_and_quick_open_the_menu_over_home_and_closing_it_gives_focus_back() ->
     assert_eq!(console.hold_home(), [Effect::MapMenu, Effect::ReadConsole]);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
@@ -1170,7 +1170,7 @@ fn closing_from_the_menu_shows_home_then_stops_the_game() -> TestResult {
     assert_eq!(console.press(Action::Accept), []);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Game,
             dialog: Some(Dialog {
                 confirm: Confirm::Close,
@@ -1277,7 +1277,7 @@ fn home_over_the_switch_dialog_opens_the_menu_and_gives_the_dialog_back() -> Tes
     );
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: switch
@@ -1346,7 +1346,7 @@ fn a_game_that_ends_under_the_menu_over_home_leaves_it_open() -> TestResult {
     );
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
@@ -1447,14 +1447,14 @@ fn an_unrequested_end_during_play_returns_home_with_its_notice() -> TestResult {
     assert_eq!(console.exit(Exit::DisplayLost, UNIT), []);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
             },
             dialog: None
         },
-        "the HOME menu stays, over home"
+        "quick access stays, over home"
     );
     assert_eq!(console.notices()[0], (NoticeKind::DisplayLost, 3));
     console.press(Action::Back);
@@ -1671,7 +1671,7 @@ fn a_game_lost_track_of_during_play_brings_home_to_the_front() -> TestResult {
     assert_eq!(console.input(Input::GameLost), [Effect::ShowHome]);
     assert!(matches!(
         console.screen(),
-        Screen::HomeMenu {
+        Screen::QuickAccess {
             over: MenuOver::Home { .. },
             ..
         }
@@ -2107,7 +2107,7 @@ fn the_menu_over_the_spinner_lets_the_launch_go_on() -> TestResult {
     );
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Launching(Launch {
                 game: 2,
                 spinner: Spinner::Shown,
@@ -2143,7 +2143,7 @@ fn a_launch_that_fails_under_the_menu_leaves_the_menu_over_its_screen() -> TestR
     console.input(Input::GameStartFailed(None));
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: None,
                 dialog: None
@@ -2619,7 +2619,7 @@ fn home_again_before_home_is_in_front_keeps_the_menu() -> TestResult {
     assert_eq!(console.input(Input::Foreground(None)), []);
     assert!(matches!(
         console.screen(),
-        Screen::HomeMenu {
+        Screen::QuickAccess {
             over: MenuOver::Home { .. },
             ..
         }
@@ -2647,7 +2647,7 @@ fn home_again_while_a_closed_game_leaves_keeps_the_menu() -> TestResult {
         "the game stops once home is in front; the menu stays"
     );
     assert_eq!(console.end(Exit::Normal), []);
-    assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+    assert!(matches!(console.screen(), Screen::QuickAccess { .. }));
     assert_eq!(console.press(Action::Quick), [Effect::UnmapMenu]);
     Ok(())
 }
@@ -2832,7 +2832,7 @@ fn a_launch_is_cancellable_by_its_own_spinner_only() -> TestResult {
     console.wait(SPINNER_AFTER_MS);
     assert!(console.shell.launch_cancellable());
     console.press(Action::Quick);
-    assert!(!console.shell.launch_cancellable(), "under the HOME menu");
+    assert!(!console.shell.launch_cancellable(), "under quick access");
     Ok(())
 }
 
@@ -3287,7 +3287,7 @@ fn a_row_of_the_menu_that_goes_and_returns_under_the_power_menu_keeps_its_focus(
     Ok(())
 }
 
-/// Opens the power menu from the HOME menu, over home.
+/// Opens the power menu from quick access, over home.
 fn power_menu_over_home() -> Result<Console, InvalidGameId> {
     let mut console = Console::new(3)?;
     console.press(Action::Quick);
@@ -4230,7 +4230,7 @@ fn a_setting_changes_once_a_press_and_is_stored() -> TestResult {
 }
 
 #[test]
-fn the_home_menu_over_settings_gives_them_back_or_leads_home() -> TestResult {
+fn quick_access_over_settings_gives_them_back_or_leads_home() -> TestResult {
     let mut console = Console::new(20)?;
     console.suspend(1, UNIT);
     console.open_settings();
@@ -4336,7 +4336,7 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     );
 
     console.press(Action::Quick);
-    assert_eq!(console.shell.options(), details, "under the HOME menu");
+    assert_eq!(console.shell.options(), details, "under quick access");
     console.press(Action::Quick);
     console.press(Action::Back);
     assert_eq!(
@@ -4406,7 +4406,7 @@ fn the_options_close_the_suspended_game_once_confirmed() -> TestResult {
     console.press(Action::Quick);
     assert_eq!(
         console.screen(),
-        &Screen::HomeMenu {
+        &Screen::QuickAccess {
             over: MenuOver::Home {
                 options: Some(on_close),
                 dialog: None
@@ -5426,7 +5426,7 @@ fn whatever_opens_over_an_edited_field_drops_its_value() -> TestResult {
     };
     dropped(|console| {
         console.press(Action::Quick);
-        assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+        assert!(matches!(console.screen(), Screen::QuickAccess { .. }));
         assert_eq!(console.press(Action::Back), [Effect::UnmapMenu]);
     })?;
     dropped(|console| {
@@ -5970,7 +5970,7 @@ fn a_volume_key_acts_during_a_launch() -> TestResult {
 }
 
 #[test]
-fn the_rows_of_the_home_menu_stand_for_the_indicator() -> TestResult {
+fn the_rows_of_quick_access_stand_for_the_indicator() -> TestResult {
     let mut console = console_at(heard(90))?;
     console.press_level_key(VOLUME_UP);
     assert_eq!(
@@ -5993,7 +5993,7 @@ fn the_rows_of_the_home_menu_stand_for_the_indicator() -> TestResult {
 }
 
 #[test]
-fn a_held_volume_key_goes_on_as_the_home_menu_opens() -> TestResult {
+fn a_held_volume_key_goes_on_as_quick_access_opens() -> TestResult {
     let mut console = console_at(heard(50))?;
     console.hold_level_key(VOLUME_UP);
     console.press(Action::Quick);
@@ -8116,7 +8116,7 @@ fn a_factory_reset_refused_while_the_console_slept_is_told() -> TestResult {
 }
 
 #[test]
-fn the_home_menu_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
+fn quick_access_keeps_the_factory_reset_dialog_and_sleep_closes_it() -> TestResult {
     let mut console = Console::new(3)?;
     console.open_factory_reset();
     console.press(Action::Down);
@@ -8267,7 +8267,7 @@ fn text_entry_opens_over_settings_and_returns_to_it() -> TestResult {
 }
 
 #[test]
-fn the_home_menu_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
+fn quick_access_over_text_entry_keeps_the_text_and_home_leaves_it() -> TestResult {
     let mut console = Console::new(20)?;
     console.ask_name();
     console.press(Action::Accept);
@@ -9211,9 +9211,9 @@ fn the_list_opens_on_what_the_button_does() -> Result<(), Box<dyn std::error::Er
     console.press(Action::Accept);
     let list = *console.screen();
     console.press(Action::Quick);
-    assert!(matches!(console.screen(), Screen::HomeMenu { .. }));
+    assert!(matches!(console.screen(), Screen::QuickAccess { .. }));
     console.press(Action::Quick);
-    assert_eq!(*console.screen(), list, "it stays under the HOME menu");
+    assert_eq!(*console.screen(), list, "it stays under quick access");
     assert_eq!(console.press(Action::Guide), []);
     assert_on_home(&console);
     Ok(())
@@ -9230,7 +9230,7 @@ fn y_gives_the_layout_of_the_console_back() -> Result<(), Box<dyn std::error::Er
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Custom);
 
     console.press(Action::Quick);
-    assert_eq!(console.press(Action::Action), [], "nor under the HOME menu");
+    assert_eq!(console.press(Action::Action), [], "nor under quick access");
     console.press(Action::Quick);
     assert_eq!(console.press(Action::Action), [Effect::StoreSettings]);
     assert_eq!(console.shell.layout_choice(0), LayoutChoice::Console);
@@ -10824,7 +10824,7 @@ fn the_charger_leaves_nothing_that_waits_for_the_critical_dialog() -> TestResult
 }
 
 #[test]
-fn the_critical_dialog_holds_a_game_under_the_home_menu_until_it_closes() -> TestResult {
+fn the_critical_dialog_holds_a_game_under_quick_access_until_it_closes() -> TestResult {
     for (answer, screen) in [
         (Action::Back, menu_over_game()),
         (Action::Accept, Screen::Playing),
@@ -11594,7 +11594,7 @@ fn an_adapter_removed_closes_what_its_networks_opened() -> NetworkResult {
 }
 
 #[test]
-fn a_wrong_password_under_the_quick_menu_is_asked_again() -> NetworkResult {
+fn a_wrong_password_under_quick_access_is_asked_again() -> NetworkResult {
     let home = secured("Home")?;
     let in_range = wifi(std::slice::from_ref(&home));
     let mut console = Console::on_networks(in_range.clone())?;
@@ -11608,7 +11608,7 @@ fn a_wrong_password_under_the_quick_menu_is_asked_again() -> NetworkResult {
 }
 
 #[test]
-fn the_sound_settings_change_the_volume_as_the_home_menu_does() -> TestResult {
+fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
     let volume = |percent| Volume {
         percent,
         muted: false,

@@ -15,9 +15,9 @@ from check import VERSION, atoms, implied
 SHELL, FIRST_BOOT, INSTALLER = "shell", "first-boot", "installer"
 SETUP = [SHELL, FIRST_BOOT, INSTALLER]
 
-ROOT, START, HOME_MENU, PLAYING = "Home Recent", "Boot", "HOME menu", "Playing"
+ROOT, START, QUICK_ACCESS, PLAYING = "Home Recent", "Boot", "Quick access", "Playing"
 ASLEEP, SHUTTING_DOWN = "Asleep", "Shutting down"
-MENU_IF_PLAYING = "home-menu-if-playing"
+MENU_IF_PLAYING = "quick-access-if-playing"
 REQUEST_SLEEP = "request sleep from logind"
 WAIT_NOTICE = "greyed: notice Wait until <operation> finishes"
 CLOSING = "greyed: notice <title> is closing"
@@ -115,7 +115,7 @@ def layer(id, template, spec, fresh="first", ret="stable-id", **kw):
 
 def dialog(id, spec, *actions, pending=False, **kw):
     """A T6 dialog that focuses its safe choice and closes with Cancel or B. A dialog that sends a power request
-    holds B, HOME and the quick menu while it is pending (`pending`), and Cancel is held with its other choices."""
+    holds B, HOME and quick access while it is pending (`pending`), and Cancel is held with its other choices."""
     kw.setdefault("back_hint", "Cancel")
     return layer(id, "T6", spec, "safe-choice", actions=[*actions, *(held(CANCEL) if pending else [CANCEL])], **kw)
 
@@ -137,7 +137,7 @@ def text_page_keys(**kw):
 def request(on, hint, kind, when=None, effect=None):
     """A power request, to logind (`sleep`, `power-off` or `restart`) or to systemd (`reset`): the
     prepare-for-sleep or prepare-for-shutdown event shows the result. The node that sends it holds B, HOME
-    and the quick menu until the answer, and lists its choices in `held`."""
+    and quick access until the answer, and lists its choices in `held`."""
     return accept(on, hint, when=when, request=kind, effect=effect or "request " + kind.replace("-", " "))
 
 
@@ -211,7 +211,7 @@ EVENTS = [
     GlobalEvent("update-stopped", [SHELL], target="Notice",
                 effect="Settings > System > System update opens Stopped"),
     GlobalEvent("notice", SETUP, target="Notice", effect="any other event that has a notice"),
-    GlobalEvent("level-key", SETUP, target="Level indicator", when="not home-menu-open"),
+    GlobalEvent("level-key", SETUP, target="Level indicator", when="not quick-access-open"),
     GlobalEvent("secondary-output", [SHELL], target="Companion", effect="an enabled output is not the primary"),
     GlobalEvent("display-changed", SETUP, target="Notice", when="picture-moved",
                 effect="a display connects or disconnects, or the lid changes which display shows the picture, and "
@@ -396,7 +396,7 @@ HOME = [
                           effect="the game cannot go on, though its unit may still run: a pause or resume failed, its "
                                  "picture is gone, the supervisor lost it, or home came to the front unasked. The "
                                  "shell makes sure that the unit ends; notice")]),
-    layer(HOME_MENU, "T5", "experience.md#the-home-menu", "fixed:row:Volume", "opener",
+    layer(QUICK_ACCESS, "T5", "experience.md#quick-access", "fixed:row:Volume", "opener",
           menu="close", phase=SETUP,
           actions=[*held(
               request("entry:Sleep", "Choose", "sleep", "sleep-available, not write-in-progress", REQUEST_SLEEP),
@@ -928,7 +928,7 @@ def node_lines(n):
 
 def render():
     meta = table("[meta]", [
-        ("version", VERSION), ("root", ROOT), ("start", START), ("home_menu", HOME_MENU), ("playing", PLAYING),
+        ("version", VERSION), ("root", ROOT), ("start", START), ("quick_access", QUICK_ACCESS), ("playing", PLAYING),
         ("writes", WRITES), ("sections", SECTIONS)])
     blocks = [HEADER + [""] + meta]
     blocks += [table("[[global_event]]", [

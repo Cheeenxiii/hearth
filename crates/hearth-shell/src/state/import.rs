@@ -561,12 +561,12 @@ impl Shell {
         &self.import
     }
 
-    /// Whether the Import screen shows, under the HOME menu or not.
+    /// Whether the Import screen shows, under quick access or not.
     pub fn import_open(&self) -> bool {
         matches!(
             self.screen,
             Screen::Import { .. }
-                | Screen::HomeMenu {
+                | Screen::QuickAccess {
                     over: MenuOver::Import { .. },
                     ..
                 }
@@ -584,11 +584,11 @@ impl Shell {
         vec![Effect::ReadFreeSpace]
     }
 
-    /// The Import screen gives way to home, under the HOME menu if it is
+    /// The Import screen gives way to home, under quick access if it is
     /// open.
     fn leave_import(&mut self) {
         match &mut self.screen {
-            Screen::HomeMenu { over, .. } => {
+            Screen::QuickAccess { over, .. } => {
                 *over = MenuOver::Home {
                     options: None,
                     dialog: None,
@@ -932,10 +932,10 @@ impl Shell {
         }
     }
 
-    /// Closes the dialog of the Import screen, under the HOME menu or not.
+    /// Closes the dialog of the Import screen, under quick access or not.
     fn dismiss_import_dialog(&mut self) {
         if let Screen::Import { dialog }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over: MenuOver::Import { dialog },
             ..
         } = &mut self.screen

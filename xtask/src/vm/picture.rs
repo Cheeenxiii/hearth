@@ -18,7 +18,7 @@ use super::scenario::{GAME_PICTURE, PANEL_ALONE_PICTURE, Scenario};
 const FLAT_SHARE: usize = 99;
 
 /// Percentage of the pixels in which two screens differ at least. Two pictures of the test
-/// game differ by its band, a tenth of the picture; the HOME menu changes over a third.
+/// game differ by its band, a tenth of the picture; quick access changes over a third.
 const SCREEN_CHANGE_SHARE: usize = 20;
 
 /// Percentage of a sampled region that must be as expected, so that a notice over the game
@@ -504,7 +504,7 @@ mod tests {
         upright(HOME, &[([6, 36, 160, 70], PANEL)])
     }
 
-    fn home_menu() -> Picture {
+    fn quick_access() -> Picture {
         upright(
             BLACK,
             &[([5, 0, 155, 10], [0x1e, 0x0d, 0]), ([0, 0, 59, 100], PANEL)],
@@ -540,7 +540,7 @@ mod tests {
             [Content::Background]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);
-        assert_eq!(accepted(&home_menu()), [Content::Screen]);
+        assert_eq!(accepted(&quick_access()), [Content::Screen]);
         assert_eq!(accepted(&game(BAND)), [Content::Screen, Content::Game]);
         // The band can take the colour of QEMU's text.
         assert_eq!(
@@ -663,7 +663,7 @@ mod tests {
     fn screens_differ_and_pictures_of_one_screen_do_not() {
         let screens = [
             game(BAND),
-            home_menu(),
+            quick_access(),
             home(),
             lower_screen(WHITE),
             both_screens(WHITE),

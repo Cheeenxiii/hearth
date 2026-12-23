@@ -81,7 +81,7 @@ The changes are written in the protocols with the engine, for the system `pc` on
 - **umu-launcher**: rejected in 0032.
 - **The system layer inside the image**: no preparation at the first start, but an overlay without privileges cannot copy up files of another user, and those of `/usr` belong to root.
 - **Telling a crash from the exit code, or from Wine's log**: ambiguous for the first, a text that changes for the second.
-- **Asking games to close (`WM_CLOSE`)**: a "Do you want to quit?" the player already answered in the HOME menu.
+- **Asking games to close (`WM_CLOSE`)**: a "Do you want to quit?" the player already answered in quick access.
 
 ## Consequences
 - The first Windows game started after an installation or an update of Hearth takes 8 to 20 s more.

@@ -635,11 +635,11 @@ impl Shell {
         vec![Effect::Network(Command::SetWired(!on))]
     }
 
-    /// The dialog about a network over Settings, under the HOME menu or not.
+    /// The dialog about a network over Settings, under quick access or not.
     fn network_dialog(&self) -> Option<Confirm> {
         match self.screen {
             Screen::Settings { dialog }
-            | Screen::HomeMenu {
+            | Screen::QuickAccess {
                 over: MenuOver::Settings { dialog },
                 ..
             } => dialog
@@ -651,7 +651,7 @@ impl Shell {
 
     fn show_network_dialog(&mut self, confirm: Option<Confirm>) {
         if let Screen::Settings { dialog }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over: MenuOver::Settings { dialog },
             ..
         } = &mut self.screen

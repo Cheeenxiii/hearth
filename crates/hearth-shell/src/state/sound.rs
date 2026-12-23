@@ -59,8 +59,8 @@ struct ProfilesScene {
 }
 
 impl Scene {
-    fn home_menu(&self) -> bool {
-        matches!(self.screen, Screen::HomeMenu { .. })
+    fn quick_access(&self) -> bool {
+        matches!(self.screen, Screen::QuickAccess { .. })
     }
 
     fn options(&self) -> bool {
@@ -77,16 +77,17 @@ impl Scene {
         matches!(
             self.screen,
             Screen::Launching(_)
-                | Screen::HomeMenu {
+                | Screen::QuickAccess {
                     over: MenuOver::Launching(_),
                     ..
                 }
         )
     }
 
-    /// Whether the HOME menu or the options of a game closed since.
+    /// Whether quick access or the options of a game closed since.
     fn closed_a_panel(&self, after: &Self) -> bool {
-        self.home_menu() && !after.home_menu() || self.options() && after.screen == Screen::HOME
+        self.quick_access() && !after.quick_access()
+            || self.options() && after.screen == Screen::HOME
     }
 
     /// Whether another element has the focus, on another screen or not.
@@ -201,7 +202,7 @@ impl Shell {
     }
 
     /// The sound of HOME or `quick`, from what it did since `before`: it goes
-    /// home, or opens or closes the HOME menu.
+    /// home, or opens or closes quick access.
     pub(super) fn home_answer(&self, before: &Scene, effects: &[Effect]) -> Option<Sound> {
         let after = self.scene();
         Self::layer_answer(before, &after, effects).or_else(|| {
@@ -228,7 +229,7 @@ impl Shell {
         {
             return Some(Sound::Boundary);
         }
-        (after.home_menu() && !before.home_menu()
+        (after.quick_access() && !before.quick_access()
             || after.power_menu.is_some() && before.power_menu.is_none())
         .then_some(Sound::PanelOpen)
     }

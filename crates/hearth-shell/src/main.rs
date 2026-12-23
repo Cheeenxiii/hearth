@@ -1,4 +1,4 @@
-//! hearth-shell: the home screen and HOME menu process of Hearth.
+//! hearth-shell: the home screen and quick access process of Hearth.
 //!
 //! The Qt event loop runs on the main thread, where the state machine
 //! lives; the game supervisor runs on its own thread and reports back

@@ -50,8 +50,8 @@ WindowContent {
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
     readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
-    // Whether a dialog or the HOME menu is over what the window shows.
-    readonly property bool layered: shell.screen === Shell.HomeMenu || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.powerFocus >= 0 || shell.criticalFocus >= 0
+    // Whether a dialog or quick access is over what the window shows.
+    readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.powerFocus >= 0 || shell.criticalFocus >= 0
 
     // The primary hint on a game.
     function playHint(game) {
@@ -450,12 +450,12 @@ WindowContent {
     CriticalBattery {
         shell: root.shell
         metrics: metrics
-        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame && !root.shell.noControllerOpen
+        here: root.shell.screen !== Shell.QuickAccess && !root.shell.layersOverGame && !root.shell.noControllerOpen
     }
 
     PowerMenu {
         shell: root.shell
         metrics: metrics
-        here: root.shell.screen !== Shell.HomeMenu && !root.shell.layersOverGame
+        here: root.shell.screen !== Shell.QuickAccess && !root.shell.layersOverGame
     }
 }
