@@ -121,7 +121,7 @@ place = "home/.local/share/heroes"
   - The rule of one origin below applies: a recipe from another source, or from a drive, that names it, at its installation or by an update, joins it after the same dialog.
 
 ### Player engines
-A recipe of `type = "engine"` also holds an `engine.toml`: it is the recipe of a player engine: a program that opens many games of the library. That file is the manifest of 0020 (`{content}`, `{save_dir}`, `import_dir`, `control`, declared systems). `recipe.toml` then has only `format`, `type`, `id`, which is the engine's and at most 32 characters, `revision`, `title`, equal to the engine's `name`, `version`, `licence`, `sources`, `build` and the downloads. These and the files under `program/` make `{engine_dir}`. An update replaces that directory and keeps `{engine_data}`. The `.hearth-engine` file stays, for an engine its author packs whole.
+A recipe of `type = "engine"` also holds an `engine.toml`: it is the recipe of a player engine: a program that opens many games of the library. That file is the manifest of 0020 (`{content}`, `{save_dir}`, `import_dir`, `control`, declared systems). `recipe.toml` then has only `format`, `type`, `id`, which is the engine's and at most 32 characters, `revision`, `title`, equal to the engine's `name`, `version`, `licence`, `sources`, `build` and the downloads. These and the files under `program/` make `{engine_dir}`. The `exec` of `engine.toml` also takes `{language}` and `{player}`, and `[settings.language]`, with the rules above. An update replaces that directory and keeps `{engine_data}`. The `.hearth-engine` file stays, for an engine its author packs whole.
 
 ### The engine `hearth-native`
 Native games and apps belong to the system `native`, run by one engine that Hearth ships and that knows none of them. It is the main process of the unit and serves [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml), as `hearth-pc` does, and shares its code for the layers, the syncs and the connection to the compositor.
@@ -229,4 +229,5 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - Programs published for Windows only that are worth having: the engine of 0037 has the same layers, so a later format could name it.
 - A game made for a USB accessory, which the sandbox does not give: a capability to decide for that kind of device, as 0020 says.
 - Back buttons, on the controllers that have them: the best place for an action, but not among the twelve that 0034 moves.
+- Programs that stop and wait for a text, and know it: they could ask Hearth for the keyboard, and learn whether the text was confirmed or cancelled. [0035](0035-on-screen-keyboard.md) has the player open it, since most programs do not say when a field wants text.
 - An app whose sound must go on behind the menus, such as music: it would need a rule for a program that is not in front.
