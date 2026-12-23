@@ -257,7 +257,7 @@ impl<'a> Copy<'a> {
         let cover = import::install_cover(candidate, archive.as_mut(), &staging).map_err(fail)?;
         self.checkpoint().map_err(fail)?;
         Ok(Staged {
-            id: GameId::of_files(data),
+            data,
             sha1: first_data.unwrap_or_default(),
             cover,
             staging: import::Staging::of(staging),
@@ -309,6 +309,13 @@ impl<'a> Copy<'a> {
                 import::copy(&mut source, &mut destination, size, interrupt, progress)
             }
             (At::Entry(_), None) => Err(CopyFailure::Damaged),
+            (At::Written(text), _) => import::copy(
+                &mut text.as_bytes(),
+                &mut destination,
+                size,
+                interrupt,
+                progress,
+            ),
         }
     }
 

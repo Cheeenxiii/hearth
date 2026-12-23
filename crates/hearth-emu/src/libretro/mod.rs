@@ -2,6 +2,7 @@
 
 mod controllers;
 mod core;
+mod drive;
 mod environment;
 mod ffi;
 mod hardware;
@@ -37,6 +38,19 @@ pub trait Frontend {
     fn set_rumble(&mut self, port: c_uint, effect: RumbleEffect, strength: u16) -> bool;
     /// The game turned its console off. The core is not run again.
     fn powered_off(&mut self);
+}
+
+/// The disc drive a core emulates. Discs count from 1.
+pub trait Drive {
+    /// How many discs the game has; 0 when the core changes none.
+    fn discs(&mut self) -> u32;
+    /// The disc in the drive.
+    fn disc(&mut self) -> u32;
+    /// Opens the lid and takes the disc out; whether the core did.
+    fn open(&mut self) -> bool;
+    /// Puts `disc` in the drive and closes the lid; whether the disc can be read. If it
+    /// cannot, the lid stays open.
+    fn close(&mut self, disc: u32) -> bool;
 }
 
 /// The motor a core drives.

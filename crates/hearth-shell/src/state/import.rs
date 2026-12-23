@@ -858,9 +858,7 @@ impl Shell {
                     copying.total = total;
                 }
             }
-            Report::Imported(game) => {
-                self.add_game(game);
-            }
+            Report::Imported(game) => return self.add_game(game),
             Report::Finished(report) => return self.import_ended(report),
         }
         Vec::new()

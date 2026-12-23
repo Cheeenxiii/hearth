@@ -10,7 +10,7 @@
 pub const IMAGE_NAME: &str = "game.bin";
 
 /// Bytes of user data in a sector, and of a whole raw sector.
-const DATA: usize = 2048;
+pub const DATA: usize = 2048;
 const RAW: usize = 2352;
 
 /// The sectors of the file system, whose layout is fixed.
@@ -20,7 +20,7 @@ const PATH_TABLE_LITTLE: usize = 18;
 const PATH_TABLE_BIG: usize = 19;
 const ROOT: usize = 20;
 const SYSTEM_CNF: usize = 21;
-const EXECUTABLE: usize = 22;
+pub const EXECUTABLE: usize = 22;
 
 /// The least a pressed disc lasts, 4 seconds.
 const SECTORS: usize = 300;

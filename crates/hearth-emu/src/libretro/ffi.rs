@@ -32,6 +32,7 @@ pub const ENVIRONMENT_SET_PERFORMANCE_LEVEL: c_uint = 8;
 pub const ENVIRONMENT_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const ENVIRONMENT_SET_PIXEL_FORMAT: c_uint = 10;
 pub const ENVIRONMENT_SET_INPUT_DESCRIPTORS: c_uint = 11;
+pub const ENVIRONMENT_SET_DISK_CONTROL_INTERFACE: c_uint = 13;
 pub const ENVIRONMENT_SET_HW_RENDER: c_uint = 14;
 pub const ENVIRONMENT_GET_VARIABLE: c_uint = 15;
 pub const ENVIRONMENT_SET_VARIABLES: c_uint = 16;
@@ -151,6 +152,21 @@ pub type SetRumbleStateFn =
 #[repr(C)]
 pub struct RumbleInterface {
     pub set_rumble_state: SetRumbleStateFn,
+}
+
+/// `struct retro_disk_control_callback`. An image index equal to the number of
+/// images stands for no disc.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DiskControlCallback {
+    pub set_eject_state: Option<unsafe extern "C" fn(ejected: bool) -> bool>,
+    pub get_eject_state: Option<unsafe extern "C" fn() -> bool>,
+    pub get_image_index: Option<unsafe extern "C" fn() -> c_uint>,
+    pub set_image_index: Option<unsafe extern "C" fn(index: c_uint) -> bool>,
+    pub get_num_images: Option<unsafe extern "C" fn() -> c_uint>,
+    pub replace_image_index:
+        Option<unsafe extern "C" fn(index: c_uint, info: *const GameInfo) -> bool>,
+    pub add_image_index: Option<unsafe extern "C" fn() -> bool>,
 }
 
 pub type HwGetCurrentFramebufferFn = unsafe extern "C" fn() -> usize;

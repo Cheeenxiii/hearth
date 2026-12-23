@@ -38,6 +38,14 @@ trait Game1 {
     fn fill_screen(&self) -> zbus::Result<bool>;
     #[zbus(property)]
     fn set_fill_screen(&self, value: bool) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn discs(&self) -> zbus::Result<u32>;
+    #[zbus(property)]
+    fn disc(&self) -> zbus::Result<u32>;
+    #[zbus(property)]
+    fn set_disc(&self, value: u32) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn disc_error(&self) -> zbus::Result<bool>;
 }
 
 /// A connection to an engine's control socket.
@@ -122,6 +130,26 @@ impl GameClient {
     /// with the value.
     pub fn set_fill_screen(&self, value: bool) -> zbus::Result<()> {
         zbus::block_on(self.proxy.set_fill_screen(value))
+    }
+
+    /// Reads the `Discs` property.
+    pub fn discs(&self) -> anyhow::Result<u32> {
+        zbus::block_on(self.proxy.discs()).context("cannot read Discs")
+    }
+
+    /// Reads the `Disc` property.
+    pub fn disc(&self) -> anyhow::Result<u32> {
+        zbus::block_on(self.proxy.disc()).context("cannot read Disc")
+    }
+
+    /// Writes `Disc`; returns when the engine has recorded the choice.
+    pub fn set_disc(&self, value: u32) -> zbus::Result<()> {
+        zbus::block_on(self.proxy.set_disc(value))
+    }
+
+    /// Reads the `DiscError` property.
+    pub fn disc_error(&self) -> anyhow::Result<bool> {
+        zbus::block_on(self.proxy.disc_error()).context("cannot read DiscError")
     }
 
     /// Starts listening for `PropertiesChanged` of `State`. Create the watch
