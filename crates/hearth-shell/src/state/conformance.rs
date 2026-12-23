@@ -22,9 +22,9 @@
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of the HOME menu, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
-//! with the System update page, the options of a game, the first boot, the
-//! idle timers, and the controllers that go and come back each have walks of
-//! their own.
+//! with the System update page, the options of a game, the first boot, a
+//! critical battery, the idle timers, and the controllers that go and come
+//! back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
@@ -39,6 +39,10 @@ use std::time::{Duration, SystemTime};
 use hearth_games::Exit;
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, STORAGE_RESERVE,
+};
+use hearth_wireless::network::{
+    Connection as Connecting, JoinFailure, Link, Network, NetworkId, Security, Signal, Ssid, Wifi,
+    Wired, WiredLink,
 };
 
 use super::settings::CLOCK_ROWS;
@@ -57,11 +61,17 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 49] = [
+const IMPLEMENTED: [&str; 55] = [
+    NETWORK_PAGE,
+    FORGET_NETWORK,
+    JOINING,
+    JOIN_FAILED,
+    TEXT_ENTRY,
     ABOUT,
     LANGUAGE,
     DATE_AND_TIME,
     "Asleep",
+    BATTERY_CRITICAL,
     BOOT,
     CHOOSE_BUTTON,
     CONFIRM_CLOSE,
@@ -111,7 +121,7 @@ const IMPLEMENTED: [&str; 49] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 21] = [
+const GAPS: [(&str, &str); 19] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
@@ -127,8 +137,6 @@ const GAPS: [(&str, &str); 21] = [
     (SETTINGS, "row:Games on the console"),
     (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
-    (SETTINGS, "row:network"),
-    (SETTINGS, "row:Other network"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
     (IMPORT_CHOOSE, "row:Manage storage"),
@@ -182,6 +190,8 @@ struct Plan {
     drives: bool,
     /// Whether the walk presses ≡; its games have buttons to place then.
     options: bool,
+    /// Whether the battery becomes critical and the charger is connected.
+    battery: bool,
     /// Whether each drive holds an update, and what it holds is not scanned
     /// for games.
     updates: bool,
@@ -190,11 +200,14 @@ struct Plan {
     /// Whether the only controller goes and comes back, and gamepads are
     /// paired meanwhile.
     controllers: bool,
+    /// Whether the console has a port for a cable and a Wi-Fi adapter, with
+    /// networks in range.
+    networks: bool,
 }
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 17] = [
+const PLANS: [Plan; 23] = [
     Plan {
         games: 2,
         first_boot: None,
@@ -205,9 +218,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -236,9 +251,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -257,9 +274,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -279,9 +298,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -304,9 +325,11 @@ const PLANS: [Plan; 17] = [
         system_row: true,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -322,9 +345,11 @@ const PLANS: [Plan; 17] = [
         system_row: true,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -352,9 +377,11 @@ const PLANS: [Plan; 17] = [
         system_row: true,
         drives: true,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -387,9 +414,11 @@ const PLANS: [Plan; 17] = [
         system_row: true,
         drives: true,
         options: false,
+        battery: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -422,9 +451,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: true,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -437,9 +468,11 @@ const PLANS: [Plan; 17] = [
         system_row: true,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -451,9 +484,11 @@ const PLANS: [Plan; 17] = [
         system_row: true,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
+        networks: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -466,9 +501,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: (ScreenOff::Never, SleepAfter::TenMinutes),
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -491,9 +528,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     Plan {
         games: 0,
@@ -509,9 +548,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: true,
         options: false,
+        battery: false,
         updates: false,
         timers: ATTENDED,
         controllers: false,
+        networks: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -528,9 +569,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
+        networks: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -544,9 +587,11 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
+        networks: false,
     },
     Plan {
         games: 1,
@@ -558,9 +603,145 @@ const PLANS: [Plan; 17] = [
         system_row: false,
         drives: false,
         options: false,
+        battery: false,
         updates: false,
         timers: DEFAULT_TIMERS,
         controllers: true,
+        networks: false,
+    },
+    // A critical battery: where the console can sleep, where it cannot, during
+    // a write, and in the first boot.
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 6,
+        displays: false,
+        can_sleep: false,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[
+            Start {
+                path: &IMPORT_COPIES,
+                node: IMPORT_COPY,
+                game_open: false,
+            },
+            Start {
+                path: &IMPORT_SUSPENDED,
+                node: IMPORT_COPY,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: true,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+    },
+    Plan {
+        games: 1,
+        first_boot: Some(Step::InterfaceSize),
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_SIZE,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+    },
+    // With no controller left, where it cannot sleep.
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &IDLE_STARTS,
+        depth: 5,
+        displays: false,
+        can_sleep: false,
+        system_row: false,
+        drives: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: DEFAULT_TIMERS,
+        controllers: true,
+        networks: false,
+    },
+    // Over the networks, one to join, one known and one the console cannot
+    // join, beside one that does not show its name.
+    Plan {
+        games: 1,
+        first_boot: None,
+        starts: &[Start {
+            path: &SETTINGS_NETWORK,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        system_row: true,
+        drives: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: true,
     },
 ];
 
@@ -635,6 +816,16 @@ const SETTINGS_OPEN: [Symbol; 3] = [
 ];
 /// Its rows of Language and region.
 const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
+/// Its rows of Network.
+const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     SETTINGS_OPEN,
     [
         Symbol::Move(Direction::Down),
@@ -741,6 +932,7 @@ const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
 const POWER_MENU: &str = "Power menu";
+const BATTERY_CRITICAL: &str = "Battery critical";
 const BOOT: &str = "Boot";
 const SHUTTING_DOWN: &str = "Shutting down";
 const NO_CONTROLLER: &str = "No-controller state";
@@ -754,6 +946,11 @@ const ABOUT: &str = "About";
 const RESET: &str = "Factory reset (explain)";
 const CONFIRM_RESET: &str = "Factory reset (confirm)";
 const LANGUAGE: &str = "Language page";
+const NETWORK_PAGE: &str = "Network page";
+const FORGET_NETWORK: &str = "Forget network";
+const JOINING: &str = "Joining network";
+const JOIN_FAILED: &str = "Join failed";
+const TEXT_ENTRY: &str = "Text entry";
 const DATE_AND_TIME: &str = "Date and time page";
 const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
 const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
@@ -1017,6 +1214,13 @@ impl Graph {
         self.nodes.get(id).is_some_and(|node| node.kind == kind)
     }
 
+    /// Whether `layer` opens over the HOME menu when the game shows.
+    fn opens_over_menu(&self, layer: &str) -> bool {
+        self.globals
+            .iter()
+            .any(|global| global.over_menu_if_playing && global.target.as_deref() == Some(layer))
+    }
+
     /// Shows `target` on top of `stack`, in place of another state of its
     /// flow, which stays behind it when B leads back there.
     fn show(&self, stack: &mut Vec<Entry>, target: &str) {
@@ -1123,6 +1327,7 @@ impl Element {
                     Section::Display => "Display",
                     Section::Sound => "Sound",
                     Section::Controllers => "Controllers",
+                    Section::Network => "Network",
                     Section::Region => "Language and region",
                     Section::System => "System",
                 },
@@ -1130,12 +1335,25 @@ impl Element {
         }
     }
 
-    fn setting(row: SettingsRow) -> Self {
+    /// The row of a network, which keeps its name wherever it is listed.
+    fn network(shell: &Shell, index: usize) -> Self {
+        let network = shell.networks().nth(index).map(|(network, _)| &network.id);
+        Self {
+            inner: true,
+            ..Self::listed("network", network, false)
+        }
+    }
+
+    fn setting(shell: &Shell, row: SettingsRow) -> Self {
+        if let SettingsRow::Network(index) = row {
+            return Self::network(shell, index);
+        }
         Self {
             class: match row.kind() {
                 RowKind::Value => Some("value"),
                 RowKind::Toggle => Some("toggle"),
-                RowKind::Page(_) | RowKind::TimeZones => None,
+                RowKind::Network => Some("network"),
+                RowKind::Page(_) | RowKind::TimeZones | RowKind::OtherNetwork => None,
             },
             inner: true,
             ..Self::named(
@@ -1151,6 +1369,10 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::WiredConnection => "Wired connection",
+                    SettingsRow::Wifi => "Wi-Fi",
+                    SettingsRow::Network(_) => "network",
+                    SettingsRow::OtherNetwork => "Other network",
                     SettingsRow::Language => "Language",
                     SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
@@ -1205,19 +1427,30 @@ fn view(shell: &Shell) -> View {
             Confirm::Close => (CONFIRM_CLOSE, "Close"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
+            Confirm::ForgetNetwork => (FORGET_NETWORK, "Forget"),
+            Confirm::Joining => (JOINING, ""),
+            Confirm::JoinFailed => (JOIN_FAILED, "Try again"),
         };
-        let confirm = Element::named("button", confirm);
-        let cancel = Element::named("button", "Cancel");
-        let focus = match dialog.focus {
-            DialogButton::Cancel => cancel.clone(),
-            DialogButton::Confirm => confirm.clone(),
+        let button = |button: &DialogButton| {
+            let name = match button {
+                DialogButton::Confirm => confirm,
+                DialogButton::Cancel if dialog.confirm == Confirm::JoinFailed => "Close",
+                DialogButton::Cancel => "Cancel",
+            };
+            Element::named("button", name)
         };
         View {
             node,
-            elements: vec![cancel, confirm],
-            focus: Some(focus),
+            elements: dialog.confirm.buttons().iter().map(button).collect(),
+            focus: Some(button(&dialog.focus)),
         }
     };
+    if let Some(dialog) = shell
+        .critical_dialog()
+        .filter(|_| shell.critical_dialog_in_front())
+    {
+        return critical_view(shell, dialog);
+    }
     if shell.no_controller().is_some() {
         return View {
             node: NO_CONTROLLER,
@@ -1235,6 +1468,13 @@ fn view(shell: &Shell) -> View {
             node: POWER_MENU,
             elements: shell.power_rows().into_iter().map(row).collect(),
             focus: shell.power_menu().map(row),
+        };
+    }
+    if shell.is_typing() {
+        return View {
+            node: TEXT_ENTRY,
+            elements: Vec::new(),
+            focus: None,
         };
     }
     match &shell.screen {
@@ -1311,6 +1551,32 @@ fn view(shell: &Shell) -> View {
                 focus: shell.menu_entry().map(entry),
             }
         }
+    }
+}
+
+fn critical_view(shell: &Shell, dialog: CriticalDialog) -> View {
+    let power = dialog.request.map(|request| match request {
+        PowerRequest::Sleep => "Sleep",
+        PowerRequest::Restart => "Restart",
+        PowerRequest::PowerOff => "Power off",
+    });
+    let dismiss = match power {
+        None => "OK",
+        Some(_) if shell.game_held() => "Keep playing",
+        Some(_) => "Close",
+    };
+    let elements = power
+        .into_iter()
+        .chain([dismiss])
+        .map(|name| Element::named("button", name))
+        .collect::<Vec<_>>();
+    View {
+        node: BATTERY_CRITICAL,
+        focus: match dialog.focus {
+            CriticalButton::Power(_) => elements.first().cloned(),
+            CriticalButton::Dismiss => elements.last().cloned(),
+        },
+        elements,
     }
 }
 
@@ -1425,6 +1691,24 @@ fn settings_view(shell: &Shell) -> View {
                 focus: Some(button(focused)),
             };
         }
+        Place::Network(focused) => {
+            let connected = shell
+                .focused_network()
+                .is_some_and(|(_, standing)| standing == Standing::Connected);
+            let row = |row| {
+                let name = match row {
+                    NetworkRow::Connection if connected => "Disconnect",
+                    NetworkRow::Connection => "Connect",
+                    NetworkRow::Forget => "Forget this network",
+                };
+                Element::named("row", name)
+            };
+            return View {
+                node: NETWORK_PAGE,
+                elements: NetworkRow::ALL.into_iter().map(row).collect(),
+                focus: Some(row(focused)),
+            };
+        }
         Place::Update => {
             let row = shell.system_update().row().map(|row| {
                 Element::named(
@@ -1465,17 +1749,19 @@ fn settings_view(shell: &Shell) -> View {
             };
         }
         Place::Sections => Some(Element::section(screen.section())),
-        Place::Rows => shell.settings_row().map(Element::setting),
+        Place::Rows => shell.settings_row().map(|row| Element::setting(shell, row)),
     };
-    let rows = Section::ALL
-        .into_iter()
+    let sections = Section::shown(shell.conditions());
+    let rows = sections
+        .iter()
         .flat_map(|section| section.rows(shell.conditions()));
     View {
         node: SETTINGS,
-        elements: Section::ALL
-            .into_iter()
+        elements: sections
+            .iter()
+            .copied()
             .map(Element::section)
-            .chain(rows.map(Element::setting))
+            .chain(rows.map(|row| Element::setting(shell, row)))
             .collect(),
         focus,
     }
@@ -1813,6 +2099,23 @@ struct Expect<'a> {
     update_ready: bool,
     /// The games turned on, and whether they fit.
     selection: (usize, bool),
+    networks: NetworkConditions,
+}
+
+/// What the graph asks of the networks.
+#[derive(Clone, Copy)]
+struct NetworkConditions {
+    /// Whether the section lists them: the rows of the other sections show
+    /// all along.
+    listed: bool,
+    /// Whether a switch of the device keeps the focused toggle off.
+    blocked: bool,
+    /// That of the focused row or of the page, or else one the console knows.
+    usable: bool,
+    known: bool,
+    secured: bool,
+    connected: bool,
+    name_missing: bool,
 }
 
 impl Expect<'_> {
@@ -1920,8 +2223,15 @@ impl Expect<'_> {
                 .is_some_and(|focus| focus.id == Element::controller(self.presser).id),
             // The network does not set the clock.
             "network-time" => false,
-            // The shell has no toggle of a radio.
-            "switch-blocked" => false,
+            "switch-blocked" => self.networks.blocked,
+            "wifi-on" => self.networks.listed,
+            "network-usable" => self.networks.usable,
+            "network-known" => self.networks.known,
+            "network-secured" => self.networks.secured,
+            "network-connected" => self.networks.connected,
+            "network-name-missing" => self.networks.name_missing,
+            // Nothing else asks for text yet.
+            "text-for-network" => true,
             // Settings shows no section without one.
             "section-has-focusable-row" => true,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
@@ -2264,7 +2574,23 @@ impl Expect<'_> {
             (Happening::Press, Symbol::Y) => self.press("Y"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
+            (Happening::OpenersGone, _) => self.openers_gone(),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
+        }
+    }
+
+    /// Every page and layer that closes with its opener does.
+    fn openers_gone(&self) -> Result<Outcome, String> {
+        let mut outcome = self.same();
+        loop {
+            let left = Expect {
+                stack: &outcome.stack,
+                ..*self
+            };
+            match left.event(&["opener-gone"])? {
+                Some(next) => outcome = next,
+                None => return Ok(outcome),
+            }
         }
     }
 
@@ -2309,6 +2635,13 @@ impl Expect<'_> {
         let entered = match edge.target.as_deref() {
             None => return Ok(self.same()),
             Some("pop" | "flow-opener") => Entered::Return,
+            Some(target) if target.starts_with("pop-to:") => {
+                let id = target.trim_start_matches("pop-to:");
+                while stack.last().is_some_and(|top| top.node != id) {
+                    stack.pop();
+                }
+                Entered::Return
+            }
             Some(target) => {
                 if edge.clears_stack {
                     clear(&mut stack, &self.graph.root);
@@ -2321,13 +2654,19 @@ impl Expect<'_> {
             }
         };
         if !kept.is_empty() {
+            let layer = &kept[0].node;
             // A game that maps under a layer shows under the HOME menu, if it
-            // can open there.
-            if stack
-                .last()
-                .is_some_and(|top| top.node == self.graph.playing)
-                && kept[0].node != self.graph.home_menu
-                && self.graph.node(&kept[0].node)?.menu != "none"
+            // can open there; one already there does under the layers that open
+            // over that menu.
+            let under_menu = if matches!(entered, Entered::Fresh) {
+                *layer != self.graph.home_menu && self.graph.node(layer)?.menu != "none"
+            } else {
+                self.graph.opens_over_menu(layer)
+            };
+            if under_menu
+                && stack
+                    .last()
+                    .is_some_and(|top| top.node == self.graph.playing)
             {
                 stack.push(Entry::new(&self.graph.home_menu));
             }
@@ -2363,12 +2702,26 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             .or(buttons().next())
             .map(|button| button.id.as_str())
     } else if rule == "safe-choice" {
+        let offers_sleep = view
+            .elements
+            .iter()
+            .any(|element| element.name == Some("Sleep"));
         return match &view.focus {
             Some(Element {
                 kind: "button",
                 name: Some("Back" | "Cancel" | "Keep"),
                 ..
             }) => Ok(()),
+            Some(Element {
+                kind: "button",
+                name: Some("Sleep"),
+                ..
+            }) => Ok(()),
+            Some(Element {
+                kind: "button",
+                name: Some("Close" | "Keep playing" | "OK"),
+                ..
+            }) if !offers_sleep => Ok(()),
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
         };
     } else if let Some(on) = rule.strip_prefix("fixed:") {
@@ -2486,6 +2839,11 @@ struct World {
     copying: Option<DriveId>,
     /// Whether the walk presses ≡.
     options: bool,
+    /// Whether the battery is critical; none on a console whose battery the
+    /// walk leaves alone.
+    battery_critical: Option<bool>,
+    /// Whether the player closed the dialog of this critical battery.
+    battery_answered: bool,
     /// Whether each drive holds an update.
     updates: bool,
     /// The drive an update is applied from.
@@ -2500,6 +2858,10 @@ struct World {
     /// The controller connected, on a console whose controllers go and come
     /// back.
     controller: Option<Option<u32>>,
+    /// What NetworkManager tells, on a console with the hardware for it.
+    network: Option<wireless::State>,
+    /// The name of the network that is looked for.
+    finding: Option<Ssid>,
 }
 
 /// A drive of the walk.
@@ -2715,9 +3077,36 @@ enum Symbol {
     /// The gamepad being paired is connected and pressed.
     GamepadAnswers,
     PairFailed,
+    /// The player types a text that the entry takes, and ends it.
+    Text,
+    /// The join under way ends well, or the name looked for is found.
+    Joined,
+    WrongPassword,
+    JoinFailed,
+    /// A switch of the device turns its radios off, or back on.
+    RadioSwitch,
+    /// The battery becomes critical, or the charger is connected.
+    Battery,
 }
 
-const SYMBOLS: [Symbol; 43] = [
+impl Symbol {
+    fn is_button(self) -> bool {
+        matches!(
+            self,
+            Self::A
+                | Self::OtherA
+                | Self::B
+                | Self::Home
+                | Self::Hold
+                | Self::Quick
+                | Self::Options
+                | Self::Y
+                | Self::Move(_)
+        )
+    }
+}
+
+const SYMBOLS: [Symbol; 49] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -2761,6 +3150,12 @@ const SYMBOLS: [Symbol; 43] = [
     Symbol::GamepadFound,
     Symbol::GamepadAnswers,
     Symbol::PairFailed,
+    Symbol::Text,
+    Symbol::Joined,
+    Symbol::WrongPassword,
+    Symbol::JoinFailed,
+    Symbol::RadioSwitch,
+    Symbol::Battery,
 ];
 
 /// What a symbol is in the graph.
@@ -2775,6 +3170,8 @@ enum Happening {
     /// The end of a game that the player did not ask for, by its name in the
     /// graph.
     GameEnd(&'static str),
+    /// What the rows on screen opened closes with them, if anything is open.
+    OpenersGone,
 }
 
 /// A state of the walk: the shell, the world around it and the graph's
@@ -2789,7 +3186,8 @@ struct State {
     world: World,
     stack: Vec<Entry>,
     behind_home: bool,
-    /// What happened to the game while asleep: it acts on waking.
+    /// What happened to the game while asleep, which acts on waking, and what
+    /// else a return to the shell leads to.
     asleep: Vec<Happening>,
     /// What the scan of a drive with games finds.
     found: Arc<Found>,
@@ -2829,9 +3227,9 @@ impl State {
             library,
             home,
             screen,
-            // No screen of the walk asks for text.
-            asked_text: _,
+            asked_text,
             settings_screen,
+            networks,
             first_boot,
             zone_lists,
             editor,
@@ -2850,6 +3248,7 @@ impl State {
             preferences,
             menu_entry,
             power_menu,
+            critical_dialog,
             pending,
             release_due,
             // None once `feed` returns: the scene shows at once.
@@ -2858,6 +3257,7 @@ impl State {
             sleep_available: _,
             volume: _,
             brightness: _,
+            battery,
             indicator: _,
             language,
             session,
@@ -2959,6 +3359,11 @@ impl State {
             (settings_screen.section(), settings_screen.place(), row)
         });
         settings_focus.hash(&mut hasher);
+        asked_text
+            .as_ref()
+            .map(|asked| asked.subject)
+            .hash(&mut hasher);
+        networks.hash_place(&mut hasher);
         let choices = (
             (language, chosen_language),
             preferences.ui_scale,
@@ -2984,6 +3389,8 @@ impl State {
         (no_controller.is_open(), no_controller.is_listening()).hash(&mut hasher);
         (no_controller.in_grace(), no_controller.prompt()).hash(&mut hasher);
         (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
+        let critical = critical_dialog.map(|it| (it.focus, it.request, it.over_power_menu));
+        (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         // The world tells the rest of the import.
@@ -3060,6 +3467,23 @@ impl State {
             updating: self.world.updating.is_some(),
             update_ready: self.world.update_ready,
             selection: (import.selection().0, import.selection_fits()),
+            networks: self.network_conditions(),
+        }
+    }
+
+    fn network_conditions(&self) -> NetworkConditions {
+        let focused = self.shell.focused_network();
+        let standing = focused.map(|(_, standing)| standing);
+        NetworkConditions {
+            listed: self.shell.networks().next().is_some(),
+            blocked: self.shell.settings_row() == Some(SettingsRow::Wifi)
+                && self.shell.wifi_blocked(),
+            usable: !matches!(standing, Some(Standing::NeedsAccount | Standing::TooOld)),
+            known: focused.is_none_or(|(network, _)| network.known),
+            secured: focused
+                .is_some_and(|(network, _)| network.id.security == Security::Passphrase),
+            connected: standing == Some(Standing::Connected),
+            name_missing: self.shell.join_error() == Some(JoinError::NameNotFound),
         }
     }
 
@@ -3107,6 +3531,8 @@ impl State {
             Some(SettingsRow::InterfaceSounds) => preferences.interface_sounds,
             Some(SettingsRow::Vibration) => preferences.vibration,
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
+            Some(SettingsRow::WiredConnection) => self.shell.wired().0,
+            Some(SettingsRow::Wifi) => self.shell.wifi_on(),
             _ => false,
         }
     }
@@ -3126,12 +3552,12 @@ impl State {
         if effects.contains(&Effect::StopImport) {
             self.copy_ends(ImportEnd::Interrupted(Interruption::Stopped));
         }
-        for effect in effects {
+        for effect in &effects {
             if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
                 self.handle(Input::Update(updates::Report::Found(Update {
-                    drive,
+                    drive: *drive,
                     version: UPDATE.into(),
                     source: PathBuf::new(),
                 })));
@@ -3146,6 +3572,11 @@ impl State {
                 configuration,
             }));
         }
+        for effect in effects {
+            if let Effect::Network(command) = effect {
+                self.network_command(command);
+            }
+        }
         if let Some(question) = self.world.question.take() {
             self.handle(match question {
                 Question::TimeZones => Input::TimeZones(TimeZones::clone(&self.zones)),
@@ -3159,6 +3590,134 @@ impl State {
                 },
             });
         }
+    }
+
+    /// NetworkManager carries `command` out: a join and a search by name go on
+    /// until a symbol ends them.
+    fn network_command(&mut self, command: wireless::Command) {
+        let Some(wireless::State {
+            wifi: Some(wifi),
+            wired: Some(wired),
+        }) = &mut self.world.network
+        else {
+            return;
+        };
+        match command {
+            wireless::Command::SetWifi(on) => {
+                wifi.enabled = on;
+                wifi.connection = None;
+            }
+            wireless::Command::SetWired(on) => wired.enabled = on,
+            wireless::Command::Find(ssid) => {
+                self.world.finding = Some(ssid);
+                return;
+            }
+            wireless::Command::Join { network, .. } => {
+                wifi.failure = None;
+                wifi.connection = Some(Connecting {
+                    network,
+                    link: Link::Connecting,
+                });
+            }
+            wireless::Command::CancelJoin => {
+                self.world.finding = None;
+                wifi.connection = None;
+            }
+            wireless::Command::Disconnect => wifi.connection = None,
+            wireless::Command::Forget(forgotten) => {
+                wifi.connection.take_if(|it| it.network == forgotten);
+                for network in &mut wifi.networks {
+                    network.known &= network.id != forgotten;
+                }
+            }
+            wireless::Command::Scan(_) => return,
+        }
+        self.report_networks();
+    }
+
+    fn report_networks(&mut self) {
+        let state = self.world.network.clone();
+        self.handle(Input::Network(wireless::Event::State(state)));
+    }
+
+    /// The network being joined.
+    fn joining(&self) -> Option<NetworkId> {
+        let connection = self
+            .world
+            .network
+            .as_ref()?
+            .wifi
+            .as_ref()?
+            .connection
+            .as_ref()?;
+        (connection.link == Link::Connecting).then(|| connection.network.clone())
+    }
+
+    /// The search by name or the join ends as `symbol` says.
+    fn join_ends(&mut self, symbol: Symbol) -> Option<Happening> {
+        if let Some(ssid) = self.world.finding.clone() {
+            let network = match symbol {
+                Symbol::Joined => Some(NetworkId {
+                    ssid: ssid.clone(),
+                    security: Security::Passphrase,
+                }),
+                Symbol::JoinFailed => None,
+                _ => return None,
+            };
+            self.world.finding = None;
+            let found = network.is_some();
+            self.handle(Input::Network(wireless::Event::Found { ssid, network }));
+            self.end_spinner();
+            return Some(Happening::Event(if found {
+                &["password-needed"]
+            } else {
+                &["join-failed"]
+            }));
+        }
+        let id = self.joining()?;
+        let wifi = self.world.network.as_mut()?.wifi.as_mut()?;
+        let failed = |reason| {
+            Some(JoinFailure {
+                network: id.clone(),
+                reason,
+            })
+        };
+        wifi.connection = None;
+        let event: &[&str] = match symbol {
+            Symbol::WrongPassword if id.security == Security::Passphrase => {
+                wifi.failure = failed(wireless::Failure::WrongPassphrase);
+                &["wrong-password"]
+            }
+            Symbol::JoinFailed => {
+                wifi.failure = failed(wireless::Failure::Other);
+                &["join-failed"]
+            }
+            Symbol::Joined => {
+                wifi.connection = Some(Connecting {
+                    network: id.clone(),
+                    link: Link::Connected,
+                });
+                match wifi.networks.iter_mut().find(|network| network.id == id) {
+                    Some(network) => network.known = true,
+                    None => wifi.networks.push(Network {
+                        id,
+                        signal: Some(Signal::Good),
+                        known: true,
+                    }),
+                }
+                &["network-joined"]
+            }
+            _ => return None,
+        };
+        self.report_networks();
+        self.end_spinner();
+        Some(Happening::Event(event))
+    }
+
+    /// The spinner of a join has shown for as long as it must.
+    fn end_spinner(&mut self) {
+        self.now += SPINNER_MINIMUM_MS;
+        self.handle(Input::Tick);
     }
 
     /// A of the controller `id`: the compositor tells first which one acts.
@@ -3354,25 +3913,36 @@ impl State {
     fn take(&mut self, symbol: Symbol) -> Option<Happening> {
         let asleep = self.shell.sleep == Sleep::Asleep;
         // Nothing presses a button.
-        if self.world.controller == Some(None)
-            && matches!(
-                symbol,
-                Symbol::A
-                    | Symbol::OtherA
-                    | Symbol::B
-                    | Symbol::Home
-                    | Symbol::Hold
-                    | Symbol::Quick
-                    | Symbol::Options
-                    | Symbol::Y
-                    | Symbol::Move(_)
-            )
-        {
+        if self.world.controller == Some(None) && symbol.is_button() {
             return None;
         }
         let in_first_boot = self.shell.first_boot().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
+        // The keys of text entry have tests of their own.
+        let typing = self.shell.is_typing();
         match symbol {
+            Symbol::A | Symbol::Move(_) if typing => return None,
+            Symbol::Text if asleep || !typing => return None,
+            Symbol::Text => {
+                for character in "password".chars() {
+                    self.handle(Input::Typing(text_entry::Input::Typed(character)));
+                }
+                self.handle(Input::Typing(text_entry::Input::Done));
+                return Some(Happening::Event(&["text-entered"]));
+            }
+            Symbol::Joined | Symbol::WrongPassword | Symbol::JoinFailed if asleep => return None,
+            Symbol::Joined | Symbol::WrongPassword | Symbol::JoinFailed => {
+                return self.join_ends(symbol);
+            }
+            Symbol::RadioSwitch if asleep => return None,
+            Symbol::RadioSwitch => {
+                let wifi = self.world.network.as_mut()?.wifi.as_mut()?;
+                wifi.hardware_blocked = !wifi.hardware_blocked;
+                wifi.connection = None;
+                self.world.finding = None;
+                self.report_networks();
+                return Some(Happening::OpenersGone);
+            }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
             Symbol::OtherA if view(&self.shell).node != FIRST_BOOT_CONTROLLER => return None,
             Symbol::OtherA => self.accept_of(CONTROLLERS[1]),
@@ -3402,21 +3972,23 @@ impl State {
                 Direction::Right => Action::Right,
             }),
             Symbol::Tick => {
-                self.now = self.now.max(self.shell.next_deadline_ms()?);
-                let unanswered = self
-                    .shell
-                    .pending
-                    .and_then(|pending| pending.until_ms)
-                    .is_some_and(|until| until <= self.now);
-                let spinner_due = self.shell.current_launch().is_some_and(
-                    |launch| matches!(launch.spinner, Spinner::Waiting { at } if at <= self.now),
-                );
-                let wait_over = self.shell.session.as_ref().is_some_and(|session| {
-                    matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= self.now)
-                });
+                let mut now = self.shell.next_deadline_ms()?;
+                // The seconds of the critical battery dialog lead nowhere
+                // before the last.
+                while self.due(now).is_none()
+                    && let Some(dialog) = self.shell.critical_dialog
+                    && dialog.next_second_ms(self.now) == Some(now)
+                {
+                    self.now = now;
+                    self.handle(Input::Tick);
+                    now = self.shell.next_deadline_ms()?;
+                }
+                self.now = self.now.max(now);
+                let due = self.due(self.now);
                 let no_controller = self.shell.no_controller().is_some();
+                let asked_before = self.world.request.is_some();
                 self.handle(Input::Tick);
-                let requested = self.world.request;
+                let asked = !asked_before && self.world.request.is_some();
                 if !self.shell.request_pending() {
                     self.world.request = None;
                 }
@@ -3424,15 +3996,10 @@ impl State {
                     Happening::Event(&["no-controller"])
                 } else if !asleep && !idle && self.shell.idle.is_idle() {
                     Happening::Event(&["idle"])
-                } else if !unanswered && requested.is_some() && self.world.request.is_none() {
+                } else if due.is_none() && asked && self.world.request.is_none() {
                     Happening::Event(&["sleep-timer"])
-                } else if unanswered {
-                    self.world.request = None;
-                    Happening::Event(&["request-refused"])
-                } else if spinner_due {
-                    Happening::Event(&["one-second"])
-                } else if wait_over {
-                    Happening::Event(&["game-failed"])
+                } else if let Some(event) = due {
+                    Happening::Event(event)
                 } else {
                     Happening::Unseen
                 });
@@ -3496,6 +4063,7 @@ impl State {
                     return None;
                 }
                 self.handle(Input::ShutdownCancelled);
+                self.asks_again();
                 return Some(Happening::Event(&["shutdown-cancelled"]));
             }
             Symbol::Display => {
@@ -3616,7 +4184,10 @@ impl State {
                 });
             }
             Symbol::GamepadFound => {
-                if !self.shell.awaits_controller() || self.pairing() {
+                // Under the critical battery dialog, the pairing shows nothing
+                // but in the layer.
+                let shows = idle || self.on_stack(NO_CONTROLLER);
+                if !self.shell.awaits_controller() || self.pairing() || !shows {
                     return None;
                 }
                 let gamepad = gamepad();
@@ -3655,6 +4226,7 @@ impl State {
                     return None;
                 }
                 self.handle(Input::Woke);
+                self.asks_again();
                 // The press that woke the console is past.
                 self.now += WAKE_SWALLOW_MS;
                 // Where none goes, the wait for the controllers changes only
@@ -3663,6 +4235,21 @@ impl State {
                     self.shell.no_controller.tick(self.now + GRACE_MS);
                 }
                 return Some(Happening::Event(&["wake"]));
+            }
+            Symbol::Battery => {
+                let critical = !self.world.battery_critical?;
+                self.world.battery_critical = Some(critical);
+                self.world.battery_answered = false;
+                self.handle(Input::Battery(Some(battery(critical))));
+                return Some(
+                    if critical && !asleep && self.shell.screen != Screen::ShuttingDown {
+                        Happening::Event(&["battery-critical"])
+                    } else if self.on_stack(BATTERY_CRITICAL) {
+                        Happening::Event(&["charger-connected"])
+                    } else {
+                        Happening::Unseen
+                    },
+                );
             }
             _ => {
                 let happening = self.feed_unit(symbol)?;
@@ -3679,6 +4266,42 @@ impl State {
         } else {
             Happening::Press
         })
+    }
+
+    /// The event that a deadline at `now_ms` is, if it is one.
+    fn due(&self, now_ms: u64) -> Option<&'static [&'static str]> {
+        let shell = &self.shell;
+        if let Some(pending) = shell.pending {
+            if pending.until_ms.is_some_and(|until| until <= now_ms) {
+                return Some(&["request-refused"]);
+            }
+        } else if shell
+            .critical_dialog
+            .is_some_and(|dialog| dialog.due(now_ms).is_some())
+        {
+            return Some(&["countdown-end"]);
+        }
+        if shell
+            .current_launch()
+            .is_some_and(|launch| matches!(launch.spinner, Spinner::Waiting { at } if at <= now_ms))
+        {
+            return Some(&["one-second"]);
+        }
+        shell
+            .session
+            .as_ref()
+            .is_some_and(|session| {
+                matches!(session.stopping, Some(AfterStop::Start { by, .. }) if by <= now_ms)
+            })
+            .then_some(&["game-failed"])
+    }
+
+    /// A battery still critical opens its dialog again after what `Asleep` or
+    /// `Shutting down` led to.
+    fn asks_again(&mut self) {
+        if self.world.battery_critical == Some(true) && !self.world.battery_answered {
+            self.asleep.push(Happening::Event(&["battery-critical"]));
+        }
     }
 
     /// As [`State::take`], for what happens to the game unit.
@@ -3759,6 +4382,20 @@ impl State {
     }
 }
 
+/// The console's battery, critical or on its charger.
+fn battery(critical: bool) -> Battery {
+    let (charge, warning) = if critical {
+        (Charge::Discharging, Warning::Critical)
+    } else {
+        (Charge::Charging, Warning::None)
+    };
+    Battery {
+        percent: 5,
+        charge,
+        warning,
+    }
+}
+
 /// What the compositor says of the controller `id`, the first player, that
 /// connects over Bluetooth at `address` or by cable.
 fn connected(id: u32, address: Option<String>) -> impl Iterator<Item = ControllerEvent> {
@@ -3786,6 +4423,38 @@ fn gamepad() -> bluetooth::Device {
         connected: false,
         trusted: false,
     }
+}
+
+/// The networks of the walk, Wi-Fi being on.
+fn networks() -> Result<wireless::State, String> {
+    let network = |name: &str, security, known| {
+        Ok::<_, String>(Network {
+            id: NetworkId {
+                ssid: Ssid::new(name).map_err(|error| error.to_string())?,
+                security,
+            },
+            signal: Some(Signal::Good),
+            known,
+        })
+    };
+    Ok(wireless::State {
+        wifi: Some(Wifi {
+            enabled: true,
+            hardware_blocked: false,
+            networks: vec![
+                network("Known", Security::Passphrase, true)?,
+                network("New", Security::Passphrase, false)?,
+                network("Open", Security::Open, false)?,
+                network("Company", Security::Enterprise, false)?,
+            ],
+            connection: None,
+            failure: None,
+        }),
+        wired: Some(Wired {
+            enabled: false,
+            link: WiredLink::Unplugged,
+        }),
+    })
 }
 
 /// The result of a walk.
@@ -3902,6 +4571,13 @@ fn walk(
     } else {
         shell.handle(0, Input::Keyboard(KEYBOARD));
     }
+    let network = plan.networks.then(networks).transpose()?;
+    if let Some(state) = &network {
+        shell.handle(
+            0,
+            Input::Network(wireless::Event::State(Some(state.clone()))),
+        );
+    }
     // The first A is no longer swallowed, and no controller is waited for.
     let now = shell.accept_from_ms.unwrap_or_default() + GRACE_MS;
     shell.handle(now, Input::Tick);
@@ -3922,8 +4598,10 @@ fn walk(
             system_row: plan.system_row,
             drives: plan.drives.then(Vec::new),
             options: plan.options,
+            battery_critical: plan.battery.then_some(false),
             updates: plan.updates,
             controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
+            network,
             ..World::default()
         },
         behind_home: false,
@@ -4049,9 +4727,8 @@ fn settle_root(graph: &Graph, shell: &Shell, stack: &mut [Entry]) -> Result<(), 
     Ok(())
 }
 
-/// The open game runs while it is in front of an awake console that something
-/// drives, and only then.
-/// What happens to it during a sleep waits for the wake.
+/// The open game runs only while it is in front of an awake console that
+/// something drives, with no critical battery dialog open. What happens to it during a sleep waits for the wake.
 fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let Some(unit) = &state.world.unit else {
         return Ok(());
@@ -4068,8 +4745,10 @@ fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
         // It goes on, or stays paused, until they are back.
         return Ok(());
     }
-    let runs =
-        state.shell.screen.shows_the_game() && !asleep && state.shell.no_controller().is_none();
+    let runs = state.shell.screen.shows_the_game()
+        && !asleep
+        && state.shell.critical_dialog.is_none()
+        && state.shell.no_controller().is_none();
     if state.world.open().is_some() && unit.paused == runs {
         return Err(format!("the game paused: {}, wrongly", unit.paused));
     }
@@ -4111,8 +4790,14 @@ fn step(
         ));
     }
     let mut outcome = expect.outcome(happening, symbol)?;
-    let later = if symbol == Symbol::Wake {
+    let later = if matches!(symbol, Symbol::Wake | Symbol::ShutdownCancelled) {
         std::mem::take(&mut next.asleep)
+    } else if symbol == Symbol::Battery
+        && next.shell.no_controller().is_some()
+        && !state.on_stack(NO_CONTROLLER)
+    {
+        // It waited for the dialog to close.
+        vec![Happening::Event(&["no-controller"])]
     } else {
         // The result of a scan that has ended replaces Reading at once.
         outcome
@@ -4159,6 +4844,18 @@ fn step(
     // A HOME menu that loses its focused entry with the game shows as if
     // opened anew.
     let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
+    if symbol == Symbol::Joined && after.node == SETTINGS {
+        // The row of the network joined takes the focus.
+        let joined = next
+            .shell
+            .networks()
+            .position(|(_, standing)| standing == Standing::Connected);
+        let row = joined.map(|index| Element::network(&next.shell, index));
+        top.focus = row.map(|row| Focused {
+            id: row.id,
+            primary: false,
+        });
+    }
     match outcome.entered {
         Entered::Fresh => check_fresh(&node.fresh, &after),
         Entered::Return if top.cleared => check_fresh(&node.fresh, &after),
@@ -4205,6 +4902,10 @@ fn step(
     .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;
     top.focus = Focused::of(&after);
     top.cleared = false;
+    let asks = |stack: &[Entry]| stack.iter().any(|entry| entry.node == BATTERY_CRITICAL);
+    if matches!(happening, Happening::Press) && asks(&state.stack) && !asks(&stack) {
+        next.world.battery_answered = true;
+    }
     settle_root(graph, &next.shell, &mut stack)
         .map_err(|error| format!("{symbol:?}, home under `{}`: {error}", after.node))?;
     next.stack = stack;

@@ -264,11 +264,25 @@ QtObject {
         return surround === Shell.BlurredPicture ? qsTr("Blurred picture") : qsTr("Black bars");
     }
 
-    function entryTitle(subject) {
-        if (subject === TextEntryView.Password)
+    readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
+
+    // `network` is the name of the network that the player joins.
+    function entryTitle(subject, network) {
+        switch (subject) {
+        case TextEntryView.Password:
             return qsTr("Password");
-        //: The title of the screen where the player types a name.
-        return qsTr("Name");
+        case TextEntryView.NetworkPassword:
+            //: %1 is the name of a Wi-Fi network.
+            return qsTr("Password for %1").arg(network);
+        case TextEntryView.WrongPassword:
+            //: %1 is the name of a Wi-Fi network.
+            return qsTr("Wrong password for %1").arg(network);
+        case TextEntryView.NetworkName:
+            return qsTr("Network name");
+        default:
+            //: The title of the screen where the player types a name.
+            return qsTr("Name");
+        }
     }
 
     // What a key of the on-screen keyboard reads when it is not a character.
@@ -401,8 +415,9 @@ QtObject {
         }
     }
 
-    // `name` is the game's title, the display's name or a version; `count` and
-    // `others` are games, or `count` is a player number.
+    // `name` is the game's title, the display's name, the battery's percentage
+    // or a version; `count` and `others` are games, or `count` is a player
+    // number.
     function notice(kind, name, count, others) {
         switch (kind) {
         case Shell.GamesToImport:
@@ -506,12 +521,29 @@ QtObject {
             return qsTr("Now showing on %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
+        case Shell.BatteryLow:
+            //: %1 is a percentage.
+            return qsTr("Battery low: %1 %").arg(name);
+        case Shell.BatteryAlmostEmpty:
+            //: %1 is a percentage.
+            return qsTr("Battery almost empty: %1 %").arg(name);
+        case Shell.Charging:
+            //: %1 is a percentage.
+            return qsTr("Charging: %1 %").arg(name);
+        case Shell.Charged:
+            return qsTr("Battery charged");
         case Shell.ControllerConnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 connected").arg(count);
         case Shell.ControllerDisconnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 disconnected").arg(count);
+        case Shell.NetworkNeedsAccount:
+            return qsTr("The console can't join a network that needs a user account");
+        case Shell.NetworkTooOld:
+            return qsTr("The console can't join a network whose protection is too old");
+        case Shell.WifiBlocked:
+            return wifiBlocked;
         default:
             return "";
         }

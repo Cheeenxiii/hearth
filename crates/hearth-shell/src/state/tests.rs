@@ -6,9 +6,13 @@ use std::sync::Arc;
 
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE};
-
 use hearth_wireless::bluetooth::{self, DeviceId};
+use hearth_wireless::network::{
+    Command, JoinFailure, Link, Network, NetworkId, Passphrase, Refusal, Security, Signal, Ssid,
+    State, Wifi, Wired, WiredLink,
+};
 
+use super::battery::CRITICAL_COUNT_MS;
 use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
 use crate::drives::{Drive, DriveId};
@@ -217,7 +221,8 @@ impl Console {
                 | Subject::Drive(_)
                 | Subject::Update
                 | Subject::UpdateOn(_)
-                | Subject::Controller(_) => None,
+                | Subject::Controller(_)
+                | Subject::Battery => None,
             })
             .collect()
     }
@@ -6266,6 +6271,19 @@ fn a_game_that_comes_to_the_front_drops_a_held_home() -> TestResult {
 }
 
 #[test]
+fn a_game_that_the_charger_gives_back_drops_a_held_home() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.input(Input::Pressed(Action::Guide));
+    console.input(battery(5, Charge::Charging, Warning::None));
+    console.wait(HOME_HOLD_MS);
+    console.input(Input::Released(Action::Guide));
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
 fn a_game_that_starts_under_the_menu_keeps_a_held_home() -> TestResult {
     let pressed_under_the_menu = || -> Result<Console, InvalidGameId> {
         let mut console = launching(2)?;
@@ -8670,5 +8688,992 @@ fn the_power_key_opens_no_menu_that_nobody_can_use() -> TestResult {
     console.input(Input::SleepAvailable(false));
     assert_eq!(power_key(&mut console), []);
     assert_eq!(console.shell.power_menu(), None);
+    Ok(())
+}
+
+fn battery(percent: u8, charge: Charge, warning: Warning) -> Input {
+    Input::Battery(Some(Battery {
+        percent,
+        charge,
+        warning,
+    }))
+}
+
+#[test]
+fn during_a_game_the_battery_warns_and_the_charger_only_withdraws_the_warning() -> TestResult {
+    let kinds = |console: &Console| -> Vec<NoticeKind> {
+        let notices = console.shell.notices().iter();
+        notices.map(|notice| notice.kind.clone()).collect()
+    };
+    let mut console = Console::new(20)?;
+    console.input(battery(16, Charge::Discharging, Warning::None));
+    console.play(0, UNIT);
+    console.input(battery(15, Charge::Discharging, Warning::Low));
+    assert_eq!(kinds(&console), [NoticeKind::BatteryLow(15)]);
+    assert_eq!(console.shell.sound(), None);
+    console.input(battery(15, Charge::Charging, Warning::None));
+    assert_eq!(kinds(&console), []);
+
+    console.press(Action::Guide);
+    console.input(battery(15, Charge::Discharging, Warning::Low));
+    assert_eq!(console.shell.sound(), Some(Sound::Notice));
+    console.input(battery(15, Charge::Charging, Warning::None));
+    assert_eq!(kinds(&console), [NoticeKind::Charging(15)]);
+    console.input(Input::Battery(None));
+    assert_eq!(console.shell.battery(), None);
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_pauses_the_game_and_counts_down_to_a_sleep() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.play(0, UNIT);
+    let effects = console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    let focus = |console: &Console| console.shell.critical_dialog().map(|dialog| dialog.focus);
+    assert_eq!(
+        focus(&console),
+        Some(CriticalButton::Power(PowerRequest::Sleep))
+    );
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    console.wait(1000);
+    assert_eq!(console.shell.critical_seconds(), Some(59));
+
+    let asked = [Effect::Request(PowerRequest::Sleep)];
+    assert_eq!(console.wait(CRITICAL_COUNT_MS - 1000), asked);
+    assert_eq!(console.press(Action::Back), []);
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(
+        console.shell.critical_seconds(),
+        Some(60),
+        "it counts again"
+    );
+    assert_eq!(console.press(Action::Accept), asked);
+
+    console.input(Input::GoingToSleep);
+    assert_eq!(console.shell.critical_dialog(), None);
+    console.wait(CRITICAL_COUNT_MS);
+    console.input(Input::Woke);
+    assert_eq!(console.shell.critical_seconds(), Some(60), "it asks again");
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_lights_the_screen_for_its_dialog() -> TestResult {
+    let mut console = left_alone()?;
+    console.wait(2 * MINUTE_MS);
+    console.lights();
+    console.input(battery(14, Charge::Discharging, Warning::Low));
+    assert_eq!(console.lights(), [], "a notice leaves the screen off");
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Back);
+    assert_eq!(console.shell.critical_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn a_closed_critical_dialog_leaves_the_rest_of_the_discharge_to_notices() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.play(0, UNIT);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Right);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert!(console.shell.notices().is_empty());
+
+    console.input(battery(4, Charge::Discharging, Warning::Critical));
+    assert_eq!(console.shell.critical_dialog(), None);
+    assert_eq!(console.screen(), &Screen::Playing);
+    let kinds = console.shell.notices().iter().map(|notice| &notice.kind);
+    assert!(kinds.eq([&NoticeKind::BatteryAlmostEmpty(4)]));
+
+    console.input(battery(4, Charge::Charging, Warning::None));
+    console.input(battery(4, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog().is_some(), "a new discharge");
+    let effects = console.input(battery(4, Charge::Charging, Warning::None));
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.shell.critical_dialog(), None);
+    assert_eq!(console.screen(), &Screen::Playing);
+    let kinds = console.shell.notices().iter().map(|notice| &notice.kind);
+    assert!(kinds.eq([&NoticeKind::Charging(4)]));
+    Ok(())
+}
+
+#[test]
+fn a_console_that_cannot_sleep_offers_to_power_off_but_does_not_focus_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(false));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    let focus = |console: &Console| console.shell.critical_dialog().map(|dialog| dialog.focus);
+    assert_eq!(focus(&console), Some(CriticalButton::Dismiss));
+    assert_eq!(
+        console.wait(CRITICAL_COUNT_MS),
+        [Effect::Request(PowerRequest::PowerOff)]
+    );
+
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(CRITICAL_COUNT_MS - 1000);
+    console.input(Input::SleepAvailable(false));
+    assert_eq!(focus(&console), Some(CriticalButton::Dismiss));
+    assert_eq!(console.shell.critical_seconds(), Some(60), "a power off");
+    console.input(Input::SleepAvailable(true));
+    assert_eq!(
+        focus(&console),
+        Some(CriticalButton::Power(PowerRequest::Sleep))
+    );
+    Ok(())
+}
+
+#[test]
+fn nothing_held_reaches_the_critical_dialog_nor_what_is_under_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::Pressed(Action::Right));
+    console.input(Input::Pressed(Action::Guide));
+    let focus = console.shell.home().recent_focus;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.input(Input::Released(Action::Guide));
+    console.wait(1000);
+    let dialog = console.shell.critical_dialog();
+    assert_eq!(
+        dialog.map(|dialog| dialog.focus),
+        Some(CriticalButton::Power(PowerRequest::Sleep))
+    );
+
+    console.input(Input::Pressed(Action::Right));
+    console.input(battery(5, Charge::Charging, Warning::None));
+    console.wait(1000);
+    assert_eq!(console.shell.home().recent_focus, focus);
+
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.input(Input::Pressed(Action::Right));
+    console.press(Action::Accept);
+    assert_eq!(console.shell.critical_dialog(), None);
+    console.wait(1000);
+    assert_eq!(console.shell.home().recent_focus, focus);
+    Ok(())
+}
+
+#[test]
+fn a_press_meant_for_a_refused_sleep_does_not_close_the_critical_dialog() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    assert!(console.shell.request_pending());
+    console.input(Input::SleepAvailable(false));
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    console.press(Action::Accept);
+    assert!(console.shell.critical_dialog().is_some());
+    Ok(())
+}
+
+#[test]
+fn the_charger_leaves_nothing_that_waits_for_the_critical_dialog() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(CRITICAL_COUNT_MS);
+    assert!(console.shell.request_pending());
+    console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(!console.shell.request_pending());
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::HOME, "meant for the dialog");
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(console.sound(Action::Accept), Some(Sound::Launch));
+    Ok(())
+}
+
+#[test]
+fn the_critical_dialog_holds_a_game_under_the_home_menu_until_it_closes() -> TestResult {
+    for (answer, screen) in [
+        (Action::Back, menu_over_game()),
+        (Action::Accept, Screen::Playing),
+    ] {
+        let mut console = Console::new(20)?;
+        console.input(Input::SleepAvailable(true));
+        console.play(0, UNIT);
+        console.press(Action::Quick);
+        let effects = console.input(battery(5, Charge::Discharging, Warning::Critical));
+        assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+        assert_eq!(console.screen(), &menu_over_game());
+        console.wait(ACCEPT_SWALLOW_MS);
+        console.press(Action::Right);
+        let effects = console.press(answer);
+        assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn home_leaves_a_game_that_the_critical_dialog_holds_paused() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    let effects = console.press(Action::Guide);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.critical_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_cuts_no_import_short() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.input(Input::SleepAvailable(true));
+    console.copy(&three_games()?);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    let request = |console: &Console| {
+        let dialog = console.shell.critical_dialog();
+        dialog.map(|dialog| dialog.request)
+    };
+    assert_eq!(request(&console), Some(None));
+    assert_eq!(console.shell.critical_seconds(), None);
+    assert_eq!(console.wait(2 * CRITICAL_COUNT_MS), []);
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(request(&console), Some(Some(PowerRequest::Sleep)));
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    Ok(())
+}
+
+#[test]
+fn the_count_of_the_critical_dialog_stands_still_until_logind_answers() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(10_000);
+    console.press(Action::Accept);
+    console.wait(5000);
+    console.input(Input::Brightness(Some(50)));
+    assert_eq!(console.shell.critical_seconds(), Some(50));
+    console.input(Input::RequestRefused(PowerRequest::Sleep));
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    Ok(())
+}
+
+#[test]
+fn the_critical_dialog_waits_for_the_first_screen() -> TestResult {
+    let mut shell = Shell::new(Settings::default());
+    shell.handle(0, Input::Recovered(None));
+    shell.handle(0, battery(5, Charge::Discharging, Warning::Critical));
+    shell.handle(0, Input::LibraryOpened(library(3)?));
+    assert_eq!(shell.critical_dialog(), None);
+    shell.handle(0, Input::ScreenReady);
+    assert!(shell.critical_dialog().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_console_without_a_controller_asks_for_one_after_the_critical_dialog() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    let effects = console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.unplug_keyboard(), [LISTEN]);
+    assert_eq!(console.prompt(), None);
+
+    let effects = console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.prompt().is_some());
+    let effects = console.connect(1, None);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_controller_answers_the_critical_dialog_that_opened_without_one() -> TestResult {
+    let mut console = Console::without_controller(20)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    assert!(console.prompt().is_some(), "under it");
+
+    console.connect(1, None);
+    assert_eq!(console.prompt(), None);
+    assert!(console.shell.critical_dialog_in_front());
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Back);
+    assert_eq!(console.shell.critical_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn the_critical_dialog_and_the_no_controller_layer_pause_a_game_once() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    let mut effects = console.unplug_keyboard();
+    effects.extend(console.input(battery(5, Charge::Discharging, Warning::Critical)));
+    assert!(console.shell.critical_dialog_in_front());
+    effects.extend(console.input(battery(5, Charge::Charging, Warning::None)));
+    assert!(console.prompt().is_some());
+    effects.extend(console.connect(1, None));
+    effects.retain(|effect| matches!(effect, Effect::PauseGame | Effect::ResumeGame));
+    assert_eq!(effects, [Effect::PauseGame, Effect::ResumeGame]);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_the_critical_dialog_paused_waits_for_interrupted_controllers() -> TestResult {
+    let mut console = Console::starting(20)?;
+    console.connect(1, None);
+    console.wait(GRACE_MS);
+    console.play(0, UNIT);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    let effects = console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.prompt(), None);
+    assert!(console.connect(2, None).contains(&Effect::ResumeGame));
+    Ok(())
+}
+
+#[test]
+fn a_gamepad_paired_behind_the_critical_dialog_answers_it_from_its_second_press() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::Bluetooth(bluetooth::Event::Adapter(
+        bluetooth::Adapter::On,
+    )));
+    console.input(Input::SleepAvailable(true));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert_eq!(console.unplug_keyboard(), [LISTEN]);
+    console.starts_pairing(GAMEPAD);
+    console.is_paired(GAMEPAD, &[GAMEPAD]);
+    console.connect(1, Some(GAMEPAD));
+    console.controller(ControllerEvent::Active { id: 1 });
+    console.wait(ACCEPT_SWALLOW_MS);
+
+    let asked = Effect::Request(PowerRequest::Sleep);
+    let effects = console.press(Action::Accept);
+    assert!(effects.contains(&keep(GAMEPAD)), "{effects:?}");
+    assert!(!effects.contains(&asked), "{effects:?}");
+    assert!(console.shell.critical_dialog_in_front());
+    assert_eq!(console.press(Action::Accept), [asked]);
+    Ok(())
+}
+
+#[test]
+fn a_wake_without_a_controller_asks_about_the_critical_battery_first() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::SleepAvailable(true));
+    console.play(0, UNIT);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.unplug_keyboard();
+    console.input(Input::GoingToSleep);
+    let mut effects = console.input(Input::Woke);
+    assert!(console.shell.critical_dialog_in_front());
+    effects.extend(console.wait(GRACE_MS));
+    assert_eq!(console.prompt(), None);
+    effects.extend(console.input(battery(5, Charge::Charging, Warning::None)));
+    assert!(console.prompt().is_some());
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.connect(1, None).contains(&Effect::ResumeGame));
+    Ok(())
+}
+
+#[test]
+fn the_count_that_starts_after_an_import_lights_the_screen() -> ImportResult {
+    let mut console = left_alone()?;
+    console.copy(&three_games()?);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.wait(3 * MINUTE_MS);
+    assert_eq!(
+        console.lights(),
+        [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
+    );
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(console.shell.critical_seconds(), Some(60));
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    Ok(())
+}
+
+type NetworkResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn network(name: &str, security: Security, signal: Option<Signal>) -> NetworkResult<Network> {
+    let ssid = Ssid::new(name)?;
+    Ok(Network {
+        id: NetworkId { ssid, security },
+        signal,
+        known: false,
+    })
+}
+
+fn secured(name: &str) -> NetworkResult<Network> {
+    network(name, Security::Passphrase, Some(Signal::Good))
+}
+
+fn known(name: &str, signal: Option<Signal>) -> NetworkResult<Network> {
+    Ok(Network {
+        known: true,
+        ..network(name, Security::Passphrase, signal)?
+    })
+}
+
+fn wifi(networks: &[Network]) -> Wifi {
+    Wifi {
+        enabled: true,
+        hardware_blocked: false,
+        networks: networks.to_vec(),
+        connection: None,
+        failure: None,
+    }
+}
+
+fn join_command(network: &Network, passphrase: Option<&str>) -> NetworkResult<Effect> {
+    Ok(Effect::Network(Command::Join {
+        network: network.id.clone(),
+        passphrase: passphrase.map(Passphrase::new).transpose()?,
+    }))
+}
+
+impl Console {
+    /// Settings, on the rows of the Network section.
+    fn on_networks(wifi: Wifi) -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(1)?;
+        console.wifi(wifi);
+        console.open_settings();
+        while console.place().0 != Section::Network {
+            console.press(Action::Down);
+        }
+        console.press(Action::Right);
+        Ok(console)
+    }
+
+    fn network_event(&mut self, event: wireless::Event) -> Vec<Effect> {
+        self.input(Input::Network(event))
+    }
+
+    fn wifi(&mut self, wifi: Wifi) -> Vec<Effect> {
+        self.network_event(wireless::Event::State(Some(State {
+            wifi: Some(wifi),
+            wired: None,
+        })))
+    }
+
+    /// The state once `network` could not be joined.
+    fn join_fails(
+        &mut self,
+        mut wifi: Wifi,
+        network: &Network,
+        reason: wireless::Failure,
+    ) -> Vec<Effect> {
+        wifi.failure = Some(JoinFailure {
+            network: network.id.clone(),
+            reason,
+        });
+        self.join_event(wireless::Event::State(Some(State {
+            wifi: Some(wifi),
+            wired: None,
+        })))
+    }
+
+    /// An answer to a join, once the spinner has shown long enough.
+    fn join_event(&mut self, event: wireless::Event) -> Vec<Effect> {
+        let mut effects = self.network_event(event);
+        effects.extend(self.wait(SPINNER_MINIMUM_MS));
+        effects
+    }
+
+    /// The state once `network` is joined.
+    fn is_joined(&mut self, mut wifi: Wifi, network: &Network) -> Vec<Effect> {
+        for listed in &mut wifi.networks {
+            listed.known |= listed.id == network.id;
+        }
+        wifi.connection = Some(wireless::Connection {
+            network: network.id.clone(),
+            link: Link::Connected,
+        });
+        self.join_event(wireless::Event::State(Some(State {
+            wifi: Some(wifi),
+            wired: None,
+        })))
+    }
+
+    /// The names of the rows, and what each network is.
+    fn listed(&self) -> Vec<(String, Standing)> {
+        let networks = self.shell.networks();
+        networks
+            .map(|(network, standing)| (network.id.ssid.to_string(), standing))
+            .collect()
+    }
+
+    fn network_dialog(&self) -> Option<Confirm> {
+        match self.screen() {
+            Screen::Settings { dialog } => dialog.map(|dialog| dialog.confirm),
+            _ => None,
+        }
+    }
+
+    fn text_subject(&self) -> Option<TextSubject> {
+        self.shell.text_entry().map(|(subject, _)| subject)
+    }
+
+    /// Types `text`, and ends the entry with it.
+    fn type_text(&mut self, text: &str) -> Vec<Effect> {
+        for typed in text.chars() {
+            self.typing(text_entry::Input::Typed(typed));
+        }
+        self.press(Action::Option)
+    }
+}
+
+const SCAN: Effect = Effect::Network(Command::Scan(true));
+const STOP_SCAN: Effect = Effect::Network(Command::Scan(false));
+const CANCEL_JOIN: Effect = Effect::Network(Command::CancelJoin);
+const PASSWORD: &str = "correct horse";
+
+#[test]
+fn the_network_section_shows_with_its_hardware() -> NetworkResult {
+    let mut console = Console::new(1)?;
+    let shown = |console: &Console| {
+        let sections = console.shell.settings_sections();
+        sections.contains(&Section::Network)
+    };
+    assert!(!shown(&console), "nothing is known of the hardware");
+    let state = |wifi, wired| wireless::Event::State(Some(State { wifi, wired }));
+    console.network_event(state(None, None));
+    assert!(!shown(&console));
+    let port = Wired {
+        enabled: false,
+        link: WiredLink::Unplugged,
+    };
+    console.network_event(state(None, Some(port)));
+    assert!(shown(&console));
+
+    console.open_settings();
+    console.open_section(Section::Network);
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::WiredConnection));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Network(Command::SetWired(true))]
+    );
+    console.network_event(wireless::Event::State(None));
+    assert!(!shown(&console), "NetworkManager stopped");
+    assert_eq!(console.place().0, Section::Region, "the next section");
+    Ok(())
+}
+
+#[test]
+fn a_network_is_joined_with_its_password() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    assert_eq!(console.press(Action::Accept), [STOP_SCAN]);
+    assert_eq!(console.text_subject(), Some(TextSubject::NetworkPassword));
+    assert_eq!(
+        console.type_text(PASSWORD),
+        [join_command(&home, Some(PASSWORD))?]
+    );
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
+    assert_eq!(console.is_joined(in_range, &home), [SCAN]);
+    assert_eq!(console.network_dialog(), None);
+    assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
+    assert!(console.shell.wifi_connected());
+    Ok(())
+}
+
+#[test]
+fn a_wrong_password_is_asked_again_with_the_text_typed() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.type_text(PASSWORD);
+    console.join_fails(in_range.clone(), &home, wireless::Failure::WrongPassphrase);
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+
+    let corrected = format!("{PASSWORD}s");
+    assert_eq!(
+        console.type_text("s"),
+        [join_command(&home, Some(&corrected))?],
+        "after the text typed before"
+    );
+    assert_eq!(
+        console.join_fails(in_range.clone(), &home, wireless::Failure::WrongPassphrase),
+        [],
+        "the failure of the join before"
+    );
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    console.wifi(in_range.clone());
+    console.join_fails(in_range, &home, wireless::Failure::WrongPassphrase);
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+    assert_eq!(console.press(Action::Back), [SCAN], "nothing is under way");
+    assert_eq!(console.network_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn a_saved_password_that_is_refused_is_asked_anew() -> NetworkResult {
+    let home = known("Home", Some(Signal::Good))?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    let page = (Section::Network, Place::Network(NetworkRow::Connection));
+    assert_eq!(console.place(), page);
+    assert_eq!(
+        console.press(Action::Accept),
+        [join_command(&home, None)?, STOP_SCAN]
+    );
+    console.join_fails(in_range, &home, wireless::Failure::WrongPassphrase);
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
+    assert_eq!(console.text().as_deref(), Some(""));
+    console.press(Action::Back);
+    assert_eq!(console.place(), page);
+    Ok(())
+}
+
+#[test]
+fn a_network_that_does_not_show_its_name_is_joined_by_it() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    console.focus_setting(SettingsRow::OtherNetwork);
+    console.press(Action::Accept);
+    assert_eq!(console.text_subject(), Some(TextSubject::NetworkName));
+    let find = |name: &str| Ok::<_, wireless::InvalidSsid>(Command::Find(Ssid::new(name)?));
+    let found = |name: &str, network| {
+        let ssid = Ssid::new(name)?;
+        Ok::<_, wireless::InvalidSsid>(wireless::Event::Found { ssid, network })
+    };
+    assert_eq!(
+        console.type_text("Atti"),
+        [Effect::Network(find("Atti")?), STOP_SCAN]
+    );
+    assert!(console.shell.looks_for_name());
+    console.join_event(found("Atti", None)?);
+    assert_eq!(console.network_dialog(), Some(Confirm::JoinFailed));
+    assert_eq!(console.shell.join_error(), Some(JoinError::NameNotFound));
+
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(console.press(Action::Accept), [SCAN]);
+    assert_eq!(console.text().as_deref(), Some("Atti"), "the name typed");
+    assert_eq!(
+        console.type_text("c"),
+        [Effect::Network(find("Attic")?), STOP_SCAN]
+    );
+    let attic = secured("Attic")?;
+    console.join_event(found("Attic", Some(attic.id.clone()))?);
+    assert_eq!(console.text_subject(), Some(TextSubject::NetworkPassword));
+    assert_eq!(
+        console.type_text(PASSWORD),
+        [join_command(&attic, Some(PASSWORD))?]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_join_ends_with_its_dialog() -> NetworkResult {
+    let cafe = network("Cafe", Security::Open, Some(Signal::Fair))?;
+    let joining = || {
+        let mut console = Console::on_networks(wifi(std::slice::from_ref(&cafe)))?;
+        console.focus_setting(SettingsRow::Network(0));
+        assert_eq!(
+            console.press(Action::Accept),
+            [join_command(&cafe, None)?, STOP_SCAN]
+        );
+        Ok::<_, Box<dyn std::error::Error>>(console)
+    };
+    for action in [Action::Accept, Action::Back] {
+        assert_eq!(joining()?.press(action), [CANCEL_JOIN, SCAN], "{action:?}");
+    }
+    let mut console = joining()?;
+    assert!(console.press(Action::Guide).contains(&CANCEL_JOIN));
+    let mut console = joining()?;
+    let asleep = console.input(Input::GoingToSleep);
+    let place = |effect| asleep.iter().position(|it| *it == effect);
+    let (cancelled, released) = (place(CANCEL_JOIN), place(Effect::ReleaseInhibitor));
+    assert!(cancelled.is_some() && cancelled < released, "{asleep:?}");
+
+    let mut console = joining()?;
+    assert!(!console.press(Action::Quick).contains(&CANCEL_JOIN));
+    assert!(!console.press(Action::Back).contains(&CANCEL_JOIN));
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    Ok(())
+}
+
+#[test]
+fn a_join_that_failed_is_tried_again() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.type_text(PASSWORD);
+    console.join_fails(in_range, &home, wireless::Failure::NoAddress);
+    assert_eq!(console.network_dialog(), Some(Confirm::JoinFailed));
+    assert_eq!(console.shell.join_error(), Some(JoinError::NoAddress));
+    console.wait(ACCEPT_SWALLOW_MS);
+    let again = join_command(&home, Some(PASSWORD))?;
+    assert_eq!(console.press(Action::Accept), [again]);
+    let command = Command::Join {
+        network: home.id,
+        passphrase: Passphrase::new(PASSWORD).ok(),
+    };
+    console.join_event(wireless::Event::Refused(command, Refusal::LessProtected));
+    assert_eq!(console.shell.join_error(), Some(JoinError::LessProtected));
+    assert_eq!(console.press(Action::Back), [SCAN]);
+    assert_eq!(console.network_dialog(), None);
+    Ok(())
+}
+
+#[test]
+fn the_networks_keep_their_place_until_the_section_opens_again() -> NetworkResult {
+    let (near, far, late) = (secured("Near")?, secured("Far")?, secured("Late")?);
+    let mut console = Console::on_networks(wifi(&[near.clone(), far.clone()]))?;
+    let names = |console: &Console| {
+        let listed = console.listed().into_iter();
+        listed.map(|(name, _)| name).collect::<Vec<_>>()
+    };
+    console.wifi(wifi(&[late.clone(), far.clone(), near.clone()]));
+    assert_eq!(names(&console), ["Near", "Far", "Late"]);
+    console.wifi(wifi(&[far.clone(), near.clone()]));
+    assert_eq!(names(&console), ["Near", "Far", "Late"], "none goes");
+
+    console.focus_setting(SettingsRow::OtherNetwork);
+    let new = secured("New")?;
+    console.wifi(wifi(&[new.clone(), far.clone(), near.clone()]));
+    assert_eq!(names(&console), ["Near", "Far", "Late"], "nor pushes it");
+    console.press(Action::Up);
+    assert_eq!(names(&console), ["Near", "Far", "Late", "New"]);
+
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Up);
+    assert_eq!(names(&console), ["New", "Far", "Near"]);
+    Ok(())
+}
+
+#[test]
+fn a_search_without_result_says_so_and_goes_on() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[]))?;
+    assert_eq!(console.shell.network_search(), Some(Search::Searching));
+    assert_eq!(console.wait(SEARCH_MS), []);
+    assert_eq!(console.shell.network_search(), Some(Search::NothingInRange));
+    console.wifi(wifi(&[secured("Home")?]));
+    assert_eq!(console.shell.network_search(), None);
+    assert_eq!(console.listed(), [("Home".into(), Standing::New)]);
+    Ok(())
+}
+
+#[test]
+fn a_network_forgotten_out_of_range_goes_and_leaves_the_focus_in_place() -> NetworkResult {
+    let (gone, home) = (known("Attic", None)?, known("Home", None)?);
+    let mut console = Console::on_networks(wifi(&[gone.clone(), home.clone()]))?;
+    console.wait(SEARCH_MS);
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.press(Action::Down);
+    assert_eq!(console.press(Action::Accept), [], "it asks first");
+    assert_eq!(console.network_dialog(), Some(Confirm::ForgetNetwork));
+    assert_eq!(console.press(Action::Accept), [], "on Cancel");
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Network(Command::Forget(gone.id))]
+    );
+    assert_eq!(console.place(), (Section::Network, Place::Rows));
+    console.wifi(wifi(&[home]));
+    assert_eq!(console.listed(), [("Home".into(), Standing::OutOfRange)]);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
+    Ok(())
+}
+
+#[test]
+fn a_network_the_console_cannot_join_says_why() -> NetworkResult {
+    let networks = [
+        network("Office", Security::Enterprise, Some(Signal::Good))?,
+        network("Attic", Security::Outdated, Some(Signal::Good))?,
+    ];
+    let mut console = Console::on_networks(wifi(&networks))?;
+    for (row, notice) in [
+        (0, NoticeKind::NetworkNeedsAccount),
+        (1, NoticeKind::NetworkTooOld),
+    ] {
+        console.focus_setting(SettingsRow::Network(row));
+        console.press(Action::Accept);
+        assert_eq!(console.text_subject(), None);
+        let shown = console.notice_kinds();
+        assert!(shown.iter().any(|(kind, _)| **kind == notice), "{shown:?}");
+    }
+    let blocked = Wifi {
+        hardware_blocked: true,
+        ..wifi(&networks)
+    };
+    let mut console = Console::on_networks(wifi(&networks))?;
+    assert_eq!(console.wifi(blocked), [STOP_SCAN]);
+    assert_eq!(console.listed(), []);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Wifi));
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    let shown = console.notice_kinds();
+    assert!(
+        shown
+            .iter()
+            .any(|(kind, _)| **kind == NoticeKind::WifiBlocked)
+    );
+    Ok(())
+}
+
+#[test]
+fn wifi_turned_off_closes_what_its_networks_opened() -> NetworkResult {
+    let home = secured("Home")?;
+    let mut console = Console::on_networks(wifi(std::slice::from_ref(&home)))?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    assert!(console.text_subject().is_some());
+    let off = Wifi {
+        enabled: false,
+        ..wifi(&[])
+    };
+    console.wifi(off);
+    assert_eq!(console.text_subject(), None);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Wifi));
+    console.wait(ACCEPT_SWALLOW_MS);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Network(Command::SetWifi(true))]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_spinner_of_a_join_does_not_flash() -> NetworkResult {
+    let cafe = network("Cafe", Security::Open, Some(Signal::Fair))?;
+    let mut console = Console::on_networks(wifi(std::slice::from_ref(&cafe)))?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    let command = Command::Join {
+        network: cafe.id,
+        passphrase: None,
+    };
+    console.network_event(wireless::Event::Refused(command, Refusal::OutOfRange));
+    console.wait(SPINNER_MINIMUM_MS - 1);
+    assert_eq!(console.network_dialog(), Some(Confirm::Joining));
+    console.wait(1);
+    assert_eq!(console.network_dialog(), Some(Confirm::JoinFailed));
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    assert_eq!(console.press(Action::Accept), [], "A was for Cancel");
+    Ok(())
+}
+
+#[test]
+fn a_network_in_use_found_by_its_name_is_not_joined_again() -> NetworkResult {
+    let home = known("Home", Some(Signal::Good))?;
+    let mut in_use = wifi(std::slice::from_ref(&home));
+    in_use.connection = Some(wireless::Connection {
+        network: home.id.clone(),
+        link: Link::Connected,
+    });
+    let mut console = Console::on_networks(in_use)?;
+    console.focus_setting(SettingsRow::OtherNetwork);
+    console.press(Action::Accept);
+    console.type_text("Home");
+    let found = console.join_event(wireless::Event::Found {
+        ssid: home.id.ssid.clone(),
+        network: Some(home.id),
+    });
+    assert_eq!(found, [SCAN]);
+    assert_eq!(console.network_dialog(), None);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
+    Ok(())
+}
+
+#[test]
+fn a_network_joined_by_its_name_gets_a_row_and_the_focus() -> NetworkResult {
+    let attic = network("Attic", Security::Open, Some(Signal::Good))?;
+    let mut console = Console::on_networks(wifi(&[secured("Home")?]))?;
+    console.focus_setting(SettingsRow::OtherNetwork);
+    console.press(Action::Accept);
+    console.type_text("Attic");
+    let found = console.join_event(wireless::Event::Found {
+        ssid: attic.id.ssid.clone(),
+        network: Some(attic.id.clone()),
+    });
+    assert_eq!(found, [join_command(&attic, None)?]);
+    console.is_joined(wifi(&[attic.clone(), secured("Home")?]), &attic);
+    assert_eq!(
+        console.listed(),
+        [
+            ("Home".into(), Standing::New),
+            ("Attic".into(), Standing::Connected)
+        ]
+    );
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(1)));
+    Ok(())
+}
+
+#[test]
+fn known_networks_out_of_range_do_not_prolong_the_search() -> NetworkResult {
+    let mut console = Console::on_networks(wifi(&[known("Home", None)?]))?;
+    console.focus_setting(SettingsRow::OtherNetwork);
+    assert_eq!(console.shell.network_search(), Some(Search::Searching));
+    console.wait(SEARCH_MS);
+    assert_eq!(console.shell.network_search(), Some(Search::NothingInRange));
+    console.press(Action::Up);
+    assert_eq!(console.listed(), [("Home".into(), Standing::OutOfRange)]);
+    Ok(())
+}
+
+#[test]
+fn an_adapter_removed_closes_what_its_networks_opened() -> NetworkResult {
+    let home = known("Home", Some(Signal::Good))?;
+    let removed = || {
+        wireless::Event::State(Some(State {
+            wifi: None,
+            wired: Some(Wired {
+                enabled: false,
+                link: WiredLink::Unplugged,
+            }),
+        }))
+    };
+    // Its page, then a join, then the question before it is forgotten.
+    for presses in [
+        &[Action::Accept][..],
+        &[Action::Accept, Action::Accept],
+        &[Action::Accept, Action::Down, Action::Accept],
+    ] {
+        let mut console = Console::on_networks(wifi(std::slice::from_ref(&home)))?;
+        console.focus_setting(SettingsRow::Network(0));
+        for &action in presses {
+            console.press(action);
+        }
+        console.network_event(removed());
+        assert_eq!(console.network_dialog(), None, "{presses:?}");
+        assert_eq!(console.place(), (Section::Network, Place::Rows));
+        let row = console.shell.settings_row();
+        assert_eq!(row, Some(SettingsRow::WiredConnection));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_wrong_password_under_the_quick_menu_is_asked_again() -> NetworkResult {
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let mut console = Console::on_networks(in_range.clone())?;
+    console.focus_setting(SettingsRow::Network(0));
+    console.press(Action::Accept);
+    console.type_text(PASSWORD);
+    console.press(Action::Quick);
+    console.join_fails(in_range, &home, wireless::Failure::WrongPassphrase);
+    assert_eq!(console.text_subject(), Some(TextSubject::WrongPassword));
     Ok(())
 }

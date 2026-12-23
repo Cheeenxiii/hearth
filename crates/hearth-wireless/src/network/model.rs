@@ -196,7 +196,10 @@ struct Active {
     state: u32,
     /// The player left it or gave it up: whatever becomes of it no longer counts.
     leaving: bool,
-    /// The tasks it called for, whatever came of them.
+    /// It came up, and the `autoconnect` of its profile was seen to then. Whoever turns it off
+    /// later is leaving the network.
+    autoconnect_settled: bool,
+    /// The tasks it called for but [`Task::Autoconnect`], whatever came of them.
     tasks: HashSet<Task>,
 }
 
@@ -376,10 +379,7 @@ impl Model {
             }
             Change::ActiveState(path, state, reason) => {
                 if state == ACTIVE_DEACTIVATED && self.is_attempt(&path) {
-                    match active_failure(reason) {
-                        Some(failure) => self.fail(path, failure),
-                        None => self.attempt = None,
-                    }
+                    self.fail(path, active_failure(reason));
                 }
             }
             Change::ProfileUpdated(path) => {
@@ -451,8 +451,8 @@ impl Model {
         }
     }
 
-    /// Ends the search that has found its network and the attempt that has succeeded, or whose
-    /// active connection is gone, and drops the failure that no longer holds.
+    /// Ends the search that has found its network and the attempt that has succeeded, or that
+    /// failed with its active connection gone, and drops the failure that no longer holds.
     fn settle(&mut self) {
         if let Some(search) = &self.search
             && let Some(network) = self.in_range(&search.ssid)
@@ -466,17 +466,13 @@ impl Model {
             self.found = Some((search.ssid.clone(), Some(network)));
             self.search = None;
         }
-        let over = self
-            .attempt
-            .as_ref()
-            .and_then(|attempt| attempt.active.as_ref())
-            .is_some_and(|active| {
-                self.actives
-                    .get(active)
-                    .is_none_or(|active| active.state == ACTIVE_ACTIVATED)
-            });
-        if over {
-            self.attempt = None;
+        let attempted = self.attempt.as_ref().and_then(|it| it.active.clone());
+        if let Some(path) = attempted {
+            match self.actives.get(&path) {
+                Some(active) if active.state == ACTIVE_ACTIVATED => self.attempt = None,
+                Some(_) => {}
+                None => self.fail(path, Failure::Other),
+            }
         }
         if let (Some(failure), Some((active, _))) = (&self.failure, self.wifi_active())
             && active.state == ACTIVE_ACTIVATED
@@ -648,7 +644,10 @@ impl Model {
             return Vec::new();
         };
         let mut due = Vec::new();
+        let mut settled = active.autoconnect_settled;
+        let mut turn_on = None;
         if current.is_on_trial() {
+            settled = true;
             due.push(Task::Save(active.profile.clone()));
         } else if current.is_kept()
             && let Some(Purpose::Wifi {
@@ -657,8 +656,11 @@ impl Model {
                 ..
             }) = &current.purpose
         {
-            if !autoconnect {
-                due.push(Task::Autoconnect(active.profile.clone()));
+            if !settled && current.reading == Reading::Done {
+                settled = true;
+                if !autoconnect {
+                    turn_on = Some(Task::Autoconnect(active.profile.clone()));
+                }
             }
             due.extend(
                 self.profiles
@@ -670,8 +672,10 @@ impl Model {
         }
         let path = path.clone();
         if let Some(active) = self.actives.get_mut(&path) {
+            active.autoconnect_settled = settled;
             due.retain(|task| active.tasks.insert(task.clone()));
         }
+        due.extend(turn_on);
         due
     }
 
@@ -890,6 +894,8 @@ impl Model {
             Command::CancelJoin | Command::Disconnect => {
                 for active in self.actives.values_mut() {
                     active.leaving = false;
+                    // It may have been turned off before the refusal.
+                    active.autoconnect_settled = false;
                 }
             }
             _ => {}
@@ -1008,15 +1014,14 @@ fn device_failure(reason: u32) -> Failure {
 }
 
 /// What `NMActiveConnectionStateReason` means for a connection that ended without its device
-/// failing; `None` if it was called off.
-fn active_failure(reason: u32) -> Option<Failure> {
+/// failing.
+fn active_failure(reason: u32) -> Failure {
     match reason {
-        // By the user, with the device, with NetworkManager, with its profile.
-        2 | 3 | 4 | 11 | 14 => None,
-        5 => Some(Failure::NoAddress),
+        5 => Failure::NoAddress,
         // No secrets; login failed.
-        9 | 10 => Some(Failure::WrongPassphrase),
-        _ => Some(Failure::Other),
+        9 | 10 => Failure::WrongPassphrase,
+        // Among them, what ended it from outside: its device, its profile or another program.
+        _ => Failure::Other,
     }
 }
 
@@ -1172,12 +1177,12 @@ mod tests {
     #[test]
     fn a_join_can_fail_without_its_device() -> TestResult {
         for (reason, expected) in [
-            (0, Some(Failure::Other)),
-            (5, Some(Failure::NoAddress)),
-            (9, Some(Failure::WrongPassphrase)),
-            (2, None),
-            (3, None),
-            (11, None),
+            (0, Failure::Other),
+            (5, Failure::NoAddress),
+            (9, Failure::WrongPassphrase),
+            (2, Failure::Other),
+            (3, Failure::Other),
+            (11, Failure::Other),
         ] {
             let (mut model, network) = model()?;
             join(&mut model, &network)?;
@@ -1188,7 +1193,7 @@ mod tests {
                 ACTIVE_DEACTIVATED,
                 reason,
             ));
-            assert_eq!(failure(&model), expected, "{reason}");
+            assert_eq!(failure(&model), Some(expected), "{reason}");
             assert!(model.attempt.is_none());
         }
         Ok(())
@@ -1237,6 +1242,63 @@ mod tests {
         model.apply(activated()?);
         assert_eq!(model.take_tasks(Instant::now()), []);
         assert_eq!((model.connection(), failure(&model)), (None, None));
+        Ok(())
+    }
+
+    fn kept(network: &NetworkId, autoconnect: bool) -> Purpose {
+        Purpose::Wifi {
+            network: network.clone(),
+            last_used: 0,
+            autoconnect,
+            hidden: false,
+            wpa3: false,
+        }
+    }
+
+    /// The settings of the profile `trial` change, and are read.
+    fn updated(model: &mut Model, purpose: Purpose) -> TestResult {
+        let trial = path("trial")?;
+        model.apply(Change::ProfileUpdated(trial.clone()));
+        assert_eq!(model.profiles_to_read(), std::slice::from_ref(&trial));
+        model.profile_read(&trial, Some(purpose));
+        Ok(())
+    }
+
+    #[test]
+    fn a_network_that_another_client_leaves_stays_left() -> TestResult {
+        let (_, network) = model()?;
+        let mut model = joining()?;
+        model.apply(activated()?);
+        let trial = path("trial")?;
+        assert_eq!(
+            model.take_tasks(Instant::now()),
+            [Task::Save(trial.clone())]
+        );
+        model.apply(added("trial", PROFILE, &[("Flags", 0_u32.into())])?);
+        // It is turned off before the connection ends.
+        updated(&mut model, kept(&network, false))?;
+        assert_eq!(model.take_tasks(Instant::now()), []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_network_that_could_not_be_left_stays_automatic() -> TestResult {
+        let (_, network) = model()?;
+        let mut model = joining()?;
+        let trial = path("trial")?;
+        model.apply(added("trial", PROFILE, &[("Flags", 0_u32.into())])?);
+        updated(&mut model, kept(&network, true))?;
+        model.apply(activated()?);
+        assert_eq!(model.take_tasks(Instant::now()), []);
+
+        let call = model.plan(&Command::Disconnect, Instant::now());
+        assert!(matches!(call, Ok(Some(Call::Leave { .. }))), "{call:?}");
+        model.apply(Change::ProfileUpdated(trial.clone()));
+        model.refused(&Command::Disconnect);
+        // What was last read no longer holds.
+        assert_eq!(model.take_tasks(Instant::now()), []);
+        updated(&mut model, kept(&network, false))?;
+        assert_eq!(model.take_tasks(Instant::now()), [Task::Autoconnect(trial)]);
         Ok(())
     }
 

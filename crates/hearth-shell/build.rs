@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,7 +21,7 @@ const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 const SOURCE_LOCALE: &str = "en_GB";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 77] = [
+const QML_FILES: [&str; 85] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/Lift.qml",
@@ -58,6 +59,11 @@ const QML_FILES: [&str; 77] = [
     "qml/Hearth/Shell/DialogButtons.qml",
     "qml/Hearth/Shell/ConfirmDialog.qml",
     "qml/Hearth/Shell/ResetDialog.qml",
+    "qml/Hearth/Shell/JoinDialog.qml",
+    "qml/Hearth/Shell/JoinFailedDialog.qml",
+    "qml/Hearth/Shell/ForgetNetworkDialog.qml",
+    "qml/Hearth/Shell/NetworkPage.qml",
+    "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
     "qml/Hearth/Shell/EntryField.qml",
@@ -79,10 +85,13 @@ const QML_FILES: [&str; 77] = [
     "qml/Hearth/Shell/Nudge.qml",
     "qml/Hearth/Shell/HintBar.qml",
     "qml/Hearth/Shell/StatusBar.qml",
+    "qml/Hearth/Shell/StatusGroup.qml",
+    "qml/Hearth/Shell/BatteryLevel.qml",
     "qml/Hearth/Shell/Clock.qml",
     "qml/Hearth/Shell/ControllerStatus.qml",
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",
+    "qml/Hearth/Shell/ToneIcon.qml",
     "qml/Hearth/Shell/RowFrame.qml",
     "qml/Hearth/Shell/MenuRow.qml",
     "qml/Hearth/Shell/MenuRuler.qml",
@@ -153,6 +162,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
 
+    forget_types_of_last_build()?;
     let module = QmlModule::new("Hearth.Shell")
         .depend("QtQuick")
         .depend("Hearth.Design")
@@ -217,6 +227,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=translations");
     println!("cargo:rerun-if-env-changed=QMAKE");
     Ok(())
+}
+
+/// Removes the description of the module's types that the last build left.
+///
+/// cxx-qt-build 0.10 runs `qmlcachegen` before it writes this file. A first
+/// build therefore compiles the QML without the module's types, and a later one
+/// with those of the build before: the output differs, and `qmlcachegen` 6.12.1
+/// crashes on CriticalBattery.qml.
+fn forget_types_of_last_build() -> Result<(), Box<dyn Error>> {
+    let modules = PathBuf::from(env::var("OUT_DIR")?).join("qt-build-utils/qml_modules");
+    match std::fs::remove_file(modules.join("Hearth/Shell/plugin.qmltypes")) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Compiles each `translations/hearth_<locale>.ts`, and lists the locales

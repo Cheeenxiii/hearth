@@ -1,6 +1,6 @@
 [package]
 name = "hearth-test-inputplumber"
-description = "Test support: a private system bus and a fake InputPlumber on it"
+description = "Test support: a private system bus, and a fake InputPlumber and UPower on it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

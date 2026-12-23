@@ -5,7 +5,7 @@ use std::fmt;
 use crate::names::clean;
 
 /// Something the player asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Command {
     /// Turns the Wi-Fi radio on or off.
     SetWifi(bool),
@@ -70,7 +70,7 @@ pub enum Refusal {
 }
 
 /// The networks of the console.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct State {
     /// `None` without a Wi-Fi adapter.
     pub wifi: Option<Wifi>,
@@ -78,7 +78,7 @@ pub struct State {
     pub wired: Option<Wired>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Wifi {
     pub enabled: bool,
     /// A hardware switch keeps the radio off, whatever `enabled` says.
@@ -93,7 +93,7 @@ pub struct Wifi {
 }
 
 /// The access points that share a name and a kind of security.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Network {
     pub id: NetworkId,
     /// The strongest signal; `None` out of range.
@@ -127,7 +127,7 @@ impl Security {
 }
 
 /// A signal strength, in steps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Signal {
     Weak,
     Fair,
@@ -152,26 +152,26 @@ impl Signal {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Connection {
     pub network: NetworkId,
     pub link: Link,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Link {
     Connecting,
     Connected,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct JoinFailure {
     pub network: NetworkId,
     pub reason: Failure,
 }
 
 /// Why a network could not be joined.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Failure {
     WrongPassphrase,
     OutOfRange,
@@ -181,14 +181,14 @@ pub enum Failure {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Wired {
     /// The player turned the wired connection on.
     pub enabled: bool,
     pub link: WiredLink,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WiredLink {
     /// No cable.
     Unplugged,
@@ -217,7 +217,7 @@ impl Ssid {
         }
     }
 
-    pub(super) fn as_bytes(&self) -> &[u8] {
+    pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 }
@@ -241,7 +241,7 @@ impl fmt::Debug for Ssid {
 }
 
 /// A WPA passphrase, or the 64 hexadecimal digits of a key. It is never printed.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Passphrase(String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -263,7 +263,7 @@ impl Passphrase {
         }
     }
 
-    pub(super) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 }

@@ -107,6 +107,9 @@ impl TextEntryViewRust {
             subject: match subject {
                 TextSubject::Name => ffi::Subject::Name,
                 TextSubject::Password => ffi::Subject::Password,
+                TextSubject::NetworkPassword => ffi::Subject::NetworkPassword,
+                TextSubject::WrongPassword => ffi::Subject::WrongPassword,
+                TextSubject::NetworkName => ffi::Subject::NetworkName,
             },
             minimum: index(entry.min_chars()),
             password: entry.is_password(),

@@ -1,18 +1,19 @@
-//! A console that no controller is connected to: over home, it asks for one,
-//! pairs the gamepad in pairing mode that it finds, and goes on once
-//! controllers are connected. In French after the first capture, whose strings
-//! are longer.
+//! A console that no controller is connected to: over home, it asks for one and
+//! pairs the gamepad in pairing mode that it finds. The dialog of a critical
+//! battery opens over that, and home shows once controllers are connected and
+//! the dialog is closed. In French after the first capture, whose strings are
+//! longer.
 
 use std::path::Path;
 
 use anyhow::{Result, bail};
 use hearth_test_bluez::{FakeBluez, Script};
-use hearth_test_inputplumber::FakeInputPlumber;
+use hearth_test_inputplumber::{FakeInputPlumber, FakeUPower};
 
 use super::layout::{CONTROLLERS, Home};
 use super::{
-    Captures, Console, ENGLISH, FRENCH, MOVING, STILL, Session, first_boot, qml_warnings, read_log,
-    wait_until,
+    BATTERY, CONTROLLER, CRITICAL_BATTERY, Captures, Console, ENGLISH, FRENCH, MOVING, SHELL_MODE,
+    STILL, Session, first_boot, press, qml_warnings, read_log, wait_until,
 };
 
 const GAMEPAD: &str = "dev_AA_00_00_00_00_01";
@@ -22,6 +23,7 @@ const GAMEPAD_NAME: &str = "Xbox Wireless Controller";
 /// goes; returns what the checks found.
 pub fn capture_all(
     session: &Session,
+    upower: &FakeUPower,
     data: &Path,
     catalog: &Path,
     engines: &Path,
@@ -63,10 +65,20 @@ pub fn capture_all(
     asks("connecting", MOVING)?;
     bluez.remove_adapter()?;
     asks("failed", STILL)?;
+    upower.set(CRITICAL_BATTERY)?;
+    captures.take(
+        "battery-critical",
+        MOVING,
+        &|frame| Home::new(frame).check_dialog(frame, 1).is_empty(),
+        "the dialog of a critical battery over what the console asks for",
+    )?;
 
     for _ in 0..CONTROLLERS {
         plumber.add_device()?;
     }
+    plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
+    press(&plumber, "ui_back")?;
+    upower.set(BATTERY)?;
     let home = captures.take(
         "home",
         STILL,

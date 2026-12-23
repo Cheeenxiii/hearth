@@ -37,7 +37,7 @@ DialogTemplate {
     }
 
     shown: here && shell.powerFocus >= 0
-    active: shown
+    active: shown && !shell.criticalInFront
     hints: shell.requestPending ? [] : [
         {
             button: HintBar.Back,
