@@ -1,0 +1,18 @@
+[package]
+name = "hearth-test-networkmanager"
+description = "Test support: a fake NetworkManager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+async-io = "2"
+futures-util = { version = "0.3", default-features = false }
+serde.workspace = true
+zbus = "6"
+
+[lints]
+workspace = true
