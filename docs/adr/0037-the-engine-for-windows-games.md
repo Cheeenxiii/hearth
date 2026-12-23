@@ -18,6 +18,7 @@ Proton prepares a Windows environment (a "prefix") for each game. Prepared once,
 - **`hearth-pc`, a program of its own, is the engine of the system `pc`.** Like every engine it is the main process of the game's unit, serves [`org.hearth.Game1`](../../protocols/dbus/org.hearth.Game1.xml) and runs in the same sandbox. It mounts the layers below, starts Proton's script and waits.
 - **It starts games with `proton waitforexitandrun`**, the verb Steam and umu-launcher use for a game. The image leaves out the bundled `zenity`, whose absence the script provides for.
 - **Fixes are found by the store and number of a game**, which the script takes from its environment. A game Hearth cannot identify starts with the defaults, which is every game brought in a folder for now.
+- **Hearth holds no fix for a single game** (2026-12-23, project owner). Those come from Proton, with its updates. A problem a game shows is solved in Hearth only by a rule that holds for any game, and no list of games that must run decides when the work is done.
 
 ### Finding a game
 A Windows game comes from a drive as the folder it has on a computer, whole ([0031](0031-games-of-several-files.md)). Nothing in such a folder says that it is a game, or which program starts it, so the scan decides from what is there:
