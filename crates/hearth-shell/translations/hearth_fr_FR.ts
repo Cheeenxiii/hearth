@@ -669,6 +669,11 @@
         <translation>Préparer une clé USB</translation>
     </message>
     <message>
+        <source>Hearth takes .hearth packages, whole folders of Windows games, and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
+        <translation>Hearth accepte les paquets .hearth, les dossiers entiers de jeux Windows et les fichiers de jeu suivants&#xa0;: %1. Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+    </message>
+    <message>
         <source>On a computer, format the drive as exFAT or FAT32.</source>
         <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
     </message>
@@ -677,13 +682,8 @@
         <translation>Branchez la clé sur la console et choisissez Importer.</translation>
     </message>
     <message>
-        <source>To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
-        <translation>Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
-    </message>
-    <message>
-        <source>Copy your games to the drive: .hearth packages, game files (%1), or whole folders of Windows games.</source>
-        <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
-        <translation>Copiez vos jeux sur la clé&#xa0;: paquets .hearth, fichiers (%1) ou dossiers entiers de jeux Windows.</translation>
+        <source>Copy your games anywhere on the drive.</source>
+        <translation>Copiez vos jeux n’importe où sur la clé.</translation>
     </message>
 </context>
 <context>
@@ -886,6 +886,107 @@
         <source>%1 in %2</source>
         <extracomment>A file inside another: %1 is its name, %2 the archive&apos;s.</extracomment>
         <translation>%1 dans %2</translation>
+    </message>
+</context>
+<context>
+    <name>InstallDialog</name>
+    <message>
+        <source>Erase and install</source>
+        <translation>Effacer et installer</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Erase %1?</source>
+        <extracomment>%1 is an internal drive of the console: its name and its size.</extracomment>
+        <translation>Effacer «&#xa0;%1&#xa0;»&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Everything on it will be deleted. This can&apos;t be undone.</source>
+        <translation>Tout son contenu sera supprimé. Cette action est irréversible.</translation>
+    </message>
+</context>
+<context>
+    <name>InstallerView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <extracomment>The button that installs the system.</extracomment>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Power off</source>
+        <translation>Éteindre</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Internal storage</source>
+        <translation>Stockage interne</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install.</source>
+        <translation>Branchez le chargeur pour installer.</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Langue</translation>
+    </message>
+    <message>
+        <source>Choose the language of the console.</source>
+        <translation>Choisissez la langue de la console.</translation>
+    </message>
+    <message>
+        <source>Install Hearth</source>
+        <translation>Installer Hearth</translation>
+    </message>
+    <message>
+        <source>Hearth will be installed on this console&apos;s internal storage. Everything on it will be erased, including any other system.</source>
+        <translation>Hearth sera installé sur le stockage interne de cette console. Tout son contenu sera effacé, y compris tout autre système.</translation>
+    </message>
+    <message>
+        <source>No internal storage large enough was found. Hearth needs at least 32&#xa0;GB.</source>
+        <translation>Aucun stockage interne assez grand n’a été trouvé. Hearth a besoin d’au moins 32&#xa0;Go.</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected and the console turned on.</source>
+        <translation>Laissez la clé USB branchée et la console allumée.</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%L1 is how much of the system is written, from 0 to 100.</extracomment>
+        <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Installation complete</source>
+        <translation>Installation terminée</translation>
+    </message>
+    <message>
+        <source>Power off the console, remove the USB drive, then turn the console on.</source>
+        <translation>Éteignez la console, retirez la clé USB, puis rallumez la console.</translation>
+    </message>
+    <message>
+        <source>Installation failed</source>
+        <translation>L’installation a échoué</translation>
+    </message>
+    <message>
+        <source>The internal storage couldn&apos;t be written.</source>
+        <translation>Impossible d’écrire sur le stockage interne.</translation>
     </message>
 </context>
 <context>
@@ -1768,6 +1869,10 @@
         <translation>Nécessite une version plus récente de Hearth</translation>
     </message>
     <message>
+        <source>Encrypted game</source>
+        <translation>Jeu chiffré</translation>
+    </message>
+    <message>
         <source>Couldn&apos;t be read</source>
         <translation>Lecture impossible</translation>
     </message>
@@ -2126,6 +2231,18 @@
         <source>The console can&apos;t join a network that needs a user account</source>
         <translation>La console ne peut pas utiliser un réseau qui demande un compte</translation>
     </message>
+    <message>
+        <source>Wait until the installation finishes</source>
+        <translation>Attendez la fin de l’installation</translation>
+    </message>
+    <message>
+        <source>Connect the charger to update</source>
+        <translation>Branchez le chargeur pour mettre à jour</translation>
+    </message>
+    <message>
+        <source>Connect the charger to install</source>
+        <translation>Branchez le chargeur pour installer</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -2247,6 +2364,10 @@
         <source>%L1 %</source>
         <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
         <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Connect the charger to update.</source>
+        <translation>Branchez le chargeur pour mettre à jour.</translation>
     </message>
     <message>
         <source>OK</source>

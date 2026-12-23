@@ -15,6 +15,7 @@ const ALLOWED: &[&str] = &[
     "ld-linux-x86-64.so.2",
     "libEGL.so.1",
     "libGLESv2.so.2",
+    "libatomic.so.1",
     "libc.so.6",
     "libdl.so.2",
     "libgcc_s.so.1",

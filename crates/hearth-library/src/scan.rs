@@ -5,8 +5,9 @@
 //! names; a package gives its own. The folder of a Windows game is one game, unless there
 //! are games for a console in it ([`crate::windows`]). A candidate whose file name and size match the source
 //! of a game installed earlier is marked as already on the console (a heuristic: the copy
-//! decides by game id). Covers are found by name, as [`crate::cover`] describes, and read
-//! only when shown.
+//! decides by game id). A game its console's keys still protect is refused from its
+//! headers, before the player chooses it. Covers are found by name, as [`crate::cover`]
+//! describes, and read only when shown.
 
 use std::collections::HashSet;
 use std::fs;
@@ -33,8 +34,9 @@ const MAX_DEPTH: usize = 16;
 /// name the same ones.
 const ARCHIVE_FILES_LIMIT: usize = 10_000;
 
-/// Most discs read in one archive. Each may have to be unpacked as far as 16 MB.
-const ARCHIVE_DISCS_LIMIT: usize = 1_000;
+/// Most games of one archive that are read to know more than their extension says. Each
+/// may have to be unpacked as far as 16 MB.
+const ARCHIVE_READ_LIMIT: usize = 1_000;
 
 /// A game found on a drive.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -182,6 +184,8 @@ pub enum Reason {
     NeedsNewerHearth,
     /// "Not a recognised game".
     NotRecognised,
+    /// "Encrypted game": the keys of its console still protect it.
+    Encrypted,
     /// "Couldn't be read".
     Unreadable,
     /// "Not enough space".
@@ -196,6 +200,7 @@ impl From<PackageError> for Reason {
             PackageError::Damaged => Self::Damaged,
             PackageError::NeedsNewerHearth => Self::NeedsNewerHearth,
             PackageError::NotRecognised => Self::NotRecognised,
+            PackageError::Encrypted => Self::Encrypted,
             PackageError::Unreadable => Self::Unreadable,
         }
     }
@@ -563,15 +568,15 @@ fn examine(
     let alone = games.len() == 1;
     let mut names = None;
     let mut listed = 0;
-    let mut discs = 0;
+    let mut examined = 0;
     let mut too_many = false;
     for (entry, cover) in games {
         if interrupt.get().is_some() {
             break;
         }
-        if let System::InDisc(_) = entry.kind.system {
-            discs += 1;
-            if discs > ARCHIVE_DISCS_LIMIT {
+        if !matches!(entry.kind.system, System::Of(_)) {
+            examined += 1;
+            if examined > ARCHIVE_READ_LIMIT {
                 too_many = true;
                 continue;
             }

@@ -73,6 +73,8 @@ QtObject {
             return qsTr("Damaged file");
         case Shell.NeedsNewerHearth:
             return qsTr("Needs a newer Hearth");
+        case Shell.EncryptedGame:
+            return qsTr("Encrypted game");
         case Shell.UnreadableFile:
             return qsTr("Couldn't be read");
         case Shell.NoSpace:
@@ -456,6 +458,12 @@ QtObject {
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:
             return qsTr("Wait until the update finishes");
+        case Shell.WaitForInstallation:
+            return qsTr("Wait until the installation finishes");
+        case Shell.ConnectToUpdate:
+            return qsTr("Connect the charger to update");
+        case Shell.ConnectToInstall:
+            return qsTr("Connect the charger to install");
         case Shell.UpdateFound:
             //: %1 is the version of the system that the update brings.
             return qsTr("Version %1 is on the USB drive, ready to install from Settings\u00a0›\u00a0System").arg(name);

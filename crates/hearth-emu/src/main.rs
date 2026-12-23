@@ -21,15 +21,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
 use calloop::EventLoop;
 use calloop::signals::{Signal, Signals};
+use calloop::timer::{TimeoutAction, Timer};
 use clap::{ArgAction, Parser};
 use hearth_engine::control::{Control, State, Status};
 use hearth_engine::unit::{
-    cache_directory, control_socket_path, init_logging, notify_ready, notify_stopping,
-    runtime_directory,
+    cache_directory, control_socket_path, init_logging, notify_alive, notify_ready,
+    notify_stopping, notify_watchdog, runtime_directory,
 };
 use hearth_engine::{Picture, PictureSettings, Surround};
 
@@ -42,6 +44,16 @@ use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
 use crate::video::{Cache, Game, Kind, Presentation, Split};
+
+/// How long the service manager waits for a sign of life before it kills the
+/// game: a crashed game can keep its core in a frame for ever. It is asked for
+/// once the game is ready, and does not run while the unit is frozen. The
+/// compositor's own is 5 s: a game that waits for one that hangs sees it end
+/// first, and writes its save.
+const WATCHDOG: Duration = Duration::from_secs(10);
+/// Time between two signs of life: a game that hangs just before one still
+/// has nearly the whole of [`WATCHDOG`].
+const PING_PERIOD: Duration = Duration::from_secs(1);
 
 /// Name of the empty system directory in the unit's runtime directory.
 const SYSTEM_DIRECTORY: &str = "system";
@@ -302,7 +314,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let socket = control_socket_path().status(STATUS_FAILURE)?;
     let initial = Status {
         state: State::Running,
-        play_time: std::time::Duration::ZERO,
+        play_time: Duration::ZERO,
         save_error: saves.error(),
         picture,
         vibration: cli.vibration,
@@ -348,11 +360,21 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         })
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
+    // From the loop itself, so that a core that never returns from a frame
+    // stops the pings.
+    handle
+        .insert_source(Timer::from_duration(PING_PERIOD), |_, _, _| {
+            notify_alive();
+            TimeoutAction::ToDuration(PING_PERIOD)
+        })
+        .map_err(|e| e.error)
+        .status(STATUS_FAILURE)?;
     // The first frame is emulated before anything is shown, so the window
     // never appears empty; frame callbacks drive the rest. A game that starts
     // with "Original screen" is reported ready once the compositor placed it.
     app.start(move || {
         notify_ready();
+        notify_watchdog(WATCHDOG);
         tracing::info!(socket = %socket.display(), "ready");
     });
 

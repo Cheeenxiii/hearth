@@ -8,8 +8,8 @@ use crate::graphics::Graphics;
 use crate::input::pad::Mapper;
 use crate::libretro::{
     self, CoreLibrary, DEVICE_ANALOG, DEVICE_ID_ANALOG_X, DEVICE_ID_ANALOG_Y,
-    DEVICE_ID_JOYPAD_MASK, DEVICE_INDEX_ANALOG_LEFT, DEVICE_JOYPAD, Environment, Frame, Frontend,
-    Geometry, HardwareFrame, OptionOverride, RumbleEffect, Timing,
+    DEVICE_ID_JOYPAD_MASK, DEVICE_INDEX_ANALOG_LEFT, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_JOYPAD,
+    Environment, Frame, Frontend, Geometry, HardwareFrame, OptionOverride, RumbleEffect, Timing,
 };
 use crate::{built_directory, core_library, manifest_values};
 
@@ -69,6 +69,8 @@ impl Frontend for Player {
             (DEVICE_JOYPAD, ..) => pad.buttons,
             (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_X) => return pad.left.x,
             (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_Y) => return pad.left.y,
+            (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_ID_ANALOG_X) => return pad.right.x,
+            (DEVICE_ANALOG, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_ID_ANALOG_Y) => return pad.right.y,
             _ => return 0,
         };
         if id == DEVICE_ID_JOYPAD_MASK {

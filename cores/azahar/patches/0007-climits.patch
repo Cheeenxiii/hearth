@@ -1,0 +1,14 @@
+Include the header of CHAR_BIT
+
+GCC 16's standard headers no longer include <climits> for the code that uses it.
+
+diff --git a/externals/teakra/src/jit_x64.h b/externals/teakra/src/jit_x64.h
+--- a/externals/teakra/src/jit_x64.h
++++ b/externals/teakra/src/jit_x64.h
+@@ -4,5 +4,6 @@
+ #include <atomic>
+ #include <bitset>
++#include <climits>
+ #include <exception>
+ #include <cstring>
+ #include <deque>

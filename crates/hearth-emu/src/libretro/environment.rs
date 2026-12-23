@@ -65,6 +65,9 @@ pub struct Environment {
     declared: HashMap<CString, Vec<CString>>,
     /// Override keys already reported as requested without being declared.
     reported: HashSet<CString>,
+    /// The last message logged: a core can repeat one without end when a game
+    /// crashes.
+    message: Option<CString>,
 }
 
 impl Environment {
@@ -84,6 +87,7 @@ impl Environment {
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
             declared: HashMap::new(),
             reported: HashSet::new(),
+            message: None,
         }
     }
 
@@ -186,6 +190,7 @@ impl Environment {
                 // a NUL-terminated string.
                 if let Some(message) =
                     unsafe { read(data.cast::<*const c_char>()) }.and_then(|p| unsafe { c_str(p) })
+                    && self.is_new_message(message)
                 {
                     tracing::info!(message = %message.to_string_lossy(), "core message");
                 }
@@ -324,6 +329,15 @@ impl Environment {
         for key in self.undeclared_overrides() {
             tracing::warn!(key = %key.to_string_lossy(), "the core declares no such option");
         }
+    }
+
+    /// Whether `message` differs from the one before it.
+    fn is_new_message(&mut self, message: &CStr) -> bool {
+        let is_new = self.message.as_deref() != Some(message);
+        if is_new {
+            self.message = Some(message.to_owned());
+        }
+        is_new
     }
 
     /// The override keys the core's last declaration lacks.
@@ -661,6 +675,14 @@ mod tests {
         let answered =
             unsafe { environment.handle(ffi::ENVIRONMENT_SHUTDOWN, std::ptr::null_mut(), None) };
         assert!(!answered);
+    }
+
+    #[test]
+    fn a_repeated_message_is_logged_once() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let new = [c"crashed", c"crashed", c"loaded", c"crashed"]
+            .map(|message| environment.is_new_message(message));
+        assert_eq!(new, [true, false, true, true]);
     }
 
     #[test]

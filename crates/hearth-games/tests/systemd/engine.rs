@@ -46,6 +46,10 @@ pub struct Options {
     /// Wait this long before reporting ready, like an engine loading large content.
     #[arg(long, default_value_t = 0)]
     ready_delay_ms: u64,
+    /// Ask systemd to watch the engine with this time, and never give a sign of life, like an
+    /// engine whose game took it down.
+    #[arg(long)]
+    watchdog_ms: Option<u32>,
     /// A socket the sandbox must hide.
     #[arg(long)]
     forbid_socket: Vec<PathBuf>,
@@ -112,7 +116,13 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     });
 
     thread::sleep(std::time::Duration::from_millis(options.ready_delay_ms));
-    sd_notify::notify(&[sd_notify::NotifyState::Ready])?;
+    let mut ready = vec![sd_notify::NotifyState::Ready];
+    ready.extend(
+        options
+            .watchdog_ms
+            .map(|time| sd_notify::NotifyState::WatchdogUsec(time * 1000)),
+    );
+    sd_notify::notify(&ready)?;
     loop {
         thread::park();
     }

@@ -17,6 +17,7 @@ mod cover;
 mod cue;
 mod database;
 mod disc;
+mod encryption;
 mod files;
 mod format;
 mod import;

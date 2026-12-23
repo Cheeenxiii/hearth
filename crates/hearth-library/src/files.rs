@@ -12,6 +12,7 @@ use hearth_games::SystemId;
 use crate::chd::DiscReader;
 use crate::cue;
 use crate::disc::{self, Image};
+use crate::encryption;
 use crate::format::{FileType, GameFormat, System};
 use crate::package::{self, Archive, PackageError};
 
@@ -116,6 +117,10 @@ pub(crate) fn of_game(
 ) -> Result<(GameFormat, Vec<GameFile>), PackageError> {
     let image = match kind.system {
         System::Of(system) => return Ok((kind.format(system), Vec::new())),
+        System::N3dsTitle => {
+            encryption::check(entry, folder)?;
+            return Ok((kind.format(SystemId::N3ds), Vec::new()));
+        }
         System::InDisc(image) => image,
     };
     let files = match image {
