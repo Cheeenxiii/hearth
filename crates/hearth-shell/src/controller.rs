@@ -52,12 +52,12 @@ use crate::sounds::SoundSender;
 use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
-    ControllerEvent, Copying, CriticalButton, Dialog, Display, DisplayEvent, DisplayName, Edited,
-    Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
-    KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
-    Notice, NoticeKind, NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
-    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Stop,
-    Subject, SystemButton, UpdateRow, UpdateStep, Warning,
+    ControllerEvent, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited, Effect,
+    GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level,
+    Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
+    NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
+    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Stop, Subject,
+    SystemButton, UpdateRow, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::text_view::{self, TextEntryView};
@@ -2518,10 +2518,9 @@ impl View {
                     .and_then(|focused| power_rows.iter().position(|&row| row == focused)),
             ),
             power_rows: power_rows.into_iter().map(power_row).collect(),
-            critical_focus: critical.map_or(-1, |dialog| match dialog.focus {
-                CriticalButton::Dismiss if dialog.request.is_some() => 1,
-                CriticalButton::Power(_) | CriticalButton::Dismiss => 0,
-            }),
+            critical_focus: critical
+                .and_then(|dialog| dialog.buttons().position(|button| button == dialog.focus))
+                .map_or(-1, |place| i32::try_from(place).unwrap_or(i32::MAX)),
             critical_in_front: shell.critical_dialog_in_front(),
             critical_request: critical
                 .and_then(|dialog| dialog.request)

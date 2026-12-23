@@ -640,8 +640,8 @@ impl Home {
     }
 
     /// The titles over the tiles: one over the focused tile when `titled`,
-    /// with nothing right above its line, nor between it and the focus ring,
-    /// and none over the others.
+    /// which a game without a cover is not, with nothing right above its line,
+    /// nor between it and the focus ring, and none over the others.
     pub fn check_title(
         &self,
         frame: &Frame,

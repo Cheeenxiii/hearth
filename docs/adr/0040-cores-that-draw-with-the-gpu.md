@@ -1,6 +1,6 @@
 # 0040: Cores that draw with the GPU get an OpenGL ES context of their own
 
-Status: accepted (2026-12-22)
+Status: accepted (2026-12-22), amended by [0043](0043-cores-that-draw-with-vulkan.md): cores may draw with Vulkan too
 
 ## Context
 The cores of the first systems draw with the CPU and hand the host a picture in memory. From the PSP and the Nintendo 3DS on (M6), a system's own GPU is too much for that: the software renderers of PPSSPP and Azahar are the references their authors check against, not ones to play with (speed on real games unverified). libretro lets such a core ask for a rendering context (`SET_HW_RENDER`): the host creates the context and a framebuffer, and the core draws each frame into it.
