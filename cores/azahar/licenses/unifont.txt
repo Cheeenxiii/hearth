@@ -1,0 +1,17 @@
+GNU Unifont 10.0.05, from which letters of the shared font were drawn.
+
+Copyright (C) 1998-2017 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew
+Miller, et al. Licensed under the GNU General Public License; either version 2,
+or (at your option) a later version, with the GNU Font Embedding Exception:
+
+As a special exception, if you create a document which uses this font, and embed
+this font or unaltered portions of this font into the document, this font does
+not by itself cause the resulting document to be covered by the GNU General
+Public License. This exception does not however invalidate any other reasons why
+the document might be covered by the GNU General Public License. If you modify
+this font, you may extend this exception to your version of the font, but you
+are not obligated to do so. If you do not wish to do so, delete this exception
+statement from your version.
+
+The GNU General Public License is installed beside this file, as
+misc/licenses/gplv2.txt.

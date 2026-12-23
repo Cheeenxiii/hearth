@@ -1,0 +1,23 @@
+Give the console's user a neutral name
+
+Games greet the player with the user name of the console's settings, which has
+no core option. The Mii that stands for the player's choice has the same name.
+
+diff --git a/src/core/hle/service/cfg/cfg_defaults.cpp b/src/core/hle/service/cfg/cfg_defaults.cpp
+index 2c022b1..802fff9 100644
+--- a/src/core/hle/service/cfg/cfg_defaults.cpp
++++ b/src/core/hle/service/cfg/cfg_defaults.cpp
+@@ -40,3 +40,3 @@ constexpr u64_le DEFAULT_CONSOLE_ID = 0;
+ constexpr u32_le DEFAULT_CONSOLE_RANDOM_NUMBER = 0;
+-constexpr UsernameBlock DEFAULT_USERNAME{{u"AZAHAR"}, 0, 0};
++constexpr UsernameBlock DEFAULT_USERNAME{{u"Player"}, 0, 0};
+ constexpr BirthdayBlock DEFAULT_BIRTHDAY{11, 7}; // November 7th, 2024
+diff --git a/src/core/hle/applets/mii_selector.cpp b/src/core/hle/applets/mii_selector.cpp
+index 4504819..e4d8b91 100644
+--- a/src/core/hle/applets/mii_selector.cpp
++++ b/src/core/hle/applets/mii_selector.cpp
+@@ -101,3 +101,3 @@ MiiResult MiiSelector::GetStandardMiiResult() {
+     mii_data.mii_details.raw = 0xA600;
+-    mii_data.mii_name = {'C', 'i', 't', 'r', 'a', 0x0, 0x0, 0x0, 0x0, 0x0};
++    mii_data.mii_name = {u'P', u'l', u'a', u'y', u'e', u'r'};
+     mii_data.height = 0x40;

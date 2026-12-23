@@ -1,0 +1,54 @@
+systems = ["3ds"]
+exec = [
+    "/usr/bin/hearth-emu",
+    "--core", "/usr/lib/libretro/azahar_libretro.so",
+    "--system", "{system}",
+    "--save-dir", "{save_dir}",
+    "--picture", "{picture}",
+    "--surround", "{surround}",
+    "--fill-screen", "{fill_screen}",
+    "--vibration", "{vibration}",
+    # The upper screen, then the lower one, in the core's 400x480 frame.
+    "--screen", "0,0,400x240",
+    "--screen", "40,240,320x240",
+    # The left stick's button, for the right stick to aim: the New 3DS has the
+    # triggers and a stick of its own there. It must stay the host's: the core
+    # swaps the screens and presses the console's HOME button with it.
+    "--stylus", "l3",
+    "--stylus-shares-stick", "true",
+    # The console has no such button.
+    "--button", "r3=none",
+    "--option", "citra_graphics_api=OpenGL",
+    "--option", "citra_frontend_layout=off",
+    "--option", "citra_layout_option=default",
+    "--option", "citra_swap_screen=Top",
+    "--option", "citra_render_3d=off",
+    # The host's pointer alone touches the screen. With the time-out the core
+    # draws its own cursor only after its own pointer moved, which no input of
+    # the host's does in this mode.
+    "--option", "citra_analog_function=c_stick",
+    "--option", "citra_enable_mouse_touchscreen=disabled",
+    "--option", "citra_enable_touch_touchscreen=enabled",
+    "--option", "citra_enable_touch_pointer_timeout=enabled",
+    "--option", "citra_enable_motion=disabled",
+    "--option", "citra_input_type=none",
+    "--option", "citra_region_value=Auto",
+    # The core writes its shader cache beside the saves.
+    "--option", "citra_use_disk_shader_cache=disabled",
+    "--option", "citra_use_libretro_save_path=LibRetro Default",
+    "{content}",
+]
+
+[saves.3ds]
+media = ["system-storage"]
+resume_points = false
+
+[buttons.3ds.original]
+a = "east"
+b = "south"
+x = "north"
+y = "west"
+l = "l1"
+r = "r1"
+select = "select"
+start = "start"
