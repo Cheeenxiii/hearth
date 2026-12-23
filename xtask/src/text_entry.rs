@@ -284,6 +284,7 @@ impl Console {
                 .env("WAYLAND_DEBUG", "client")
                 .env("QT_QPA_PLATFORM", "wayland")
                 .env("QT_FORCE_STDERR_LOGGING", "1")
+                .env("RUST_LOG", "info")
                 .env_remove("JOURNAL_STREAM")
                 .stdin(Stdio::null())
                 .stdout(create(&answers)?)
