@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
-    DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt, Interruption, Library,
-    Reason,
+    DISC_READER, DriveContents, Game, ImportEnd, ImportEvent, ImportReport, Interrupt,
+    Interruption, Library, Reason,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -20,10 +20,33 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const SYSTEMS: &[SystemId] = &[SystemId::Gba, SystemId::Ps1];
 
-const SHEET: &str = "FILE \"Game (Track 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n\
+const SHEET: &str = "FILE \"Game (Track 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n\
                      FILE \"Game (Track 2).bin\" BINARY\r\n  TRACK 02 AUDIO\r\n";
-const ONE: &[u8] = b"the data track";
+const ONE: &[u8] = &playstation(1);
+
+/// The least of a PlayStation disc: its volume descriptor, in sectors as a drive reads
+/// them. `mark` tells two of them apart.
+const fn playstation(mark: u8) -> [u8; 17 * 2352] {
+    const VOLUME: &[u8] = b"\x01CD001\x01\0PLAYSTATION                     ";
+    let mut track = [0; 17 * 2352];
+    track[0] = mark;
+    let start = 16 * 2352;
+    track[start + 15] = 2; // the mode
+    let mut at = 0;
+    while at < VOLUME.len() {
+        track[start + 24 + at] = VOLUME[at];
+        at += 1;
+    }
+    track
+}
+/// Another disc, whose track has the same size.
+const OTHER: &[u8] = &playstation(2);
 const TWO: &[u8] = b"the music";
+
+/// The sheet of a disc whose one track is the file `name`.
+fn sheet(name: &str) -> String {
+    format!("FILE \"{name}\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")
+}
 
 struct Console {
     _dir: TempDir,
@@ -42,7 +65,7 @@ impl Console {
         fs::create_dir_all(&drive)?;
         fs::create_dir_all(&data)?;
         fs::create_dir_all(&catalog)?;
-        let library = Library::open(&data, &catalog)?;
+        let library = Library::open(&data, &catalog, Path::new(DISC_READER))?;
         Ok(Self {
             _dir: dir,
             drive,
@@ -59,6 +82,14 @@ impl Console {
         console.put("Disc/Game (Track 1).bin", ONE)?;
         console.put("Disc/Game (Track 2).bin", TWO)?;
         Ok(console)
+    }
+
+    /// Makes the data track `size` bytes long, with nothing after what it holds.
+    fn lengthen_track(&self, size: u64) -> std::io::Result<()> {
+        File::options()
+            .write(true)
+            .open(self.drive.join("Disc/Game (Track 1).bin"))?
+            .set_len(size)
     }
 
     fn put(&self, relative: &str, bytes: &[u8]) -> Result<PathBuf, std::io::Error> {
@@ -146,7 +177,7 @@ impl Console {
         } = self;
         drop(library);
         change(&data.join("library/library.sqlite"))?;
-        let library = Library::open(&data, &catalog)?;
+        let library = Library::open(&data, &catalog, Path::new(DISC_READER))?;
         Ok(Self {
             _dir,
             drive,
@@ -275,7 +306,7 @@ fn a_disc_is_one_game_with_all_its_files() -> TestResult {
 #[test]
 fn files_are_found_in_any_case_and_kept_as_the_sheet_names_them() -> TestResult {
     let console = Console::new()?;
-    console.put("GAME.CUE", b"FILE \"tracks/one.bin\" BINARY\n")?;
+    console.put("GAME.CUE", sheet("tracks/one.bin").as_bytes())?;
     console.put("Tracks/ONE.BIN", ONE)?;
     assert_eq!(
         console.import()?.imported,
@@ -291,9 +322,12 @@ fn a_game_renamed_on_the_drive_is_the_same_game() -> TestResult {
     let console = Console::with_disc()?;
     console.import()?;
     fs::remove_dir_all(console.drive.join("Disc"))?;
-    console.put("Other.cue", b"FILE b.bin BINARY\nFILE a.bin BINARY\n")?;
-    console.put("a.bin", ONE)?;
-    console.put("b.bin", TWO)?;
+    console.put(
+        "Other.cue",
+        format!("{}FILE a.bin BINARY\n", sheet("b.bin")).as_bytes(),
+    )?;
+    console.put("a.bin", TWO)?;
+    console.put("b.bin", ONE)?;
     let report = console.import()?;
     assert_eq!(report.imported, []);
     assert_eq!(report.already_on_console, 1);
@@ -371,7 +405,7 @@ fn a_disc_the_console_cannot_store_does_not_end_the_import() -> TestResult {
 #[test]
 fn an_archive_of_endless_sheets_is_listed_in_part() -> TestResult {
     let console = Console::new()?;
-    let sheet: String = (0..90).map(|n| format!("FILE {n} BINARY\n")).collect();
+    let sheet: String = (0..90).map(|n| sheet(&n.to_string())).collect();
     let mut entries: Vec<(String, &[u8])> = (0..90).map(|n| (n.to_string(), ONE)).collect();
     entries.extend((0..200).map(|n| (format!("{n}.cue"), sheet.as_bytes())));
     entries.push(("last.gba".into(), b"good"));
@@ -390,7 +424,10 @@ fn an_archive_of_endless_sheets_is_listed_in_part() -> TestResult {
 #[test]
 fn a_sheet_with_text_that_is_not_utf8_is_read() -> TestResult {
     let console = Console::new()?;
-    console.put("a.cue", b"TITLE \"Pok\xe9mon\"\nFILE a.bin BINARY")?;
+    console.put(
+        "a.cue",
+        &[b"TITLE \"Pok\xe9mon\"\n", sheet("a.bin").as_bytes()].concat(),
+    )?;
     console.put("a.bin", ONE)?;
     console.put("b.cue", b"FILE \"Pok\xe9mon.bin\" BINARY")?;
     let found = console.scan()?;
@@ -413,15 +450,12 @@ fn a_copy_never_goes_on_with_another_version_of_an_archive() -> TestResult {
     };
     let archive = console.put("a.zip", &zip(&disc(ONE))?)?;
     console.cut_short(SHEET.len() + ONE.len(), Interruption::DriveRemoved)?;
-    change_unseen(&archive, &zip(&disc(b"THE DATA TRACK"))?)?;
+    change_unseen(&archive, &zip(&disc(OTHER))?)?;
     let (report, kept) = console.resume()?;
     assert_eq!(kept, 0);
     assert_eq!(
         report.imported,
-        [GameId::of_files(vec![
-            digest(b"THE DATA TRACK"),
-            digest(TWO)
-        ])]
+        [GameId::of_files(vec![digest(OTHER), digest(TWO)])]
     );
     Ok(())
 }
@@ -482,7 +516,7 @@ fn a_copy_cut_short_by_the_drive_goes_on_from_the_files_finished() -> TestResult
     // Read again, it would give another game.
     change_unseen(
         &console.drive.join("Disc/Game (Track 1).bin"),
-        b"THE DATA TRACK",
+        &playstation(2),
     )?;
     let (report, kept) = console.resume()?;
     assert_eq!(report.imported, [disc_id()]);
@@ -501,7 +535,7 @@ fn a_copy_cut_short_by_the_drive_goes_on_from_the_files_finished() -> TestResult
 fn a_copy_cut_short_by_a_crash_goes_on_from_the_last_checkpoint() -> TestResult {
     const LARGE: u64 = 64 << 20;
     let mut console = Console::with_disc()?;
-    File::create(console.drive.join("Disc/Game (Track 1).bin"))?.set_len(LARGE)?;
+    console.lengthen_track(LARGE)?;
     let games = console.scan()?.games;
     let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         console
@@ -578,7 +612,7 @@ fn a_disc_outlives_a_damaged_database() -> TestResult {
 fn a_game_that_does_not_fit_leaves_the_database_alone() -> TestResult {
     let console = Console::with_disc()?;
     let too_large = 1 << 42;
-    File::create(console.drive.join("Disc/Game (Track 1).bin"))?.set_len(too_large)?;
+    console.lengthen_track(too_large)?;
     File::create(console.drive.join("large.gba"))?.set_len(too_large)?;
     let database = || {
         ["library.sqlite", "library.sqlite-wal"]
@@ -610,7 +644,7 @@ fn a_record_whose_copy_is_gone_is_forgotten() -> TestResult {
 fn a_copy_of_files_changed_since_starts_over() -> TestResult {
     let console = Console::with_disc()?;
     console.cut_short(SHEET.len() + ONE.len(), Interruption::DriveRemoved)?;
-    let track = console.put("Disc/Game (Track 1).bin", b"THE DATA TRACK")?;
+    let track = console.put("Disc/Game (Track 1).bin", OTHER)?;
     File::options()
         .write(true)
         .open(track)?
@@ -619,10 +653,7 @@ fn a_copy_of_files_changed_since_starts_over() -> TestResult {
     assert_eq!(kept, 0);
     assert_eq!(
         report.imported,
-        [GameId::of_files(vec![
-            digest(b"THE DATA TRACK"),
-            digest(TWO)
-        ])]
+        [GameId::of_files(vec![digest(OTHER), digest(TWO)])]
     );
     Ok(())
 }
@@ -642,10 +673,10 @@ fn another_game_of_several_files_replaces_the_copy_kept() -> TestResult {
     let console = Console::with_disc()?;
     console.cut_short(SHEET.len() + ONE.len(), Interruption::DriveRemoved)?;
     fs::rename(console.drive.join("Disc"), console.data.join("Disc"))?;
-    console.put("b.cue", b"FILE b.bin BINARY")?;
-    console.put("b.bin", b"b")?;
+    console.put("b.cue", sheet("b.bin").as_bytes())?;
+    console.put("b.bin", OTHER)?;
     let (report, kept) = console.resume()?;
-    assert_eq!(report.imported, [GameId::from_digest(digest(b"b"))]);
+    assert_eq!(report.imported, [GameId::from_digest(digest(OTHER))]);
     assert_eq!(kept, 0);
     let dir = console.only_game()?.content_dir.ok_or("one file")?;
     assert_eq!(files_below(&dir)?, ["b.bin", "b.cue"]);

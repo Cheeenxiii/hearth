@@ -12,9 +12,11 @@
 //! The API is blocking: the shell calls it from worker threads.
 
 mod catalog;
+mod chd;
 mod cover;
 mod cue;
 mod database;
+mod disc;
 mod files;
 mod format;
 mod import;
@@ -27,6 +29,7 @@ mod saves;
 mod scan;
 mod title;
 
+pub use chd::{DISC_READER, read_disc};
 pub use format::{PACKAGE_EXTENSION, extensions};
 pub use import::{ImportEnd, ImportEvent, ImportReport, STORAGE_RESERVE};
 pub use interrupt::{Interrupt, Interruption};

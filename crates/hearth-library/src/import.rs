@@ -266,7 +266,7 @@ impl Library {
         let cover = install_cover(candidate, archive.as_mut(), &staging.path).map_err(fail)?;
         let game_file = staging
             .path
-            .join(format!("game.{}", candidate.format().extension));
+            .join(format!("game.{}", candidate.format.extension));
         let mut destination = File::create_new(game_file)?;
         let mut copy_from =
             |file: &mut dyn Read, size| copy(file, &mut destination, size, interrupt, progress);
@@ -313,7 +313,7 @@ impl Library {
             cover,
             staging,
         } = staged;
-        let format = candidate.format();
+        let format = candidate.format;
         let package_title = match &candidate.source {
             Source::Package { package, .. } => Some(package.title.as_str()),
             Source::File { .. } | Source::ZipEntry { .. } => None,

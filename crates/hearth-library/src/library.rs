@@ -34,9 +34,12 @@ use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
 use crate::catalog::{self, Catalog};
+use crate::chd::DiscReader;
 use crate::cover::ArtFormat;
 use crate::database;
+use crate::files::{self, DriveFolder, Found};
 use crate::format::{self, GameFormat};
+use crate::interrupt::Interrupt;
 use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
 
 /// The directory of the files of a game of several, in the game's own.
@@ -106,6 +109,8 @@ pub struct Library {
     root: PathBuf,
     saves: PathBuf,
     catalog: PathBuf,
+    /// The program that reads CHD files.
+    pub(crate) disc_reader: PathBuf,
     db: Mutex<Connection>,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
@@ -122,13 +127,14 @@ pub struct Library {
 impl Library {
     /// Opens the library of the player's data directory `data`, creating it if needed;
     /// `catalog` is the directory of catalog files
-    /// ([ADR 0018](../../../docs/adr/0018-game-library.md)). Reconciles the database with
+    /// ([ADR 0018](../../../docs/adr/0018-game-library.md)), and `disc_reader` the program
+    /// that runs [`read_disc`](crate::read_disc). Reconciles the database with
     /// the game files, completes the removal of profiles and saves, and recovers the
     /// profiles of saves without a record. What a crash left of an import or a removal
     /// waits for [`Library::clear_leftovers`]. Needs no free space when the library exists.
     /// Only one `Library` at a time can have a data directory open. Blocks on file I/O:
     /// call it off the UI thread.
-    pub fn open(data: &Path, catalog: &Path) -> Result<Self> {
+    pub fn open(data: &Path, catalog: &Path, disc_reader: &Path) -> Result<Self> {
         let root = data.join("library");
         let saves = data.join("saves");
         fs::create_dir_all(root.join("games"))?;
@@ -141,6 +147,7 @@ impl Library {
             root,
             saves,
             catalog: catalog.to_owned(),
+            disc_reader: disc_reader.to_owned(),
             db: Mutex::new(db),
             import_lock: Mutex::new(()),
             importing: AtomicBool::new(false),
@@ -465,7 +472,7 @@ impl Library {
     /// Records as installed the game in `dir`, which has no row. False when the catalog
     /// does not know it.
     fn record_again(&self, id: GameId, dir: &Path, catalog: &mut Catalog) -> Result<bool> {
-        let Some(game) = Unrecorded::identify(dir, catalog)? else {
+        let Some(game) = Unrecorded::identify(dir, catalog, &self.disc_reader)? else {
             return Ok(false);
         };
         self.record(&Installed {
@@ -551,7 +558,7 @@ impl Unrecorded {
     /// the console holds its title. Its SHA-1 is then kept beside it, so that later
     /// openings look it up in the catalog, which an update may have changed, without
     /// reading the whole file again.
-    fn identify(dir: &Path, catalog: &mut Catalog) -> io::Result<Option<Self>> {
+    fn identify(dir: &Path, catalog: &mut Catalog, disc_reader: &Path) -> io::Result<Option<Self>> {
         let mut game = None;
         let mut cover = None;
         for entry in fs::read_dir(dir)? {
@@ -561,13 +568,30 @@ impl Unrecorded {
                 continue;
             };
             match format::stem(name) {
-                "game" => game = format::game_format(name).map(|format| (format, entry.path())),
+                "game" => game = format::file_type(name).map(|kind| (kind, name.to_owned())),
                 "cover" => cover = ArtFormat::of_name(name),
                 _ => {}
             }
         }
-        let Some((format, path)) = game else {
+        let Some((kind, name)) = game else {
             return Ok(None);
+        };
+        let path = dir.join(&name);
+        let found = Found::on_drive(path.clone(), &fs::metadata(&path)?);
+        let interrupt = Interrupt::new();
+        let mut folder = DriveFolder::new(
+            dir.to_owned(),
+            DiscReader {
+                program: disc_reader,
+                interrupt: &interrupt,
+            },
+        );
+        let format = match files::of_game(kind, &name, &found, &mut folder) {
+            Ok((format, _)) => format,
+            Err(error) => {
+                warn!(path = %dir.display(), %error, "cannot tell the system of a game");
+                return Ok(None);
+            }
         };
         let mut file = fs::File::open(path)?;
         let metadata = file.metadata()?;

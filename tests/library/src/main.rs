@@ -3,12 +3,12 @@
 //! console. It goes through `hearth-library` like the shell, and imports only
 //! games of the systems an installed engine runs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use hearth_games::{ENGINES_DIR, Engines, SystemId};
-use hearth_library::{ImportEnd, Interrupt, Library};
+use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library};
 
 #[derive(Parser)]
 struct Args {
@@ -32,7 +32,8 @@ fn main() -> Result<()> {
         .into_iter()
         .filter(|&system| engines.for_system(system).is_some())
         .collect();
-    let library = Library::open(&args.data_dir, &args.catalog).context("opening the library")?;
+    let library = Library::open(&args.data_dir, &args.catalog, Path::new(DISC_READER))
+        .context("opening the library")?;
     let interrupt = Interrupt::new();
     let contents = library
         .scan(
