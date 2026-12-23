@@ -376,7 +376,11 @@ mod tests {
         let drive = dir.path().join("drive");
         fs::create_dir(&drive)?;
         fs::write(drive.join("a.gba"), b"a")?;
-        let library = Library::open(&dir.path().join("data"), &dir.path().join("catalog"))?;
+        let library = Library::open(
+            &dir.path().join("data"),
+            &dir.path().join("catalog"),
+            Path::new(crate::DISC_READER),
+        )?;
         library.db().execute(
             "INSERT INTO kept_files VALUES ('copy', 'a.bin', 1000, x'', x'')",
             [],

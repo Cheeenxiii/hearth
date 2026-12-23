@@ -16,13 +16,19 @@ pub fn current(library: &Library) -> Result<Profile> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[test]
     fn a_console_without_a_profile_gets_one_and_keeps_it()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let data = tempfile::tempdir()?;
-        let library = Library::open(data.path(), &data.path().join("catalog"))?;
+        let library = Library::open(
+            data.path(),
+            &data.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
         let first = current(&library)?;
         assert_eq!(current(&library)?, first);
 

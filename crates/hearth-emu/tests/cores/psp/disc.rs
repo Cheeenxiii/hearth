@@ -1,5 +1,5 @@
 //! The disc of the PSP test game: the program, as an ELF file, and the game's
-//! description, in an ISO 9660 image held in a `.cso` file.
+//! description, in an ISO 9660 image, or in the files that hold one.
 
 const SECTOR: usize = 2048;
 
@@ -38,7 +38,40 @@ fn compress(image: &[u8]) -> Vec<u8> {
     file
 }
 
-fn iso(program: &[u8]) -> Vec<u8> {
+/// A CHD file of version 5 of the image, a DVD whose hunks are not compressed.
+pub fn chd(image: &[u8]) -> Vec<u8> {
+    const HEADER: usize = 124;
+    const HUNK: usize = 2 * SECTOR;
+
+    let hunks = image.len().div_ceil(HUNK);
+    let map = HEADER + 17;
+    let mut file = b"MComprHD".to_vec();
+    file.extend((HEADER as u32).to_be_bytes());
+    file.extend(5u32.to_be_bytes());
+    file.extend([0; 16]); // no compression
+    file.extend((image.len() as u64).to_be_bytes());
+    file.extend((map as u64).to_be_bytes());
+    file.extend((HEADER as u64).to_be_bytes()); // the metadata
+    file.extend((HUNK as u32).to_be_bytes());
+    file.extend((SECTOR as u32).to_be_bytes());
+    file.resize(HEADER, 0); // no digest and no parent
+    file.extend(b"DVD ");
+    file.extend(1u32.to_be_bytes()); // its size
+    file.resize(map, 0); // the last metadata
+
+    // Where each hunk is, in hunks from the start of the file.
+    let first = (map + 4 * hunks).div_ceil(HUNK);
+    for hunk in first..first + hunks {
+        file.extend((hunk as u32).to_be_bytes());
+    }
+    file.resize(first * HUNK, 0);
+    file.extend(image);
+    file.resize((first + hunks) * HUNK, 0);
+    file
+}
+
+/// The image of the disc whose program is `program`.
+pub fn iso(program: &[u8]) -> Vec<u8> {
     let description = description();
     let sectors = PROGRAM + program.len().div_ceil(SECTOR) as u32;
     let mut image = vec![0; sectors as usize * SECTOR];
