@@ -18,7 +18,7 @@ DialogTemplate {
             return [qsTr("OK")];
         //: A button: goes back to the game paused under the dialog.
         const dismiss = shell.criticalOverGame ? qsTr("Keep playing") : qsTr("Close");
-        return [sleeps ? qsTr("Sleep") : qsTr("Power off"), dismiss];
+        return sleeps ? [qsTr("Sleep"), dismiss] : [dismiss, qsTr("Power off")];
     }
 
     function body() {

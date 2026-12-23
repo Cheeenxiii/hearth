@@ -1703,7 +1703,7 @@ fn view(shell: &Shell) -> View {
     let dialog = |dialog: &Dialog| {
         let (node, confirm) = match dialog.confirm {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
-            Confirm::Close => (CONFIRM_CLOSE, "Close"),
+            Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
@@ -1859,28 +1859,24 @@ fn text_entry_view(entry: &TextEntry) -> View {
 }
 
 fn critical_view(shell: &Shell, dialog: CriticalDialog) -> View {
-    let power = dialog.request.map(|request| match request {
-        PowerRequest::Sleep => "Sleep",
-        PowerRequest::Restart => "Restart",
-        PowerRequest::PowerOff => "Power off",
-    });
-    let dismiss = match power {
+    let dismiss = match dialog.request {
         None => "OK",
         Some(_) if shell.game_held() => "Keep playing",
         Some(_) => "Close",
     };
-    let elements = power
-        .into_iter()
-        .chain([dismiss])
-        .map(|name| Element::named("button", name))
-        .collect::<Vec<_>>();
+    let button = |button| {
+        let name = match button {
+            CriticalButton::Power(PowerRequest::Sleep) => "Sleep",
+            CriticalButton::Power(PowerRequest::Restart) => "Restart",
+            CriticalButton::Power(PowerRequest::PowerOff) => "Power off",
+            CriticalButton::Dismiss => dismiss,
+        };
+        Element::named("button", name)
+    };
     View {
         node: BATTERY_CRITICAL,
-        focus: match dialog.focus {
-            CriticalButton::Power(_) => elements.first().cloned(),
-            CriticalButton::Dismiss => elements.last().cloned(),
-        },
-        elements,
+        focus: Some(button(dialog.focus)),
+        elements: dialog.buttons().map(button).collect(),
     }
 }
 

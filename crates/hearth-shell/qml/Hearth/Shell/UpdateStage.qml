@@ -43,7 +43,8 @@ StageTemplate {
         ];
     }
 
-    icon: step === Shell.UpdateStageStopped ? "download-simple" : ""
+    // The subject of the failure.
+    icon: step !== Shell.UpdateStageStopped ? "" : shell.updateEnd === Shell.UpdateNotWritten ? "hard-drive" : "usb"
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:

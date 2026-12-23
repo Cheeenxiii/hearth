@@ -14,7 +14,7 @@ Item {
     required property ShellController shell
     required property bool showsFocus
 
-    readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is turned on") : shell.importFits ? "" : qsTr("Not enough space")
+    readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is included") : shell.importFits ? "" : qsTr("Not enough space")
     readonly property real headerHeight: header.height
     readonly property real contentLength: headerHeight + shell.importFound * ruler.implicitHeight
 

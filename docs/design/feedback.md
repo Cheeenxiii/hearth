@@ -126,7 +126,7 @@ Low and critical each show once per discharge; charging resets them. A shell tha
    | Situation | Body | Buttons |
    |---|---|---|
    | Sleep available | In a game: "The game is paused. Connect the charger, or the console will sleep in <s> s." Elsewhere: "Connect the charger, or the console will sleep in <s> s." | "Sleep" (focused), then "Keep playing" when a game is paused under the dialog, otherwise "Close" |
-   | Sleep unavailable (first boot, the installer, devices that cannot sleep) | As above with "power off" for "sleep"; in a game it adds "Progress since the game's last save will be lost." | "Power off", then "Keep playing" or "Close" (focused): the safe choice |
+   | Sleep unavailable (first boot, the installer, devices that cannot sleep) | As above with "power off" for "sleep"; in a game it adds "Progress since the game's last save will be lost." | "Keep playing" or "Close" (focused), the safe choice, then "Power off" |
    | A write in progress ([System events](navigation.md#system-events)) | "Connect the charger now." | "OK" (focused) |
 
    The count starts at 60 and updates each second. If sleep becomes available or unavailable, or a write starts or ends, while the dialog is open, it starts anew: its own body and buttons, focus on the safe choice, a new count, and a screen that lights if it was [dimmed or off](lifecycle.md#idle). "Keep playing" closes the layers and resumes the game (Playing); "Close" and "OK" close the dialog. B closes the dialog only, one level, like [Controller lost](#controller-lost-during-a-game): the game resumes, under the quick menu when it was open. HOME goes home; held, or `quick`: [Exceptions to the quick menu](navigation.md#exceptions-to-the-quick-menu).
