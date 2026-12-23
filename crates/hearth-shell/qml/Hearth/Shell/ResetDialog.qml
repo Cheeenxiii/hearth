@@ -13,9 +13,9 @@ DialogTemplate {
     readonly property string loss: {
         const games = shell.libraryGames;
         if (games === 0)
-            return qsTr("Saves and settings will be deleted. This can't be undone.");
+            return qsTr("Profiles, saves and settings will be deleted. This can't be undone.");
         //: %Ln is the number of games on the console.
-        return qsTr("%Ln games and their saves will be deleted. This can't be undone.", "", games);
+        return qsTr("%Ln games and every profile with its saves will be deleted. This can't be undone.", "", games);
     }
 
     shown: dialog === Shell.EraseDialog

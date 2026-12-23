@@ -119,12 +119,14 @@ Item {
             const area = box(item, 0, 0, item.width, item.height);
             // A list scrolls what is under it.
             const scrolls = item instanceof Flickable;
+            const sideways = scrolls && item.contentWidth > item.width;
             clip = {
                 left: area.left,
                 right: area.right,
                 top: scrolls ? Math.max(clip.top, area.top) : area.top,
                 bottom: scrolls ? Math.min(clip.bottom, area.bottom) : area.bottom,
-                scrolls: scrolls
+                scrolls: scrolls,
+                sideways: sideways
             };
         }
         let found = [];
@@ -165,7 +167,12 @@ Item {
                 report(text, "is cut short");
             if (text.item.elide === Text.ElideNone && text.item.contentWidth > text.item.width + 0.5)
                 report(text, "is wider than its place");
-            const clipped = text.clip.scrolls ? {
+            const clipped = text.clip.sideways ? {
+                left: text.at.left,
+                right: text.at.right,
+                top: text.clip.top,
+                bottom: text.clip.bottom
+            } : text.clip.scrolls ? {
                 left: text.clip.left,
                 right: text.clip.right,
                 top: text.at.top,

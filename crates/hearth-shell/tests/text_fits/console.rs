@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use cxx::UniquePtr;
+use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, ProfileId, SystemId};
-use hearth_library::{DriveContents, Game, Interrupt, Play};
+use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName};
 use hearth_shell::audio;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
@@ -36,6 +37,22 @@ pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wire
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
+/// As wide as 16 letters come.
+pub const PROFILE: &str = "WWWWWWWWWWWWWWWW";
+
+/// The `index`th profile: every other one has a name of its own.
+fn profile(index: usize) -> Result<Profile, Box<dyn Error>> {
+    Ok(Profile {
+        id: ProfileId::generate(),
+        name: if index.is_multiple_of(2) {
+            ProfileName::Default(u32::try_from(index + 1)?)
+        } else {
+            ProfileName::Chosen(PROFILE.to_owned())
+        },
+        avatar: avatars::DEFAULT.to_owned(),
+        created: SystemTime::UNIX_EPOCH,
+    })
+}
 
 pub const NETWORK: &str = "The Old Harbour District Library";
 
@@ -140,6 +157,12 @@ pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
     }))
 }
 
+/// The pictures of the profiles.
+const AVATARS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../hearth-design/assets/avatars"
+);
+
 pub struct Console {
     pub controller: UniquePtr<ShellController>,
     now: u64,
@@ -153,7 +176,16 @@ impl Console {
 
     /// A console without games, at `step` of the first boot.
     pub fn first_boot(step: Step, scale: UiScale) -> Result<Self, Box<dyn Error>> {
-        Self::started(0, scale, Some(step), |_| {})
+        Self::started(0, 1, scale, Some(step), |_| {})
+    }
+
+    /// The same as [`Console::new`], with `profiles` profiles.
+    pub fn with_profiles(
+        games: usize,
+        profiles: usize,
+        scale: UiScale,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::started(games, profiles, scale, None, |_| {})
     }
 
     /// The same as [`Console::new`], its state `prepare`d.
@@ -162,11 +194,12 @@ impl Console {
         scale: UiScale,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
-        Self::started(games, scale, None, prepare)
+        Self::started(games, 1, scale, None, prepare)
     }
 
     fn started(
         games: usize,
+        profiles: usize,
         scale: UiScale,
         first_step: Option<Step>,
         prepare: impl FnOnce(&mut Shell),
@@ -179,7 +212,7 @@ impl Console {
         settings.preferences.ui_scale = scale;
         // Lists are at their place at once.
         settings.preferences.reduced_motion = true;
-        let library = Library::playable(ProfileId::generate(), games, history, &engines()?);
+        let library = Library::playable(games, history, &engines()?);
         let mut shell = Shell::new(settings);
         shell.handle(0, Input::Language(language()));
         if let Some(step) = first_step {
@@ -200,7 +233,15 @@ impl Console {
                 shell.handle(0, Input::Controller(event));
             }
         }
-        shell.handle(0, Input::LibraryOpened(library));
+        let profiles = (0..profiles).map(profile).collect::<Result<Vec<_>, _>>()?;
+        shell.handle(
+            0,
+            Input::LibraryOpened {
+                library,
+                current: profiles[0].id,
+                profiles,
+            },
+        );
         shell.handle(0, Input::ScreenReady);
         prepare(&mut shell);
         // Nothing carries the effects out.
@@ -218,7 +259,7 @@ impl Console {
             network: async_channel::unbounded().0,
         };
         let mut console = Self {
-            controller: ShellController::create(shell, services),
+            controller: ShellController::create(shell, services, AVATARS.into()),
             now: 10_000,
         };
         // The controllers are no longer waited for.

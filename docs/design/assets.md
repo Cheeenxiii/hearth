@@ -14,7 +14,7 @@ Hearth draws no art of its own. Every typeface, icon, avatar, button glyph and s
 
 ## Avatars
 
-The pictures a player chooses from are square JPEG files of 384 x 384 pixels, each made to fill a disc. They come in seven collections, one per tab, in this order:
+The pictures a player chooses from ([content.md](content.md#pictures)) are square JPEG files of 384 x 384 pixels, each made to fill the disc of an [Avatar](design-system.md#components). They come in seven collections, one per tab, in this order:
 
 | Directory | Tab | Pictures | Work | Licence |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@ The pictures a player chooses from are square JPEG files of 384 x 384 pixels, ea
 | `emoji` | Emoji | 28 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft, 3D style | MIT |
 | `prints` | Prints | 24 | Details of prints and drawings by Ohara Koson, from the Rijksmuseum | Public domain (CC-PDM-1.0) |
 
-The README of each directory holds the exact sources, the credits and what was changed; every collection but Prints has a plain background behind the drawing. A profile stores `<directory>/<file name without .jpg>` (`cubes/fox`), unique across the collections. A picture that has shipped is never renamed or moved to another collection; one that a later version drops shows as an unknown one. The order in a tab is that of `crates/hearth-design/src/avatars.rs`.
+The README of each directory holds the exact sources, the credits and what was changed; every collection but Prints has a plain background behind the drawing. A profile stores `<directory>/<file name without .jpg>` (`cubes/fox`), unique across the collections. A picture that has shipped is never renamed or moved to another collection; one that a later version drops shows as an unknown one. The order in a tab is that of `crates/hearth-design/src/avatars.rs`. 384 pixels cover the largest disc of a 1080-line screen, `profileAvatar`; on a 2160-line one, a profile's page enlarges its picture.
 
 ## Where they live
 
