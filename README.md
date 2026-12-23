@@ -46,7 +46,7 @@ Classic games are its first library. They start from the home screen, wait for y
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
 - **A profile for each player,** with its own saves and its own recent games.
 - **Offline by design.** Everything works without a network, installation and updates included. Going online will only ever be an extra.
-- **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it. If the interface itself cannot start, a screen offers to restart or erase the console, with a controller.
+- **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it. If the interface itself cannot start, a simple screen lets you restart or erase the console with the controller.
 - **English and French,** with more languages to come.
 
 Hearth comes without games: you bring your own.
