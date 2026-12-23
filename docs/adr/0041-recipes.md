@@ -1,6 +1,6 @@
 # 0041: Recipes: native games, apps and player engines, in developer mode
 
-Status: accepted (2026-12-23). Amends [0020](0020-offline-first-and-player-engines.md) and [0031](0031-games-of-several-files.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision.
+Status: accepted (2026-12-23), amended (2026-12-23: [what makes a program part of the console](#part-of-the-console)). Amends [0020](0020-offline-first-and-player-engines.md), [0029](0029-player-profiles.md), [0031](0031-games-of-several-files.md) and [0034](0034-button-layouts-of-games.md), and extends [0037](0037-the-engine-for-windows-games.md) to native programs; the changes are listed at the end of the decision.
 
 ## Context
 Some programs worth having on a console are neither a file for an engine nor a Windows game:
@@ -35,7 +35,7 @@ format = 1                      # a larger value needs a newer Hearth
 id = "example-quest"            # [a-z0-9-], 1 to 64 characters
 revision = 3                    # grows with each change of the recipe
 type = "game"                   # or "app", "engine"
-title = "Example Quest"         # the title rules of 0018
+title = "Example Quest"         # the title rules of 0018; see also "Part of the console"
 version = "1.4.0"               # shown in the details
 cover = "cover.png"             # optional, the checks of 0021
 network = false                 # as in 0020, false by default
@@ -70,11 +70,55 @@ QUEST_MENUS = "controller"
 - **`[[file]]`.** The player is offered the files with one of the `names`, case ignored, or one of the `extensions`, or the folders that directly hold the file `folder_with`, taken whole. `optional = true` lets the player go on without it; an argument that holds its placeholder is then left out. `place` says where a program that takes no argument looks for it, as `"home/.local/share/quest/"` or `"program/data.bin"`. A place that ends with `/` goes with `names`, and keeps the name as the recipe spells it: several `names` are alternatives, such as a full game and its demo.
 - **Files of the recipe.** Those under `program/` and `home/` in the archive are laid over what is downloaded: settings that start the program full screen, with its menus for a controller and its search for updates off; a small launch script, if it needs one.
 - **`{program}`, `{home}` and `{file:<id>}`** are fixed absolute paths, `/run/hearth/program`, `/run/hearth/home` and, for a file without a `place`, `/run/hearth/files/<id>`, followed by the file's extension if it has one. Programs write them in their settings, so they never change. They may be part of an argument or of a variable. The first element of each `exec` is under `{program}`.
-- **`[environment]`** is given to the program only, never to the engine that starts it. It cannot set what Hearth sets (`HOME`, `XDG_*`, `WAYLAND_DISPLAY`, `HEARTH_*`, `APPDIR` for an AppImage, `SDL_JOYSTICK_DISABLE_UDEV`, and the variables of systemd).
+- **`[environment]`** is given to the program only, never to the engine that starts it. It cannot set what Hearth sets (`HOME`, `LANG`, `XDG_*`, `WAYLAND_DISPLAY`, `HEARTH_*`, `APPDIR` for an AppImage, `SDL_JOYSTICK_DISABLE_UDEV`, and the variables of systemd).
 - **Unknown keys are refused**, so a key added later raises `format`. Paths are relative and plain, as in 0020.
 - **One recipe, one game or app.** A release that holds two games has two recipes.
 
 A recipe can carry code, its launch script, and starts code, the program's. All of it runs in the sandbox, and none during the installation but the preparation.
+
+### Part of the console
+A recipe does more than start its program: it says how the program fits the console, so that the language, the buttons and the settings the player chose in Hearth hold in the program too. Each part below is optional.
+
+```toml
+title = { en = "Example Quest", fr = "La Quête" }
+
+marks = "xbox"                  # the button marks the game shows: "xbox", "playstation" or "nintendo"
+
+[[action]]
+name = { en = "Jump", fr = "Sauter" }
+sends = ["south"]
+
+[[action]]
+name = { en = "Open the map", fr = "Ouvrir la carte" }
+sends = ["select", "start"]
+at = "l3"                       # optional: the button it is on at first
+
+[settings.language]             # the program's word for each value
+other = "english"
+fr = "french"
+
+[shared]
+id = "example-heroes"
+title = { en = "Example Heroes", fr = "Les héros" }
+place = "home/.local/share/heroes"
+```
+
+- **Text in several languages.** `title`, `label` and `name` are a string, or a table by language that has at least `en`. The shell shows the console's language, else English.
+- **Actions**, for games only. They are what the page "Buttons" of the game ([0034](0034-button-layouts-of-games.md)) shows and moves, in place of a console's buttons.
+  - An action has a `name` and what the game receives, `sends`: one of the twelve buttons of 0034, or two to four pressed together. Two actions never have the same `sends`. HOME is Hearth's and is never sent: a function a game has only on HOME needs another way in, set by the recipe's own files.
+  - Each of the twelve buttons that no action sends alone is an action too, named by its mark. So nothing the game reads is ever out of the list.
+  - An action that sends one button starts on that button, unless `at` names another. One that sends several starts on no button, unless it has an `at`. Two actions with the same `at` are refused. An action whose button is taken by the `at` of another starts on none, and a button left without an action does nothing.
+  - The player puts any action on any button. It trades places with the action that was there; when it was on no button, the one it replaces is then on none.
+  - "Matching labels" exists when the recipe gives `marks`. It starts from the original layout and applies 0034's rule to the actions that send one button and are on it: each goes to the button with the same mark, and what was there takes the place it left.
+  - A layout the player made holds the `sends` of each action, not its name. After an update it is kept if the recipe has the same ones.
+- **Settings.** `{language}`, `{interface_size}`, `{picture}`, `{surround}`, `{fill_screen}`, `{vibration}` and `{player}`, the name of the profile, are placeholders of the `exec` that starts the program, and of `[environment]`. They have the values of the settings at that time; a change during the game applies at its next start. The preparation, common to all players, cannot use them, and does not get the variables that do.
+  - `[settings.<name>]` translates a setting into the program's words. It must have `other`, for a value it does not list, such as one a later Hearth adds. Without a table the value is Hearth's own: a language code such as `fr`, or the values of the [engine manifest](../../protocols/engine-manifest.md). `LANG` is always the console's locale.
+  - `{vibration}` lets a game hide its own option; the engine applies the setting in any case.
+  - `{player}` is text the player typed. It is put in place once, in one argument or variable, and nothing expands it again. Authors write it after an option (`--name={player}`), never as an argument alone, and quote it in a script. The dialog of an installation, or of an update that adds it, says that the program receives the player's name, and whether it uses the network.
+  - A program that reads only a settings file gets the values from the recipe's launch script, as arguments.
+- **Shared data.** Several games of a series can keep something in common, such as characters that go from one to another. Recipes with the same `[shared]` `id` share one directory for each player. The engine mounts it at `place`, an empty directory that the installation makes there; a download or a file of the recipe under `place` refuses the recipe.
+  - It is a save like any other: kept when the games are removed, listed on the storage page, synced with the save of the game. It is deleted from there, and not while a program that uses it is open. Two programs never write to it together, since one is open at a time. Its title is that of the recipe installed last.
+  - The rule of one origin below applies: a recipe from another source, or from a drive, that names it, at its installation or by an update, joins it after the same dialog.
 
 ### Player engines
 A recipe of `type = "engine"` also holds an `engine.toml`: it is the recipe of a player engine: a program that opens many games of the library. That file is the manifest of 0020 (`{content}`, `{save_dir}`, `import_dir`, `control`, declared systems). `recipe.toml` then has only `format`, `type`, `id`, which is the engine's and at most 32 characters, `revision`, `title`, equal to the engine's `name`, `version`, `licence`, `sources`, `build` and the downloads. These and the files under `program/` make `{engine_dir}`. An update replaces that directory and keeps `{engine_data}`. The `.hearth-engine` file stays, for an engine its author packs whole.
@@ -94,7 +138,7 @@ Native games and apps belong to the system `native`, run by one engine that Hear
 So a program that mixes its data, its settings and its saves in one directory, or that writes beside itself, needs no option for it, and each player has their own settings, saves and sign-ins. The other files of the player are bound read-only. `XDG_CACHE_HOME` is a directory for this program and this player alone in the engine's cache, removed with either. The program sees neither the layers nor the rest of the cache, as in 0037.
 
 - **Sandbox.** That of every game, with the socket families of 0037, which SDL needs to read controllers, in an empty network unless `network` is set.
-- **Pause, saves, vibration, keyboard.** The rules of 0037: `Pause()` syncs, then the freeze is the pause; files are synced every 5 s; the player opens the on-screen keyboard from the HOME menu, for a name, a server's address or a password. The picture settings have no effect. Windows are placed as [0032](0032-windows-games-through-proton.md) says.
+- **Pause, saves, vibration, keyboard.** The rules of 0037: `Pause()` syncs, then the freeze is the pause; files are synced every 5 s; the player opens the on-screen keyboard from the HOME menu, for a name, a server's address or a password. The settings of the picture reach the program only through its recipe. Windows are placed as [0032](0032-windows-games-through-proton.md) says.
 - **End.** The program has ended when none of its processes is left. A first process that ends by a signal or with a status other than 0 is a crash, unless the shell asked for the stop. On SIGTERM the engine passes it on, kills what is left after 3 s, syncs and exits.
 - **What the image offers** is the C library, a POSIX shell, the graphics drivers with OpenGL and Vulkan, and the client libraries of Wayland and PipeWire. A program brings the rest, draws on Wayland, since there is no X server, and can be used with a controller alone. Hearth cannot check this; the documentation of the format says so.
 
@@ -150,6 +194,8 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **0020, the player's files.** Its import shows every file and says nothing of what is needed. A recipe's author can now name what is needed, and Hearth shows only what matches. Hearth itself still knows no file, and its documentation names none.
 - **0020, network.** For a recipe, `network` is a property of the game or app. It is still never a switch the player manages. Its unverified points hold back the recipes that set it.
 - **0020, opaque engines** (`control = "none"`) get the socket families of 0037 in the same empty network, and `SDL_JOYSTICK_DISABLE_UDEV=1`. Program runtimes open a netlink socket to watch addresses, and some end when it is refused.
+- **0029.** An engine still knows nothing of profiles, but a program can be given the player's name. Beside the directories of games, `saves/<profile id>/` holds those of shared data, named by the SHA-256 of `hearth shared 1\n` and their `id`; the library keeps their titles and origins, and measures and deletes them as it does saves. The unit of a game that has some binds that directory too, which the [engine manifest](../../protocols/engine-manifest.md#sandbox) will say.
+- **0034.** A recipe takes the place of `[buttons.<system>]`, with actions for buttons. What a game sees for a button can be several, so `set_game_buttons` takes an ordered list for each, in a new version of the protocol. A layout can leave an action on no button.
 - **0031.** The id of a game from a recipe comes from the recipe, not from its data. `setup/` also holds a preparation. The whole of `content/` can be replaced, by an update.
 - **0037.** What it changes in the protocols for `pc` applies to `native`: several Wayland connections, `wl_keyboard`, the socket families, what `Pause()` stops.
 - **The legal review** behind 0020 did not consider sources, Hearth downloading a program, nor a recipe that names the player's files. None ships until it has. A recipe without `[[file]]`, with its downloads on a drive, does not wait for it.
@@ -162,6 +208,9 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **Install scripts**, as desktop game managers have: they run outside any sandbox and can do anything. What a recipe needs is a list of files and at most one preparation.
 - **"Latest version" addresses**: the file changes under its SHA-256. Following a project is the work of the source.
 - **Signed indexes**: a key the player cannot check at the first use, for a gain only when the hosting is taken over.
+- **One generic page of options for every program**, or none: the player would set the language, the name and the buttons again in each.
+- **Settings files that Hearth fills in**: each program has its own format, and Hearth would write over what the player changed. The recipe's script knows its program.
+- **Actions that press a key of a keyboard**: InputPlumber can, but each controller would need a virtual keyboard beside its gamepad. A recipe can give the function a combination of buttons in the program's own settings.
 - **Apps on a screen of their own**, apart from the games: one more place to go to, for the few a console has.
 - **A game kept paused behind an app**: two programs open at once, against the rule that one is, for memory that small consoles do not have.
 
@@ -171,9 +220,13 @@ All of this exists only while developer mode is on, under the rules of 0020: tur
 - **`hearth-pc` and `hearth-native` share their layers**, in a crate of both from the start of the second.
 - A file the player changed hides the one a later version brings, as for PC games.
 - The player's files are kept, so that an update does not ask for them again. A prepared game takes the space of both.
+- **Combinations need a patch of InputPlumber.** A mapping can already send several buttons, read in its source at the pinned commit, but it sends them 80 ms apart, for the shortcuts of another system. A second press or a change of focus in between would mix with the late ones, and one could reach the menus. With the patch, the buttons of a mapping are pressed at once, in order, and released at once, as a single one is. Unverified on a device.
+- The page "Buttons" is to be designed for names longer than a button's mark, and for actions on no button ([content.md](../design/content.md#buttons-of-a-game)).
 - To prove with the implementation, with a game and an app written for the tests: the overlays of four layers in the sandbox; running programs from the state partition; a controller through SDL; a preparation that fails, then succeeds; an update cut short; an installation without a network; an app that plays a video from a server of the test.
 
 ## What would change it
 - A legal opinion that adding a source makes Hearth answerable for what it lists: sources and downloads go, recipes with their downloads on a drive stay.
 - Programs published for Windows only that are worth having: the engine of 0037 has the same layers, so a later format could name it.
+- A game made for a USB accessory, which the sandbox does not give: a capability to decide for that kind of device, as 0020 says.
+- Back buttons, on the controllers that have them: the best place for an action, but not among the twelve that 0034 moves.
 - An app whose sound must go on behind the menus, such as music: it would need a rule for a program that is not in front.
