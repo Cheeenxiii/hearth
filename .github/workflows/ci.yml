@@ -112,9 +112,14 @@ jobs:
             qt: false
             build: --package hearth-compositor
             test: --package hearth-emu
+          # One test, as long as all the others together.
+          - crates: navigation of the shell
+            qt: true
+            test: '--package hearth-shell --lib -- state::conformance::'
+            packages: fontconfig
           - crates: all others
             qt: true
-            test: --workspace --exclude hearth-emu
+            test: '--workspace --exclude hearth-emu -- --skip state::conformance::'
             packages: fontconfig
     env:
       # Full debug info of the whole workspace outgrows the runner's disk.

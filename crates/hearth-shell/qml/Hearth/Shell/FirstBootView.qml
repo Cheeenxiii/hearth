@@ -43,6 +43,11 @@ Item {
             button: HintBar.Accept,
             label: qsTr("Choose")
         };
+        const next = {
+            button: HintBar.Accept,
+            //: Goes on to the next step.
+            label: qsTr("Next")
+        };
         if (shell.editedField !== Shell.NoField)
             return Strings.clockHints(true);
         if (shell.firstBootHelp)
@@ -59,13 +64,7 @@ Item {
                 }
             ];
         case Shell.NextRow:
-            return [back,
-                {
-                    button: HintBar.Accept,
-                    //: Goes on to the next step.
-                    label: qsTr("Next")
-                }
-            ];
+            return [back, next];
         }
         switch (shell.firstBootStep) {
         case Shell.LanguageStep:
@@ -74,7 +73,7 @@ Item {
             {
                 const focused = shell.controllers[shell.firstBootFocus];
                 if (focused === undefined || focused.responds)
-                    return [back, choose];
+                    return [back, next];
                 return [back,
                     {
                         button: HintBar.Accept,
@@ -235,7 +234,7 @@ Item {
         Stage {
             stage: Shell.InterfaceSizeStep
             title: qsTr("Interface size")
-            body: qsTr("You can change it later in Settings\u00a0›\u00a0Display.")
+            body: qsTr("You can change it later in Settings.")
 
             ChoiceList {
                 anchors.verticalCenter: parent.verticalCenter
@@ -255,7 +254,7 @@ Item {
         Stage {
             stage: Shell.GamesStep
             title: qsTr("Your games")
-            body: qsTr("Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.")
+            body: qsTr("Copy your games onto a USB drive, then plug it into the console. Hearth offers to import them.")
 
             Column {
                 id: buttons

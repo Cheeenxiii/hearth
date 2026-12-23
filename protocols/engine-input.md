@@ -4,7 +4,9 @@ Engines read InputPlumber's virtual gamepads and, for a console with a touch
 screen, the touches the compositor sends them with `wl_touch`. They never read
 keyboards, never read InputPlumber's D-Bus API, and do not use `wl_keyboard`.
 
-- **Devices**: InputPlumber takes the physical controllers and hides them;
+- **Devices**: InputPlumber takes the physical controllers, which no engine
+  can open, whether it runs or not
+  ([ADR 0023](../docs/adr/0023-controllers-in-the-shell-protocol.md));
   each composite device presents one virtual gamepad as an evdev node, of the
   kind InputPlumber's configuration gives the controller: Xbox for most, a
   DualSense for Sony's, one of its own for a few others (whose codes are
