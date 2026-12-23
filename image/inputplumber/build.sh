@@ -31,6 +31,8 @@
 #   Vader 4 Pro, the only device that used it, gets `deck-uhid`, the same
 #   controller over UHID (unverified on that controller). Dropped once
 #   virtual-usb has a licence compatible with the GPL-3.0.
+# - 0010: a request for no rumble leaves the motors of a DualSense at 1 of 255,
+#   and the strongest one comes out as 0 or 2.
 #
 # The source comes from GitHub at build time, and so does the git dependency
 # its Cargo.lock pins (evdev); both are checked by their commit hashes.

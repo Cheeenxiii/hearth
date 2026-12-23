@@ -101,8 +101,9 @@ const fn compositor(
 /// The steps of a new console's first boot, by the name the shell records each under once
 /// it is done, and what takes each on, from the focus it starts with: A on the language, A
 /// twice to check the controller and go on, down to Next under the clock's rows, A on the
-/// size, and A on Go to home, or on Import with games on a drive.
-const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
+/// size, A on Next under the profile, and A on Go to home, or on Import with games on a
+/// drive.
+const FIRST_BOOT: [(&str, Event, &[Press]); 6] = [
     (
         "language",
         first_boot_step(&[("COMPLETED", "Language")]),
@@ -121,6 +122,11 @@ const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
     (
         "interface-size",
         first_boot_step(&[("COMPLETED", "InterfaceSize")]),
+        &[Press::A],
+    ),
+    (
+        "profile",
+        first_boot_step(&[("COMPLETED", "Profile")]),
         &[Press::A],
     ),
     (

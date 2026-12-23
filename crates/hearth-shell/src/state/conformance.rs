@@ -68,7 +68,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 69] = [
+const IMPLEMENTED: [&str; 70] = [
     NETWORK_PAGE,
     FORGET_NETWORK,
     JOINING,
@@ -91,6 +91,7 @@ const IMPLEMENTED: [&str; 69] = [
     FIRST_BOOT_CONTROLLER,
     FIRST_BOOT_CLOCK,
     FIRST_BOOT_SIZE,
+    FIRST_BOOT_PROFILE,
     FIRST_BOOT_GAMES,
     GAME_BUTTONS,
     GAME_DETAILS,
@@ -262,7 +263,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 33] = [
+const PLANS: [Plan; 34] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -774,6 +775,30 @@ const PLANS: [Plan; 33] = [
         can_sleep: true,
         system_row: false,
         drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+    },
+    // A name to type, and the pictures.
+    Plan {
+        games: 0,
+        first_boot: Some(Step::Profile),
+        installer: None,
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_PROFILE,
+            game_open: false,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        system_row: false,
+        drives: false,
         profiles: 1,
         profile_button: false,
         options: false,
@@ -1314,6 +1339,7 @@ const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
 const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
 const FIRST_BOOT_CLOCK: &str = "First boot: Date and time";
 const FIRST_BOOT_SIZE: &str = "First boot: Interface size";
+const FIRST_BOOT_PROFILE: &str = "First boot: Your profile";
 const FIRST_BOOT_GAMES: &str = "First boot: Your games";
 const ZONE_REGIONS: &str = "Time zone: regions";
 const ZONE_CITIES: &str = "Time zone: cities";
@@ -2283,6 +2309,9 @@ fn first_boot_view(shell: &Shell) -> View {
             focus: None,
         };
     }
+    if shell.first_boot_pictures() {
+        return profiles_view(shell);
+    }
     let (node, elements, focus) = match first_boot.step() {
         Step::Language => {
             let row = |language| Element::language(shell, language);
@@ -2317,6 +2346,18 @@ fn first_boot_view(shell: &Shell) -> View {
                 FIRST_BOOT_SIZE,
                 UiScale::ALL.map(row).into(),
                 Some(row(first_boot.ui_scale())),
+            )
+        }
+        Step::Profile => {
+            let element = |element| match element {
+                ProfileElement::Name => Element::named("row", "Name"),
+                ProfileElement::Picture => Element::named("row", "Picture"),
+                ProfileElement::Next => Element::named("button", "Next"),
+            };
+            (
+                FIRST_BOOT_PROFILE,
+                ProfileElement::ALL.map(element).into(),
+                Some(element(first_boot.profile_element())),
             )
         }
         Step::Games => {

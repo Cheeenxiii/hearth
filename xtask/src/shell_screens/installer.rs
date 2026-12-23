@@ -70,8 +70,8 @@ pub fn capture_all(
     logged("language=\"fr_FR\"")?;
     let record = directory.join("state/first-boot.toml");
     wait_until(
-        || Ok(fs::read_to_string(&record).is_ok_and(|text| text.contains("\"language\""))),
-        "the language step to be recorded",
+        || Ok(record.exists() && fs::read_to_string(&record)?.contains("\"language\"")),
+        "the record of the first step",
     )?;
     capture("2-no-drive")?;
 
