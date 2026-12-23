@@ -45,6 +45,10 @@ const PLACEHOLDER_TEXT_SHARE: usize = 1;
 /// word of the boot scene. It takes a seventh of the width and a twentieth of the height.
 const BOOT_WORD_AREA: usize = 30;
 
+/// Smallest share of a screen, in percent, that its background takes. It takes two thirds of
+/// home.
+const SCREEN_GROUND_SHARE: usize = 25;
+
 type Colour = [u8; 3];
 
 /// What a picture of a start or of a power-off shows.
@@ -56,7 +60,7 @@ pub enum Shown {
     Background,
     /// The background and a word in the middle.
     BootScene,
-    /// Anything drawn on the background.
+    /// Anything drawn on the background, which still takes a good share.
     Screen,
     /// Anything else, such as text on black.
     Other,
@@ -202,29 +206,26 @@ impl Picture {
             .all(|(&a, b)| a.abs_diff(b) <= BLEND_ERROR);
         let is_central =
             |at: usize, size: usize| (2 * at).abs_diff(size) * 100 <= size * BOOT_WORD_AREA;
-        let mut word = false;
+        let mut drawn = 0;
+        let mut only_central = true;
         for (index, &pixel) in self.pixels.iter().enumerate() {
             if differ(pixel, ground) {
-                word = true;
-                if !is_central(index % self.width, self.width)
-                    || !is_central(index / self.width, self.height)
-                {
-                    return if is_background {
-                        Shown::Screen
-                    } else {
-                        Shown::Other
-                    };
-                }
+                drawn += 1;
+                only_central &= is_central(index % self.width, self.width)
+                    && is_central(index / self.width, self.height);
             }
         }
-        if !word && !differ(ground, BLACK) {
+        let ground_share = (self.pixels.len() - drawn) * 100 / self.pixels.len();
+        if drawn == 0 && !differ(ground, BLACK) {
             Shown::Nothing
-        } else if !is_background {
+        } else if !is_background || ground_share < SCREEN_GROUND_SHARE {
             Shown::Other
-        } else if word {
+        } else if drawn == 0 {
+            Shown::Background
+        } else if only_central {
             Shown::BootScene
         } else {
-            Shown::Background
+            Shown::Screen
         }
     }
 
@@ -437,10 +438,30 @@ mod tests {
             (upright([0xff; 3], &[]), Shown::Other),
             (upright(BLACK, &[(word, [0xff; 3])]), Shown::Other),
             (upright(BLACK, &[([20, 0, 29, 2], [0xff; 3])]), Shown::Other),
+            (upright(HOME, &[([10, 10, 160, 100], BLACK)]), Shown::Other),
             (home(), Shown::Screen),
         ] {
             assert_eq!(picture.shown(), shown);
         }
+    }
+
+    #[test]
+    fn small_differences_do_not_make_another_picture() {
+        let [red, green, blue] = HOME;
+        let shade = |step| upright([red + step, green, blue], &[]);
+        assert!(shade(0).looks_like(&shade(COLOUR_STEP - 1)));
+        assert!(!shade(0).looks_like(&shade(COLOUR_STEP)));
+    }
+
+    #[test]
+    fn a_written_picture_reads_the_same() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("picture.png");
+        let picture = home();
+        picture.write_png(File::create(&path)?)?;
+        let mode = format!("Virtual-1={}x{}", picture.width, picture.height);
+        assert_eq!(Picture::read(&path, &parse(&mode))?.pixels, picture.pixels);
+        Ok(())
     }
 
     #[test]

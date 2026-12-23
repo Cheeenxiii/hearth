@@ -38,7 +38,7 @@ impl Qmp {
         Self::handshake(stream)
     }
 
-    fn handshake(stream: UnixStream) -> Result<Self> {
+    pub(super) fn handshake(stream: UnixStream) -> Result<Self> {
         let mut qmp = Self {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,

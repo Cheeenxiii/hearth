@@ -693,6 +693,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     {
         eprintln!("warning: the guest could not be powered off: {err:#}");
     }
+    if let Err(err) = &filmed {
+        // Another failure may take the place of this one in the summary.
+        eprintln!("warning: {err:#}");
+    }
     let failure = match (verdict, power_off) {
         (Verdict::Passed, None) => None,
         (Verdict::Passed, Some(Err(err))) => Some(format!("the guest did not power off: {err:#}")),

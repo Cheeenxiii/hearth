@@ -1,8 +1,9 @@
 //! What the outputs show while the console starts and powers off, picture by picture.
 //!
 //! The film is taken on a QMP connection of its own. What shows for less time than a round
-//! of the outputs takes can be missed. What the firmware and the kernel show before the
-//! compositor's first picture is kept, not checked.
+//! of the outputs takes can be missed. What the firmware and the kernel show before
+//! Hearth's first picture is kept, not checked: a compositor that starts with black cannot
+//! be told from them.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -65,7 +66,13 @@ impl Film {
             })
             .collect();
         let held = powering_off.clone();
-        let camera = thread::spawn(move || film(connect(&socket)?, reels, &dir, &held));
+        let camera = thread::spawn(move || {
+            let dump = dir.with_extension("ppm");
+            let filmed = film(connect(&socket)?, reels, &dir, &dump, &held);
+            // There is none if QEMU ended before the first picture.
+            let _ = fs::remove_file(&dump);
+            filmed
+        });
         Ok(Self {
             powering_off,
             camera,
@@ -107,10 +114,10 @@ fn film(
     mut qmp: Qmp,
     mut reels: Vec<Reel>,
     dir: &Path,
+    dump: &Path,
     powering_off: &AtomicBool,
 ) -> Result<Vec<Reel>> {
     let started = Instant::now();
-    let dump = dir.with_extension("ppm");
     loop {
         for reel in &mut reels {
             let powering_off = powering_off.load(Ordering::SeqCst);
@@ -123,7 +130,7 @@ fn film(
                 Err(err) if powering_off && qmp::is_closed(&err) => return Ok(reels),
                 result => result?,
             };
-            let picture = Picture::read_ppm(&dump, &reel.output)
+            let picture = Picture::read_ppm(dump, &reel.output)
                 .with_context(|| format!("failed to read {}", dump.display()))?;
             if reel
                 .last
@@ -154,15 +161,21 @@ fn film(
 
 /// Checks the film of one output.
 ///
-/// The firmware shows what it likes. From the compositor's first picture, its background,
-/// the output shows nothing but the background, then the boot scene unless the first screen
-/// is ready before it, then screens. Once the power key is held, it shows screens, then the
+/// The firmware and the kernel show what they like. Hearth's first picture is the
+/// compositor's background; then come the boot scene, unless the first screen is ready
+/// before it, and screens. Once the power key is held, it shows screens, then the
 /// boot scene, then nothing.
 fn check(frames: &[Frame]) -> Result<()> {
     let first = frames
         .iter()
-        .position(|frame| frame.shown == Shown::Background)
-        .context("the compositor's background is missing")?;
+        .position(|frame| !matches!(frame.shown, Shown::Nothing | Shown::Other))
+        .context("Hearth never shows")?;
+    ensure!(
+        frames[first].shown == Shown::Background,
+        "{:?} shows before the compositor's background, see {}",
+        frames[first].shown,
+        frames[first].path.display()
+    );
     let (start, end): (Vec<_>, Vec<_>) = frames[first..]
         .iter()
         .partition(|frame| !frame.powering_off);
@@ -208,7 +221,11 @@ fn in_order(frames: &[&Frame], order: &[Shown]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
     use super::*;
+    use crate::vm::output::parse;
 
     /// Whether the film of `start`, then of `end` with the power key held, passes.
     fn passes(start: &[Shown], end: &[Shown]) -> bool {
@@ -227,6 +244,30 @@ mod tests {
         check(&frames).is_ok()
     }
 
+    /// Films a machine whose QEMU ends before the first picture.
+    fn film_the_end(powering_off: bool) -> Result<Vec<Reel>> {
+        let (client, mut server) = UnixStream::pair()?;
+        writeln!(server, r#"{{"QMP": {{}}}}"#)?;
+        writeln!(server, r#"{{"return": {{}}}}"#)?;
+        let qmp = Qmp::handshake(client)?;
+        drop(server);
+        let reel = Reel {
+            output: parse("Virtual-1=1920x1080"),
+            head: 0,
+            last: None,
+            frames: Vec::new(),
+        };
+        let dir = Path::new("film");
+        let dump = Path::new("film.ppm");
+        film(qmp, vec![reel], dir, dump, &AtomicBool::new(powering_off))
+    }
+
+    #[test]
+    fn the_film_ends_with_qemu_only_once_the_power_key_is_held() {
+        assert!(film_the_end(true).is_ok());
+        assert!(film_the_end(false).is_err());
+    }
+
     #[test]
     fn a_film_without_a_seam_passes() {
         use Shown::{Background, BootScene, Nothing, Other, Screen};
@@ -243,7 +284,11 @@ mod tests {
         let start = [Background, BootScene, Screen];
         let end = [Screen, BootScene, Nothing];
         for start in [
-            &[Screen][..],
+            &[][..],
+            &[Other],
+            &[Screen],
+            &[Screen, Background, Screen],
+            &[Nothing, BootScene, Nothing, Background, Screen],
             &[Background, BootScene],
             &[Background, Nothing, Screen],
             &[Background, Screen, BootScene, Screen],
