@@ -470,8 +470,18 @@ fn bluetooth_stays_off_until_it_is_wanted_again() -> TestResult {
     bluez.wait_for_call("Pair", PAD)?;
 
     console.send(Command::SetPower(false))?;
-    assert_eq!(console.wait_end()?, (id(PAD), Err(Failure::Unavailable)));
-    console.wait_for(&Event::Adapter(Adapter::Off))?;
+    // The end of the pairing and that of the adapter come in either order.
+    let (mut ended, mut off) = (false, false);
+    while !(ended && off) {
+        match console.events.recv_timeout(TIMEOUT)? {
+            Event::PairingEnded { device, result } => {
+                assert_eq!((device, result), (id(PAD), Err(Failure::Unavailable)));
+                ended = true;
+            }
+            Event::Adapter(Adapter::Off) => off = true,
+            _ => {}
+        }
+    }
     let searches = bluez.count("StartDiscovery", "");
     bluez.add_adapter(OTHER_ADAPTER, true)?;
     console.send(Command::StartAutomaticPairing)?;
