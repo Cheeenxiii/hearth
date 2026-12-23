@@ -852,6 +852,10 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         "FirstBootView",
         "first boot, interface size",
     );
+    let mut console = at(Step::Profile)?;
+    check.home(&mut console, "FirstBootView", "first boot, profile");
+    console.presses(&[Action::Up, Action::Accept]);
+    check.home(&mut console, "FirstBootView", "first boot, pictures");
     let mut console = at(Step::Games)?;
     check.home(&mut console, "FirstBootView", "first boot, games");
     console.plug(1);

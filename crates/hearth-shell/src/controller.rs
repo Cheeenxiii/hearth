@@ -56,7 +56,7 @@ use crate::state::{
     GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level,
     Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
     NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
-    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Stop, Subject,
+    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
     SystemButton, UpdateRow, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
@@ -2128,7 +2128,7 @@ struct ProfilesView {
     focus: i32,
     spinner: i32,
     add_tile: bool,
-    /// The profile that a page or a dialog is about.
+    /// The profile that a page, a step of the first boot or a dialog is about.
     chosen: ProfileView,
     /// Whether one is, now.
     about_chosen: bool,
@@ -2181,6 +2181,7 @@ impl ProfilesView {
     fn of(shell: &Shell, dialog: Option<Dialog>) -> Self {
         let profiles = shell.profiles();
         let rows = shell.profile_rows();
+        let first_boot = shell.first_boot();
         let asked = matches!(
             dialog.map(|dialog| dialog.confirm),
             Some(Confirm::SwitchProfile { .. } | Confirm::RemoveProfile)
@@ -2200,6 +2201,7 @@ impl ProfilesView {
             add_tile: profiles.add_tile(),
             chosen: profiles.focused().map(ProfileView::of).unwrap_or_default(),
             about_chosen: asked
+                || first_boot.is_some_and(|first_boot| first_boot.step() == Step::Profile)
                 || matches!(
                     profiles.place(),
                     ProfilesPlace::Page | ProfilesPlace::Picture
