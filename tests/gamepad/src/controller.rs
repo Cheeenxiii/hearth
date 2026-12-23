@@ -1,10 +1,11 @@
 //! The USB gamepad as a player holds it: recordings replayed on time, and
 //! single presses.
 
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use evdev::{AbsoluteAxisCode, EventType, InputEvent, KeyCode};
 
 use crate::gadget::Gadget;
@@ -46,6 +47,20 @@ impl Press {
     }
 }
 
+fn udevadm(arguments: &[&str]) -> Result<String> {
+    let output = Command::new("udevadm")
+        .args(arguments)
+        .output()
+        .context("running udevadm")?;
+    ensure!(
+        output.status.success(),
+        "udevadm {} failed with {}",
+        arguments.join(" "),
+        output.status
+    );
+    String::from_utf8(output.stdout).context("reading udevadm's answer")
+}
+
 pub struct Controller {
     gadget: Gadget,
     pad: Pad,
@@ -57,6 +72,25 @@ impl Controller {
             gadget: Gadget::connect().context("connecting the USB gamepad")?,
             pad: Pad::default(),
         })
+    }
+
+    /// Fails if udev gives the player's session the gamepad itself, whose input games must get
+    /// from InputPlumber alone.
+    pub fn check_out_of_reach(&self) -> Result<()> {
+        let node = self.gadget.event_node()?;
+        udevadm(&["settle"])?;
+        let tags = udevadm(&[
+            "info",
+            "--query=property",
+            "--property=CURRENT_TAGS",
+            "--value",
+            &node,
+        ])?;
+        ensure!(
+            !tags.split(':').any(|tag| tag.trim() == "uaccess"),
+            "the player's session can read {node}, the physical gamepad"
+        );
+        Ok(())
     }
 
     /// Replays `recording` from now, keeping its timing.

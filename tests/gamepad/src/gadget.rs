@@ -14,9 +14,10 @@ use std::{
     os::unix::fs::symlink,
     path::Path,
     thread,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use rustix::mount::{MountFlags, mount};
 
 use crate::xpad::REPORT_LEN;
@@ -26,6 +27,13 @@ const NAME: &str = "hearth-test-gamepad";
 const FUNCTION: &str = "ffs.xpad";
 const FUNCTIONFS: &str = "/run/hearth-test-gamepad";
 const DEVICE_CONTROLLERS: &str = "/sys/class/udc";
+const INPUT_DEVICES: &str = "/sys/class/input";
+/// The USB host controller of `dummy_hcd`, in the paths of the devices on it.
+const HOST_CONTROLLER: &str = "/dummy_hcd.";
+
+/// Waits until the guest's driver has taken the controller.
+const DRIVER_TIMEOUT: Duration = Duration::from_secs(10);
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The device descriptor fields and strings of the wired controller.
 const DEVICE: [(&str, &str); 7] = [
@@ -145,6 +153,26 @@ impl Gadget {
             _control: control,
             input,
         })
+    }
+
+    /// The evdev node that the guest's driver made for the controller, once there is one.
+    pub fn event_node(&self) -> Result<String> {
+        let deadline = Instant::now() + DRIVER_TIMEOUT;
+        loop {
+            for entry in
+                fs::read_dir(INPUT_DEVICES).with_context(|| format!("listing {INPUT_DEVICES}"))?
+            {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let is_ours = fs::canonicalize(entry.path())
+                    .is_ok_and(|device| device.to_string_lossy().contains(HOST_CONTROLLER));
+                if is_ours && name.starts_with("event") {
+                    return Ok(format!("/dev/input/{name}"));
+                }
+            }
+            ensure!(Instant::now() < deadline, "no driver took the gamepad");
+            thread::sleep(POLL_INTERVAL);
+        }
     }
 
     pub fn send(&mut self, report: &[u8; REPORT_LEN]) -> io::Result<()> {
