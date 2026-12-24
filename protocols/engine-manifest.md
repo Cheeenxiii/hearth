@@ -49,6 +49,7 @@ there, one per core, and the image installs each as
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
+| `{gpu}` | What the GPU and its driver call themselves, as `hearth-machine` read it, or `unknown`. |
 | `{gpu_power}` | The raw power of the GPU in billions of operations a second, as `hearth-machine` read it from the driver, or `unknown`. |
 | `{vulkan}` | Whether a driver offers Vulkan 1.1 or later, `true` or `false` as `hearth-machine` found, or `unknown`. |
 
@@ -126,7 +127,7 @@ driver, build of the core and size of the picture.
 
 `hearth-pc` picks the size of the display that a Windows game is offered in the
 same way: 720, 1080, 1440 or 2160 lines, or the real display. It takes
-`--gpu-power`, `--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`,
+`"--gpu", "{gpu}"`, which tells one machine from another, `--gpu-power`, `--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`,
 Proton draws Direct3D with OpenGL. The log line is `size of display chosen`.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts

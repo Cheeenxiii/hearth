@@ -100,6 +100,7 @@ pub(crate) enum Arg {
     FillScreen,
     Vibration,
     Installed,
+    Gpu,
     GpuPower,
     Vulkan,
 }
@@ -161,6 +162,7 @@ impl Arg {
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
             "{installed}" => Self::Installed,
+            "{gpu}" => Self::Gpu,
             "{gpu_power}" => Self::GpuPower,
             "{vulkan}" => Self::Vulkan,
             _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
@@ -182,6 +184,8 @@ pub(crate) struct Placeholders<'a> {
     pub vibration: bool,
     /// In billions of operations a second, if it is known.
     pub gpu_power: Option<u32>,
+    /// What the GPU and its driver call themselves, if it is known.
+    pub gpu: Option<&'a str>,
     /// Whether a driver offers Vulkan, if it is known.
     pub vulkan: Option<bool>,
 }
@@ -433,6 +437,7 @@ impl Engine {
             Arg::FillScreen => values.picture.fill_screen.to_string(),
             Arg::Vibration => values.vibration.to_string(),
             Arg::Installed => values.installed.to_string(),
+            Arg::Gpu => known(values.gpu),
             Arg::GpuPower => known(values.gpu_power),
             Arg::Vulkan => known(values.vulkan),
         });
@@ -688,6 +693,7 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -706,6 +712,8 @@ exec = [
                 "true",
                 "--vibration",
                 "true",
+                "--gpu",
+                "unknown",
                 "--gpu-power",
                 "unknown",
                 "--pixel-power",
@@ -767,6 +775,7 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -805,6 +814,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -1018,6 +1028,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -1039,6 +1050,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/saves/x",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -1063,6 +1075,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -1080,6 +1093,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: chosen,
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -1091,11 +1105,16 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     fn command_substitutes_what_the_drivers_tell() -> TestResult {
         let engine = Engine::parse(
             "e",
-            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\", \"{vulkan}\"]\n",
+            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu}\", \"{gpu_power}\", \"{vulkan}\"]\n",
         )?;
-        for (gpu_power, vulkan, arguments) in [
-            (Some(1638), Some(false), ["1638", "false"]),
-            (None, None, ["unknown", "unknown"]),
+        for (gpu, gpu_power, vulkan, arguments) in [
+            (
+                Some("A GPU, 1.0"),
+                Some(1638),
+                Some(false),
+                ["A GPU, 1.0", "1638", "false"],
+            ),
+            (None, None, None, ["unknown"; 3]),
         ] {
             let command = engine.command(&Placeholders {
                 system: SystemId::Psp,
@@ -1105,6 +1124,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 save_dir: "/s",
                 picture: PictureSettings::default(),
                 vibration: true,
+                gpu,
                 gpu_power,
                 vulkan,
             });
@@ -1127,6 +1147,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });
@@ -1139,6 +1160,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: false,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         });

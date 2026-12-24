@@ -488,10 +488,11 @@ impl Hearth {
         self.foreground_requested(request);
     }
 
-    /// Shows the clients of the game `instance_id` that connect from now on outputs of
-    /// at most `height` lines.
+    /// Shows the game `instance_id` outputs of at most `height` lines from now on.
     pub fn set_display_height(&mut self, instance_id: &str, height: u32) {
-        if let Some(game) = self.games.get_mut(instance_id) {
+        if let Some(game) = self.games.get_mut(instance_id)
+            && game.display_height != Some(height)
+        {
             tracing::info!(instance_id, height, "smaller outputs offered");
             game.display_height = Some(height);
         }

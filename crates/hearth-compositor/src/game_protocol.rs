@@ -55,9 +55,7 @@ impl GlobalDispatch<HearthGameV1, GameGlobal> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let game = data_init.init(resource, ());
-        if let Some(size) = state.hearth.primary_output().map(logical_size) {
-            game.display_size(size.w.unsigned_abs(), size.h.unsigned_abs());
-        }
+        send_display_size(state, &game);
     }
 
     fn can_view(client: Client, _global_data: &GameGlobal) -> bool {
@@ -82,17 +80,27 @@ impl Dispatch<HearthGameV1, ()> for State {
             hearth_game_v1::Request::SetScreen { toplevel, screen } => {
                 set_screen(state, game, &toplevel, screen);
             }
+            hearth_game_v1::Request::SetDisplayHeight { height: 0 } => {
+                game.post_error(hearth_game_v1::Error::InvalidHeight, "a display has lines");
+            }
             hearth_game_v1::Request::SetDisplayHeight { height } => {
                 if let Some(id) = instance_id(client) {
                     state.hearth.set_display_height(&id, height);
                 }
             }
             hearth_game_v1::Request::CountFrames => {
+                send_display_size(state, game);
                 if let Some(id) = instance_id(client) {
                     game.frames(state.hearth.game_frames(&id));
                 }
             }
         }
+    }
+}
+
+fn send_display_size(state: &State, game: &HearthGameV1) {
+    if let Some(size) = state.hearth.primary_output().map(logical_size) {
+        game.display_size(size.w.unsigned_abs(), size.h.unsigned_abs());
     }
 }
 

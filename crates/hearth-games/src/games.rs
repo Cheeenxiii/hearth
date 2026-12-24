@@ -109,6 +109,8 @@ pub struct Launch<'a> {
     pub vibration: bool,
     /// The raw power of the GPU in billions of operations a second, if known.
     pub gpu_power: Option<u32>,
+    /// What the GPU and its driver call themselves, if it is known.
+    pub gpu: Option<&'a str>,
     /// Whether a driver offers Vulkan 1.1, if it is known.
     pub vulkan: Option<bool>,
 }
@@ -198,6 +200,7 @@ impl Games {
             save_dir,
             picture,
             vibration,
+            gpu,
             gpu_power,
             vulkan,
         } = launch;
@@ -247,6 +250,7 @@ impl Games {
                 save_dir,
                 picture,
                 vibration,
+                gpu,
                 gpu_power,
                 vulkan,
             }),

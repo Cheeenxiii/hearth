@@ -9,7 +9,7 @@ use hearth_engine::control::Speed;
 use hearth_engine::levels::{GpuPower, Machine, Memory, Play, Scale, Stretch};
 
 use crate::compositor::Size;
-use crate::gpu::Usage;
+use crate::gpu::{Usage, Work};
 
 /// The heights that a game is offered below that of the real display.
 const HEIGHTS: [u32; 4] = [720, 1080, 1440, 2160];
@@ -67,6 +67,8 @@ fn first(heights: &[Scale], real: Size, pixel_power: u32, gpu: GpuPower) -> Scal
 
 /// The size offered to the game that is played, measured for that of its next start.
 pub struct Display {
+    /// The real display.
+    real: Size,
     memory: Memory,
     play: Play,
     meter: Meter,
@@ -75,7 +77,9 @@ pub struct Display {
 /// What the choice of a size depends on.
 pub struct Console<'a> {
     pub display: Size,
-    pub gpu: GpuPower,
+    /// What the GPU and its driver call themselves.
+    pub gpu: String,
+    pub gpu_power: GpuPower,
     /// What a pixel of a game takes, in thousands of operations a second.
     pub pixel_power: u32,
     /// Which Proton runs the game.
@@ -85,12 +89,12 @@ pub struct Console<'a> {
 }
 
 impl Display {
-    /// Chooses the size for this start of `game`, and remembers it.
+    /// Chooses the size for this start of `game`.
     pub fn choose(console: &Console, game: &Path) -> Display {
         let heights = heights(console.display);
         let machine = Machine {
             system: "pc".to_owned(),
-            gpu: format!("{:?}", console.gpu.0),
+            gpu: console.gpu.clone(),
             build: console.proton.clone(),
             pictures: vec![console.display],
         };
@@ -99,9 +103,13 @@ impl Display {
             machine,
             game.to_string_lossy().into_owned(),
         );
-        let reported = first(&heights, console.display, console.pixel_power, console.gpu);
+        let reported = first(
+            &heights,
+            console.display,
+            console.pixel_power,
+            console.gpu_power,
+        );
         let play = memory.start(&heights, reported);
-        memory.keep(&play);
         let height = play.scale();
         let next = heights.into_iter().find(|&next| next > height);
         tracing::info!(
@@ -111,24 +119,43 @@ impl Display {
             "size of display chosen"
         );
         Display {
+            real: console.display,
             memory,
             play,
             meter: Meter {
                 growth: next.map(|next| (f64::from(next) / f64::from(height)).powi(2)),
-                from: Instant::now() + START,
+                from: Instant::now(),
                 console_busy: false,
                 latest: None,
             },
         }
     }
 
-    pub fn height(&self) -> u32 {
-        self.play.scale()
+    /// The height to offer, unless the game gets the real display.
+    pub fn offered(&self) -> Option<u32> {
+        Some(self.play.scale()).filter(|&height| height != self.real.1)
     }
 
-    /// `frames` pictures of the game were shown up to `now`, and its programs had used the GPU
-    /// as `usage` says. Returns whether the console keeps up with the game, if that can be told.
-    pub fn measured(&mut self, frames: u32, usage: Usage, now: Instant) -> Option<Speed> {
+    /// The game is about to run. Until its end is known, this start counts against the size.
+    pub fn starting(&mut self) {
+        self.memory.keep(&self.play);
+        self.meter.from = Instant::now() + START;
+    }
+
+    /// `frames` pictures of the game were shown up to `now`, on the display `real`, and its
+    /// programs had used the GPU as `usage` says. Returns whether the console keeps up with the game, if that can be told.
+    pub fn measured(
+        &mut self,
+        real: Size,
+        frames: u32,
+        usage: Usage,
+        now: Instant,
+    ) -> Option<Speed> {
+        // The size was chosen for another display.
+        if real != self.real {
+            self.meter.latest = None;
+            return None;
+        }
         let (stretch, gpu_known) = self.meter.stretch(frames, usage, now)?;
         tracing::debug!(?stretch, "play measured");
         self.play.went(stretch);
@@ -179,25 +206,27 @@ impl Meter {
         let latest = self.latest.replace((frames, usage.clone(), now));
         let (before, used, then) = latest?;
         let elapsed = now.saturating_duration_since(then);
-        // The console slept.
+        // The engine was held up, and not the game alone.
         if elapsed > STRETCH * 2 {
             return None;
         }
         let rate = f64::from(frames.wrapping_sub(before)) / elapsed.as_secs_f64();
-        let busy = usage.busy_since(&used, elapsed);
-        Some((judge(rate, busy, self.growth)?, busy.is_some()))
+        let work = usage.work_since(&used, elapsed)?;
+        Some((judge(rate, work, self.growth)?, work != Work::Uncounted))
     }
 }
 
-/// How play went with `rate` new pictures a second and the GPU `busy` that part of the time, if
-/// it is known. Nothing is said of a game that is late without working the GPU: it loads, limits
+/// How play went with `rate` new pictures a second and that `work` of the GPU. Nothing is said of a game that is late without working the GPU: it loads, limits
 /// itself or waits for the processor, and no size helps.
-fn judge(rate: f64, busy: Option<f64>, growth: Option<f64>) -> Option<Stretch> {
+fn judge(rate: f64, work: Work, growth: Option<f64>) -> Option<Stretch> {
     let late = rate < LATE;
-    match busy {
-        Some(busy) if late => (busy >= BUSY).then_some(Stretch::GpuLate),
-        None if late => (rate >= LOADING).then_some(Stretch::GpuLate),
-        Some(busy) if growth.is_some_and(|growth| busy * growth <= ROOM) => Some(Stretch::Spare),
+    match work {
+        Work::Busy(busy) if late => (busy >= BUSY).then_some(Stretch::GpuLate),
+        Work::Uncounted if late => (rate >= LOADING).then_some(Stretch::GpuLate),
+        Work::None if late => None,
+        Work::Busy(busy) if growth.is_some_and(|growth| busy * growth <= ROOM) => {
+            Some(Stretch::Spare)
+        }
         _ => Some(Stretch::Steady),
     }
 }
@@ -248,22 +277,30 @@ mod tests {
     #[test]
     fn a_late_game_is_told_from_one_that_waits_or_limits_itself() {
         let next = Some(2.25);
-        for (rate, busy, stretch) in [
-            (20.0, Some(0.98), Some(Stretch::GpuLate)),
+        for (rate, work, stretch) in [
+            (20.0, Work::Busy(0.98), Some(Stretch::GpuLate)),
             // It waits for the processor, or it loads.
-            (20.0, Some(0.4), None),
-            (0.1, Some(0.0), None),
-            (20.0, None, Some(Stretch::GpuLate)),
-            (0.1, None, None),
-            (29.9, Some(0.95), Some(Stretch::Steady)),
-            (60.0, Some(0.9), Some(Stretch::Steady)),
-            (60.0, Some(0.2), Some(Stretch::Spare)),
-            (60.0, None, Some(Stretch::Steady)),
+            (20.0, Work::Busy(0.4), None),
+            (0.1, Work::Busy(0.0), None),
+            (20.0, Work::Uncounted, Some(Stretch::GpuLate)),
+            (0.1, Work::Uncounted, None),
+            // The processor draws.
+            (20.0, Work::None, None),
+            (60.0, Work::None, Some(Stretch::Steady)),
+            (29.9, Work::Busy(0.95), Some(Stretch::Steady)),
+            (60.0, Work::Busy(0.9), Some(Stretch::Steady)),
+            (60.0, Work::Busy(0.2), Some(Stretch::Spare)),
+            (60.0, Work::Uncounted, Some(Stretch::Steady)),
         ] {
-            assert_eq!(judge(rate, busy, next), stretch, "{rate} {busy:?}");
+            assert_eq!(judge(rate, work, next), stretch, "{rate} {work:?}");
         }
         // Nothing larger to go to.
-        assert_eq!(judge(60.0, Some(0.2), None), Some(Stretch::Steady));
+        assert_eq!(judge(60.0, Work::Busy(0.2), None), Some(Stretch::Steady));
+    }
+
+    /// What a driver without counters tells.
+    fn uncounted() -> Usage {
+        Usage::of("drm-driver:\tnouveau\ndrm-client-id:\t1\n")
     }
 
     fn meter(now: Instant) -> Meter {
@@ -280,20 +317,21 @@ mod tests {
         let begun = Instant::now();
         let at = |seconds| begun + Duration::from_secs(seconds);
         let mut meter = meter(begun);
-        let mut count = |frames, seconds| meter.stretch(frames, Usage::default(), at(seconds));
+        let mut count = |frames, seconds| meter.stretch(frames, uncounted(), at(seconds));
         assert_eq!(count(0, 5), None, "too early");
         assert_eq!(count(100, 15), None, "nothing to compare with");
         assert_eq!(count(1000, 30), Some((Stretch::Steady, false)));
         assert_eq!(count(1300, 45), Some((Stretch::GpuLate, false)));
-        assert_eq!(count(1301, 200), None, "the console slept");
+        assert_eq!(count(1301, 200), None, "the engine was held up");
         meter.console_busy = true;
-        assert_eq!(meter.stretch(1600, Usage::default(), at(215)), None);
+        assert_eq!(meter.stretch(1600, uncounted(), at(215)), None);
     }
 
     fn console(cache: &Path) -> Console<'_> {
         Console {
             display: ULTRA_HD,
-            gpu: GpuPower(Some(10_874)),
+            gpu: "A GPU".to_owned(),
+            gpu_power: GpuPower(Some(10_874)),
             pixel_power: PIXEL_POWER,
             proton: "1-proton".to_owned(),
             cache,
@@ -304,13 +342,45 @@ mod tests {
     fn play(cache: &Path, rate: u32) -> u32 {
         let begun = Instant::now();
         let mut display = Display::choose(&console(cache), Path::new("/games/quest/quest.exe"));
+        display.starting();
         for stretch in 1..=40 {
             let now = begun + STRETCH * stretch;
-            display.measured(stretch * 15 * rate, Usage::default(), now);
+            display.measured(ULTRA_HD, stretch * 15 * rate, uncounted(), now);
         }
-        let height = display.height();
+        let height = display.offered().unwrap_or(ULTRA_HD.1);
         display.end();
         height
+    }
+
+    #[test]
+    fn only_a_start_that_reached_the_game_counts_against_the_size() -> anyhow::Result<()> {
+        let cache = tempfile::tempdir()?;
+        let choose = || Display::choose(&console(cache.path()), Path::new("/games/quest.exe"));
+        drop(choose());
+        let mut display = choose();
+        assert_eq!(display.offered(), Some(1080));
+        display.starting();
+        drop(display);
+        assert_eq!(choose().offered(), Some(720));
+        Ok(())
+    }
+
+    #[test]
+    fn play_on_another_display_tells_nothing() -> anyhow::Result<()> {
+        let cache = tempfile::tempdir()?;
+        let mut display = Display::choose(&console(cache.path()), Path::new("/games/quest.exe"));
+        let begun = Instant::now();
+        for (real, seconds) in [
+            (ULTRA_HD, 15),
+            (HANDHELD, 30),
+            (ULTRA_HD, 45),
+            (ULTRA_HD, 60),
+        ] {
+            let now = begun + Duration::from_secs(seconds);
+            display.measured(real, 0, uncounted(), now);
+            assert_eq!(display.meter.latest.is_some(), real == ULTRA_HD);
+        }
+        Ok(())
     }
 
     #[test]

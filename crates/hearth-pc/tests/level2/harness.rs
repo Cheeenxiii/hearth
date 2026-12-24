@@ -164,6 +164,7 @@ impl Console {
             .arg("--content-dir")
             .arg(self.path(files))
             .args(["--installed", &installed.to_string()])
+            .args(["--gpu", "A GPU"])
             .args(["--gpu-power", self.gpu_power, "--pixel-power", "225"])
             .args(["--vulkan", self.vulkan])
             .arg(self.path(files).join(program))

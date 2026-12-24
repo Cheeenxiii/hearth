@@ -17,7 +17,7 @@ pub fn is_offered() -> anyhow::Result<bool> {
     // SAFETY: `info` is valid and outlives the call, and asks for no layer or extension.
     let instance = match unsafe { entry.create_instance(&info, None) } {
         Ok(instance) => instance,
-        // No driver, or none later than 1.0.
+        // There is no driver.
         Err(vk::Result::ERROR_INCOMPATIBLE_DRIVER) => return Ok(false),
         Err(error) => return Err(error).context("cannot start Vulkan"),
     };

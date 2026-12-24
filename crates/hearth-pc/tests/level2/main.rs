@@ -233,16 +233,16 @@ fn losing_the_compositor_ends_the_game_with_status_6() -> TestResult {
 /// The manifest's need leaves a GPU of ten teraflops room for 1080 lines.
 #[test]
 fn a_game_is_offered_a_display_that_suits_the_machine() -> TestResult {
-    let mut console = Console::new()?;
     for (gpu_power, height) in [("unknown", 720), ("10000", 1080)] {
+        let mut console = Console::new()?;
         console.gpu_power = gpu_power;
         let mut game = console.play("ann", "")?;
         assert_eq!(game.status()?, 0);
         assert_eq!(game.offered()?, height);
-    }
-    // The engine still reaches what it remembers while the game does not.
-    for file in fs::read_dir(console.path("cache/levels"))? {
-        assert!(fs::read_to_string(file?.path())?.contains("untried = false"));
+        // The engine still reaches what it remembers while the game does not.
+        for file in fs::read_dir(console.path("cache/levels"))? {
+            assert!(fs::read_to_string(file?.path())?.contains("untried = false"));
+        }
     }
     Ok(())
 }

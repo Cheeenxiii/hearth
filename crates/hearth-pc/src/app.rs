@@ -153,20 +153,20 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     let reports = Reports::listen().status(Exit::FAILURE)?;
     let reported = reports.socket().status(Exit::FAILURE)?;
     let game = Game::new(run)?;
-    let display = compositor
+    let mut display = compositor
         .display()
         .map(|display| game.choose_display(run, display))
         .transpose()
         .status(Exit::FAILURE)?;
-    if let Some(display) = &display {
+    if let Some(height) = display.as_ref().and_then(Display::offered) {
         compositor
-            .offer(display.height())
+            .offer(height)
             .status(Exit::WaylandLost.status())?;
     }
     let (requests, receiver) = calloop::channel::channel();
     let handle = event_loop.handle();
     let (stage, child, layers) = if game.environment.is_prepared() {
-        let (stage, child, layers) = game.start()?;
+        let (stage, child, layers) = game.start(display.as_mut())?;
         (stage, child, Some(layers))
     } else {
         let (stage, child) = game.prepare().status(Exit::FAILURE)?;
@@ -299,7 +299,8 @@ impl Game {
     fn choose_display(&self, run: &Run, display: Size) -> anyhow::Result<Display> {
         let console = Console {
             display,
-            gpu: run.gpu_power,
+            gpu: run.gpu.clone(),
+            gpu_power: run.gpu_power,
             pixel_power: run.pixel_power,
             proton: self.proton.version()?,
             cache: &self.open_cache.path(),
@@ -317,7 +318,7 @@ impl Game {
     }
 
     /// Mounts the layers and starts the game's program, in its own directory.
-    fn start(&self) -> Result<(Stage, Child, Layers), Failure> {
+    fn start(&self, display: Option<&mut Display>) -> Result<(Stage, Child, Layers), Failure> {
         let content = if self.installed {
             Content::Setup(&self.content_dir)
         } else {
@@ -341,6 +342,9 @@ impl Game {
             let watch = ServerWatch::new(layers.data())?;
             let program = content.seen(&self.program);
             let directory = program.parent().context("the program has no directory")?;
+            if let Some(display) = display {
+                display.starting();
+            }
             let child = spawn(
                 self.proton
                     .run(layers.data())
@@ -409,7 +413,7 @@ impl App {
                     .install(preparation)
                     .status(Exit::FAILURE)?;
                 tracing::info!("environment prepared");
-                let (stage, child, layers) = self.game.start()?;
+                let (stage, child, layers) = self.game.start(self.display.as_mut())?;
                 self.layers = Some(layers);
                 self.child = child;
                 self.stage = stage;
@@ -502,15 +506,15 @@ impl App {
     }
 
     fn measured(&mut self, frames: u32) {
-        let Some(display) = self
-            .display
-            .as_mut()
-            .filter(|_| self.running_since.is_some())
-        else {
+        let (Some(display), Some(real), Some(_)) = (
+            self.display.as_mut(),
+            self.compositor.display(),
+            self.running_since,
+        ) else {
             return;
         };
         let usage = Usage::read(Path::new("/proc"));
-        let speed = display.measured(frames, usage, Instant::now());
+        let speed = display.measured(real, frames, usage, Instant::now());
         if speed.is_some() && speed != self.status.speed {
             self.status.speed = speed;
             if let Some((_, publisher)) = &self.control {
@@ -592,12 +596,13 @@ impl App {
         if let Err(error) = self.game.scratch.remove() {
             tracing::warn!("{error:#}");
         }
-        let exit = self.exit.unwrap_or(Ok(Exit::Ended))?;
-        if exit == Exit::Ended
+        // Only what the picture may have caused counts against its size.
+        if !matches!(self.exit, Some(Ok(Exit::Crashed | Exit::WaylandLost)))
             && let Some(display) = self.display
         {
             display.end();
         }
+        let exit = self.exit.unwrap_or(Ok(Exit::Ended))?;
         let exit = match self.status.save_error {
             Some(_) => Exit::SaveFailed,
             None => exit,

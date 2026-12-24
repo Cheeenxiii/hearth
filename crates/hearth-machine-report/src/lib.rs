@@ -24,6 +24,8 @@ const REPORT: &str = "hearth/machine.toml";
 pub struct Machine {
     /// The raw power of the GPU that games draw with, in billions of operations a second.
     pub gpu_power: Option<u32>,
+    /// What this GPU and its driver call themselves.
+    pub gpu: Option<String>,
     /// The latest version of OpenGL ES that the driver of this GPU offers.
     pub opengl_es: Option<OpenGlEs>,
     /// Whether a driver offers Vulkan 1.1 or later.
@@ -99,6 +101,7 @@ mod tests {
         let path = session.path().join(REPORT);
         let known = Machine {
             gpu_power: Some(1638),
+            gpu: Some("AMD Custom GPU 0405, OpenGL ES 3.2 Mesa 26.0".to_owned()),
             opengl_es: Some(OpenGlEs { major: 3, minor: 2 }),
             vulkan: Some(false),
             processor: Some(BTreeSet::from(["avx".to_owned(), "sse4_2".to_owned()])),

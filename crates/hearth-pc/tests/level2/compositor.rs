@@ -130,7 +130,10 @@ impl Dispatch<HearthGameV1, ()> for State {
     ) {
         match request {
             Request::SetDisplayHeight { height } => state.offered.store(height, Ordering::Relaxed),
-            Request::CountFrames => game.frames(0),
+            Request::CountFrames => {
+                game.display_size(state.shown.width, state.shown.height);
+                game.frames(0);
+            }
             Request::Destroy | Request::SetScreen { .. } => {}
         }
     }

@@ -45,12 +45,16 @@ fn run() -> anyhow::Result<()> {
     machine.gpu_power = known("the power of the GPU", power);
     // What the kernel says is kept if the driver, loaded from here on, crashes.
     machine.write().context("cannot write the report")?;
-    machine.opengl_es = known("OpenGL ES", opengl_es::latest(&connection));
+    if let Some(driver) = known("OpenGL ES", opengl_es::driver(&connection)) {
+        machine.opengl_es = Some(driver.latest);
+        machine.gpu = known("the name of the GPU", driver.gpu);
+    }
     machine.write().context("cannot write the report")?;
     machine.vulkan = known("Vulkan", vulkan::is_offered());
     machine.write().context("cannot write the report")?;
     tracing::info!(
         gpu_power = machine.gpu_power,
+        gpu = machine.gpu,
         opengl_es = machine.opengl_es.map(tracing::field::display),
         vulkan = machine.vulkan,
         "the machine is known"

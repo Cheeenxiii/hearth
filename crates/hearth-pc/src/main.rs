@@ -86,6 +86,10 @@ pub struct Run {
     #[arg(long, action = ArgAction::Set, default_value_t = true, value_name = "BOOL")]
     vibration: bool,
 
+    /// What the GPU and its driver call themselves, or `unknown`.
+    #[arg(long)]
+    gpu: String,
+
     /// Raw power of the GPU, in billions of operations a second, or `unknown`.
     #[arg(long, value_name = "NUMBER")]
     gpu_power: GpuPower,

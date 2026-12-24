@@ -788,6 +788,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,
+                    gpu: machine.gpu.as_deref(),
                     gpu_power: machine.gpu_power,
                     vulkan: machine.vulkan,
                 },

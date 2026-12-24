@@ -49,7 +49,7 @@ impl Compositor {
         self.told.display
     }
 
-    /// Shows the programs that connect from now on displays of at most `height` lines.
+    /// Shows the programs started from now on displays of at most `height` lines.
     pub fn offer(&mut self, height: u32) -> anyhow::Result<()> {
         self.game.set_display_height(height);
         self.queue.roundtrip(&mut self.told)?;

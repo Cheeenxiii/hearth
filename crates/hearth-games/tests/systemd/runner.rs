@@ -472,6 +472,7 @@ impl Run {
             save_dir: &save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu: None,
             gpu_power: None,
             vulkan: None,
         };

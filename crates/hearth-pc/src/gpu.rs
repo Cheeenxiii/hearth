@@ -13,6 +13,17 @@ const DEVICES: &str = "/dev/dri/";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage(HashMap<Client, BTreeMap<String, Engine>>);
 
+/// What a game had the GPU do for some time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Work {
+    /// The game does not use it.
+    None,
+    /// The driver counts nothing.
+    Uncounted,
+    /// The part of the time in which the engine of the GPU that worked most did so.
+    Busy(f64),
+}
+
 /// A client of a driver, which several files of several processes may be.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct Client {
@@ -60,6 +71,13 @@ impl Usage {
         usage
     }
 
+    #[cfg(test)]
+    pub fn of(told: &str) -> Usage {
+        let mut usage = Usage::default();
+        usage.add(told);
+        usage
+    }
+
     /// Adds what one file tells of its client.
     fn add(&mut self, told: &str) {
         let mut client = Client::default();
@@ -87,9 +105,15 @@ impl Usage {
         }
     }
 
-    /// The part of the time `elapsed` since `before` in which the busiest engine worked for the
-    /// game, or none when no driver tells it.
-    pub fn busy_since(&self, before: &Usage, elapsed: Duration) -> Option<f64> {
+    /// What the game had the GPU do in the time `elapsed` since `before`, if it can be told yet.
+    pub fn work_since(&self, before: &Usage, elapsed: Duration) -> Option<Work> {
+        let counted = |engine: &Engine| engine.time.is_some() || engine.cycles.is_some();
+        if self.0.is_empty() {
+            return Some(Work::None);
+        }
+        if !self.0.values().flat_map(BTreeMap::values).any(counted) {
+            return Some(Work::Uncounted);
+        }
         let mut busy: HashMap<(&str, &str), f64> = HashMap::new();
         for (client, engines) in &self.0 {
             for (name, engine) in engines {
@@ -99,7 +123,7 @@ impl Usage {
                 }
             }
         }
-        busy.into_values().reduce(f64::max)
+        busy.into_values().reduce(f64::max).map(Work::Busy)
     }
 }
 
@@ -155,10 +179,10 @@ mod tests {
             // A program that started meanwhile.
             &amdgpu(3, 100_000_000, 0),
         ]);
-        let busy = after.busy_since(&before, SECOND);
+        let work = after.work_since(&before, SECOND);
         assert!(
-            busy.is_some_and(|busy| (busy - 0.8).abs() < 1e-6),
-            "{busy:?}"
+            matches!(work, Some(Work::Busy(busy)) if (busy - 0.8).abs() < 1e-6),
+            "{work:?}"
         );
     }
 
@@ -166,7 +190,7 @@ mod tests {
     fn a_client_open_in_several_files_counts_once() {
         let before = usage(&[&amdgpu(1, 0, 0), &amdgpu(1, 0, 0)]);
         let after = usage(&[&amdgpu(1, 500_000_000, 0), &amdgpu(1, 500_000_000, 0)]);
-        assert_eq!(after.busy_since(&before, SECOND), Some(0.5));
+        assert_eq!(after.work_since(&before, SECOND), Some(Work::Busy(0.5)));
     }
 
     /// As `xe` writes it, and `i915` for its two video engines.
@@ -179,8 +203,8 @@ mod tests {
             )
         };
         let (before, after) = (usage(&[&xe(100, 1000)]), usage(&[&xe(400, 2000)]));
-        assert_eq!(after.busy_since(&before, SECOND), Some(0.3));
-        assert_eq!(after.busy_since(&Usage::default(), SECOND), None);
+        assert_eq!(after.work_since(&before, SECOND), Some(Work::Busy(0.3)));
+        assert_eq!(after.work_since(&Usage::default(), SECOND), None);
 
         let i915 = |time: u64| {
             format!(
@@ -189,17 +213,16 @@ mod tests {
             )
         };
         let (before, after) = (usage(&[&i915(0)]), usage(&[&i915(1_000_000_000)]));
-        assert_eq!(after.busy_since(&before, SECOND), Some(0.5));
+        assert_eq!(after.work_since(&before, SECOND), Some(Work::Busy(0.5)));
     }
 
     #[test]
-    fn a_driver_that_counts_nothing_tells_nothing() {
+    fn a_driver_that_counts_nothing_is_told_from_a_game_without_the_gpu() {
         let nouveau = "drm-driver:\tnouveau\ndrm-client-id:\t1\ndrm-pdev:\t0000:01:00.0\n";
-        assert_eq!(
-            usage(&[nouveau]).busy_since(&usage(&[nouveau]), SECOND),
-            None
-        );
-        assert_eq!(Usage::default().busy_since(&Usage::default(), SECOND), None);
+        let work = usage(&[nouveau]).work_since(&usage(&[nouveau]), SECOND);
+        assert_eq!(work, Some(Work::Uncounted));
+        let work = Usage::default().work_since(&Usage::default(), SECOND);
+        assert_eq!(work, Some(Work::None));
     }
 
     #[test]

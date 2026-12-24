@@ -1,11 +1,13 @@
 //! `hearth_game_v1.set_display_height` and `count_frames`: a game is shown a smaller display
 //! than the real one, which its picture still fills, and its pictures are counted.
 
+use std::time::Instant;
+
 use anyhow::ensure;
 
 use crate::client::{Client, Fill, WindowSpec};
 use crate::expected::opaque;
-use crate::harness::Compositor;
+use crate::harness::{Compositor, TIMEOUT};
 use crate::scenario::{
     GAME_A, GAME_ENGINE, HOME, check_boxes, connect_game, foreground_game, show_home, start_shell,
 };
@@ -97,13 +99,13 @@ fn only_new_pictures_that_are_shown_are_counted() -> anyhow::Result<()> {
 
     for count in 1..=3 {
         game.client.draw(&window, Fill::Opaque(GAME_A))?;
-        loop {
-            let frames = game.client.count_frames()?;
-            ensure!(frames <= shown + count, "{frames} pictures are counted");
-            if frames == shown + count {
-                break;
-            }
+        let deadline = Instant::now() + TIMEOUT;
+        let mut frames = shown;
+        while frames < shown + count {
+            ensure!(Instant::now() < deadline, "picture {count} is not counted");
+            frames = game.client.count_frames()?;
         }
+        ensure!(frames == shown + count, "{frames} pictures are counted");
     }
     Ok(())
 }
