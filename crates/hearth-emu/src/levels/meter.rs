@@ -65,6 +65,8 @@ pub struct Meter {
     /// Play to leave out, and when it began.
     left_out: Duration,
     since: Option<Instant>,
+    /// The console does work of its own, which can make the game late.
+    console_busy: bool,
     /// When the game last ran frames, and how many of them the display shows in a second.
     latest: Option<Instant>,
     /// The time that the GPU told of since.
@@ -82,6 +84,7 @@ impl Meter {
             growth: next.map(|next| (f64::from(next) / f64::from(scale)).powi(2)),
             left_out: START,
             since: None,
+            console_busy: false,
             latest: None,
             drawn: Duration::ZERO,
             rate: None,
@@ -100,6 +103,18 @@ impl Meter {
         self.begin_again();
     }
 
+    pub fn console_busy(&self) -> bool {
+        self.console_busy
+    }
+
+    /// Whether the console does work of its own from now on: that play is left out.
+    pub fn set_console_busy(&mut self, busy: bool) {
+        if self.console_busy != busy {
+            self.console_busy = busy;
+            self.begin_again();
+        }
+    }
+
     /// The game is drawn at the level `scale` from now on, below `next`.
     pub fn changed(&mut self, scale: Scale, next: Scale) {
         self.growth = Some((f64::from(next) / f64::from(scale)).powi(2));
@@ -116,6 +131,9 @@ impl Meter {
 
     /// The GPU took `time` for a frame.
     pub fn drew(&mut self, time: Duration) {
+        if self.console_busy {
+            return;
+        }
         self.drawn += time;
         self.stretch.drawn.push(time);
         self.moment.drawn.push(time);
@@ -124,6 +142,9 @@ impl Meter {
     /// The game ran `played` frames at `now` to show the last of them. In time, it shows `rate`
     /// of them a second. Returns what that showed, once enough was played.
     pub fn frames(&mut self, played: u64, rate: f64, now: Instant) -> Option<Seen> {
+        if self.console_busy {
+            return None;
+        }
         let drawn = std::mem::take(&mut self.drawn);
         let same_rate = self.rate.replace(rate) == Some(rate);
         if !self.left_out.is_zero() {
@@ -359,6 +380,24 @@ mod tests {
             })
             .collect();
         assert_eq!(stretches, [Stretch::Steady]);
+    }
+
+    #[test]
+    fn play_while_the_console_works_is_left_out() {
+        let mut meter = Meter::new(PERIOD, 1, None);
+        let start = Instant::now();
+        let mut play = |seconds: std::ops::Range<u32>, busy| -> Vec<Stretch> {
+            meter.set_console_busy(busy);
+            (seconds.start * 60..seconds.end * 60)
+                .filter_map(|frame| {
+                    let played = u64::from(!busy || frame % 2 == 0);
+                    stretch(meter.frames(played, 60.0, start + PERIOD * frame))
+                })
+                .collect()
+        };
+        assert_eq!(play(0..20, false), []);
+        assert_eq!(play(20..80, true), []);
+        assert_eq!(play(80..98, false), [Stretch::Steady]);
     }
 
     #[test]

@@ -4608,7 +4608,8 @@ impl Console {
         self.open_import();
         self.drives(&[1]);
         self.scanned(1, Some(found));
-        assert_eq!(self.press(Action::Accept), [Effect::StartImport]);
+        let effects = self.press(Action::Accept);
+        assert_eq!(effects.first(), Some(&Effect::StartImport));
         assert_eq!(self.step(), Some(ImportStep::Copy));
     }
 
@@ -9573,6 +9574,41 @@ fn games_that_the_console_lacks_something_for_are_left_out_at_first() -> ImportR
     console.press(Action::Down);
     console.press(Action::Accept);
     assert!(console.shell.import().is_included(0), "the player may");
+    Ok(())
+}
+
+#[test]
+fn an_open_game_learns_when_the_console_works() -> ImportResult {
+    let mut console = Console::new(20)?;
+    let games = three_games()?;
+    console.suspend(0, UNIT);
+    console.open_import();
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartImport, Effect::ConsoleBusy(true)]
+    );
+    let ended = Report::Finished(report_of(ImportEnd::Completed, 0)?);
+    assert!(console.import(ended).contains(&Effect::ConsoleBusy(false)));
+    Ok(())
+}
+
+#[test]
+fn a_game_started_while_the_console_works_learns_it() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.settle();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::StartGame { game: 0 }]
+    );
+    let started = console.input(Input::GameStarted {
+        instance: UNIT.into(),
+    });
+    assert!(started.contains(&Effect::ConsoleBusy(true)), "{started:?}");
     Ok(())
 }
 

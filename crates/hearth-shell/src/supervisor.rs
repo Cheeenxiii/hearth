@@ -66,6 +66,9 @@ pub enum Command {
     Kill,
     /// The game came to the front: its session counts as play.
     Shown,
+    /// Tells the open game whether the console does work of its own from now on,
+    /// which can hold it back.
+    ConsoleBusy(bool),
     /// Puts the disc at this place in the discs of the open game in the drive.
     ChangeDisc(usize),
     /// Reports how long the open game has been played.
@@ -102,6 +105,8 @@ enum Event {
     Save(zbus::Result<Option<SaveError>>),
     /// The disc drive of its console.
     Discs(zbus::Result<DiscDrive>),
+    /// Whether the console does not keep up with it.
+    Slow(zbus::Result<bool>),
     Ended(hearth_games::Result<Exit>),
 }
 
@@ -120,6 +125,8 @@ struct Session {
     /// Whether the game has run since the last record.
     ran: bool,
     running_since: Option<Instant>,
+    /// Whether the console does work of its own meanwhile.
+    console_busy: bool,
 }
 
 impl Session {
@@ -132,6 +139,7 @@ impl Session {
             played: Duration::ZERO,
             ran: false,
             running_since: running.then(Instant::now),
+            console_busy: false,
         }
     }
 
@@ -327,6 +335,10 @@ impl<R: Fn(Input)> Supervisor<R> {
                 Either::Right(Event::Discs(Err(error))) => {
                     warn!(%error, "cannot read which disc is in the drive");
                 }
+                Either::Right(Event::Slow(Ok(slow))) => self.record_slow(slow).await,
+                Either::Right(Event::Slow(Err(error))) => {
+                    warn!(%error, "cannot read whether the console keeps up with the game");
+                }
                 Either::Right(Event::Ended(result)) => {
                     let input = match result {
                         Ok(exit) => Input::GameExited(exit),
@@ -350,8 +362,9 @@ impl<R: Fn(Input)> Supervisor<R> {
         };
         let saves = game.save_errors().await.map(Event::Save);
         let discs = game.disc_drive().await.map(Event::Discs);
+        let slow = game.slow().await.map(Event::Slow);
         let ended = async move { Event::Ended(game.ended().await) }.into_stream();
-        stream::select(stream::select(saves, discs), ended)
+        stream::select(stream::select(saves, discs), stream::select(slow, ended))
             .boxed()
             .fuse()
     }
@@ -399,6 +412,15 @@ impl<R: Fn(Input)> Supervisor<R> {
                     session.shown = true;
                 }
                 false
+            }
+            Command::ConsoleBusy(busy) => {
+                if let Some(session) = &mut self.session {
+                    session.console_busy = busy;
+                    // Nothing is measured of a paused game, which learns it as it
+                    // resumes.
+                    self.settings_owed |= session.is_paused();
+                }
+                !self.settings_owed && self.configure().await
             }
             Command::ChangeDisc(place) => self.change_disc(place).await,
             Command::ReadSession => {
@@ -470,7 +492,11 @@ impl<R: Fn(Input)> Supervisor<R> {
             error!(%error, "cannot store the settings");
         }
         let before = std::mem::replace(&mut self.settings, settings);
-        let changed = game_settings(&before) != game_settings(&self.settings);
+        let of_games = |settings: &Settings| {
+            let preferences = &settings.preferences;
+            (preferences.picture, preferences.vibration)
+        };
+        let changed = of_games(&before) != of_games(&self.settings);
         changed && !self.settings_owed && self.configure().await
     }
 
@@ -482,12 +508,37 @@ impl<R: Fn(Input)> Supervisor<R> {
         }
     }
 
+    /// What an open game takes.
+    fn game_settings(&self) -> GameSettings {
+        GameSettings {
+            picture: self.settings.preferences.picture,
+            vibration: self.settings.preferences.vibration,
+            console_busy: self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.console_busy),
+        }
+    }
+
+    /// Records whether the console does not keep up with the open game, which
+    /// its page says.
+    async fn record_slow(&self, slow: bool) {
+        let Some(game) = self.current.as_ref().map(Game::id) else {
+            return;
+        };
+        let library = Arc::clone(&self.library);
+        match blocking::unblock(move || library.set_slow(&game, slow)).await {
+            Ok(()) => (self.report)(Input::Slow { game, slow }),
+            Err(error) => error!(%error, "cannot record whether the console keeps up"),
+        }
+    }
+
     /// Gives the open game the settings; returns whether it ended instead.
     async fn configure(&mut self) -> bool {
         let Some(game) = &self.current else {
             return false;
         };
-        match game.configure(game_settings(&self.settings)).await {
+        match game.configure(self.game_settings()).await {
             Ok(taken) => {
                 self.settings_owed = !taken;
                 self.report_refrozen();
@@ -679,7 +730,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         let Some(game) = &self.current else {
             return false;
         };
-        let owed = self.settings_owed.then(|| game_settings(&self.settings));
+        let owed = self.settings_owed.then(|| self.game_settings());
         match game.resume(owed).await {
             Ok(taken) => {
                 self.settings_owed = !taken;
@@ -749,14 +800,6 @@ async fn stop_asked(commands: &async_channel::Receiver<Command>, waiting: &mut V
         }
     }
     future::pending().await
-}
-
-/// Those of the settings that an open game takes.
-fn game_settings(settings: &Settings) -> GameSettings {
-    GameSettings {
-        picture: settings.preferences.picture,
-        vibration: settings.preferences.vibration,
-    }
 }
 
 /// Logs a pause that did not make the game's save durable; the game keeps

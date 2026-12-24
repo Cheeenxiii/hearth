@@ -289,6 +289,29 @@ fn each_profile_has_its_own_history() -> TestResult {
 }
 
 #[test]
+fn a_game_that_the_console_does_not_keep_up_with_is_known_until_it_does() -> TestResult {
+    let console = Console::new(&["a", "b"])?;
+    let library = &console.library;
+    let slow = || -> Result<Vec<_>, hearth_library::Error> {
+        let games = library.games()?;
+        Ok(games
+            .into_iter()
+            .filter(|game| game.slow)
+            .map(|game| game.id)
+            .collect())
+    };
+    assert_eq!(slow()?, []);
+    for _ in 0..2 {
+        library.set_slow(&id_of("a"), true)?;
+        assert_eq!(slow()?, [id_of("a")]);
+    }
+    library.set_slow(&id_of("absent"), true)?;
+    library.set_slow(&id_of("a"), false)?;
+    assert_eq!(slow()?, []);
+    Ok(())
+}
+
+#[test]
 fn only_a_profile_and_a_game_of_the_console_get_a_history() -> TestResult {
     let console = Console::new(&["a"])?;
     let ada = console.profile("Ada")?;
@@ -717,7 +740,7 @@ fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
     let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
     console.save(&grace, "a", b"save")?;
     console = console.reopen_after(|database| {
-        set_version(database, 4)?;
+        set_version(database, 5)?;
         flip_flag(database, &grace, 0, 1)
     })?;
     assert_eq!(console.names()?, [chosen("Ada")]);

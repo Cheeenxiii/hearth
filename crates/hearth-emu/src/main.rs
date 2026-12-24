@@ -41,7 +41,7 @@ use hearth_engine::{Picture, PictureSettings, Surround};
 use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
-use crate::levels::{GpuPower, Level, Machine, Memory as Levels, Shown, Size, Start};
+use crate::levels::{CONSOLE_SIZE, GpuPower, Level, Machine, Memory as Levels, Shown, Size, Start};
 use crate::libretro::{
     Controller, Core, CoreLibrary, Environment, Geometry, Memory, OptionOverride,
 };
@@ -118,7 +118,7 @@ struct Cli {
 
     /// The power that a pixel of the game's picture takes, in thousands of
     /// operations a second.
-    #[arg(long, value_name = "NUMBER")]
+    #[arg(long, value_name = "NUMBER", requires = "levels")]
     pixel_power: Option<u32>,
 
     /// The raw power of the GPU, in billions of operations a second, or
@@ -252,7 +252,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let mut options = cli.options.clone();
     let start = choose_level(cli, split.as_ref(), &toplevels, description, picture)
         .status(STATUS_FAILURE)?;
-    if let Some(level) = start.as_ref().and_then(Start::level) {
+    if let Some(level) = start.level() {
         options.push(level.option.clone());
     }
     let mut library = CoreLibrary::open(
@@ -372,21 +372,21 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         picture,
         vibration: cli.vibration,
         discs: console.discs(),
+        slow: start.is_slow(),
+        console_busy: false,
     };
     let (control, publisher) =
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
+    let adjustment = start.follow(frame_period(timing.fps));
     let mut app = App::new(
         console,
         Host::new(screens, audio, gamepads, touch_screen),
         saves,
         wayland::Wayland::new(connection.clone(), queue, events, handle.clone()),
         event_loop.get_signal(),
-        timing,
+        adjustment,
         publisher,
     );
-    if let Some(start) = start {
-        app.measure(start.follow(frame_period(timing.fps)));
-    }
     app.start_hardware().status(Exit::Gpu.status())?;
     wayland::insert_source(&handle, &connection).status(STATUS_FAILURE)?;
     handle
@@ -458,24 +458,25 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     Ok(exit)
 }
 
-/// The level the game starts with, if its engine lists any.
+/// The level the game starts with, among those that its engine lists.
 fn choose_level<'a>(
     cli: &'a Cli,
     split: Option<&Split>,
     toplevels: &wayland::Toplevels,
     gpu: Description,
     picture: PictureSettings,
-) -> anyhow::Result<Option<Start<'a>>> {
-    let Some(pixel_power) = cli.pixel_power else {
-        return Ok(None);
-    };
+) -> anyhow::Result<Start<'a>> {
     let screens: Vec<Size> = match split {
         Some(split) => (0..SCREENS)
             .map(|screen| split.geometry(screen))
             .map(|Geometry { width, height, .. }| Size { width, height })
             .collect(),
-        None => vec![cli.console_size.context("levels without --console-size")?],
+        None => cli.console_size.into_iter().collect(),
     };
+    ensure!(
+        cli.levels.is_empty() || !screens.is_empty(),
+        "levels without --console-size"
+    );
     let levels = levels::that_fit(&cli.levels, &screens, gpu.largest_picture);
     let shown: Vec<Shown> = screens
         .into_iter()
@@ -483,8 +484,10 @@ fn choose_level<'a>(
         .map(|(screen, window)| Shown { screen, window })
         .collect();
     let levels = levels::that_show(levels, &shown, picture);
-    let reported = levels::reported(&levels, pixel_power, cli.gpu_power, &shown)
-        .context("--pixel-power without --level")?;
+    let reported = cli
+        .pixel_power
+        .and_then(|power| levels::reported(&levels, power, cli.gpu_power, &shown))
+        .unwrap_or(CONSOLE_SIZE);
     let machine = Machine {
         system: cli.system.clone(),
         gpu: gpu.name,
@@ -505,7 +508,7 @@ fn choose_level<'a>(
         gpu_power = cli.gpu_power.0,
         "level chosen"
     );
-    Ok(Some(start))
+    Ok(start)
 }
 
 /// Gives the core the media of the last commit. A medium of another size

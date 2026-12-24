@@ -47,6 +47,12 @@ pub(crate) trait Game1 {
 
     #[zbus(property)]
     fn disc_error(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
+    fn slow(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
+    fn set_console_busy(&self, value: bool) -> zbus::Result<()>;
 }
 
 /// Why the engine's last attempt to write the game's save failed. The game keeps running

@@ -22,6 +22,9 @@ use self::record::Play;
 /// How many times the console's pixels a level draws, in both directions.
 pub type Scale = u32;
 
+/// The scale of a game that is drawn at its console's own size, whatever the machine.
+pub const CONSOLE_SIZE: Scale = 1;
+
 /// How many times the power that a level needs the GPU must have. The needs in the manifests
 /// are estimates, and the same raw power is not the same speed from one GPU to the next.
 const MARGIN: u64 = 4;
@@ -177,7 +180,7 @@ pub struct Start<'a> {
 
 impl<'a> Start<'a> {
     /// Starts the game of `memory` at one of `levels`, from the lightest, which is `reported`
-    /// when nothing is remembered.
+    /// when nothing is remembered. Without a level, the game is only measured.
     pub fn new(mut memory: Memory, levels: Vec<&'a Level>, reported: Scale) -> Start<'a> {
         let scales: Vec<Scale> = levels.iter().map(|level| level.scale).collect();
         Start {
@@ -185,6 +188,12 @@ impl<'a> Start<'a> {
             memory,
             levels,
         }
+    }
+
+    /// Whether the last times that the game was played say that the console cannot keep up
+    /// with it at any level.
+    pub fn is_slow(&self) -> bool {
+        self.play.is_slow()
     }
 
     pub fn level(&self) -> Option<&'a Level> {
@@ -219,6 +228,16 @@ impl<'a> Start<'a> {
     }
 }
 
+/// What play showed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Measured {
+    /// One more stretch of it.
+    Stretch,
+    /// The game is so late that its picture has to become lighter in sight of the player, with
+    /// this option.
+    Lower(OptionOverride),
+}
+
 /// Measures the game as it is played, for the level of its next start. It goes on at a lighter
 /// one when that is needed.
 pub struct Adjustment {
@@ -240,19 +259,32 @@ impl Adjustment {
     }
 
     /// The game ran `played` frames at `now` to show the last of them. In time, it shows
-    /// `rate` of them a second. Returns the option to change when the game is so late that its
-    /// picture has to become lighter in sight of the player.
-    pub fn frames(&mut self, played: u64, rate: f64, now: Instant) -> Option<OptionOverride> {
+    /// `rate` of them a second. Returns what that showed, once enough was played.
+    pub fn frames(&mut self, played: u64, rate: f64, now: Instant) -> Option<Measured> {
         match self.meter.frames(played, rate, now)? {
             Seen::Stretch(stretch) => {
                 tracing::debug!(?stretch, "play measured");
                 if self.play.went(stretch) {
                     self.memory.keep_in_play(&self.play);
                 }
-                None
+                Some(Measured::Stretch)
             }
-            Seen::BadlyLate => self.go_down(),
+            Seen::BadlyLate => self.go_down().map(Measured::Lower),
         }
+    }
+
+    pub fn console_busy(&self) -> bool {
+        self.meter.console_busy()
+    }
+
+    /// Whether the console does work of its own from now on: that play tells nothing.
+    pub fn set_console_busy(&mut self, busy: bool) {
+        self.meter.set_console_busy(busy);
+    }
+
+    /// The same as [`Start::is_slow`], with this time included.
+    pub fn is_slow(&self) -> bool {
+        self.play.is_slow()
     }
 
     /// The game comes back from a pause, which hides a change: returns the option to change
@@ -265,7 +297,7 @@ impl Adjustment {
     fn go_down(&mut self) -> Option<OptionOverride> {
         let level = self.lighter.pop()?;
         self.meter.changed(level.scale, self.play.scale());
-        self.play.go_down(level.scale);
+        self.play.go_down(level.scale, self.lighter.is_empty());
         self.memory.keep_in_play(&self.play);
         tracing::info!(scale = level.scale, "level lowered in play");
         Some(level.option)
@@ -445,7 +477,9 @@ mod tests {
             }
             adjustment.drew(Duration::from_millis(drawn));
             let now = start + Duration::from_secs(1) * frame / shown;
-            options.extend(adjustment.frames(1, 60.0, now));
+            if let Some(Measured::Lower(option)) = adjustment.frames(1, 60.0, now) {
+                options.push(option);
+            }
         }
         Ok(options)
     }
@@ -491,7 +525,8 @@ mod tests {
         for frame in 0..60 * 315 {
             adjustment.drew(Duration::from_millis(2));
             let now = start + Duration::from_secs(1) * frame / 60;
-            assert_eq!(adjustment.frames(1, 60.0, now), None);
+            let lowered = adjustment.frames(1, 60.0, now);
+            assert!(!matches!(lowered, Some(Measured::Lower(_))));
         }
         adjustment.end();
         assert_eq!(level(), Some(2));
@@ -528,10 +563,30 @@ mod tests {
         for frame in 0..45 * 150 {
             adjustment.drew(Duration::from_millis(20));
             let now = start + Duration::from_secs(1) * frame / 45;
-            assert_eq!(adjustment.frames(1, 60.0, now), None);
+            let lowered = adjustment.frames(1, 60.0, now);
+            assert!(!matches!(lowered, Some(Measured::Lower(_))));
         }
         assert_eq!(adjustment.resumed(), Some("size=2".parse()?));
         assert_eq!(adjustment.resumed(), None);
+        Ok(())
+    }
+
+    /// The engine of a system without levels: nothing is chosen, and the play is judged.
+    #[test]
+    fn a_game_without_levels_is_measured_too() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        for before in 0..4 {
+            let start = started(cache.path(), &[], CONSOLE_SIZE);
+            assert_eq!(start.level(), None);
+            assert_eq!(start.is_slow(), before >= 3, "after {before} starts");
+            let mut adjustment = start.follow(Duration::from_micros(16_667));
+            let start = Instant::now();
+            for frame in 0..40 * 150 {
+                let now = start + Duration::from_secs(1) * frame / 40;
+                adjustment.frames(1, 60.0, now);
+            }
+            adjustment.end();
+        }
         Ok(())
     }
 

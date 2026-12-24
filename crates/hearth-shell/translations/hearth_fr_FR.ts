@@ -583,6 +583,10 @@
         <extracomment>Above the space a game takes on the console.</extracomment>
         <translation>Taille</translation>
     </message>
+    <message>
+        <source>Runs slower than it should on this console</source>
+        <translation>Tourne plus lentement que prévu sur cette console</translation>
+    </message>
 </context>
 <context>
     <name>GameOptions</name>

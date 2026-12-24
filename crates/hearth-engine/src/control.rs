@@ -82,6 +82,11 @@ pub struct Status {
     pub vibration: bool,
     /// The discs of the game.
     pub discs: DiscStatus,
+    /// Whether the last times that the game was played say that this console cannot keep up
+    /// with it.
+    pub slow: bool,
+    /// Whether the console does work of its own, which can hold the game back.
+    pub console_busy: bool,
 }
 
 /// What a client asked the engine to do.
@@ -101,6 +106,8 @@ pub enum Command {
     Vibration(bool),
     /// A write of `Disc`, one of the game's.
     Disc(u32),
+    /// A write of `ConsoleBusy`.
+    ConsoleBusy(bool),
 }
 
 /// A method call or property write waiting for the main thread.
@@ -153,6 +160,11 @@ impl Publisher {
     pub fn publish_discs(&self, discs: DiscStatus) {
         self.shared.update(|stored| stored.discs = discs);
     }
+
+    /// Stores what the play showed, announced like the save error.
+    pub fn publish_slow(&self, slow: bool) {
+        self.shared.update(|stored| stored.slow = slow);
+    }
 }
 
 /// The properties whose value changed.
@@ -167,6 +179,8 @@ struct Changes {
     vibration: bool,
     disc: bool,
     disc_error: bool,
+    slow: bool,
+    console_busy: bool,
 }
 
 impl Changes {
@@ -181,6 +195,8 @@ impl Changes {
             vibration: old.vibration != new.vibration,
             disc: old.discs.disc != new.discs.disc,
             disc_error: old.discs.error != new.discs.error,
+            slow: old.slow != new.slow,
+            console_busy: old.console_busy != new.console_busy,
         }
     }
 
@@ -194,6 +210,8 @@ impl Changes {
             || self.vibration
             || self.disc
             || self.disc_error
+            || self.slow
+            || self.console_busy
     }
 }
 
@@ -317,6 +335,12 @@ async fn emit(connection: &Connection, changes: Changes) -> zbus::Result<()> {
     }
     if changes.disc_error {
         game.disc_error_changed(iface.signal_emitter()).await?;
+    }
+    if changes.slow {
+        game.slow_changed(iface.signal_emitter()).await?;
+    }
+    if changes.console_busy {
+        property_changed(&iface, "ConsoleBusy", game.shared.status().console_busy).await?;
     }
     Ok(())
 }
@@ -473,6 +497,21 @@ impl Game {
     #[zbus(property)]
     async fn disc_error(&self) -> bool {
         self.shared.status().discs.error
+    }
+
+    #[zbus(property)]
+    async fn slow(&self) -> bool {
+        self.shared.status().slow
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    async fn console_busy(&self) -> bool {
+        self.shared.status().console_busy
+    }
+
+    #[zbus(property)]
+    async fn set_console_busy(&self, value: bool) {
+        self.forward(Command::ConsoleBusy(value)).await;
     }
 }
 
@@ -673,6 +712,12 @@ mod tests {
         fn set_disc(&self, value: u32) -> zbus::Result<()>;
         #[zbus(property)]
         fn disc_error(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn slow(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn console_busy(&self) -> zbus::Result<bool>;
+        #[zbus(property)]
+        fn set_console_busy(&self, value: bool) -> zbus::Result<()>;
     }
 
     /// Runs `future` on a helper thread so that a hang fails the test.
@@ -724,6 +769,7 @@ mod tests {
                         }
                         Command::Vibration(vibration) => status.vibration = vibration,
                         Command::Disc(disc) => status.discs.disc = disc,
+                        Command::ConsoleBusy(busy) => status.console_busy = busy,
                     }
                     match behaviour {
                         Behaviour::Obey => request.reply(status),
@@ -748,6 +794,8 @@ mod tests {
                 disc: 1,
                 error: false,
             },
+            slow: false,
+            console_busy: false,
         }
     }
 
@@ -820,6 +868,26 @@ mod tests {
             assert!(!change.get().await?);
             caller.set_vibration(true).await?;
             assert!(caller.vibration().await?);
+            Ok(())
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn work_of_the_console_is_written_and_a_slow_game_announced() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (_control, publisher, path) = serve(dir.path(), Behaviour::Obey)?;
+        run(async move {
+            let game = client(&path).await?;
+            let mut heard = game.receive_slow_changed().await;
+            let first = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert!(!first.get().await?);
+            publisher.publish_slow(true);
+            let change = heard.next().await.ok_or(zbus::Error::InvalidReply)?;
+            assert!(change.get().await?);
+            assert!(!game.console_busy().await?);
+            game.set_console_busy(true).await?;
+            assert!(game.console_busy().await?);
             Ok(())
         });
         Ok(())

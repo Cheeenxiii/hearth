@@ -23,7 +23,7 @@ pub const REPORT: &str = "sandbox-report";
 /// Written to the save directory when `Pause` is received.
 pub const PAUSE_RECEIVED: &str = "pause-received";
 /// Holds the settings received last, in the save directory: the picture, the surround,
-/// whether the picture fills the screen, and the vibration.
+/// whether the picture fills the screen, the vibration, and whether the console works.
 pub const SETTINGS_RECEIVED: &str = "settings-received";
 /// The file the probe writes in its cache directory.
 pub const CACHE_FILE: &str = "cache-written";
@@ -333,6 +333,7 @@ fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<
                 surround: String::new(),
                 fill_screen: false,
                 vibration: false,
+                console_busy: false,
             },
             play: Arc::clone(&play),
             disc: 1,
@@ -368,6 +369,7 @@ struct Settings {
     surround: String,
     fill_screen: bool,
     vibration: bool,
+    console_busy: bool,
 }
 
 impl Settings {
@@ -378,10 +380,11 @@ impl Settings {
             surround,
             fill_screen,
             vibration,
+            console_busy,
         } = self;
         fs::write(
             file,
-            format!("{picture} {surround} {fill_screen} {vibration}"),
+            format!("{picture} {surround} {fill_screen} {vibration} {console_busy}"),
         )
         .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))
     }
@@ -487,6 +490,17 @@ impl Game1 {
         self.settings.write()
     }
 
+    #[zbus(property)]
+    fn console_busy(&self) -> bool {
+        self.settings.console_busy
+    }
+
+    #[zbus(property)]
+    fn set_console_busy(&mut self, value: bool) -> zbus::fdo::Result<()> {
+        self.settings.console_busy = value;
+        self.settings.write()
+    }
+
     #[zbus(property(emits_changed_signal = "const"))]
     fn discs(&self) -> u32 {
         2
@@ -504,6 +518,11 @@ impl Game1 {
 
     #[zbus(property)]
     fn disc_error(&self) -> bool {
+        false
+    }
+
+    #[zbus(property)]
+    fn slow(&self) -> bool {
         false
     }
 }

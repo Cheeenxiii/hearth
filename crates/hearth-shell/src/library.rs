@@ -153,6 +153,13 @@ impl Library {
         Some(index)
     }
 
+    /// Whether the console does not keep up with a game from now on.
+    pub fn set_slow(&mut self, id: &GameId, slow: bool) {
+        if let Some(index) = self.position(id) {
+            self.games[index].slow = slow;
+        }
+    }
+
     /// Lists a new game; its row, returned, moves those after it down.
     pub fn add(&mut self, game: Game) -> Option<usize> {
         let row = self.row_to_add(&game)?;
@@ -210,6 +217,7 @@ pub(crate) mod tests {
             cover: None,
             size: 0,
             added: SystemTime::UNIX_EPOCH,
+            slow: false,
         })
     }
 

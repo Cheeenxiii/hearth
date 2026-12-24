@@ -176,5 +176,23 @@
       write of Disc. Changes are announced with PropertiesChanged.
     -->
     <property name="DiscError" type="b" access="read"/>
+
+    <!--
+      Whether this console cannot keep up with the game, by what the engine
+      measured the last times that it was played, this one included
+      (docs/adr/0048-what-a-machine-can-run.md, "What the player sees").
+      False until then, and again as soon as the game was played in time. An
+      engine that measures nothing leaves it false. Changes are announced
+      with PropertiesChanged, also during play.
+    -->
+    <property name="Slow" type="b" access="read"/>
+
+    <!--
+      Whether the console does work of its own, such as an import or an
+      update: what is late meanwhile tells nothing of the game, and the
+      engine leaves it out of what it measures. False when the engine starts.
+      Written like Vibration.
+    -->
+    <property name="ConsoleBusy" type="b" access="readwrite"/>
   </interface>
 </node>

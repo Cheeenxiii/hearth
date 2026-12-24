@@ -23,6 +23,10 @@ const GOOD: usize = 8;
 /// failure of that level doubles them, up to a limit.
 const GOOD_STARTS: u32 = 3;
 const FAILURES: u32 = 4;
+/// The part of the stretches of a start that make it slow when no level makes up for them, if
+/// there are also `LATE` of them, and the slow starts in a row that say so of the game.
+const SLOW_PART: f64 = 0.5;
+const SLOW_STARTS: u32 = 3;
 /// The games played last whose levels tell of the first start of another, and how many it
 /// takes to start one higher than what the driver reports allows.
 const RECENT: usize = 8;
@@ -39,6 +43,8 @@ pub struct Game {
     stretches: Vec<Stretch>,
     /// Good starts in a row at that level.
     good_starts: u32,
+    /// Slow starts since the last good one.
+    slow_starts: u32,
     /// Nothing was measured at that level yet, nor did a game end in order: a start of which
     /// no more is known, as when the driver crashes, is a failure of the level.
     untried: bool,
@@ -63,6 +69,7 @@ impl Game {
             scale,
             stretches: Vec::new(),
             good_starts: 0,
+            slow_starts: 0,
             untried: true,
             failures,
             start: 0,
@@ -158,9 +165,11 @@ impl Games {
         next.start = latest.unwrap_or(0).saturating_add(1);
         self.0.insert(game.to_owned(), next.clone());
         Play {
+            lightest: scales.first().is_none_or(|&scale| scale >= next.scale),
             game: next,
             in_time: 0,
             late: 0,
+            without_remedy: 0,
         }
     }
 
@@ -199,6 +208,10 @@ pub struct Play {
     /// Stretches in time since the start, and late.
     in_time: usize,
     late: usize,
+    /// Those of the late ones that a lighter level would not help.
+    without_remedy: usize,
+    /// No level is below its own.
+    lightest: bool,
 }
 
 impl Play {
@@ -216,6 +229,9 @@ impl Play {
             Stretch::Spare | Stretch::Steady => self.in_time += 1,
             Stretch::GpuLate | Stretch::Late => self.late += 1,
         }
+        if stretch == Stretch::Late || stretch == Stretch::GpuLate && self.lightest {
+            self.without_remedy += 1;
+        }
         std::mem::take(&mut self.game.untried)
     }
 
@@ -229,22 +245,52 @@ impl Play {
         self.game.is_late()
     }
 
-    /// Goes on at the level `below`.
-    pub fn go_down(&mut self, below: Scale) {
+    /// Whether this start and those before it say that the console cannot keep up.
+    pub fn is_slow(&self) -> bool {
+        self.slow_starts() >= SLOW_STARTS
+    }
+
+    fn slow_starts(&self) -> u32 {
+        let measured = (self.in_time + self.late) as f64;
+        if self.is_good() {
+            0
+        } else if self.without_remedy >= LATE && self.without_remedy as f64 >= measured * SLOW_PART
+        {
+            self.game.slow_starts.saturating_add(1)
+        } else {
+            self.game.slow_starts
+        }
+    }
+
+    /// Enough of the start was in time, and little of it late.
+    fn is_good(&self) -> bool {
+        self.in_time >= GOOD && !self.has_failed()
+    }
+
+    /// More of the start was late than a good one may have.
+    fn has_failed(&self) -> bool {
+        self.late * GOOD > self.in_time
+    }
+
+    /// Goes on at the level `below`, the `lightest` or not.
+    pub fn go_down(&mut self, below: Scale, lightest: bool) {
         self.game.untried = false;
         self.game = self.game.clone().failed(below);
         self.in_time = 0;
         self.late = 0;
+        self.without_remedy = 0;
+        self.lightest = lightest;
     }
 
     /// The game as it would be remembered if it ended now.
     fn so_far(&self) -> Game {
         let mut game = self.game.clone();
-        if self.late * GOOD > self.in_time {
+        if self.has_failed() {
             game.good_starts = 0;
-        } else if self.in_time >= GOOD {
+        } else if self.is_good() {
             game.good_starts = game.good_starts.saturating_add(1);
         }
+        game.slow_starts = self.slow_starts();
         game
     }
 }
@@ -511,11 +557,60 @@ mod tests {
         assert_eq!(played.start(GAME).scale(), 3);
     }
 
+    /// Whether the console cannot keep up with a game, after each of its `starts`.
+    fn slow(reported: Scale, starts: &[impl AsRef<[Stretch]>]) -> Vec<bool> {
+        let mut played = Played::from(reported);
+        starts
+            .iter()
+            .map(|stretches| {
+                played.play(GAME, stretches.as_ref());
+                played.start(GAME).is_slow()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_game_late_at_the_lightest_level_is_slow_after_a_few_starts() {
+        assert_eq!(
+            slow(1, &[[Stretch::GpuLate; EVENING]; 3]),
+            [false, false, true]
+        );
+        // Two starts at richer levels tell nothing of the lightest.
+        assert_eq!(
+            slow(3, &[[Stretch::GpuLate; EVENING]; 5]),
+            [false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn a_game_that_the_processor_holds_back_is_slow_at_any_level() {
+        assert_eq!(slow(3, &[[Stretch::Late; LATE]; 3]), [false, false, true]);
+    }
+
+    #[test]
+    fn a_game_now_and_then_late_is_not_slow() {
+        let mut scenes = [Stretch::Steady; EVENING];
+        scenes[..15].fill(Stretch::Late);
+        assert_eq!(slow(1, &[scenes; 6]), [false; 6]);
+        assert_eq!(slow(1, &[[Stretch::Late; LATE - 1]; 6]), [false; 6]);
+    }
+
+    #[test]
+    fn one_good_start_is_enough_not_to_be_slow() {
+        let late: &[Stretch] = &[Stretch::Late; EVENING];
+        let good: &[Stretch] = &[Stretch::Steady; GOOD];
+        assert_eq!(
+            slow(1, &[late, late, late, good, late, late, late]),
+            [false, false, true, false, false, false, true]
+        );
+        assert_eq!(slow(1, &[late, late, good, late]), [false; 4]);
+    }
+
     #[test]
     fn a_level_left_in_play_has_failed() {
         let mut played = Played::from(3);
         let mut play = played.start(GAME);
-        play.go_down(2);
+        play.go_down(2, false);
         for _ in 0..GOOD {
             play.went(Stretch::Steady);
         }

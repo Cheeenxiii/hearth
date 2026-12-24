@@ -859,6 +859,8 @@ pub struct GameSettings {
     pub picture: PictureSettings,
     /// Whether the game may make controllers vibrate.
     pub vibration: bool,
+    /// Whether the console does work of its own, during which nothing is measured of the game.
+    pub console_busy: bool,
 }
 
 /// A game unit and the engine's control connection. Clones share the unit.
@@ -870,7 +872,7 @@ struct GameInner {
     unit: UnitHandle,
     identity: Identity,
     /// Cached from the moment it connects: its property streams feed [`Game::events`],
-    /// [`Game::save_errors`] and [`Game::disc_drive`], also while the engine is frozen and
+    /// [`Game::save_errors`], [`Game::slow`] and [`Game::disc_drive`], also while the engine is frozen and
     /// cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
@@ -1030,13 +1032,18 @@ impl Game {
 
     /// Writes the settings to the engine's properties; returns whether it took them all.
     async fn write(&self, settings: GameSettings) -> Result<bool> {
-        let GameSettings { picture, vibration } = settings;
+        let GameSettings {
+            picture,
+            vibration,
+            console_busy,
+        } = settings;
         let control = &self.0.control;
         let writes = async {
             control.set_picture(picture.picture.as_str()).await?;
             control.set_surround(picture.surround.as_str()).await?;
             control.set_fill_screen(picture.fill_screen).await?;
-            control.set_vibration(vibration).await
+            control.set_vibration(vibration).await?;
+            control.set_console_busy(console_busy).await
         };
         let taken = self.0.unit.obeyed("Setting the properties", writes).await?;
         Ok(taken.is_some())
@@ -1078,6 +1085,13 @@ impl Game {
     ) -> impl Stream<Item = zbus::Result<Option<SaveError>>> + Send + use<> {
         let changes = self.0.watch.receive_save_error_changed().await;
         changes.then(|change| async move { Ok(SaveError::from_property(&change.get().await?)) })
+    }
+
+    /// Whether the console does not keep up with the game, by what the engine measured the
+    /// last times it was played: as it stands when the stream starts, then at each change.
+    pub async fn slow(&self) -> impl Stream<Item = zbus::Result<bool>> + Send + use<> {
+        let changes = self.0.watch.receive_slow_changed().await;
+        changes.then(|change| async move { change.get().await })
     }
 
     /// The disc drive of the game's console, as it stands when the stream starts, then at each

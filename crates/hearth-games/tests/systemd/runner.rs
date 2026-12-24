@@ -735,6 +735,7 @@ impl Run {
             let settings = GameSettings {
                 picture,
                 vibration: true,
+                console_busy: true,
             };
             if !game.configure(settings).await.map_err(fail)? {
                 return Err("the engine did not take the settings".to_owned());
@@ -747,7 +748,7 @@ impl Run {
                 }
                 Ok(())
             };
-            expect_received("soft blurred true true")?;
+            expect_received("soft blurred true true true")?;
             self.expect_state(&game, GameState::Frozen).await?;
             let owed = GameSettings {
                 vibration: false,
@@ -756,7 +757,7 @@ impl Run {
             if !game.resume(Some(owed)).await.map_err(fail)? {
                 return Err("the engine did not take the settings it was owed".to_owned());
             }
-            expect_received("soft blurred true false")?;
+            expect_received("soft blurred true false true")?;
             self.expect_state(&game, GameState::Running).await?;
             self.stop_normally(&game).await
         }
@@ -822,6 +823,7 @@ impl Run {
             let settings = GameSettings {
                 picture: PictureSettings::default(),
                 vibration: true,
+                console_busy: false,
             };
             if game.configure(settings).await.map_err(fail)? {
                 return Err("an engine that does not answer took the settings".to_owned());

@@ -168,6 +168,8 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
             picture: PictureSettings::default(),
             vibration: run.vibration,
             discs: DiscStatus::default(),
+            slow: false,
+            console_busy: false,
         },
         running_since: None,
         control: None,
@@ -476,6 +478,7 @@ impl App {
             control::Command::Surround(surround) => self.status.picture.surround = surround,
             control::Command::FillScreen(fill) => self.status.picture.fill_screen = fill,
             control::Command::Vibration(vibration) => self.status.vibration = vibration,
+            control::Command::ConsoleBusy(busy) => self.status.console_busy = busy,
             // Refused before it gets here: the game has no disc to change.
             control::Command::Disc(_) => {}
         }

@@ -30,15 +30,29 @@ Item {
         width: root.width / 2 - x
         spacing: root.metrics.space4
 
-        UiText {
+        Column {
             x: root.metrics.rowPadding
             width: parent.width - 2 * x
-            metrics: root.metrics
-            textStyle: UiText.Title
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideRight
-            text: root.gameName
+            spacing: root.metrics.space1
+
+            UiText {
+                width: parent.width
+                metrics: root.metrics
+                textStyle: UiText.Title
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                text: root.gameName
+            }
+
+            UiText {
+                width: parent.width
+                visible: root.title.slow === true
+                metrics: root.metrics
+                color: Tokens.textSecondary
+                wrapMode: Text.Wrap
+                text: qsTr("Runs slower than it should on this console")
+            }
         }
 
         Column {

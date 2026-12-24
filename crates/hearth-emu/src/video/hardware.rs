@@ -67,15 +67,14 @@ pub struct CoreContext {
     framebuffer: glow::Framebuffer,
     texture: glow::Texture,
     size: (u32, u32),
-    /// Times the frames, if that is asked for and the GPU can.
+    /// Times the frames, if the GPU can.
     timer: Option<Timer>,
 }
 
 impl CoreContext {
     /// Creates a context of OpenGL ES `version`, sharing objects with the host's, which is
-    /// current, and a framebuffer of `size` pixels in it. The GPU times what is drawn in it
-    /// if `timed`.
-    pub fn new(version: (u32, u32), size: (u32, u32), timed: bool) -> anyhow::Result<CoreContext> {
+    /// current, and a framebuffer of `size` pixels in it.
+    pub fn new(version: (u32, u32), size: (u32, u32)) -> anyhow::Result<CoreContext> {
         let egl = Instance::new(egl::Static);
         let host = Current::get(&egl)?;
         let extensions = egl
@@ -115,7 +114,7 @@ impl CoreContext {
             let gl = unsafe { functions(&egl) };
             // SAFETY: the core's context is current.
             let target = unsafe { create_target(&gl, size) }?;
-            let timer = (timed && timer::is_supported(&gl)).then(Timer::default);
+            let timer = timer::is_supported(&gl).then(Timer::default);
             Ok((gl, target, timer))
         });
         let restored = host.make(&egl);
