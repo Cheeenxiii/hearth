@@ -112,6 +112,7 @@ event = "controller-lost"
 phases = ["shell"]
 when = "game-in-front, not request-pending"
 target = "Controller lost"
+effect = "after waking or an interruption, only once the controllers had the time to come back"
 
 [[global_event]]
 event = "suspended-game-ended"

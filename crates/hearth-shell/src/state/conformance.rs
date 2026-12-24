@@ -4135,6 +4135,9 @@ struct World {
     /// Whether the second of two controllers is connected, on a console that has
     /// them.
     players: Option<bool>,
+    /// Whether the second one went during the game in front, and nobody has
+    /// answered the dialog about it yet.
+    lost: bool,
     /// What NetworkManager tells, on a console with the hardware for it.
     network: Option<wireless::State>,
     /// Whether the network's time sets the clock; none on a console that no
@@ -5875,13 +5878,9 @@ impl State {
             }
             Symbol::SecondPlayer => {
                 let in_game = self.shell.game_in_front();
-                // The dialog about it waits for the answer of logind and for the
-                // controllers that come back after a wake.
-                let waits = self.shell.request_pending()
-                    || self.shell.sleep == Sleep::Asleep
-                    || self.shell.no_controller.in_grace();
                 let connected = self.world.players.as_mut()?;
                 *connected = !*connected;
+                self.world.lost = !*connected && in_game;
                 let id = CONTROLLERS[1];
                 if *connected {
                     let missed = self.on_stack(CONTROLLER_LOST);
@@ -5899,7 +5898,8 @@ impl State {
                 self.handle(Input::Controller(ControllerEvent::Removed { id }));
                 self.handle(Input::Controller(ControllerEvent::Done));
                 if in_game {
-                    return Some(if waits {
+                    // The dialog about it waits for the answer of logind.
+                    return Some(if asleep || self.shell.request_pending() {
                         Happening::Unseen
                     } else {
                         Happening::Event(&["controller-lost"])
@@ -5957,6 +5957,10 @@ impl State {
                 self.asks_again();
                 // The press that woke the console is past.
                 self.now += WAKE_SWALLOW_MS;
+                if self.world.lost {
+                    self.now += GRACE_MS;
+                    self.handle(Input::Tick);
+                }
                 // Where none goes, the wait for the controllers changes only
                 // notices, which the walk does not follow.
                 if self.world.controller.is_none() {
@@ -6607,7 +6611,7 @@ fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let runs = state.shell.screen.shows_the_game()
         && !asleep
         && state.shell.critical_dialog.is_none()
-        && !state.shell.lost_controllers.any()
+        && !state.world.lost
         && state.shell.no_controller().is_none();
     if state.world.open().is_some() && unit.paused == runs {
         return Err(format!("the game paused: {}, wrongly", unit.paused));
@@ -6634,7 +6638,6 @@ fn step(
             "{symbol:?}: the shutdown goes on over a running game"
         ));
     }
-    check_running(&next, symbol).map_err(|error| format!("{symbol:?}: {error}"))?;
     let mut expect = Expect {
         drives: next.world.drives.as_ref().map_or(0, Vec::len),
         ..state.expect(graph, before)
@@ -6675,13 +6678,6 @@ fn step(
             .into_iter()
             .collect()
     };
-    if symbol != Symbol::SecondPlayer
-        && !state.on_stack(CONTROLLER_LOST)
-        && next.shell.lost_controllers.is_open()
-    {
-        // It waited.
-        later.push(Happening::Event(&["controller-lost"]));
-    }
     // Nothing shows it during a shutdown.
     if let Some(ProfileChange::MadeCurrent) = change
         && next.shell.screen != Screen::ShuttingDown
@@ -6694,21 +6690,37 @@ fn step(
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
     }
-    for happening in later {
+    let pending = next.shell.request_pending();
+    let follow = |outcome: Outcome, happening| -> Result<Outcome, String> {
         let later = Expect {
             stack: &outcome.stack,
             behind_home: outcome.behind_home,
-            pending: next.shell.request_pending(),
+            pending,
             ..expect
         }
         .outcome(happening, symbol)?;
-        outcome = Outcome {
+        Ok(Outcome {
             entered: match later.entered {
                 Entered::Same => outcome.entered,
                 entered => entered,
             },
             ..later
-        };
+        })
+    };
+    for happening in later {
+        outcome = follow(outcome, happening)?;
+    }
+    if next.world.lost {
+        let shows = |node: &str| outcome.stack.iter().any(|entry| entry.node == node);
+        let sleeps = shows("Asleep");
+        let in_game = shows("Playing") && !shows("Shutting down");
+        let answered = state.on_stack(CONTROLLER_LOST) && !shows(CONTROLLER_LOST) && !sleeps;
+        if answered || !in_game {
+            next.world.lost = false;
+        } else if !(sleeps || pending || shows(CONTROLLER_LOST) || shows(BATTERY_CRITICAL)) {
+            // It waited.
+            outcome = follow(outcome, Happening::Event(&["controller-lost"]))?;
+        }
     }
     match change {
         // Home takes its fresh focus, but for a launch and under what is about
@@ -6844,6 +6856,7 @@ fn step(
         .map_err(|error| format!("{symbol:?}, home under `{}`: {error}", after.node))?;
     next.stack = stack;
     next.behind_home = outcome.behind_home;
+    check_running(&next, symbol).map_err(|error| format!("{symbol:?}: {error}"))?;
     next.expect(graph, &after)
         .check_elements(&after)
         .map_err(|error| format!("{symbol:?} to `{}`: {error}", after.node))?;

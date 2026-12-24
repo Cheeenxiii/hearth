@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Default, Hash)]
 pub(super) struct LostControllers {
-    /// The numbers of the players that no controller has, whether the dialog
+    /// The numbers of the players without a controller, whether the dialog
     /// tells about them or has yet to.
     missing: BTreeSet<u32>,
     dialog: Option<Dialog>,
@@ -13,63 +13,61 @@ pub(super) struct LostControllers {
 
 #[derive(Debug, Clone, Hash)]
 struct Dialog {
-    /// In order; never empty.
-    players: Vec<u32>,
+    players: BTreeSet<u32>,
     /// Whether it opened over the power menu; one that opens later is over it.
     over_power_menu: bool,
 }
 
 impl LostControllers {
-    pub(super) fn add(&mut self, player: u32) {
+    pub(super) fn went(&mut self, player: u32) {
         self.missing.insert(player);
     }
 
-    /// Only the players of `present` have a controller now. Returns whether the
-    /// dialog closes, as those it told about are all back.
-    pub(super) fn follow(&mut self, present: impl Iterator<Item = u32>) -> bool {
-        for player in present {
-            self.missing.remove(&player);
+    /// A controller came, as `player`. A missing one may come back under
+    /// another number, as the lowest that is free is given first, so any
+    /// controller makes up for one. Returns whether the dialog closes, as
+    /// nobody misses any.
+    pub(super) fn came(&mut self, player: u32) -> bool {
+        if !self.missing.remove(&player) {
+            self.missing.pop_first();
         }
-        if let Some(dialog) = &mut self.dialog {
-            dialog
-                .players
-                .retain(|player| self.missing.contains(player));
-        }
-        self.dialog
-            .take_if(|dialog| dialog.players.is_empty())
-            .is_some()
+        self.dialog.take_if(|_| self.missing.is_empty()).is_some()
     }
 
     /// The dialog tells about every missing player, and opens if it was closed.
-    /// Returns whether it says something new.
+    /// Returns whether it tells about another one.
     pub(super) fn tell(&mut self, over_power_menu: bool) -> bool {
-        let told = self.players().len();
-        if self.missing.len() == told {
+        if self.missing.is_empty() {
             return false;
         }
-        let players = self.missing.iter().copied().collect();
-        match &mut self.dialog {
-            Some(dialog) => dialog.players = players,
-            None => {
-                self.dialog = Some(Dialog {
-                    players,
-                    over_power_menu,
-                });
-            }
-        }
-        true
+        let dialog = self.dialog.get_or_insert(Dialog {
+            players: BTreeSet::new(),
+            over_power_menu,
+        });
+        let tells_more = !self.missing.is_subset(&dialog.players);
+        dialog.players.clone_from(&self.missing);
+        tells_more
     }
 
     /// The game goes on without the players the dialog tells about; those it
     /// has yet to tell about still wait for it.
     pub(super) fn dismiss(&mut self) {
-        for player in self.dialog.take().into_iter().flat_map(|it| it.players) {
-            self.missing.remove(&player);
+        if let Some(dialog) = self.dialog.take() {
+            self.missing
+                .retain(|player| !dialog.players.contains(player));
         }
     }
 
-    pub(super) fn clear(&mut self) {
-        *self = Self::default();
+    /// The dialog closes unanswered.
+    pub(super) fn close(&mut self) {
+        self.dialog = None;
+    }
+
+    /// Nobody is missed any more. Returns the players the dialog never told
+    /// about.
+    pub(super) fn forget(&mut self) -> BTreeSet<u32> {
+        self.dismiss();
+        std::mem::take(&mut self.missing)
     }
 
     pub(super) fn is_open(&self) -> bool {
@@ -87,8 +85,10 @@ impl LostControllers {
         !self.missing.is_empty()
     }
 
-    /// The players the dialog tells about; none while it is closed.
-    pub(super) fn players(&self) -> &[u32] {
-        self.dialog.as_ref().map_or(&[], |dialog| &dialog.players)
+    /// The players the dialog tells about, in order; none while it is closed.
+    pub(super) fn players(&self) -> impl Iterator<Item = u32> {
+        self.dialog
+            .iter()
+            .flat_map(|dialog| dialog.players.iter().copied())
     }
 }

@@ -796,7 +796,7 @@ pub mod ffi {
         #[qproperty(i32, critical_request, READ = critical_request, NOTIFY = critical_request_changed)]
         #[qproperty(bool, critical_over_game, READ = critical_over_game, NOTIFY = critical_over_game_changed)]
         #[qproperty(bool, lost_dialog_open, READ = lost_dialog_open, NOTIFY = lost_dialog_open_changed)]
-        #[qproperty(bool, lost_dialog_in_front, READ = lost_dialog_in_front, NOTIFY = lost_dialog_in_front_changed)]
+        #[qproperty(bool, lost_dialog_over_power_menu, READ = lost_dialog_over_power_menu, NOTIFY = lost_dialog_over_power_menu_changed)]
         #[qproperty(QList_i32, lost_players, READ = lost_players, NOTIFY = lost_players_changed)]
         #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
@@ -1062,8 +1062,8 @@ pub mod ffi {
         /// Whether the dialog about the controllers that went during the game is
         /// open.
         fn lost_dialog_open(self: &ShellController) -> bool;
-        /// Whether that dialog is the topmost layer.
-        fn lost_dialog_in_front(self: &ShellController) -> bool;
+        /// Whether no power menu is over that dialog.
+        fn lost_dialog_over_power_menu(self: &ShellController) -> bool;
         /// The numbers of their players, from 1.
         fn lost_players(self: &ShellController) -> QList_i32;
         /// Whether the power menu or a dialog of the system is over the game
@@ -1471,7 +1471,7 @@ pub mod ffi {
         #[qsignal]
         fn lost_dialog_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
-        fn lost_dialog_in_front_changed(self: Pin<&mut ShellController>);
+        fn lost_dialog_over_power_menu_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn lost_players_changed(self: Pin<&mut ShellController>);
         #[qsignal]

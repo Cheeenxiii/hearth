@@ -1921,15 +1921,19 @@ impl Shell {
 
     /// The players whose controllers went during the game in front, which the
     /// dialog tells about; none while it is closed.
-    pub fn lost_players(&self) -> &[u32] {
+    pub fn lost_players(&self) -> impl Iterator<Item = u32> {
         self.lost_controllers.players()
     }
 
-    /// Whether the dialog about lost controllers is the topmost layer.
-    pub fn lost_dialog_in_front(&self) -> bool {
+    /// Whether no power menu is over the dialog about lost controllers.
+    pub fn lost_dialog_over_power_menu(&self) -> bool {
         self.lost_controllers.is_open()
-            && self.critical_dialog.is_none()
             && (self.lost_controllers.is_over_power_menu() || self.power_menu.is_none())
+    }
+
+    /// Whether that dialog is the topmost layer.
+    fn lost_dialog_in_front(&self) -> bool {
+        self.lost_dialog_over_power_menu() && self.critical_dialog.is_none()
     }
 
     /// The dialog of a critical battery; none while it is closed.
@@ -1953,7 +1957,13 @@ impl Shell {
     fn dialog_holds_game(&self) -> bool {
         self.critical_dialog.is_some()
             || self.lost_controllers.is_open()
-            || self.lost_controllers.any() && !self.no_controller.in_grace()
+            || self.lost_controllers.any() && self.misses_controllers()
+    }
+
+    /// Whether the controllers that went had the time to come back by
+    /// themselves.
+    fn misses_controllers(&self) -> bool {
+        self.sleep != Sleep::Asleep && !self.no_controller.in_grace()
     }
 
     /// Whether a game is in front, under quick access or not.
@@ -2489,21 +2499,20 @@ impl Shell {
         let changes = self
             .no_controller
             .controllers_changed(self.controllers.as_slice(), self.now_ms);
-        if self.sleep == Sleep::Asleep {
-            return;
-        }
         let in_game = self.game_in_front();
         if in_game {
             for &number in &changes.disconnected {
-                self.lost_controllers.add(number);
+                self.lost_controllers.went(number);
                 self.notices.remove(Subject::Controller(number));
             }
         }
-        if self.lost_controllers.follow(self.no_controller.players()) {
-            self.uncover_game();
-            self.swallow_accept();
+        for &number in &changes.connected {
+            if self.lost_controllers.came(number) {
+                self.uncover_game();
+                self.swallow_accept();
+            }
         }
-        if self.no_controller.in_grace() {
+        if !self.misses_controllers() {
             return;
         }
         if !in_game {
@@ -2982,11 +2991,11 @@ impl Shell {
     /// A dialog that closed by itself leaves the other one, the game in front,
     /// or quick access under the power menu that opened over it.
     fn uncover_game(&mut self) {
-        let under_power_menu = self
+        let other_remains = self
             .critical_dialog
             .is_some_and(|dialog| !dialog.over_power_menu)
             || self.lost_controllers.is_open() && !self.lost_controllers.is_over_power_menu();
-        if under_power_menu {
+        if other_remains {
             return;
         }
         if self.screen == Screen::Playing && self.power_menu.is_some() {
@@ -3000,15 +3009,22 @@ impl Shell {
     /// once it had the time to come back by itself and that of a critical
     /// battery, which is more urgent, is closed. The no-controller layer takes
     /// its place when nothing can answer it, and it closes when the game leaves
-    /// the front.
+    /// the front: a notice then tells what it had yet to.
     fn settle_lost_dialog(&mut self) {
-        if !self.game_in_front() || self.no_controller.is_alone() {
-            self.lost_controllers.clear();
-        } else if self.critical_dialog.is_none()
-            && !self.request_pending()
-            && !self.no_controller.in_grace()
-            && self.lost_controllers.tell(self.power_menu.is_some())
-        {
+        let misses = self.misses_controllers();
+        if !self.game_in_front() {
+            for number in self.lost_controllers.forget() {
+                if misses && self.screen != Screen::ShuttingDown {
+                    self.controller_notice(NoticeKind::ControllerDisconnected, number);
+                }
+            }
+            return;
+        }
+        if misses && self.no_controller.is_alone() {
+            self.lost_controllers.forget();
+        }
+        let waits = !misses || self.critical_dialog.is_some() || self.request_pending();
+        if !waits && self.lost_controllers.tell(self.power_menu.is_some()) {
             self.guide_pressed_ms = None;
             self.sound = Some(Sound::Error);
             self.swallow_accept();
@@ -3668,7 +3684,7 @@ impl Shell {
     /// given its own, and a reset still goes on.
     fn release_all(&mut self) {
         self.power_menu = None;
-        self.lost_controllers.clear();
+        self.lost_controllers.close();
         self.critical_dialog = None;
         self.editor = None;
         self.pending = None;

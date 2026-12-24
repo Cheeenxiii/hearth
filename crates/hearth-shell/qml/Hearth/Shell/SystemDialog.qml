@@ -4,17 +4,14 @@ import QtQuick
 DialogTemplate {
     id: root
 
-    // Whether no layer is over it.
-    required property bool inFront
+    // Whether no power menu is over it, as when that one opened later.
+    required property bool overPowerMenu
 
-    active: shown && inFront
-
-    // Over the power menu, unless that one opened later; it keeps its place
-    // while it fades out.
+    // It keeps its place while it fades out.
     Binding {
         target: root
         property: "z"
-        value: root.inFront ? 1 : 0
+        value: root.overPowerMenu ? 1 : 0
         when: root.shown
         restoreMode: Binding.RestoreNone
     }

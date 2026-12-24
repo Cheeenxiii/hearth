@@ -378,8 +378,8 @@ impl ShellController {
                 Self::lost_dialog_open_changed,
             ),
             (
-                before.lost_dialog_in_front != after.lost_dialog_in_front,
-                Self::lost_dialog_in_front_changed,
+                before.lost_dialog_over_power_menu != after.lost_dialog_over_power_menu,
+                Self::lost_dialog_over_power_menu_changed,
             ),
             (
                 before.lost_players != after.lost_players,
@@ -1455,8 +1455,8 @@ impl ShellController {
         self.view.lost_dialog_open
     }
 
-    pub(crate) fn lost_dialog_in_front(&self) -> bool {
-        self.view.lost_dialog_in_front
+    pub(crate) fn lost_dialog_over_power_menu(&self) -> bool {
+        self.view.lost_dialog_over_power_menu
     }
 
     pub(crate) fn lost_players(&self) -> QList<i32> {
@@ -2066,7 +2066,7 @@ struct View {
     critical_request: i32,
     critical_over_game: bool,
     lost_dialog_open: bool,
-    lost_dialog_in_front: bool,
+    lost_dialog_over_power_menu: bool,
     lost_players: Vec<u32>,
     layers_over_game: bool,
     volume: i32,
@@ -2719,9 +2719,9 @@ impl View {
                 .critical_seconds()
                 .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
             critical_over_game: shell.game_held(),
-            lost_dialog_open: !shell.lost_players().is_empty(),
-            lost_dialog_in_front: shell.lost_dialog_in_front(),
-            lost_players: shell.lost_players().to_vec(),
+            lost_dialog_open: shell.lost_players().next().is_some(),
+            lost_dialog_over_power_menu: shell.lost_dialog_over_power_menu(),
+            lost_players: shell.lost_players().collect(),
             layers_over_game: shell.layers_over_game(),
             volume: percent,
             muted,

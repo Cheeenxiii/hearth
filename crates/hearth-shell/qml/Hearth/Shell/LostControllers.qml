@@ -33,7 +33,8 @@ SystemDialog {
     }
 
     shown: shell.lostDialogOpen
-    inFront: shell.lostDialogInFront
+    overPowerMenu: shell.lostDialogOverPowerMenu
+    active: shown && overPowerMenu && shell.criticalFocus < 0
     hints: [
         {
             button: HintBar.Back,

@@ -187,7 +187,8 @@ EVENTS = [
                 effect=REQUEST_SLEEP),
     GlobalEvent("no-controller", SETUP, target="No-controller state",
                 effect="never within 5 s of the first screen or of waking"),
-    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front, not request-pending"),
+    GlobalEvent("controller-lost", [SHELL], target="Controller lost", when="game-in-front, not request-pending",
+                effect="after waking or an interruption, only once the controllers had the time to come back"),
     GlobalEvent("suspended-game-ended", [SHELL],
                 effect="a suspended game exits by itself, or fails and the shell stops it: it is no longer suspended, "
                        "the place on screen stays, and a failure shows its notice"),

@@ -39,7 +39,8 @@ SystemDialog {
     }
 
     shown: here && shell.criticalFocus >= 0
-    inFront: shell.criticalInFront
+    overPowerMenu: shell.criticalInFront
+    active: shown && overPowerMenu
     hints: {
         if (shell.requestPending)
             return [];
