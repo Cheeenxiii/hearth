@@ -39,7 +39,7 @@ use futures_util::stream::{self, BoxStream, Fuse};
 use futures_util::{FutureExt, StreamExt};
 use hearth_games::{
     DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId,
-    Recovered, SaveError, Speed, SystemId,
+    ProgramSettings, Recovered, SaveError, Speed, SystemId,
 };
 use hearth_machine_report::Machine;
 use tracing::{error, info, warn};
@@ -58,6 +58,7 @@ pub enum Command {
     Start {
         profile: ProfileId,
         game: hearth_library::Game,
+        program: ProgramSettings,
     },
     Pause,
     Resume,
@@ -385,9 +386,10 @@ impl<R: Fn(Input)> Supervisor<R> {
             Command::Start {
                 profile,
                 game: title,
+                program,
             } => {
                 let input = match self
-                    .start(profile, &title, stop_asked(commands, waiting))
+                    .start(profile, &title, &program, stop_asked(commands, waiting))
                     .await
                 {
                     Ok(game) => {
@@ -755,6 +757,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         &self,
         profile: ProfileId,
         title: &hearth_library::Game,
+        program: &ProgramSettings,
         cancelled: impl Future<Output = ()>,
     ) -> Result<Game, StartError> {
         if self.current.is_some() {
@@ -791,6 +794,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     gpu: machine.gpu.as_deref(),
                     gpu_power: machine.gpu_power,
                     vulkan: machine.vulkan,
+                    program,
                 },
                 cancelled,
             )

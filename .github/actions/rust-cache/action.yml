@@ -2,8 +2,8 @@ name: Keep the compiled dependencies
 description: >-
   Restores the crates.io dependencies that a run of main compiled. The repository has 10 GB for
   all its caches, and GitHub drops the least recently used beyond that. So jobs that compile the
-  same things share a cache, which one of them saves, and only in the scheduled runs of main and
-  those by hand. They start without it, so that it never piles up what is no longer used.
+  same things share a cache, which one of them saves, and only in the runs of main. They start
+  without it, so that it never piles up what is no longer used.
 
 inputs:
   name:

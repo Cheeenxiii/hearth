@@ -2,7 +2,8 @@
 
 An engine is a program that runs a game: `hearth-emu` for the consoles,
 `hearth-pc` for Windows games
-([ADR 0037](../docs/adr/0037-the-engine-for-windows-games.md)).
+([ADR 0037](../docs/adr/0037-the-engine-for-windows-games.md)), `hearth-native`
+for native games and apps ([ADR 0041](../docs/adr/0041-recipes.md)).
 Each engine is described by `/usr/share/hearth/engines/<id>.toml`, where the
 file stem is the engine id. The shell never names an engine in code.
 
@@ -27,7 +28,8 @@ without its `[saves]` and `[buttons]` tables; the manifests of the cores Hearth 
 there, one per core, and the image installs each as
 `/usr/share/hearth/engines/<core>.toml`
 ([ADR 0022](../docs/adr/0022-libretro-cores.md)). That of Windows games is
-`image/proton/engine.toml`.
+`image/proton/engine.toml`, and that of native programs
+`image/native/engine.toml`.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -52,6 +54,12 @@ there, one per core, and the image installs each as
 | `{gpu}` | What the GPU and its driver call themselves, as `hearth-machine` read it, or `unknown`. |
 | `{gpu_power}` | The raw power of the GPU in billions of operations a second, as `hearth-machine` read it from the driver, or `unknown`. |
 | `{vulkan}` | Whether a driver offers Vulkan 1.1 or later, `true` or `false` as `hearth-machine` found, or `unknown`. |
+| `{language}` | The language of the shell, as a code such as `fr`. |
+| `{interface_size}` | The shell's setting "Interface size": `standard`, `large` or `larger`, which it draws at 1, 1.15 and 1.3 times. |
+| `{reduced_motion}` | The shell's setting "Reduced motion": `true` or `false`. |
+| `{button_labels}` | The marks of the controller last used: `position` when they are not known, `xbox`, `playstation` or `nintendo`. |
+| `{confirm_button}` | The button that confirms on it: `bottom` or `right` ([ADR 0044](../docs/adr/0044-confirm-follows-the-controller.md)). |
+| `{player}` | The name of the profile that plays, as the player typed it. |
 
 `{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
@@ -244,6 +252,7 @@ and reads controllers as described in [engine input](engine-input.md).
 | `3ds` | Nintendo 3DS | 2 | Breadth and dual screen |
 | `psp` | PlayStation Portable | 1 | Breadth and dual screen |
 | `pc` | PC (Windows) | 1 | PC games, offline |
+| `native` | Native games and apps, from [recipes](recipe.md) | 1 | Developer mode and polish |
 
 ## Buttons
 
@@ -341,7 +350,27 @@ writes is durable once the core closes it. Both are durable before
 `hearth-pc` keeps in the save directory what the game changed in its own
 directory and in its Windows environment. What the game has written is durable
 within 5 seconds, and before `Pause()` returns, but nothing tells whether the
-game had finished writing it.
+game had finished writing it. The same goes for `native`: `hearth-native` keeps
+there what the program changed in its home and in its own directory.
+
+## Native programs
+
+The `{content}` of a game of `native` is its `recipe.toml`, and `{content_dir}`
+the directory of what was installed, which `hearth-native` stacks as
+[ADR 0041](../docs/adr/0041-recipes.md#the-engine-hearth-native) says:
+
+| Path | Holds |
+|---|---|
+| `recipe.toml` | the recipe |
+| `content/home/`, `content/program/` | what the recipe and its downloads bring; both are always there |
+| `files/home/`, `files/program/` | the player's files that have a `place` |
+| `files/given/` | the player's other files, each named by its id and its extension |
+| `setup/home/`, `setup/program/` | what the preparation wrote |
+
+The program sees none of these directories, nor `{save_dir}`, the engine's
+cache or the unit's runtime directory: `hearth-native` covers them in the
+program's view with empty ones. So it cannot take the place of the control
+socket.
 
 ## Game ids
 
@@ -469,9 +498,9 @@ game that waits for it.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
-exits with status 6. `hearth-pc` does the same; each Windows program of the
-game opens a connection of its own besides, so the end of one says nothing of
-the game, which is gone when its unit has ended.
+exits with status 6. `hearth-pc` and `hearth-native` do the same with a
+connection of their own; each process of the game opens one besides, so the end
+of one says nothing of the game, which is gone when its unit has ended.
 
 ## Sandbox
 
@@ -503,7 +532,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
-| Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`). A game of `pc` may also create `AF_NETLINK` sockets, without which Proton sees no controller, and `AF_INET` and `AF_INET6` ones, which reach only the local address of its own network: Windows programs talk to each other through it |
+| Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`). A game of `pc` or `native` may also create `AF_NETLINK` sockets, without which Proton and SDL see no controller, and `AF_INET` and `AF_INET6` ones, which reach only the local address of its own network: Windows programs talk to each other through it |
 | Home directory | none (`ProtectHome=tmpfs`) |
 | Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 

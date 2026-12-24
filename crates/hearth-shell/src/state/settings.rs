@@ -100,6 +100,7 @@ impl Section {
                 SettingsRow::WiredConnection => conditions.wired,
                 SettingsRow::Wifi => conditions.wifi,
                 SettingsRow::OtherNetwork => conditions.networks.is_some(),
+                SettingsRow::LookForUpdates => conditions.wired || conditions.wifi,
                 _ => true,
             })
             .collect();
@@ -157,6 +158,8 @@ pub enum SettingsRow {
     DateAndTime,
     TimeFormat,
     SystemUpdate,
+    /// Shows with the hardware for a network.
+    LookForUpdates,
     About,
     FactoryReset,
 }
@@ -200,7 +203,7 @@ pub enum Page {
 
 impl SettingsRow {
     /// But for the networks, the controllers and the devices.
-    const ALL: [Self; 29] = [
+    const ALL: [Self; 30] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -228,6 +231,7 @@ impl SettingsRow {
         Self::DateAndTime,
         Self::TimeFormat,
         Self::SystemUpdate,
+        Self::LookForUpdates,
         Self::About,
         Self::FactoryReset,
     ];
@@ -262,7 +266,9 @@ impl SettingsRow {
             | Self::TimeZone
             | Self::DateAndTime
             | Self::TimeFormat => Section::Region,
-            Self::SystemUpdate | Self::About | Self::FactoryReset => Section::System,
+            Self::SystemUpdate | Self::LookForUpdates | Self::About | Self::FactoryReset => {
+                Section::System
+            }
         }
     }
 
@@ -287,7 +293,8 @@ impl SettingsRow {
             | Self::Bluetooth
             | Self::WiredConnection
             | Self::Wifi
-            | Self::ReducedMotion => RowKind::Toggle,
+            | Self::ReducedMotion
+            | Self::LookForUpdates => RowKind::Toggle,
             Self::Controller(_) | Self::Device(_) => RowKind::Controller,
             Self::PlayerOrder => RowKind::PlayerOrder,
             Self::PairController => RowKind::PairController,
@@ -341,6 +348,7 @@ impl Preferences {
             SettingsRow::InterfaceSounds => self.interface_sounds = !self.interface_sounds,
             SettingsRow::Vibration => self.vibration = !self.vibration,
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
+            SettingsRow::LookForUpdates => self.look_for_updates = !self.look_for_updates,
             SettingsRow::Screen
             | SettingsRow::Volume
             | SettingsRow::Controller(_)

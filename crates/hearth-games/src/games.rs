@@ -26,7 +26,7 @@ use crate::unit::{
     ENV_ENGINE, ENV_GAME, ENV_PROFILE, INSTALLATION_PATTERN, PATTERN, RuntimePaths, UnitName,
     UnitPlan, is_apart,
 };
-use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, SystemId};
+use crate::{Engine, Exit, GameId, PictureSettings, ProfileId, ProgramSettings, SystemId};
 
 /// Time a cooperative engine has to answer the shell.
 const COOPERATION_BUDGET: Duration = Duration::from_secs(2);
@@ -113,6 +113,8 @@ pub struct Launch<'a> {
     pub gpu: Option<&'a str>,
     /// Whether a driver offers Vulkan 1.1, if it is known.
     pub vulkan: Option<bool>,
+    /// What a native program can be told besides.
+    pub program: &'a ProgramSettings,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -203,6 +205,7 @@ impl Games {
             gpu,
             gpu_power,
             vulkan,
+            program,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -253,6 +256,7 @@ impl Games {
                 gpu,
                 gpu_power,
                 vulkan,
+                program,
             }),
             game,
             profile,

@@ -12,6 +12,7 @@ mod qemu;
 mod qmp;
 mod random;
 mod receiver;
+mod release;
 mod save;
 mod scenario;
 mod sound;
@@ -39,6 +40,7 @@ use self::power::PowerCuts;
 use self::qemu::{Accel, Firmware};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
+use self::release::Release;
 use self::scenario::{
     Boot, CompositorRun, CoreDump, Machine, Observations, Request, Scenario, Verdict,
 };
@@ -205,6 +207,10 @@ impl ResultsDir {
 
     fn bluetooth_socket(&self) -> PathBuf {
         self.0.join("bluetooth.sock")
+    }
+
+    fn release_identity(&self) -> PathBuf {
+        self.0.join("release.pem")
     }
 
     fn gamepad_log(&self) -> PathBuf {
@@ -598,8 +604,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let mut journal_files =
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
-    let credentials =
+    let release = match &args.update {
+        Some(update) if args.scenario == Scenario::OnlineUpdate => {
+            Some(Release::publish(update, &results.release_identity())?)
+        }
+        _ => None,
+    };
+    let mut credentials =
         guest::credentials(args.scenario, machine, journal.port(), accel == Accel::Tcg);
+    if let Some(release) = &release {
+        credentials.extend(guest::release_credentials(&release.certificate));
+    }
     let gamepad = match &payload {
         Some(payload) if args.scenario == Scenario::Wireless => {
             Some(BluetoothGamepad::start(payload, results)?)
@@ -620,7 +635,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
         bluetooth: gamepad.as_ref().map(|gamepad| gamepad.adapter.as_path()),
-        cable: wireless,
+        cable: wireless || release.is_some(),
+        release: release.as_ref().map(|release| release.command.as_str()),
         keyboard,
         touch_screen: touch_screen.is_some(),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),

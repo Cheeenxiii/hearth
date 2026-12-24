@@ -36,7 +36,7 @@ use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
     PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, Warning,
 };
-use hearth_shell::updates::{self, Update};
+use hearth_shell::updates;
 
 use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
@@ -314,12 +314,10 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
 /// Settings > System > System update, from a drive without any to an end.
 fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     let version = || VERSION.to_owned();
-    let found = || {
-        updates::Report::Found(Update {
-            drive: DriveId(1),
-            version: version(),
-            source: "/run/media/drive".into(),
-        })
+    let found = || updates::Report::Found {
+        drive: DriveId(1),
+        version: version(),
+        directory: "/run/media/drive".into(),
     };
     let open = || -> Result<Console> {
         let mut console = Console::new(1, scale)?;
@@ -342,7 +340,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     console.press(Action::Accept);
     console.input(Input::Update(updates::Report::Applying {
         version: version(),
-        source: "/run/media/drive".into(),
+        directory: Some("/run/media/drive".into()),
         progress: 100,
     }));
     check.home(&mut console, "ProgressBar", "the update being applied");
@@ -366,7 +364,49 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
             &format!("an update that stopped, {failure:?}"),
         );
     }
+
+    // Online, from the look to the end of a download.
+    let looks = |answer: Option<updates::Online>| -> Result<Console> {
+        let mut console = open()?;
+        console.input(cable());
+        if let Some(answer) = answer {
+            console.input(Input::Update(updates::Report::Online(answer)));
+        }
+        Ok(console)
+    };
+    for answer in [
+        None,
+        Some(updates::Online::UpToDate),
+        Some(updates::Online::Unanswered),
+    ] {
+        let what = format!("the look for an update online, {answer:?}");
+        check.home(&mut looks(answer)?, "UiText", &what);
+    }
+    let mut console = looks(Some(updates::Online::Newer(version())))?;
+    check.home(&mut console, "UpdateStage", "the update online");
+    console.press(Action::Accept);
+    check.home(&mut console, "ProgressBar", "the update being downloaded");
+    let stopped = updates::Report::Stopped(updates::Failure::NotWritten);
+    console.input(Input::Update(stopped));
+    check.home(&mut console, "UpdateStage", "a download that stopped");
+    console.presses(&[Action::Accept, Action::Down]);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, looking for updates",
+    );
     Ok(())
+}
+
+/// A network cable, plugged in.
+fn cable() -> Input {
+    Input::Network(network::Event::State(Some(network::State {
+        wifi: None,
+        wired: Some(network::Wired {
+            enabled: true,
+            link: network::WiredLink::Connected,
+        }),
+    })))
 }
 
 /// The pages of Settings > Language and region.
@@ -1286,6 +1326,12 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         notice(&mut console, &format!("notice of a refused {request:?}"));
     }
 
+    let mut console = Console::new(1, scale)?;
+    console.input(cable());
+    let newer = updates::Online::Newer(VERSION.to_owned());
+    console.input(Input::Update(updates::Report::Online(newer)));
+    console.input(Input::Tick);
+    notice(&mut console, "notice of an update online");
     for security in [Security::Enterprise, Security::Outdated] {
         let mut console = Console::new(1, scale)?;
         console.networks(wifi(vec![network(security, Some(Signal::Good), false)?]));
@@ -1352,13 +1398,12 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let version = || VERSION.to_owned();
     let drive = DriveId(1);
-    let update = Update {
-        drive,
-        version: version(),
-        source: "/run/media/drive".into(),
-    };
     for report in [
-        updates::Report::Found(update),
+        updates::Report::Found {
+            drive,
+            version: version(),
+            directory: "/run/media/drive".into(),
+        },
         updates::Report::Untrusted(drive),
         updates::Report::Ready { version: version() },
         updates::Report::Stopped(updates::Failure::NotWritten),

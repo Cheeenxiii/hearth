@@ -10,7 +10,7 @@ use std::str::FromStr;
 use hearth_machine_report::Machine;
 use serde::{Deserialize, Serialize};
 
-use crate::buttons::{ButtonsError, ConsoleButtons};
+use crate::buttons::{ButtonMarks, ButtonsError, ConsoleButtons};
 use crate::requirements::Requirements;
 
 /// Directory of the engine manifests shipped by the image.
@@ -31,10 +31,12 @@ pub enum SystemId {
     Psp,
     /// Windows games.
     Pc,
+    /// Native games and apps, installed from recipes.
+    Native,
 }
 
 impl SystemId {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Gba,
         Self::Gb,
         Self::Gbc,
@@ -46,6 +48,7 @@ impl SystemId {
         Self::N3ds,
         Self::Psp,
         Self::Pc,
+        Self::Native,
     ];
 
     /// The id used in manifests and in the `{system}` placeholder.
@@ -62,6 +65,7 @@ impl SystemId {
             Self::N3ds => "3ds",
             Self::Psp => "psp",
             Self::Pc => "pc",
+            Self::Native => "native",
         }
     }
 }
@@ -103,6 +107,12 @@ pub(crate) enum Arg {
     Gpu,
     GpuPower,
     Vulkan,
+    Language,
+    InterfaceSize,
+    ReducedMotion,
+    ButtonLabels,
+    ConfirmButton,
+    Player,
 }
 
 /// One argument of the command line that installs a game.
@@ -165,6 +175,12 @@ impl Arg {
             "{gpu}" => Self::Gpu,
             "{gpu_power}" => Self::GpuPower,
             "{vulkan}" => Self::Vulkan,
+            "{language}" => Self::Language,
+            "{interface_size}" => Self::InterfaceSize,
+            "{reduced_motion}" => Self::ReducedMotion,
+            "{button_labels}" => Self::ButtonLabels,
+            "{confirm_button}" => Self::ConfirmButton,
+            "{player}" => Self::Player,
             _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
             _ => Self::Literal(arg),
         })
@@ -188,6 +204,23 @@ pub(crate) struct Placeholders<'a> {
     pub gpu: Option<&'a str>,
     /// Whether a driver offers Vulkan, if it is known.
     pub vulkan: Option<bool>,
+    pub program: &'a ProgramSettings,
+}
+
+/// The settings of the console that a native program can follow, as its recipe asks.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ProgramSettings {
+    /// The code of a language, such as `fr`.
+    pub language: &'static str,
+    /// The size of Hearth's interface: `standard`, `large` or `larger`.
+    pub interface_size: &'static str,
+    pub reduced_motion: bool,
+    /// Those of the controller last used.
+    pub button_marks: ButtonMarks,
+    /// Whether the right button of that controller confirms, and not the bottom one.
+    pub confirms_right: bool,
+    /// The name of the profile that plays.
+    pub player: String,
 }
 
 /// How the game's pixels are drawn.
@@ -440,6 +473,19 @@ impl Engine {
             Arg::Gpu => known(values.gpu),
             Arg::GpuPower => known(values.gpu_power),
             Arg::Vulkan => known(values.vulkan),
+            Arg::Language => values.program.language.to_owned(),
+            Arg::InterfaceSize => values.program.interface_size.to_owned(),
+            Arg::ReducedMotion => values.program.reduced_motion.to_string(),
+            Arg::ButtonLabels => values.program.button_marks.as_str().to_owned(),
+            Arg::ConfirmButton => {
+                let button = if values.program.confirms_right {
+                    "right"
+                } else {
+                    "bottom"
+                };
+                button.to_owned()
+            }
+            Arg::Player => values.program.player.clone(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
@@ -640,6 +686,45 @@ resume_points = false
         format!("systems = [{systems}]\nexec = [\"/usr/bin/engine\"]\n")
     }
 
+    fn program() -> ProgramSettings {
+        ProgramSettings {
+            language: "fr",
+            interface_size: "large",
+            reduced_motion: false,
+            button_marks: ButtonMarks::Nintendo,
+            confirms_right: true,
+            player: "-Zoé".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_engine_for_native_programs_gets_the_settings_a_recipe_asks_for() -> TestResult {
+        let engine = Engine::parse("native", include_str!("../../../image/native/engine.toml"))?;
+        assert_eq!(engine.systems(), [SystemId::Native]);
+        let command = engine.command(&Placeholders {
+            system: SystemId::Native,
+            content: "/games/a/recipe.toml",
+            files: "/games/a",
+            installed: false,
+            save_dir: "/saves/a",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu: None,
+            gpu_power: None,
+            vulkan: None,
+            program: &program(),
+        });
+        assert_eq!(
+            command.join(" "),
+            "/usr/bin/hearth-native run --save-dir /saves/a --content-dir /games/a \
+             --language fr --interface-size large --reduced-motion false \
+             --button-labels nintendo --confirm-button right --picture sharp \
+             --surround black --fill-screen false --vibration true --player -Zoé \
+             /games/a/recipe.toml"
+        );
+        Ok(())
+    }
+
     #[test]
     fn flag_values_are_the_fixed_arguments_after_a_flag() -> TestResult {
         let engine = Engine::parse(
@@ -670,7 +755,7 @@ exec = [
     #[test]
     fn system_ids_round_trip() -> TestResult {
         let expected = [
-            "gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds", "psp", "pc",
+            "gba", "gb", "gbc", "nes", "snes", "md", "ps1", "nds", "3ds", "psp", "pc", "native",
         ];
         assert_eq!(SystemId::ALL.map(SystemId::as_str), expected);
         for system in SystemId::ALL {
@@ -696,6 +781,7 @@ exec = [
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(
             command,
@@ -778,6 +864,7 @@ exec = [
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(
             command,
@@ -817,6 +904,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(
             command,
@@ -1031,6 +1119,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
@@ -1053,6 +1142,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(
             command,
@@ -1078,6 +1168,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
@@ -1096,6 +1187,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
         Ok(())
@@ -1127,6 +1219,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
                 gpu,
                 gpu_power,
                 vulkan,
+                program: &program(),
             });
             assert_eq!(command[1..], arguments);
         }
@@ -1150,6 +1243,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
         let off = engine.command(&Placeholders {
@@ -1163,6 +1257,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program(),
         });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())

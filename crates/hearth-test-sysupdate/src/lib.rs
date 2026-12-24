@@ -16,29 +16,57 @@ const INSTALL_JOB_ID: u32 = 2;
 const INSTALL_UNIT: &str = "hearth-install@";
 const SYSUPDATE: &str = "/org/freedesktop/sysupdate1";
 const TARGET: &str = "/org/freedesktop/sysupdate1/target/host";
+/// The target that updates the system from the network.
+const ONLINE_TARGET: &str = "/org/freedesktop/sysupdate1/target/component_online";
 const JOB: &str = "/org/freedesktop/sysupdate1/job/_7";
 const JOB_ID: u64 = 7;
 /// A job of someone else, which ends just before each.
 const OTHER_JOB: &str = "/org/freedesktop/sysupdate1/job/_6";
-/// `SD_SYSUPDATE_OFFLINE`, which the description of a version on the console
-/// asks for.
+/// `SD_SYSUPDATE_OFFLINE`: about the console only, without the source.
 const OFFLINE: u64 = 1;
-
 /// The status of a job that found damage: `-EBADMSG`.
 pub const DAMAGED: i32 = -74;
 
 /// What sysupdate has to say, and to do.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Updates {
+    /// The version that runs.
+    pub current: String,
     /// The version newer than the one that runs; none on the drive.
     pub newer: Option<&'static str>,
     /// Whether the signature of the list of files does not match it.
     pub untrusted: bool,
+    pub online: Network,
     /// The status with which a job already running at the start ends.
     pub running: Option<i32>,
     /// How far the version asked about is on the console.
     pub written: Written,
     pub writing: Writing,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self {
+            current: "1".into(),
+            newer: None,
+            untrusted: false,
+            online: Network::default(),
+            running: None,
+            written: Written::default(),
+            writing: Writing::default(),
+        }
+    }
+}
+
+/// What the network has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Network {
+    /// Nothing answers.
+    #[default]
+    Unanswered,
+    HoldsNothingNewer,
+    /// This version, newer than the one that runs.
+    Holds(&'static str),
 }
 
 /// How far a version on the console is.
@@ -86,7 +114,20 @@ impl FakeSysupdate {
                     running: updates.running,
                 },
             )
-            .serve_at(TARGET, Target(updates))
+            .serve_at(
+                TARGET,
+                Target {
+                    origin: Origin::Drive,
+                    updates: updates.clone(),
+                },
+            )
+            .serve_at(
+                ONLINE_TARGET,
+                Target {
+                    origin: Origin::Network,
+                    updates,
+                },
+            )
             .name("org.freedesktop.systemd1")
             .name("org.freedesktop.sysupdate1")
             .build();
@@ -198,7 +239,10 @@ struct Manager {
 #[zbus::interface(name = "org.freedesktop.sysupdate1.Manager")]
 impl Manager {
     fn list_targets(&self) -> Vec<(String, String, OwnedObjectPath)> {
-        vec![("host".into(), "host".into(), object(TARGET))]
+        vec![
+            ("component".into(), "online".into(), object(ONLINE_TARGET)),
+            ("host".into(), "host".into(), object(TARGET)),
+        ]
     }
 
     async fn list_jobs(
@@ -232,39 +276,61 @@ enum Refusal {
     NoVersion(String),
     #[zbus(name = "EINVAL")]
     Invalid(String),
+    #[zbus(name = "EIO")]
+    Failed(String),
 }
 
-struct Target(Updates);
+#[derive(Clone, Copy)]
+enum Origin {
+    Drive,
+    Network,
+}
+
+struct Target {
+    origin: Origin,
+    updates: Updates,
+}
 
 impl Target {
+    /// The version newer than the one that runs, where it is read from.
+    fn newer(&self) -> Result<Option<&'static str>, Refusal> {
+        match (self.origin, self.updates.online) {
+            (Origin::Drive, _) => Ok(self.updates.newer),
+            (Origin::Network, Network::Holds(version)) => Ok(Some(version)),
+            (Origin::Network, Network::HoldsNothingNewer) => Ok(None),
+            (Origin::Network, Network::Unanswered) => {
+                Err(Refusal::Failed("nothing answers".into()))
+            }
+        }
+    }
+
     /// The version that a job is about. Named, it would need an
     /// administrator.
     fn newest(&self, named: &str) -> Result<String, Refusal> {
         if !named.is_empty() {
             return Err(Refusal::Invalid(format!("{named} is named")));
         }
-        let version = self.0.newer.map(str::to_owned);
+        let version = self.newer()?.map(str::to_owned);
         version.ok_or_else(|| Refusal::NoVersion("no update".into()))
     }
 }
 
 #[zbus::interface(name = "org.freedesktop.sysupdate1.Target")]
 impl Target {
-    fn check_new(&self) -> Result<String, Refusal> {
-        if self.0.untrusted {
+    fn list(&self, _flags: u64) -> Result<Vec<String>, Refusal> {
+        if self.updates.untrusted {
             return Err(Refusal::BadMessage("bad signature".into()));
         }
-        Ok(self.0.newer.unwrap_or_default().into())
+        let versions = self.newer()?.into_iter().chain([&*self.updates.current]);
+        Ok(versions.map(str::to_owned).collect())
     }
 
     fn describe(&self, version: &str, flags: u64) -> Result<String, Refusal> {
-        if flags != OFFLINE {
-            return Err(Refusal::Invalid("the drive may be gone".into()));
-        }
-        let partial = self.0.written == Written::Partly;
-        let pending = self.0.written == Written::Acquired;
+        let available = flags != OFFLINE && self.newer()? == Some(version);
+        let partial = self.updates.written == Written::Partly;
+        let pending = self.updates.written == Written::Acquired;
         Ok(format!(
-            r#"{{"version":"{version}","installed":true,"partial":{partial},"pending":{pending},"incomplete":false,"contents":[]}}"#
+            r#"{{"version":"{version}","available":{available},"installed":true,"partial":{partial},"pending":{pending},"incomplete":false,"contents":[]}}"#
         ))
     }
 
@@ -276,7 +342,7 @@ impl Target {
         #[zbus(object_server)] server: &ObjectServer,
     ) -> Result<(String, u64, OwnedObjectPath), Refusal> {
         let version = self.newest(version)?;
-        match self.0.writing {
+        match self.updates.writing {
             Writing::Ends(status) => {
                 let manager = SignalEmitter::new(bus, SYSUPDATE)?;
                 Manager::job_removed(&manager, JOB_ID - 1, object(OTHER_JOB), -5).await?;

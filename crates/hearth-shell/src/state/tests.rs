@@ -19,6 +19,7 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
+use super::update::RETRY_MS;
 use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
@@ -266,6 +267,7 @@ impl Console {
                 | Subject::Profiles
                 | Subject::Drive(_)
                 | Subject::Update
+                | Subject::UpdateOnline
                 | Subject::Installation
                 | Subject::UpdateOn(_)
                 | Subject::Controller(_)
@@ -8919,11 +8921,26 @@ fn the_open_game_sees_the_buttons_of_the_chosen_layout() -> ImportResult {
 
 const NEXT: &str = "0.2.0";
 
+fn directory_of(drive: u32) -> PathBuf {
+    format!("/run/media/{drive}").into()
+}
+
 fn update_on(drive: u32) -> Update {
     Update {
+        version: NEXT.into(),
+        source: updates::Source::Drive {
+            drive: DriveId(drive),
+            directory: directory_of(drive),
+        },
+    }
+}
+
+/// `drive` holds the update of [`update_on`].
+fn found_update(drive: u32) -> updates::Report {
+    updates::Report::Found {
         drive: DriveId(drive),
         version: NEXT.into(),
-        source: format!("/run/media/{drive}").into(),
+        directory: directory_of(drive),
     }
 }
 
@@ -8935,7 +8952,7 @@ impl Console {
     /// Connects `drive`, which holds an update.
     fn offer_update(&mut self, drive: u32) {
         self.drives(&[drive]);
-        self.update(updates::Report::Found(update_on(drive)));
+        self.update(found_update(drive));
         self.settle();
     }
 
@@ -8953,7 +8970,10 @@ impl Console {
         self.open_update();
         assert_eq!(self.update_step(), Some(UpdateStep::Waiting));
         self.offer_update(1);
-        assert_eq!(self.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        assert_eq!(
+            self.update_step(),
+            Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+        );
     }
 
     /// Connects drive 1, which holds an update, and applies it.
@@ -9002,7 +9022,7 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     console.apply_update();
     console.update(updates::Report::Applying {
         version: NEXT.into(),
-        source: update_on(1).source,
+        directory: Some(directory_of(1)),
         progress: 40,
     });
     assert_eq!(
@@ -9010,7 +9030,7 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
         Progress::Applying {
             version: NEXT.into(),
             percent: 40,
-            drive: Some(DriveId(1)),
+            from: Some(Origin::Drive(DriveId(1))),
         }
     );
     console.update_ready();
@@ -9031,6 +9051,312 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
     Ok(())
 }
 
+impl Console {
+    /// A cable connects the console to a network, or no longer does.
+    fn cable(&mut self, connected: bool) -> Vec<Effect> {
+        self.input(Input::Network(wireless::Event::State(Some(State {
+            wifi: None,
+            wired: Some(Wired {
+                enabled: true,
+                link: if connected {
+                    WiredLink::Connected
+                } else {
+                    WiredLink::Unplugged
+                },
+            }),
+        }))))
+    }
+
+    fn answer_online(&mut self, answer: updates::Online) -> Vec<Effect> {
+        self.update(updates::Report::Online(answer))
+    }
+
+    /// Opens the stage of the update, which finds one online.
+    fn find_online(&mut self) {
+        self.cable(true);
+        self.open_update();
+        self.wait(SPINNER_MINIMUM_MS);
+        self.answer_online(updates::Online::Newer(NEXT.into()));
+        self.settle();
+        assert_eq!(self.update_step(), Some(UpdateStep::Found(Origin::Online)));
+    }
+}
+
+#[test]
+fn a_stage_without_an_update_looks_for_one_online() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.shell.preferences.look_for_updates = false;
+    let looks = Effect::LookForUpdateOnline;
+    assert_eq!(console.cable(true), []);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::SystemUpdate);
+    assert_eq!(console.press(Action::Accept), std::slice::from_ref(&looks));
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::Searching));
+
+    console.answer_online(updates::Online::UpToDate);
+    assert_eq!(
+        console.shell.online_search(),
+        Some(OnlineSearch::Searching),
+        "its spinner shows long enough"
+    );
+    assert_eq!(console.wait(SPINNER_MINIMUM_MS), []);
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::UpToDate));
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+
+    console.press(Action::Back);
+    assert_eq!(console.press(Action::Accept), [looks], "opened again");
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.answer_online(updates::Online::Unanswered), []);
+    assert_eq!(
+        console.shell.online_search(),
+        Some(OnlineSearch::Unanswered)
+    );
+    assert_eq!(console.wait(60_000), [], "it does not insist");
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn a_console_without_a_network_says_nothing_of_it() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.open_update();
+    assert_eq!(console.shell.online_search(), None);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    assert_eq!(console.cable(false), []);
+    assert_eq!(console.shell.online_search(), None);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    assert_eq!(console.cable(false), []);
+    console.answer_online(updates::Online::Unanswered);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::Searching));
+    Ok(())
+}
+
+#[test]
+fn a_look_left_and_asked_for_again_is_the_same() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.open_update();
+    console.press(Action::Back);
+    assert_eq!(console.press(Action::Accept), []);
+    console.press(Action::Back);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(console.kinds(), [], "the notice waits for home");
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Online))
+    );
+    Ok(())
+}
+
+const HOUR_MS: u64 = 60 * 60 * 1000;
+
+#[test]
+fn the_console_looks_for_an_update_by_itself_and_tells_of_it_once() -> TestResult {
+    let mut console = Console::new(3)?;
+    let looks = Effect::LookForUpdateOnline;
+    assert_eq!(console.cable(true), std::slice::from_ref(&looks));
+    console.answer_online(updates::Online::Unanswered);
+    assert!(!console.wait(RETRY_MS - 1).contains(&looks));
+    assert!(console.wait(1).contains(&looks), "without an answer");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    assert!(!console.wait(23 * HOUR_MS).contains(&looks));
+    assert!(console.wait(HOUR_MS).contains(&looks), "a day later");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.kinds(), [], "told already");
+    Ok(())
+}
+
+#[test]
+fn an_update_online_is_never_told_over_a_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.cable(true);
+    console.play(0, "one");
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    let during = console.wait(48 * HOUR_MS);
+    assert!(!during.contains(&Effect::LookForUpdateOnline));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Guide);
+    console.input(Input::Released(Action::Guide));
+    console.settle();
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    console.press(Action::Accept);
+    assert_eq!(console.screen(), &Screen::Playing);
+    assert_eq!(console.kinds(), [], "it goes with home");
+    Ok(())
+}
+
+#[test]
+fn an_update_online_waits_for_the_picture_to_be_told() -> TestResult {
+    let mut console = left_alone()?;
+    console.cable(true);
+    console.wait(2 * MINUTE_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(console.kinds(), []);
+    console.press(Action::Right);
+    assert_eq!(console.kinds(), [NoticeKind::UpdateOnline(NEXT.into())]);
+    Ok(())
+}
+
+#[test]
+fn a_version_online_that_did_not_start_is_offered_by_the_stage_only() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Tried(NEXT.into()));
+    assert_eq!(console.kinds(), []);
+    console.open_update();
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Tried(NEXT.into()));
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    Ok(())
+}
+
+#[test]
+fn the_console_looks_again_once_connected_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    let looks = [Effect::LookForUpdateOnline];
+    assert_eq!(console.cable(true), looks);
+    console.cable(false);
+    assert_eq!(console.cable(true), looks);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.cable(false);
+    assert_eq!(console.cable(true), [], "it has its answer");
+    Ok(())
+}
+
+#[test]
+fn an_update_that_the_stage_showed_is_not_told_again() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    console.presses(Action::Back, 3);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_look_for_updates_can_be_off() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::LookForUpdates);
+    console.press(Action::Accept);
+    assert!(!console.shell.preferences().look_for_updates);
+    console.press(Action::Up);
+    assert_eq!(console.press(Action::Accept), [Effect::LookForUpdateOnline]);
+    console.presses(Action::Back, 3);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert!(
+        !console
+            .wait(48 * HOUR_MS)
+            .contains(&Effect::LookForUpdateOnline)
+    );
+    assert_eq!(console.kinds(), []);
+    Ok(())
+}
+
+#[test]
+fn the_look_for_updates_turned_on_again_looks_at_once() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.open_settings();
+    console.open_section(Section::System);
+    console.focus_setting(SettingsRow::LookForUpdates);
+    console.presses(Action::Accept, 2);
+    let back = [Action::Back, Action::Back].map(|action| console.press(action));
+    assert!(back.concat().contains(&Effect::LookForUpdateOnline));
+    Ok(())
+}
+
+#[test]
+fn an_update_online_is_downloaded_and_waits_for_the_restart() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    assert_eq!(console.shell.update_version(), Some(NEXT));
+    let online = Update {
+        version: NEXT.into(),
+        source: updates::Source::Online,
+    };
+    assert_eq!(console.press(Action::Accept), [Effect::ApplyUpdate(online)]);
+    console.update(updates::Report::Applying {
+        version: NEXT.into(),
+        directory: None,
+        progress: 40,
+    });
+    assert_eq!(console.shell.update_origin(), Some(Origin::Online));
+    console.drives(&[1]);
+    console.drives(&[]);
+    assert_eq!(console.update_step(), Some(UpdateStep::Applying));
+    console.update_ready();
+    assert_eq!(console.update_step(), Some(UpdateStep::Ready));
+    Ok(())
+}
+
+#[test]
+fn an_update_online_goes_with_the_connection() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.find_online();
+    console.cable(false);
+    assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
+    assert_eq!(console.press(Action::Accept), []);
+    Ok(())
+}
+
+#[test]
+fn a_download_that_stops_is_told_and_can_be_started_again() -> TestResult {
+    for failure in [Failure::Damaged, Failure::NotWritten] {
+        let mut console = Console::new(3)?;
+        console.find_online();
+        console.press(Action::Accept);
+        console.update(updates::Report::Stopped(failure));
+        console.settle();
+        assert_eq!(console.update_stop(), Some(Stop::NotDownloaded));
+        console.press(Action::Accept);
+        assert_eq!(console.place().1, Place::Rows);
+        assert_eq!(console.press(Action::Accept), [Effect::LookForUpdateOnline]);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_update_on_a_drive_comes_before_the_one_online() -> TestResult {
+    let mut console = Console::new(3)?;
+    console.cable(true);
+    console.answer_online(updates::Online::UpToDate);
+    console.wait(SPINNER_MINIMUM_MS);
+    console.offer_update(1);
+    console.open_update();
+    let on_drive = UpdateStep::Found(Origin::Drive(DriveId(1)));
+    assert_eq!(console.update_step(), Some(on_drive));
+    assert_eq!(console.shell.online_search(), None);
+    assert!(console.drives(&[]).contains(&Effect::LookForUpdateOnline));
+
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Online))
+    );
+    console.offer_update(2);
+    let on_drive = UpdateStep::Found(Origin::Drive(DriveId(2)));
+    assert_eq!(console.update_step(), Some(on_drive));
+    Ok(())
+}
+
 #[test]
 fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
     let mut console = Console::new(3)?;
@@ -9040,7 +9366,7 @@ fn an_update_waits_for_the_charger_below_30_percent() -> TestResult {
     assert_eq!(console.press(Action::Accept), [Effect::MapNotices]);
     assert_eq!(
         console.update_step(),
-        Some(UpdateStep::Found(DriveId(1))),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1)))),
         "it stays"
     );
     assert_eq!(console.kinds(), [NoticeKind::ConnectToUpdate]);
@@ -9093,7 +9419,10 @@ fn a_drive_that_holds_an_update_is_announced_once_and_not_on_its_stage() -> Test
     assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     console.offer_update(2);
     assert!(!console.kinds().contains(&found));
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(2))))
+    );
     Ok(())
 }
 
@@ -9104,10 +9433,13 @@ fn a_drive_there_at_the_start_is_not_announced() -> TestResult {
         plugged_in: false,
         ..usb(1)
     }]));
-    console.update(updates::Report::Found(update_on(1)));
+    console.update(found_update(1));
     assert_eq!(console.kinds(), []);
     console.open_update();
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+    );
     Ok(())
 }
 
@@ -9128,10 +9460,16 @@ fn the_stage_waits_for_a_drive_again_once_its_own_is_gone() -> TestResult {
     console.open_update();
     console.offer_update(1);
     console.drives(&[1, 2]);
-    console.update(updates::Report::Found(update_on(2)));
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.update(found_update(2));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+    );
     console.drives(&[2]);
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(2))));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(2))))
+    );
     assert_eq!(
         console.press(Action::Accept),
         [],
@@ -9189,7 +9527,7 @@ fn a_stage_opened_before_the_first_report_follows_the_update() -> TestResult {
     assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
     console.update(updates::Report::Applying {
         version: NEXT.into(),
-        source: update_on(1).source,
+        directory: Some(directory_of(1)),
         progress: 40,
     });
     assert_eq!(console.update_step(), Some(UpdateStep::Applying));
@@ -9208,7 +9546,7 @@ fn a_shell_that_restarts_during_an_update_names_the_removal_of_its_drive() -> Te
         console.drives(&drives);
         console.update(updates::Report::Applying {
             version: NEXT.into(),
-            source: update_on(1).source,
+            directory: Some(directory_of(1)),
             progress: 0,
         });
         console.drives(&[2]);
@@ -9263,7 +9601,7 @@ fn a_damaged_update_shows_on_the_stage() -> TestResult {
     assert_eq!(console.kinds(), [], "the stage tells it");
 
     console.drives(&[1, 2]);
-    console.update(updates::Report::Found(update_on(2)));
+    console.update(found_update(2));
     assert!(!console.shell.system_update().damaged());
     console.drives(&[1, 2, 3]);
     console.update(updates::Report::Untrusted(DriveId(3)));
@@ -9279,7 +9617,7 @@ fn only_the_last_look_at_a_drive_counts() -> TestResult {
     drive.mounts.push("/run/media/1/late".into());
     console.input(Input::Drives(vec![drive]));
     console.update(updates::Report::NotFound(DriveId(1)));
-    console.update(updates::Report::Found(update_on(1)));
+    console.update(found_update(1));
     assert_eq!(console.kinds(), [NoticeKind::UpdateFound(NEXT.into())]);
     Ok(())
 }
@@ -9290,10 +9628,13 @@ fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
     for removal_first in [true, false] {
         let mut console = Console::new(3)?;
         console.copy(&three_games()?);
-        console.update(updates::Report::Found(update_on(1)));
+        console.update(found_update(1));
         console.leave_import();
         console.open_update();
-        assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+        assert_eq!(
+            console.update_step(),
+            Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+        );
         if removal_first {
             console.drives(&[]);
         }
@@ -9329,10 +9670,11 @@ fn the_stage_keeps_to_the_update_it_offers() -> TestResult {
     console.open_update();
     console.offer_update(1);
     console.drives(&[1, 2]);
-    console.update(updates::Report::Found(Update {
+    console.update(updates::Report::Found {
+        drive: DriveId(2),
         version: "0.3.0".into(),
-        ..update_on(2)
-    }));
+        directory: directory_of(2),
+    });
     assert_eq!(console.shell.update_version(), Some(NEXT));
     assert_eq!(
         console.press(Action::Accept),
@@ -9350,8 +9692,11 @@ fn the_stage_waits_while_its_drive_is_looked_at_again() -> TestResult {
     drive.mounts.push("/run/media/1/late".into());
     console.input(Input::Drives(vec![drive]));
     assert_eq!(console.update_step(), Some(UpdateStep::Waiting));
-    console.update(updates::Report::Found(update_on(1)));
-    assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
+    console.update(found_update(1));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Drive(DriveId(1))))
+    );
     assert_eq!(console.kinds(), []);
     Ok(())
 }
@@ -9374,7 +9719,7 @@ fn nothing_restarts_or_erases_the_console_during_a_write() -> ImportResult {
     let mut console = Console::new(3)?;
     console.update(updates::Report::Applying {
         version: NEXT.into(),
-        source: update_on(1).source,
+        directory: Some(directory_of(1)),
         progress: 0,
     });
     console.open_factory_reset();
@@ -9389,7 +9734,7 @@ fn a_drive_without_games_is_told_once_it_holds_no_update_either() -> ImportResul
     let no_games = found(&[])?;
     let version = NoticeKind::UpdateFound(NEXT.into());
     for (held, told) in [
-        (updates::Report::Found(update_on(1)), version),
+        (found_update(1), version),
         (
             updates::Report::Untrusted(DriveId(1)),
             NoticeKind::UpdateDamaged,
@@ -12437,6 +12782,30 @@ fn the_test_shows_what_the_controller_reports() -> TestResult {
     assert!(!holds(TestButton::L3));
     assert_eq!(test.map(|test| test.axis(TestAxis::L2)), Some(40));
     assert_eq!(console.place().1, Place::ControllerTest);
+    Ok(())
+}
+
+#[test]
+fn a_native_program_is_told_the_settings_of_the_console_and_who_plays() -> TestResult {
+    let mut console = Console::with_players(2)?;
+    console.input(Input::Language(french()));
+    console.input(Input::Marks(ButtonMarks::Nintendo));
+    console.input(Input::ConfirmsRight(true));
+    console
+        .shell
+        .profiles
+        .set_default_name("Joueur %1".to_owned());
+    assert_eq!(
+        console.shell.program_settings(),
+        ProgramSettings {
+            language: "fr",
+            interface_size: "standard",
+            reduced_motion: false,
+            button_marks: ButtonMarks::Nintendo,
+            confirms_right: true,
+            player: "Joueur 1".to_owned(),
+        }
+    );
     Ok(())
 }
 

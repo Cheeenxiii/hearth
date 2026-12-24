@@ -351,7 +351,8 @@ Each page in this section returns to its row with B. A list page (language, time
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Software* (section) | | | | |
-| System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update from a USB drive." | Installable and updatable | systemd-sysupdate |
+| System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update online or from a USB drive." | Installable and updatable, then Network and wireless | systemd-sysupdate |
+| Look for updates | Toggle, on a console with the hardware for a network | On. "Tells you when an update is online. Nothing is downloaded until you choose to." | Network and wireless | shell ([lifecycle.md](lifecycle.md#update)) |
 | About `caret-right` | [About](#about) | — | One game | — |
 | Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Erases games, profiles, saves and settings." | Installable and updatable | `/var` reset |
 

@@ -32,7 +32,7 @@ pub use id::{GameId, InvalidGameId};
 pub use installation::Installation;
 pub use manifest::{
     ENGINES_DIR, Engine, Engines, InstallerKind, ManifestError, Picture, PictureSettings,
-    RefusedManifest, SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
+    ProgramSettings, RefusedManifest, SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
 };
 pub use names::{TITLE_LIMIT, is_bidi_format, is_storable};
 pub use profile::{InvalidProfileId, ProfileId};

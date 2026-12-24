@@ -10,7 +10,9 @@ mod harness;
 use std::fs;
 use std::process::Command;
 
-use crate::harness::{Console, Game, kill, wait_for};
+use hearth_test_unit::{kill, wait_for};
+
+use crate::harness::{Console, Game};
 
 type TestResult = anyhow::Result<()>;
 
@@ -238,7 +240,7 @@ fn a_game_is_offered_a_display_that_suits_the_machine() -> TestResult {
         console.gpu_power = gpu_power;
         let mut game = console.play("ann", "")?;
         assert_eq!(game.status()?, 0);
-        assert_eq!(game.offered()?, height);
+        assert_eq!(game.compositor()?.offered(), height);
         // The engine still reaches what it remembers while the game does not.
         for file in fs::read_dir(console.path("cache/levels"))? {
             assert!(fs::read_to_string(file?.path())?.contains("untried = false"));

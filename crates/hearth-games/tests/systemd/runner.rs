@@ -1,6 +1,7 @@
 //! The checks, run as the shell would run games.
 
 mod installation;
+mod native;
 mod windows;
 
 use std::collections::HashMap;
@@ -17,15 +18,18 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    DiscDrive, Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState, Games,
-    Launch, PausedSave, Picture, PictureSettings, ProfileId, Recovered, SaveError, Surround,
-    SystemId, Termination, UnitName,
+    ButtonMarks, DiscDrive, Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState,
+    Games, Launch, PausedSave, Picture, PictureSettings, ProfileId, ProgramSettings, Recovered,
+    SaveError, Surround, SystemId, Termination, UnitName,
 };
 use zbus::{Connection, proxy};
 
 use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED, TRACK, open_device};
 
-pub const ENGINE_ID: &str = "probe";
+const ENGINE_ID: &str = "probe";
+
+/// The engines that `level2` runs games on.
+pub const ENGINE_IDS: [&str; 2] = [ENGINE_ID, "native"];
 
 /// The profile every game starts for, also when another process starts it.
 const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
@@ -277,6 +281,18 @@ fn fail(detail: impl Display) -> String {
     detail.to_string()
 }
 
+/// The settings of the console that the programs of the checks are told.
+fn program_settings() -> ProgramSettings {
+    ProgramSettings {
+        language: "fr",
+        interface_size: "standard",
+        reduced_motion: false,
+        button_marks: ButtonMarks::Xbox,
+        confirms_right: false,
+        player: "-Zoé".to_owned(),
+    }
+}
+
 /// Everything a run shares.
 struct Run {
     games: Games,
@@ -302,6 +318,8 @@ struct Run {
     blocked: usize,
 }
 
+/// `windows_game` runs on the engine of Hearth's image, which offers the programs of recipes
+/// what they may count on.
 pub fn run(player_data: PathBuf, windows_game: Option<&Path>) -> anyhow::Result<bool> {
     zbus::block_on(async {
         let root = tempfile::Builder::new()
@@ -321,6 +339,7 @@ pub fn run(player_data: PathBuf, windows_game: Option<&Path>) -> anyhow::Result<
         run.cancelled_start().await;
         run.recovery().await;
         run.installations().await;
+        run.native_programs(windows_game.is_some()).await;
         if let Some(program) = windows_game {
             run.windows_games(program).await;
         }
@@ -475,6 +494,7 @@ impl Run {
             gpu: None,
             gpu_power: None,
             vulkan: None,
+            program: &program_settings(),
         };
         let game = self.games.start(launch, cancelled).await?;
         self.save_dirs.insert(game.unit().clone(), save_dir);

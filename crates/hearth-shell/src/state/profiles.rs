@@ -213,10 +213,22 @@ impl Profiles {
 
     /// The name that the view shows for the focused profile.
     pub(super) fn focused_name(&self) -> Option<String> {
-        self.focused().map(|profile| match &profile.name {
+        self.focused().map(|profile| self.shown_name(profile))
+    }
+
+    /// The name that the view shows for the current profile.
+    pub(super) fn current_name(&self) -> Option<String> {
+        let current = self.current();
+        self.listed()
+            .find(|profile| Some(profile.id) == current)
+            .map(|profile| self.shown_name(profile))
+    }
+
+    fn shown_name(&self, profile: &Profile) -> String {
+        match &profile.name {
             ProfileName::Default(number) => self.default_name.replace("%1", &number.to_string()),
             ProfileName::Chosen(name) => name.clone(),
-        })
+        }
     }
 
     /// The picture of the profile that the library is adding.
