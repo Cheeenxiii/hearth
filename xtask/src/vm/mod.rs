@@ -13,6 +13,7 @@ mod qmp;
 mod random;
 mod receiver;
 mod release;
+mod report;
 mod save;
 mod scenario;
 mod sound;
@@ -46,10 +47,12 @@ use self::scenario::{
 };
 use self::sound::Sound;
 use self::television::Television;
-use self::twin::{TWINS_DIR, Twin};
+use self::twin::{Dmi, TWINS_DIR, Twin};
 use crate::arch::Arch;
 use crate::disk::{self, BOOT_PARTITION};
-use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error, text_entry};
+use crate::{
+    boot_key, installer, recreate_dir, repo_root, run_command, self_test, spawn_error, text_entry,
+};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -251,6 +254,11 @@ impl ResultsDir {
         self.guest().join("saves")
     }
 
+    /// The reports of the self-test drive.
+    fn reports(&self) -> PathBuf {
+        self.guest().join("reports")
+    }
+
     /// What the sound card played.
     fn sound(&self) -> PathBuf {
         self.0.join("sound.wav")
@@ -266,7 +274,7 @@ impl ResultsDir {
         self.0.join("usb-drive.img")
     }
 
-    /// What the internal disk holds before the install scenario.
+    /// What the internal disk holds before the scenarios that start a USB drive.
     fn used_disk(&self) -> PathBuf {
         self.0.join("used-disk.img")
     }
@@ -566,7 +574,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     }
     firmware.trust(&certificate, &results.vars())?;
     let used_disk = results.used_disk();
-    let disk_content = if args.scenario == Scenario::Install {
+    let disk_content = if args.scenario.starts_usb_drive() {
         make_used_disk(&image, &used_disk)?;
         &used_disk
     } else {
@@ -588,6 +596,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
         Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
+        Some(drive) if args.scenario == Scenario::SelfTest => self_test::make(&image, drive)?,
         Some(drive) if args.scenario.imports() => {
             let games = payload
                 .as_ref()
@@ -803,6 +812,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 plays
                     .then(|| observations.play.check_power_off(starts))
                     .flatten()
+            })
+            .or_else(|| {
+                let drive = usb_drive.as_deref()?;
+                (args.scenario == Scenario::SelfTest)
+                    .then(|| {
+                        let dmi = twin.as_ref().and_then(|twin| twin.dmi.as_ref());
+                        check_self_test(results, drive, dmi).err()
+                    })
+                    .flatten()
+                    .map(|err| format!("{err:#}"))
             })
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -1023,6 +1042,20 @@ fn check_played(
         Ok(sound) => sound.check(ran, play.games_resumed),
         Err(err) => bail!("no sound was recorded: {err:#}"),
     }
+}
+
+/// Checks that the self-test `drive` holds the report of a machine with this identity, whose
+/// internal disk it left as it was.
+fn check_self_test(results: &ResultsDir, drive: &Path, dmi: Option<&Dmi>) -> Result<()> {
+    self_test::copy_reports(drive, &results.reports())?;
+    report::check(&results.reports(), dmi)?;
+    run_command(
+        Command::new("qemu-img")
+            .args(["compare", "-q", "-f", "raw", "-F", "qcow2"])
+            .arg(results.used_disk())
+            .arg(results.disk()),
+    )
+    .context("the internal disk has changed")
 }
 
 /// Checks that every output shows what it must at the end of the scenario and in each

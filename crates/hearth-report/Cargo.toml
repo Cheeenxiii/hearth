@@ -1,0 +1,24 @@
+[package]
+name = "hearth-report"
+description = "Writes what is known of the machine and of its start to the self-test drive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-io = "2"
+hearth-system = { path = "../hearth-system" }
+serde.workspace = true
+signal-hook = "0.3"
+toml.workspace = true
+tracing.workspace = true
+zbus = "6"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

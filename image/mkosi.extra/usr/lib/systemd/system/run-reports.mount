@@ -1,0 +1,9 @@
+[Unit]
+Description=Reports of the self-test drive
+
+[Mount]
+What=/dev/hearth/reports
+Where=/run/reports
+Type=vfat
+# What was written must be there if the power is cut.
+Options=nosuid,nodev,noexec,uid=1000,gid=1000,umask=0077,flush

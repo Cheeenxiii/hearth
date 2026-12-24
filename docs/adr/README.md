@@ -8,7 +8,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0002](0002-logind-session-labwc-kanshi.md) | logind session, labwc and kanshi | superseded by 0006 |
 | [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg instead of Skia | superseded by 0010 |
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
-| [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended, also by 0033 and 0050 |
+| [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended, also by 0033 and 0050, detailed by 0061 |
 | [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015, 0016, 0032 and 0056 |
 | [0007](0007-games-as-transient-systemd-units.md) | Games as transient systemd units, two-phase pause | accepted |
 | [0008](0008-no-in-house-privileged-code.md) | No in-house privileged code | accepted, amended by 0015, 0028, 0045 and 0047 |
@@ -61,3 +61,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0055](0055-updates-and-add-ons-of-imported-games.md) | Updates and add-ons of imported games: a new state of the game beside the previous one | accepted |
 | [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted, not built |
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
+| [0061](0061-a-drive-that-tests-a-machine.md) | A drive that tests a machine, and writes its report on itself | accepted |

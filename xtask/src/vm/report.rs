@@ -1,0 +1,174 @@
+//! The report that the self-test drive holds once the guest has powered off (ADR 0061).
+
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use memchr::memmem;
+
+use super::scenario::{COMPOSITOR_UNIT, SHELL_UNIT};
+use super::twin::Dmi;
+
+/// What the kernel says first and the service manager says last, so that the journal on the
+/// drive is that of the whole start.
+const FIRST_MESSAGE: &[u8] = b"MESSAGE=Linux version ";
+const LAST_MESSAGE: &[u8] = b"MESSAGE=Stopping Hearth session";
+
+/// Checks the reports of a drive that was started once, copied into `reports`, on a machine
+/// with this identity.
+pub fn check(reports: &Path, dmi: Option<&Dmi>) -> Result<()> {
+    let folders = fs::read_dir(reports)
+        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
+        .with_context(|| format!("failed to list {}", reports.display()))?;
+    let [folder] = folders.as_slice() else {
+        anyhow::bail!("the drive holds {} reports of one start", folders.len());
+    };
+    let read = |name: &str| {
+        let path = folder.path().join(name);
+        fs::read(&path).with_context(|| format!("failed to read {}", path.display()))
+    };
+    let report = String::from_utf8(read("report.toml")?)?;
+    check_summary(&toml::from_str(&report)?, dmi)?;
+    let journal = read("journal.export")?;
+    for message in [FIRST_MESSAGE, LAST_MESSAGE] {
+        ensure!(
+            memmem::find(&journal, message).is_some(),
+            "the journal of the report lacks {}",
+            String::from_utf8_lossy(message)
+        );
+    }
+    Ok(())
+}
+
+fn check_summary(report: &toml::Table, dmi: Option<&Dmi>) -> Result<()> {
+    let section = |name: &str| {
+        let section = report.get(name).and_then(toml::Value::as_table);
+        section.with_context(|| format!("the report has no {name}"))
+    };
+    let list = |name: &str| {
+        let list = report.get(name).and_then(toml::Value::as_array);
+        list.map(Vec::as_slice).unwrap_or_default()
+    };
+    ensure!(
+        section("system")?.contains_key("version"),
+        "the report does not tell the version"
+    );
+    if let Some(dmi) = dmi {
+        let product = section("machine")?
+            .get("product")
+            .and_then(toml::Value::as_str);
+        ensure!(
+            product == Some(&dmi.product_name),
+            "the report is on {product:?}"
+        );
+    }
+    let is = |table: &toml::Value, key: &str| {
+        table.get(key).and_then(toml::Value::as_bool) == Some(true)
+    };
+    ensure!(
+        list("displays")
+            .iter()
+            .any(|display| is(display, "connected")
+                && display
+                    .get("modes")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|modes| !modes.is_empty())),
+        "the report has no display"
+    );
+    ensure!(!list("inputs").is_empty(), "the report has no input device");
+    ensure!(
+        list("devices")
+            .iter()
+            .any(|device| device.get("driver").is_some()),
+        "the report has no device with a driver"
+    );
+    let session = section("session")?;
+    let active_after = session.get("active_after").and_then(toml::Value::as_table);
+    for unit in [COMPOSITOR_UNIT, SHELL_UNIT] {
+        ensure!(
+            active_after.is_some_and(|units| units.contains_key(unit)),
+            "the report does not tell when {unit} was active"
+        );
+    }
+    ensure!(
+        session.contains_key("drivers"),
+        "the report lacks what the drivers say"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SUMMARY: &str = r#"
+        [system]
+        version = "0.1.0"
+        [machine]
+        product = "Jupiter"
+        [[displays]]
+        connected = true
+        modes = ["800x1280"]
+        [[inputs]]
+        id = "0003:045e:028e:0110"
+        [[devices]]
+        driver = "virtio-pci"
+        [session]
+        [session.active_after]
+        "hearth-compositor.service" = 16
+        "hearth-shell.service" = 21
+        [session.drivers]
+    "#;
+
+    fn jupiter() -> Dmi {
+        Dmi {
+            sys_vendor: "Valve".to_owned(),
+            product_name: "Jupiter".to_owned(),
+            product_version: "1".to_owned(),
+            board_vendor: "Valve".to_owned(),
+            board_name: "Jupiter".to_owned(),
+        }
+    }
+
+    fn write(reports: &Path, summary: &str, journal: &str) -> Result<()> {
+        let folder = reports.join("001-jupiter");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("report.toml"), summary)?;
+        fs::write(folder.join("journal.export"), journal)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_whole_report_passes() -> Result<()> {
+        let reports = tempfile::tempdir()?;
+        assert!(check(reports.path(), None).is_err());
+        let journal = "MESSAGE=Linux version 7\n\nMESSAGE=Stopping Hearth session on tty1...\n";
+        write(reports.path(), SUMMARY, journal)?;
+        check(reports.path(), Some(&jupiter()))?;
+        write(reports.path(), SUMMARY, "MESSAGE=Linux version 7\n")?;
+        assert!(check(reports.path(), None).is_err());
+        write(reports.path(), SUMMARY, journal)?;
+        fs::create_dir(reports.path().join("002-jupiter"))?;
+        assert!(check(reports.path(), None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_report_with_a_gap_fails() -> Result<()> {
+        for gap in [
+            "version = \"0.1.0\"",
+            "product = \"Jupiter\"",
+            "connected = true",
+            "modes = [\"800x1280\"]",
+            "[[inputs]]\n        id = \"0003:045e:028e:0110\"",
+            "driver = \"virtio-pci\"",
+            "\"hearth-shell.service\" = 21",
+            "[session.drivers]",
+        ] {
+            assert!(SUMMARY.contains(gap), "{gap}");
+            let report = toml::from_str(&SUMMARY.replace(gap, ""))?;
+            assert!(check_summary(&report, Some(&jupiter())).is_err(), "{gap}");
+        }
+        Ok(())
+    }
+}
