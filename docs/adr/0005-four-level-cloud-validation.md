@@ -1,6 +1,6 @@
 # 0005: Four-level cloud validation
 
-Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22, 2026-12-23)
+Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22, 2026-12-23), also by [0033](0033-main-is-the-unstable-line.md)
 
 ## Context
 In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository, which is not public).
