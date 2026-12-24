@@ -50,6 +50,13 @@ struct App {
 }
 
 pub fn run(run: &Run) -> Result<Exit, Failure> {
+    let mut event_loop: EventLoop<'static, App> = EventLoop::try_new().status(Exit::FAILURE)?;
+    // Blocks the signals before any other thread starts, so that every thread
+    // inherits the mask, and before the wait for the network. As PID 1 of the
+    // unit, SIGTERM has no default action.
+    let signals =
+        Signals::new(&[Signal::SIGTERM, Signal::SIGINT, Signal::SIGCHLD]).status(Exit::FAILURE)?;
+
     let recipe = program::read_recipe(&run.recipe).status(Exit::CONTENT)?;
     // Kept until the engine ends.
     let _network = recipe.network.then(network::join).and_then(|joined| {
@@ -59,12 +66,6 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     });
     // While the process has a single thread.
     namespace::enter().status(Exit::FAILURE)?;
-    let mut event_loop: EventLoop<'static, App> = EventLoop::try_new().status(Exit::FAILURE)?;
-    // Blocks the signals before any other thread starts, so that every thread
-    // inherits the mask. As PID 1 of the unit, SIGTERM has no default action.
-    let signals =
-        Signals::new(&[Signal::SIGTERM, Signal::SIGINT, Signal::SIGCHLD]).status(Exit::FAILURE)?;
-
     tracing::info!(id = recipe.id, revision = recipe.revision, "starting");
     let compositor = Compositor::connect().status(Exit::WaylandLost.status())?;
     let saves = Saves::open(&run.save_dir, PLAYER_LAYERS).status(Exit::SaveFailed.status())?;
