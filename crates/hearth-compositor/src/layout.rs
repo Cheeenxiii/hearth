@@ -2,8 +2,9 @@
 //! `hearth-shell-v1`, the screens of `hearth-game-v1` and the stage.
 //!
 //! Every output shows, from bottom to top: the compositor's image, the
-//! foreground (cross-faded during a transition), the dimming layer, then on
-//! the primary output overlays and notices. A retained frame (ADR 0017) is
+//! foreground (cross-faded during a transition), on the primary output the
+//! keyboard over a program, the dimming layer, then on the primary output
+//! overlays and notices. A retained frame (ADR 0017) is
 //! the home of its output until a live home replaces it, whether or not the
 //! shell is bound. Output 0 is the primary output; the others follow in
 //! connection order.
@@ -29,6 +30,8 @@ pub enum Role {
     /// Home screen of an output that is gone: that of the primary output
     /// while it has no other.
     StrayHome,
+    /// The on-screen keyboard over the program in front.
+    Keyboard,
     Overlay,
     Notice,
     /// Screen 0 or 1 of a game.
@@ -46,7 +49,9 @@ impl Role {
         match self {
             Role::Home { output } => Some(*output),
             Role::StrayHome => Some(0),
-            Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => None,
+            Role::Keyboard | Role::Overlay | Role::Notice | Role::Game { .. } | Role::Hidden => {
+                None
+            }
         }
     }
 }
@@ -182,7 +187,7 @@ pub fn place(role: &Role, outputs: &[Size<i32, Logical>], dual_screen: bool) -> 
     };
     match role {
         Role::Home { output } => outputs.get(*output).map(|&size| full(*output, size)),
-        Role::StrayHome | Role::Overlay | Role::Notice => Some(full(0, primary)),
+        Role::StrayHome | Role::Keyboard | Role::Overlay | Role::Notice => Some(full(0, primary)),
         Role::Game { screen: 0, .. } if dual_screen && outputs.len() == 1 => Some(half(0)),
         Role::Game { screen: 0, .. } => Some(full(0, primary)),
         Role::Game { screen: 1, .. } => match outputs.get(1) {
@@ -217,6 +222,23 @@ pub fn shown_home(entries: &[Entry], index: usize) -> Option<usize> {
     (entry.role == home_role(entries, output)).then_some(output)
 }
 
+/// Whether a program is in front: the keyboard is over nothing else.
+fn is_program(foreground: &Foreground) -> bool {
+    matches!(foreground, Foreground::Game(_))
+}
+
+/// The keyboard over the program in front, while it is shown.
+pub fn shown_keyboard(
+    entries: &[Entry],
+    foreground: &Foreground,
+    shell_bound: bool,
+) -> Option<usize> {
+    entries
+        .iter()
+        .rposition(|e| e.mapped && e.role == Role::Keyboard)
+        .filter(|_| shell_bound && is_program(foreground))
+}
+
 /// The layers of every output, bottom to top, the compositor's image
 /// excluded. Shell toplevels are shown only while `shell_bound`; retained
 /// frames always are.
@@ -238,6 +260,9 @@ pub fn arrange(
                 Some(fade) => cross_fade(shown(fade.from), shown(stage.foreground()), fade),
                 None => shown(stage.foreground()),
             };
+            if output == 0 && shell_bound && is_program(stage.foreground()) {
+                layers.extend(windows_with(entries, |r| *r == Role::Keyboard, outputs));
+            }
             let dim = stage.dim(now);
             if dim > 0.0 {
                 layers.push(Layer::Dim { alpha: dim });
@@ -255,7 +280,8 @@ pub fn arrange(
 /// The toplevel that takes the touches at a position of `output`. While an
 /// overlay is mapped it is the topmost one, on the primary output, and
 /// nothing on the others, which are under it too. Otherwise it is the
-/// topmost toplevel of `foreground` that covers the position, as `covers`
+/// keyboard over the program where it covers the position, else the topmost
+/// toplevel of `foreground` that covers the position, as `covers`
 /// tells from its place. Notices take none.
 pub fn touch_target(
     output: usize,
@@ -270,6 +296,11 @@ pub fn touch_target(
         .rposition(|e| shell_bound && e.mapped && e.role == Role::Overlay);
     if overlay.is_some() {
         return overlay.filter(|_| output == 0);
+    }
+    let keyboard = shown_keyboard(entries, foreground, shell_bound)
+        .filter(|&window| output == 0 && covers(window, Rectangle::from_size(outputs[0])));
+    if keyboard.is_some() {
+        return keyboard;
     }
     foreground_layers(output, foreground, outputs, entries, &[], shell_bound)
         .into_iter()
@@ -631,6 +662,37 @@ mod tests {
         assert_eq!(target(0, left, &two, &entries, &playing, true), Some(0));
         assert_eq!(target(1, left, &two, &entries, &playing, true), None);
         assert_eq!(target(0, left, &two, &entries, &playing, false), Some(3));
+    }
+
+    #[test]
+    fn the_keyboard_is_between_a_program_and_the_dimming() {
+        let now = Instant::now();
+        let mut stage = Stage::new(now);
+        stage.set_dim(0.3, now);
+        let later = now + crate::stage::DIM_FADE;
+        let one = [size(1280, 800)];
+        let place = rect(0, 0, 1280, 800);
+        let entries = [
+            entry(Role::Keyboard),
+            entry(Role::Home { output: 0 }),
+            entry(game(0)),
+        ];
+        let layers = arrange(&one, &entries, &[], &stage, true, later);
+        assert_eq!(layers[0], [window(1, place), Layer::Dim { alpha: 0.3 }]);
+
+        stage.show_game("g", true, true, now);
+        stage.finish();
+        let layers = arrange(&one, &entries, &[], &stage, true, later);
+        assert_eq!(
+            layers[0],
+            [
+                window(2, place),
+                window(0, place),
+                Layer::Dim { alpha: 0.3 }
+            ]
+        );
+        let layers = arrange(&one, &entries, &[], &stage, false, later);
+        assert_eq!(layers[0], [window(2, place), Layer::Dim { alpha: 0.3 }]);
     }
 
     #[test]

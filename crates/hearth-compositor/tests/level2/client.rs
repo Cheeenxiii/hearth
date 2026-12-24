@@ -3,6 +3,8 @@
 //! speaks `hearth_shell_v1` or `hearth_game_v1` when it is the shell or a
 //! game.
 
+pub mod text;
+
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -41,6 +43,7 @@ use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
 
+use self::text::TextEvent;
 use crate::harness::{SOCKET_NAME, TIMEOUT};
 use crate::protocols::hearth_game::hearth_game_v1;
 use crate::protocols::hearth_shell::{
@@ -258,6 +261,8 @@ pub struct ClientState {
     pub keyboard_events: Vec<KeyboardEvent>,
     /// `wl_touch` events, in arrival order.
     pub touch_events: Vec<TouchEvent>,
+    /// Events of the text input and the input method, in arrival order.
+    pub text_events: Vec<TextEvent>,
     /// Whether the player is idle, for the notification last asked for.
     pub is_idle: bool,
     /// The last `hearth_shell_v1.app_plays`.
