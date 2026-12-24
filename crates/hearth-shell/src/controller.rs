@@ -36,7 +36,7 @@ use tracing::{debug, error, info};
 use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
-use crate::clock::{self, ClockCommand, time_zones};
+use crate::clock::{self, time_zones};
 use crate::controllers_view::{ControllersView, controller_page_row};
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
@@ -80,7 +80,7 @@ pub struct Services {
     pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
-    pub clock: Sender<ClockCommand>,
+    pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
     pub updates: Sender<updates::Command>,
     /// The name of the disk to install the system on.
@@ -483,6 +483,10 @@ impl ShellController {
                 Self::time_zone_changed,
             ),
             (
+                before.network_sets_clock != after.network_sets_clock,
+                Self::network_sets_clock_changed,
+            ),
+            (
                 before.first_boot.twelve_hour != after.first_boot.twelve_hour,
                 Self::twelve_hour_changed,
             ),
@@ -653,10 +657,10 @@ impl ShellController {
                 return;
             }
             Effect::SetClock(command) => {
-                if self.services.clock.try_send(command).is_err() {
-                    error!("nothing sets the clock any more");
-                }
-                return;
+                return self.ask_clock(clock::Request::Change(command));
+            }
+            Effect::FollowNetworkTime(follow) => {
+                return self.ask_clock(clock::Request::FollowNetwork(follow));
             }
             Effect::ReadTimeZones => match time_zones(self.shell.language()) {
                 Ok(zones) => return self.handle_now(Input::TimeZones(zones)),
@@ -782,6 +786,12 @@ impl ShellController {
     fn ask_updates(&self, command: updates::Command) {
         if let Err(error) = self.services.updates.try_send(command) {
             error!(command = ?error.into_inner(), "nothing updates the system any more");
+        }
+    }
+
+    fn ask_clock(&self, request: clock::Request) {
+        if self.services.clock.try_send(request).is_err() {
+            error!("nothing sets the clock any more");
         }
     }
 
@@ -1572,6 +1582,10 @@ impl ShellController {
         self.view.system_focus
     }
 
+    pub(crate) fn network_sets_clock(&self) -> bool {
+        self.view.network_sets_clock
+    }
+
     pub(crate) fn settings_open(&self) -> bool {
         self.view.settings_open
     }
@@ -2116,6 +2130,7 @@ struct View {
     first_boot: FirstBootView,
     installer: InstallerView,
     settings_open: bool,
+    network_sets_clock: bool,
     add: AddView,
     import: ImportView,
     profiles: ProfilesView,
@@ -2893,6 +2908,7 @@ impl View {
             first_boot: FirstBootView::of(shell),
             installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
+            network_sets_clock: shell.network_sets_clock(),
             add: AddView::of(shell),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),
@@ -3492,6 +3508,7 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::ControllerConnected => ffi::NoticeKind::ControllerConnected,
         NoticeKind::ControllerDisconnected => ffi::NoticeKind::ControllerDisconnected,
         NoticeKind::NetworkNeedsAccount => ffi::NoticeKind::NetworkNeedsAccount,
+        NoticeKind::NetworkSetsClock => ffi::NoticeKind::NetworkSetsClock,
         NoticeKind::NetworkTooOld => ffi::NoticeKind::NetworkTooOld,
         NoticeKind::WifiBlocked => ffi::NoticeKind::WifiBlocked,
         NoticeKind::BluetoothOff => ffi::NoticeKind::BluetoothOff,

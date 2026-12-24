@@ -300,6 +300,7 @@ QtObject {
     readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
     readonly property string bluetoothOff: qsTr("Bluetooth is off in airplane mode")
     readonly property string bluetoothNeeded: qsTr("The controller you're using needs Bluetooth")
+    readonly property string networkSetsClock: qsTr("The network sets the clock")
     readonly property string waitForDevice: qsTr("Wait for the other device")
     readonly property string airplaneMode: qsTr("Airplane mode")
     //: What a network being joined does, or a device being paired.
@@ -640,6 +641,8 @@ QtObject {
         case Shell.ControllerDisconnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 disconnected").arg(count);
+        case Shell.NetworkSetsClock:
+            return networkSetsClock;
         case Shell.NetworkNeedsAccount:
             return qsTr("The console can't join a network that needs a user account");
         case Shell.NetworkTooOld:

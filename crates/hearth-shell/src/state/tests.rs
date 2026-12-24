@@ -8983,19 +8983,16 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
 }
 
 impl Console {
-    /// A cable connects the console to a network, or no longer does.
+    /// A cable connects the console to a network, or no longer does; returns the
+    /// effects but those on the clock.
     fn cable(&mut self, connected: bool) -> Vec<Effect> {
-        self.input(Input::Network(wireless::Event::State(Some(State {
-            wifi: None,
-            wired: Some(Wired {
-                enabled: true,
-                link: if connected {
-                    WiredLink::Connected
-                } else {
-                    WiredLink::Unplugged
-                },
-            }),
-        }))))
+        let mut effects = self.input(by_cable(if connected {
+            WiredLink::Connected
+        } else {
+            WiredLink::Unplugged
+        }));
+        effects.retain(|effect| !matches!(effect, Effect::FollowNetworkTime(_)));
+        effects
     }
 
     fn answer_online(&mut self, answer: updates::Online) -> Vec<Effect> {
@@ -10418,6 +10415,83 @@ fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
     assert!(console.shell.editor().is_none(), "a menu ends the edition");
     console.press(Action::Back);
     assert_eq!(console.place(), time);
+    Ok(())
+}
+
+fn by_cable(link: WiredLink) -> Input {
+    Input::Network(wireless::Event::State(Some(State {
+        wifi: None,
+        wired: Some(Wired {
+            enabled: true,
+            link,
+        }),
+    })))
+}
+
+#[test]
+fn the_clock_follows_the_network_while_the_console_is_connected() -> NetworkResult {
+    let mut console = Console::new(1)?;
+    console.shell.preferences.look_for_updates = false;
+    // It may still follow it, if the shell has restarted.
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [Effect::FollowNetworkTime(false)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connecting)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Connected)),
+        [Effect::FollowNetworkTime(true)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connected)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [Effect::FollowNetworkTime(false)]
+    );
+    // Each network may give the time that the one before did not.
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let effects = console.is_joined(in_range.clone(), &home);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    let away = secured("Away")?;
+    let effects = console.is_joined(in_range, &away);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_player_sets_the_clock_only_while_the_network_does_not() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(by_cable(WiredLink::Connected));
+    console.edit_date();
+    console.input(Input::NetworkTime(true));
+    assert_eq!(console.shell.editor(), None, "the edited value is dropped");
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(
+        console.shell.notices().is_empty(),
+        "that A was meant to keep the value"
+    );
+    console.wait(GRACE_MS);
+
+    for row in [ClockRow::Date, ClockRow::Time] {
+        console.focus_clock_row(row);
+        let effects = console.press(Action::Accept);
+        assert!(!effects.contains(&Effect::ReadClock), "{effects:?}");
+        let last = console.shell.notices().last().map(|notice| &notice.kind);
+        assert_eq!(last, Some(&NoticeKind::NetworkSetsClock));
+    }
+    console.input(NOON);
+    assert_eq!(console.shell.editor(), None);
+
+    console.input(by_cable(WiredLink::Unplugged));
+    console.wait(GRACE_MS);
+    console.press(Action::Up);
+    console.edit_date();
     Ok(())
 }
 
@@ -11865,7 +11939,10 @@ fn a_network_is_joined_with_its_password() -> NetworkResult {
     );
     assert_eq!(console.network_dialog(), Some(Confirm::Joining));
     assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
-    assert_eq!(console.is_joined(in_range, &home), [SCAN]);
+    assert_eq!(
+        console.is_joined(in_range, &home),
+        [Effect::FollowNetworkTime(true), SCAN]
+    );
     assert_eq!(console.network_dialog(), None);
     assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
