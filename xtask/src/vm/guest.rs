@@ -9,10 +9,10 @@ use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
 use super::scenario::{
-    COMPOSITOR_UNIT, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT, DATA_WRITTEN,
-    FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT, INSTALLED_UNIT,
-    MEDIUM_UNIT, Machine, RECOVERY_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
-    VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
+    COMPOSITOR_UNIT, CONFIRM_UNIT, DATA_IDENTIFIER, DATA_INTACT, DATA_LOST, DATA_UNIT,
+    DATA_WRITTEN, FAILURE_UNIT, GAMEPAD_UNIT, GAMES_CHECK_IDENTIFIER, GAMES_CHECK_UNIT,
+    INSTALLED_UNIT, MEDIUM_UNIT, Machine, RECOVERY_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT,
+    Scenario, VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
 };
 use crate::arch::Arch;
 
@@ -352,17 +352,19 @@ RemainAfterExit=yes
 ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /var/lib/hearth/library /run/hearthvm/
 ";
 
-/// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
-/// dummy host controller once InputPlumber runs, and replays a recording through it or
+/// System unit of the scenarios that use a gamepad: plugs a USB gamepad into a virtual
+/// host controller of the guest once InputPlumber runs, and replays a recording through it or
 /// drives the console with it. Play lasts minutes, so the start has no time limit. An update
 /// is applied in every boot until the new version starts, but once in rollback. The restart
 /// that a drive ends with may stop it right after its last press, which is not a failure.
 fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
-    let options = if machine.controllers > 0 {
-        "--handheld "
-    } else {
-        ""
-    };
+    let mut options = String::new();
+    if machine.controllers > 0 {
+        options.push_str("--handheld ");
+    }
+    if machine.emulated {
+        options.push_str("--emulated ");
+    }
     let mode = match scenario {
         Scenario::Play => format!("play /run/payload/{PLAY_RECORDING} --seconds {PLAY_SECONDS}"),
         Scenario::TwoScreens => {
@@ -411,7 +413,7 @@ After=inputplumber.service
 Type=oneshot
 TimeoutStartSec=infinity
 SuccessExitStatus=SIGTERM
-ExecStartPre=/usr/bin/modprobe --all dummy_hcd libcomposite usb_f_fs
+ExecStartPre=/usr/bin/modprobe --all usbip-vudc vhci-hcd libcomposite usb_f_fs
 {before}ExecStart=/run/payload/{GAMEPAD_BINARY} {options}{mode}
 ",
         scenario
@@ -807,6 +809,9 @@ const EMULATED_LIMITS: &str =
 /// The same for the graphics card, which the session waits for.
 const EMULATED_GPU_LIMIT: &str = "[Unit]\nJobRunningTimeoutSec=200\n";
 
+/// The same for the first screen of a version on trial.
+const EMULATED_CONFIRMATION_LIMIT: &str = "[Unit]\nJobTimeoutSec=1200\n";
+
 /// tmpfiles.d lines that give the watched units [`EMULATED_LIMITS`].
 fn emulated_limits_tmpfiles() -> String {
     let drop_ins = WATCHED_UNITS.map(|unit| {
@@ -817,13 +822,8 @@ fn emulated_limits_tmpfiles() -> String {
 }
 
 /// All credentials needed to run `scenario` on `outputs`, with the journal forwarded to the host
-/// on vsock port `journal_port`. `emulated` tells that QEMU emulates the processor.
-pub fn credentials(
-    scenario: Scenario,
-    machine: Machine<'_>,
-    journal_port: u32,
-    emulated: bool,
-) -> Vec<Credential> {
+/// on vsock port `journal_port`.
+pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) -> Vec<Credential> {
     let mut credentials = vec![
         Credential::new(
             "journal.forward_to_socket",
@@ -1051,10 +1051,14 @@ pub fn credentials(
             ]);
         }
     }
-    if emulated {
+    if machine.emulated {
         credentials.push(Credential::new(
             "systemd.unit-dropin.dev-hearth-gpu.device~60-vm-emulated",
             EMULATED_GPU_LIMIT,
+        ));
+        credentials.push(Credential::new(
+            format!("systemd.unit-dropin.{CONFIRM_UNIT}~60-vm-emulated"),
+            EMULATED_CONFIRMATION_LIMIT,
         ));
         let limits = emulated_limits_tmpfiles();
         match credentials
@@ -1205,6 +1209,7 @@ mod tests {
         Machine {
             outputs,
             controllers,
+            emulated: false,
         }
     }
 
@@ -1251,7 +1256,7 @@ mod tests {
             "udev.rules.90-hearth-vm-panels",
             "SUBSYSTEM==\"drm\", KERNEL==\"card*-Virtual-1\", ENV{HEARTH_BUILT_IN}=\"1\"\n",
         );
-        assert!(credentials(Scenario::Boot, machine(&outputs, 0), 1024, false).contains(&rules));
+        assert!(credentials(Scenario::Boot, machine(&outputs, 0), 1024).contains(&rules));
         assert!(
             kernel_cmdline("ttyS0", Scenario::Boot, &outputs).contains(UDEV_CREDENTIALS_SERVICE)
         );
@@ -1318,8 +1323,15 @@ mod tests {
     #[test]
     fn an_emulated_machine_gets_more_time_beside_what_the_scenario_installs() {
         for scenario in [Scenario::Boot, Scenario::Crash] {
-            let real = credentials(scenario, machine(&[], 0), 1024, false);
-            let emulated = credentials(scenario, machine(&[], 0), 1024, true);
+            let real = credentials(scenario, machine(&[], 0), 1024);
+            let emulated = credentials(
+                scenario,
+                Machine {
+                    emulated: true,
+                    ..machine(&[], 0)
+                },
+                1024,
+            );
             let tmpfiles = |credentials: &[Credential]| -> Vec<String> {
                 credentials
                     .iter()
@@ -1342,7 +1354,7 @@ mod tests {
     #[test]
     fn credentials_carry_units_and_crash_tmpfiles() {
         let names = |scenario| -> Vec<String> {
-            credentials(scenario, machine(&[], 0), 1024, false)
+            credentials(scenario, machine(&[], 0), 1024)
                 .into_iter()
                 .map(|credential| credential.name)
                 .collect()
@@ -1419,7 +1431,7 @@ mod tests {
 
     #[test]
     fn journal_is_forwarded_to_the_host_over_vsock() {
-        let credentials = credentials(Scenario::Boot, machine(&[], 0), 1024, false);
+        let credentials = credentials(Scenario::Boot, machine(&[], 0), 1024);
         assert_eq!(
             credentials.first(),
             Some(&Credential::new(

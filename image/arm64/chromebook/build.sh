@@ -19,15 +19,14 @@ work="$BUILDDIR/chromebook"
 rm -rf "$work"
 mkdir -p "$work"
 
-fetch() {
-    git init --quiet "$work/$1"
-    git -C "$work/$1" fetch --quiet --depth 1 "$2" "$3"
-    git -C "$work/$1" checkout --quiet FETCH_HEAD
-    test "$(git -C "$work/$1" rev-parse HEAD)" = "$3"
-}
-# v2027.01-rc5: the first release with the drivers of the Snapdragon 7c is v2027.01.
-fetch u-boot https://github.com/u-boot/u-boot.git 904d52b8cc8ae5e7983fc2a328a1fde200702c93
-fetch vboot https://chromium.googlesource.com/chromiumos/platform/vboot_reference 0fe62e79b8dd1f0154c743e3dc8c8cc137043524
+"$SRCDIR/image/arm64/fetch-u-boot.sh" "$work/u-boot"
+
+vboot=0fe62e79b8dd1f0154c743e3dc8c8cc137043524
+git init --quiet "$work/vboot"
+git -C "$work/vboot" fetch --quiet --depth 1 \
+    https://chromium.googlesource.com/chromiumos/platform/vboot_reference "$vboot"
+git -C "$work/vboot" checkout --quiet FETCH_HEAD
+test "$(git -C "$work/vboot" rev-parse HEAD)" = "$vboot"
 
 cd "$work/u-boot"
 git apply "$chromebook"/patches/*.patch

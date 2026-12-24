@@ -36,7 +36,7 @@ use self::film::Film;
 use self::output::Output;
 use self::picture::{Content, Picture};
 use self::power::PowerCuts;
-use self::qemu::{Accel, Firmware};
+use self::qemu::{ARM64_FLASH_SIZE, Accel, Firmware};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
 use self::scenario::{
@@ -143,6 +143,10 @@ pub struct Args {
     /// Name of the results directory under out/vm [default: the twin or scenario name]
     #[arg(long)]
     label: Option<String>,
+    /// U-Boot that starts the machine instead of its UEFI firmware, as built by
+    /// tests/u-boot/build.sh; for ARM.
+    #[arg(long, value_name = "PATH")]
+    u_boot: Option<PathBuf>,
     /// QEMU accelerator; auto selects KVM when /dev/kvm is usable.
     #[arg(long, value_enum, default_value_t = AccelChoice::Auto)]
     accel: AccelChoice,
@@ -455,9 +459,15 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         None => args.outputs.clone(),
     };
     output::validate(&outputs)?;
+    let accel = match args.accel {
+        AccelChoice::Auto => Accel::detect(),
+        AccelChoice::Kvm => Accel::Kvm,
+        AccelChoice::Tcg => Accel::Tcg,
+    };
     let machine = Machine {
         outputs: &outputs,
         controllers: twin.as_ref().map_or(0, |twin| twin.controllers),
+        emulated: accel == Accel::Tcg,
     };
 
     let television = if args.scenario.unplugs_television() {
@@ -534,20 +544,17 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             "the firmware of an ARM machine is built without Secure Boot, which this scenario tests"
         );
     }
+    if args.u_boot.is_some() && Arch::HOST != Arch::Arm64 {
+        bail!("only an ARM machine starts through U-Boot");
+    }
     results.prepare()?;
 
-    let accel = match args.accel {
-        AccelChoice::Auto => Accel::detect(),
-        AccelChoice::Kvm => Accel::Kvm,
-        AccelChoice::Tcg => Accel::Tcg,
-    };
     let (default_timeout, shutdown_timeout) = match accel {
         Accel::Kvm => (120, 60),
         Accel::Tcg => (600, 180),
     };
     let timeout = Duration::from_secs(args.timeout.unwrap_or(default_timeout));
 
-    let firmware = Firmware::find(Arch::HOST)?;
     let certificate = args
         .certificate
         .clone()
@@ -558,7 +565,20 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             certificate.display()
         );
     }
-    firmware.trust(&certificate, &results.vars())?;
+    let firmware_code = match &args.u_boot {
+        Some(u_boot) => {
+            // U-Boot keeps its variables on the boot partition.
+            File::create(results.vars())
+                .and_then(|vars| vars.set_len(ARM64_FLASH_SIZE))
+                .context("failed to create the second flash memory")?;
+            u_boot.clone()
+        }
+        None => {
+            let firmware = Firmware::find(Arch::HOST)?;
+            firmware.trust(&certificate, &results.vars())?;
+            firmware.code
+        }
+    };
     let used_disk = results.used_disk();
     let disk_content = if args.scenario == Scenario::Install {
         make_used_disk(&image, &used_disk)?;
@@ -598,8 +618,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let mut journal_files =
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
-    let credentials =
-        guest::credentials(args.scenario, machine, journal.port(), accel == Accel::Tcg);
+    let credentials = guest::credentials(args.scenario, machine, journal.port());
     let gamepad = match &payload {
         Some(payload) if args.scenario == Scenario::Wireless => {
             Some(BluetoothGamepad::start(payload, results)?)
@@ -615,7 +634,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         cpu_model: twin.as_ref().and_then(|twin| twin.cpu.as_deref()),
         memory_mib: args.memory,
         cpus: args.cpus,
-        firmware_code: &firmware.code,
+        firmware_code: &firmware_code,
         results,
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),

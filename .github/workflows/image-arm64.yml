@@ -10,6 +10,7 @@ on:
       - .github/workflows/image-arm64.yml
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
+      - tests/u-boot/**
   workflow_dispatch:
   # For the changes of what both images share.
   schedule:
@@ -30,7 +31,7 @@ jobs:
     name: Build the ARM image and start it
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 180
     permissions:
       contents: read
       packages: read
@@ -52,6 +53,16 @@ jobs:
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
       - name: The console starts on a 1080p TV
         run: target/debug/xtask vm --twin tv-1080p --cpus 4
+      - name: Build an update
+        run: cargo --locked xtask update 999.0.0 --workspace-dir "$RUNNER_TEMP/mkosi"
+      - name: Build the virtual gamepad
+        run: |
+          cargo build --package hearth-test-gamepad --release --locked
+          install -D --mode=0755 target/release/hearth-test-gamepad out/payload/hearth-test-gamepad
+      - name: Build U-Boot for the virtual machine
+        run: tests/u-boot/build.sh
+      - name: The previous version is back after an update that does not start, through U-Boot
+        run: target/debug/xtask vm --twin tv-1080p --scenario rollback --label rollback --update out/update --payload out/payload --u-boot out/u-boot/flash.bin --cpus 4 --timeout 3600
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

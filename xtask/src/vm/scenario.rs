@@ -73,7 +73,7 @@ const SESSION_RESTARTS: u32 = 3;
 
 /// System unit that waits for the first screen of a version on trial, and restarts the
 /// machine when the shell fails.
-const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
+pub const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
 
 /// User unit of the scenarios that follow the player's data, which writes or checks it, the
 /// `SYSLOG_IDENTIFIER` it logs under, and what it logs.
@@ -429,6 +429,8 @@ pub struct Machine<'a> {
     pub outputs: &'a [Output],
     /// Controllers built into the machine.
     pub controllers: u32,
+    /// Whether QEMU emulates the processor.
+    pub emulated: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
@@ -1950,6 +1952,7 @@ mod tests {
         Machine {
             outputs,
             controllers: 0,
+            emulated: false,
         }
     }
 
@@ -2249,6 +2252,7 @@ mod tests {
         let handheld = Machine {
             outputs: &outputs,
             controllers: 1,
+            emulated: false,
         };
         let boot = |extra| evaluate(Scenario::Boot, handheld, &observe(&after_boot(extra)));
         assert_eq!(boot(vec![]), Verdict::Pending);

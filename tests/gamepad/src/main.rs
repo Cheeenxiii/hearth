@@ -1,6 +1,6 @@
 //! Drives the console through a USB gamepad, for level 3 scenarios.
 //!
-//! The gamepad is a USB gadget on the guest's dummy host controller with the
+//! The gamepad is a USB gadget on a virtual host controller of the guest with the
 //! descriptors of a wired Xbox 360 controller, so the kernel's xpad driver
 //! binds it and InputPlumber takes it exactly as they take that controller
 //! plugged into a USB port (see `gadget.rs`). It either replays a recording,
@@ -30,11 +30,28 @@ const RESET_COMPLETE: &str = "/run/systemd/factory-reset-complete";
 
 #[derive(Parser)]
 struct Args {
-    /// The machine has a controller of its own.
-    #[arg(long)]
-    handheld: bool,
+    #[command(flatten)]
+    machine: Machine,
     #[command(subcommand)]
     command: Mode,
+}
+
+/// The virtual machine that the console runs on.
+#[derive(clap::Args, Clone, Copy)]
+struct Machine {
+    /// It has a controller of its own.
+    #[arg(long)]
+    handheld: bool,
+    /// Its processor is emulated: the console gets ten times longer to answer.
+    #[arg(long)]
+    emulated: bool,
+}
+
+impl Machine {
+    /// How long to wait here for what must not take more than `limit` on a real processor.
+    fn wait_time(self, limit: Duration) -> Duration {
+        if self.emulated { limit * 10 } else { limit }
+    }
 }
 
 #[derive(Subcommand)]
@@ -105,7 +122,7 @@ enum Mode {
 }
 
 fn main() -> Result<()> {
-    let Args { handheld, command } = Args::parse();
+    let Args { machine, command } = Args::parse();
     match command {
         Mode::Replay { recording } => {
             let recording = read(&recording)?;
@@ -117,13 +134,13 @@ fn main() -> Result<()> {
         }
         Mode::Play { recording, seconds } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start(machine)?;
             driver.launch_first_game()?;
             driver.play(&recording, seconds)?;
         }
         Mode::TwoScreens { recording, seconds } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start(machine)?;
             driver.launch_first_game()?;
             driver.use_both_displays()?;
             driver.play(&recording, seconds)?;
@@ -137,7 +154,7 @@ fn main() -> Result<()> {
         }
         Mode::RoundTrips { recording, count } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start(machine)?;
             driver.launch_first_game()?;
             driver.round_trip_with_pictures()?;
             for _ in 1..count {
@@ -148,7 +165,7 @@ fn main() -> Result<()> {
         }
         Mode::KillShell { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start(machine)?;
             driver.launch_first_game()?;
             driver.replay(&recording)?;
             driver.kill_shell()?;
@@ -156,12 +173,12 @@ fn main() -> Result<()> {
             driver.round_trip()?;
         }
         Mode::Install => {
-            let mut driver = Driver::start_installer(handheld)?;
+            let mut driver = Driver::start_installer(machine)?;
             driver.install()?;
             driver.restart()?;
         }
         Mode::FactoryReset => {
-            let mut driver = Driver::start_with_update(handheld)?;
+            let mut driver = Driver::start_with_update(machine)?;
             if !Path::new(RESET_COMPLETE).exists() {
                 driver.open_reset_dialog()?;
                 driver.write_update()?;
@@ -170,19 +187,19 @@ fn main() -> Result<()> {
         }
         Mode::Recover => {
             if Path::new(RESET_COMPLETE).exists() {
-                Driver::start(handheld)?;
+                Driver::start(machine)?;
             } else {
-                Driver::start_on_failure(handheld)?.erase_after_failure()?;
+                Driver::start_on_failure(machine)?.erase_after_failure()?;
             }
         }
         Mode::Import { recording } => {
             let recording = read(&recording)?;
             if Driver::is_set_up() {
-                let mut driver = Driver::start(handheld)?;
+                let mut driver = Driver::start(machine)?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
             } else {
-                let mut driver = Driver::start_with_drive(handheld)?;
+                let mut driver = Driver::start_with_drive(machine)?;
                 driver.import_beside_a_damaged_game()?;
                 driver.launch_first_game()?;
                 driver.replay(&recording)?;
@@ -193,11 +210,11 @@ fn main() -> Result<()> {
         Mode::WindowsGame { recording } => {
             let recording = read(&recording)?;
             if Driver::is_set_up() {
-                let mut driver = Driver::start(handheld)?;
+                let mut driver = Driver::start(machine)?;
                 driver.launch_windows_game_again()?;
                 driver.replay(&recording)?;
             } else {
-                let mut driver = Driver::start_with_drive(handheld)?;
+                let mut driver = Driver::start_with_drive(machine)?;
                 driver.import_games()?;
                 driver.launch_first_windows_game()?;
                 driver.replay(&recording)?;
@@ -208,7 +225,7 @@ fn main() -> Result<()> {
             }
         }
         Mode::TwoDiscs => {
-            let mut driver = Driver::start_with_drive(handheld)?;
+            let mut driver = Driver::start_with_drive(machine)?;
             driver.import_games()?;
             driver.launch_first_game()?;
             driver.capture_disc("first-disc")?;
@@ -216,13 +233,13 @@ fn main() -> Result<()> {
             driver.capture_disc("second-disc")?;
         }
         Mode::Update { pictured } => {
-            let mut driver = Driver::start_with_update(handheld)?;
+            let mut driver = Driver::start_with_update(machine)?;
             driver.apply_update()?;
             driver.restart_updated(pictured)?;
         }
         Mode::Profiles { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start(machine)?;
             driver.name_the_first_player()?;
             driver.add_a_player_by_touch()?;
             driver.launch_as_current_player("who-plays-first")?;
@@ -236,7 +253,7 @@ fn main() -> Result<()> {
         }
         Mode::KillInputPlumber { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start(handheld)?;
+            let mut driver = Driver::start(machine)?;
             driver.launch_first_game()?;
             driver.replay(&recording)?;
             driver.kill_input_plumber()?;
