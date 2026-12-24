@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use super::output::{self, Output};
@@ -22,6 +22,9 @@ pub struct Twin {
     /// Controllers built into the machine.
     #[serde(default)]
     pub controllers: u32,
+    /// Whether the built-in panel is a touch screen.
+    #[serde(default)]
+    pub touch_screen: bool,
     pub outputs: Vec<Output>,
 }
 
@@ -61,6 +64,10 @@ impl Twin {
     fn parse(text: &str) -> Result<Self> {
         let twin: Self = toml::from_str(text)?;
         output::validate(&twin.outputs)?;
+        ensure!(
+            !twin.touch_screen || output::built_in(&twin.outputs).is_some(),
+            "a touch screen needs a built-in panel"
+        );
         Ok(twin)
     }
 }
@@ -151,6 +158,9 @@ mod tests {
             "description = \"x\"\n[[outputs]]\nconnector = \"Virtual-2\"\nmode = \"1x1\"\n",
             // Incomplete DMI.
             "description = \"x\"\n[dmi]\nsys_vendor = \"Valve\"\n\
+             [[outputs]]\nconnector = \"Virtual-1\"\nmode = \"1x1\"\n",
+            // A touch screen on no panel of its own.
+            "description = \"x\"\ntouch_screen = true\n\
              [[outputs]]\nconnector = \"Virtual-1\"\nmode = \"1x1\"\n",
             // No outputs.
             "description = \"x\"\noutputs = []\n",

@@ -185,6 +185,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
         Scenario::Play
         | Scenario::RoundTrips
         | Scenario::ShellKilled
+        | Scenario::Profiles
         | Scenario::InputPlumberKilled => {
             &[GAMEPAD_BINARY, PLAY_RECORDING, LIBRARY_BINARY, TEST_ROM]
         }
@@ -317,14 +318,14 @@ ExecStart=/run/payload/{LIBRARY_BINARY} /run/payload/{games}
     )
 }
 
-/// System unit that exports the player's saves when the VM shuts down, in the scenarios
+/// System unit that exports the player's saves and library when the VM shuts down, in the scenarios
 /// that play. The game runs under the player's user manager, so the unit starts before
 /// that manager and stops after it, once the game has written its save.
 const SAVES_SERVICE: &str = "hearth-vm-saves.service";
 
 const SAVES_SERVICE_UNIT: &str = "\
 [Unit]
-Description=Export the player's saves to the VM test host
+Description=Export the player's saves and library to the VM test host
 ConditionPathExists=!/etc/initrd-release
 RequiresMountsFor=/run/hearthvm /var/lib/hearth
 Before=hearth-session.service user@1000.service
@@ -332,7 +333,7 @@ Before=hearth-session.service user@1000.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /run/hearthvm/
+ExecStop=/usr/bin/cp --recursive --no-preserve=ownership /var/lib/hearth/saves /var/lib/hearth/library /run/hearthvm/
 ";
 
 /// System unit of the scenarios that use a gamepad: plugs a USB gamepad into the guest's
@@ -358,6 +359,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
+        Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
         // A picture would need the connection to QEMU that an armed cut holds.
         Scenario::PowerCuts => "update".to_owned(),
@@ -935,6 +937,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
         | Scenario::TwoScreens
         | Scenario::RoundTrips
         | Scenario::ShellKilled
+        | Scenario::Profiles
         | Scenario::InputPlumberKilled => credentials.extend([
             Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
             Credential::new(
@@ -1062,6 +1065,7 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         | Scenario::TwoScreens
         | Scenario::RoundTrips
         | Scenario::ShellKilled
+        | Scenario::Profiles
         | Scenario::InputPlumberKilled => {
             let _ = write!(
                 cmdline,

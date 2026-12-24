@@ -320,6 +320,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --memory 1024 --payload out/payload --timeout 600
 
+      - name: Two players are named with a gamepad and by touch, and each keep their save and history of a game
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario profiles --label profiles --payload out/payload --timeout 600
+
       - name: The shell is killed during play and the game carries on
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario shell-killed --label shell-killed --payload out/payload --timeout 600
