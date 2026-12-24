@@ -120,7 +120,12 @@ fn sign(args: &SignArgs) -> Result<()> {
         );
     }
 
-    // Everything that can be refused is, before the first signature.
+    // The directory for the signed files is emptied.
+    let dir = std::path::absolute(&args.dir)?;
+    let signed = std::path::absolute(&args.signed)?;
+    if dir.starts_with(&signed) || signed.starts_with(&dir) {
+        bail!("the signed files need a directory apart from the others");
+    }
     check_boot_key(args)?;
     for files in &releases {
         println!("checking {} for {}", args.version, files.arch.name());
@@ -306,8 +311,8 @@ fn check_system(dir: &Path, files: &ReleaseFiles) -> Result<()> {
     .with_context(|| format!("{} is not what {} starts", files.system, files.kernel))
 }
 
-/// The hash of the system that every command line of a kernel image names: it has one for each
-/// of its profiles.
+/// The hash of the system that a kernel image starts. It has a command line for each of its
+/// profiles, and all name the same one.
 fn root_hash(kernel: &[u8]) -> Result<String> {
     let mut hashes = Vec::new();
     for section in goblin::pe::PE::parse(kernel)?.sections {
@@ -319,17 +324,23 @@ fn root_hash(kernel: &[u8]) -> Result<String> {
         let command_line = kernel
             .get(start..start + size)
             .context("a command line is cut short")?;
-        hashes.extend(
-            String::from_utf8_lossy(command_line)
-                .split_whitespace()
-                .filter_map(|option| option.strip_prefix("usrhash="))
-                .map(str::to_owned),
-        );
+        hashes.push(system_hash(&String::from_utf8_lossy(command_line))?);
     }
     hashes.dedup();
     match hashes.as_slice() {
         [hash] => Ok(hash.clone()),
         _ => bail!("the command lines do not name one hash of the system"),
+    }
+}
+
+/// The hash of the system in the command line of a kernel.
+fn system_hash(command_line: &str) -> Result<String> {
+    let mut hashes = command_line
+        .split(|character: char| character.is_whitespace() || character == '\0')
+        .filter_map(|option| option.strip_prefix("usrhash="));
+    match (hashes.next(), hashes.next()) {
+        (Some(hash), None) => Ok(hash.to_owned()),
+        _ => bail!("not exactly one hash of the system in {command_line:?}"),
     }
 }
 
@@ -459,6 +470,14 @@ mod tests {
         assert!(ReleaseFiles::find(&repeated, "1.2.0", Arch::X86_64).is_err());
         assert!(ReleaseFiles::find(&names()[..7], "1.2.0", Arch::X86_64).is_err());
         assert!(ReleaseFiles::find(&names(), "1.2", Arch::X86_64).is_err());
+    }
+
+    #[test]
+    fn a_command_line_names_one_system() -> Result<()> {
+        assert_eq!(system_hash("quiet usrhash=a1b2 rw\0")?, "a1b2");
+        assert!(system_hash("quiet rw").is_err());
+        assert!(system_hash("usrhash=a1b2 usrhash=c3d4").is_err());
+        Ok(())
     }
 
     /// The smallest 64-bit EFI program: headers, no section, and `signature` as its table of

@@ -163,6 +163,8 @@ jobs:
 
       - name: Sign the release
         run: |
+          # The release takes the place of this image and its update.
+          rm --recursive out/image out/update
           mkdir --mode=0700 out/gnupg
           gpg --homedir out/gnupg --batch --import out/rehearsal-keys/update-secret.pgp
           target/debug/xtask release sign "$VERSION" out/draft out/signed \

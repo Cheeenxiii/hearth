@@ -14,8 +14,8 @@ The version is inside `/usr`, whose root hash the signed kernel image carries: g
 
 **Signing happens outside CI.** The workflow leaves its files in a draft release, which only the maintainers of the repository see. Whoever holds the keys downloads them, runs `cargo xtask release sign`, sends them back and publishes the draft ([releasing.md](../releasing.md)). The command builds nothing:
 
-- It first checks that the files belong together: each kernel image names the root hash of the system beside it, and is the one on the installation medium. It also checks that each system holds the public half of the update key: a release with another key would never accept an update again.
-- It takes the test signature off the kernel images, and off the boot loader and the kernel image on the installation mediums, and puts that of the boot key in its place. `/usr` is not touched, nor is the test signature that mkosi puts on the bare kernel inside the kernel image: the outer signature covers it.
+- It first checks that each kernel image names the root hash of the system beside it. It also checks that each system holds the public half of the update key: a release with another key would never accept an update again.
+- It takes the test signature off the kernel images, and off the boot loader and the kernel image on the installation mediums, and puts that of the boot key in its place. It refuses a medium whose kernel image is not that of the update. `/usr` is not touched, nor is the test signature that mkosi puts on the bare kernel inside the kernel image: the outer signature covers it.
 - It writes one `SHA256SUMS` for the files of both processors and signs it.
 
 The files it was given stay as they are, so a run that stops is started again.
@@ -45,7 +45,7 @@ A console takes those that match its processor (`%a` in the transfers). A player
 
 ## Consequences
 - The boot loader that `/usr` holds, from which an update replaces the installed one, keeps the test signature: `/usr` cannot change after the tests. Where Secure Boot is on, the console therefore keeps the boot loader it was installed with. Where it is off, updates replace the boot loader, and turning Secure Boot on later takes a new installation. Record 0027 leaves open how a player's firmware comes to trust a release at all; whoever settles it has to settle this too.
-- Signing needs a Linux machine with systemd 257 or later, cryptsetup, erofs-utils, mtools, GnuPG and zstd, and moves about 6 GB each way.
+- Signing needs a Linux machine with systemd 257 or later, cryptsetup, OpenSSL, erofs-utils, mtools, GnuPG and zstd, and moves about 6 GB each way.
 - GitHub takes files under 2 GiB: `release pack` refuses larger ones.
 - No scenario has the files of both processors on one drive. systemd-sysupdate of the pinned snapshot, run by hand on a signed release made of small files (2026-12-24), took those of its own.
 - The scenario writes the boot loader's configuration on the medium again before it starts it, as for any image, so a fault of `release pack` there would not show.

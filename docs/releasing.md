@@ -24,7 +24,7 @@ gpg --homedir ~/hearth-keys/update --export --output image/release-key/update.pg
 
 1. **Rehearse.** Start the workflow `release` on `main` with the version, as `1.2.0`, and leave "rehearsal" ticked. It publishes nothing.
 2. **Prepare.** Start it again without "rehearsal". It builds the version for both processors, plays the scenarios, and leaves the files in a draft release.
-3. **Sign.** On Linux, in this repository at the commit that the draft names, with systemd 257 or later, cryptsetup, erofs-utils, mtools, GnuPG and zstd installed:
+3. **Sign.** On Linux, in this repository at the commit that the draft names, with systemd 257 or later, cryptsetup, OpenSSL, erofs-utils, mtools, GnuPG and zstd installed:
 
    ```sh
    gh release download v1.2.0 --dir out/draft
@@ -35,7 +35,7 @@ gpg --homedir ~/hearth-keys/update --export --output image/release-key/update.pg
    gh release upload v1.2.0 --clobber out/signed/*
    ```
 
-   It asks for the passphrase of the boot key at each of its signatures, and refuses files that do not belong together. If it stops, run it again: `out/draft` is left as it was.
+   It asks for the passphrase of the boot key once to check it, then for each signature, and refuses files that do not belong together. If it stops, run it again: `out/draft` is left as it was. Where a tool is not found although it is installed, as `veritysetup` on Debian, add `/usr/sbin` to the `PATH`.
 
 4. **Publish.** Write the notes of the draft on GitHub, then publish it as the latest release. Consoles find it within a day.
 
