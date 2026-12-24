@@ -1,6 +1,9 @@
 [Unit]
 Description=Hearth session on tty1
 After=systemd-user-sessions.service getty@tty1.service
+# logind refuses the compositor a graphics card that udev has not processed yet.
+Wants=dev-hearth-gpu.device
+After=dev-hearth-gpu.device
 Conflicts=getty@tty1.service
 # A session fails when the compositor cannot start, or neither the shell nor
 # the recovery client can. The interval holds three sessions whose programs all

@@ -46,7 +46,7 @@ jobs:
       - id: shell
         uses: ./.github/actions/changes
         with:
-          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|ci|tests)\.yml$
+          unrelated: ^(docs|tools|LICENSES)/|\.md$|^REUSE\.toml$|^\.github/workflows/(arm|arm64-packages|ci|image-arm64|tests)\.yml$|^image/(arm64|mkosi\.conf\.d/arm64)/
       # The displays of a real machine are only driven in a VM.
       - id: image
         uses: ./.github/actions/changes
@@ -65,7 +65,7 @@ jobs:
             ^tests/
             ^xtask/src/(cores|licenses|vm)/
             ^xtask/src/[^/]+\.rs$
-          unrelated: \.md$
+          unrelated: \.md$|^image/(arm64|mkosi\.conf\.d/arm64)/
 
   shell-screens:
     name: Shell captures (${{ matrix.output }})
@@ -179,7 +179,7 @@ jobs:
           path: &packages |
             out/mkosi/packages
             out/mkosi/databases
-          key: image-packages-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/mkosi.profiles/**') }}
+          key: image-packages-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.conf.d/x86-64/**', 'image/mkosi.initrd.conf/**', 'image/mkosi.profiles/**') }}
           restore-keys: image-packages-${{ env.snapshot }}-
 
       # Most of the time of a build from nothing, in little space.
@@ -190,7 +190,7 @@ jobs:
           path: &third-party |
             out/mkosi/build/cores/built
             out/mkosi/build/inputplumber
-          key: image-third-party-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/third-party.sh', 'image/inputplumber/**', 'rust-toolchain.toml', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
+          key: image-third-party-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.conf.d/x86-64/**', 'image/third-party.sh', 'image/inputplumber/**', 'rust-toolchain.toml', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
           restore-keys: image-third-party-${{ env.snapshot }}-
 
       # Its publisher promises neither how long it keeps a version nor its address.

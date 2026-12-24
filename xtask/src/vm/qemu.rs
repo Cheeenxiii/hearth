@@ -13,9 +13,16 @@ use super::guest::{Credential, PAYLOAD_MOUNT_TAG, RESULTS_MOUNT_TAG};
 use super::output::Output;
 use super::sound;
 use super::twin::Dmi;
+use crate::arch::Arch;
 use crate::run_command;
 
-pub const QEMU: &str = "qemu-system-x86_64";
+/// QEMU's program for the machines of `arch`.
+pub fn program(arch: Arch) -> &'static str {
+    match arch {
+        Arch::X86_64 => "qemu-system-x86_64",
+        Arch::Arm64 => "qemu-system-aarch64",
+    }
+}
 
 /// QMP device id of the virtio GPU, used for screen dumps.
 pub const GPU_ID: &str = "gpu0";
@@ -45,7 +52,7 @@ impl Accel {
     }
 }
 
-/// An OVMF code image and its matching variable store template.
+/// A UEFI code image and its matching variable store template.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Firmware {
     pub code: PathBuf,
@@ -56,7 +63,7 @@ pub struct Firmware {
 const KEY_OWNER: &str = "35ed268f-e666-4cca-a57d-c572a709f18d";
 
 /// Known locations of OVMF built with Secure Boot: Arch Linux, Debian/Ubuntu, Fedora.
-const FIRMWARE_CANDIDATES: [(&str, &str); 3] = [
+const X86_64_FIRMWARE: &[(&str, &str)] = &[
     (
         "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd",
         "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
@@ -71,9 +78,16 @@ const FIRMWARE_CANDIDATES: [(&str, &str); 3] = [
     ),
 ];
 
+/// The same firmware for ARM, where Arch Linux and Debian/Ubuntu put it. Arch Linux builds
+/// it without Secure Boot: it starts a kernel image whatever its signature.
+const ARM64_FIRMWARE: &[(&str, &str)] = &[(
+    "/usr/share/AAVMF/AAVMF_CODE.fd",
+    "/usr/share/AAVMF/AAVMF_VARS.fd",
+)];
+
 impl Firmware {
     /// Uses `HEARTH_OVMF_CODE` and `HEARTH_OVMF_VARS` if set, else the first installed pair.
-    pub fn find() -> Result<Self> {
+    pub fn find(arch: Arch) -> Result<Self> {
         let code = std::env::var_os("HEARTH_OVMF_CODE");
         let vars = std::env::var_os("HEARTH_OVMF_VARS");
         match (code, vars) {
@@ -81,19 +95,22 @@ impl Firmware {
                 code: code.into(),
                 vars: vars.into(),
             }),
-            (None, None) => FIRMWARE_CANDIDATES
-                .iter()
-                .map(|(code, vars)| Self {
-                    code: code.into(),
-                    vars: vars.into(),
-                })
-                .find(|firmware| firmware.code.is_file() && firmware.vars.is_file())
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "no OVMF firmware found; install it or set HEARTH_OVMF_CODE and \
+            (None, None) => match arch {
+                Arch::X86_64 => X86_64_FIRMWARE,
+                Arch::Arm64 => ARM64_FIRMWARE,
+            }
+            .iter()
+            .map(|(code, vars)| Self {
+                code: code.into(),
+                vars: vars.into(),
+            })
+            .find(|firmware| firmware.code.is_file() && firmware.vars.is_file())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "no UEFI firmware found; install it or set HEARTH_OVMF_CODE and \
                          HEARTH_OVMF_VARS"
-                    )
-                }),
+                )
+            }),
             _ => bail!("HEARTH_OVMF_CODE and HEARTH_OVMF_VARS must be set together"),
         }
     }
@@ -116,8 +133,10 @@ impl Firmware {
 
 /// Everything that varies between VM runs.
 pub struct Config<'a> {
+    pub arch: Arch,
     pub accel: Accel,
-    /// CPU model and properties of the machine; by default the host's, or all QEMU emulates.
+    /// CPU model and properties of the machine. By default the host's with KVM; without, all
+    /// that QEMU emulates, or for ARM the oldest processor that the image supports (ADR 0050).
     pub cpu_model: Option<&'a str>,
     pub memory_mib: u32,
     pub cpus: u32,
@@ -131,7 +150,7 @@ pub struct Config<'a> {
     pub bluetooth: Option<&'a Path>,
     /// Whether a cable leads to a network, which goes no further than its own addresses.
     pub cable: bool,
-    /// Whether the machine has a keyboard, on its PS/2 port.
+    /// Whether the machine has a keyboard.
     pub keyboard: bool,
     pub touch_screen: bool,
     pub dmi: Option<&'a Dmi>,
@@ -147,18 +166,20 @@ pub struct Config<'a> {
     pub restarts: bool,
 }
 
-/// Arguments for [`QEMU`], without the program name.
+/// Arguments for [`program`], without its name.
 pub fn args(config: &Config<'_>) -> Vec<String> {
     let results = config.results;
-    let cpu = match (config.cpu_model, config.accel) {
-        (Some(model), _) => model,
-        (None, Accel::Kvm) => "host",
-        (None, Accel::Tcg) => "max",
+    let cpu = match (config.cpu_model, config.accel, config.arch) {
+        (Some(model), _, _) => model,
+        (None, Accel::Kvm, _) => "host",
+        (None, Accel::Tcg, Arch::X86_64) => "max",
+        (None, Accel::Tcg, Arch::Arm64) => "cortex-a53",
     };
-    let machine = if config.keyboard {
-        "q35,smm=on"
-    } else {
-        "q35,smm=on,i8042=off"
+    // The keyboard of a PC is on its PS/2 port.
+    let machine = match (config.arch, config.keyboard) {
+        (Arch::X86_64, true) => "q35,smm=on",
+        (Arch::X86_64, false) => "q35,smm=on,i8042=off",
+        (Arch::Arm64, _) => "virt",
     };
     let mut args: Vec<String> = [
         "-machine",
@@ -186,13 +207,15 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         args.push(option.to_owned());
         args.push(value);
     };
-    // Only the firmware may write its variables, which hold the keys it trusts. OVMF needs
-    // the machine's sleep to RAM off for that.
-    push(
-        "-global",
-        "driver=cfi.pflash01,property=secure,value=on".to_owned(),
-    );
-    push("-global", "ICH9-LPC.disable_s3=1".to_owned());
+    if config.arch == Arch::X86_64 {
+        // Only the firmware may write its variables, which hold the keys it trusts. OVMF
+        // needs the machine's sleep to RAM off for that.
+        push(
+            "-global",
+            "driver=cfi.pflash01,property=secure,value=on".to_owned(),
+        );
+        push("-global", "ICH9-LPC.disable_s3=1".to_owned());
+    }
     push("-m", config.memory_mib.to_string());
     push("-smp", config.cpus.to_string());
     push(
@@ -222,7 +245,7 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
         format!("virtio-blk-pci,drive={DISK_ID},bootindex=0"),
     );
     push("-vga", "none".to_owned());
-    push("-device", gpu_device(config.outputs));
+    push("-device", gpu_device(config.arch, config.outputs));
     push("-display", "none".to_owned());
     if let Some(head) = config.television {
         push(
@@ -255,6 +278,9 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     // without gaps.
     push("-device", "qemu-xhci,id=usb".to_owned());
     push("-device", "usb-audio,bus=usb.0,audiodev=audio0".to_owned());
+    if config.arch == Arch::Arm64 && config.keyboard {
+        push("-device", "virtio-keyboard-pci".to_owned());
+    }
     push(
         "-device",
         format!("vhost-vsock-pci,guest-cid={}", config.guest_cid),
@@ -362,7 +388,7 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
 ///
 /// The output `name` only sets the EDID monitor name (at most 12 characters); the guest
 /// kernel names the connectors `Virtual-1`, `Virtual-2`, ... in this order.
-fn gpu_device(outputs: &[Output]) -> String {
+fn gpu_device(arch: Arch, outputs: &[Output]) -> String {
     let heads: Vec<_> = outputs
         .iter()
         .enumerate()
@@ -375,7 +401,10 @@ fn gpu_device(outputs: &[Output]) -> String {
         })
         .collect();
     json!({
-        "driver": "virtio-vga",
+        "driver": match arch {
+            Arch::X86_64 => "virtio-vga",
+            Arch::Arm64 => "virtio-gpu-pci",
+        },
         "id": GPU_ID,
         "max_outputs": outputs.len(),
         "outputs": heads,
@@ -419,6 +448,7 @@ mod tests {
             value: "d /run/x 0755 root root -\n".to_owned(),
         }];
         let args = args(&Config {
+            arch: Arch::X86_64,
             accel: Accel::Kvm,
             cpu_model: None,
             memory_mib: 2048,
@@ -459,7 +489,7 @@ mod tests {
             option_values(&args, "-drive"),
             [
                 "if=pflash,format=raw,unit=0,readonly=on,file=/fw/OVMF_CODE.fd",
-                "if=pflash,format=raw,unit=1,file=/out/vm/boot/OVMF_VARS.fd",
+                "if=pflash,format=raw,unit=1,file=/out/vm/boot/firmware-vars.fd",
                 "if=none,id=disk0,format=qcow2,file=/out/vm/boot/disk.qcow2",
             ]
         );
@@ -523,6 +553,7 @@ mod tests {
     fn tcg_uses_max_cpu_model() {
         let results = ResultsDir::new("/r".into());
         let args = args(&Config {
+            arch: Arch::X86_64,
             accel: Accel::Tcg,
             cpu_model: None,
             memory_mib: 1024,
@@ -565,6 +596,50 @@ mod tests {
             option_values(&args, "-smbios")
                 .iter()
                 .all(|value| value.starts_with("type=11,"))
+        );
+    }
+
+    #[test]
+    fn an_arm_machine_has_no_part_of_a_pc() {
+        let results = ResultsDir::new("/r".into());
+        let args = args(&Config {
+            arch: Arch::Arm64,
+            accel: Accel::Tcg,
+            cpu_model: None,
+            memory_mib: 1024,
+            cpus: 1,
+            firmware_code: Path::new("/fw"),
+            results: &results,
+            payload: None,
+            usb_drive: None,
+            bluetooth: None,
+            cable: false,
+            keyboard: true,
+            touch_screen: false,
+            dmi: None,
+            guest_cid: 3,
+            outputs: &[parse("Virtual-1=1280x800")],
+            credentials: &[],
+            kernel_cmdline: "",
+            television: None,
+            films: false,
+            restarts: false,
+        });
+        assert_eq!(
+            args[..6],
+            ["-machine", "virt", "-accel", "tcg", "-cpu", "cortex-a53"]
+        );
+        assert!(option_values(&args, "-global").is_empty());
+        assert_eq!(
+            option_values(&args, "-device"),
+            [
+                "virtio-blk-pci,drive=disk0,bootindex=0",
+                r#"{"driver":"virtio-gpu-pci","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
+                "qemu-xhci,id=usb",
+                "usb-audio,bus=usb.0,audiodev=audio0",
+                "virtio-keyboard-pci",
+                "vhost-vsock-pci,guest-cid=3",
+            ]
         );
     }
 

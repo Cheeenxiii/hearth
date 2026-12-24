@@ -352,7 +352,7 @@ WindowContent {
                         label: qsTr("Options")
                     };
                     if (root.shell.detailsOpen)
-                        return [back];
+                        return details.hints;
                     if (root.shell.buttonsOpen)
                         return gameButtons.hints;
                     if (root.shell.launchCancellable)
@@ -377,7 +377,7 @@ WindowContent {
                     if (root.shell.profilesOpen)
                         return profiles.hints;
                     if (root.shell.libraryOpen) {
-                        const game = root.shell.gameAtRow(root.shell.libraryFocus);
+                        const game = root.shell.libraryGame;
                         return game < 0 ? [back] : [options, back, root.playHint(game)];
                     }
                     if (recent.inSystemRow)
@@ -442,6 +442,14 @@ WindowContent {
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.ProfilesScreen && !root.shell.systemLayerOpen
+    }
+
+    RemoveGameDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        panelWidth: root.shell.detailsOpen ? 0 : metrics.overlayPanelWidth
+        panelAtLeft: true
     }
 
     RemoveProfileDialog {
