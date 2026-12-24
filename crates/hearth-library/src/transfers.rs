@@ -1,0 +1,279 @@
+//! The list of what the player asked to bring to the console, rows of the library database
+//! ([ADR 0051](../../../docs/adr/0051-one-place-to-add-games-and-apps.md)).
+//!
+//! A row holds what a restart must not lose: what was asked, and whether the player or a
+//! failure holds it back. Whether a transfer has its turn, or waits for its origin, is
+//! known only while the console runs.
+
+use std::fmt;
+
+use rusqlite::types::Type;
+use rusqlite::{OptionalExtension, Row, params};
+
+use crate::import::STORAGE_RESERVE;
+use crate::library::{Library, Result, decoded, sql_size};
+
+/// The id of a transfer, never given again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct TransferId(i64);
+
+impl fmt::Display for TransferId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// What the bytes of a transfer come through. One transfer of each runs at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Carrier {
+    Drive,
+    Network,
+}
+
+impl Carrier {
+    const ALL: [Self; 2] = [Self::Drive, Self::Network];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Drive => "drive",
+            Self::Network => "network",
+        }
+    }
+}
+
+/// What an origin asks the list to bring.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TransferRequest {
+    pub title: String,
+    /// The image file of its cover.
+    pub cover: Option<Vec<u8>>,
+    /// The name of the origin, as the player knows it.
+    pub origin: String,
+    /// What the origin needs to find it again, which only the origin reads.
+    pub subject: String,
+    pub carrier: Carrier,
+    /// Whether it goes on from where it stopped.
+    pub resumable: bool,
+    /// Bytes to receive.
+    pub size: u64,
+    /// Bytes it writes to the storage in all, what it unpacks included.
+    pub room: u64,
+}
+
+/// What the player has to do for a transfer to go on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Need {
+    /// Files of the player that the preparation accepts.
+    OtherFiles,
+    /// The drive that holds what is missing.
+    Drive,
+}
+
+/// Why a transfer failed.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TransferFailure {
+    DamagedFile,
+    NotEnoughSpace,
+    NeedsNewerHearth,
+    UnreadableDrive,
+    CannotPrepare,
+}
+
+/// What holds a transfer back until the player acts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Hold {
+    Paused,
+    Needs(Need),
+    Failed(TransferFailure),
+}
+
+impl Hold {
+    const ALL: [Self; 8] = [
+        Self::Paused,
+        Self::Needs(Need::OtherFiles),
+        Self::Needs(Need::Drive),
+        Self::Failed(TransferFailure::DamagedFile),
+        Self::Failed(TransferFailure::NotEnoughSpace),
+        Self::Failed(TransferFailure::NeedsNewerHearth),
+        Self::Failed(TransferFailure::UnreadableDrive),
+        Self::Failed(TransferFailure::CannotPrepare),
+    ];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Paused => "paused",
+            Self::Needs(Need::OtherFiles) => "needs-other-files",
+            Self::Needs(Need::Drive) => "needs-drive",
+            Self::Failed(TransferFailure::DamagedFile) => "damaged-file",
+            Self::Failed(TransferFailure::NotEnoughSpace) => "not-enough-space",
+            Self::Failed(TransferFailure::NeedsNewerHearth) => "needs-newer-hearth",
+            Self::Failed(TransferFailure::UnreadableDrive) => "unreadable-drive",
+            Self::Failed(TransferFailure::CannotPrepare) => "cannot-prepare",
+        }
+    }
+}
+
+/// How far a transfer is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TransferProgress {
+    /// Bytes received.
+    pub received: u64,
+    /// Bytes it has still to write to the storage.
+    pub to_write: u64,
+}
+
+/// An entry of the list.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Transfer {
+    pub id: TransferId,
+    pub title: String,
+    pub has_cover: bool,
+    pub origin: String,
+    pub subject: String,
+    pub carrier: Carrier,
+    pub resumable: bool,
+    pub size: u64,
+    pub progress: TransferProgress,
+    /// `None` for one that goes on by itself.
+    pub hold: Option<Hold>,
+}
+
+const COLUMNS: &str = "id, title, cover IS NOT NULL, origin, subject, carrier, resumable, size, \
+                       received, to_write, hold";
+
+impl Library {
+    /// The transfers, in the order they were asked. A row that does not decode is left out.
+    pub fn transfers(&self) -> Result<Vec<Transfer>> {
+        let db = self.db();
+        let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM transfers ORDER BY id"))?;
+        let transfers = statement
+            .query_map([], |row| decoded(transfer_of_row(row)))?
+            .filter_map(rusqlite::Result::transpose)
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(transfers)
+    }
+
+    /// Adds a transfer at the end of the list. `None` when it does not fit in the free
+    /// space, with what the others have still to write and [`STORAGE_RESERVE`].
+    pub fn add_transfer(&self, request: &TransferRequest) -> Result<Option<Transfer>> {
+        let free = self.free_space()?;
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        let promised: i64 = transaction.query_row(
+            "SELECT CAST(MIN(TOTAL(to_write), 9e18) AS INTEGER) FROM transfers",
+            [],
+            |row| row.get(0),
+        )?;
+        let needed = request
+            .room
+            .saturating_add(u64::try_from(promised).unwrap_or(0))
+            .saturating_add(STORAGE_RESERVE);
+        if needed > free {
+            return Ok(None);
+        }
+        let transfer = transaction.query_row(
+            &format!(
+                "INSERT INTO transfers
+                     (title, cover, origin, subject, carrier, resumable, size, to_write)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 RETURNING {COLUMNS}"
+            ),
+            params![
+                request.title,
+                request.cover,
+                request.origin,
+                request.subject,
+                request.carrier.name(),
+                request.resumable,
+                sql_size(request.size),
+                sql_size(request.room),
+            ],
+            transfer_of_row,
+        )?;
+        transaction.commit()?;
+        Ok(Some(transfer))
+    }
+
+    /// Records how far a transfer is, what carries it and what holds it back. False when
+    /// the list has no such transfer.
+    pub fn record_transfer(
+        &self,
+        id: TransferId,
+        carrier: Carrier,
+        progress: TransferProgress,
+        hold: Option<Hold>,
+    ) -> Result<bool> {
+        let changed = self.db().execute(
+            "UPDATE transfers SET carrier = ?2, received = ?3, to_write = ?4, hold = ?5
+             WHERE id = ?1",
+            params![
+                id.0,
+                carrier.name(),
+                sql_size(progress.received),
+                sql_size(progress.to_write),
+                hold.map(Hold::name),
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Takes a transfer off the list. False when the list has no such transfer.
+    pub fn remove_transfer(&self, id: TransferId) -> Result<bool> {
+        let removed = self
+            .db()
+            .execute("DELETE FROM transfers WHERE id = ?1", [id.0])?;
+        Ok(removed == 1)
+    }
+
+    /// The image file of the cover of a transfer.
+    pub fn transfer_cover(&self, id: TransferId) -> Result<Option<Vec<u8>>> {
+        let cover = self
+            .db()
+            .query_row("SELECT cover FROM transfers WHERE id = ?1", [id.0], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(cover.flatten())
+    }
+}
+
+fn transfer_of_row(row: &Row<'_>) -> rusqlite::Result<Transfer> {
+    let unknown = |index: usize, name: &str| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            Type::Text,
+            format!("unknown value {name:?}").into(),
+        )
+    };
+    let bytes = |index: usize| {
+        let size: i64 = row.get(index)?;
+        u64::try_from(size).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, size))
+    };
+    let carrier: String = row.get(5)?;
+    let hold: Option<String> = row.get(10)?;
+    Ok(Transfer {
+        id: TransferId(row.get(0)?),
+        title: row.get(1)?,
+        has_cover: row.get(2)?,
+        origin: row.get(3)?,
+        subject: row.get(4)?,
+        carrier: Carrier::ALL
+            .into_iter()
+            .find(|known| known.name() == carrier)
+            .ok_or_else(|| unknown(5, &carrier))?,
+        resumable: row.get(6)?,
+        size: bytes(7)?,
+        progress: TransferProgress {
+            received: bytes(8)?,
+            to_write: bytes(9)?,
+        },
+        hold: hold
+            .map(|hold| {
+                Hold::ALL
+                    .into_iter()
+                    .find(|known| known.name() == hold)
+                    .ok_or_else(|| unknown(10, &hold))
+            })
+            .transpose()?,
+    })
+}

@@ -7,7 +7,8 @@
 //! the catalog files of the image, or from the file name. Decisions are recorded in
 //! `docs/adr/0018-game-library.md`, covers in `docs/adr/0021-game-visuals.md`,
 //! games of several files in `docs/adr/0031-games-of-several-files.md`,
-//! profiles in `docs/adr/0029-player-profiles.md`.
+//! profiles in `docs/adr/0029-player-profiles.md`, transfers in
+//! `docs/adr/0051-one-place-to-add-games-and-apps.md`.
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
@@ -30,6 +31,7 @@ mod profiles;
 mod saves;
 mod scan;
 mod title;
+mod transfers;
 mod windows;
 
 pub use chd::{DISC_READER, read_disc};
@@ -40,3 +42,6 @@ pub use library::{Error, Game, Library, Play, Result};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
 pub use saves::Save;
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};
+pub use transfers::{
+    Carrier, Hold, Need, Transfer, TransferFailure, TransferId, TransferProgress, TransferRequest,
+};

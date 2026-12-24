@@ -1,0 +1,381 @@
+//! The list of transfers: which one has its turn, and what the player or its
+//! origin makes of it
+//! ([ADR 0051](../../../../docs/adr/0051-one-place-to-add-games-and-apps.md)).
+
+use hearth_library::{
+    Carrier, Hold, Need, Transfer, TransferFailure, TransferId, TransferProgress,
+};
+
+/// What becomes of a transfer that nothing holds back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Phase {
+    /// For its turn.
+    Waiting,
+    /// For its origin, which tells when it is back.
+    WaitingForOrigin,
+    Copying,
+    Installing,
+}
+
+impl Phase {
+    fn has_turn(self) -> bool {
+        matches!(self, Self::Copying | Self::Installing)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub transfer: Transfer,
+    pub phase: Phase,
+}
+
+/// What an origin tells of a transfer it was asked to start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    Progress(TransferProgress),
+    /// What is left comes through another carrier.
+    Carrier(Carrier),
+    OriginGone,
+    OriginBack,
+    Installing,
+    Needs(Need),
+    Failed(TransferFailure),
+    /// What it brought is in the library.
+    Done,
+}
+
+/// What the list asks of an origin or of the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// Starts a transfer, or goes on with it.
+    Start(TransferId),
+    /// Interrupts it; its partial files stay.
+    Interrupt(TransferId),
+    /// Writes it down as it is now.
+    Record(TransferId),
+    /// Interrupts it, deletes its partial files and takes it off the list.
+    Remove(TransferId),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Transfers {
+    /// In the order they were asked.
+    entries: Vec<Entry>,
+    /// A program that uses the network is in front.
+    network_taken: bool,
+}
+
+impl Transfers {
+    /// The list as the library kept it, whose transfers go on by themselves.
+    pub fn new(kept: Vec<Transfer>) -> (Self, Vec<Order>) {
+        let entries = kept.into_iter().map(waiting).collect();
+        let mut transfers = Self {
+            entries,
+            network_taken: false,
+        };
+        let orders = transfers.give_turns();
+        (transfers, orders)
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The library accepted a transfer.
+    pub fn add(&mut self, transfer: Transfer) -> Vec<Order> {
+        self.entries.push(waiting(transfer));
+        self.give_turns()
+    }
+
+    /// Whether the player can pause it: what cannot go on from where it stopped,
+    /// or comes from a drive that is to be unplugged, is only removed.
+    pub fn can_pause(entry: &Entry) -> bool {
+        entry.transfer.hold.is_none()
+            && entry.phase == Phase::Copying
+            && entry.transfer.carrier == Carrier::Network
+            && entry.transfer.resumable
+    }
+
+    pub fn pause(&mut self, id: TransferId) -> Vec<Order> {
+        match self.entry(id) {
+            Some(entry) if Self::can_pause(entry) => {
+                entry.transfer.hold = Some(Hold::Paused);
+                entry.phase = Phase::Waiting;
+                self.then_turns(vec![Order::Interrupt(id), Order::Record(id)])
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The player resumes it, tries it again, or gave it what it needed.
+    pub fn resume(&mut self, id: TransferId) -> Vec<Order> {
+        let held = self.entry(id).and_then(|entry| entry.transfer.hold.take());
+        if held.is_none() {
+            return Vec::new();
+        }
+        self.then_turns(vec![Order::Record(id)])
+    }
+
+    pub fn remove(&mut self, id: TransferId) -> Vec<Order> {
+        let listed = self.entries.len();
+        self.entries.retain(|entry| entry.transfer.id != id);
+        if self.entries.len() == listed {
+            return Vec::new();
+        }
+        self.then_turns(vec![Order::Remove(id)])
+    }
+
+    /// Transfers over the network wait while a program that uses it is in front.
+    pub fn set_network_taken(&mut self, taken: bool) -> Vec<Order> {
+        self.network_taken = taken;
+        let mut orders = Vec::new();
+        if taken {
+            for entry in &mut self.entries {
+                if entry.phase == Phase::Copying && entry.transfer.carrier == Carrier::Network {
+                    entry.phase = Phase::Waiting;
+                    orders.push(Order::Interrupt(entry.transfer.id));
+                }
+            }
+        }
+        self.then_turns(orders)
+    }
+
+    /// An event that crossed an interruption or a removal is dropped.
+    pub fn event(&mut self, id: TransferId, event: Event) -> Vec<Order> {
+        let Some(entry) = self.entry(id) else {
+            return Vec::new();
+        };
+        let expected = match event {
+            Event::OriginBack => entry.phase == Phase::WaitingForOrigin,
+            _ => entry.phase.has_turn(),
+        };
+        if !expected {
+            return Vec::new();
+        }
+        let orders = match event {
+            Event::Progress(progress) => {
+                entry.transfer.progress = progress;
+                return Vec::new();
+            }
+            Event::Installing => {
+                entry.phase = Phase::Installing;
+                return Vec::new();
+            }
+            Event::Carrier(carrier) => {
+                if entry.transfer.carrier == carrier {
+                    return Vec::new();
+                }
+                // It waits for its turn on the other carrier as any other.
+                entry.transfer.carrier = carrier;
+                entry.phase = Phase::Waiting;
+                vec![Order::Interrupt(id), Order::Record(id)]
+            }
+            Event::OriginGone => {
+                entry.phase = Phase::WaitingForOrigin;
+                vec![Order::Record(id)]
+            }
+            Event::OriginBack => {
+                entry.phase = Phase::Waiting;
+                Vec::new()
+            }
+            Event::Needs(need) => entry.hold(Hold::Needs(need)),
+            Event::Failed(failure) => entry.hold(Hold::Failed(failure)),
+            Event::Done => {
+                self.entries.retain(|entry| entry.transfer.id != id);
+                vec![Order::Remove(id)]
+            }
+        };
+        self.then_turns(orders)
+    }
+
+    /// Whether sleep and power off wait: a copy from a drive would be lost.
+    pub fn blocks_power(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.phase == Phase::Copying && entry.transfer.carrier == Carrier::Drive)
+    }
+
+    /// Whether the console stays awake when nobody touches it.
+    pub fn holds_sleep_timer(&self, on_battery: bool) -> bool {
+        self.entries.iter().any(|entry| match entry.phase {
+            Phase::Installing => true,
+            Phase::Copying => entry.transfer.carrier == Carrier::Drive || !on_battery,
+            Phase::Waiting | Phase::WaitingForOrigin => false,
+        })
+    }
+
+    fn entry(&mut self, id: TransferId) -> Option<&mut Entry> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.transfer.id == id)
+    }
+
+    fn then_turns(&mut self, mut orders: Vec<Order>) -> Vec<Order> {
+        orders.extend(self.give_turns());
+        orders
+    }
+
+    /// One transfer from a drive and one over the network run side by side, each
+    /// the first asked of those that can.
+    fn give_turns(&mut self) -> Vec<Order> {
+        let mut orders = Vec::new();
+        for carrier in [Carrier::Drive, Carrier::Network] {
+            let of_carrier = |entry: &Entry| entry.transfer.carrier == carrier;
+            let taken = (carrier == Carrier::Network && self.network_taken)
+                || (self.entries.iter()).any(|entry| of_carrier(entry) && entry.phase.has_turn());
+            if taken {
+                continue;
+            }
+            let next = self.entries.iter_mut().find(|entry| {
+                of_carrier(entry) && entry.phase == Phase::Waiting && entry.transfer.hold.is_none()
+            });
+            if let Some(entry) = next {
+                entry.phase = Phase::Copying;
+                orders.push(Order::Start(entry.transfer.id));
+            }
+        }
+        orders
+    }
+}
+
+impl Entry {
+    fn hold(&mut self, hold: Hold) -> Vec<Order> {
+        self.transfer.hold = Some(hold);
+        self.phase = Phase::Waiting;
+        vec![Order::Record(self.transfer.id)]
+    }
+}
+
+fn waiting(transfer: Transfer) -> Entry {
+    Entry {
+        transfer,
+        phase: Phase::Waiting,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use hearth_library::{DISC_READER, Library, TransferRequest};
+
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// Transfers through these carriers, as the library gives them.
+    fn asked(carriers: &[Carrier]) -> Result<Vec<Transfer>, Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            &dir.path().join("library"),
+            &dir.path().join("catalog"),
+            Path::new(DISC_READER),
+        )?;
+        for &carrier in carriers {
+            library.add_transfer(&TransferRequest {
+                title: "A game".to_owned(),
+                cover: None,
+                origin: "A catalogue".to_owned(),
+                subject: String::new(),
+                carrier,
+                resumable: true,
+                size: 10,
+                room: 10,
+            })?;
+        }
+        Ok(library.transfers()?)
+    }
+
+    fn list<const N: usize>(
+        carriers: [Carrier; N],
+    ) -> Result<(Transfers, [TransferId; N], Vec<Order>), Box<dyn std::error::Error>> {
+        let kept = asked(&carriers)?;
+        let ids: Vec<_> = kept.iter().map(|transfer| transfer.id).collect();
+        let (transfers, orders) = Transfers::new(kept);
+        let ids = ids.try_into().map_err(|_| "a transfer was refused")?;
+        Ok((transfers, ids, orders))
+    }
+
+    #[test]
+    fn a_drive_and_a_network_each_have_a_turn() -> TestResult {
+        use Carrier::{Drive, Network};
+        let (mut transfers, [a, b, c, d], orders) = list([Network, Network, Drive, Drive])?;
+        assert_eq!(orders, [Order::Start(c), Order::Start(a)]);
+        assert!(transfers.blocks_power());
+        assert_eq!(
+            transfers.event(c, Event::Done),
+            [Order::Remove(c), Order::Start(d)]
+        );
+        assert_eq!(
+            transfers.remove(a),
+            [Order::Remove(a), Order::Start(b)],
+            "the next one takes the turn of one removed"
+        );
+        assert_eq!(transfers.remove(a), []);
+        Ok(())
+    }
+
+    #[test]
+    fn what_does_not_move_gives_its_turn() -> TestResult {
+        let (mut transfers, [a, b], _) = list([Carrier::Network; 2])?;
+        assert_eq!(
+            transfers.pause(a),
+            [Order::Interrupt(a), Order::Record(a), Order::Start(b)]
+        );
+        assert_eq!(transfers.event(a, Event::Done), [], "it was interrupted");
+        assert_eq!(transfers.resume(a), [Order::Record(a)], "b has the turn");
+        assert_eq!(
+            transfers.event(b, Event::OriginGone),
+            [Order::Record(b), Order::Start(a)]
+        );
+        assert_eq!(transfers.event(b, Event::OriginBack), []);
+        assert_eq!(
+            transfers.event(a, Event::Failed(TransferFailure::DamagedFile)),
+            [Order::Record(a), Order::Start(b)]
+        );
+        assert_eq!(
+            transfers.event(b, Event::Needs(Need::OtherFiles)),
+            [Order::Record(b)]
+        );
+        assert_eq!(transfers.resume(a), [Order::Record(a), Order::Start(a)]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_transfer_that_goes_on_over_the_network_waits_for_its_turn_there() -> TestResult {
+        let (mut transfers, [a, b], _) = list([Carrier::Network, Carrier::Drive])?;
+        assert!(!Transfers::can_pause(&transfers.entries()[1]));
+        assert_eq!(transfers.pause(b), []);
+        assert_eq!(
+            transfers.event(b, Event::Carrier(Carrier::Network)),
+            [Order::Interrupt(b), Order::Record(b)]
+        );
+        assert!(!transfers.blocks_power());
+        assert_eq!(
+            transfers.event(a, Event::Done),
+            [Order::Remove(a), Order::Start(b)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_program_that_uses_the_network_comes_first() -> TestResult {
+        let (mut transfers, [a, b], _) = list([Carrier::Network, Carrier::Drive])?;
+        assert_eq!(transfers.set_network_taken(true), [Order::Interrupt(a)]);
+        assert_eq!(transfers.event(b, Event::Done), [Order::Remove(b)]);
+        assert_eq!(transfers.set_network_taken(false), [Order::Start(a)]);
+        transfers.event(a, Event::Installing);
+        assert_eq!(transfers.set_network_taken(true), [], "nothing is received");
+        assert!(transfers.holds_sleep_timer(true));
+        Ok(())
+    }
+
+    #[test]
+    fn a_download_on_the_battery_lets_the_console_sleep() -> TestResult {
+        let (transfers, _, _) = list([Carrier::Network])?;
+        assert!(!transfers.blocks_power());
+        assert!(transfers.holds_sleep_timer(false));
+        assert!(!transfers.holds_sleep_timer(true));
+        Ok(())
+    }
+}

@@ -45,6 +45,7 @@ mod settings;
 mod sound;
 #[cfg(test)]
 pub(crate) mod tests;
+mod transfers;
 mod update;
 
 use std::collections::{BTreeMap, BTreeSet};
