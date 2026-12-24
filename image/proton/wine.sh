@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds ntoskrnl.exe, the module of Proton's Wine that hosts drivers, with the
-# patches of Hearth: wine.sh <commit> <directory>. Called by install.sh.
+# patches of Hearth: wine.sh <commit of Proton> <directory>. Called by install.sh.
 #
 # The rest of Wine stays as CachyOS built it. A module and what it needs take
 # about a minute to build, where all of Wine takes much longer.
@@ -18,9 +18,15 @@ patches=$(realpath image/proton/patches)
 work=$(mktemp --directory)
 trap 'rm -rf "$work"' EXIT
 
+# Proton records the commit of its Wine.
+git init --quiet "$work/proton"
+cd "$work/proton"
+git fetch --quiet --depth 1 --filter=blob:none https://github.com/CachyOS/proton-cachyos.git "$commit"
+wine=$(git rev-parse --verify FETCH_HEAD:wine)
+
 git init --quiet "$work/wine"
 cd "$work/wine"
-git fetch --quiet --depth 1 https://github.com/CachyOS/wine-cachyos.git "$commit"
+git fetch --quiet --depth 1 https://github.com/CachyOS/wine-cachyos.git "$wine"
 git checkout --quiet FETCH_HEAD
 git apply "$patches"/*.patch
 

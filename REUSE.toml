@@ -74,7 +74,7 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 [[annotations]]
 path = ["image/proton/patches/**"]
 precedence = "override"
-SPDX-FileCopyrightText = ["2016 Sebastian Lackner", "2016 Aric Stewart for CodeWeavers", "2026 The Hearth Authors"]
+SPDX-FileCopyrightText = ["2016 Sebastian Lackner", "2016 Aric Stewart for CodeWeavers", "2019 Zebediah Figura", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
 # Changes to SameBoy, whose licence they take.

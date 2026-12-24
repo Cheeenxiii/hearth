@@ -13,8 +13,6 @@ sha256=169718827d4bfd101de2c2f4612601594cf1ba4f970b85219546d55dc0a263a9
 # The sources it was built from.
 tag=cachyos-11.0-20261204-native
 commit=7b4cfd8844c7997491950e79653208462776c75e
-# The commit of Wine that it records.
-wine_commit=deb9b85fce70bf6198128499891cea28a2641978
 
 downloads="$BUILDDIR/proton/$sha256"
 package="$downloads/package"
@@ -66,11 +64,12 @@ bsdtar --extract --file "$package" --directory "$proton" --strip-components 5 \
     --exclude "$source/protonfixes/winetricks" \
     "$source"
 
-# Wine's driver host with the patches of Hearth, in place of the package's.
+# Wine's driver host with the patches of Hearth, in place of the package's. Built
+# again for each package, and so for each snapshot.
 wine="$downloads/wine-$(cat image/proton/wine.sh image/proton/patches/* | sha256sum | cut -c 1-16)"
 if [ ! -d "$wine" ]; then
     rm -rf "$wine.part"
-    image/proton/wine.sh "$wine_commit" "$wine.part"
+    image/proton/wine.sh "$commit" "$wine.part"
     mv "$wine.part" "$wine"
 fi
 install --mode=0644 "$wine/ntoskrnl.exe" "$proton/files/lib/wine/x86_64-windows/ntoskrnl.exe"
