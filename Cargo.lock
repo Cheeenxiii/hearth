@@ -1441,6 +1441,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-machine"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "hearth-system",
+ "rustix 1.1.6",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+]
+
+[[package]]
 name = "hearth-pc"
 version = "0.0.0"
 dependencies = [
@@ -1525,6 +1541,7 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
+ "hearth-machine",
  "hearth-qt-build",
  "hearth-system",
  "hearth-test-inputplumber",
@@ -3905,6 +3922,7 @@ dependencies = [
  "toml",
  "vsock",
  "zbus 5.19.0",
+ "zip",
 ]
 
 [[package]]

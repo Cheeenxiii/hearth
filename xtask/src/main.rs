@@ -1,7 +1,9 @@
 //! Developer tasks for the Hearth repository, run as `cargo xtask <command>`.
 
+mod arch;
 mod boot_key;
 mod cores;
+mod cover;
 mod disk;
 mod image;
 mod installer;

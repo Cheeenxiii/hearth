@@ -19,6 +19,7 @@
 //! front.
 //! The notice layer is mapped while notices or the level indicator show.
 
+mod add;
 mod airplane;
 mod battery;
 mod clock;
@@ -72,6 +73,7 @@ use crate::library::Library;
 use crate::profiles::{Report as ProfileReport, Request as ProfileRequest};
 use crate::settings::{GameLayout, HourCycle, LayoutChoice, Preferences, Settings};
 use crate::updates::{self, Update};
+use add::Add;
 use airplane::Radios;
 use battery::{BatteryStatus, Change};
 use devices::Pairing;
@@ -86,6 +88,7 @@ use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
 
+pub use add::AddRow;
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
 pub use controller_test::{ControllerTest, TestAxis, TestButton, TestEvent};
@@ -546,6 +549,9 @@ pub enum Effect {
     /// it.
     StartImport,
     StopImport,
+    /// Deletes a game from the console, but for its saves and its history.
+    /// `Report::Removed` answers it.
+    RemoveGame(GameId),
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
     /// Looks for an update of the system on a USB drive; `Input::Update`
@@ -629,6 +635,8 @@ pub enum Confirm {
     Switch { to: usize },
     /// Close the open game; over quick access or its options panel.
     Close,
+    /// Remove a game from the console; over its options panel or its details.
+    RemoveGame { game: usize },
     /// Stop the import that copies; over its screen.
     StopImport,
     /// Close the open game for `to` to become the current profile; over
@@ -663,6 +671,7 @@ impl Confirm {
             | Self::SwitchProfile { .. }
             | Self::RemoveProfile
             | Self::Close
+            | Self::RemoveGame { .. }
             | Self::StopImport
             | Self::Erase
             | Self::Install
@@ -734,6 +743,8 @@ pub enum Screen {
     /// The installer, with a confirm dialog over it or not;
     /// [`Shell::installer`] tells where in it.
     Installer { dialog: Option<Dialog> },
+    /// The page "Add", or its list of transfers.
+    Add,
     /// The Import screen, with a confirm dialog over it or not;
     /// [`Shell::import`] tells what it shows.
     Import { dialog: Option<Dialog> },
@@ -841,6 +852,7 @@ pub enum MenuOver {
     Installer {
         dialog: Option<Dialog>,
     },
+    Add,
     /// The Import screen, with its dialog, as home.
     Import {
         dialog: Option<Dialog>,
@@ -886,6 +898,7 @@ impl Screen {
                 | Self::Settings { .. }
                 | Self::FirstBoot
                 | Self::Installer { .. }
+                | Self::Add
                 | Self::Import { .. }
                 | Self::Profiles { .. }
                 | Self::QuickAccess { .. }
@@ -904,6 +917,7 @@ impl Screen {
             | Self::FirstBoot
             | Self::Launching(_)
             | Self::Playing
+            | Self::Add
             | Self::ShuttingDown => None,
         }
     }
@@ -1093,6 +1107,7 @@ enum Accepts {
     Close {
         game: usize,
     },
+    RemoveGame(usize),
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
@@ -1109,6 +1124,9 @@ enum Accepts {
     /// With the focused button of its last step.
     FirstBoot(Option<GamesButton>),
     Installer(installer::Element),
+    AddRow(AddRow),
+    /// Shows what the focused transfer does.
+    Transfer,
     Import(ImportAccept),
     Profiles(ProfilesAccept),
     Reset(ResetButton),
@@ -1197,6 +1215,8 @@ pub struct Shell {
     chosen_zone: Option<String>,
     /// The same, for `language`.
     chosen_language: Option<Language>,
+    /// While it is open, under Import or not.
+    add: Option<Add>,
     import: Import,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or quick access or not.
@@ -1315,6 +1335,7 @@ impl Shell {
             time_zone: String::new(),
             chosen_zone: None,
             chosen_language: None,
+            add: None,
             import: Import::default(),
             profiles: Profiles::default(),
             who_plays: None,
@@ -1486,6 +1507,7 @@ impl Shell {
             | Screen::Installer { .. }
             | Screen::Launching { .. }
             | Screen::Playing
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::QuickAccess { .. }
             | Screen::ShuttingDown => None,
@@ -1537,8 +1559,15 @@ impl Shell {
     fn game_conditions(&self, game: usize) -> GameConditions {
         GameConditions {
             suspended: self.suspended_game() == Some(game),
+            removable: self.is_removable(game),
             has_buttons: self.library.buttons(game).is_some(),
         }
+    }
+
+    /// Whether the game can leave the console: it has no unit, nor may it have
+    /// one that a previous shell left.
+    pub fn is_removable(&self, game: usize) -> bool {
+        !self.recovering && self.session_game() != Some(game)
     }
 
     /// A page of the panel, which is a screen of its own, stays where the
@@ -2039,6 +2068,7 @@ impl Shell {
             | Screen::Profiles { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. }
@@ -2071,6 +2101,7 @@ impl Shell {
             | Screen::Profiles { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. }
@@ -2330,6 +2361,9 @@ impl Shell {
         }
         if !self.import_open() {
             self.import.close();
+            if !self.add_open() {
+                self.add = None;
+            }
         }
         let menu_wanted = matches!(self.screen, Screen::QuickAccess { .. })
             || self.layers_over_game()
@@ -2535,6 +2569,7 @@ impl Shell {
             | Screen::Settings { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Profiles { .. } => true,
             // Nobody plays a game that waits for a controller.
@@ -2823,6 +2858,31 @@ impl Shell {
         }
         self.follow_in_row(in_row);
         Vec::new()
+    }
+
+    /// The player confirmed that a game goes: its tile does at once, with the
+    /// layers and the page over it. The focus goes to the next game, or else to
+    /// the one before.
+    fn remove_game(&mut self, game: usize) -> Vec<Effect> {
+        self.screen = Screen::HOME;
+        let in_row = self.recent().slot(self.home.recent_focus);
+        let Some((id, row)) = self.library.remove(game) else {
+            return Vec::new();
+        };
+        if row < self.home.library_focus {
+            self.home.library_focus -= 1;
+        }
+        self.follow_in_row(in_row);
+        let row = self.recent();
+        if in_row == Some(Slot::Game(game)) && !row.library_tile() {
+            let last = row.games().len().saturating_sub(1);
+            self.home.recent_focus = self.home.recent_focus.min(last);
+        }
+        if self.home.view == HomeView::Library && !row.library_tile() {
+            self.home.view = HomeView::Recent;
+        }
+        self.import_removes(id);
+        vec![Effect::RemoveGame(id)]
     }
 
     /// Moves the focus of the recent row, which was on `slot`, to its new
@@ -3149,13 +3209,16 @@ impl Shell {
                 options: Some(options),
                 dialog: None,
             } => match options.focus {
-                _ if options.page.is_some() => match options.buttons_page() {
-                    Some(ButtonsPage {
+                _ if options.page.is_some() => match options.page {
+                    Some(GamePage::Buttons(ButtonsPage {
                         focus: ButtonsFocus::Button(position),
                         choice,
-                    }) => choice.map_or(Accepts::ChooseFor(position), |choice| {
+                    })) => choice.map_or(Accepts::ChooseFor(position), |choice| {
                         Accepts::Choose(position, choice.focus)
                     }),
+                    Some(GamePage::Details) if self.is_removable(options.game) => {
+                        Accepts::RemoveGame(options.game)
+                    }
                     _ => Accepts::Nothing,
                 },
                 GameOption::Play => Accepts::Game {
@@ -3164,6 +3227,7 @@ impl Shell {
                 },
                 GameOption::Details | GameOption::Buttons => Accepts::GamePage(options.focus),
                 GameOption::Close => Accepts::Close { game: options.game },
+                GameOption::Remove => Accepts::RemoveGame(options.game),
             },
             Screen::Home {
                 options: None,
@@ -3205,6 +3269,7 @@ impl Shell {
                 Place::Pairing => Accepts::PairDevice,
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
+            Screen::Add => self.add_accepts(),
             Screen::Import { dialog: None } => self.import_accepts(),
             Screen::Profiles { dialog: None } => self.profiles_accepts(),
             Screen::QuickAccess { dialog: None, .. } => match self.menu_entry() {
@@ -3478,6 +3543,14 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::INSTALLER;
+                Vec::new()
+            }
+            Screen::Add
+            | Screen::QuickAccess {
+                over: MenuOver::Add,
+                ..
+            } => {
+                self.screen = Screen::Add;
                 Vec::new()
             }
             Screen::Import { .. }
@@ -3803,6 +3876,7 @@ impl Shell {
             Screen::Settings { .. } => self.act_settings(action, repeat),
             Screen::FirstBoot => self.act_first_boot(action, repeat),
             Screen::Installer { .. } => self.act_installer(action, repeat),
+            Screen::Add => self.act_add(action, repeat),
             Screen::Import { .. } => self.act_import(action, repeat),
             Screen::Profiles { .. } => self.act_profiles(action, repeat),
             Screen::Launching(launch) => match (action, launch.spinner) {
@@ -3854,6 +3928,7 @@ impl Shell {
             | Screen::Profiles { .. }
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. } => self.go_home(),
@@ -3902,6 +3977,7 @@ impl Shell {
             Screen::Profiles { dialog } => MenuOver::Profiles { dialog },
             Screen::FirstBoot => MenuOver::FirstBoot,
             Screen::Installer { dialog } => MenuOver::Installer { dialog },
+            Screen::Add => MenuOver::Add,
             Screen::Import { dialog } => MenuOver::Import { dialog },
             Screen::Launching(launch) => MenuOver::Launching(launch),
         };
@@ -4081,6 +4157,10 @@ impl Shell {
                     self.ask(Confirm::Close);
                     Vec::new()
                 }
+                GameOption::Remove => {
+                    self.ask(Confirm::RemoveGame { game: options.game });
+                    Vec::new()
+                }
             },
         }
     }
@@ -4124,7 +4204,12 @@ impl Shell {
                     });
                 options.page = Some(GamePage::Buttons(ButtonsPage { choice, ..page }));
             }
-            (Act::Accept, GamePage::Details) => return Vec::new(),
+            (Act::Accept, GamePage::Details) => {
+                if self.is_removable(options.game) {
+                    self.ask(Confirm::RemoveGame { game: options.game });
+                }
+                return Vec::new();
+            }
         }
         self.screen = Screen::home(Some(options));
         Vec::new()
@@ -4332,7 +4417,7 @@ impl Shell {
     fn act_system_row(&mut self, button: SystemButton, action: Act) -> Vec<Effect> {
         match (action, button) {
             (Act::Accept, SystemButton::Profile) => self.open_profiles(),
-            (Act::Accept, SystemButton::Import) => return self.open_import(),
+            (Act::Accept, SystemButton::Add) => self.open_add(),
             (Act::Accept, SystemButton::Power) if self.writing() => return self.ask_to_wait(),
             (Act::Accept, SystemButton::Power) => self.open_power_menu(),
             (Act::Accept, SystemButton::Settings) => {
@@ -5025,6 +5110,7 @@ impl Shell {
             (Confirm::Switch { to }, _) => self.switch_to(to),
             (Confirm::Close, Screen::QuickAccess { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
+            (Confirm::RemoveGame { game }, _) => self.remove_game(game),
             (Confirm::StopImport, _) => self.stop_import(),
             (Confirm::Install, _) => self.install(),
             (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),
@@ -5187,6 +5273,7 @@ impl Shell {
             MenuOver::Settings { dialog } => Screen::Settings { dialog },
             MenuOver::FirstBoot => Screen::FirstBoot,
             MenuOver::Installer { dialog } => Screen::Installer { dialog },
+            MenuOver::Add => Screen::Add,
             MenuOver::Import { dialog } => Screen::Import { dialog },
             MenuOver::Profiles { dialog } => Screen::Profiles { dialog },
             MenuOver::Launching(launch) => Screen::Launching(launch),
@@ -5222,6 +5309,10 @@ impl Shell {
             MenuOver::Launching(_) => stop,
             MenuOver::Settings { .. } => {
                 self.screen = Screen::SETTINGS;
+                stop
+            }
+            MenuOver::Add => {
+                self.screen = Screen::Add;
                 stop
             }
             MenuOver::Import { .. } => {
@@ -5388,36 +5479,38 @@ impl Shell {
                 _ => Screen::HOME,
             };
         }
-        // Removing a profile is not about the game.
-        let close_switch = |dialog: &mut Option<Dialog>| {
-            dialog.take_if(|dialog| matches!(dialog.confirm, Confirm::SwitchProfile { .. }));
+        // Removing a profile or another game is not about the game.
+        let close_dialog = |dialog: &mut Option<Dialog>| {
+            dialog.take_if(|dialog| {
+                matches!(
+                    dialog.confirm,
+                    Confirm::Switch { .. } | Confirm::Close | Confirm::SwitchProfile { .. }
+                )
+            });
         };
         match &mut self.screen {
-            Screen::Home { dialog, .. } => *dialog = None,
-            Screen::Profiles { dialog } => close_switch(dialog),
+            Screen::Home { dialog, .. } | Screen::Profiles { dialog } => close_dialog(dialog),
             Screen::QuickAccess {
                 over: MenuOver::Home { dialog: under, .. },
                 dialog,
-            } => {
-                *under = None;
-                *dialog = None;
             }
-            Screen::QuickAccess {
-                over: MenuOver::Settings { .. } | MenuOver::Import { .. },
-                dialog,
-            } => *dialog = None,
-            Screen::QuickAccess {
+            | Screen::QuickAccess {
                 over: MenuOver::Profiles { dialog: under },
                 dialog,
             } => {
-                close_switch(under);
+                close_dialog(under);
                 *dialog = None;
             }
+            Screen::QuickAccess {
+                over: MenuOver::Settings { .. } | MenuOver::Add | MenuOver::Import { .. },
+                dialog,
+            } => *dialog = None,
             Screen::Starting
             | Screen::Settings { .. }
             | Screen::Launching(_)
             | Screen::FirstBoot
             | Screen::Installer { .. }
+            | Screen::Add
             | Screen::Import { .. }
             | Screen::Playing
             | Screen::QuickAccess { .. }

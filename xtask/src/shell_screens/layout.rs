@@ -53,7 +53,7 @@ const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
-/// The buttons of the system row: Import, Settings, then Power.
+/// The buttons of the system row: Add, Settings, then Power.
 const SYSTEM_BUTTONS: usize = 3;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
@@ -1840,23 +1840,26 @@ impl Home {
     }
 
     /// The top of each entry of the options of a game whose title is on one
-    /// line, played before: Play, Game details and Buttons, or, `paused`,
-    /// Resume, the same two and Close game, which stands apart.
-    fn option_tops(&self, paused: bool) -> Vec<f64> {
+    /// line, played before: Play or Resume, Game details and Buttons, then
+    /// Remove game or Close game, which stands apart.
+    fn option_tops(&self) -> Vec<f64> {
         // Lines of text are whole pixels.
         let line = |units| self.px(units).round();
         let header = line(HEADING_LINE) + 2.0 * line(CAPTION_LINE);
         let first = self.px(PANEL_PADDING_Y) + header + self.px(SPACE5);
         let row = self.px(ROW_HEIGHT);
-        let mut tops = vec![first, first + row, first + 2.0 * row];
-        tops.extend(paused.then_some(first + 3.0 * row + self.px(SPACE4)));
-        tops
+        vec![
+            first,
+            first + row,
+            first + 2.0 * row,
+            first + 3.0 * row + self.px(SPACE4),
+        ]
     }
 
-    /// The entries of the options of a game, `paused` or not running.
-    pub fn check_option_entries(&self, frame: &Frame, paused: bool, focused: usize) -> Vec<String> {
+    /// The entries of the options of a game.
+    pub fn check_option_entries(&self, frame: &Frame, focused: usize) -> Vec<String> {
         let left = self.px(PANEL_PADDING_X);
-        let tops = self.option_tops(paused);
+        let tops = self.option_tops();
         self.check_entries(frame, "the options panel", left, &tops, focused)
     }
 

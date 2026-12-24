@@ -1,6 +1,6 @@
 # 0045: One kernel for every machine, Arch's with a short tracked series of patches
 
-Status: accepted (2026-12-23), amends [0001](0001-mkosi-on-pinned-arch.md), which ships Arch's kernel as it is, and [0008](0008-no-in-house-privileged-code.md)
+Status: accepted (2026-12-23), amends [0001](0001-mkosi-on-pinned-arch.md), which ships Arch's kernel as it is, and [0008](0008-no-in-house-privileged-code.md); amended by [0050](0050-an-image-for-64-bit-arm.md) (the kernel of the ARM image, until the series exists)
 
 ## Context
 A machine must run as well under Hearth as under its maker's system. On the Steam Deck, SteamOS is still ahead, partly because of its kernel. Valve's 7.3.9-valve2 adds 642 commits to the 7.3.9 that Arch's is based on. Sorted by title and by the files they touch, so approximately:

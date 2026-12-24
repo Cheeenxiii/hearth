@@ -44,6 +44,7 @@ Every moment the user can see or hear, from power on to power off, with the temp
 | Profile button on Home | T1 | [experience.md](experience.md#home) | Profiles, keyboard and touch |
 | Profiles: choose, add, edit, picture, remove; closing a game to change profile | T2 Grid, T3 List, T6 Dialog | [content.md](content.md#profiles) | Profiles, keyboard and touch |
 | Who's playing? | T6 Dialog | [experience.md](experience.md#whos-playing) | Profiles, keyboard and touch |
+| Add: the origins of games; the transfers | T4 Stage | [content.md](content.md#add) | Developer mode and polish |
 | Import from USB: detect, choose, copy, done, rejected files | T4 Stage, notice | [content.md](content.md#import) | Library and import |
 | Remove a game | T6 Dialog | [content.md](content.md#remove-a-game) | Library and import |
 | Settings: every section and page | T3 List | [content.md](content.md#settings) | From One game to Developer mode and polish |

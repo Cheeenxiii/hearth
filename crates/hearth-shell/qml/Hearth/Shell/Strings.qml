@@ -68,6 +68,21 @@ QtObject {
         return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
     }
 
+    // 100 only once all is done.
+    function wholePercent(done, total) {
+        return total > 0 ? Math.floor(100 * done / total) : 0;
+    }
+
+    // How much of a transfer is done.
+    function share(done, total) {
+        return percent(wholePercent(done, total));
+    }
+
+    function timeLeft(seconds) {
+        //: Time left; %1 is a length of time, such as "12 min".
+        return qsTr("About %1").arg(duration(60 * Math.max(1, Math.round(seconds / 60))));
+    }
+
     function importFailure(reason) {
         switch (reason) {
         case Shell.DamagedFile:
@@ -569,6 +584,9 @@ QtObject {
         case Shell.CloseFailed:
             //: %1 is the title of a game.
             return qsTr("%1 couldn't be closed").arg(name);
+        case Shell.NotRemoved:
+            //: %1 is the title of a game.
+            return qsTr("%1 couldn't be removed").arg(name);
         case Shell.DiscNotChanged:
             //: The player chose another disc of the open game, which could not be read.
             return qsTr("The disc couldn't be changed");

@@ -13,10 +13,10 @@ WindowContent {
     readonly property bool playing: shell.screen === Shell.Playing || (shell.screen === Shell.QuickAccess && shell.menuOverGame)
     // An index, or -1.
     readonly property int focusedGame: {
-        if (playing || shell.firstBootOpen || shell.installerOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
+        if (playing || shell.firstBootOpen || shell.installerOpen || shell.settingsOpen || shell.addOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
-            return shell.gameAtRow(shell.libraryFocus);
+            return shell.libraryGame;
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 

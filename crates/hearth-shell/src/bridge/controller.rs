@@ -110,6 +110,15 @@ pub mod ffi {
         ImportScreen,
         InstallerScreen,
         ProfilesScreen,
+        AddScreen,
+    }
+
+    /// A row of the page "Add".
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum AddRow {
+        TransfersRow,
+        UsbDriveRow,
     }
 
     /// The round buttons of home: those of its system row, and the current
@@ -118,7 +127,7 @@ pub mod ffi {
     #[namespace = "hearth::Shell"]
     enum SystemButton {
         NoButton,
-        ImportButton,
+        AddButton,
         SettingsButton,
         PowerButton,
         ProfileButton,
@@ -354,6 +363,7 @@ pub mod ffi {
         DetailsOption,
         ButtonsOption,
         CloseOption,
+        RemoveOption,
     }
 
     /// The layout of the buttons of one game.
@@ -452,6 +462,7 @@ pub mod ffi {
         NoDialog,
         SwitchDialog,
         CloseDialog,
+        RemoveGameDialog,
         StopImportDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
@@ -524,6 +535,7 @@ pub mod ffi {
         StartFailed,
         Unresponsive,
         CloseFailed,
+        NotRemoved,
         DiscNotChanged,
         SleepFailed,
         RestartFailed,
@@ -735,6 +747,7 @@ pub mod ffi {
         #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
         #[qproperty(i32, library_games, READ = library_games, NOTIFY = library_games_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
+        #[qproperty(i32, library_game, READ = library_game, NOTIFY = library_game_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
         #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
@@ -836,6 +849,12 @@ pub mod ffi {
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
         #[qproperty(i32, settings_page_focus, READ = settings_page_focus, NOTIFY = settings_page_focus_changed)]
+        #[qproperty(bool, add_open, READ = add_open, NOTIFY = add_changed)]
+        #[qproperty(bool, transfers_open, READ = transfers_open, NOTIFY = add_changed)]
+        #[qproperty(QList_i32, add_rows, READ = add_rows, NOTIFY = add_changed)]
+        #[qproperty(i32, add_focus, READ = add_focus, NOTIFY = add_changed)]
+        #[qproperty(i32, add_new_games, READ = add_new_games, NOTIFY = add_changed)]
+        #[qproperty(QList_QVariant, transfers, READ = transfers, NOTIFY = add_changed)]
         #[qproperty(bool, import_open, READ = import_open, NOTIFY = import_changed)]
         #[qproperty(ImportStep, import_step, READ = import_step, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, import_drives, READ = import_drives, NOTIFY = import_changed)]
@@ -941,6 +960,8 @@ pub mod ffi {
         fn library_tile(self: &ShellController) -> bool;
         fn library_games(self: &ShellController) -> i32;
         fn library_focus(self: &ShellController) -> i32;
+        /// The game at `library_focus`; -1 without one.
+        fn library_game(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
@@ -1153,6 +1174,22 @@ pub mod ffi {
         /// Whether the Settings screen shows, under quick access or not.
         fn settings_open(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
+        /// Whether the page "Add" or its list of transfers shows, under quick
+        /// access or not.
+        fn add_open(self: &ShellController) -> bool;
+        /// Whether the list shows in place of the rows.
+        fn transfers_open(self: &ShellController) -> bool;
+        /// The rows of the page, as `AddRow`.
+        fn add_rows(self: &ShellController) -> QList_i32;
+        /// A position among these rows; -1 while the list shows.
+        fn add_focus(self: &ShellController) -> i32;
+        /// How many new games the USB drives hold; -1 while it is not known.
+        fn add_new_games(self: &ShellController) -> i32;
+        /// The transfers, each `{ title: string, games: int, cover: string, drive:
+        /// string, copied: real, total: real, remaining: int }`: `title` is empty
+        /// for several games, `drive` for a drive without a label, and `remaining`
+        /// is in seconds, -1 while it is not known.
+        fn transfers(self: &ShellController) -> QList_QVariant;
         fn import_open(self: &ShellController) -> bool;
         fn import_step(self: &ShellController) -> ImportStep;
         fn import_drives(self: &ShellController) -> QList_QVariant;
@@ -1365,6 +1402,8 @@ pub mod ffi {
         #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
@@ -1507,6 +1546,8 @@ pub mod ffi {
         #[qsignal]
         fn settings_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn add_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn import_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn profiles_changed(self: Pin<&mut ShellController>);
@@ -1637,6 +1678,9 @@ pub mod ffi {
         /// The title of the game of this index.
         #[qinvokable]
         fn title_name(self: &ShellController, game: i32) -> QString;
+        /// The bytes that the game of this index takes.
+        #[qinvokable]
+        fn title_size(self: &ShellController, game: i32) -> f64;
         /// The cover of the game of this index, a local file; empty for a
         /// game without one.
         #[qinvokable]
@@ -1658,9 +1702,6 @@ pub mod ffi {
         /// number.
         #[qinvokable]
         fn set_default_name(self: Pin<&mut ShellController>, wording: &QString);
-        /// The index of the game at a library row; -1 without one.
-        #[qinvokable]
-        fn game_at_row(self: &ShellController, row: i32) -> i32;
         /// The title of a game found on the drive.
         #[qinvokable]
         fn found_title(self: &ShellController, found: i32) -> QString;
@@ -1804,6 +1845,15 @@ pub mod ffi {
         );
         #[inherit]
         fn end_insert_rows(self: Pin<&mut ShellController>);
+        #[inherit]
+        fn begin_remove_rows(
+            self: Pin<&mut ShellController>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        fn end_remove_rows(self: Pin<&mut ShellController>);
         #[inherit]
         fn index(
             self: &ShellController,

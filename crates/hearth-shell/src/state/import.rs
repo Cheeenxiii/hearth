@@ -2,7 +2,7 @@
 //! steps of the Import screen, and the copy, which goes on while the screen
 //! is closed (`docs/design/content.md`, "Import").
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use hearth_games::GameId;
@@ -73,6 +73,7 @@ pub struct Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copying {
     drive: DriveId,
+    label: Option<String>,
     found: Arc<Found>,
     /// Positions among the games found.
     games: Vec<usize>,
@@ -106,6 +107,11 @@ impl Copying {
 
     pub fn drive(&self) -> DriveId {
         self.drive
+    }
+
+    /// The label of the drive.
+    pub fn label(&self) -> Option<&str> {
+        self.label.as_deref()
     }
 
     /// What the scan that the games were chosen from found.
@@ -266,11 +272,15 @@ pub struct Import {
     visible_lines: usize,
     /// The last scan asked for.
     last_scan: ScanId,
+    /// The games that are leaving the console. The drives wait for them to be
+    /// gone, to be read only once.
+    removing: HashSet<GameId>,
 }
 
 impl Import {
-    /// Asks for a scan of `drive`, which takes the place of any before.
-    fn scan(&mut self, drive: &Drive) -> (Scan, Effect) {
+    /// A scan of `drive`, which takes the place of any before, and what asks
+    /// for it, unless it waits.
+    fn scan(&mut self, drive: &Drive) -> (Scan, Option<Effect>) {
         self.last_scan.0 += 1;
         let id = self.last_scan;
         let effect = Effect::ScanDrive {
@@ -278,6 +288,7 @@ impl Import {
             scan: id,
             mounts: drive.mounts.clone(),
         };
+        let effect = self.removing.is_empty().then_some(effect);
         (Scan::Running { id, files: 0 }, effect)
     }
 
@@ -394,6 +405,15 @@ impl Import {
     /// How many games not yet on the console the drives hold.
     pub fn new_games(&self) -> usize {
         self.drives.iter().map(Source::new_games).sum()
+    }
+
+    /// The same, once no drive is being read; none when no drive could be read,
+    /// nor while an import takes some of them.
+    pub fn counted_new_games(&self) -> Option<usize> {
+        let scans = || self.drives.iter().map(|source| &source.scan);
+        let known = scans().any(|scan| matches!(scan, Scan::Ended(_)))
+            && !scans().any(|scan| matches!(scan, Scan::Running { .. }));
+        (known && self.copying.is_none()).then(|| self.new_games())
     }
 
     /// The files examined so far on the drive being read.
@@ -584,17 +604,17 @@ impl Shell {
         vec![Effect::ReadFreeSpace]
     }
 
-    /// The Import screen gives way to home, under quick access if it is
-    /// open.
+    /// The Import screen gives way to the one that opened it, the page "Add"
+    /// or home, under quick access if it is open.
     fn leave_import(&mut self) {
+        let (screen, under_menu) = if self.add.is_some() {
+            (Screen::Add, MenuOver::Add)
+        } else {
+            (Screen::HOME, MenuOver::HOME)
+        };
         match &mut self.screen {
-            Screen::QuickAccess { over, .. } => {
-                *over = MenuOver::Home {
-                    options: None,
-                    dialog: None,
-                }
-            }
-            screen => *screen = Screen::HOME,
+            Screen::QuickAccess { over, .. } => *over = under_menu,
+            current => *current = screen,
         }
         self.import.close();
     }
@@ -656,6 +676,7 @@ impl Shell {
         };
         self.import.copying = Some(Copying {
             drive: *id,
+            label: self.import.drive().and_then(|drive| drive.label.clone()),
             found: Arc::clone(found),
             games: choice.included.iter().copied().collect(),
             index: 0,
@@ -709,7 +730,7 @@ impl Shell {
                         Scan::Unreadable
                     } else {
                         let (scan, effect) = self.import.scan(&drive);
-                        effects.push(effect);
+                        effects.extend(effect);
                         scan
                     };
                     Source {
@@ -860,7 +881,10 @@ impl Shell {
                     copying.total = total;
                 }
             }
+            // Its removal has yet to come: it goes again.
+            Report::Imported(game) if self.import.removing.contains(&game.id) => {}
             Report::Imported(game) => return self.add_game(game),
+            Report::Removed { id, kept } => return self.game_removed(id, kept),
             Report::Finished(report) => return self.import_ended(report),
         }
         Vec::new()
@@ -873,6 +897,7 @@ impl Shell {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
+        self.close_transfers();
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let imported = report.imported.clone();
@@ -907,13 +932,42 @@ impl Shell {
             };
             self.notify(kind, Subject::Import);
         }
+        self.scan_drives_again()
+    }
+
+    /// A game starts to leave the console: what the drives hold is known again
+    /// once it is gone.
+    pub(super) fn import_removes(&mut self, id: GameId) {
+        self.import.removing.insert(id);
+        if self.import.copying.is_none() {
+            self.scan_drives_again();
+        }
+    }
+
+    /// The removal of a game ended; one that could not go shows again.
+    fn game_removed(&mut self, id: GameId, kept: Option<hearth_library::Game>) -> Vec<Effect> {
+        self.import.removing.remove(&id);
+        if let Some(game) = kept {
+            self.add_game(game);
+            if let Some(game) = self.library.position(&id) {
+                self.notify(NoticeKind::NotRemoved, Subject::Game(game));
+            }
+        }
+        // The end of an import has the drives read again.
+        if self.import.copying.is_some() {
+            return Vec::new();
+        }
+        self.scan_drives_again()
+    }
+
+    fn scan_drives_again(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
         for source in &mut drives {
             if !source.drive.mounts.is_empty() {
                 let (scan, effect) = self.import.scan(&source.drive);
                 source.scan = scan;
-                effects.push(effect);
+                effects.extend(effect);
             }
         }
         self.import.drives = drives;

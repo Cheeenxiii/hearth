@@ -1,6 +1,6 @@
 # 0032: Windows games run in Proton, drawn straight on the compositor
 
-Status: accepted (2026-12-22). Amends [0006](0006-in-house-smithay-compositor.md) and [0016](0016-game-host-draws-around-the-picture.md): the compositor scales and centres a game's window that is not fullscreen, and puts black behind it. For the size of display a game is shown, amended by [0048](0048-what-a-machine-can-run.md).
+Status: accepted (2026-12-22). Amends [0006](0006-in-house-smithay-compositor.md) and [0016](0016-game-host-draws-around-the-picture.md): the compositor scales and centres a game's window that is not fullscreen, and puts black behind it. For the size of display a game is shown, amended by [0048](0048-what-a-machine-can-run.md), and for the pointer by [0056](0056-a-pointer-moved-by-the-controller.md).
 
 ## Context
 PC games come next: Windows games without DRM, offline and with a controller ([ARCHITECTURE.md](../../ARCHITECTURE.md#milestones)). The player must see a game, never Windows. A prototype outside the product code settled two questions: how a Windows game reaches the compositor, and which engine the image ships.
@@ -74,7 +74,7 @@ Vulkan drivers and the libraries of Proton that the image lacks come on top; tho
 - Proton-CachyOS calls its Wayland driver experimental, and Hearth depends on it.
 - A window that is not fullscreen is composed instead of being handed to a display plane, unless the plane can scale it. A fullscreen game can still use one.
 - The cross-fade between home and a game draws home on top both ways, over the opaque game. A game is now several layers (its black, its windows), and each fading over the other would darken its picture for the 250 ms.
-- A game that needs a mouse is not playable: the seat has no pointer.
+- A game that needs a mouse is not playable: the seat has no pointer. [0056](0056-a-pointer-moved-by-the-controller.md) proposes one, after the beta.
 - When a game asks for a smaller display mode, a program that draws with GDI shows a white strip at its right. Direct3D 11 is right. This is a defect of Wine, the same in Proton-CachyOS, where the strip also shows beside a Direct3D 11 picture when the program painted its window with GDI.
 - Unverified: any real GPU, so speed, tearing and direct scan-out; `xdg_toplevel.set_maximized` from a game; Direct3D 12, never run; commercial games, so what Proton's fixes bring is taken from its sources; Direct3D under Proton in the sandbox, whose first frame was not waited for; a change of output during a PC game.
 

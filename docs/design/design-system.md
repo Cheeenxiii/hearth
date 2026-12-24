@@ -119,6 +119,7 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `avatarIcon` | 0.75 | Side of the icon that stands for a missing picture, or of `plus` on "Add a profile", as a share of the disc's width; no unit |
 | `profileAvatar` | 360 | Avatar on a profile's page |
 | `rowHeight`, `rowPadding` | 80, 28 | Rows: least height; padding at the sides |
+| `touchTarget`, `touchSlop` | 80, 24 | [Touch](interaction.md#touch): least side of what a finger takes; how far a tap may move |
 | `iconSize`, `glyphSize` | 48, 48 | Icons in the status bar, at the bottom left of Home, in the quick access bottom row and in notices; button glyphs |
 | `iconRow`, `chevronSize`, `iconGap`, `chevronOffset`, `panelValueMaxWidth` | 44, 36, 20, 12, 230 | Leading icon of a Row; chevrons and the check of a Row; gap between that icon and the label; shift of a chevron to align its stroke with the right edge of values; widest value of a row in a panel |
 | `emptyStateIcon` | 96 | Icon above the title of an empty state; drawn so that its visible stroke, not its box, starts at `marginX` |
@@ -221,7 +222,8 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Use | Name |
 |---|---|
 | Library; Settings > Games | `squares-four` |
-| Import | `download-simple` |
+| Add, on home | `plus` |
+| Transfers; notices of an import | `download-simple` |
 | Controllers (status bar on T4, Home's bottom left, Settings section, pairing row) | `game-controller` |
 | Keyboard, in the row of a device | `keyboard` |
 | Wi-Fi connected (status area) | `wifi-high` |
@@ -239,6 +241,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Quick access: Sleep | `moon` |
 | Quick access: Power | `power` |
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
+| Power menu: Home, to build | `house` |
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Avatar of a profile without a known picture | `user` |
 | Add a profile | `plus` |

@@ -1,6 +1,6 @@
 # 0031: Games of several files: a directory per game, one id over its data, copies that resume
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (ids, `setup/` and updates of what a recipe installs), by [0051](0051-one-place-to-add-games-and-apps.md) (what comes over a network resumes by itself) and by [0054](0054-installers-of-windows-games.md) (a game may have `setup/` and no `content/`)
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md) (ids, `setup/` and updates of what a recipe installs), by [0051](0051-one-place-to-add-games-and-apps.md) (what comes over a network resumes by itself), by [0054](0054-installers-of-windows-games.md) (a game may have `setup/` and no `content/`) and by [0055](0055-updates-and-add-ons-of-imported-games.md) (updates of installed games)
 
 ## Context
 [ADR 0018](0018-game-library.md) stores a game as one file named by its SHA-256. PC games are directories of up to hundreds of gigabytes and tens of thousands of files, some of them laid down by an installer. PlayStation games are a disc in one file (`.chd`) or a `.cue` naming its tracks, sometimes over several discs. The id names the saves of every player ([ADR 0029](0029-player-profiles.md)) and the layout is on every console from the first release, so both are settled before it.
@@ -65,4 +65,4 @@ The size of a game is the sum of its files, everywhere: import list, details, st
 - No version of Hearth has been released, so the database changes without a migration: one written before this record is set aside as a damaged one is, and the games the catalog does not know are imported again.
 
 ## What would change it
-Updates of installed games, which need a rule to replace part of `content/`; games on a second drive (Developer mode and polish), whose directories move whole; single files so large that starting one over is felt.
+Games on a second drive (Developer mode and polish), whose directories move whole; single files so large that starting one over is felt.
