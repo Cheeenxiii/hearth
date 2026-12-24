@@ -922,6 +922,7 @@ impl Screen {
             Self::Home { dialog, .. }
             | Self::Settings { dialog }
             | Self::Installer { dialog }
+            | Self::Add { dialog }
             | Self::Import { dialog }
             | Self::Profiles { dialog }
             | Self::QuickAccess { dialog, .. } => dialog.as_mut(),
@@ -929,7 +930,6 @@ impl Screen {
             | Self::FirstBoot
             | Self::Launching(_)
             | Self::Playing
-            | Self::Add { .. }
             | Self::ShuttingDown => None,
         }
     }

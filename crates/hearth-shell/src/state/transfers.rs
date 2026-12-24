@@ -272,10 +272,10 @@ pub(super) mod tests {
 
     use super::*;
 
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
     /// Transfers through these carriers, as the library gives them.
-    pub(crate) fn asked(carriers: &[Carrier]) -> Result<Vec<Transfer>, Box<dyn std::error::Error>> {
+    pub(crate) fn asked(carriers: &[Carrier]) -> TestResult<Vec<Transfer>> {
         let dir = tempfile::tempdir()?;
         let library = Library::open(
             &dir.path().join("library"),
@@ -299,7 +299,7 @@ pub(super) mod tests {
 
     fn list<const N: usize>(
         carriers: [Carrier; N],
-    ) -> Result<(Transfers, [TransferId; N], Vec<Order>), Box<dyn std::error::Error>> {
+    ) -> TestResult<(Transfers, [TransferId; N], Vec<Order>)> {
         let kept = asked(&carriers)?;
         let ids: Vec<_> = kept.iter().map(|transfer| transfer.id).collect();
         let (transfers, orders) = Transfers::new(kept);
