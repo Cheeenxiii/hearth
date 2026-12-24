@@ -201,7 +201,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: &proton out/mkosi/build/proton
-          key: image-proton-${{ hashFiles('image/proton/install.sh', 'image/proton/licenses.sh') }}
+          key: image-proton-${{ hashFiles('image/proton/*.sh', 'image/proton/patches/*') }}
           restore-keys: image-proton-
 
       - name: Install the pinned Rust toolchain

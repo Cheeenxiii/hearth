@@ -27,7 +27,7 @@ Proton is Wine with patches and libraries for commercial games, and fixes for si
 The `native` variant of Proton-CachyOS (11.0-20261204) ran the test program and OpenTTD through its own `proton` script, without a network, umu, Steam or its runtime. Its fixes for some 460 games, 74 of them from GOG, are inside it. A fix that needs a download is skipped, and the game starts without it. The test program also started under the sandbox options of the game unit, in a virtual machine. That it runs without umu-launcher rests on this prototype: neither its authors nor Heroic promise it.
 
 ## Decision
-- **The image ships Proton-CachyOS in its `native` variant**, pinned and unpatched, without umu-launcher, Steam or its runtime.
+- **The image ships Proton-CachyOS in its `native` variant**, pinned and, but for one module of Wine ([0037](0037-the-engine-for-windows-games.md)), unpatched, without umu-launcher, Steam or its runtime.
 - **It draws on the compositor through its Wayland driver**, with no X server and no second compositor.
 - **The client says what a window is; the compositor never guesses.** For the windows of games:
   - A window that asks for fullscreen has the size of its place, as before.
