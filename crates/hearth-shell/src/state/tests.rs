@@ -9823,6 +9823,12 @@ fn the_player_sets_the_clock_only_while_the_network_does_not() -> TestResult {
     console.edit_date();
     console.input(Input::NetworkTime(true));
     assert_eq!(console.shell.editor(), None, "the edited value is dropped");
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(
+        console.shell.notices().is_empty(),
+        "that A was meant to keep the value"
+    );
+    console.wait(GRACE_MS);
 
     for row in [ClockRow::Date, ClockRow::Time] {
         console.focus_clock_row(row);
@@ -9835,6 +9841,7 @@ fn the_player_sets_the_clock_only_while_the_network_does_not() -> TestResult {
     assert_eq!(console.shell.editor(), None);
 
     console.input(by_cable(WiredLink::Unplugged));
+    console.wait(GRACE_MS);
     console.press(Action::Up);
     console.edit_date();
     Ok(())
