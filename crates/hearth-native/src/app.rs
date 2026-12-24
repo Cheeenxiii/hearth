@@ -2,7 +2,7 @@
 //! their end, and its control.
 
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::rc::Rc;
 use std::time::Duration;
@@ -130,6 +130,13 @@ impl App {
                 [&run.content_dir, self.saves.path(), &cache, &runtime]
                     .into_iter()
                     .try_for_each(|directory| self.mounts.hide(directory))
+            })
+            .and_then(|()| {
+                if recipe.network {
+                    self.mounts
+                        .bind(Path::new("/dev/null"), &network::socket()?)?;
+                }
+                Ok(())
             })
             .map_err(|error| Failure {
                 status: match SaveError::of(&error) {

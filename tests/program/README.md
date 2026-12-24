@@ -17,5 +17,7 @@ without it. It then shows a white window and plays until it is stopped. The
 
 It plays a tone of 440 Hz as long as it runs, for the harness to hear. It ends
 if PipeWire shows it anything but the outputs and what a stream needs, lets it
-change them, or lets it be an output itself. Of the
-image, it uses only what [recipes can count on](../../protocols/recipe-offers.txt).
+change them, or lets it be an output itself. It also ends if its network does not lead
+to the server of the harness and the resolver, or leads to a loopback address of the console.
+
+Of the image, it uses only what [recipes can count on](../../protocols/recipe-offers.txt).

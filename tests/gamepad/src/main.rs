@@ -11,6 +11,7 @@ mod controller;
 mod drive;
 mod gadget;
 mod journal;
+mod listeners;
 mod recording;
 mod xpad;
 
@@ -296,6 +297,7 @@ fn drive(handheld: bool, command: Mode) -> Result<Controller> {
         Mode::NativeGame { recording } => {
             let recording = read(&recording)?;
             let mut driver = Driver::start_with_drive(handheld)?;
+            listeners::ensure_none()?;
             driver.install_program()?;
             play_in_turn(&mut driver, &recording)?;
             driver

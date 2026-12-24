@@ -201,7 +201,8 @@ impl Mounts {
         Ok(())
     }
 
-    /// Shows the directory `source` at `target` too, as it is mounted there.
+    /// Shows the file or the directory `source` at `target` too, as it is mounted
+    /// there.
     pub fn bind(&mut self, source: &Path, target: &Path) -> anyhow::Result<()> {
         let mount = || -> rustix::io::Result<()> {
             let flags = OpenTreeFlags::OPEN_TREE_CLONE | OpenTreeFlags::OPEN_TREE_CLOEXEC;
