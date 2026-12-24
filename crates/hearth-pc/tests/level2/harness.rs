@@ -92,8 +92,48 @@ impl Console {
         self.start(player)
     }
 
+    /// Runs the installer `script`, made with the tool `kind`, and returns the
+    /// engine's exit status. What it leaves is in `staging`.
+    pub fn install(&mut self, kind: &str, script: &str) -> anyhow::Result<Option<i32>> {
+        self.units += 1;
+        let runtime = self.path(format!("unit-{}", self.units));
+        for directory in [&runtime, &self.path("drive"), &self.path("staging")] {
+            fs::create_dir_all(directory)?;
+        }
+        let installer = self.path("drive/setup quest.exe");
+        fs::write(&installer, format!("MZ=\n{script}"))?;
+        let status = Command::new(env!("CARGO_BIN_EXE_hearth-pc"))
+            .args(["install", "--kind", kind, "--proton"])
+            .arg(self.path("proton"))
+            .arg("--staging-dir")
+            .arg(self.path("staging"))
+            .arg(installer)
+            .env("RUNTIME_DIRECTORY", &runtime)
+            .env("CACHE_DIRECTORY", self.path("cache"))
+            .env("WAYLAND_DISPLAY", "a compositor out of reach")
+            .env("HEARTH_TEST_LOG", self.path("log"))
+            .env_remove("JOURNAL_STREAM")
+            .status()?;
+        Ok(status.code())
+    }
+
     /// Starts what is in the game's `bin/game.exe`.
     pub fn start(&mut self, player: &str) -> anyhow::Result<Game> {
+        self.start_in("content", "bin/game.exe", player, false)
+    }
+
+    /// Starts `program` of what an installer left.
+    pub fn start_installed(&mut self, program: &str, player: &str) -> anyhow::Result<Game> {
+        self.start_in("staging/setup", program, player, true)
+    }
+
+    fn start_in(
+        &mut self,
+        files: &str,
+        program: &str,
+        player: &str,
+        installed: bool,
+    ) -> anyhow::Result<Game> {
         self.units += 1;
         let runtime = self.path(format!("unit-{}", self.units));
         fs::create_dir(&runtime)?;
@@ -109,8 +149,9 @@ impl Console {
             .arg("--save-dir")
             .arg(saves)
             .arg("--content-dir")
-            .arg(self.path("content"))
-            .arg(self.path("content/bin/game.exe"))
+            .arg(self.path(files))
+            .args(["--installed", &installed.to_string()])
+            .arg(self.path(files).join(program))
             .env("RUNTIME_DIRECTORY", &runtime)
             .env("CACHE_DIRECTORY", self.path("cache"))
             .env("WAYLAND_DISPLAY", runtime.join("wayland"))

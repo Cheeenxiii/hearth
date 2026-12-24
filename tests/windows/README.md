@@ -1,7 +1,10 @@
 # Windows test game
 
 A Windows program written for this repository, built by
-`cargo xtask test-windows-game` with `x86_64-w64-mingw32-gcc`.
+`cargo xtask test-windows-game` with `x86_64-w64-mingw32-gcc`. The same command
+makes its installer from `game.wxs`, with the `wixl` of msitools: an MSI package
+that puts the program and a file in a folder of its own, and a shortcut in the
+Start menu.
 
 It draws a white picture with Direct3D 11, through shaders of its own, and plays
 until it is stopped. Without a Vulkan driver, it ends at once. The `games` and

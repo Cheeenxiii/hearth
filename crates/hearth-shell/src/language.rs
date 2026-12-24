@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use async_channel::Receiver;
 use async_io::Timer;
 use futures_util::StreamExt;
+use hearth_games::Games;
 use hearth_system::bus::{RECONNECT_AFTER, system};
 use hearth_system::locale::{self, localed};
 use tracing::{error, info};
@@ -94,12 +95,18 @@ pub async fn current() -> zbus::Result<Language> {
     read(&localed(&system().await?).await?).await
 }
 
-/// Gives the system the languages asked for, and reports whether it took each.
-pub async fn serve(choices: Receiver<Language>, report: impl Fn(Language, bool)) {
+/// Gives the system the languages asked for, and the games started after, and reports whether
+/// the system took each.
+pub async fn serve(choices: Receiver<Language>, games: Games, report: impl Fn(Language, bool)) {
     while let Ok(language) = choices.recv().await {
         let done = set(language).await.inspect_err(|error| {
             error!(language = language.locale(), %error, "cannot set the system locale");
         });
+        if done.is_ok()
+            && let Err(error) = games.set_locale(&system_locale(language)).await
+        {
+            error!(language = language.locale(), %error, "cannot set the locale of the games");
+        }
         report(language, done.is_ok());
     }
 }
@@ -108,8 +115,12 @@ async fn set(language: Language) -> zbus::Result<()> {
     choose(&localed(&system().await?).await?, language).await
 }
 
+fn system_locale(language: Language) -> String {
+    format!("{}.UTF-8", language.locale())
+}
+
 async fn choose(localed: &zbus::Proxy<'_>, language: Language) -> zbus::Result<()> {
-    let locale = [format!("LANG={}.UTF-8", language.locale())];
+    let locale = [format!("LANG={}", system_locale(language))];
     let interactive = false;
     localed
         .call_method("SetLocale", &(&locale[..], interactive))

@@ -1,6 +1,7 @@
 description = "Steam Deck OLED (Galileo)"
 cpu = "EPYC-Rome,vendor=AuthenticAMD"
 controllers = 1
+touch_screen = true
 
 [dmi]
 sys_vendor = "Valve"

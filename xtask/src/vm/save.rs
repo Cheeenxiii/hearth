@@ -21,16 +21,16 @@ const SECONDS: usize = 8;
 const PRESSES: usize = 12;
 
 /// Length of `tests/gamepad/recordings/play.rec`, and the buttons it presses.
-const RECORDING_SECONDS: u32 = 27;
+pub const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
 
 /// Ticks of `tests/windows/game.c`, which adds a byte to `played` at each.
 const TICKS_PER_SECOND: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
-struct Save {
+pub struct Save {
     boots: u32,
-    seconds: u32,
+    pub seconds: u32,
     presses: u32,
 }
 
@@ -51,9 +51,9 @@ impl Save {
         })
     }
 
-    fn read(saves: &Path) -> Result<Self> {
-        let game = one_game(saves)?;
-        hearth_test_save::saved_ram(&game)
+    /// Reads the save that the test ROM left in `game`, its save directory.
+    pub fn read(game: &Path) -> Result<Self> {
+        hearth_test_save::saved_ram(game)
             .as_deref()
             .and_then(Self::parse)
             .with_context(|| format!("{} holds no save of the test ROM", game.display()))
@@ -73,7 +73,7 @@ impl Save {
             }
         };
         Ok(Self {
-            boots: length(hearth_test_save::windows_picture(&game))?,
+            boots: length(hearth_test_save::installed_windows_picture(&game))?,
             seconds: length(hearth_test_save::windows_data(&game, "played"))? / TICKS_PER_SECOND,
             presses: length(hearth_test_save::windows_data(&game, "presses"))?,
         })
@@ -82,7 +82,7 @@ impl Save {
     /// Checks that the game started `starts` times and was played with the recording for
     /// `played` seconds. It must have run for nine tenths of them and seen nine tenths of the
     /// presses, which leaves room for a slow virtual machine.
-    fn check(&self, starts: u32, played: u32) -> Result<()> {
+    pub fn check(&self, starts: u32, played: u32) -> Result<()> {
         if self.boots != starts {
             bail!("the save tells of {} starts, expected {starts}", self.boots);
         }
@@ -140,7 +140,7 @@ fn played(scenario: Scenario) -> u32 {
 pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
     let (save, starts) = match scenario {
         Scenario::WindowsGame => (Save::read_windows(saves)?, 2),
-        _ => (Save::read(saves)?, 1),
+        _ => (Save::read(&one_game(saves)?)?, 1),
     };
     save.check(starts, played(scenario))?;
     Ok(save.seconds)
@@ -209,7 +209,8 @@ mod tests {
     #[test]
     fn exactly_one_game_must_have_a_save() -> Result<()> {
         let saves = tempfile::tempdir()?;
-        let error = |dir: &Path| Save::read(dir).err().map(|error| error.to_string());
+        let read = |saves: &Path| one_game(saves).and_then(|game| Save::read(&game));
+        let error = |saves: &Path| read(saves).err().map(|error| error.to_string());
         let none = Some("0 games have saves, expected one".to_owned());
         assert_eq!(error(saves.path()), none);
         fs::create_dir(saves.path().join(".removed"))?;
@@ -227,7 +228,7 @@ mod tests {
             error(saves.path()).as_deref(),
             Some("2 games have saves, expected one")
         );
-        assert!(Save::read(&saves.path().join("missing")).is_err());
+        assert!(read(&saves.path().join("missing")).is_err());
         Ok(())
     }
 }

@@ -6,6 +6,7 @@ mod guest;
 mod journal;
 mod output;
 mod picture;
+mod players;
 mod power;
 mod qemu;
 mod qmp;
@@ -16,6 +17,7 @@ mod save;
 mod scenario;
 mod sound;
 mod television;
+mod touch;
 mod twin;
 
 use std::fs::{self, File};
@@ -46,7 +48,7 @@ use self::sound::Sound;
 use self::television::Television;
 use self::twin::{TWINS_DIR, Twin};
 use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
-use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
+use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error, text_entry};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -251,6 +253,11 @@ impl ResultsDir {
     /// What the sound card played.
     fn sound(&self) -> PathBuf {
         self.0.join("sound.wav")
+    }
+
+    /// File that tells the guest that the finger it asked for has left the screen.
+    fn touched(&self) -> PathBuf {
+        self.guest().join("touched")
     }
 
     /// Removable USB drive of the scenarios that plug one in.
@@ -470,6 +477,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         None
     };
 
+    let touch_screen = twin
+        .as_ref()
+        .filter(|twin| twin.touch_screen)
+        .and_then(|_| output::built_in(&outputs));
+    ensure!(
+        touch_screen.is_some() || !args.scenario.touches(),
+        "the {} scenario needs a twin with a touch screen",
+        args.scenario
+    );
+
     let image = args
         .image
         .clone()
@@ -613,6 +630,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         cable: wireless || release.is_some(),
         release: release.as_ref().map(|release| release.command.as_str()),
         keyboard,
+        touch_screen: touch_screen.is_some(),
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,
@@ -685,6 +703,16 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 .as_mut()
                 .context("the scenario leaves the television plugged in")?
                 .plug(request == Request::PlugTelevision),
+            Request::Touch { row, column } => {
+                let output = touch_screen.context("the machine has no touch screen")?;
+                let point = text_entry::cell_centre(output.logical_size(), (row, column));
+                let mut qmp = Qmp::connect(&results.qmp_socket())?;
+                touch::tap(&mut qmp, output, point)?;
+                let touched = results.touched();
+                File::create(&touched)
+                    .map(drop)
+                    .with_context(|| format!("failed to create {}", touched.display()))
+            }
         },
     )?;
 
@@ -762,7 +790,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
                 let plays = args.scenario.plays();
-                plays.then(|| observations.play.check_power_off()).flatten()
+                let starts = args.scenario.game_starts();
+                plays
+                    .then(|| observations.play.check_power_off(starts))
+                    .flatten()
             })
             .or_else(|| {
                 let sound = sound.as_ref()?;
@@ -975,7 +1006,10 @@ fn check_played(
     play: &scenario::Play,
     sound: &Result<Sound>,
 ) -> Result<()> {
-    let ran = save::check(scenario, &results.guest_saves())?;
+    let ran = match scenario {
+        Scenario::Profiles => players::check(&results.guest())?,
+        _ => save::check(scenario, &results.guest_saves())?,
+    };
     match sound {
         Ok(sound) => sound.check(ran, play.games_resumed),
         Err(err) => bail!("no sound was recorded: {err:#}"),

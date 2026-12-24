@@ -14,6 +14,8 @@ use crate::recording::Recording;
 
 const HOME_SHOWN: Event = shell("home shown");
 const GAME_LAUNCHED: Event = shell("game launched");
+/// The unit of the game is gone.
+const GAME_ENDED: Event = shell("game ended");
 const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
 const DRIVE_READ: Event = shell("USB drive read");
@@ -167,6 +169,8 @@ const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits for a step the shell or the game host takes on a press.
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
+/// Waits until the games of a drive are imported, the installer of one run to its end.
+const IMPORT_TIMEOUT: Duration = Duration::from_secs(300);
 /// Waits until the first Windows game of a console is in front.
 const WINDOWS_START_TIMEOUT: Duration = Duration::from_secs(300);
 /// Waits until an update is written to the disk.
@@ -179,6 +183,15 @@ const REST_TIME: Duration = Duration::from_secs(2);
 /// The drive of a PlayStation takes some six seconds to start and to read what the game of two
 /// discs shows; this leaves room for a slow machine.
 const DISC_READ_TIME: Duration = Duration::from_secs(15);
+/// Characters of the name a profile starts with, "Profile <n>".
+const DEFAULT_NAME_LENGTH: usize = 9;
+/// Keys of the on-screen keyboard in QWERTY, by row and column from its top left corner.
+const BACKSPACE: Key = (0, 10);
+const E: Key = (1, 2);
+const O: Key = (1, 8);
+const Z: Key = (3, 2);
+const DONE: Key = (4, 10);
+
 /// More than a list of the settings holds, so that Down as many times ends on its last item.
 const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -186,6 +199,11 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// Directory shared with the harness, which creates `captured-<name>` there once it has
 /// taken the picture that `capture <name>` asked for.
 const RESULTS_DIR: &str = "/run/hearthvm";
+/// File that it creates there once a finger has pressed the key that `touch <row> <column>`
+/// asked for.
+const TOUCHED: &str = "touched";
+
+type Key = (u8, u8);
 
 pub struct Driver {
     controller: Controller,
@@ -327,7 +345,8 @@ impl Driver {
         self.capture("import")?;
         // Every new game is chosen, and the button that imports them has the focus.
         self.controller.press(Press::A)?;
-        self.wait(&[IMPORT_FINISHED])?;
+        println!("waiting for: {}", IMPORT_FINISHED.message);
+        self.journal.wait(&[IMPORT_FINISHED], IMPORT_TIMEOUT)?;
         self.capture("import-done")?;
         // OK.
         self.controller.press(Press::A)?;
@@ -408,6 +427,66 @@ impl Driver {
         self.capture("disc-menu")?;
         self.controller.press(Press::A)?;
         self.wait(&[INPUT_TO_GAME, DISC_CHANGED])
+    }
+
+    /// From home, calls the current profile "Ada", with the gamepad alone.
+    pub fn name_the_first_player(&mut self) -> Result<()> {
+        // The profile button is over the recent row, and the name is the first row of the page.
+        self.press_all(&[Press::Up, Press::A, Press::Y, Press::A])?;
+        self.capture("name-to-change")?;
+        self.press_all(&[Press::X; DEFAULT_NAME_LENGTH])?;
+        // From G, along its row: A, D and A.
+        self.press_all(&[Press::Left; 4])?;
+        self.press_all(&[Press::A, Press::Right, Press::Right, Press::A])?;
+        self.press_all(&[Press::Left, Press::Left, Press::A])?;
+        self.capture("name-by-controller")?;
+        // To Profiles, then to home.
+        self.press_all(&[Press::Menu, Press::B, Press::B, Press::Down])
+    }
+
+    /// From home, adds a second profile with the second picture, and calls it "Zoe" with a
+    /// finger.
+    pub fn add_a_player_by_touch(&mut self) -> Result<()> {
+        self.press_all(&[Press::Up, Press::A, Press::Right, Press::A])?;
+        self.capture("profile-pictures")?;
+        self.press_all(&[Press::Right, Press::A])?;
+        self.capture("profile-added")?;
+        for _ in 0..DEFAULT_NAME_LENGTH {
+            self.touch(BACKSPACE)?;
+        }
+        for key in [Z, O, E] {
+            self.touch(key)?;
+        }
+        self.capture("name-by-touch")?;
+        self.touch(DONE)?;
+        self.capture("profiles")?;
+        self.press_all(&[Press::B, Press::Down])
+    }
+
+    /// As `launch_first_game`, on a console with several profiles, which asks who plays: the
+    /// current one has the focus. `picture` names the picture of the question.
+    pub fn launch_as_current_player(&mut self, picture: &str) -> Result<()> {
+        self.controller.press(Press::A)?;
+        self.capture(picture)?;
+        self.launch_first_game()
+    }
+
+    /// From the game to the home of the profile that is beside the current one on Profiles,
+    /// which closes the game.
+    pub fn change_player(&mut self, side: Press) -> Result<()> {
+        self.controller.press(Press::Home)?;
+        self.wait(&[self.engine.paused(), HOME_SHOWN, INPUT_TO_SHELL])?;
+        // On the dialog that asks to close the game, Cancel has the focus.
+        self.press_all(&[Press::Up, Press::A, side, Press::A, Press::Right, Press::A])?;
+        self.wait(&[GAME_ENDED])?;
+        // The shell then stores the time played and the profile, and home shows.
+        thread::sleep(REST_TIME);
+        Ok(())
+    }
+
+    /// Has the harness press `key` of the on-screen keyboard with a finger.
+    fn touch(&mut self, (row, column): Key) -> Result<()> {
+        self.ask(&format!("touch {row} {column}"), TOUCHED)
     }
 
     /// As `capture`, once the game has read the disc in the drive.
@@ -529,19 +608,24 @@ impl Driver {
     /// Has the harness take a picture of the screen, once at rest, under `name`.
     fn capture(&mut self, name: &str) -> Result<()> {
         thread::sleep(REST_TIME);
-        let captured = Path::new(RESULTS_DIR).join(format!("captured-{name}"));
-        // The picture that an earlier boot asked for.
-        match fs::remove_file(&captured) {
+        self.ask(&format!("capture {name}"), &format!("captured-{name}"))
+    }
+
+    /// Asks the harness for `request`, and waits until it creates the file `answer`.
+    fn ask(&self, request: &str, answer: &str) -> Result<()> {
+        let answer = Path::new(RESULTS_DIR).join(answer);
+        // The answer to an earlier request.
+        match fs::remove_file(&answer) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => {
-                return Err(err).with_context(|| format!("removing {}", captured.display()));
+                return Err(err).with_context(|| format!("removing {}", answer.display()));
             }
             _ => {}
         }
-        println!("capture {name}");
+        println!("{request}");
         let deadline = Instant::now() + STEP_TIMEOUT;
-        while !captured.exists() {
+        while !answer.exists() {
             if Instant::now() >= deadline {
-                bail!("the harness took no picture of {name} within {STEP_TIMEOUT:?}");
+                bail!("the harness did not answer `{request}` within {STEP_TIMEOUT:?}");
             }
             thread::sleep(POLL_INTERVAL);
         }

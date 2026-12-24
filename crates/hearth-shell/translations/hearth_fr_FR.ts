@@ -720,9 +720,9 @@
         <translation>Préparer une clé USB</translation>
     </message>
     <message>
-        <source>Hearth takes .hearth packages, whole folders of Windows games, and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
+        <source>Hearth takes .hearth packages, whole folders or installers of Windows games, and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.</source>
         <extracomment>%1 is a list of file name extensions: &quot;.sfc, .md&quot;.</extracomment>
-        <translation>Hearth accepte les paquets .hearth, les dossiers entiers de jeux Windows et les fichiers de jeu suivants&#xa0;: %1. Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
+        <translation>Hearth accepte les paquets .hearth, les dossiers entiers ou les programmes d’installation de jeux Windows, et les fichiers de jeu suivants&#xa0;: %1. Pour afficher une jaquette, placez à côté du jeu une image PNG ou JPEG du même nom.</translation>
     </message>
     <message>
         <source>On a computer, format the drive as exFAT or FAT32.</source>
@@ -2102,6 +2102,10 @@
     <message>
         <source>Encrypted game</source>
         <translation>Jeu chiffré</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be installed</source>
+        <translation>Installation impossible</translation>
     </message>
     <message>
         <source>Couldn&apos;t be read</source>

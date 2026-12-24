@@ -167,7 +167,7 @@ jobs:
       - uses: ./.github/actions/arch-snapshot
         with:
           packages: >-
-            rustup gcc arm-none-eabi-gcc mingw-w64-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
+            rustup gcc arm-none-eabi-gcc mingw-w64-gcc msitools jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
             qemu-img edk2-ovmf virt-firmware hostapd iw busybox bluez-utils vulkan-swrast
 
@@ -250,7 +250,7 @@ jobs:
           install -D --mode=0755 "$executable" out/payload/hearth-games-systemd
           cargo --locked xtask test-windows-game
           install -D --mode=0644 out/windows/hearth-test.exe "out/payload/windows/Hearth Test/hearth-test.exe"
-          install -D --mode=0644 tests/windows/README.md "out/payload/windows/Hearth Test/data/readme.txt"
+          install -D --mode=0644 "out/windows/Hearth Test Setup.msi" "out/payload/windows-installer/Hearth Test Setup.msi"
           # Direct3D needs Vulkan, for which the image has drivers for graphics processors only.
           install -D --mode=0644 /usr/lib/libvulkan_lvp.so out/payload/libvulkan_lvp.so
 
@@ -319,6 +319,10 @@ jobs:
       - name: Games are imported from a USB drive with a gamepad, then played, with 1 GB of memory
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin steam-deck-lcd --scenario import --label import --memory 1024 --payload out/payload --timeout 600
+
+      - name: Two players are named with a gamepad and by touch, and each keep their save and history of a game
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-lcd --scenario profiles --label profiles --payload out/payload --timeout 600
 
       - name: The shell is killed during play and the game carries on
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
@@ -447,7 +451,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 600
 
-      - name: A Windows game is imported from a USB drive with a gamepad, played, and finds its save after a restart
+      - name: A Windows game is installed from a USB drive with a gamepad, played, and finds its save after a restart
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario windows-game --label windows-game --payload out/payload --timeout 600
 
