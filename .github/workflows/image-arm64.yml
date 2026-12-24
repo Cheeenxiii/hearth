@@ -11,6 +11,8 @@ on:
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-0eslv2]
 
 concurrency:
   group: image-arm64-${{ github.ref }}
@@ -33,7 +35,7 @@ jobs:
       packages: read
     container:
       # The packages of the date in image/mkosi.conf.d/arm64.
-      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:5469b50eac7d2c286d1a1f835742f9cce387344c4611091b950944c2cc40cce6
+      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:793c6a7d088c97e5266e2bf5462d7db6d108f70ffb224841474a7efc4bc25f1a
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
