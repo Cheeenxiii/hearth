@@ -1650,6 +1650,7 @@ dependencies = [
  "toml",
  "tracing",
  "zbus 6.8.0",
+ "zip",
 ]
 
 [[package]]
@@ -1733,6 +1734,19 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "hearth-test-program"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "evdev",
+ "pipewire",
+ "rustix 1.1.6",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
@@ -4012,6 +4026,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "spdx",
  "tempfile",
  "toml",

@@ -1,12 +1,13 @@
 //! Reading `.hearth-recipe` files: ZIP archives that hold a recipe, its cover and a few
 //! files of its own (`protocols/recipe.md`).
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::path::Path;
 
 use hearth_games::is_storable;
 use hearth_recipe::{Layer, LayerPath, RECIPE, Recipe, RecipeError};
+use sha2::{Digest, Sha256};
 
 use crate::cover::{ArtFormat, COVER_LIMIT};
 use crate::files::go_together;
@@ -74,6 +75,23 @@ impl RecipeFile {
 /// Reads the recipe in the file at `path`, and checks what the file holds beside it.
 pub fn read_recipe(path: &Path) -> Result<Recipe, RecipeFileError> {
     Ok(open(path)?.recipe)
+}
+
+/// The recipe in the file at `path`, and the SHA-256 of the whole file.
+pub(crate) fn read_with_digest(path: &Path) -> Result<(Recipe, [u8; 32]), RecipeFileError> {
+    let recipe = read_recipe(path)?;
+    let mut whole = Vec::new();
+    File::open(path)?.take(FILE_LIMIT).read_to_end(&mut whole)?;
+    Ok((recipe, Sha256::digest(whole).into()))
+}
+
+/// The cover in the recipe file at `path`, whose recipe was read before.
+pub(crate) fn read_cover(path: &Path) -> Result<Option<Vec<u8>>, RecipeFileError> {
+    let mut file = open(path)?;
+    let cover = file.recipe.cover.as_ref();
+    cover
+        .map(|cover| read_entry(&mut file.archive, cover, COVER_LIMIT))
+        .transpose()
 }
 
 pub(crate) fn open(path: &Path) -> Result<RecipeFile, RecipeFileError> {

@@ -16,7 +16,7 @@ use crate::library::{Result, sync_dir};
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults) and in SQL the SQLite of the previous version parses,
 /// so that a version rolled back to reads and writes a database a newer version created.
-const SCHEMA: i64 = 4;
+const SCHEMA: i64 = 5;
 
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
@@ -27,6 +27,9 @@ const SCHEMA: i64 = 4;
 ///
 /// `installed` is about the console's own storage. A game on a drive is in `drive_games`
 /// instead, and a version that knows no drive sees one that was removed.
+///
+/// `transfers` never gives an id twice, since partial files are named after it, unless a repair
+/// lost the last rows.
 ///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
@@ -101,6 +104,20 @@ CREATE TABLE IF NOT EXISTS plays (
     last_played INTEGER,
     PRIMARY KEY (profile, game)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS transfers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    cover BLOB,
+    origin TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    carrier TEXT NOT NULL,
+    resumable INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    received INTEGER NOT NULL DEFAULT 0,
+    to_write INTEGER NOT NULL,
+    hold TEXT,
+    drive TEXT
+) STRICT;
 ";
 
 /// A table as this version reads it.
@@ -156,6 +173,11 @@ const TABLES: &[Table] = &[
     Table {
         name: "plays",
         columns: "profile, game, favourite, play_seconds, last_played",
+    },
+    Table {
+        name: "transfers",
+        columns: "id, title, cover, origin, subject, carrier, resumable, size, received, \
+                  to_write, hold, drive",
     },
 ];
 

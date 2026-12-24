@@ -15,6 +15,8 @@ Item {
     // A Phosphor name, over the title of an empty state or of a failure.
     property string icon: ""
     required property string title
+    // For a title that is a name, which can be longer than the band is high.
+    property alias titleLines: title.maximumLineCount
     property string body: ""
     // What the body adds, when something must be put right.
     property string warning: ""
@@ -57,10 +59,13 @@ Item {
             }
 
             UiText {
+                id: title
+
                 width: parent.width
                 metrics: root.metrics
                 textStyle: UiText.Display
                 wrapMode: Text.Wrap
+                elide: Text.ElideRight
                 text: root.title
             }
 

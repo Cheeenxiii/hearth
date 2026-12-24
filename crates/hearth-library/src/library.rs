@@ -197,6 +197,8 @@ pub struct Library {
     pub(crate) import_lock: Mutex<()>,
     /// An import runs.
     pub(crate) importing: AtomicBool,
+    /// Bytes that it has still to copy.
+    pub(crate) import_left: Mutex<(Place, u64)>,
     /// Held while a game directory moves into or out of `games/` with its row, so that an
     /// import and a removal of the same game, or of a save of it, never interleave.
     pub(crate) commit_lock: Mutex<()>,
@@ -237,6 +239,7 @@ impl Library {
             drives: Mutex::default(),
             import_lock: Mutex::new(()),
             importing: AtomicBool::new(false),
+            import_left: Mutex::default(),
             commit_lock: Mutex::new(()),
             saves_lock: Mutex::new(()),
         };

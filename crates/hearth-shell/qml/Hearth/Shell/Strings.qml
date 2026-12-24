@@ -78,6 +78,59 @@ QtObject {
         return percent(wholePercent(done, total));
     }
 
+    // How many games and apps a drive brings from recipes.
+    function toInstall(count) {
+        //: Games and apps on a USB drive that the console can install.
+        return qsTr("%Ln to install", "", count);
+    }
+
+    // Where an import comes from.
+    function drive(label) {
+        //: Where a transfer comes from: %1 is the name of the USB drive.
+        return label !== "" ? qsTr("USB drive “%1”").arg(label) : qsTr("USB drive");
+    }
+
+    // Whether a transfer goes on only once the player does something.
+    function transferNeedsPlayer(state) {
+        return state >= Shell.TransferNeedsFiles;
+    }
+
+    // What becomes of a transfer, as `ShellController.transfers` has it.
+    function transferState(transfer) {
+        switch (transfer.state) {
+        case Shell.TransferWaiting:
+            //: A download that waits for the one before it.
+            return qsTr("Waiting");
+        case Shell.TransferWaitingForNetwork:
+            return qsTr("Waiting for the network");
+        case Shell.TransferPaused:
+            //: A download that the player paused; %1 is the percentage done.
+            return qsTr("Paused · %1").arg(share(transfer.copied, transfer.total));
+        case Shell.TransferInstalling:
+            return qsTr("Installing");
+        case Shell.TransferNeedsFiles:
+            //: Another set of files than those that the player chose is needed to go on.
+            return qsTr("Needs other files");
+        case Shell.TransferNeedsDrive:
+            return qsTr("Needs the drive it was asked from");
+        case Shell.TransferNeedsGamesDrive:
+            //: The drive that keeps games, where a transfer goes.
+            return qsTr("Needs the drive where it goes");
+        case Shell.TransferDamaged:
+            return qsTr("Damaged file");
+        case Shell.TransferTooLarge:
+            return qsTr("Not enough space");
+        case Shell.TransferTooRecent:
+            return qsTr("Needs a newer Hearth");
+        case Shell.TransferDriveUnreadable:
+            return qsTr("The drive can't be read");
+        case Shell.TransferNotPrepared:
+            return qsTr("Couldn't be prepared");
+        default:
+            return share(transfer.copied, transfer.total);
+        }
+    }
+
     function timeLeft(seconds) {
         //: Time left; %1 is a length of time, such as "12 min".
         return qsTr("About %1").arg(duration(60 * Math.max(1, Math.round(seconds / 60))));
@@ -522,6 +575,12 @@ QtObject {
         switch (kind) {
         case Shell.GamesToImport:
             return count > 0 ? qsTr("USB drive connected · %Ln games to import", "", count) : qsTr("USB drive connected · no new games");
+        case Shell.ProgramFound:
+            //: %1 is the title of a game or an app that the USB drive installs.
+            return qsTr("USB drive connected · %1").arg(name);
+        case Shell.ProgramsToInstall:
+            //: %1 counts games and apps, such as "3 to install".
+            return qsTr("USB drive connected · %1").arg(toInstall(count));
         case Shell.NoGamesFound:
             return qsTr("USB drive connected · no games found");
         case Shell.DriveUnreadable:
@@ -538,12 +597,45 @@ QtObject {
                 return qsTr("%Ln games not imported", "", others);
             //: %Ln games are on the console; %L1 others are not.
             return qsTr("%Ln games imported · %L1 not imported", "", count).arg(others);
+        case Shell.TransferAdded:
+            //: %1 is the title of a game or an app that was downloaded: it is on the console.
+            return qsTr("%1 was added").arg(name);
+        case Shell.TransferNeedsPlayer:
+            //: %1 is the title of a game or an app whose installation waits for the player.
+            return qsTr("%1 needs you to continue").arg(name);
+        case Shell.TransferFailed:
+            //: %1 is the title of a game or an app.
+            return qsTr("%1 couldn't be added").arg(name);
         case Shell.NotEnoughSpace:
             return qsTr("Not enough space for these games");
         case Shell.NothingSelected:
             return qsTr("Include a game to import it");
         case Shell.GameBeyondConsole:
             return qsTr("This console can't run this game");
+        case Shell.RecipeBusy:
+            return qsTr("The USB drive is being read");
+        case Shell.RecipeUnreadable:
+            return qsTr("The USB drive can't be read");
+        case Shell.RecipeLacksDownload:
+            //: %1 is the name of a file that must be on the USB drive.
+            return qsTr("The USB drive lacks the file %1").arg(name);
+        case Shell.RecipeLacksFile:
+            //: %1 describes a file that the player owns, such as "Your copy of the game".
+            return qsTr("A file is missing: %1").arg(name);
+        case Shell.RecipeUnderWay:
+            return qsTr("Already in the transfers");
+        case Shell.RecipeInstalled:
+            return qsTr("Already on the console");
+        case Shell.RecipeOtherKind:
+            //: An app cannot take the place of a game, nor a game that of an app.
+            return qsTr("It can't replace what the console has under the same name");
+        case Shell.RecipeOpen:
+            return qsTr("Close it before you replace it");
+        case Shell.NothingToSupply:
+            return qsTr("There is no such file on the USB drive or the console");
+        case Shell.BeingInstalled:
+            //: %1 is the title of a game or an app.
+            return qsTr("%1 is being updated").arg(name);
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:

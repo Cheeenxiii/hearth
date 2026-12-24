@@ -146,7 +146,7 @@ impl NoController {
 
     /// A film ended, whose player may have let the controllers turn off.
     pub(super) fn film_ended(&mut self, now_ms: u64) {
-        if self.is_alone() {
+        if !self.is_driven() {
             self.film_grace_until_ms = Some(now_ms + FILM_GRACE_MS);
         }
     }

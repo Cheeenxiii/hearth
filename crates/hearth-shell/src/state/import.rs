@@ -9,7 +9,10 @@ use hearth_games::GameId;
 use hearth_library::{
     Candidate, ImportEnd, ImportReport, Interruption, NotImported, Place as GamesPlace,
 };
+use hearth_recipe::Recipe;
 
+use super::recipe::{RecipePage, RecipeRow};
+use super::transfers::Rate;
 use super::{
     Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, Screen, Shell, Subject,
     step_in,
@@ -17,9 +20,7 @@ use super::{
 use crate::drives::{Drive, DriveId};
 use crate::importer::{Found, Report};
 use crate::library::Library;
-
-/// The time left shows once the copy has lasted this long.
-pub const REMAINING_AFTER_MS: u64 = 5000;
+use crate::recipes::{Find, Subject as Wanted};
 
 /// One scan of a drive: a drive read again has another.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -66,7 +67,8 @@ impl Source {
 pub struct Choice {
     /// Positions among the games found.
     included: BTreeSet<usize>,
-    /// The focused game; none while the button has the focus.
+    /// The focused game, or recipe after the games; none while the button has
+    /// the focus.
     focus: Option<usize>,
 }
 
@@ -136,14 +138,11 @@ impl Copying {
 
     /// The seconds left at the rate so far; none until it is steady.
     fn remaining_seconds(&self, now_ms: u64) -> Option<u64> {
-        let elapsed = now_ms.saturating_sub(self.started_ms);
-        let read = self.copied.saturating_sub(self.kept);
-        if elapsed < REMAINING_AFTER_MS || read == 0 {
-            return None;
-        }
-        let left = u128::from(self.total.saturating_sub(self.copied));
-        let ms = left * u128::from(elapsed) / u128::from(read);
-        u64::try_from(ms / 1000).ok()
+        let rate = Rate {
+            since_ms: self.started_ms,
+            from: self.kept,
+        };
+        rate.remaining_seconds(now_ms, self.copied, self.total)
     }
 }
 
@@ -262,6 +261,10 @@ pub enum ImportStep {
     StorageFull,
     /// The help on preparing a drive, over the step that opened it.
     Help,
+    /// The page of a recipe, and the list of what can be supplied for one of its
+    /// files, over Choose.
+    Recipe,
+    RecipeFile,
 }
 
 /// What A does on the Import screen.
@@ -274,6 +277,11 @@ pub(super) enum ImportAccept {
     Start,
     /// Includes the game, or leaves it out.
     Toggle(usize),
+    /// Opens the page of the recipe at this position.
+    Recipe(usize),
+    /// An element of that page, or what can be supplied for its file.
+    RecipeRow(RecipeRow),
+    Supply(usize),
     /// Asks whether to stop the copy.
     Stop,
     /// Closes the screen, whose import has ended.
@@ -289,6 +297,8 @@ pub struct Import {
     step: Option<Step>,
     /// Whether the help shows over the step.
     help: bool,
+    /// The page of a recipe, while it shows over the step.
+    pub(super) recipe: Option<RecipePage>,
     /// The lines of a list that the view shows at once.
     visible_lines: usize,
     /// The last scan asked for.
@@ -373,9 +383,33 @@ impl Import {
             id,
             choice: Choice {
                 included,
-                focus: None,
+                focus: self.first_recipe(id),
             },
         }
+    }
+
+    /// The focus on a drive with nothing but recipes, which has no button.
+    fn first_recipe(&self, id: DriveId) -> Option<usize> {
+        match &self.source(id)?.scan {
+            Scan::Ended(found) => {
+                let contents = &found.contents;
+                (contents.games.is_empty() && !contents.recipes.is_empty()).then_some(0)
+            }
+            Scan::Running { .. } | Scan::Unreadable => None,
+        }
+    }
+
+    /// A recipe that the scan of a connected drive found, with that drive.
+    pub(super) fn find_recipe(&self, subject: &Wanted) -> Option<(DriveId, Find)> {
+        self.drives.iter().find_map(|source| {
+            let Scan::Ended(found) = &source.scan else {
+                return None;
+            };
+            let mut recipes = found.contents.recipes.iter();
+            let position = recipes.position(|found| subject.is_in(found))?;
+            let found = Arc::clone(found);
+            Some((source.drive.id, Find { found, position }))
+        })
     }
 
     /// What the screen shows; none while it is closed.
@@ -383,15 +417,19 @@ impl Import {
         if self.help {
             return Some(ImportStep::Help);
         }
+        if let Some(page) = &self.recipe {
+            return Some(match page.choosing() {
+                Some(_) => ImportStep::RecipeFile,
+                None => ImportStep::Recipe,
+            });
+        }
         Some(match self.step.as_ref()? {
             Step::NoDrive => ImportStep::NoDrive,
             Step::SeveralDrives { .. } => ImportStep::SeveralDrives,
             Step::Drive { id, .. } => match self.source(*id).map(|source| &source.scan) {
                 Some(Scan::Running { .. }) | None => ImportStep::Reading,
                 Some(Scan::Unreadable) => ImportStep::Unreadable,
-                Some(Scan::Ended(found)) if found.contents.games.is_empty() => {
-                    ImportStep::NothingFound
-                }
+                Some(Scan::Ended(found)) if !found.holds_something() => ImportStep::NothingFound,
                 Some(Scan::Ended(_)) => ImportStep::Choose,
             },
             Step::Copy => ImportStep::Copy,
@@ -476,7 +514,13 @@ impl Import {
 
     /// The focused game of the choice; none while the button has the focus.
     pub fn focused_game(&self) -> Option<usize> {
-        self.choice()?.focus
+        let games = self.games().len();
+        self.choice()?.focus.filter(|&focus| focus < games)
+    }
+
+    /// The focused recipe.
+    pub fn focused_recipe(&self) -> Option<usize> {
+        self.choice()?.focus?.checked_sub(self.games().len())
     }
 
     /// How many games are chosen, and their bytes.
@@ -519,13 +563,17 @@ impl Import {
                 ImportAccept::Help
             }
             ImportStep::Reading | ImportStep::Help => return None,
+            ImportStep::Recipe => ImportAccept::RecipeRow(self.recipe.as_ref()?.focus()?),
+            ImportStep::RecipeFile => ImportAccept::Supply(self.recipe.as_ref()?.choosing()?.1),
             ImportStep::SeveralDrives => match self.step {
                 Some(Step::SeveralDrives { focus }) => ImportAccept::Drive(focus),
                 _ => return None,
             },
-            ImportStep::Choose => self
-                .focused_game()
-                .map_or(ImportAccept::Start, ImportAccept::Toggle),
+            ImportStep::Choose => match (self.focused_game(), self.focused_recipe()) {
+                (_, Some(recipe)) => ImportAccept::Recipe(recipe),
+                (Some(game), None) => ImportAccept::Toggle(game),
+                (None, None) => ImportAccept::Start,
+            },
             ImportStep::Copy if self.copying.as_ref().is_some_and(|copy| copy.stopping) => {
                 return None;
             }
@@ -543,6 +591,7 @@ impl Import {
         }
         let ids: Vec<_> = self.drives().map(|drive| drive.id).collect();
         let games = self.games().len();
+        let recipes = self.found().map_or(0, |found| found.contents.recipes.len());
         let visible = self.visible_lines.max(1);
         match &mut self.step {
             Some(Step::SeveralDrives { focus }) => step_in(&ids, Some(*focus), direction)
@@ -550,10 +599,11 @@ impl Import {
                 .is_some(),
             Some(Step::Drive { choice, .. }) => {
                 let next = match (choice.focus, direction) {
-                    (Some(game), Direction::Up) => Some(game.checked_sub(1)),
+                    (Some(0) | None, Direction::Up) if games == 0 => None,
+                    (Some(row), Direction::Up) => Some(row.checked_sub(1)),
                     (None, Direction::Up) => None,
-                    (focus, _) => Some(focus.map_or(0, |game| game + 1))
-                        .filter(|&game| game < games)
+                    (focus, _) => Some(focus.map_or(0, |row| row + 1))
+                        .filter(|&row| row < games + recipes)
                         .map(Some),
                 };
                 next.inspect(|&focus| choice.focus = focus).is_some()
@@ -590,6 +640,7 @@ impl Import {
     pub(super) fn close(&mut self) {
         self.step = None;
         self.help = false;
+        self.recipe = None;
     }
 }
 
@@ -640,9 +691,9 @@ impl Shell {
 
     /// The Import screen gives way to the one that opened it, the page "Add"
     /// or home, under quick access if it is open.
-    fn leave_import(&mut self) {
+    pub(super) fn leave_import(&mut self) {
         let (screen, under_menu) = if self.add.is_some() {
-            (Screen::Add, MenuOver::Add)
+            (Screen::Add { dialog: None }, MenuOver::Add { dialog: None })
         } else {
             (Screen::HOME, MenuOver::HOME)
         };
@@ -653,7 +704,16 @@ impl Shell {
         self.import.close();
     }
 
+    /// Opens the screen on what a drive holds.
+    pub(super) fn show_drive(&mut self, id: DriveId) {
+        self.screen = Screen::Import { dialog: None };
+        self.import.step = Some(self.import.reading(id, &self.library));
+    }
+
     pub(super) fn act_import(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        if self.import.recipe.is_some() {
+            return self.act_recipe(action, repeat);
+        }
         match action {
             Act::Back => {
                 if !std::mem::take(&mut self.import.help) {
@@ -695,6 +755,13 @@ impl Shell {
                 };
             }
             ImportAccept::Finish => self.leave_import(),
+            ImportAccept::Recipe(position) => {
+                if let Some(found) = self.import.found().cloned() {
+                    return self.open_recipe(Find { found, position }, false);
+                }
+            }
+            // The page of a recipe acts on its own.
+            ImportAccept::RecipeRow(_) | ImportAccept::Supply(_) => {}
         }
         Vec::new()
     }
@@ -850,6 +917,11 @@ impl Shell {
         };
         if waits {
             self.import.step = Some(self.import.reading(id, &self.library));
+            let found = self.import.found().cloned();
+            self.import.follow_recipe(found.as_ref());
+            if self.import.recipe.is_none() {
+                self.dismiss_import_dialog();
+            }
         }
         self.announce_scan(id);
     }
@@ -879,13 +951,26 @@ impl Shell {
                 .is_some_and(|source| source.new_games() > 0);
         let shown = self.import.shows(id) || offered;
         let holds_update = self.update.holds_one(id);
+        let language = self.language().code();
+        let programs = self.programs_to_install(id);
+        let programs: Vec<_> = programs
+            .map(|recipe| recipe.title.in_language(language).to_owned())
+            .collect();
         let Some(source) = self.import.source_mut(id) else {
             return;
         };
         let kind = match &source.scan {
             Scan::Running { .. } => return,
             Scan::Unreadable => Some(NoticeKind::DriveUnreadable),
-            Scan::Ended(found) if found.contents.games.is_empty() => match holds_update {
+            Scan::Ended(found)
+                if !programs.is_empty() && found.contents.new_games().count() == 0 =>
+            {
+                Some(match programs.as_slice() {
+                    [only] => NoticeKind::ProgramFound(only.clone()),
+                    several => NoticeKind::ProgramsToInstall(several.len()),
+                })
+            }
+            Scan::Ended(found) if !found.holds_something() => match holds_update {
                 None if !shown => return,
                 Some(false) => Some(NoticeKind::NoGamesFound),
                 _ => None,
@@ -903,6 +988,33 @@ impl Shell {
         }
     }
 
+    /// The recipes of the programs that a drive brings and the console lacks.
+    fn programs_to_install(&self, id: DriveId) -> impl Iterator<Item = &Recipe> {
+        let found = match self.import.source(id).map(|source| &source.scan) {
+            Some(Scan::Ended(found)) => found.contents.recipes.as_slice(),
+            _ => &[],
+        };
+        let recipes = found.iter().map(|found| &found.recipe);
+        recipes.filter(|recipe| !self.has_program(recipe))
+    }
+
+    /// Whether the console has a version of the program of a recipe.
+    pub fn has_program(&self, recipe: &Recipe) -> bool {
+        let id = GameId::of_recipe(&recipe.id);
+        self.library.position(&id).is_some()
+    }
+
+    /// How many programs the USB drives bring that the console lacks.
+    pub fn programs_on_drives(&self) -> usize {
+        let drives = self.import.drives().map(|drive| drive.id);
+        let recipes = drives.flat_map(|id| self.programs_to_install(id));
+        // Two drives may bring the same one.
+        recipes
+            .map(|recipe| &recipe.id)
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
     pub(super) fn import_reported(&mut self, report: Report) -> Vec<Effect> {
         match report {
             Report::Checked { drive, scan, files } => {
@@ -912,8 +1024,9 @@ impl Shell {
             }
             Report::Scanned { drive, scan, found } => {
                 if let Some(source) = self.import.running(drive, scan) {
-                    source.scan = found.map_or(Scan::Unreadable, Scan::Ended);
+                    source.scan = found.clone().map_or(Scan::Unreadable, Scan::Ended);
                     self.scanned(drive);
+                    return found.map_or_else(Vec::new, |found| self.recipes_found(&found));
                 }
             }
             Report::FreeSpace(free) => self.drives.set_free(free),
@@ -956,10 +1069,11 @@ impl Shell {
     /// in a notice when its screen is closed. The drives are read again: what
     /// they hold may be on the console now.
     fn import_ended(&mut self, report: ImportReport) -> Vec<Effect> {
+        let listed = self.listed();
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
-        self.close_transfers();
+        self.follow_list(&listed);
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let imported = report.imported.clone();
@@ -1066,7 +1180,11 @@ impl Shell {
     pub(super) fn import_accepts(&self) -> Accepts {
         self.import
             .accepts()
-            .filter(|&accept| accept != ImportAccept::Start || self.import_refusal().is_none())
+            .filter(|&accept| match accept {
+                ImportAccept::Start => self.import_refusal().is_none(),
+                ImportAccept::RecipeRow(RecipeRow::Install) => self.recipe_refusal().is_none(),
+                _ => true,
+            })
             .map_or(Accepts::Nothing, Accepts::Import)
     }
 }

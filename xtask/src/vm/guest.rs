@@ -149,13 +149,20 @@ const TWO_SCREEN_TEST_ROM: &str = "two-screens/hearth-test.nds";
 const FIRST_TEST_DISC: &str = "two-discs/hearth-test (Disc 1).chd";
 const SECOND_TEST_DISC: &str = "two-discs/hearth-test (Disc 2).chd";
 
+/// The drive of the native game scenario: its recipe, what the recipe downloads, and the
+/// player's file.
+const RECIPE: &str = "native-game/test-program.hearth-recipe";
+const RECIPE_DOWNLOAD: &str = "native-game/hearth-test-program.tar.gz";
+const PLAYERS_FILE: &str = "native-game/original.dat";
+
 /// Folders of the payload that hold the games to import, and those of the import, two
-/// screens, two discs and Windows game scenarios.
+/// screens, two discs, Windows game and native game scenarios.
 const PAYLOAD_GAMES: &str = "games";
 const PAYLOAD_IMPORT: &str = "import";
 const PAYLOAD_TWO_SCREENS: &str = "two-screens";
 const PAYLOAD_TWO_DISCS: &str = "two-discs";
 const PAYLOAD_WINDOWS_INSTALLER: &str = "windows-installer";
+const PAYLOAD_NATIVE_GAME: &str = "native-game";
 
 /// Files the wireless scenario expects in the payload besides the access point's tools and
 /// settings: the checks, built like the gamepad, and for the host the Bluetooth devices with
@@ -220,6 +227,13 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             WINDOWS_INSTALLER,
             VULKAN_DRIVER,
         ],
+        Scenario::NativeGame => &[
+            GAMEPAD_BINARY,
+            PLAY_RECORDING,
+            RECIPE,
+            RECIPE_DOWNLOAD,
+            PLAYERS_FILE,
+        ],
         Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
         Scenario::Boot
         | Scenario::Services
@@ -242,6 +256,7 @@ pub fn games_folder(scenario: Scenario) -> &'static str {
         Scenario::TwoScreens => PAYLOAD_TWO_SCREENS,
         Scenario::TwoDiscs => PAYLOAD_TWO_DISCS,
         Scenario::WindowsGame => PAYLOAD_WINDOWS_INSTALLER,
+        Scenario::NativeGame => PAYLOAD_NATIVE_GAME,
         Scenario::Import => PAYLOAD_IMPORT,
         _ => PAYLOAD_GAMES,
     }
@@ -381,6 +396,7 @@ fn gamepad_unit(scenario: Scenario, machine: Machine<'_>) -> String {
         Scenario::Import => format!("import /run/payload/{PLAY_RECORDING}"),
         Scenario::GamesDrive => format!("games-drive /run/payload/{PLAY_RECORDING}"),
         Scenario::WindowsGame => format!("windows-game /run/payload/{PLAY_RECORDING}"),
+        Scenario::NativeGame => format!("native-game /run/payload/{PLAY_RECORDING}"),
         Scenario::TwoDiscs => "two-discs".to_owned(),
         Scenario::Profiles => format!("profiles /run/payload/{PLAY_RECORDING}"),
         Scenario::Update | Scenario::Rollback => "update --pictured".to_owned(),
@@ -1051,7 +1067,7 @@ pub fn credentials(
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame | Scenario::NativeGame => {
             credentials.extend([
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
                 Credential::new(
@@ -1204,7 +1220,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                  systemd.wants={GAMEPAD_UNIT}"
             );
         }
-        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame => {
+        Scenario::Import | Scenario::GamesDrive | Scenario::WindowsGame | Scenario::NativeGame => {
             let _ = write!(
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
@@ -1472,6 +1488,9 @@ mod tests {
             (Scenario::TwoDiscs, FIRST_TEST_DISC),
             (Scenario::TwoDiscs, SECOND_TEST_DISC),
             (Scenario::WindowsGame, WINDOWS_INSTALLER),
+            (Scenario::NativeGame, RECIPE),
+            (Scenario::NativeGame, RECIPE_DOWNLOAD),
+            (Scenario::NativeGame, PLAYERS_FILE),
         ] {
             assert!(payload_files(scenario).contains(&game));
             assert!(game.starts_with(&format!("{}/", games_folder(scenario))));

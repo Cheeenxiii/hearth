@@ -4,12 +4,15 @@
 //! import and sessions would record them.
 
 use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use hearth_games::SystemId;
 use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library, Place};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
 use crate::cover;
 
@@ -55,6 +58,33 @@ pub const PROFILES: [&str; 3] = ["cubes/fox", "birds-and-cats/cat-05", "people/c
 /// The profile that plays the game.
 pub const PLAYER: usize = 1;
 const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
+
+/// The recipe of a game that needs a file of the player's.
+const RECIPE: &str = r#"
+format = 1
+id = "shell-screens"
+revision = 1
+type = "game"
+title = "Thornfield Quest"
+version = "1.0"
+licence = "GPL-3.0-or-later"
+sources = "https://thornfield.example/sources"
+build = "official"
+cover = "cover.png"
+exec = ["{program}/quest", "{file:data}"]
+
+[[download]]
+url = "https://thornfield.example/quest.tar"
+size = 7
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+kind = "tar"
+unpacked = 4096
+
+[[file]]
+id = "data"
+label = "The data of your copy"
+extensions = ["dat"]
+"#;
 
 /// The game with a cover, by its place in [`TITLES`] and in the recent row.
 pub const COVERED: usize = 1;
@@ -173,6 +203,25 @@ pub fn usb_drive(data: &Path) -> Result<PathBuf> {
         )?;
     }
     fs::write(drive.join("Zephyr Pier.hearth"), "not a package")?;
+    Ok(drive)
+}
+
+/// Fills a USB drive beside `data` with the recipe of a game, which has the cover that
+/// [`usb_drive`] left there, a file for it, and a damaged copy of what it downloads. Returns
+/// where it is.
+pub fn recipe_drive(data: &Path) -> Result<PathBuf> {
+    let drive = data.with_file_name("recipes");
+    fs::create_dir(&drive)?;
+    fs::write(drive.join("quest.tar"), "damaged")?;
+    fs::write(drive.join("Quest.dat"), "the data of the game")?;
+    let recipe = File::create(drive.join("quest.hearth-recipe"))?;
+    let mut archive = ZipWriter::new(recipe);
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    archive.start_file("recipe.toml", stored)?;
+    archive.write_all(RECIPE.as_bytes())?;
+    archive.start_file("cover.png", stored)?;
+    archive.write_all(&fs::read(data.with_file_name("cover.png"))?)?;
+    archive.finish()?;
     Ok(drive)
 }
 
