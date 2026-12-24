@@ -441,7 +441,9 @@ HOME = [
                                  "power key is not such an input: its global event acts"),
                     event("gamepad-found", "No-controller state", effect="the screen comes back, and the gamepad is paired"),
                     event("controller-connected", "pop", when="game-in-front",
-                          effect="the game goes on, so the screen comes back; the no-controller state under it closes too"),
+                          effect="the screen comes back, and the no-controller state under it closes"),
+                    event("gamepad-answers", "pop",
+                          effect="the screen comes back, and the no-controller state under it closes"),
                     event("no-controller",
                           effect="nothing: controllers that turn themselves off light no screen; a gamepad in pairing "
                                  "mode, or the power key where it does not ask for sleep, shows the no-controller state"),

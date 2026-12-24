@@ -1082,7 +1082,12 @@ hint = ""
 button = "event:controller-connected"
 when = "game-in-front"
 target = "pop"
-effect = "the game goes on, so the screen comes back; the no-controller state under it closes too"
+effect = "the screen comes back, and the no-controller state under it closes"
+hint = ""
+[[node.action]]
+button = "event:gamepad-answers"
+target = "pop"
+effect = "the screen comes back, and the no-controller state under it closes"
 hint = ""
 [[node.action]]
 button = "event:no-controller"

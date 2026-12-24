@@ -5867,7 +5867,7 @@ impl State {
                 if self.world.controller?.is_some() {
                     return None;
                 }
-                let missed = self.on_stack(NO_CONTROLLER);
+                let missed = self.on_stack(NO_CONTROLLER) || idle && self.shell.game_in_front();
                 self.connect_controller(CONTROLLERS[0], None);
                 self.handle(Input::Bluetooth(bluetooth::Event::Paired(Vec::new())));
                 return Some(if missed {
@@ -5929,10 +5929,10 @@ impl State {
                 return Some(Happening::Event(&["gamepad-found"]));
             }
             Symbol::GamepadAnswers | Symbol::PairFailed => {
-                if !self.pairing() || idle {
+                let answers = symbol == Symbol::GamepadAnswers;
+                if !self.pairing() || idle && !answers {
                     return None;
                 }
-                let answers = symbol == Symbol::GamepadAnswers;
                 let gamepad = gamepad();
                 let ended = bluetooth::Event::PairingEnded {
                     device: gamepad.id.clone(),
@@ -6662,13 +6662,15 @@ fn step(
     {
         // It waited for the dialog to close.
         vec![Happening::Event(&["no-controller"])]
-    } else if symbol == Symbol::ControllerBack
-        && before.node == IDLE
-        && !next.shell.idle.is_idle()
-        && state.on_stack(NO_CONTROLLER)
+    } else if before.node == IDLE
+        && matches!(symbol, Symbol::ControllerBack | Symbol::GamepadAnswers)
+        && outcome
+            .stack
+            .last()
+            .is_some_and(|top| top.node == NO_CONTROLLER)
     {
-        // It ends the idle state, then the layer under it.
-        vec![Happening::Event(&["controller-connected"])]
+        // It ended the idle state, and goes on to the node under it.
+        vec![happening]
     } else {
         // The result of a scan that has ended replaces Reading at once.
         outcome

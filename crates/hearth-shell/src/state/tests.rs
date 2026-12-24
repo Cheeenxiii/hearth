@@ -10429,7 +10429,7 @@ fn a_game_pauses_until_a_controller_drives_the_console() -> TestResult {
 }
 
 #[test]
-fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
+fn a_console_left_without_a_controller_over_a_game_sleeps_until_one_connects() -> TestResult {
     let mut console = left_alone()?;
     console.connect(1, None);
     console.unplug_keyboard();
@@ -10442,6 +10442,10 @@ fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
     assert_eq!(*console.screen(), Screen::Playing);
+
+    console.connect(1, None);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert!(console.prompt().is_none());
     Ok(())
 }
 
