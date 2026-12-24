@@ -175,21 +175,20 @@ struct Sink {
 }
 
 /// Where a sink is, which its properties tell.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Place {
     /// They have not come yet.
-    #[default]
     Unknown,
     /// On a card, at this position of it: `card.profile.device`.
     Card(u32, i32),
-    /// On none. Its description names it.
-    Alone(String),
+    /// On none. Its description, if it has one, names it.
+    Alone(Option<String>),
 }
 
 /// A sound card, with its active routes.
 struct Card {
     device: Bound<Device, DeviceListener>,
-    description: String,
+    description: Option<String>,
     bluetooth: bool,
     routes: Routes,
 }
@@ -331,10 +330,9 @@ impl Mixer {
                     proxy: device,
                 };
                 device.proxy.subscribe_params(&[ParamType::Route]);
-                let description = props.get(*pw::keys::DEVICE_DESCRIPTION);
                 let card = Card {
                     device,
-                    description: description.unwrap_or_default().to_owned(),
+                    description: text(props, *pw::keys::DEVICE_DESCRIPTION),
                     bluetooth: props.get(*pw::keys::DEVICE_API) == Some("bluez5"),
                     routes: Routes::default(),
                 };
@@ -437,19 +435,22 @@ impl Mixer {
     }
 
     fn output(&self) -> Option<SoundOutput> {
-        let sink = self.sink()?;
-        if let Place::Alone(description) = &sink.place {
-            return Some(SoundOutput::Device(description.clone()));
+        let (card, position) = match &self.sink()?.place {
+            Place::Unknown => return None,
+            Place::Alone(description) => return description.clone().map(SoundOutput::Device),
+            Place::Card(card, position) => (self.cards.get(card)?, *position),
+        };
+        let port = match card.routes.at(position) {
+            // The port of Bluetooth headphones is that of those of the jack.
+            Some(route) if !card.bluetooth => route.port,
+            _ => Port::Other,
+        };
+        match port {
+            Port::Speakers => Some(SoundOutput::Speakers),
+            Port::Headphones => Some(SoundOutput::Headphones),
+            Port::Display(name) => Some(SoundOutput::Display(name)),
+            Port::Other => card.description.clone().map(SoundOutput::Device),
         }
-        let (card, _, route) = self.route(sink)?;
-        Some(match route.port {
-            // Its port says headphones, which are not those of the jack.
-            _ if card.bluetooth => SoundOutput::Device(card.description.clone()),
-            Port::Speakers => SoundOutput::Speakers,
-            Port::Headphones => SoundOutput::Headphones,
-            Port::Display(name) => SoundOutput::Display(name),
-            Port::Other => SoundOutput::Device(card.description.clone()),
-        })
     }
 
     fn level(&self) -> Option<Level> {
@@ -487,6 +488,14 @@ impl Mixer {
     }
 }
 
+/// What `props` say under `key`, unless it is empty.
+fn text(props: &DictRef, key: &str) -> Option<String> {
+    props
+        .get(key)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
 fn place_of(props: &DictRef) -> Place {
     let number = |key| props.get(key)?.parse::<i32>().ok();
     let card = props
@@ -494,10 +503,7 @@ fn place_of(props: &DictRef) -> Place {
         .and_then(|id| id.parse().ok());
     match (card, number("card.profile.device")) {
         (Some(card), Some(position)) => Place::Card(card, position),
-        _ => {
-            let description = props.get(*pw::keys::NODE_DESCRIPTION);
-            Place::Alone(description.unwrap_or_default().to_owned())
-        }
+        _ => Place::Alone(text(props, *pw::keys::NODE_DESCRIPTION)),
     }
 }
 
@@ -579,7 +585,11 @@ fn port_of(route: &Object) -> Port {
     match about("port.type") {
         Some("speaker") => Port::Speakers,
         Some("headphones" | "headset") => Port::Headphones,
-        Some("hdmi") => Port::Display(about("device.product.name").map(str::to_owned)),
+        Some("hdmi") => Port::Display(
+            about("device.product.name")
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
+        ),
         _ => Port::Other,
     }
 }

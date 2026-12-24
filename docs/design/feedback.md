@@ -89,7 +89,7 @@ Audio output changed (headphones plugged, Bluetooth audio connected, TV audio ap
 | Display audio | "Sound: <name>" (the display's name, else "Sound: TV") |
 | Bluetooth, and any other | "Sound: <name>" |
 
-The kind is the `port.type` of the active route of the sink's card, but for a Bluetooth device; the names are the card's description and, for a display, the `device.product.name` of the route. Unverified on real cards.
+The kind is the `port.type` of the active route of the sink's card, but for a Bluetooth device; the names are the description of the card, or of a sink that has none, and, for a display, the `device.product.name` of the route. Unverified on real cards.
 
 ### Brightness
 

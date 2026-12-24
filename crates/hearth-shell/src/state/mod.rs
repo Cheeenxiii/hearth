@@ -3676,6 +3676,7 @@ impl Shell {
         self.release_due = false;
         self.idle.activity(self.now_ms);
         self.no_controller.woke(self.now_ms);
+        self.sound_output.woke(self.now_ms);
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());

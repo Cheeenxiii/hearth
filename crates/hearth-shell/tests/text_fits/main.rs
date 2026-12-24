@@ -1312,6 +1312,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     notice(&mut console, "notice of Bluetooth off");
     let mut console = Console::new(1, scale)?;
     console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.input(Input::Tick);
     console.input(Input::SoundOutput(SoundOutput::Device(
         HEADPHONES.to_owned(),
     )));

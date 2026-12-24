@@ -11955,6 +11955,22 @@ fn a_new_sound_output_is_told() -> TestResult {
 }
 
 #[test]
+fn the_sound_of_a_display_that_comes_back_at_the_wake_is_not_told() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::SoundOutput(SoundOutput::Display(None)));
+    console.wait(SETTLE_MS);
+    console.input(Input::GoingToSleep);
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.wait(10 * SETTLE_MS);
+    console.input(Input::Woke);
+    console.input(Input::Tick);
+    console.input(Input::SoundOutput(SoundOutput::Display(None)));
+    console.wait(SETTLE_MS);
+    assert_eq!(console.notice_kinds(), []);
+    Ok(())
+}
+
+#[test]
 fn a_paired_device_is_forgotten_from_its_page() -> TestResult {
     let mut console = Console::with_bluetooth(Section::Controllers)?;
     console.bluetooth(bluetooth::Event::Paired(vec![

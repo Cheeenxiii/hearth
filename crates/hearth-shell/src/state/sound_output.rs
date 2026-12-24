@@ -41,6 +41,13 @@ impl OutputChange {
         self.displays_changed_ms = Some(now_ms);
     }
 
+    /// Outputs come and go as the console wakes, and are told only once they settle again.
+    pub(super) fn woke(&mut self, now_ms: u64) {
+        if let Some((_, since_ms)) = &mut self.new {
+            *since_ms = now_ms;
+        }
+    }
+
     pub(super) fn next_deadline_ms(&self) -> Option<u64> {
         self.new.as_ref().map(|(_, since_ms)| since_ms + SETTLE_MS)
     }
