@@ -1,6 +1,6 @@
 # 0020: Offline first, online as a bonus; player engines in developer mode
 
-Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner), by [0047](0047-a-phone-as-second-screen.md) (one service listens once the player added a device as second screen), by [0051](0051-one-place-to-add-games-and-apps.md) (a transfer may say that it waits for the network) and by [0053](0053-catalogues-for-every-player.md) (catalogues, with their games and apps, outside developer mode)
+Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner), by [0047](0047-a-phone-as-second-screen.md) (one service listens once the player added a device as second screen), by [0051](0051-one-place-to-add-games-and-apps.md) (a transfer may say that it waits for the network), by [0053](0053-catalogues-for-every-player.md) (catalogues, with their games and apps, outside developer mode) and by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks may show its window)
 
 ## Context
 Hearth has been described as an offline console:
@@ -33,7 +33,7 @@ Every flow in this record works with a controller alone, with no keyboard or mou
 - **Store sign-in.** It runs in the shell's own pages.
   - When the store offers one, the shell uses a flow that needs no browser on the console: a code shown on screen and entered on another device.
   - Otherwise the shell uses a controller-driven web view limited to the store's sign-in page. That view is decided in the store's ADR.
-- **PC installers.** They run unattended, without an installer window. Steam is shown only in its controller interface, Big Picture.
+- **PC installers.** They run unattended, without an installer window; one that asks a question may be opened, with a pointer moved by the controller ([0056](0056-a-pointer-moved-by-the-controller.md)). Steam is shown only in its controller interface, Big Picture.
 - **Player engines.** A player engine must start the game it is given (`{content}`) without a menu of its own, and it reads controllers as any engine does ([engine input](../../protocols/engine-input.md)). Hearth cannot check this. An engine that needs a keyboard or mouse cannot be used on Hearth; developer settings say so where engines are described.
 
 A store or an installer that cannot be used with a controller alone is not integrated.
@@ -151,7 +151,7 @@ A store or an installer that cannot be used with a controller alone is not integ
 - **No official signature.** Hearth does not sign, verify or vet player engines. It checks only that the archive and its manifest are well formed. dm-verity covers `/usr` only; player engines live in the state partition.
 
 ## Alternatives rejected
-- **Desktop windows of stores and installers, with a mouse emulated by the controller**: this is a desktop on a console, against the principle that the system is never visible.
+- **Desktop windows of stores and installers, with a mouse emulated by the controller**: this is a desktop on a console, against the principle that the system is never visible. [0056](0056-a-pointer-moved-by-the-controller.md) accepts it as a last resort for installers.
 - **An online account or connection at first boot**: it makes the network a requirement.
 - **Network for every game unit**: it widens what every game can reach, for engines that need nothing.
 - **Loading player cores into `hearth-emu`**: Hearth would run code it does not review inside its own GPL program. A separate program has no licence tie to Hearth, and its crash touches nothing else.

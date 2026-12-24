@@ -4,7 +4,7 @@ Working rules for agents and humans.
 
 ## Principles
 
-1. **Console, not desktop.** The system is never visible: no cursor, no window appearing, no black frame. HOME always answers. Hearth decides what is on screen, who receives input and when a game runs.
+1. **Console, not desktop.** The system is never visible: no cursor, no window appearing, no black frame; the one exception is in [experience.md](docs/design/experience.md#principles), principle 5. HOME always answers. Hearth decides what is on screen, who receives input and when a game runs.
 2. **The assembled product, in the cloud, is the judge.** A milestone is done when the real image, booted in a VM by CI, passes a scenario and leaves evidence (screenshots, audio, log). Real hardware is the exception.
 3. **Isolation.** Compositor, shell and game run in separate units; any one can crash without taking down the others.
 4. **No in-house root code.** Privileged work goes through udisks2, logind, systemd-sysupdate, template units and polkit, over D-Bus.
@@ -29,7 +29,7 @@ Working rules for agents and humans.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in the `translations/` of its crate.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- Work follows the [order of the plan](ARCHITECTURE.md#milestones), and never comes down to a single part under way. The current milestone comes first. As soon as it has no other independent part to start, those of the next milestones start, several at a time, in that order, except where a decision record sets a later start. A part is independent when it needs nothing unmerged and does not rewrite what an open pull request changes. An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts in its turn, by the same rule. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
+- Work follows the [order of the plan](ARCHITECTURE.md#milestones), whose milestones have names and no numbers, and never comes down to a single part under way. The current milestone comes first. As soon as it has no other independent part to start, those of the next milestones start, several at a time, in that order, except where a decision record sets a later start. "ARM" is worked on beside the others, as the project owner wants. A part is independent when it needs nothing unmerged and does not rewrite what an open pull request changes. An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts in its turn, by the same rule. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
 - Several agents in parallel, never two on the same component.
 - `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
@@ -84,6 +84,8 @@ The queue tests several PRs at once and merges them in order. One that fails lea
 The queue runs every scenario of a PR that changes the image, so a branch does not run them before it, with two exceptions: a PR that adds or rewrites a scenario, and one that repairs a failed run of `main` outside the paths of `image.yml`. These run `image` by hand on their branch, once, when it has stopped moving. Any other run by hand on a branch takes runners from the queue: the organization has 20 for all its repositories, and GitHub gives them to whoever asked first (ADR 0033). A push that makes a run by hand useless does not stop it: cancel it.
 
 `ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and every night on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
+
+`image-arm64` builds the ARM image and starts it every night, and for each ready PR that changes what is specific to ARM. No merge waits for it: a failed night opens an issue, which a PR of its own repairs. A package added to `image/mkosi.conf` needs a new container of packages, which `arm64-packages` publishes by hand ([0050](docs/adr/0050-an-image-for-64-bit-arm.md#consequences)).
 
 The runs of `image` on `main` twice a day, and that of `CI` every night, save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, the Arch snapshot, the packages of the image, InputPlumber, Proton or a libretro core, run both by hand on `main`, or every run compiles everything until the next scheduled ones. GitHub can start a scheduled run hours late, or not at all: if `main` has had no run of `image` for a day, start one by hand.
 

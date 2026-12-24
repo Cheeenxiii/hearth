@@ -1,16 +1,16 @@
 #!/bin/bash
 # Builds the libretro cores (ADR 0022) and InputPlumber from their pinned
-# sources, and installs them and Proton into the image. Called by
+# sources, and installs them into the image, with Proton on x86-64. Called by
 # mkosi.build.chroot.
 #
 # Each build stays in the build directory and is made again only when its own
-# sources change, or what they are all built with: the Arch snapshot, which also
-# fixes the version of every library, and the build packages of mkosi.conf.
+# sources change, or what they are all built with: the date of the packages, which
+# also fixes the version of every library, and the build packages of mkosi.conf.
 set -euo pipefail
 
 cd "$SRCDIR"
-toolchain=$(sed -n -e '/^\[Distribution\]$/,/^\[/p' -e '/^BuildPackages=$/,/^[^ ]/p' image/mkosi.conf \
-    | grep -v '^ *#')
+toolchain=$(sed -n -e '/^\[Distribution\]$/,/^\[/p' -e '/^BuildPackages=$/,/^[^ ]/p' \
+    image/mkosi.conf "image/mkosi.conf.d/$ARCHITECTURE/mkosi.conf" | grep -v '^ *#')
 if [[ $toolchain != *Snapshot=*BuildPackages=* ]]; then
     echo "no snapshot or build packages in image/mkosi.conf" >&2
     exit 1
@@ -38,4 +38,7 @@ fi
 
 cp -a "$built/." "$DESTDIR/"
 
-image/proton/install.sh
+# Windows games need an x86-64 processor (ADR 0050).
+if [ "$ARCHITECTURE" = x86-64 ]; then
+    image/proton/install.sh
+fi

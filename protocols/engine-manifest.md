@@ -233,17 +233,17 @@ and reads controllers as described in [engine input](engine-input.md).
 
 | Id | System | Screens | Milestone |
 |---|---|---|---|
-| `gba` | Game Boy Advance | 1 | M1 |
-| `gb` | Game Boy | 1 | M6 |
-| `gbc` | Game Boy Color | 1 | M6 |
-| `nes` | NES | 1 | M3 |
-| `snes` | Super NES | 1 | M3 |
-| `md` | Mega Drive / Genesis | 1 | M3 |
-| `ps1` | PlayStation | 1 | M6 |
-| `nds` | Nintendo DS | 2 | M6 |
-| `3ds` | Nintendo 3DS | 2 | M6 |
-| `psp` | PlayStation Portable | 1 | M6 |
-| `pc` | PC (Windows) | 1 | M4 |
+| `gba` | Game Boy Advance | 1 | One game |
+| `gb` | Game Boy | 1 | Breadth and dual screen |
+| `gbc` | Game Boy Color | 1 | Breadth and dual screen |
+| `nes` | NES | 1 | Library and import |
+| `snes` | Super NES | 1 | Library and import |
+| `md` | Mega Drive / Genesis | 1 | Library and import |
+| `ps1` | PlayStation | 1 | Breadth and dual screen |
+| `nds` | Nintendo DS | 2 | Breadth and dual screen |
+| `3ds` | Nintendo 3DS | 2 | Breadth and dual screen |
+| `psp` | PlayStation Portable | 1 | Breadth and dual screen |
+| `pc` | PC (Windows) | 1 | PC games, offline |
 
 ## Buttons
 

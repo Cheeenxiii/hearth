@@ -30,6 +30,8 @@ pub enum GameOption {
     Buttons,
     /// Shows while the game is the suspended one.
     Close,
+    /// Shows while the game has no unit.
+    Remove,
 }
 
 /// What the entries that do not always show depend on.
@@ -38,6 +40,7 @@ pub(super) struct GameConditions {
     pub(super) suspended: bool,
     /// The machine runs its system.
     pub(super) runs: bool,
+    pub(super) removable: bool,
     pub(super) has_buttons: bool,
 }
 
@@ -143,6 +146,7 @@ impl Options {
             (GameOption::Details, true),
             (GameOption::Buttons, conditions.has_buttons),
             (GameOption::Close, conditions.suspended),
+            (GameOption::Remove, conditions.removable),
         ]
         .into_iter()
         .filter_map(|(entry, shows)| shows.then_some(entry))
@@ -156,12 +160,11 @@ impl Options {
             .is_some()
     }
 
-    /// Focus leaves an entry that no longer shows for the one before it, or the first.
+    /// Focus leaves an entry that went for Game details, and not for Remove
+    /// game, which may have come in its place.
     pub(super) fn settle(&mut self, conditions: GameConditions) {
-        let entries = Self::entries(conditions);
-        let before = entries.iter().rfind(|&&entry| entry <= self.focus);
-        if let Some(&entry) = before.or(entries.first()) {
-            self.focus = entry;
+        if !Self::entries(conditions).contains(&self.focus) {
+            self.focus = GameOption::Details;
         }
     }
 

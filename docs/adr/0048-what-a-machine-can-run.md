@@ -1,6 +1,6 @@
 # 0048: What a machine can run is read from its drivers, then measured in play
 
-Status: accepted (2026-12-24). Amends [0022](0022-libretro-cores.md), whose manifests fixed every option of a core for the Steam Deck, and [0032](0032-windows-games-through-proton.md) and the compositor contract, for the size of display a Windows game is shown. Extends to every engine what [0024](0024-original-screen.md) does for the original screen. Also amends [0037](0037-the-engine-for-windows-games.md), for the build of DXVK it left out. It is the plan of M24; [what is built](#built) is at the end.
+Status: accepted (2026-12-24). Amends [0022](0022-libretro-cores.md), whose manifests fixed every option of a core for the Steam Deck, and [0032](0032-windows-games-through-proton.md) and the compositor contract, for the size of display a Windows game is shown. Extends to every engine what [0024](0024-original-screen.md) does for the original screen. Also amends [0037](0037-the-engine-for-windows-games.md), for the build of DXVK it left out. It is the plan of "Games that fit the machine"; [what is built](#built) is at the end.
 
 ## Context
 Hearth runs on any Linux machine, from an ARM handheld to a desktop PC, and does not adapt games to it yet:
@@ -68,7 +68,7 @@ When no setting helps, the page of the game says that it runs slower than it sho
 ### Proof without a machine
 - Level 1: the choices are functions of a report and of measurements. They are tested on reports written from the public specifications of real GPUs, one for each driver and one with something missing, and on series of frame times: a steady game, a heavy scene, a throttled GPU, a game that limits itself.
 - Level 2: with the software renderer, a test game far too heavy goes down, and one remembered as far too light goes up. Only the direction is checked, and the way up is not measured, because the speed of the machine that runs the test varies.
-- Level 3: the exit criterion of M24.
+- Level 3: the exit criterion of "Games that fit the machine".
 - No VM has the counters of a GPU, so for Windows games it proves the size offered and not its adjustment.
 - The thresholds, the counters of real drivers and the behaviour of real games stay [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware) until a real or rented GPU.
 
@@ -85,7 +85,7 @@ Made with the Proton of the image, on the headless compositor with a 4K output a
 - **Programs that test the machine during the first boot.** The better first start, since they would run the emulators themselves, but one demanding program to write and keep for each 3D system, for a mere starting point. The project owner refused them as crude.
 - **Nothing before the first game**, the measurements alone: the project owner refused a bad first start.
 - **A table of machines, of GPUs or of games**: what most others do, and a machine it does not know is badly served. The [open data on GPUs](https://github.com/DarkStark9000/gpu-specs) is incomplete or of unclear origin, and ages on a console without a network. Refused too by [0009](0009-inputplumber-and-standard-hardware-knowledge.md) and [0037](0037-the-engine-for-windows-games.md).
-- **Estimates from other players.** Valve [tests one](https://www.tomshardware.com/video-games/pc-gaming/steam-starts-gathering-fps-data-with-latest-client-update-company-to-estimate-framerates-based-on-your-hardware-beta-feature-to-focus-on-steamos-devices). It needs a network, a service and data sent from consoles. What a store publishes about its games may be shown with M9.
+- **Estimates from other players.** Valve [tests one](https://www.tomshardware.com/video-games/pc-gaming/steam-starts-gathering-fps-data-with-latest-client-update-company-to-estimate-framerates-based-on-your-hardware-beta-feature-to-focus-on-steamos-devices). It needs a network, a service and data sent from consoles. What a store publishes about its games may be shown with "Stores".
 - **Quality or performance as a setting.** The player would judge what the console can measure.
 - **A resolution that changes all the time.** A visible seam, and cores may rebuild their targets for it.
 - **The size of a Windows game chosen by the shell and kept by the library**, as this record first said: two more contracts carrying measurements, for a choice that `hearth-pc` can make where it measures.

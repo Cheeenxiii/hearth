@@ -1,6 +1,6 @@
 # 0045: One kernel for every machine, Arch's with a short tracked series of patches
 
-Status: accepted (2026-12-23), amends [0001](0001-mkosi-on-pinned-arch.md), which ships Arch's kernel as it is, and [0008](0008-no-in-house-privileged-code.md)
+Status: accepted (2026-12-23), amends [0001](0001-mkosi-on-pinned-arch.md), which ships Arch's kernel as it is, and [0008](0008-no-in-house-privileged-code.md); amended by [0050](0050-an-image-for-64-bit-arm.md) (the kernel of the ARM image, until the series exists)
 
 ## Context
 A machine must run as well under Hearth as under its maker's system. On the Steam Deck, SteamOS is still ahead, partly because of its kernel. Valve's 7.3.9-valve2 adds 642 commits to the 7.3.9 that Arch's is based on. Sorted by title and by the files they touch, so approximately:
@@ -61,7 +61,7 @@ A is right for a lone driver. For fixes, it is a patched kernel that does not sa
 On 2026-12-23, 18 commits of Valve's tree, six of the first series among them, were applied to 7.3.9 without a conflict. Realtek's patch applies too. With Arch's configuration, but Ubuntu's compiler and no debug information, the drivers they change compile; `amdgpu`, the largest, takes under four minutes on four cores. The whole kernel was not built to the end, so its time is an estimate. The two patches to rework were not written, and nothing was run on a machine.
 
 ## Consequences
-- **The code comes in M8.** Until then Hearth ships Arch's kernel.
+- **The code comes in "Developer mode and polish".** Until then Hearth ships Arch's kernel.
 - **0008 is amended**: it rules out code of Hearth's that runs as root, and a patch written here runs in the kernel. Such code is allowed only as a patch of this series, submitted upstream, where the driver's developers review it.
 - **0001 is amended**: the kernel is Arch's with this series. Its threshold of about ten recipes and patches, past which NixOS would be the better base, is replaced: the repository already holds ten recipes and 38 patches, and the base has held. The signal is now the work they cost: patches or recipes that break at two of the last six snapshots.
 - **The kernel is built in a job of its own**, only when its recipe, its series or the version changes. The result is kept for later builds, on a pull request too, so that a push that changes something else does not build it again.

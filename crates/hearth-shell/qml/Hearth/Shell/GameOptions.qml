@@ -25,6 +25,8 @@ Item {
             return "game-controller";
         case Shell.CloseOption:
             return "x";
+        case Shell.RemoveOption:
+            return "trash";
         default:
             return "play";
         }
@@ -39,6 +41,8 @@ Item {
             return qsTr("Buttons");
         case Shell.CloseOption:
             return qsTr("Close game");
+        case Shell.RemoveOption:
+            return qsTr("Remove game");
         default:
             return game === shell.suspendedGame ? qsTr("Resume") : qsTr("Play");
         }
@@ -127,8 +131,8 @@ Item {
                     required property int index
                     required property int modelData
 
-                    // Closing the game stands apart.
-                    gapAbove: modelData === Shell.CloseOption ? root.metrics.space4 : 0
+                    // Closing the game or removing it stands apart.
+                    gapAbove: modelData === Shell.CloseOption || modelData === Shell.RemoveOption ? root.metrics.space4 : 0
                     y: entries.places[index]?.top ?? 0
                     width: entries.width
                     metrics: root.metrics

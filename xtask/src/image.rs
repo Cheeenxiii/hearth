@@ -7,6 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
+use crate::arch::Arch;
 use crate::boot_key::BootKey;
 use crate::{recreate_dir, repo_root, run_command, update};
 
@@ -113,9 +114,9 @@ pub fn build(
     Ok(())
 }
 
-/// The package databases that `[Distribution]` of `image/mkosi.conf` chooses. Those
-/// of a snapshot never change, so a build that has them does not ask the Arch
-/// Linux Archive for them again.
+/// The package databases that `[Distribution]` chooses, in `image/mkosi.conf` and in the
+/// file for this processor. Those of a snapshot never change, so a build that has them does
+/// not ask the Arch Linux Archive for them again.
 struct Databases {
     dir: PathBuf,
     distribution: String,
@@ -124,12 +125,15 @@ struct Databases {
 
 impl Databases {
     fn open(root: &Path, image_dir: &Path) -> Result<Self> {
-        let path = image_dir.join("mkosi.conf");
-        let config = fs::read_to_string(&path)
-            .with_context(|| format!("failed to read {}", path.display()))?;
-        let distribution = section(&config, "[Distribution]");
+        let mut distribution = String::new();
+        for path in ["mkosi.conf".to_owned(), arch_config(Arch::HOST)] {
+            let path = image_dir.join(path);
+            let config = fs::read_to_string(&path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            distribution.push_str(&section(&config, "[Distribution]"));
+        }
         if distribution.is_empty() {
-            bail!("{} has no [Distribution]", path.display());
+            bail!("{} chooses no distribution", image_dir.display());
         }
         let dir = root.join(DATABASES_DIR);
         let complete =
@@ -172,6 +176,11 @@ impl Databases {
         }
         Ok(())
     }
+}
+
+/// The configuration of the image for `arch` alone, in the image's directory.
+fn arch_config(arch: Arch) -> String {
+    format!("mkosi.conf.d/{}/mkosi.conf", arch.name())
 }
 
 /// The lines of a section of a mkosi configuration file, without its header.
@@ -403,6 +412,9 @@ mod tests {
     fn another_snapshot_or_repository_starts_with_no_databases() -> Result<()> {
         let root = tempfile::tempdir()?;
         let config = root.path().join("mkosi.conf");
+        let arch_config = root.path().join(arch_config(Arch::HOST));
+        fs::create_dir_all(arch_config.with_file_name(""))?;
+        fs::write(&arch_config, "[Content]\n")?;
         let open = |distribution: &str| {
             fs::write(
                 &config,

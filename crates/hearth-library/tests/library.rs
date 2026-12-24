@@ -824,7 +824,7 @@ fn damaged_packages_never_panic_and_never_import_other_content() -> TestResult {
         console.import_all()?;
         for game in console.library.games()? {
             assert_eq!(fs::read(&game.content)?, b"cq", "byte {at}");
-            assert!(console.library.remove(&game.id)?);
+            assert!(console.library.remove(&game.id, |_| {})?);
         }
     }
     for end in 0..original.len() {
@@ -950,8 +950,8 @@ fn a_removed_game_keeps_its_record_and_gets_it_back() -> TestResult {
     assert_eq!(play, Some(kept));
     let content = console.library.game(&id)?.ok_or("aw")?.content;
 
-    assert!(console.library.remove(&id)?);
-    assert!(!console.library.remove(&id)?);
+    assert!(console.library.remove(&id, |_| {})?);
+    assert!(!console.library.remove(&id, |_| {})?);
     assert!(!content.exists());
     assert_eq!(console.library.game(&id)?, None);
     assert!(console.library.games()?.is_empty());
@@ -1015,7 +1015,7 @@ fn a_removal_frees_its_space_before_its_record_is_written() -> TestResult {
              BEGIN SELECT RAISE(ABORT, 'refused'); END;",
         )?)
     })?;
-    assert!(console.library.remove(&id_of(b"a")).is_err());
+    assert!(console.library.remove(&id_of(b"a"), |_| {}).is_err());
     assert_eq!(fs::read_dir(console.library_root.join("games"))?.count(), 0);
     assert!(console.incoming_is_empty()?);
 
@@ -2144,7 +2144,7 @@ fn removing_during_an_import_keeps_files_and_records_consistent() -> TestResult 
         let mut removed = 0usize;
         while !import.is_finished() {
             for game in console.library.games()? {
-                if console.library.remove(&game.id)? {
+                if console.library.remove(&game.id, |_| {})? {
                     removed += 1;
                 }
             }

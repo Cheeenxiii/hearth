@@ -332,8 +332,17 @@ impl Library {
     /// profile's save and history of it are kept. False when no such game is installed. The
     /// files go first, so that a full storage has room for the record; a removal that fails
     /// after them is completed by calling this again or by the next opening.
-    pub fn remove(&self, id: &GameId) -> Result<bool> {
+    ///
+    /// `on_end` gets the result before an import can bring the game back: its reports and
+    /// those of [`Library::import`] come in the order of what they report.
+    pub fn remove(&self, id: &GameId, on_end: impl FnOnce(&Result<bool>)) -> Result<bool> {
         let _commit = lock(&self.commit_lock);
+        let removed = self.uninstall(id);
+        on_end(&removed);
+        removed
+    }
+
+    fn uninstall(&self, id: &GameId) -> Result<bool> {
         if !self.is_installed(id)? {
             return Ok(false);
         }

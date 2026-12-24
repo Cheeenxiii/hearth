@@ -1,6 +1,6 @@
 # 0005: Four-level cloud validation
 
-Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22, 2026-12-23), also by [0033](0033-main-is-the-unstable-line.md)
+Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22, 2026-12-23), also by [0033](0033-main-is-the-unstable-line.md) and [0050](0050-an-image-for-64-bit-arm.md) (level 3 on ARM)
 
 ## Context
 In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository, which is not public).
@@ -13,7 +13,7 @@ In the earlier project every check depended on a machine and a person. The first
 
 ## Consequences
 - Agent containers have no KVM, uinput or uhid: they run levels 1 and 2; level 3 runs in CI.
-- Unverified in M0: hardware virtualization on hosted runners; uhid replay of controllers.
+- Unverified at first: hardware virtualization on hosted runners; uhid replay of controllers.
 - The cloud cannot prove absolute performance, real driver defects, real suspend, sound quality or Bluetooth.
 
 ## What would change it
@@ -49,7 +49,7 @@ A regression that only the stage on main sees can reach main, but not a publishe
 The scenarios that a merge waits for run in the job that built the image. Three parallel jobs were a few minutes faster when runners were free, and could be run again without building the image, but they queued again after the build, and the free plan's 20 concurrent jobs are often all taken.
 
 ## Amended (2026-12-23)
-Levels 1 and 2 also run on GitHub's 64-bit ARM runners, free for public repositories: Hearth, its shell and its cores are compiled and tested there, natively, so that the code is still portable when the ARM image is built (M17). They run once a PR is ready and on main, and no merge waits for them until they have proven stable. Level 3 does not: these runners have no `/dev/kvm`, and there is no ARM image to start.
+Levels 1 and 2 also run on GitHub's 64-bit ARM runners, free for public repositories: Hearth, its shell and its cores are compiled and tested there, natively, so that the code is still portable when the ARM image is built. They run once a PR is ready and on main, and no merge waits for them until they have proven stable. Level 3 does not: these runners have no `/dev/kvm`, and there is no ARM image to start.
 
 ## Amended (2026-12-23): a budget
 Hearth must keep to small machines, and nothing measured what it takes. Each scenario of level 3 that ends with a power off now records, from the guest's journal, the highest memory use of the compositor, the shell and the game, and the time from the kernel's start to the first screen. It fails over a limit (`xtask/src/vm/budget.rs`): 384, 576 and 128 MiB, where the highest figures of the day were 320, 492 and 94, and 40 seconds, where the slowest start took 26. Ten minutes on two screens, a game on two discs and a Windows game have higher ones: the shell took up to 645 MiB with two screens, for a reason still to be found, and the Windows game 743, or 1,041 in the scenario without a shell, with Proton and the files it copies before the first start. The import scenario runs with 1 GB of memory.

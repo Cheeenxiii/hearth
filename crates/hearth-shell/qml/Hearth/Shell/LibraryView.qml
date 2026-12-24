@@ -179,7 +179,7 @@ Item {
         metrics: root.metrics
         textStyle: UiText.Label
         elide: Text.ElideRight
-        text: root.shell.libraryOpen ? root.shell.titleName(root.shell.gameAtRow(root.shell.libraryFocus)) : ""
+        text: root.shell.libraryOpen ? root.shell.titleName(root.shell.libraryGame) : ""
         opacity: root.restOpacity
 
         Behavior on opacity {

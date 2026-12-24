@@ -4,8 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// What the console knows of one game, beside its art. Nothing here takes
-// focus.
+// What the console knows of one game, and its removal, beside its art.
 Item {
     id: root
 
@@ -18,8 +17,22 @@ Item {
     readonly property var title: shell.optionTitle
     readonly property bool played: title.lastPlayed !== undefined
     // The height that the rows, and what is under the name, leave to it.
-    readonly property real nameRoom: metrics.contentBottom - metrics.contentTop - metrics.space4 - rows.height - (slow.visible ? slow.height + metrics.space1 : 0)
+    readonly property real nameRoom: metrics.contentBottom - metrics.contentTop - metrics.space4 - rows.height - (remove.visible ? remove.height + metrics.space4 : 0) - (slow.visible ? slow.height + metrics.space1 : 0)
     readonly property int nameLines: Math.max(1, Math.min(3, Math.floor(nameRoom / metrics.titleLine)))
+    // Its row is the only one that takes focus.
+    readonly property bool removable: shell.optionEntries.includes(Shell.RemoveOption)
+    readonly property var hints: {
+        const back = {
+            button: HintBar.Back,
+            label: qsTr("Back")
+        };
+        return removable ? [back,
+            {
+                button: HintBar.Accept,
+                label: qsTr("Choose")
+            }
+        ] : [back];
+    }
 
     transform: Nudge {
         id: nudge
@@ -101,6 +114,17 @@ Item {
                     value: modelData.value
                 }
             }
+        }
+
+        MenuRow {
+            id: remove
+
+            visible: root.removable
+            width: parent.width
+            metrics: root.metrics
+            text: qsTr("Remove game")
+            icon: "trash"
+            focused: root.active
         }
     }
 

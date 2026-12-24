@@ -15,10 +15,10 @@ Records 0001 and 0019 settle that `/usr` is a read-only erofs image checked by d
 | System, slot A | 8 GiB | `hearth_<version>` | `/usr`, erofs with zstd |
 | System hash tree, slot B | 128 MiB | `_empty` | nothing until the first update |
 | System, slot B | 8 GiB | `_empty` | nothing until the first update |
-| State | the rest, at least 4 GiB | `root-x86-64` | `/etc`, `/var` |
+| State | the rest, at least 4 GiB | `root-x86-64`, `root-arm64` on ARM | `/etc`, `/var` |
 
 - An unused slot is labelled `_empty`, which is how systemd-sysupdate recognises one ([sysupdate.d(5)](https://www.freedesktop.org/software/systemd/man/latest/sysupdate.d.html)).
-- The system takes about 17.3 GiB, which leaves some 12 GiB of state on the smallest disk the installer accepts (32 GB, [lifecycle.md](../design/lifecycle.md#installation)). At the end of milestone 1 `/usr` was 2 GiB before compression and a kernel image 150 MB, so both have room to grow.
+- The system takes about 17.3 GiB, which leaves some 12 GiB of state on the smallest disk the installer accepts (32 GB, [lifecycle.md](../design/lifecycle.md#installation)). At the end of "One game", `/usr` was 2 GiB before compression and a kernel image 150 MB, so both have room to grow.
 - **Root hash.** The kernel command line inside the unified kernel image carries the root hash of `/usr` (`usrhash=`). A kernel image therefore accepts exactly one `/usr`, whichever slot holds it, and no block of a slot that was cut short or altered is ever read as if it were good.
 - **Signature.** One signature, on the unified kernel image, covers the kernel, the initrd, the command line and, through the root hash, `/usr`. There is no separate dm-verity signature partition. The boot loader has the same signature. `cargo xtask image` makes a key on first use, which stays in `out/` and signs test images only; the release key is the project owner's.
 - **What it protects.** A machine refuses a boot loader, a kernel image or a `/usr` that was changed, if Secure Boot is on in its firmware and trusts Hearth's key and no other. It is not a barrier against someone who can write to the disk: systemd-boot adds the initrd files of any boot entry to a signed kernel image, mkosi signs the bare kernel inside the image too, and `/etc` is not signed (record 0019). Whoever holds the disk owns the console. So does whoever controls the firmware: systemd-stub appends the `io.systemd.stub.kernel-cmdline-extra` of its SMBIOS tables to the command line, and the service manager imports their `io.systemd.credential` entries, units included.
