@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use serde_json::json;
 use vsock::VMADDR_CID_HOST;
 
 use super::output::Output;
@@ -119,6 +120,10 @@ pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
 const WINDOWS_GAME: &str = "windows/Hearth Test/hearth-test.exe";
 const WINDOWS_GAME_DATA: &str = "windows/Hearth Test/data/readme.txt";
 
+/// The driver those scenarios expect besides: Vulkan on the processor, for Direct3D, from the
+/// same Arch snapshot as the image, which has drivers for graphics processors only.
+const VULKAN_DRIVER: &str = "libvulkan_lvp.so";
+
 /// Files the controller scenario expects in the payload: the virtual gamepad, built from
 /// the same Arch snapshot as the image, and the recording it replays.
 const GAMEPAD_BINARY: &str = "hearth-test-gamepad";
@@ -156,7 +161,7 @@ pub const PLAY_SECONDS: u32 = 600;
 /// payload.
 pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
-        Scenario::Games => &[GAMES_CHECK_BINARY, WINDOWS_GAME],
+        Scenario::Games => &[GAMES_CHECK_BINARY, WINDOWS_GAME, VULKAN_DRIVER],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
         Scenario::Update
         | Scenario::Rollback
@@ -193,6 +198,7 @@ pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
             PLAY_RECORDING,
             WINDOWS_GAME,
             WINDOWS_GAME_DATA,
+            VULKAN_DRIVER,
         ],
         Scenario::TwoDiscs => &[GAMEPAD_BINARY, FIRST_TEST_DISC, SECOND_TEST_DISC],
         Scenario::Boot
@@ -254,6 +260,38 @@ Type=oneshot
 ExecStart=/usr/bin/install -D --mode=0755 /run/payload/{GAMES_CHECK_BINARY} {GAMES_CHECK_PATH}
 "
     )
+}
+
+/// Guest unit that installs [`VULKAN_DRIVER`] where games see it, before the session starts.
+const VULKAN_SERVICE: &str = "hearth-vm-vulkan.service";
+
+/// Where the driver is installed, and where Vulkan's loader is told of it.
+const VULKAN_DRIVER_PATH: &str = "/srv/hearth-vm/libvulkan_lvp.so";
+const VULKAN_DRIVER_MANIFEST: &str = "/etc/vulkan/icd.d/hearth-vm.json";
+
+fn vulkan_service_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Install the Vulkan driver of the VM test payload
+ConditionPathExists=!/etc/initrd-release
+RequiresMountsFor=/run/payload
+Before=hearth-session.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/install -D --mode=0644 /run/payload/{VULKAN_DRIVER} {VULKAN_DRIVER_PATH}
+"
+    )
+}
+
+/// tmpfiles.d line that tells Vulkan's loader of the driver.
+fn vulkan_manifest_tmpfiles() -> String {
+    let manifest = json!({
+        "file_format_version": "1.0.1",
+        "ICD": { "library_path": VULKAN_DRIVER_PATH, "api_version": "1.4.0" },
+    });
+    file(VULKAN_DRIVER_MANIFEST, &manifest.to_string())
 }
 
 /// System unit that imports the payload's games into the player's library, as the
@@ -911,17 +949,28 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                 gamepad_unit(scenario, machine),
             ),
         ]),
-        Scenario::Import | Scenario::WindowsGame => credentials.extend([
-            Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
-            Credential::new(
-                format!("systemd.extra-unit.{SAVES_SERVICE}"),
-                SAVES_SERVICE_UNIT,
-            ),
-            Credential::new(
-                format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
-                gamepad_unit(scenario, machine),
-            ),
-        ]),
+        Scenario::Import | Scenario::WindowsGame => {
+            credentials.extend([
+                Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
+                Credential::new(
+                    format!("systemd.extra-unit.{SAVES_SERVICE}"),
+                    SAVES_SERVICE_UNIT,
+                ),
+                Credential::new(
+                    format!("systemd.extra-unit.{GAMEPAD_UNIT}"),
+                    gamepad_unit(scenario, machine),
+                ),
+            ]);
+            if scenario == Scenario::WindowsGame {
+                credentials.extend([
+                    Credential::new(
+                        format!("systemd.extra-unit.{VULKAN_SERVICE}"),
+                        vulkan_service_unit(),
+                    ),
+                    Credential::new("tmpfiles.extra", vulkan_manifest_tmpfiles()),
+                ]);
+            }
+        }
         Scenario::InitrdFailure | Scenario::SystemFailure => credentials.push(Credential::new(
             format!("systemd.extra-unit.{FAILURE_UNIT}"),
             failure_unit(scenario),
@@ -939,6 +988,10 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                     format!("systemd.extra-unit.{PAYLOAD_SERVICE}"),
                     payload_service_unit(),
                 ),
+                Credential::new(
+                    format!("systemd.extra-unit.{VULKAN_SERVICE}"),
+                    vulkan_service_unit(),
+                ),
                 // The checks drive game units as the shell does, so the shell, which
                 // would take over the units they start, is masked.
                 Credential::new(
@@ -946,6 +999,7 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
                     [
                         session_unit_tmpfiles(GAMES_CHECK_UNIT, &games_check_unit()),
                         format!("L {RUNTIME_USER_UNITS}/{SHELL_UNIT} - - - - /dev/null\n"),
+                        vulkan_manifest_tmpfiles(),
                     ]
                     .concat(),
                 ),
@@ -988,7 +1042,10 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
         }
         Scenario::Rescue => cmdline.push_str(" systemd.unit=rescue.target"),
         Scenario::Games => {
-            let _ = write!(cmdline, " systemd.wants={PAYLOAD_SERVICE}");
+            let _ = write!(
+                cmdline,
+                " systemd.wants={PAYLOAD_SERVICE} systemd.wants={VULKAN_SERVICE}"
+            );
         }
         Scenario::Controller | Scenario::Install | Scenario::TwoDiscs => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
@@ -1016,6 +1073,9 @@ pub fn kernel_cmdline(scenario: Scenario, outputs: &[Output]) -> String {
                 cmdline,
                 " systemd.wants={SAVES_SERVICE} systemd.wants={GAMEPAD_UNIT}"
             );
+            if scenario == Scenario::WindowsGame {
+                let _ = write!(cmdline, " systemd.wants={VULKAN_SERVICE}");
+            }
         }
         Scenario::Boot
         | Scenario::Crash
@@ -1108,10 +1168,9 @@ mod tests {
              video=Virtual-1:panel_orientation=right_side_up"
         );
         assert!(!kernel_cmdline(Scenario::Boot, &outputs[1..]).contains("video="));
-        assert!(
-            kernel_cmdline(Scenario::Games, &outputs[1..])
-                .ends_with(" systemd.wants=hearth-vm-payload.service")
-        );
+        assert!(kernel_cmdline(Scenario::Games, &outputs[1..]).ends_with(
+            " systemd.wants=hearth-vm-payload.service systemd.wants=hearth-vm-vulkan.service"
+        ));
     }
 
     #[test]
@@ -1213,6 +1272,7 @@ mod tests {
             [
                 "systemd.extra-unit.run-payload.mount",
                 "systemd.extra-unit.hearth-vm-payload.service",
+                "systemd.extra-unit.hearth-vm-vulkan.service",
                 "tmpfiles.extra",
             ]
         );
