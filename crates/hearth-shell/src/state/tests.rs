@@ -12021,6 +12021,30 @@ fn the_test_shows_what_the_controller_reports() -> TestResult {
 }
 
 #[test]
+fn a_native_program_is_told_the_settings_of_the_console_and_who_plays() -> TestResult {
+    let mut console = Console::with_players(2)?;
+    console.input(Input::Language(french()));
+    console.input(Input::Marks(ButtonMarks::Nintendo));
+    console.input(Input::ConfirmsRight(true));
+    console
+        .shell
+        .profiles
+        .set_default_name("Joueur %1".to_owned());
+    assert_eq!(
+        console.shell.program_settings(),
+        ProgramSettings {
+            language: "fr",
+            interface_size: "standard",
+            reduced_motion: false,
+            button_marks: ButtonMarks::Nintendo,
+            confirms_right: true,
+            player: "Joueur 1".to_owned(),
+        }
+    );
+    Ok(())
+}
+
+#[test]
 fn the_button_that_goes_back_on_the_controller_leaves_its_test() -> TestResult {
     for (right, confirms, back) in [
         (false, TestButton::South, TestButton::East),

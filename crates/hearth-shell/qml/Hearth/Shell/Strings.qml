@@ -89,7 +89,8 @@ QtObject {
         }
     }
 
-    // The product's own name, which some regions change.
+    // The product's own name, which some regions change; empty for a program made for
+    // this console, which has none.
     function platform(system) {
         switch (system) {
         case Shell.GameBoyAdvance:
