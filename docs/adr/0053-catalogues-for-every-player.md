@@ -1,6 +1,6 @@
 # 0053: Catalogues are open to every player, player engines stay in developer mode
 
-Status: accepted (2026-12-24). Amends [0041](0041-recipes.md), which kept every recipe in developer mode, and [0020](0020-offline-first-and-player-engines.md), under which unreviewed code runs only there. Extends [0051](0051-one-place-to-add-games-and-apps.md), whose page holds the catalogues. Nothing of it is built: it is part of M8.
+Status: accepted (2026-12-24). Amends [0041](0041-recipes.md), which kept every recipe in developer mode, , [0020](0020-offline-first-and-player-engines.md), under which unreviewed code runs only there, and [0047](0047-a-phone-as-second-screen.md), whose page acts on the game in front only. Extends [0051](0051-one-place-to-add-games-and-apps.md), whose page holds the catalogues. Nothing of it is built: it is part of M8.
 
 ## Context
 0041 calls a source what the player reads as a catalogue: a list of recipes that someone publishes and the player adds. It put all of them in developer mode and left opening them to every player as a decision of its own.
@@ -13,7 +13,7 @@ Developer mode was never a protection: 0020 calls it a rule of the shell, on a c
 ### Open, and never suggested
 - **Catalogues need no mode.** The row "Catalogues" of the page "Add" is always there. A game or an app from a recipe, of a catalogue or of a drive, is installed, shown and updated like any other.
 - **Hearth still ships, names, suggests and links none**, in its code, its image and its documentation, the project owner's own included. The page is empty until the player adds one, and says only how that is done. There is no example address, no number of known catalogues and no search for them.
-- **Recipes of `type = "engine"` stay in developer mode**, with the `.hearth-engine` archives and the files imported for an engine. While it is off, a catalogue neither lists nor counts its engines. They open the player's own files with a program that Hearth does not know, which is where 0020 sees the risk of leading to a circumvention.
+- **Recipes of `type = "engine"` stay in developer mode**, with the `.hearth-engine` archives and the files imported for an engine. While it is off, a catalogue neither lists nor counts its engines, and none is installed, looked up or announced for an update, whatever it came from. The type in `recipe.toml` decides, and a recipe whose index says another is refused. They open the player's own files with a program that Hearth does not know, which is where 0020 sees the risk of leading to a circumvention.
 
 ### What protects the player
 - **One warning, when a catalogue is added.** The dialog shows its name and its address, and says that Hearth does not check what it offers, that its publisher answers for it, that what it installs is kept apart from the rest of the console, and that the console will look there for updates while that search is on. "Cancel" has the focus.
@@ -25,8 +25,8 @@ Developer mode was never a protection: 0020 calls it a rule of the shell, on a c
 ### Easy to add
 All of these end at the same dialog, and nothing is added before it.
 
-- **A short address.** The player types `example.org`, without `https://`. An address without a path is looked for at `/.well-known/hearth/`, one with a path where it says. Redirections are followed, over `https` only. A wrong address says that no catalogue was found there, and keeps what was typed.
-- **A USB drive.** A `.hearth-source` file is offered when the drive is plugged in: its notice reads "USB drive connected · a catalogue to add", and the drive's page has a row for it. Without a network the catalogue is added by its address, and its content shows at the first connection.
+- **A short address.** The player types `example.org`, without `https://`. An address without a path is looked for at `/.well-known/hearth/`, one with a path where it says. Redirections are followed, over `https` only; when they lead to another host, the dialog shows both addresses. The one kept, and recorded as the origin of 0041, is the one the player gave. A wrong address says that no catalogue was found there, and keeps what was typed.
+- **A USB drive.** A `.hearth-source` file is offered when the drive is plugged in: its notice reads "USB drive connected · a catalogue to add", and the drive's page has a row for it. Without a network the catalogue is added by its address, and its name and content show at the first connection: until then the dialog and the page have the address alone.
 - **A phone**, once M11 brings its link: the page "Add a catalogue" shows a QR code, and a phone the player added can send an address to the field. The player reads it on the console and confirms with a controller, because the page of [0047](0047-a-phone-as-second-screen.md) could be changed by someone who controls the network. It is the one thing that page sends outside a game, only while this one is open.
 
 ## Risks

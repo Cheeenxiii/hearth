@@ -50,7 +50,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0044](0044-confirm-follows-the-controller.md) | Confirm is the button the controller's maker uses, unless the player keeps the bottom one | accepted |
 | [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted |
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |
-| [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted |
+| [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted, amended by 0053 |
 | [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
 | [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted |
 | [0052](0052-hearths-own-apps.md) | Hearth offers its own apps, from a signed list | accepted |
