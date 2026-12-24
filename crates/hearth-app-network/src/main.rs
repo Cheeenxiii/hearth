@@ -62,8 +62,8 @@ fn serve() -> anyhow::Result<()> {
 fn join(engine: Pid) -> anyhow::Result<()> {
     let status = Command::new("pasta")
         .args(["--quiet", "--config-net", "--no-netns-quit"])
-        // The program reaches nothing that listens on the console, and what it
-        // listens on is offered to nobody.
+        // The program does not reach the loopback addresses of the console, and
+        // what it listens on is offered to nobody.
         .args(["--no-map-gw", "--map-host-loopback", "none"])
         .args(["--map-guest-addr", "none"])
         .args(["--tcp-ports", "none", "--udp-ports", "none"])
