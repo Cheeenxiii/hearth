@@ -166,12 +166,7 @@ impl Window {
 
     /// The picture's place on the output.
     fn picture_rect(&self, settings: PictureSettings) -> layout::Rect {
-        let (width, height) = self.size;
-        if settings.fill_screen {
-            layout::stretch(width, height)
-        } else {
-            layout::fit(width, height, self.geometry.aspect)
-        }
+        layout::picture(self.size, self.geometry.aspect, settings.fill_screen)
     }
 
     /// Settles what "Original screen" draws for this game, on `screen`: the
