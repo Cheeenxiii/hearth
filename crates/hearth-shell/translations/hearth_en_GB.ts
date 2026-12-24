@@ -118,6 +118,14 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln to install</source>
+        <extracomment>Games and apps on a USB drive that the console can install.</extracomment>
+        <translation>
+            <numerusform>%Ln to install</numerusform>
+            <numerusform>%Ln to install</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>At least %Ln characters</source>
         <translation>
             <numerusform>At least %Ln character</numerusform>

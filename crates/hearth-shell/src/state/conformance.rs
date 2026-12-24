@@ -44,8 +44,9 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
-    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
-    Save, Usage,
+    Candidate, Carrier, DriveContents, Hold, ImportEnd, ImportReport, Interruption, KnownProgram,
+    MAX_PROFILES, Need, Prospect, STORAGE_RESERVE, Save, Transfer, TransferFailure,
+    TransferProgress, Usage,
 };
 use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
@@ -55,6 +56,7 @@ use hearth_wireless::network::{
 
 use super::settings::CLOCK_ROWS;
 use super::tests::{KEYBOARD, opening_for};
+use super::transfers::Phase;
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
@@ -63,6 +65,8 @@ use crate::importer::{Found, Report};
 use crate::library::tests::{library, library_with_buttons};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
+use crate::recipes::tests::with_recipes;
+use crate::recipes::{self, Find};
 use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::updates::{self, Failure};
 
@@ -71,7 +75,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 600_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 86] = [
+const IMPLEMENTED: [&str; 91] = [
     CONTROLLER_PAGE,
     HEADPHONES_PAGE,
     CONTROLLER_TEST,
@@ -87,6 +91,8 @@ const IMPLEMENTED: [&str; 86] = [
     ABOUT,
     ADD,
     TRANSFERS,
+    TRANSFER_OPTIONS,
+    REMOVE_TRANSFER,
     ADD_PROFILE,
     LANGUAGE,
     DATE_AND_TIME,
@@ -125,6 +131,9 @@ const IMPLEMENTED: [&str; 86] = [
     IMPORT_STORAGE_FULL,
     "Import: Unreadable",
     IMPORT_HELP,
+    RECIPE,
+    RECIPE_FILE,
+    REPLACE_PROGRAM,
     IDLE,
     INSTALLER_LANGUAGE,
     INSTALLER_CHOOSE,
@@ -265,6 +274,10 @@ struct Plan {
     saves: bool,
     /// Whether the console lacks what its games need.
     beyond: bool,
+    /// Whether two downloads are in the list of transfers at first.
+    downloads: bool,
+    /// Whether the USB drives hold recipes.
+    recipes: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -292,6 +305,8 @@ const INSTALLER: Plan = Plan {
     discs: false,
     saves: false,
     beyond: false,
+    downloads: false,
+    recipes: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -300,7 +315,56 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 46] = [
+const PLANS: [Plan; 48] = [
+    Plan {
+        games: 1,
+        installer: None,
+        starts: &[
+            Start {
+                path: &RECIPE_READ,
+                node: RECIPE,
+                game_open: false,
+            },
+            Start {
+                path: &PROGRAM_REPLACED,
+                node: REPLACE_PROGRAM,
+                game_open: false,
+            },
+            Start {
+                path: &OTHER_FILES,
+                node: RECIPE,
+                game_open: false,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        system_row: true,
+        drives: true,
+        recipes: true,
+        ..INSTALLER
+    },
+    Plan {
+        games: 1,
+        installer: None,
+        starts: &[
+            Start {
+                path: &TRANSFERS_OPEN,
+                node: TRANSFERS,
+                game_open: false,
+            },
+            Start {
+                path: &DOWNLOAD_REMOVED,
+                node: REMOVE_TRANSFER,
+                game_open: false,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        power_key_held: false,
+        system_row: true,
+        downloads: true,
+        ..INSTALLER
+    },
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -335,6 +399,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -378,6 +444,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -411,6 +479,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -445,6 +515,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // The power key held opens it where a press asks for sleep.
     Plan {
@@ -479,6 +551,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -516,6 +590,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -546,6 +622,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -585,6 +663,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -619,6 +699,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -656,6 +738,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -690,6 +774,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -742,6 +828,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // Over an update online, beside those of the drives.
     Plan {
@@ -785,6 +873,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -829,6 +919,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -881,6 +973,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -908,6 +1002,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -934,6 +1030,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -961,6 +1059,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -998,6 +1098,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 0,
@@ -1028,6 +1130,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // A name to type, and the pictures.
     Plan {
@@ -1059,6 +1163,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -1090,6 +1196,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -1118,6 +1226,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -1144,6 +1254,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -1179,6 +1291,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -1212,6 +1326,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -1242,6 +1358,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -1272,6 +1390,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 1,
@@ -1302,6 +1422,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -1329,6 +1451,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1366,6 +1490,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // The discs of the game in front.
     Plan {
@@ -1397,6 +1523,8 @@ const PLANS: [Plan; 46] = [
         discs: true,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // On a console that lacks what its games need.
     Plan {
@@ -1431,11 +1559,13 @@ const PLANS: [Plan; 46] = [
         discs: false,
         beyond: true,
         network_time: false,
+        downloads: false,
+        recipes: false,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
     Plan {
-        games: 1,
+        games: 0,
         first_boot: None,
         installer: None,
         starts: &[Start {
@@ -1462,6 +1592,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         bluetooth: false,
     },
     // Over the controllers and the headphones, some paired and others to pair,
@@ -1501,6 +1633,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         bluetooth: true,
     },
     // Over the controllers of two players, with a game open and without one.
@@ -1539,6 +1673,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         bluetooth: false,
     },
     // Over a game that the second of two players leaves and joins again.
@@ -1571,6 +1707,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // Over the clock, which the network's time sets.
     Plan {
@@ -1602,6 +1740,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     Plan {
         games: 0,
@@ -1632,6 +1772,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // Over airplane mode, with both radios.
     Plan {
@@ -1663,6 +1805,8 @@ const PLANS: [Plan; 46] = [
         bluetooth: true,
         discs: false,
         saves: false,
+        downloads: false,
+        recipes: false,
     },
     // Over what fills the storage, with a game open and without one.
     Plan {
@@ -1701,6 +1845,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: true,
         beyond: false,
+        downloads: false,
+        recipes: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
     // alone.
@@ -1743,6 +1889,8 @@ const PLANS: [Plan; 46] = [
         discs: false,
         saves: false,
         beyond: false,
+        downloads: false,
+        recipes: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
         players: false,
@@ -1901,6 +2049,59 @@ const SETTINGS_STORAGE_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_STORAGE.le
     then(SUSPENDED, SETTINGS_STORAGE);
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
+/// The list of transfers, opened from the page "Add".
+const TRANSFERS_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
+/// The dialog that removes the first of two downloads, which received something.
+const DOWNLOAD_REMOVED: [Symbol; TRANSFERS_OPEN.len() + 4] = then(
+    TRANSFERS_OPEN,
+    [
+        Symbol::Received,
+        Symbol::A,
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
+/// The page of the first recipe of a drive that holds a game too.
+const RECIPE_READ: [Symbol; IMPORT_OPEN.len() + 6] = then(
+    IMPORT_OPEN,
+    [
+        Symbol::Plug,
+        Symbol::Scanned(Scanned::Games),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::Looked,
+    ],
+);
+/// The dialog of the second recipe, whose program is on the console.
+const PROGRAM_REPLACED: [Symbol; RECIPE_READ.len() + 5] = then(
+    RECIPE_READ,
+    [
+        Symbol::B,
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::Looked,
+        Symbol::A,
+    ],
+);
+/// The page of the second recipe again, from the list of transfers: its program
+/// refused the files.
+const OTHER_FILES: [Symbol; PROGRAM_REPLACED.len() + 11] = then(
+    PROGRAM_REPLACED,
+    [
+        Symbol::Move(Direction::Right),
+        Symbol::A,
+        Symbol::ProgramAsked,
+        Symbol::TransferNeeds,
+        Symbol::B,
+        Symbol::Move(Direction::Up),
+        Symbol::A,
+        Symbol::A,
+        Symbol::A,
+        Symbol::Looked,
+        Symbol::Move(Direction::Down),
+    ],
+);
 /// Import, opened from the page "Add".
 const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
 /// The copy of the games of a drive, but for one that does not fit.
@@ -2107,6 +2308,8 @@ const INSTALLER_DONE: &str = "Installer: Done";
 const INSTALLER_FAILED: &str = "Installer: Failed";
 const ADD: &str = "Add";
 const TRANSFERS: &str = "Transfers";
+const TRANSFER_OPTIONS: &str = "Transfer options";
+const REMOVE_TRANSFER: &str = "Remove transfer";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
 const IMPORT_COPY: &str = "Import: Copy";
@@ -2114,6 +2317,9 @@ const IMPORT_DONE: &str = "Import: Done";
 const IMPORT_DRIVE_REMOVED: &str = "Import: Drive removed";
 const IMPORT_STORAGE_FULL: &str = "Import: Storage full";
 const IMPORT_HELP: &str = "Import help";
+const RECIPE: &str = "Recipe";
+const RECIPE_FILE: &str = "Recipe file";
+const REPLACE_PROGRAM: &str = "Replace program";
 const STOP_IMPORTING: &str = "Stop importing";
 const PROFILES: &str = "Profiles";
 const PROFILE_PAGE: &str = "Profile page";
@@ -2428,6 +2634,8 @@ struct Element {
     inner: bool,
     /// Whether it holds the current value of its node.
     current: bool,
+    /// Whether it leads to a drive with new games, while none is copied from.
+    new_games: bool,
     id: String,
 }
 
@@ -2439,6 +2647,7 @@ impl Element {
             class: None,
             inner: false,
             current: false,
+            new_games: false,
             id: format!("{kind}:{id:?}"),
         }
     }
@@ -2669,6 +2878,8 @@ fn view(shell: &Shell) -> View {
             Confirm::RemoveGame { .. } => (REMOVE_GAME, "Remove"),
             Confirm::DeleteSave => (DELETE_SAVE, "Delete"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
+            Confirm::ReplaceProgram => (REPLACE_PROGRAM, "Install"),
+            Confirm::RemoveTransfer => (REMOVE_TRANSFER, "Remove"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
@@ -2761,6 +2972,9 @@ fn view(shell: &Shell) -> View {
         | Screen::Installer {
             dialog: Some(shown),
         }
+        | Screen::Add {
+            dialog: Some(shown),
+        }
         | Screen::Import {
             dialog: Some(shown),
         }
@@ -2800,7 +3014,7 @@ fn view(shell: &Shell) -> View {
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
-        Screen::Add => add_view(shell),
+        Screen::Add { dialog: None } => add_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -3344,31 +3558,48 @@ fn zones_view(shell: &Shell, lists: &ZoneLists) -> View {
 
 /// The page "Add", or its list of transfers.
 fn add_view(shell: &Shell) -> View {
-    let (node, elements, focus) = match shell.add_focus() {
-        Some(focus) => {
-            let rows = shell.add_rows();
-            let elements = rows.iter().map(|row| {
-                Element::named(
-                    "row",
-                    match row {
-                        AddRow::Transfers => "Transfers",
-                        AddRow::UsbDrive => "USB drive",
-                    },
-                )
-            });
-            let focus = rows.iter().position(|&row| row == focus);
-            (ADD, elements.collect(), focus)
-        }
-        None => (
-            TRANSFERS,
-            vec![Element::listed("transfer", 0, false)],
-            Some(0),
-        ),
+    if let Some((entry, focus)) = shell.transfer_options() {
+        let option = |action| {
+            Element::named(
+                "entry",
+                match (action, entry.transfer.hold) {
+                    (TransferAction::Pause, _) => "Pause",
+                    (TransferAction::GoOn, Some(Hold::Failed(_))) => "Try again",
+                    (TransferAction::GoOn, Some(Hold::Needs(_))) => "Continue",
+                    (TransferAction::GoOn, _) => "Resume",
+                    (TransferAction::Remove, _) => "Remove",
+                },
+            )
+        };
+        let actions = TransferAction::of(entry).iter();
+        return View {
+            node: TRANSFER_OPTIONS,
+            elements: actions.copied().map(option).collect(),
+            focus: Some(option(focus)),
+        };
+    }
+    if let Some(focus) = shell.listed_focus() {
+        let transfer = |listed| match listed {
+            Listed::Import => Element::listed("transfer", 0, false),
+            Listed::Transfer(id) => Element::listed("download", id, false),
+        };
+        return View {
+            node: TRANSFERS,
+            elements: shell.listed().into_iter().map(transfer).collect(),
+            focus: Some(transfer(focus)),
+        };
+    }
+    let row = |row: &AddRow| match row {
+        AddRow::Transfers => Element::named("row", "Transfers"),
+        AddRow::UsbDrive => Element {
+            new_games: shell.import().copying().is_none() && shell.import().new_games() > 0,
+            ..Element::named("row", "USB drive")
+        },
     };
     View {
-        node,
-        focus: focus.and_then(|focus: usize| elements.get(focus).cloned()),
-        elements,
+        node: ADD,
+        elements: shell.add_rows().iter().map(row).collect(),
+        focus: shell.add_focus().as_ref().map(row),
     }
 }
 
@@ -3394,8 +3625,15 @@ fn import_view(import: &Import) -> View {
                 .take(games)
                 .map(|game| Element::listed("toggle", game, false));
             let button = Element::named("button", "Import <k> games");
-            (IMPORT_CHOOSE, std::iter::once(button).chain(rows).collect())
+            let button = (games > 0).then_some(button);
+            let recipes = import
+                .found()
+                .map_or(0, |found| found.contents.recipes.len());
+            let recipes = (0..recipes).map(|recipe| Element::listed("recipe", recipe, false));
+            let rows = button.into_iter().chain(rows).chain(recipes);
+            (IMPORT_CHOOSE, rows.collect())
         }
+        Some(ImportStep::Recipe | ImportStep::RecipeFile) => return recipe_view(import),
         Some(ImportStep::Copy) => (
             IMPORT_COPY,
             vec![Element::named("button", "Stop importing")],
@@ -3412,7 +3650,47 @@ fn import_view(import: &Import) -> View {
     let focus = import
         .focused_drive()
         .or(import.focused_game().map(|game| game + 1))
+        .or(import.focused_recipe().map(|recipe| {
+            let games = import.found().map_or(0, |found| found.contents.games.len());
+            recipe + games + usize::from(games > 0)
+        }))
         .unwrap_or(0);
+    View {
+        node,
+        focus: elements.get(focus).cloned(),
+        elements,
+    }
+}
+
+/// The page of a recipe, or the list of what can be supplied for one of its
+/// files.
+fn recipe_view(import: &Import) -> View {
+    let choosing = import.recipe().and_then(RecipePage::choosing);
+    let (node, elements, focus) = match (import.recipe(), choosing) {
+        (Some(page), Some((file, focus))) => {
+            let chosen = page.chosen(file);
+            let supplies: Vec<_> = (0..page.supplies(file).len())
+                .map(|supply| Element::listed("supply", supply, chosen == Some(supply)))
+                .collect();
+            (RECIPE_FILE, supplies, focus)
+        }
+        (page, _) => {
+            let files = page
+                .and_then(RecipePage::found)
+                .map_or(0, |found| found.recipe.files.len());
+            let install = Element::named("button", "Install");
+            let files = (0..files).map(|file| Element::listed("file", file, false));
+            let focus = match page.and_then(RecipePage::focus) {
+                Some(RecipeRow::File(file)) => file + 1,
+                Some(RecipeRow::Install) | None => 0,
+            };
+            (
+                RECIPE,
+                std::iter::once(install).chain(files).collect(),
+                focus,
+            )
+        }
+    };
     View {
         node,
         focus: elements.get(focus).cloned(),
@@ -3588,6 +3866,8 @@ struct Expect<'a> {
     /// Whether a drive holds games.
     drive_with_games: bool,
     copying: bool,
+    downloads: DownloadConditions,
+    recipe: RecipeConditions,
     /// Whether a connected drive holds an update.
     update_found: bool,
     updating: bool,
@@ -3613,6 +3893,32 @@ struct Expect<'a> {
     networks: NetworkConditions,
     bluetooth: BluetoothConditions,
     controllers: ControllerConditions,
+}
+
+/// What the graph asks of the list of transfers.
+#[derive(Clone, Copy)]
+struct DownloadConditions {
+    listed: bool,
+    pausable: bool,
+    paused: bool,
+    needs_player: bool,
+    failed: bool,
+    received: bool,
+    recipe_connected: bool,
+    /// Whether one is copied from a drive.
+    reads_drive: bool,
+}
+
+/// What it asks of the recipes of the drive that Import reads, and of the page of
+/// one.
+#[derive(Clone, Copy)]
+struct RecipeConditions {
+    games_found: bool,
+    recipes_found: bool,
+    installable: bool,
+    known: bool,
+    asks: bool,
+    offered: bool,
 }
 
 /// What the graph asks of the controllers.
@@ -3733,8 +4039,24 @@ impl Expect<'_> {
             "long-list" => false,
             "no-controller" => self.alone,
             "critical-battery-open" => self.on_stack(BATTERY_CRITICAL),
-            "write-in-progress" => self.copying || self.updating || self.installing,
+            "write-in-progress" => {
+                self.copying || self.updating || self.installing || self.downloads.reads_drive
+            }
             "copy-running" => self.copying,
+            "transfers-listed" => self.copying || self.downloads.listed,
+            "downloads-listed" => self.downloads.listed,
+            "download-pausable" => self.downloads.pausable,
+            "download-paused" => self.downloads.paused,
+            "download-needs-player" => self.downloads.needs_player,
+            "recipe-connected" => self.downloads.recipe_connected,
+            "games-found" => self.recipe.games_found,
+            "recipes-found" => self.recipe.recipes_found,
+            "recipe-installable" => self.recipe.installable,
+            "program-known" => self.recipe.known,
+            "files-asked" => self.recipe.asks,
+            "supplies-offered" => self.recipe.offered,
+            "download-failed" => self.downloads.failed,
+            "download-received" => self.downloads.received,
             "update-found" => self.update_found,
             // Each of the drives left holds one.
             "other-update" => self.update_found && self.drives > 0,
@@ -4271,6 +4593,11 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             .find(|element| element.current)
             .or(view.elements.first())
             .map(|element| element.id.as_str())
+    } else if rule == "usb-drive-if-new-games" {
+        let drive = view.elements.iter().find(|element| element.new_games);
+        drive
+            .or(view.elements.first())
+            .map(|element| element.id.as_str())
     } else if rule == "primary-action" {
         let buttons = || {
             view.elements
@@ -4483,6 +4810,10 @@ struct World {
     /// What BlueZ tells, on a console with an adapter for it.
     bluetooth: Option<Radio>,
     saves: Vec<(ProfileId, GameId)>,
+    /// The recipe whose page waits for what the console has of it.
+    looking: Option<Find>,
+    /// The recipe whose program was asked for, until its transfer is added.
+    asked: Option<Find>,
 }
 
 /// The Bluetooth of the walk.
@@ -4627,6 +4958,10 @@ impl World {
                         updates::Source::Online => Origin::Online,
                     });
                 }
+                Effect::Recipe(recipes::Command::Look(find)) => self.looking = Some(find.clone()),
+                Effect::Recipe(recipes::Command::Ask { find, .. }) => {
+                    self.asked = Some(find.clone());
+                }
                 Effect::ReadTimeZones => self.question = Some(Question::TimeZones),
                 Effect::ReadClock => self.question = Some(Question::Clock),
                 Effect::SetClock(ClockCommand::SetTimeZone(id)) => {
@@ -4742,6 +5077,17 @@ enum Symbol {
     NetworkTime,
     /// The battery becomes critical, or the charger is connected.
     Battery,
+    /// The download that has its turn receives something, is installed, needs the
+    /// player, fails or ends.
+    Received,
+    Installing,
+    TransferNeeds,
+    TransferFailed,
+    TransferDone,
+    /// What the console has for the recipe of the page is read.
+    Looked,
+    /// The transfer of the program asked for is added.
+    ProgramAsked,
 }
 
 impl Symbol {
@@ -4763,7 +5109,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 60] = [
+const SYMBOLS: [Symbol; 67] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -4824,6 +5170,13 @@ const SYMBOLS: [Symbol; 60] = [
     Symbol::RadioSwitch,
     Symbol::NetworkTime,
     Symbol::Battery,
+    Symbol::Received,
+    Symbol::Installing,
+    Symbol::TransferNeeds,
+    Symbol::TransferFailed,
+    Symbol::TransferDone,
+    Symbol::Looked,
+    Symbol::ProgramAsked,
 ];
 
 /// What a symbol is in the graph.
@@ -4859,6 +5212,8 @@ struct State {
     asleep: Vec<Happening>,
     /// What the scan of a drive with games finds.
     found: Arc<Found>,
+    /// The transfers of the programs that the walk asks for, before they are.
+    asked: Arc<[Transfer]>,
     /// Drives connected so far.
     connections: u32,
     /// The profile current in the library.
@@ -4931,6 +5286,12 @@ impl State {
             chosen_zone,
             chosen_language,
             add,
+            transfers,
+            // No program is installed.
+            refused_files: _,
+            // They tell the time left, and which run an event comes from.
+            transfer_runs: _,
+            next_run: _,
             import,
             profiles,
             who_plays,
@@ -5163,6 +5524,7 @@ impl State {
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         add.hash(&mut hasher);
+        transfers.hash(&mut hasher);
         // The world tells the rest of the import.
         let read = self.read_drive().and_then(|drive| self.place(drive));
         (import.step(), read).hash(&mut hasher);
@@ -5228,6 +5590,8 @@ impl State {
                 .flatten()
                 .any(|drive| drive.scanned == Some(Scanned::Games)),
             copying: self.world.copying.is_some(),
+            downloads: self.download_conditions(),
+            recipe: self.recipe_conditions(),
             update_found: self.world.updates
                 && self
                     .world
@@ -5300,6 +5664,51 @@ impl State {
             saves: self.world.saves.iter().map(save).collect(),
             free: STORAGE_RESERVE,
             total: 2 * STORAGE_RESERVE,
+        }
+    }
+
+    fn download_conditions(&self) -> DownloadConditions {
+        let entry = self.shell.listed_focus().and_then(|focus| match focus {
+            Listed::Import => None,
+            Listed::Transfer(id) => self.shell.transfers().get(id),
+        });
+        let hold = entry.and_then(|entry| entry.transfer.hold);
+        DownloadConditions {
+            listed: !self.shell.transfers().entries().is_empty(),
+            pausable: entry.is_some_and(Transfers::can_pause),
+            paused: hold == Some(Hold::Paused),
+            needs_player: matches!(hold, Some(Hold::Needs(_))),
+            failed: matches!(hold, Some(Hold::Failed(_))),
+            received: entry.is_some_and(|entry| entry.transfer.progress.received > 0),
+            recipe_connected: hold == Some(Hold::Needs(Need::OtherFiles))
+                && self
+                    .world
+                    .drives
+                    .iter()
+                    .flatten()
+                    .any(|drive| drive.scanned == Some(Scanned::Games)),
+            reads_drive: self.shell.transfers().blocks_power(),
+        }
+    }
+
+    fn recipe_conditions(&self) -> RecipeConditions {
+        let import = self.shell.import();
+        let page = import.recipe();
+        let looked = page.is_some() && self.world.looking.is_none();
+        let found = import.found();
+        RecipeConditions {
+            games_found: found.is_some_and(|found| !found.contents.games.is_empty()),
+            recipes_found: found.is_some_and(|found| !found.contents.recipes.is_empty()),
+            installable: self.shell.recipe_refusal().is_none(),
+            // The program of the second recipe is on the console.
+            known: looked && page.is_some_and(|page| page.find().position == 1),
+            asks: page
+                .and_then(RecipePage::found)
+                .is_some_and(|found| !found.recipe.files.is_empty()),
+            offered: page.is_some_and(|page| match page.focus() {
+                Some(RecipeRow::File(file)) => !page.supplies(file).is_empty(),
+                _ => false,
+            }),
         }
     }
 
@@ -5430,6 +5839,9 @@ impl State {
                     directory: PathBuf::new(),
                 }));
             }
+        }
+        if self.shell.import().recipe().is_none() {
+            self.world.looking = None;
         }
         if let Some(foreground) = self.world.requested.take() {
             self.report_foreground(foreground);
@@ -6127,6 +6539,7 @@ impl State {
                     || self.shell.screen == Screen::ShuttingDown
                     || self.world.copying.is_some()
                     || self.world.updating.is_some()
+                    || self.shell.transfers().blocks_power()
                 {
                     return None;
                 }
@@ -6277,6 +6690,68 @@ impl State {
                 self.end_spinner();
                 return Some(if self.on_stack(UPDATE_NONE) {
                     Happening::Event(&["update-found"])
+                } else {
+                    Happening::Unseen
+                });
+            }
+            Symbol::Received
+            | Symbol::Installing
+            | Symbol::TransferNeeds
+            | Symbol::TransferFailed
+            | Symbol::TransferDone => {
+                let mut entries = self.shell.transfers().entries().iter();
+                let entry = entries.find(|entry| entry.phase == Phase::Copying)?;
+                let (id, to_write) = (entry.transfer.id, entry.transfer.progress.to_write);
+                let event = match symbol {
+                    Symbol::Received => Event::Step(TransferStep::Progress(TransferProgress {
+                        received: 1,
+                        to_write,
+                    })),
+                    Symbol::Installing => Event::Step(TransferStep::Installing),
+                    Symbol::TransferNeeds => {
+                        Event::Stopped(TransferStopped::Needs(Need::OtherFiles))
+                    }
+                    Symbol::TransferFailed => {
+                        Event::Stopped(TransferStopped::Failed(TransferFailure::DamagedFile))
+                    }
+                    _ => Event::Done,
+                };
+                let run = self.shell.transfer_run(id)?;
+                self.handle(Input::Transfer(id, run, event));
+                return Some(Happening::Unseen);
+            }
+            Symbol::Looked => {
+                let find = self.world.looking.take()?;
+                let prospect = Prospect {
+                    known: (find.position == 1).then(|| KnownProgram {
+                        kind: hearth_recipe::Kind::App,
+                        revision: 1,
+                        installed: true,
+                        files: BTreeMap::new(),
+                    }),
+                    ..Prospect::default()
+                };
+                let report = recipes::Report::Prospect(find, Some(prospect));
+                self.handle(Input::Recipe(report));
+                return Some(Happening::Unseen);
+            }
+            Symbol::ProgramAsked => {
+                let find = self.world.asked.take()?;
+                let listed = self.shell.transfers();
+                let mut asked = self.asked.iter();
+                let transfer = asked.find(|transfer| listed.get(transfer.id).is_none())?;
+                let recipe = &find.recipe()?.recipe;
+                let transfer = Transfer {
+                    subject: format!(
+                        r#"{{"id":"{}","revision":{},"files":{{}},"replaces":null}}"#,
+                        recipe.id, recipe.revision
+                    ),
+                    ..transfer.clone()
+                };
+                let opened = self.shell.import().recipe().is_some();
+                self.handle(Input::TransferAdded(transfer));
+                return Some(if opened && self.shell.import().recipe().is_none() {
+                    Happening::Event(&["program-asked"])
                 } else {
                     Happening::Unseen
                 });
@@ -6832,6 +7307,11 @@ fn walk(
     let needed: u64 = games.map(Candidate::size).sum();
     let free = Report::FreeSpace(STORAGE_RESERVE + needed - 1);
     shell.handle(0, Input::Import(free));
+    if plan.downloads {
+        let kept = transfers::tests::asked(&[Carrier::Network; 2]);
+        let kept = kept.map_err(|error| error.to_string())?;
+        shell.handle(0, Input::Transfers(kept));
+    }
     if plan.first_boot.is_some() {
         for id in CONTROLLERS {
             shell.handle(0, Input::Controller(ControllerEvent::Connected { id }));
@@ -6878,6 +7358,12 @@ fn walk(
             .flatten()
             .map(|game| (current, game))
             .collect()
+    } else {
+        Vec::new()
+    };
+    let asked = if plan.recipes {
+        // One for each recipe, and one more to take the place of either.
+        transfers::tests::asked(&[Carrier::Drive; 3]).map_err(|error| error.to_string())?
     } else {
         Vec::new()
     };
@@ -6947,6 +7433,7 @@ fn walk(
         behind_home: false,
         asleep: Vec::new(),
         found: Arc::clone(found),
+        asked: asked.into(),
         connections: 0,
         current: profile(0).id,
         histories: (0..plan.profiles)
@@ -6971,6 +7458,8 @@ fn walk(
     }
     let mut trace: Trace = vec![None];
     let mut queue = VecDeque::new();
+    // The number of inputs of each state at its last place in the queue.
+    let mut queued = HashMap::new();
     for start in plan.starts {
         let mut state = origin.clone();
         let mut index = 0;
@@ -6999,14 +7488,17 @@ fn walk(
                 "start {path:?}: on `{at}`, a game open: {game_open}"
             ));
         }
-        let key = state.key();
-        queue.push_back((state, key, index, 0));
+        if queued.insert(state.key(), 0).is_none() {
+            queue.push_back((state, index, 0));
+        }
     }
     // States leave the queue by their number of inputs other than moves,
     // the least first: a state is walked on as far as the depth allows.
-    let mut seen = HashSet::new();
-    while let Some((state, key, index, inputs)) = queue.pop_front() {
-        if !seen.insert(key) {
+    while let Some((state, index, inputs)) = queue.pop_front() {
+        if queued
+            .get(&state.key())
+            .is_some_and(|&least| least < inputs)
+        {
             continue;
         }
         result.states += 1;
@@ -7032,16 +7524,18 @@ fn walk(
                     continue;
                 }
             };
+            let inputs = inputs + usize::from(!is_move);
             let key = next.key();
-            if seen.contains(&key) {
+            if queued.get(&key).is_some_and(|&least| least <= inputs) {
                 continue;
             }
+            queued.insert(key, inputs);
             trace.push(Some((index, symbol)));
-            let reached = trace.len() - 1;
+            let next = (next, trace.len() - 1, inputs);
             if is_move {
-                queue.push_front((next, key, reached, inputs));
+                queue.push_front(next);
             } else {
-                queue.push_back((next, key, reached, inputs + 1));
+                queue.push_back(next);
             }
         }
     }
@@ -7192,9 +7686,18 @@ fn step(
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
     }
+    let gives_way = |shell: &Shell| shell.writing() && !shell.request_pending();
+    if gives_way(&next.shell) && !gives_way(&state.shell) && state.on_stack(POWER_MENU) {
+        later.push(Happening::Event(&["write-started"]));
+    }
+    // What is open over a transfer that ended closes.
+    let ended = |listed| !next.shell.listed().contains(&listed);
+    if state.shell.listed_focus().is_some_and(ended) {
+        later.push(Happening::OpenersGone(&[TRANSFER_OPTIONS, REMOVE_TRANSFER]));
+    }
     // The last transfer ended: the list closes. Under an import that it opened,
     // it alone leaves the stack.
-    if state.world.copying.is_some() && next.world.copying.is_none() {
+    if !state.shell.listed().is_empty() && next.shell.listed().is_empty() {
         let stack = &mut outcome.stack;
         let list = stack.iter().position(|entry| entry.node == TRANSFERS);
         match list {
@@ -7391,6 +7894,7 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
         Finding::new("Newer"),
         Finding::on_console("Known"),
     ];
+    let recipes = with_recipes(&*found(&[Finding::new("New")])?)?;
     let found = found(&drive)?;
     let mut reached = BTreeSet::new();
     let mut failures = Vec::new();
@@ -7432,7 +7936,10 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
                         PLANS.get(at).map(|plan| (at, plan))
                     });
                     plans
-                        .map(|(at, plan)| (at, walk(&graph, &zones, plan, &found)))
+                        .map(|(at, plan)| {
+                            let found = if plan.recipes { &recipes } else { &found };
+                            (at, walk(&graph, &zones, plan, found))
+                        })
                         .collect::<Vec<_>>()
                 })
             })

@@ -422,8 +422,8 @@ impl Session<'_> {
     /// played, moved to the display and back, and closed, with its options
     /// before it is played and while it is paused,
     /// the dialog of the battery over it, and a slow launch cancelled, or
-    /// into `IMPORT_LIBRARY` an import from a USB drive, then an update of
-    /// the system; returns what the checks found.
+    /// into `IMPORT_LIBRARY` an import from a USB drive, the recipe of another
+    /// one, whose download is damaged, then an update of the system; returns what the checks found.
     fn capture_all(
         &self,
         &StandIns {
@@ -1444,6 +1444,40 @@ impl Session<'_> {
                 &|frame| layout.check_row(frame, 0, tiles).is_empty(),
                 "home after the import",
             )?;
+
+            udisks.plug(&FakeDrive {
+                name: "sdc",
+                bus: "usb",
+                label: "RECIPES",
+                size: 32_000_000_000,
+                mounts_at: Some(&fixture::recipe_drive(data)?),
+            })?;
+            press(plumber, "ui_down")?;
+            press(plumber, "ui_accept")?;
+            capture("add-recipe", STILL, &of_import, "a drive with a recipe")?;
+            press(plumber, "ui_accept")?;
+            capture("recipes", STILL, &of_import, "the recipes of the drive")?;
+            press(plumber, "ui_accept")?;
+            capture("recipe", STILL, &of_import, "the page of a recipe")?;
+            press(plumber, "ui_accept")?;
+            capture(
+                "recipe-asked",
+                STILL,
+                &of_import,
+                "the drive after an install",
+            )?;
+            for button in ["ui_back", "ui_up", "ui_accept"] {
+                press(plumber, button)?;
+            }
+            capture(
+                "transfers",
+                STILL,
+                &of_import,
+                "a transfer that needs its drive",
+            )?;
+            udisks.unplug("sdc")?;
+            press(plumber, "ui_back")?;
+            press(plumber, "ui_back")?;
 
             for button in ["ui_down", "ui_right", "ui_accept"] {
                 press(plumber, button)?;

@@ -200,12 +200,13 @@ impl<'a> Copy<'a> {
     ) -> Result<Staged, Failure> {
         let mut kept = self.kept(&candidate.files)?;
         let space = import::space(self.library.root())?;
+        let reserved = STORAGE_RESERVE.saturating_add(self.library.promised()?);
         let needed = candidate
             .files
             .iter()
             .filter(|file| !kept.contains_key(&file.path))
             .map(|file| space.taken_by(file.found.size))
-            .fold(STORAGE_RESERVE, u64::saturating_add);
+            .fold(reserved, u64::saturating_add);
         if space.free < needed {
             return Err(Failure::Skip(Reason::NotEnoughSpace));
         }

@@ -173,6 +173,14 @@ pub struct Command {
 }
 
 impl Recipe {
+    /// Whether the program receives the name of the player's profile.
+    pub fn receives_player_name(&self) -> bool {
+        let templates = self.exec.iter().chain(self.environment.values());
+        templates
+            .flat_map(Template::parts)
+            .any(|part| *part == Part::Setting(Setting::Player))
+    }
+
     /// What starts the program. `files` gives the extension of each of the player's files
     /// that is there, by its id; an argument or a variable that names another is left out.
     pub fn start(

@@ -112,8 +112,8 @@ pub enum Content {
     Cover,
     /// The test game, upright. The upper screen of the two-screen one is like it.
     Game,
-    /// The Windows test game, which is white and as wide as a 16:9 output.
-    WindowsGame,
+    /// The Windows test game, or the native one: white, and as wide as the output.
+    White,
     /// One line of text in the middle of the background.
     Sentence,
     /// The lower screen of the two-screen test game, upright.
@@ -162,8 +162,8 @@ impl Content {
             && name.is_none_or(|name| name == GAME_PICTURE)
             && expected_primary(outputs) == Some(output)
         {
-            if scenario == Scenario::WindowsGame {
-                Self::WindowsGame
+            if matches!(scenario, Scenario::WindowsGame | Scenario::NativeGame) {
+                Self::White
             } else {
                 Self::Game
             }
@@ -318,9 +318,9 @@ impl Picture {
                 self.shows_cover(),
                 "it does not show the cover of the test game",
             ),
-            Content::WindowsGame => (
+            Content::White => (
                 self.flat_colour().is_some_and(|flat| !differ(flat, WHITE)),
-                "it does not show the Windows test game alone",
+                "it does not show the white test game alone",
             ),
             Content::Game => (self.shows_game(), "it does not show the test game upright"),
             Content::Sentence => (
@@ -600,7 +600,7 @@ mod tests {
             Content::Screen,
             Content::Cover,
             Content::Game,
-            Content::WindowsGame,
+            Content::White,
             Content::Sentence,
             Content::LowerScreen { held: false },
             Content::LowerScreen { held: true },
@@ -621,7 +621,7 @@ mod tests {
         );
         assert_eq!(
             accepted(&upright(WHITE, &[])),
-            [Content::Background, Content::WindowsGame]
+            [Content::Background, Content::White]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);
         let [left, right] = cover::HALVES;
@@ -822,7 +822,7 @@ mod tests {
         );
         assert_eq!(
             contents(Scenario::WindowsGame, &docked, None),
-            [Content::Off, Content::WindowsGame]
+            [Content::Off, Content::White]
         );
         assert_eq!(
             contents(Scenario::Games, &docked, None),

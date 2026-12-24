@@ -9,6 +9,7 @@ mod image;
 mod installer;
 mod licenses;
 mod shell_screens;
+mod test_program;
 mod test_rom;
 mod test_windows_game;
 mod text_entry;
@@ -44,6 +45,8 @@ enum Task {
     Licenses(licenses::Args),
     /// Build the Game Boy Advance test ROM.
     TestRom,
+    /// Build the native test game, and the USB drive that installs it.
+    TestProgram,
     /// Build the Windows test game.
     TestWindowsGame,
     /// Boot the disk image in QEMU and check that a scenario passes.
@@ -67,6 +70,7 @@ fn main() -> ExitCode {
         Task::Installer(args) => installer::run(&args),
         Task::Licenses(args) => licenses::run(&args),
         Task::TestRom => test_rom::run(),
+        Task::TestProgram => test_program::run(),
         Task::TestWindowsGame => test_windows_game::run(),
         Task::Vm(args) => vm::run(&args),
         Task::ShellScreens(args) => shell_screens::run(&args),

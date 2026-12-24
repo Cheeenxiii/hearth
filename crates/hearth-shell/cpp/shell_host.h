@@ -23,7 +23,7 @@ namespace hearth {
 class IdleProtocol;
 class ShellController;
 class ShellProtocol;
-struct Finds;
+struct Covers;
 
 namespace Shell {
 enum class DisplayLight : std::int32_t;
@@ -40,7 +40,7 @@ class ShellHost : public QObject
     Q_OBJECT
 
 public:
-    ShellHost(ShellController &controller, ::rust::Box<Finds> finds);
+    ShellHost(ShellController &controller, ::rust::Box<Covers> covers);
     ~ShellHost() override;
 
     // Binds hearth_shell_v1 on Qt's own Wayland connection; false when the
@@ -132,6 +132,6 @@ private:
     bool m_noticesMapped = false;
 };
 
-std::unique_ptr<ShellHost> newShellHost(ShellController &controller, ::rust::Box<Finds> finds);
+std::unique_ptr<ShellHost> newShellHost(ShellController &controller, ::rust::Box<Covers> covers);
 
 } // namespace hearth

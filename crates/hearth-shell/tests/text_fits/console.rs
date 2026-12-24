@@ -10,7 +10,10 @@ use std::time::{Duration, SystemTime};
 use cxx::UniquePtr;
 use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, SystemId};
-use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName, Save, Usage};
+use hearth_library::{
+    DriveContents, FoundRecipe, Game, Interrupt, Parts, Play, Profile, ProfileName, Save, Usage,
+};
+use hearth_recipe::Recipe;
 use hearth_shell::audio;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
@@ -41,6 +44,8 @@ pub const HEADPHONES: &str = "Bang & Olufsen Beoplay H100 Wireless Noise Cancell
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";
+/// What a recipe calls a file of the player's.
+pub const FILE: &str = "The main data file of your own copy, original edition";
 /// As wide as 16 letters come.
 pub const PROFILE: &str = "WWWWWWWWWWWWWWWW";
 
@@ -164,6 +169,67 @@ pub fn found(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
     }))
 }
 
+/// What the scan of a drive finds that holds a recipe alone, with long words: it
+/// needs one file, which the drive has twice, and can do without another.
+pub fn with_recipe(scan: ScanId) -> Result<Arc<Found>, Box<dyn Error>> {
+    let recipe = format!(
+        r#"
+format = 1
+id = "example-quest"
+revision = 2
+type = "app"
+title = "{GAME}"
+version = "2027.01.15-preview"
+licence = "GPL-3.0-or-later"
+sources = "https://quest.example/sources"
+build = "modified"
+builder = "{PROFILE}"
+network = true
+drives = true
+exec = ["{{program}}/quest", "--name={{player}}", "{{file:original}}", "{{file:patch}}"]
+
+[[download]]
+url = "https://quest.example/quest.tar"
+size = 98765432100
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+kind = "tar"
+unpacked = 98765432100
+from = "{NETWORK}"
+licence = "MIT"
+sources = "https://quest.example/library"
+
+[[file]]
+id = "original"
+label = "{FILE}"
+extensions = ["exa"]
+
+[[file]]
+id = "patch"
+label = "Its patch"
+extensions = ["pat"]
+optional = true
+"#
+    );
+    let drive = Path::new("/run/media/drive");
+    let copies = vec![drive.join(ARCHIVE), drive.join(format!("2 {ARCHIVE}"))];
+    let found = FoundRecipe {
+        path: drive.join("quest.hearth-recipe"),
+        digest: [0; 32],
+        recipe: Recipe::parse(&recipe)?,
+        parts: Parts {
+            downloads: vec![vec![drive.join("quest.tar")]],
+            offered: vec![copies, Vec::new()],
+        },
+    };
+    Ok(Arc::new(Found {
+        scan,
+        contents: DriveContents {
+            recipes: vec![found],
+            ..DriveContents::default()
+        },
+    }))
+}
+
 /// The pictures of the profiles.
 const AVATARS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -283,6 +349,8 @@ impl Console {
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
             storage: async_channel::unbounded().0,
+            transfers: async_channel::unbounded().0,
+            recipes: async_channel::unbounded().0,
             updates: async_channel::unbounded().0,
             installer: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,

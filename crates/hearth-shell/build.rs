@@ -17,7 +17,7 @@ const PROTOCOLS: [&str; 2] = [
 ];
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 98] = [
+const QML_FILES: [&str; 104] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -46,7 +46,13 @@ const QML_FILES: [&str; 98] = [
     "qml/Hearth/Shell/ImportView.qml",
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
+    "qml/Hearth/Shell/RecipePage.qml",
+    "qml/Hearth/Shell/ReplaceProgramDialog.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",
+    "qml/Hearth/Shell/OptionsPanel.qml",
+    "qml/Hearth/Shell/PanelHeader.qml",
+    "qml/Hearth/Shell/RemoveTransferDialog.qml",
+    "qml/Hearth/Shell/TransferOptions.qml",
     "qml/Hearth/Shell/UpdateStage.qml",
     "qml/Hearth/Shell/ProfilesView.qml",
     "qml/Hearth/Shell/ProfileTiles.qml",
@@ -156,8 +162,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "src/bridge/controller.rs",
             "src/bridge/host.rs",
         ])
-        .cpp_file("cpp/drive_covers.h")
-        .cpp_file("cpp/drive_covers.cpp")
+        .cpp_file("cpp/cover_provider.h")
+        .cpp_file("cpp/cover_provider.cpp")
         .cpp_file("cpp/home_window.h")
         .cpp_file("cpp/home_window.cpp")
         .cpp_file("cpp/language.h")

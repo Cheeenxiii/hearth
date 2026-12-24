@@ -1,0 +1,20 @@
+[package]
+name = "hearth-test-program"
+description = "A native game that keeps what it saw in its save, installed from a recipe in a VM scenario."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+evdev = "0.13"
+pipewire = { version = "0.10", features = ["v0_3_49"] }
+rustix = { version = "1", features = ["fs"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+
+[lints]
+workspace = true

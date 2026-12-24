@@ -6,6 +6,7 @@
 
 mod console;
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
 use std::pin::Pin;
@@ -24,7 +25,9 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_games::{Exit, GameId, SaveError, Termination};
 use hearth_library::{
-    ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE, Save,
+    Carrier, DISC_READER, FromGame, Hold, ImportEnd, ImportReport, InstallSizes, Interruption,
+    KnownProgram, Library, MAX_PROFILES, Need, NotImported, Prospect, STORAGE_RESERVE, Save,
+    Transfer, TransferFailure, TransferProgress, TransferRequest,
 };
 use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
@@ -32,10 +35,12 @@ use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
 use hearth_shell::installation::{self, Disk};
 use hearth_shell::language::Language;
+use hearth_shell::recipes::{self, Find};
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
+    PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, TransferEvent,
+    TransferRun, TransferStep, TransferStopped, Warning,
 };
 use hearth_shell::storage;
 use hearth_shell::updates;
@@ -44,8 +49,8 @@ use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
-    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, HEADPHONES, NETWORK, OTHER_GAME, PROFILE,
-    found, network, wifi,
+    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, FILE, GAME, HEADPHONES, NETWORK, OTHER_GAME,
+    PROFILE, found, network, wifi, with_recipe,
 };
 
 const CHECK: &str = include_str!("check.qml");
@@ -62,8 +67,8 @@ const SIZES: [&str; 5] = [
 /// The model of a disk, in place of a name.
 const DISK: &str = "Western Digital WD_BLACK SN850X NVMe Solid State Drive";
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 10] = [
-    GAME, OTHER_GAME, CONTROLLER, HEADPHONES, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
+const NAMES: [&str; 11] = [
+    GAME, OTHER_GAME, CONTROLLER, HEADPHONES, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE, FILE,
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
@@ -130,6 +135,8 @@ fn fits_at(scale: UiScale) -> Result<()> {
     profiles(&mut check, scale)?;
     quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
+    recipes(&mut check, scale)?;
+    downloads(&mut check, scale)?;
     installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
@@ -1229,6 +1236,178 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
             not_imported,
         }));
         check.home(&mut console, "ImportView", scene);
+    }
+    Ok(())
+}
+
+/// A drive that holds a recipe: its row, its page in each state, the list of what
+/// can be supplied and the dialog that replaces a program.
+fn recipes(check: &mut Check, scale: UiScale) -> Result<()> {
+    let (drive, scan) = (DriveId(1), ScanId(1));
+    let looked = |check: &mut Check, known| {
+        let found = with_recipe(scan)?;
+        let find = Find {
+            found: Arc::clone(&found),
+            position: 0,
+        };
+        let mut console = Console::new(1, scale)?;
+        console.presses(&[Action::Down, Action::Accept]);
+        console.plug(1);
+        console.import(Report::FreeSpace(STORAGE_RESERVE + 987_654_321_000));
+        console.import(Report::Scanned {
+            drive,
+            scan,
+            found: Some(found),
+        });
+        check.home(&mut console, "AddView", "the origins with a recipe");
+        console.press(Action::Accept);
+        check.home(&mut console, "ImportChoice", "a drive with recipes alone");
+        console.press(Action::Accept);
+        check.home(&mut console, "RecipePage", "a recipe being read");
+        let prospect = Prospect {
+            known,
+            offered: vec![
+                vec![FromGame {
+                    title: GAME.to_owned(),
+                    path: format!("/library/{ARCHIVE}").into(),
+                }],
+                Vec::new(),
+            ],
+            sizes: InstallSizes {
+                copied: 98_765_432_100,
+                room: 98_765_432_100,
+            },
+        };
+        let report = recipes::Report::Prospect(find, Some(prospect));
+        console.input(Input::Recipe(report));
+        Ok::<_, Box<dyn Error>>(console)
+    };
+    let mut console = looked(check, None)?;
+    check.home(&mut console, "RecipePage", "a recipe without its file");
+    console.press(Action::Down);
+    check.home(&mut console, "RecipePage", "a recipe on a file");
+    console.press(Action::Accept);
+    check.home(&mut console, "RecipePage", "the files for a recipe");
+    console.presses(&[Action::Down, Action::Accept, Action::Up]);
+    check.home(&mut console, "RecipePage", "a recipe to install");
+    console.import(Report::FreeSpace(STORAGE_RESERVE));
+    check.home(&mut console, "RecipePage", "a recipe without room");
+
+    for (revision, installed) in [(1, false), (1, true), (3, true)] {
+        let known = KnownProgram {
+            kind: hearth_recipe::Kind::App,
+            revision,
+            installed,
+            files: BTreeMap::new(),
+        };
+        let mut console = looked(check, Some(known))?;
+        console.presses(&[Action::Down, Action::Accept, Action::Accept, Action::Up]);
+        console.press(Action::Accept);
+        let scene = format!("replacing revision {revision}, installed: {installed}");
+        check.home(&mut console, "ReplaceProgramDialog", &scene);
+    }
+    Ok(())
+}
+
+/// Transfers in the list, in each state and with the entries of each.
+fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let library = Library::open(
+        &dir.path().join("library"),
+        &dir.path().join("catalog"),
+        Path::new(DISC_READER),
+    )?;
+    let asked = |carrier| -> Result<Transfer> {
+        let transfer = library.add_transfer(
+            &TransferRequest {
+                title: GAME.to_owned(),
+                cover: None,
+                origin: NETWORK.to_owned(),
+                subject: String::new(),
+                carrier,
+                resumable: true,
+                size: 987_654_321,
+                room: 1000,
+            },
+            &[],
+        )?;
+        transfer.ok_or_else(|| "no room for a transfer".into())
+    };
+    let first = asked(Carrier::Network)?;
+    let transfers = [first.clone(), asked(Carrier::Network)?];
+    let id = first.id;
+    let open = |transfers: &[Transfer]| -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.input(Input::Transfers(transfers.to_vec()));
+        console.presses(&[Action::Down, Action::Accept, Action::Accept]);
+        Ok(console)
+    };
+    let received = TransferEvent::Step(TransferStep::Progress(TransferProgress {
+        received: 7_340_032,
+        to_write: 1,
+    }));
+
+    let mut console = open(&transfers)?;
+    for _ in 0..3 {
+        console.input(Input::Tick);
+    }
+    console.input(Input::Transfer(id, TransferRun::FIRST, received));
+    check.home(&mut console, "AddView", "downloads");
+    console.press(Action::Accept);
+    check.home(&mut console, "TransferOptions", "options of a download");
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "RemoveTransferDialog",
+        "a download being removed",
+    );
+
+    let told = |event| -> Result<Console> {
+        let mut console = open(&transfers)?;
+        console.input(Input::Transfer(id, TransferRun::FIRST, event));
+        Ok(console)
+    };
+    let mut scenes = vec![
+        (
+            "waiting for the network".to_owned(),
+            told(TransferEvent::Stopped(TransferStopped::OriginGone))?,
+        ),
+        (
+            "installing".to_owned(),
+            told(TransferEvent::Step(TransferStep::Installing))?,
+        ),
+    ];
+    for hold in Hold::ALL {
+        let held = Transfer {
+            hold: Some(hold),
+            ..first.clone()
+        };
+        scenes.push((format!("{hold:?}"), open(&[held])?));
+    }
+    for (scene, mut console) in scenes {
+        check.home(&mut console, "AddView", &format!("a download, {scene}"));
+        console.press(Action::Accept);
+        check.home(
+            &mut console,
+            "TransferOptions",
+            &format!("options of a download, {scene}"),
+        );
+    }
+
+    for event in [
+        TransferEvent::Done,
+        TransferEvent::Stopped(TransferStopped::Needs(Need::OtherFiles)),
+        TransferEvent::Stopped(TransferStopped::Failed(TransferFailure::DamagedFile)),
+    ] {
+        let mut console = Console::new(1, scale)?;
+        console.input(Input::Transfers(transfers.to_vec()));
+        console.input(Input::Transfer(id, TransferRun::FIRST, event));
+        check.view(
+            &mut console,
+            "NoticeLayer",
+            "NoticeLayer",
+            &format!("notice of a download, {event:?}"),
+        );
     }
     Ok(())
 }

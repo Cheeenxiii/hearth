@@ -222,10 +222,23 @@ Item {
                 case Shell.NotSavedStorageFull:
                     return "hard-drive";
                 case Shell.GamesToImport:
+                case Shell.ProgramFound:
+                case Shell.ProgramsToInstall:
+                case Shell.RecipeBusy:
+                case Shell.RecipeUnreadable:
+                case Shell.RecipeLacksDownload:
+                case Shell.RecipeLacksFile:
+                case Shell.RecipeUnderWay:
+                case Shell.RecipeInstalled:
+                case Shell.RecipeOtherKind:
+                case Shell.RecipeOpen:
+                case Shell.NothingToSupply:
+                case Shell.BeingInstalled:
                 case Shell.NoGamesFound:
                 case Shell.DriveRemoved:
                 case Shell.RemovedDuringImport:
                 case Shell.ImportFinished:
+                case Shell.TransferAdded:
                 case Shell.NotEnoughSpace:
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
