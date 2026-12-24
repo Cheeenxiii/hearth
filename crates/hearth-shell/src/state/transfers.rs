@@ -176,6 +176,8 @@ impl Transfers {
                 entry.phase == Phase::WaitingForOrigin
                     || entry.transfer.hold == Some(Hold::Needs(Need::Drive))
             }
+            // What it brought is there, whatever crossed it.
+            Event::Done => true,
             _ => entry.phase.has_turn(),
         };
         if !expected {
@@ -358,7 +360,8 @@ pub(super) mod tests {
             transfers.pause(a),
             [Order::Interrupt(a), Order::Record(a), Order::Start(b)]
         );
-        assert_eq!(transfers.event(a, Event::Done), [], "it was interrupted");
+        let late = Event::Failed(TransferFailure::DamagedFile);
+        assert_eq!(transfers.event(a, late), [], "it was interrupted");
         assert_eq!(transfers.resume(a), [Order::Record(a)], "b has the turn");
         assert_eq!(
             transfers.event(b, Event::OriginGone),

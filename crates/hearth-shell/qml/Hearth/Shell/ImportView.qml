@@ -270,7 +270,7 @@ Item {
                         height: root.metrics.panelArt
                         metrics: root.metrics
                         name: title.text
-                        cover: root.shell.foundHasCover(subject.game) ? `image://drive/${root.shell.importScan}/${subject.game}` : ""
+                        cover: root.shell.foundHasCover(subject.game) ? `image://cover/drive/${root.shell.importScan}/${subject.game}` : ""
                         coverSize: width
                         showsTitle: false
                     }

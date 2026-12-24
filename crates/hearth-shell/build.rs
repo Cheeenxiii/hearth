@@ -148,8 +148,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "src/bridge/controller.rs",
             "src/bridge/host.rs",
         ])
-        .cpp_file("cpp/drive_covers.h")
-        .cpp_file("cpp/drive_covers.cpp")
+        .cpp_file("cpp/cover_provider.h")
+        .cpp_file("cpp/cover_provider.cpp")
         .cpp_file("cpp/home_window.h")
         .cpp_file("cpp/home_window.cpp")
         .cpp_file("cpp/language.h")

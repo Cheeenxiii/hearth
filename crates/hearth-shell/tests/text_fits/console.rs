@@ -278,6 +278,7 @@ impl Console {
             language: async_channel::unbounded().0,
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
+            transfers: async_channel::unbounded().0,
             updates: async_channel::unbounded().0,
             installer: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,

@@ -18,6 +18,7 @@ use hearth_games::{Engines, Games, ProfileId};
 use hearth_library::Profile;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
+use hearth_shell::covers::Covers;
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Finds, Importer};
 use hearth_shell::installation::Found;
@@ -116,6 +117,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let (bluetooth, bluetooth_commands) = async_channel::unbounded();
     let (network, network_commands) = async_channel::unbounded();
     let (importer, imports) = async_channel::unbounded();
+    // Served once a recipe can be installed: no origin asks for a transfer yet.
+    let (transfers, _orders) = async_channel::unbounded();
     let (updates, update_commands) = async_channel::unbounded();
     let (installer, disks) = async_channel::unbounded();
     let under_way = installer.clone();
@@ -125,7 +128,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         source: cli.updates,
         record: paths.update.clone(),
     };
-    let importer_finds = finds.clone();
+    let covers = Covers::new(finds.clone());
+    let opened_covers = covers.clone();
     let (bound, controller_ready) = mpsc::sync_channel::<CxxQtThread<ShellController>>(1);
     let supervisor = thread::Builder::new()
         .name("supervisor".into())
@@ -162,6 +166,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     }
                 };
                 info!(games = library.len(), "library opened");
+                opened_covers.open(Arc::clone(&store));
                 let report = move |input| {
                     if qt_thread
                         .queue(move |controller| controller.handle_now(input))
@@ -204,7 +209,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let importer = Importer::new(
                     Arc::clone(&store),
                     library.systems().to_vec(),
-                    importer_finds,
+                    finds,
                     report.clone(),
                     || {
                         async_io::block_on(logind::inhibit(Inhibit::Sleep)).inspect_err(
@@ -297,13 +302,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         language: language_choice,
         clock,
         importer,
+        transfers,
         updates,
         installer,
         bluetooth,
         network,
     };
     let controller = ShellController::create(shell, services, avatars);
-    let mut host = Host::bind(controller, finds)?;
+    let mut host = Host::bind(controller, covers)?;
     let qt_thread = host
         .qt_thread()
         .ok_or_else(|| anyhow!("the shell controller is gone"))?;

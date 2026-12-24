@@ -41,6 +41,7 @@ use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::clock::{self, ClockCommand, time_zones};
 use crate::controllers_view::{ControllersView, controller_page_row};
+use crate::covers;
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
@@ -63,9 +64,10 @@ use crate::state::{
     NetworkRow, Notice, NoticeKind, NoticeTone, Outcome, Phase, Place, PowerRequest, ProfileRow,
     ProfilesPlace, Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen,
     Shell, Side, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, TransferAction,
-    UpdateStep, Warning,
+    TransferOrder, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
+use crate::transfers;
 use crate::updates::{self, Failure};
 use hearth_system::service;
 
@@ -86,6 +88,7 @@ pub struct Services {
     pub language: Sender<Language>,
     pub clock: Sender<ClockCommand>,
     pub importer: Sender<importer::Command>,
+    pub transfers: Sender<transfers::Command>,
     pub updates: Sender<updates::Command>,
     /// The name of the disk to install the system on.
     pub installer: Sender<String>,
@@ -687,7 +690,7 @@ impl ShellController {
                 return;
             }
             Effect::StopImport => return self.ask_importer(importer::Command::Stop),
-            Effect::Transfer(order) => return error!(?order, "nothing carries a transfer"),
+            Effect::Transfer(order) => return self.carry(order),
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
@@ -741,6 +744,22 @@ impl ShellController {
     fn ask_logind(&self, command: PowerCommand) {
         if self.services.power.try_send(command).is_err() {
             error!(?command, "nothing asks logind any more");
+        }
+    }
+
+    fn carry(&self, order: TransferOrder) {
+        let command = match order {
+            TransferOrder::Start(id) => transfers::Command::Start(id),
+            TransferOrder::Interrupt(id) => transfers::Command::Interrupt(id),
+            TransferOrder::Remove(id) => transfers::Command::Remove(id),
+            TransferOrder::Record(id) => match self.shell.transfers().get(id) {
+                Some(entry) => transfers::Command::Record(entry.transfer.clone()),
+                // It was removed since.
+                None => return,
+            },
+        };
+        if self.services.transfers.try_send(command).is_err() {
+            error!(?order, "nothing carries the transfers any more");
         }
     }
 
@@ -2319,9 +2338,8 @@ struct TransferView {
     /// The title of the only game; empty for several.
     title: String,
     games: i32,
-    /// The scan that found the game being copied, and its position there if the
-    /// drive holds a cover for it.
-    cover: Option<(u32, usize)>,
+    /// Its address; empty without one.
+    cover: String,
     /// Empty for an import.
     origin: String,
     /// The label of the drive of an import.
@@ -2349,7 +2367,11 @@ impl TransferView {
         Self {
             title: transfer.title.clone(),
             games: 1,
-            cover: None,
+            cover: if transfer.has_cover {
+                covers::of_transfer(transfer.id)
+            } else {
+                String::new()
+            },
             origin: transfer.origin.clone(),
             drive: String::new(),
             from_drive: transfer.carrier == Carrier::Drive,
@@ -2374,7 +2396,8 @@ impl TransferView {
             cover: copying
                 .game()
                 .filter(|&at| game(at).is_some_and(Candidate::has_cover))
-                .map(|at| (found.scan.0, at)),
+                .map(|at| covers::of_find(found.scan, at))
+                .unwrap_or_default(),
             origin: String::new(),
             drive: copying.label().unwrap_or_default().into(),
             from_drive: true,
@@ -2386,16 +2409,12 @@ impl TransferView {
     }
 
     fn to_qt(&self) -> QMap<QMapPair_QString_QVariant> {
-        let cover = self
-            .cover
-            .map(|(scan, game)| format!("image://drive/{scan}/{game}"))
-            .unwrap_or_default();
         let text = |text: &str| QVariant::from(&QString::from(text));
         let mut transfer = QMap::<QMapPair_QString_QVariant>::default();
         for (name, value) in [
             ("title", text(&self.title)),
             ("games", QVariant::from(&self.games)),
-            ("cover", text(&cover)),
+            ("cover", text(&self.cover)),
             ("origin", text(&self.origin)),
             ("drive", text(&self.drive)),
             ("fromDrive", QVariant::from(&self.from_drive)),

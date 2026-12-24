@@ -6,6 +6,8 @@
 //! known only while the console runs.
 
 use std::fmt;
+use std::num::ParseIntError;
+use std::str::FromStr;
 
 use rusqlite::types::Type;
 use rusqlite::{OptionalExtension, Row, params};
@@ -20,6 +22,14 @@ pub struct TransferId(i64);
 impl TransferId {
     pub fn number(self) -> i64 {
         self.0
+    }
+}
+
+impl FromStr for TransferId {
+    type Err = ParseIntError;
+
+    fn from_str(id: &str) -> std::result::Result<Self, Self::Err> {
+        id.parse().map(Self)
     }
 }
 
@@ -229,6 +239,18 @@ impl Library {
             .db()
             .execute("DELETE FROM transfers WHERE id = ?1", [id.0])?;
         Ok(removed == 1)
+    }
+
+    pub fn transfer(&self, id: TransferId) -> Result<Option<Transfer>> {
+        let transfer = self
+            .db()
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM transfers WHERE id = ?1"),
+                [id.0],
+                transfer_of_row,
+            )
+            .optional()?;
+        Ok(transfer)
     }
 
     /// The image file of the cover of a transfer.
