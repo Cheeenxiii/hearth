@@ -1,6 +1,6 @@
 [package]
 name = "hearth-test-radios"
-description = "Joins Wi-Fi networks over a simulated radio, for level 3 scenarios."
+description = "Joins Wi-Fi networks and pairs headphones over simulated radios, for level 3 scenarios."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

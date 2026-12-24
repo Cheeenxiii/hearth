@@ -49,7 +49,9 @@ use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_err
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Longest wait for the emulated Bluetooth adapter to accept QEMU.
-const GAMEPAD_START_TIMEOUT: Duration = Duration::from_secs(20);
+const BLUETOOTH_START_TIMEOUT: Duration = Duration::from_secs(20);
+/// What `bluetooth.py` prints when its headphones receive a sound other than silence.
+const HEADPHONES_HEARD: &str = "Hearth Test Headphones: sound";
 
 /// As `POLL_INTERVAL`, while an update is about to lose power.
 const POWER_CUT_POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -204,8 +206,8 @@ impl ResultsDir {
         self.0.join("bluetooth.sock")
     }
 
-    fn gamepad_log(&self) -> PathBuf {
-        self.0.join("gamepad.log")
+    fn bluetooth_log(&self) -> PathBuf {
+        self.0.join("bluetooth.log")
     }
 
     fn qmp_socket(&self) -> PathBuf {
@@ -297,20 +299,20 @@ impl ResultsDir {
 /// The QEMU process, killed when dropped.
 struct Vm(Child);
 
-/// The process that emulates a Bluetooth adapter and a gamepad within its range, stopped
-/// when dropped.
-struct BluetoothGamepad {
+/// The process that emulates a Bluetooth adapter and the devices within its range,
+/// stopped when dropped.
+struct BluetoothDevices {
     process: Child,
     /// The socket that QEMU gives the guest as the adapter's serial port.
     adapter: PathBuf,
 }
 
-impl BluetoothGamepad {
+impl BluetoothDevices {
     fn start(payload: &Path, results: &ResultsDir) -> Result<Self> {
         let adapter = results.bluetooth_socket();
-        let log = File::create(results.gamepad_log())?;
+        let log = File::create(results.bluetooth_log())?;
         let process = Command::new("python3")
-            .arg(payload.join(guest::RADIOS_GAMEPAD))
+            .arg(payload.join(guest::RADIOS_BLUETOOTH))
             .arg(&adapter)
             .env("PYTHONPATH", payload.join(guest::RADIOS_BUMBLE))
             .stdin(Stdio::null())
@@ -318,19 +320,19 @@ impl BluetoothGamepad {
             .stderr(log)
             .spawn()
             .map_err(|err| spawn_error("python3", err))?;
-        let mut gamepad = Self { process, adapter };
-        let deadline = Instant::now() + GAMEPAD_START_TIMEOUT;
-        while !gamepad.adapter.exists() {
-            if gamepad.process.try_wait()?.is_some() || Instant::now() >= deadline {
-                bail!("the Bluetooth gamepad did not start, see gamepad.log");
+        let mut devices = Self { process, adapter };
+        let deadline = Instant::now() + BLUETOOTH_START_TIMEOUT;
+        while !devices.adapter.exists() {
+            if devices.process.try_wait()?.is_some() || Instant::now() >= deadline {
+                bail!("the Bluetooth devices did not start, see bluetooth.log");
             }
             sleep(POLL_INTERVAL);
         }
-        Ok(gamepad)
+        Ok(devices)
     }
 }
 
-impl Drop for BluetoothGamepad {
+impl Drop for BluetoothDevices {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
@@ -576,9 +578,9 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
     let credentials = guest::credentials(args.scenario, machine, journal.port());
-    let gamepad = match &payload {
+    let bluetooth = match &payload {
         Some(payload) if args.scenario == Scenario::Wireless => {
-            Some(BluetoothGamepad::start(payload, results)?)
+            Some(BluetoothDevices::start(payload, results)?)
         }
         _ => None,
     };
@@ -594,7 +596,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         results,
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
-        bluetooth: gamepad.as_ref().map(|gamepad| gamepad.adapter.as_path()),
+        bluetooth: bluetooth.as_ref().map(|devices| devices.adapter.as_path()),
         cable: wireless,
         keyboard,
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
@@ -752,6 +754,12 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 let sound = sound.as_ref()?;
                 check_played(args.scenario, results, &observations.play, sound)
                     .err()
+                    .map(|err| format!("{err:#}"))
+            })
+            .or_else(|| {
+                (args.scenario == Scenario::Wireless)
+                    .then(|| check_headphones(results).err())
+                    .flatten()
                     .map(|err| format!("{err:#}"))
             })
             .or_else(|| {
@@ -964,6 +972,16 @@ fn check_played(
         Ok(sound) => sound.check(ran, play.games_resumed),
         Err(err) => bail!("no sound was recorded: {err:#}"),
     }
+}
+
+/// Checks that the session's sound reached the emulated headphones.
+fn check_headphones(results: &ResultsDir) -> Result<()> {
+    let log = fs::read_to_string(results.bluetooth_log())?;
+    ensure!(
+        log.lines().any(|line| line == HEADPHONES_HEARD),
+        "no sound reached the headphones, see bluetooth.log"
+    );
+    Ok(())
 }
 
 /// Checks that every output shows what it must at the end of the scenario and in each

@@ -284,7 +284,7 @@ jobs:
           install -D --mode=0755 --target-directory="$radios" target/release/hearth-test-radios \
             /usr/bin/hostapd /usr/bin/iw /usr/bin/busybox /usr/bin/btattach
           install -D --mode=0644 --target-directory="$radios" \
-            tests/radios/gamepad.py tests/radios/hostapd.conf tests/radios/udhcpd.conf \
+            tests/radios/bluetooth.py tests/radios/hostapd.conf tests/radios/udhcpd.conf \
             tests/radios/dnsd.conf
           curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$radios/bumble.whl" \
             https://files.pythonhosted.org/packages/5f/e1/0aa861a4e035bdc7d786d20c3b78a559e9f0c857fce06b02ec6a4d969a1e/bumble-0.0.236-py3-none-any.whl
