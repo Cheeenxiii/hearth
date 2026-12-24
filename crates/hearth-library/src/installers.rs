@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use hearth_games::InstallerKind;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::cover::Cover;
 use crate::files::{self, At, Found, GameFile};
@@ -40,8 +40,13 @@ const COMPOUND_FILE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 /// Where Windows is, in what an installer leaves: no game is there.
 const SYSTEM_DIR: &str = "drive_c/windows";
 
-/// Where Proton notes the shortcuts that an installer makes.
+/// Where Proton notes the shortcuts that an installer makes, one in each file of this
+/// extension.
 const SHORTCUTS_DIR: &str = "drive_c/proton_shortcuts";
+const SHORTCUT: &str = "desktop";
+
+/// Most of a shortcut that is read. Those of Proton take less than a kilobyte.
+const SHORTCUT_LIMIT: u64 = 1 << 16;
 
 /// Runs the installers of Windows games.
 pub trait InstallerRunner: Send + Sync {
@@ -196,11 +201,13 @@ impl Library {
             is_full || unread.load(Ordering::Relaxed) || interrupt.get().is_some()
         };
         // Ends the digests when the installer has failed.
-        let failed = Interrupt::new();
+        let failed = AtomicBool::new(false);
         // At the same time, so that what one has read serves the other.
         let (installed, digests) = thread::scope(|scope| {
             let digests = scope.spawn(|| {
-                let digests = digests_of(&candidate.files, &paths, &failed);
+                let digests = digests_of(&candidate.files, &paths, || {
+                    failed.load(Ordering::Relaxed) || interrupt.get().is_some()
+                });
                 unread.store(digests.is_err(), Ordering::Relaxed);
                 digests
             });
@@ -216,9 +223,7 @@ impl Library {
                 &mut |thousandths| progress(size / 1000 * u64::from(thousandths.min(1000))),
                 &is_stopped,
             );
-            if installed.is_err() {
-                failed.stop();
-            }
+            failed.store(installed.is_err(), Ordering::Relaxed);
             (installed, digests.join())
         });
         let digests = digests.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
@@ -228,7 +233,7 @@ impl Library {
                 Some(Reason::NotEnoughSpace),
             ));
         }
-        if installed.is_err()
+        if (installed.is_err() || digests.is_err())
             && let Some(interruption) = interrupt.wait(REMOVAL_REPORTED_WITHIN)
         {
             return Err(Failure::End(ImportEnd::Interrupted(interruption), None));
@@ -260,12 +265,13 @@ impl Library {
     }
 }
 
-/// The digests of the installer's files, which are at `paths`.
+/// The digests of the installer's files, which are at `paths`, unless `is_ended` becomes true.
 fn digests_of(
     files: &[GameFile],
     paths: &[PathBuf],
-    interrupt: &Interrupt,
+    is_ended: impl Fn() -> bool,
 ) -> Result<Vec<Copied>, CopyFailure> {
+    let interrupt = Interrupt::new();
     files
         .iter()
         .zip(paths)
@@ -275,8 +281,12 @@ fn digests_of(
                 &mut source,
                 &mut io::sink(),
                 file.found.size,
-                interrupt,
-                &mut |_| (),
+                &interrupt,
+                &mut |_| {
+                    if is_ended() {
+                        interrupt.stop();
+                    }
+                },
             )
         })
         .collect()
@@ -287,12 +297,14 @@ fn digests_of(
 /// game, the folders nearest to the root first.
 fn game_in(setup: &Path) -> io::Result<Option<Setup>> {
     let contents = Contents::read(setup)?;
-    let shortcuts = shortcuts(&setup.join(SHORTCUTS_DIR))?;
     let started: Vec<_> = contents
         .programs
         .iter()
         .filter_map(|program| {
-            let shortcut = shortcuts.iter().find(|shortcut| shortcut.starts(program))?;
+            let shortcut = contents
+                .shortcuts
+                .iter()
+                .find(|shortcut| shortcut.starts(program))?;
             Some((program, shortcut))
         })
         .collect();
@@ -337,15 +349,27 @@ struct Contents {
     size: u64,
     /// Those that may start a game, by their paths below the directory.
     programs: Vec<Program>,
+    /// Those with the shortest names first: others say more, as in "Quest (safe mode)".
+    shortcuts: Vec<Shortcut>,
 }
 
 impl Contents {
+    /// Follows no link. What the installer made such that it cannot be read is no game's.
     fn read(setup: &Path) -> io::Result<Self> {
         let mut contents = Self::default();
         let mut pending = vec![(setup.to_owned(), String::new())];
         while let Some((dir, below)) = pending.pop() {
-            let is_system = below.starts_with(SYSTEM_DIR);
-            for entry in fs::read_dir(dir)? {
+            let entries = match fs::read_dir(&dir) {
+                Err(error) if !below.is_empty() => {
+                    debug!(dir = %dir.display(), %error, "passing over a folder of an installer");
+                    continue;
+                }
+                entries => entries?,
+            };
+            let holds = |dir: &str| Path::new(&below).starts_with(dir);
+            let is_system = holds(SYSTEM_DIR);
+            let is_shortcuts = holds(SHORTCUTS_DIR);
+            for entry in entries {
                 let entry = entry?;
                 let kind = entry.file_type()?;
                 // A game that such a name would lead to could not be recorded.
@@ -356,13 +380,18 @@ impl Contents {
                     pending.push((entry.path(), format!("{below}{name}/")));
                 } else if kind.is_file() {
                     contents.size += entry.metadata()?.len();
-                    if !is_system {
-                        let program = windows::program(&entry, &name, &below)?;
-                        contents.programs.extend(program);
+                    if is_shortcuts {
+                        contents.shortcuts.extend(Shortcut::read(&entry.path()));
+                    } else if !is_system {
+                        let program = windows::program(&entry, &name, &below);
+                        contents.programs.extend(program.ok().flatten());
                     }
                 }
             }
         }
+        contents
+            .shortcuts
+            .sort_by_key(|shortcut| (shortcut.name.len(), shortcut.name.clone()));
         Ok(contents)
     }
 }
@@ -378,6 +407,16 @@ struct Shortcut {
 }
 
 impl Shortcut {
+    fn read(path: &Path) -> Option<Self> {
+        path.extension()
+            .filter(|extension| *extension == SHORTCUT)?;
+        let mut text = Vec::new();
+        File::open(path)
+            .and_then(|file| file.take(SHORTCUT_LIMIT).read_to_end(&mut text))
+            .ok()?;
+        Self::parse(&String::from_utf8_lossy(&text))
+    }
+
     fn parse(text: &str) -> Option<Self> {
         let value = |key: &str| {
             text.lines()
@@ -397,29 +436,7 @@ impl Shortcut {
             && self
                 .folder
                 .as_ref()
-                .is_none_or(|folder| program.path.starts_with(folder))
+                .is_none_or(|folder| Path::new(&program.path).starts_with(folder))
             && !self.name.is_empty()
     }
-}
-
-/// The shortcuts noted in the directory `dir`, by name.
-fn shortcuts(dir: &Path) -> io::Result<Vec<Shortcut>> {
-    let entries = match fs::read_dir(dir) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries?,
-    };
-    let mut shortcuts = Vec::new();
-    for entry in entries {
-        let path = entry?.path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "desktop")
-        {
-            let text = fs::read(path)?;
-            shortcuts.extend(Shortcut::parse(&String::from_utf8_lossy(&text)));
-        }
-    }
-    // The shortest name first: others say more, as in "Quest (safe mode)".
-    shortcuts.sort_by_key(|shortcut| (shortcut.name.len(), shortcut.name.clone()));
-    Ok(shortcuts)
 }

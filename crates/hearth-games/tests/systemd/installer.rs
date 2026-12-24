@@ -1,6 +1,7 @@
 //! The probe engine as the main process of an installation unit: it writes what it sees of
 //! the console to the staging directory, then ends as it is told.
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
@@ -10,6 +11,9 @@ use anyhow::Context as _;
 
 /// Written in the staging directory: the names of the files beside the installer, one a line.
 pub const FILES_SEEN: &str = "files-seen";
+
+/// Written there too: the locale of the unit.
+pub const LOCALE_SEEN: &str = "locale-seen";
 
 /// How far the probe says it is.
 pub const PROGRESS: u32 = 250;
@@ -36,6 +40,7 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
     }
     names.sort();
     fs::write(options.staging_dir.join(FILES_SEEN), names.join("\n"))?;
+    fs::write(options.staging_dir.join(LOCALE_SEEN), env::var("LANG")?)?;
     anyhow::ensure!(
         fs::OpenOptions::new()
             .append(true)

@@ -7,13 +7,19 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::Context as _;
 
-use crate::child::spawn;
+use crate::child::{spawn, wait_within};
 use crate::crash;
 use crate::layers::sync_file_system;
 use crate::proton::{Proton, Server};
+
+/// Time Proton may take to prepare the environment, beyond the
+/// `TimeoutStartSec=` of a game's unit. It takes seconds; a slow storage has
+/// room.
+pub const PREPARATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Changes when the engine prepares environments differently.
 const REVISION: u32 = 1;
@@ -40,7 +46,7 @@ impl Environment {
         }
         let preparation = Preparation::new(scratch, &std::env::current_exe()?)?;
         for mut step in [preparation.prepare(proton), preparation.settle(proton)] {
-            let status = spawn(&mut step)?.wait()?;
+            let status = wait_within(spawn(&mut step)?, PREPARATION_TIMEOUT)?;
             anyhow::ensure!(
                 status.success(),
                 "Proton could not prepare the environment: {status}"

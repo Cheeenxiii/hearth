@@ -57,7 +57,8 @@ impl Proton {
     }
 
     /// Runs a program in the environment `data`, which is prepared, without
-    /// what the script does for games. `run` waits for ever without a display.
+    /// what the script does for games. An installer that `run` starts without a
+    /// display never ends.
     pub fn run_without_display(&self, data: &Path) -> Command {
         let mut command = self.script("runinprefix", data);
         command.env_remove("WAYLAND_DISPLAY");

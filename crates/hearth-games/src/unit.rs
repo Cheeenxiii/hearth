@@ -423,6 +423,7 @@ impl InstallationPlan<'_> {
             ("Type", Variant::from("exec")),
             ("NotifyAccess", Variant::from("main")),
             ("KillSignal", Variant::from(INSTALLATION_KILL_SIGNAL)),
+            ("TimeoutStopUSec", Variant::from(STOP_TIMEOUT_USEC)),
             ("Slice", Variant::from(SLICE)),
             ("CPUWeight", Variant::from(CPU_WEIGHT_IDLE)),
             ("IOSchedulingClass", Variant::from(IO_CLASS_IDLE)),

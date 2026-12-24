@@ -310,15 +310,22 @@ impl Games {
         UnitHandle::open(manager, unit.clone(), path, security_context).await
     }
 
-    /// Finds the game units left by a previous shell, and ends its installations. Units that are starting or stopping
-    /// are waited for; ended units are read, then released. A frozen game is thawed for as
+    /// Gives the units started from now on the locale `locale`: the service manager read the
+    /// one of the system when it started.
+    pub async fn set_locale(&self, locale: &str) -> Result<()> {
+        let assignment = format!("LANG={locale}");
+        self.0.manager.set_environment(&[&assignment]).await?;
+        Ok(())
+    }
+
+    /// Finds the game units left by a previous shell, then ends its installations: once this
+    /// returns, none writes any more. Units that are starting or stopping are waited for; ended units are read, then released. A frozen game is thawed for as
     /// long as it takes to connect to it and ask it to pause, then frozen again. A running
     /// game whose engine reports itself paused, or does not answer, is paused again and
     /// frozen. Each step has the 2 s cooperation budget, so one unit can take about 6 s. A
     /// unit that cannot be recovered is stopped.
     pub async fn recover(&self) -> Result<Vec<Recovered>> {
         let _exclusive = self.0.exclusive.lock().await;
-        self.end_installations().await?;
         let paths = &self.0.paths;
         let mut recovered = Vec::new();
         let mut live = HashSet::new();
@@ -338,6 +345,9 @@ impl Games {
         }
         if let Err(error) = remove_stale_sockets(Path::new(&paths.wayland_dir()), &live) {
             tracing::warn!("cannot remove stale game sockets: {error}");
+        }
+        if let Err(error) = self.end_installations().await {
+            tracing::error!("cannot end the installations of a previous shell: {error}");
         }
         Ok(recovered)
     }

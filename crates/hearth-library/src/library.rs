@@ -26,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::fd::{AsFd as _, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -34,6 +34,8 @@ use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, ProfileId, SystemId};
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags};
+use rustix::path::Arg;
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
@@ -782,7 +784,7 @@ pub(crate) fn decoded<T>(value: rusqlite::Result<T>) -> rusqlite::Result<Option<
 pub(crate) fn remove_tree(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            open_up(dir)?;
+            open_up(CWD, dir)?;
             fs::remove_dir_all(dir)
         }
         removed => removed,
@@ -790,12 +792,15 @@ pub(crate) fn remove_tree(dir: &Path) -> io::Result<()> {
 }
 
 /// Gives its owner access to every directory of a tree.
-fn open_up(dir: &Path) -> io::Result<()> {
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    for entry in fs::read_dir(dir)? {
+fn open_up(parent: BorrowedFd<'_>, name: impl Arg + Copy) -> io::Result<()> {
+    rustix::fs::chmodat(parent, name, Mode::RWXU, AtFlags::empty())?;
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let dir = rustix::fs::openat(parent, name, flags, Mode::empty())?;
+    for entry in Dir::read_from(&dir)? {
         let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            open_up(&entry.path())?;
+        let is_itself = matches!(entry.file_name().to_bytes(), b"." | b"..");
+        if entry.file_type() == FileType::Directory && !is_itself {
+            open_up(dir.as_fd(), entry.file_name())?;
         }
     }
     Ok(())

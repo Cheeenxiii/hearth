@@ -16,7 +16,7 @@ Three free programs, each made with another tool, and a fourth, of 207 MiB, were
 
 Other facts from the same trials:
 - Each installer put its files where it does on a computer, under `Program Files`, and its shortcuts in the Start menu. Proton notes every shortcut, with its name and program, in `C:\proton_shortcuts`.
-- Proton's `waitforexitandrun` waits for ever without a display. `runinprefix` starts the installer at once, and does not copy the graphics libraries, 70 MiB, into the environment.
+- An installer that Proton's `waitforexitandrun` starts without a display never ends; a program without windows, such as the `reg` that prepares the environment, does. `runinprefix` starts the installer at once, and does not copy the graphics libraries, 70 MiB, into the environment.
 - The position of the installer in its own file, which `/proc/<pid>/fdinfo` gives, went from the start to the end of the file for NSIS and Inno Setup.
 - Waiting, the Windows environment uses 1 to 2 % of a processor.
 
@@ -32,9 +32,9 @@ Other facts from the same trials:
 - **A unit of its own, `hearth-install-<uuid>.service`**, runs `hearth-pc install`. It has the sandbox of a PC game, without the Wayland socket, the sound, the controllers or the graphics processor. It sees the files of the installer, read-only and nothing else of the drive, and one directory to write to, in `incoming/`. It has the lowest priority for the processor and the storage, since the player may be playing meanwhile. A shell that starts ends those of the one before.
 - **No display.** The installer runs with Wine's `null` driver: its windows exist for it, and for nobody else. Wine reads the driver in the registry, where the engine writes it before the installer and removes it after. Nothing it shows can reach the screen, and nothing it asks can be answered.
 - **It is started with `proton runinprefix`**, with the options above. No directory is imposed on it: the option does not exist for every tool, and a game finds itself where its installer put it.
-- **The language** is the console's, from which the installers choose their own.
+- **The language** is the console's, from which the installers choose their own. The shell gives it to the player's service manager when the player changes it.
 - **It has ended when its first program has.** What it leaves running is ended with it.
-- **It has failed** when that program ends with a status other than 0 (an MSI package may also ask for a restart, which is no failure); when it does nothing for a minute, that is reads no further, writes nothing and uses less than 5 % of a processor, because it is then asking something; or when no game is found in what it left. The storage is watched while it runs, and it is stopped when less than the reserve of an import is left.
+- **It has failed** when that program ends with a status other than 0 (an MSI package may also ask for a restart, which is no failure); when it does nothing for a minute or two, that is reads no further, writes nothing and hardly ever wants a processor or the storage, because it is then asking something; one that waits its turn behind a game does want them; or when no game is found in what it left. The storage is watched while it runs, and it is stopped when less than the reserve of an import is left.
 - **Progress** is the farthest position it reached in its files, over their size.
 - **Cut short, it starts over**, as 0031 says: stopping the import, taking the drive away or a power cut leaves nothing.
 

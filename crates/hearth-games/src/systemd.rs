@@ -42,6 +42,9 @@ pub(crate) trait Manager {
 
     fn reset_failed_unit(&self, name: &str) -> zbus::Result<()>;
 
+    /// Adds variables to the environment of the units started from now on.
+    fn set_environment(&self, assignments: &[&str]) -> zbus::Result<()>;
+
     fn load_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
 
     fn list_units_by_patterns(

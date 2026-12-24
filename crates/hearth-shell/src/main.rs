@@ -214,6 +214,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 );
                 let language_report = report.clone();
                 let language_answer = report.clone();
+                let language_games = games.clone();
                 let clock_answer = report.clone();
                 let zone_report = report.clone();
                 let followed = if installs {
@@ -222,6 +223,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     drives::Kind::Usb
                 };
                 let install_report = report.clone();
+                let (recovered, recovery) = async_channel::bounded::<()>(1);
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
                 let follow_system = future::join5(
@@ -235,7 +237,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         upower::watch(report.clone()),
                     ),
                     future::join(
-                        language::serve(languages, move |language, taken| {
+                        language::serve(languages, language_games, move |language, taken| {
                             language_answer(Input::LanguageAnswered { language, taken });
                         }),
                         language::watch(move |language| language_report(Input::Language(language))),
@@ -247,7 +249,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         clock::watch(move |zone| zone_report(Input::TimeZone(zone))),
                     ),
                     future::join4(
-                        importer.serve(imports),
+                        async {
+                            // An installation of a shell before this one may still write.
+                            let _ = recovery.recv().await;
+                            importer.serve(imports).await;
+                        },
                         future::join(
                             installation::serve(cli.installation, disks, move |report| {
                                 install_report(Input::Installation(report));
@@ -267,6 +273,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 // The system is followed for as long as the supervisor serves.
                 let served = Box::pin(async move {
                     supervisor.recover(&library, player).await;
+                    drop(recovered);
                     supervisor.run(receiver).await;
                 });
                 if let Either::Right((_, served)) =

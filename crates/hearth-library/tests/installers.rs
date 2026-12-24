@@ -1,7 +1,7 @@
 //! Installers of Windows games: finding them, running them, and what they leave.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +11,7 @@ use hearth_library::{
     DISC_READER, DriveContents, Game, ImportEnd, ImportEvent, ImportReport, InstallerFailed,
     InstallerRun, InstallerRunner, Interrupt, Interruption, Library, Reason,
 };
+use rustix::fs::{CWD, FileType, Mode};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -320,6 +321,86 @@ fn an_import_that_is_stopped_ends_the_installer() -> TestResult {
     assert_eq!(report.end, ImportEnd::Interrupted(Interruption::Stopped));
     assert_eq!(report.not_imported, []);
     assert_eq!(console.incoming()?, 0);
+    Ok(())
+}
+
+#[test]
+fn an_import_is_stopped_after_the_installer_ended_too() -> TestResult {
+    let interrupt = Arc::new(Interrupt::new());
+    let stop = Arc::clone(&interrupt);
+    let console = Console::new(move |run, _| {
+        stop.stop();
+        lay_down(run)
+    })?;
+    console.put(&[("setup.exe", &nsis())])?;
+    // Its digest takes longer than the installer.
+    fs::File::options()
+        .write(true)
+        .open(console.dir.path().join("drive/setup.exe"))?
+        .set_len(256 << 20)?;
+    let report = console.import(&interrupt)?;
+    assert_eq!(report.end, ImportEnd::Interrupted(Interruption::Stopped));
+    assert_eq!(console.incoming()?, 0);
+    assert_eq!(console.library.games()?, []);
+    Ok(())
+}
+
+#[test]
+fn links_pipes_and_closed_folders_of_an_installer_are_passed_over() -> TestResult {
+    let console = Console::new(|run, _| {
+        lay_down(run)?;
+        let setup = run.staging_dir.join("setup");
+        let outside = run.staging_dir.join("outside");
+        write_in(
+            &outside,
+            &[(
+                "a.desktop",
+                shortcut("A", "Program Files/Star Quest", "quest.exe").as_bytes(),
+            )],
+        )?;
+        let shortcuts = setup.join("drive_c/proton_shortcuts");
+        symlink(outside.join("a.desktop"), shortcuts.join("link.desktop"))?;
+        symlink("/dev/zero", shortcuts.join("endless.desktop"))?;
+        symlink(&outside, setup.join("drive_c/outside"))?;
+        rustix::fs::mknodat(
+            CWD,
+            shortcuts.join("pipe.desktop"),
+            FileType::Fifo,
+            Mode::RWXU,
+            0,
+        )?;
+        let closed = setup.join("drive_c/closed");
+        fs::create_dir(&closed)?;
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000))?;
+        Ok(true)
+    })?;
+    console.put(&[("setup.exe", &nsis())])?;
+    let game = console.install()?;
+    assert_eq!(game.title, "Star Quest");
+    assert!(console.library.remove(&game.id)?);
+    assert!(!game.content_dir.ok_or("one file")?.exists());
+    Ok(())
+}
+
+#[test]
+fn folders_are_told_apart_by_their_whole_names() -> TestResult {
+    let console = Console::new(|run, _| {
+        write_in(
+            &run.staging_dir.join("setup"),
+            &[
+                ("drive_c/windowsgames/Quest 2/quest.exe", &program(300)),
+                ("drive_c/windowsgames/Quest/quest.exe", &program(900)),
+                (
+                    "drive_c/proton_shortcuts/a.desktop",
+                    shortcut("Quest", "windowsgames/Quest", "quest.exe").as_bytes(),
+                ),
+            ],
+        )?;
+        Ok(true)
+    })?;
+    console.put(&[("setup.exe", &nsis())])?;
+    let game = console.install()?;
+    assert!(game.content.ends_with("windowsgames/Quest/quest.exe"));
     Ok(())
 }
 

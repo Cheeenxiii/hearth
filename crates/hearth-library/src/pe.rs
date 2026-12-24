@@ -7,6 +7,8 @@ const HEADER_OFFSET: u64 = 0x3c;
 /// The file header, its signature before it.
 const FILE_HEADER: u64 = 24;
 const SECTION_HEADER: u64 = 40;
+/// The most sections that Windows loads.
+const SECTION_LIMIT: u16 = 96;
 const DIRECTORY_HEADER: u32 = 16;
 const DIRECTORY_ENTRY: u32 = 8;
 /// Set in the offset of an entry that leads to another directory.
@@ -53,6 +55,9 @@ impl<'a, F: Read + Seek> Program<'a, F> {
             return Ok(None);
         }
         let section_count = u16::from_le_bytes(read_at(file, header + 6)?);
+        if section_count > SECTION_LIMIT {
+            return Ok(None);
+        }
         let optional_size = u16::from_le_bytes(read_at(file, header + 20)?);
         let optional = header + FILE_HEADER;
         let resources = match u16::from_le_bytes(read_at(file, optional)?) {

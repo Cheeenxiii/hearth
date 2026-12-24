@@ -9,7 +9,7 @@ use std::time::Duration;
 use hearth_games::{Engine, Error, Exit, Installation, InstallerKind, Termination};
 
 use super::{ENGINE_ID, Outcome, Run, fail, within};
-use crate::installer::{FILES_SEEN, PROGRESS};
+use crate::installer::{FILES_SEEN, LOCALE_SEEN, PROGRESS};
 
 /// More than an installation of the probe takes, start and end included.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -74,11 +74,17 @@ impl Run {
     }
 
     async fn installed(&self) -> Outcome {
+        let locale = "fr_FR.UTF-8";
+        self.games.set_locale(locale).await.map_err(fail)?;
         let install = self.install(&["--exit", "0"], |_| (), future::pending());
         let staging_dir = within(PATIENCE, install).await?.map_err(fail)?;
         let seen = fs::read_to_string(staging_dir.join(FILES_SEEN)).map_err(fail)?;
         if seen != "quest.cab\nquest: 100%.msi" {
             return Err(format!("the installer saw {seen:?}"));
+        }
+        let seen = fs::read_to_string(staging_dir.join(LOCALE_SEEN)).map_err(fail)?;
+        if seen != locale {
+            return Err(format!("the installer has the locale {seen:?}"));
         }
         self.no_unit_left()
     }

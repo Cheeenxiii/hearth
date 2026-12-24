@@ -315,7 +315,7 @@ install = [
 |---|---|
 | `{installer}` | Absolute path of the installer, in a directory that holds the files it needs and nothing else. |
 | `{installer_kind}` | The tool that made it: `nsis`, `inno` or `msi`. |
-| `{staging_dir}` | Absolute path of an empty directory, in which the program creates `setup/` with everything the installer writes. |
+| `{staging_dir}` | Absolute path of a directory in which the program creates `setup/`, with everything the installer writes. |
 
 It runs in a unit of its own, `hearth-install-<uuid>.service`, of
 `Type=exec`, with the [sandbox](#sandbox) of a game but for the display, the

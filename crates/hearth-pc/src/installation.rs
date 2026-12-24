@@ -15,8 +15,8 @@ use clap::ValueEnum;
 use hearth_engine::unit::{cache_directory, notify_progress, runtime_directory};
 
 use crate::app::{Exit, Failure, StatusContext as _};
-use crate::child::spawn;
-use crate::environment::Environment;
+use crate::child::{spawn, wait_within};
+use crate::environment::{Environment, PREPARATION_TIMEOUT};
 use crate::layers::{Layers, Scratch, finish_setup, sync_file_system};
 use crate::progress::{Activity, Reading};
 use crate::proton::{Proton, Server};
@@ -120,7 +120,10 @@ fn install_with(install: &Install, command: &[String]) -> anyhow::Result<Option<
     let layers = Layers::mount_setup(&environment, &install.staging_dir, &scratch, &cache)?;
     let data = layers.data();
     let end = || {
-        let status = spawn(&mut proton.server(data, Server::Kill))?.wait()?;
+        let status = wait_within(
+            spawn(&mut proton.server(data, Server::Kill))?,
+            PREPARATION_TIMEOUT,
+        )?;
         tracing::debug!(%status, "the Windows programs were ended");
         wait(spawn(&mut proton.server(data, Server::Wait))?)
     };
@@ -146,8 +149,8 @@ fn install_with(install: &Install, command: &[String]) -> anyhow::Result<Option<
     Ok(status)
 }
 
-fn wait(mut child: Child) -> anyhow::Result<()> {
-    let status = child.wait()?;
+fn wait(child: Child) -> anyhow::Result<()> {
+    let status = wait_within(child, PREPARATION_TIMEOUT)?;
     ensure!(status.success(), "a program of Wine failed: {status}");
     Ok(())
 }

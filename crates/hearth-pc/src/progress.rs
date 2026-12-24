@@ -8,16 +8,17 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use rustix::param::clock_ticks_per_second;
 
 /// How long an installer may do nothing before it is taken to wait for an
 /// answer.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// What an environment whose programs all wait uses of a processor, at most,
-/// and what it reads and writes in [`PATIENCE`].
-const IDLE_PROCESSOR_PERCENT: u64 = 5;
+/// Of an environment whose programs all wait, how often one is seen to work, at
+/// most, and what they read and write in [`PATIENCE`].
+const IDLE_LOOKS_PERCENT: u32 = 10;
 const IDLE_BYTES: u64 = 1 << 20;
+
+const PROC: &str = "/proc";
 
 /// How far the files of the installer were read.
 pub struct Reading {
@@ -44,7 +45,7 @@ impl Reading {
     /// Looks at the files that programs have open. Whether one was read further.
     pub fn advance(&mut self) -> bool {
         let mut advanced = false;
-        for process in processes() {
+        for process in processes(Path::new(PROC)) {
             for descriptor in fs::read_dir(process.join("fd"))
                 .into_iter()
                 .flatten()
@@ -74,30 +75,52 @@ impl Reading {
     }
 }
 
-/// Whether the programs work.
+/// Whether the programs work, or all wait for an answer.
 pub struct Activity {
+    proc: PathBuf,
+    patience: Duration,
     since: Instant,
     advanced: bool,
-    used: Usage,
-}
-
-/// What the running programs have used since each started.
-struct Usage {
-    ticks: HashMap<PathBuf, u64>,
+    looks: u32,
+    /// The looks at which a program wanted a processor or the storage. One
+    /// that a game leaves neither still wants them.
+    busy_looks: u32,
+    /// What each program had read and written.
     bytes: HashMap<PathBuf, u64>,
 }
 
-impl Usage {
-    fn read() -> Usage {
-        let of = |measure: fn(&Path) -> Option<u64>| {
-            processes()
-                .filter_map(|process| measure(&process).map(|used| (process, used)))
-                .collect()
-        };
-        Usage {
-            ticks: of(processor_ticks),
-            bytes: of(storage_bytes),
+impl Activity {
+    pub fn new() -> Activity {
+        Activity::of(Path::new(PROC), PATIENCE)
+    }
+
+    fn of(proc: &Path, patience: Duration) -> Activity {
+        Activity {
+            proc: proc.to_owned(),
+            patience,
+            since: Instant::now(),
+            advanced: false,
+            looks: 0,
+            busy_looks: 0,
+            bytes: storage_bytes(proc),
         }
+    }
+
+    /// Looks at the programs, and says whether they did nothing for as long as
+    /// an installer may. `advanced` says that the installer has read further
+    /// since the last look.
+    pub fn has_stopped(&mut self, advanced: bool) -> bool {
+        self.advanced |= advanced;
+        self.looks += 1;
+        self.busy_looks += u32::from(processes(&self.proc).any(|process| is_busy(&process)));
+        if self.since.elapsed() < self.patience {
+            return false;
+        }
+        let next = Activity::of(&self.proc, self.patience);
+        let before = std::mem::replace(self, next);
+        !before.advanced
+            && before.busy_looks * 100 < before.looks * IDLE_LOOKS_PERCENT
+            && used_since(&before.bytes, &self.bytes) < IDLE_BYTES
     }
 }
 
@@ -109,37 +132,10 @@ fn used_since(before: &HashMap<PathBuf, u64>, now: &HashMap<PathBuf, u64>) -> u6
         .sum()
 }
 
-impl Activity {
-    pub fn new() -> Activity {
-        Activity {
-            since: Instant::now(),
-            advanced: false,
-            used: Usage::read(),
-        }
-    }
-
-    /// Whether the programs did nothing for [`PATIENCE`]. `advanced` says that
-    /// the installer has read further since the last call.
-    pub fn has_stopped(&mut self, advanced: bool) -> bool {
-        self.advanced |= advanced;
-        let elapsed = self.since.elapsed();
-        if elapsed < PATIENCE {
-            return false;
-        }
-        let before = std::mem::replace(self, Activity::new());
-        let ticks = used_since(&before.used.ticks, &self.used.ticks);
-        let idle_ticks =
-            elapsed.as_secs() * clock_ticks_per_second() * IDLE_PROCESSOR_PERCENT / 100;
-        !before.advanced
-            && ticks < idle_ticks
-            && used_since(&before.used.bytes, &self.used.bytes) < IDLE_BYTES
-    }
-}
-
-/// The directories in `/proc` of the processes but this one.
-fn processes() -> impl Iterator<Item = PathBuf> {
+/// The directories in `proc` of the processes but this one.
+fn processes(proc: &Path) -> impl Iterator<Item = PathBuf> {
     let own = std::process::id().to_string();
-    fs::read_dir("/proc")
+    fs::read_dir(proc)
         .into_iter()
         .flatten()
         .flatten()
@@ -151,26 +147,31 @@ fn processes() -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.path())
 }
 
-/// The processor time of a process, in user and kernel mode.
-fn processor_ticks(process: &Path) -> Option<u64> {
-    const USER_AND_KERNEL: std::ops::Range<usize> = 11..13;
-    let stat = fs::read_to_string(process.join("stat")).ok()?;
-    // The name before may hold anything.
-    let (_, fields) = stat.rsplit_once(')')?;
-    let fields: Vec<_> = fields.split_whitespace().collect();
-    fields
-        .get(USER_AND_KERNEL)?
-        .iter()
-        .map(|ticks| ticks.parse::<u64>().ok())
-        .sum()
+/// Whether a thread of a process runs, waits for a processor or waits for the
+/// storage.
+fn is_busy(process: &Path) -> bool {
+    fs::read_dir(process.join("task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|thread| fs::read_to_string(thread.path().join("stat")).ok())
+        .any(|stat| {
+            // The name before may hold anything.
+            stat.rsplit_once(") ")
+                .is_some_and(|(_, state)| state.starts_with(['R', 'D']))
+        })
 }
 
-/// What a process had read from the storage and written to it.
-fn storage_bytes(process: &Path) -> Option<u64> {
-    let file = process.join("io");
-    let read = field(&file, "read_bytes:").ok()?;
-    let written = field(&file, "write_bytes:").ok()?;
-    Some(read + written)
+/// What each process had read from the storage and written to it.
+fn storage_bytes(proc: &Path) -> HashMap<PathBuf, u64> {
+    processes(proc)
+        .filter_map(|process| {
+            let file = process.join("io");
+            let read = field(&file, "read_bytes:").ok()?;
+            let written = field(&file, "write_bytes:").ok()?;
+            Some((process, read + written))
+        })
+        .collect()
 }
 
 /// The number after `name` in a file of one field per line.
@@ -185,7 +186,7 @@ fn field(file: &Path, name: &str) -> io::Result<u64> {
 mod tests {
     use std::fs::File;
     use std::io::{Seek as _, SeekFrom};
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     use super::*;
 
@@ -210,20 +211,30 @@ mod tests {
         Ok(())
     }
 
+    /// Whether a program in `state`, which has written `written` bytes, is
+    /// taken to do nothing.
+    fn has_stopped(state: char, written: u64, advanced: bool) -> anyhow::Result<bool> {
+        let proc = tempfile::tempdir()?;
+        let process = proc.path().join("1");
+        let thread = process.join("task/2");
+        fs::create_dir_all(&thread)?;
+        fs::write(thread.join("stat"), format!("2 (a) R) {state} 1 1"))?;
+        let io = |written| format!("read_bytes: 0\nwrite_bytes: {written}\n");
+        fs::write(process.join("io"), io(0))?;
+        let mut activity = Activity::of(proc.path(), Duration::from_millis(20));
+        assert!(!activity.has_stopped(advanced));
+        fs::write(process.join("io"), io(written))?;
+        std::thread::sleep(Duration::from_millis(20));
+        Ok(activity.has_stopped(false))
+    }
+
     #[test]
-    fn a_program_that_computes_is_seen() -> anyhow::Result<()> {
-        let mut program = Command::new("yes").stdout(Stdio::null()).spawn()?;
-        let process = PathBuf::from(format!("/proc/{}", program.id()));
-        let before = HashMap::from([(process.clone(), 0)]);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut used = 0;
-        while used < 10 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
-            used = used_since(&before, &Usage::read().ticks);
-        }
-        program.kill()?;
-        program.wait()?;
-        assert!(used >= 10);
+    fn only_programs_that_all_wait_have_stopped() -> anyhow::Result<()> {
+        assert!(has_stopped('S', 0, false)?);
+        assert!(!has_stopped('R', 0, false)?);
+        assert!(!has_stopped('D', 0, false)?);
+        assert!(!has_stopped('S', IDLE_BYTES, false)?);
+        assert!(!has_stopped('S', 0, true)?);
         Ok(())
     }
 }
