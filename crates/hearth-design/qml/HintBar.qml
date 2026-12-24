@@ -15,7 +15,8 @@ Row {
         LeftRight,
         UpDown,
         Action,
-        Menu
+        Menu,
+        Home
     }
 
     required property Metrics metrics
@@ -40,6 +41,8 @@ Row {
             return ControllerGlyphs.glyph(Controller.TopButton, buttonLabels);
         case HintBar.Menu:
             return ControllerGlyphs.glyph(Controller.StartButton, buttonLabels);
+        case HintBar.Home:
+            return ControllerGlyphs.glyph(Controller.HomeButton, buttonLabels);
         default:
             return ControllerGlyphs.glyph(confirmsRight ? Controller.RightButton : Controller.BottomButton, buttonLabels);
         }

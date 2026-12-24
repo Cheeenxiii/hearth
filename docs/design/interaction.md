@@ -56,6 +56,8 @@ The page of the [buttons of a game](content.md#buttons-of-a-game) shows those of
 | `playstation` | `playstation_button_l3`, `playstation_button_r3` | `playstation5_button_create` |
 | `position` | as `playstation` | `xbox_button_view` |
 
+The [controller test](content.md#controller-test) shows each direction of the D-pad by itself, `xbox_dpad_up_outline`, `xbox_dpad_down_outline`, `xbox_dpad_left_outline` and `xbox_dpad_right_outline`, on every family. Its hint for HOME is `xbox_guide` for `xbox` and `switch_button_home`, a house, for every other family: the set does not draw PlayStation's.
+
 `context` is the left face button and `action` the top one, on every controller ([ADR 0034](../adr/0034-button-layouts-of-games.md)). Read in the sources, not tried on a controller.
 
 A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folders, so one file of each serves both. Xbox's LS and RS serve for Nintendo's sticks too, whose pressed drawings do not fit the square of a glyph. The generic set has no glyph that tells one face button from another; the four buttons with one filled show the position on any controller. It has none for the shoulder buttons either, so an unknown controller shows L1, R1, L2 and R2. First boot names the confirm button by its glyph, never by a letter in text. One glyph stands for one button: L2 and R2 are two glyphs, never one combined label. Directional hints use the D-pad glyph from Kenney Input Prompts (horizontal or vertical variant), never arrow characters. A hint never names an action that nothing can perform: a hint appears only when the focused element or the screen accepts that button ([Button grammar](navigation.md#button-grammar)).

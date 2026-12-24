@@ -182,8 +182,7 @@ Item {
                 font.features: {
                     "tnum": 1
                 }
-                //: %L1 is how much of the system is written, from 0 to 100.
-                text: qsTr("%L1 %").arg(root.shell.installerPercent)
+                text: Strings.percent(root.shell.installerPercent)
             }
         }
     }

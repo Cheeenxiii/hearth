@@ -53,6 +53,36 @@ pub mod ffi {
         Nothing = 12,
     }
 
+    /// `hearth_controller_input_v1.button`, asserted like [`ShellAction`].
+    #[repr(u32)]
+    enum RawButton {
+        South = 0,
+        East = 1,
+        North = 2,
+        West = 3,
+        L1 = 4,
+        R1 = 5,
+        L3 = 6,
+        R3 = 7,
+        Select = 8,
+        Start = 9,
+        DpadUp = 10,
+        DpadDown = 11,
+        DpadLeft = 12,
+        DpadRight = 13,
+    }
+
+    /// `hearth_controller_input_v1.axis`, asserted like [`ShellAction`].
+    #[repr(u32)]
+    enum RawAxis {
+        LeftX = 0,
+        LeftY = 1,
+        RightX = 2,
+        RightY = 3,
+        L2 = 4,
+        R2 = 5,
+    }
+
     /// A connected display: the events of its `hearth_display_v1`.
     struct DisplayInfo {
         id: u32,
@@ -75,4 +105,4 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{DisplayInfo, GameButton, ShellAction, SystemKey};
+pub use ffi::{DisplayInfo, GameButton, RawAxis, RawButton, ShellAction, SystemKey};

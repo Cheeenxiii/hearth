@@ -49,6 +49,16 @@ QtObject {
             return pick("xbox_button_view", "switch_button_minus", "playstation5_button_create", "xbox_button_view");
         case Controller.StartButton:
             return pick("xbox_button_menu", "switch_button_plus", "playstation5_button_options", "xbox_button_menu");
+        case Controller.DpadUpButton:
+            return "xbox_dpad_up_outline";
+        case Controller.DpadDownButton:
+            return "xbox_dpad_down_outline";
+        case Controller.DpadLeftButton:
+            return "xbox_dpad_left_outline";
+        case Controller.DpadRightButton:
+            return "xbox_dpad_right_outline";
+        case Controller.HomeButton:
+            return buttonLabels === Controller.Xbox ? "xbox_guide" : "switch_button_home";
         default:
             return "";
         }

@@ -9,7 +9,7 @@
 use crate::svg::attribute;
 
 /// The glyphs under their names in Kenney Input Prompts.
-const GLYPHS: [(&str, &str); 37] = [
+const GLYPHS: [(&str, &str); 43] = [
     (
         "playstation5_button_create",
         include_str!("../assets/kenney-input-prompts/playstation5_button_create.svg"),
@@ -57,6 +57,10 @@ const GLYPHS: [(&str, &str); 37] = [
     (
         "playstation_trigger_r2",
         include_str!("../assets/kenney-input-prompts/playstation_trigger_r2.svg"),
+    ),
+    (
+        "switch_button_home",
+        include_str!("../assets/kenney-input-prompts/switch_button_home.svg"),
     ),
     (
         "switch_button_l",
@@ -127,12 +131,32 @@ const GLYPHS: [(&str, &str); 37] = [
         include_str!("../assets/kenney-input-prompts/xbox_dpad.svg"),
     ),
     (
+        "xbox_dpad_down_outline",
+        include_str!("../assets/kenney-input-prompts/xbox_dpad_down_outline.svg"),
+    ),
+    (
         "xbox_dpad_horizontal_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_horizontal_outline.svg"),
     ),
     (
+        "xbox_dpad_left_outline",
+        include_str!("../assets/kenney-input-prompts/xbox_dpad_left_outline.svg"),
+    ),
+    (
+        "xbox_dpad_right_outline",
+        include_str!("../assets/kenney-input-prompts/xbox_dpad_right_outline.svg"),
+    ),
+    (
+        "xbox_dpad_up_outline",
+        include_str!("../assets/kenney-input-prompts/xbox_dpad_up_outline.svg"),
+    ),
+    (
         "xbox_dpad_vertical_outline",
         include_str!("../assets/kenney-input-prompts/xbox_dpad_vertical_outline.svg"),
+    ),
+    (
+        "xbox_guide",
+        include_str!("../assets/kenney-input-prompts/xbox_guide.svg"),
     ),
     (
         "xbox_lb",
