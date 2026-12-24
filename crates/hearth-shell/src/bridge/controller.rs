@@ -794,6 +794,9 @@ pub mod ffi {
         #[qproperty(i32, critical_seconds, READ = critical_seconds, NOTIFY = critical_seconds_changed)]
         #[qproperty(i32, critical_request, READ = critical_request, NOTIFY = critical_request_changed)]
         #[qproperty(bool, critical_over_game, READ = critical_over_game, NOTIFY = critical_over_game_changed)]
+        #[qproperty(bool, lost_dialog_open, READ = lost_dialog_open, NOTIFY = lost_dialog_open_changed)]
+        #[qproperty(bool, lost_dialog_in_front, READ = lost_dialog_in_front, NOTIFY = lost_dialog_in_front_changed)]
+        #[qproperty(QList_i32, lost_players, READ = lost_players, NOTIFY = lost_players_changed)]
         #[qproperty(bool, layers_over_game, READ = layers_over_game, NOTIFY = layers_over_game_changed)]
         #[qproperty(i32, volume, READ = volume, NOTIFY = volume_changed)]
         #[qproperty(bool, muted, READ = muted, NOTIFY = muted_changed)]
@@ -1052,8 +1055,15 @@ pub mod ffi {
         fn critical_request(self: &ShellController) -> i32;
         /// Whether a game is paused under the dialog.
         fn critical_over_game(self: &ShellController) -> bool;
-        /// Whether the power menu or the critical battery dialog is over the
-        /// game without quick access, in whose window they show.
+        /// Whether the dialog about the controllers that went during the game is
+        /// open.
+        fn lost_dialog_open(self: &ShellController) -> bool;
+        /// Whether that dialog is the topmost layer.
+        fn lost_dialog_in_front(self: &ShellController) -> bool;
+        /// The numbers of their players, from 1.
+        fn lost_players(self: &ShellController) -> QList_i32;
+        /// Whether the power menu or a dialog of the system is over the game
+        /// without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
@@ -1452,6 +1462,12 @@ pub mod ffi {
         fn critical_request_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn critical_over_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_dialog_open_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_dialog_in_front_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn lost_players_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn layers_over_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]

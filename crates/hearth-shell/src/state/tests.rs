@@ -11010,6 +11010,146 @@ fn a_console_without_a_controller_asks_for_one_after_the_critical_dialog() -> Te
     Ok(())
 }
 
+/// In a game with `players` controllers, whose ids are their numbers, and a keyboard.
+fn playing_with(players: u32) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(20)?;
+    for number in 1..=players {
+        console.takes_part(number);
+    }
+    console.wait(10_000);
+    console.play(0, UNIT);
+    Ok(console)
+}
+
+impl Console {
+    fn takes_part(&mut self, number: u32) -> Vec<Effect> {
+        self.controller(ControllerEvent::Connected { id: number });
+        self.controller(ControllerEvent::Player { id: number, number });
+        self.input(Input::Controller(ControllerEvent::Done))
+    }
+}
+
+#[test]
+fn a_controller_lost_during_a_game_pauses_it_until_it_is_back() -> TestResult {
+    let mut console = playing_with(2)?;
+    let effects = console.disconnect(2);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.shell.lost_players(), [2]);
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    assert_eq!(console.notice_kinds(), [], "the dialog tells it");
+    assert_eq!(console.press(Action::Accept), [], "meant for the game");
+    assert_eq!(console.shell.lost_players(), [2]);
+
+    let effects = console.disconnect(1);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.shell.lost_players(), [1, 2]);
+    console.takes_part(1);
+    assert_eq!(console.shell.lost_players(), [2]);
+    let effects = console.takes_part(2);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(!console.shell.lost_dialog_in_front());
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn the_player_goes_on_without_a_lost_controller() -> TestResult {
+    for (over_menu, answer, screen) in [
+        (false, Action::Accept, Screen::Playing),
+        (false, Action::Back, Screen::Playing),
+        (true, Action::Accept, Screen::Playing),
+        (true, Action::Back, menu_over_game()),
+    ] {
+        let mut console = playing_with(2)?;
+        if over_menu {
+            console.press(Action::Quick);
+        }
+        console.disconnect(2);
+        assert!(console.shell.game_held());
+        console.wait(ACCEPT_SWALLOW_MS);
+        let effects = console.press(answer);
+        assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+        assert!(console.shell.lost_players().is_empty());
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn home_leaves_a_game_that_lost_a_controller_paused() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    let effects = console.press(Action::Guide);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    assert!(console.shell.lost_players().is_empty());
+    console.disconnect(1);
+    assert!(console.shell.lost_players().is_empty());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerDisconnected, Subject::Controller(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_closes_the_dialog_about_its_controllers() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::GameExited(Exit::Normal));
+    assert!(console.shell.lost_players().is_empty());
+    assert_eq!(*console.screen(), home());
+    Ok(())
+}
+
+#[test]
+fn the_last_controller_lost_leads_to_the_no_controller_layer_alone() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.unplug_keyboard();
+    console.disconnect(2);
+    assert_eq!(console.shell.lost_players(), [2]);
+    let effects = console.disconnect(1);
+    assert!(effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert!(console.shell.lost_players().is_empty());
+    let effects = console.takes_part(1);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_comes_before_a_lost_controller() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.disconnect(2);
+    assert!(console.shell.lost_players().is_empty());
+    console.wait(ACCEPT_SWALLOW_MS);
+    let effects = console.press(Action::Back);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.shell.lost_dialog_in_front());
+
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    let effects = console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.shell.lost_dialog_in_front());
+    Ok(())
+}
+
+#[test]
+fn a_controller_back_during_an_interruption_closes_the_dialog() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    assert_eq!(console.shell.lost_players(), [2], "the first comes back");
+    console.takes_part(1);
+    let effects = console.takes_part(2);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
 #[test]
 fn a_controller_answers_the_critical_dialog_that_opened_without_one() -> TestResult {
     let mut console = Console::without_controller(20)?;

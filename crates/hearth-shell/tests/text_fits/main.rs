@@ -67,6 +67,8 @@ const NAMES: [&str; 10] = [
 const ROW_SLOTS: usize = 12;
 /// The entries of quick access over a game, on a console with every one.
 const MENU_ENTRIES: usize = 7;
+/// As many as play a game together.
+const PLAYERS: u32 = 4;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
 const LEFT_BUTTONS: usize = 4;
@@ -923,6 +925,27 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     check.menu(&mut console, "RowList", "Quick access on Change disc");
     console.press(Action::Accept);
     check.menu(&mut console, "DiscMenu", "discs of a game");
+
+    let mut console = Console::new(1, scale)?;
+    for id in 3..=PLAYERS {
+        for event in [
+            ControllerEvent::Connected { id },
+            ControllerEvent::Player { id, number: id },
+            ControllerEvent::Done,
+        ] {
+            console.input(Input::Controller(event));
+        }
+    }
+    console.play();
+    for id in 2..=PLAYERS {
+        console.input(Input::Controller(ControllerEvent::Removed { id }));
+        console.input(Input::Controller(ControllerEvent::Done));
+        check.menu(
+            &mut console,
+            "LostControllers",
+            &format!("a game that lost {} controllers", id - 1),
+        );
+    }
     Ok(())
 }
 

@@ -1086,6 +1086,42 @@
     </message>
 </context>
 <context>
+    <name>LostControllers</name>
+    <message>
+        <source>Continue without them</source>
+        <extracomment>A button: goes back to the game without the controllers that went.</extracomment>
+        <translation>Continuer sans elles</translation>
+    </message>
+    <message>
+        <source>Continue without it</source>
+        <extracomment>A button: goes back to the game without the controller that went.</extracomment>
+        <translation>Continuer sans elle</translation>
+    </message>
+    <message>
+        <source>Controller %1 disconnected</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %1 déconnectée</translation>
+    </message>
+    <message>
+        <source>Controllers %1 and %2 disconnected</source>
+        <extracomment>%1 is the numbers of some players, such as &quot;1&quot; or &quot;1, 2&quot;, and %2 that of another.</extracomment>
+        <translation>Manettes %1 et %2 déconnectées</translation>
+    </message>
+    <message>
+        <source>The game is paused. Turn them back on or reconnect them to continue with them.</source>
+        <translation>Le jeu est en pause. Rallumez-les ou reconnectez-les pour continuer avec elles.</translation>
+    </message>
+    <message>
+        <source>The game is paused. Turn controller %L1 back on or reconnect it to continue with it.</source>
+        <extracomment>%L1 is the number of a player, from 1.</extracomment>
+        <translation>Le jeu est en pause. Rallumez la manette %L1 ou reconnectez-la pour continuer avec elle.</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+</context>
+<context>
     <name>NetworkPage</name>
     <message>
         <source>Disconnect</source>

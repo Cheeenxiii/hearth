@@ -203,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 107] = [
+        let changes: [(bool, Notify); 110] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -368,6 +368,18 @@ impl ShellController {
             (
                 before.critical_over_game != after.critical_over_game,
                 Self::critical_over_game_changed,
+            ),
+            (
+                before.lost_dialog_open != after.lost_dialog_open,
+                Self::lost_dialog_open_changed,
+            ),
+            (
+                before.lost_dialog_in_front != after.lost_dialog_in_front,
+                Self::lost_dialog_in_front_changed,
+            ),
+            (
+                before.lost_players != after.lost_players,
+                Self::lost_players_changed,
             ),
             (
                 before.layers_over_game != after.layers_over_game,
@@ -1431,6 +1443,23 @@ impl ShellController {
         self.view.critical_over_game
     }
 
+    pub(crate) fn lost_dialog_open(&self) -> bool {
+        self.view.lost_dialog_open
+    }
+
+    pub(crate) fn lost_dialog_in_front(&self) -> bool {
+        self.view.lost_dialog_in_front
+    }
+
+    pub(crate) fn lost_players(&self) -> QList<i32> {
+        list(
+            self.view
+                .lost_players
+                .iter()
+                .map(|&player| player.cast_signed()),
+        )
+    }
+
     pub(crate) fn layers_over_game(&self) -> bool {
         self.view.layers_over_game
     }
@@ -2027,6 +2056,9 @@ struct View {
     critical_seconds: i32,
     critical_request: i32,
     critical_over_game: bool,
+    lost_dialog_open: bool,
+    lost_dialog_in_front: bool,
+    lost_players: Vec<u32>,
     layers_over_game: bool,
     volume: i32,
     muted: bool,
@@ -2677,6 +2709,9 @@ impl View {
                 .critical_seconds()
                 .map_or(0, |seconds| i32::try_from(seconds).unwrap_or(i32::MAX)),
             critical_over_game: shell.game_held(),
+            lost_dialog_open: !shell.lost_players().is_empty(),
+            lost_dialog_in_front: shell.lost_dialog_in_front(),
+            lost_players: shell.lost_players().to_vec(),
             layers_over_game: shell.layers_over_game(),
             volume: percent,
             muted,
@@ -2819,6 +2854,9 @@ impl View {
             self.critical_seconds = before.critical_seconds;
             self.critical_request = before.critical_request;
             self.critical_over_game = before.critical_over_game;
+        }
+        if !self.lost_dialog_open {
+            self.lost_players.clone_from(&before.lost_players);
         }
         self
     }

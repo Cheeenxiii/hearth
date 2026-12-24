@@ -34,6 +34,7 @@ mod idle;
 mod import;
 pub mod installer;
 mod levels;
+mod lost_controllers;
 mod network;
 mod no_controller;
 mod notices;
@@ -81,6 +82,7 @@ use idle::{Delays, Idle};
 use import::ImportAccept;
 use installer::Installer;
 use levels::Indicator;
+use lost_controllers::LostControllers;
 use network::{Connections, Networks};
 use no_controller::NoController;
 use options::GameConditions;
@@ -1137,6 +1139,8 @@ enum Accepts {
     CriticalDismiss {
         resumes: bool,
     },
+    /// Goes on with the game without the controllers that went.
+    Continue,
 }
 
 /// A spinner that has shown on a game's tile.
@@ -1239,6 +1243,7 @@ pub struct Shell {
     disc_menu: Option<usize>,
     /// The power menu while it is open, over any other layer.
     power_menu: Option<PowerMenu>,
+    lost_controllers: LostControllers,
     /// The dialog of a critical battery, over any other layer but a power menu
     /// that opened later.
     critical_dialog: Option<CriticalDialog>,
@@ -1349,6 +1354,7 @@ impl Shell {
             menu_entry: None,
             disc_menu: None,
             power_menu: None,
+            lost_controllers: LostControllers::default(),
             critical_dialog: None,
             pending: None,
             release_due: false,
@@ -1886,6 +1892,7 @@ impl Shell {
     fn power_menu_in_front(&self) -> bool {
         self.power_menu.is_some()
             && !self.critical_dialog_in_front()
+            && !self.lost_dialog_in_front()
             && !self.no_controller.is_open()
     }
 
@@ -1904,10 +1911,25 @@ impl Shell {
         self.power_menu.map(|menu| menu.focus)
     }
 
-    /// Whether the power menu or the critical battery dialog is open, over the
-    /// screen and its own layers.
+    /// Whether the power menu, the dialog about lost controllers or the critical
+    /// battery dialog is open, over the screen and its own layers.
     fn system_layer_open(&self) -> bool {
-        self.power_menu.is_some() || self.critical_dialog.is_some()
+        self.power_menu.is_some()
+            || self.lost_controllers.is_open()
+            || self.critical_dialog.is_some()
+    }
+
+    /// The players whose controllers went during the game in front, which the
+    /// dialog tells about; none while it is closed.
+    pub fn lost_players(&self) -> &[u32] {
+        self.lost_controllers.players()
+    }
+
+    /// Whether the dialog about lost controllers is the topmost layer.
+    pub fn lost_dialog_in_front(&self) -> bool {
+        self.lost_controllers.is_open()
+            && self.critical_dialog.is_none()
+            && (self.lost_controllers.is_over_power_menu() || self.power_menu.is_none())
     }
 
     /// The dialog of a critical battery; none while it is closed.
@@ -1921,11 +1943,14 @@ impl Shell {
             .is_some_and(|dialog| dialog.over_power_menu || self.power_menu.is_none())
     }
 
-    /// Whether that dialog pauses the game in front.
+    /// Whether a dialog pauses the game in front.
     pub fn game_held(&self) -> bool {
-        self.critical_dialog.is_some()
-            && self.screen.shows_the_game()
-            && self.shown_instance().is_some()
+        (self.critical_dialog.is_some() || self.lost_controllers.is_open()) && self.game_in_front()
+    }
+
+    /// Whether a game is in front, under quick access or not.
+    fn game_in_front(&self) -> bool {
+        self.screen.shows_the_game() && self.shown_instance().is_some()
     }
 
     /// The seconds before the console sleeps or powers off; none without a
@@ -1946,8 +1971,8 @@ impl Shell {
         }
     }
 
-    /// Whether the power menu or the critical battery dialog is over the game
-    /// without quick access, whose window then shows them.
+    /// Whether one of these layers is over the game without quick access, whose
+    /// window then shows them.
     pub fn layers_over_game(&self) -> bool {
         self.screen == Screen::Playing && self.system_layer_open()
     }
@@ -2273,6 +2298,7 @@ impl Shell {
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
+        self.settle_lost_dialog();
         effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
         if (self.sleep_offered() && !sleep_offered) || self.displays.picture_on_panel() != on_panel
@@ -2449,16 +2475,27 @@ impl Shell {
     }
 
     /// Announces the controllers that came and went, but for those that come
-    /// back after the start or the wake.
+    /// back after the start or the wake. One that goes during a game has a
+    /// dialog instead, while another or a keyboard can answer it.
     fn controllers_changed(&mut self) {
         let changes = self
             .no_controller
             .controllers_changed(self.controllers.as_slice(), self.now_ms);
+        for &number in &changes.connected {
+            if self.lost_controllers.returned(number) {
+                self.uncover_game();
+            }
+        }
         if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
             return;
         }
+        let in_game = self.game_in_front() && !self.no_controller.is_alone();
         for number in changes.disconnected {
-            self.controller_notice(NoticeKind::ControllerDisconnected, number);
+            if in_game {
+                self.lost_controllers.add(number);
+            } else {
+                self.controller_notice(NoticeKind::ControllerDisconnected, number);
+            }
         }
         for number in changes.connected {
             self.controller_notice(NoticeKind::ControllerConnected, number);
@@ -2503,8 +2540,8 @@ impl Shell {
     /// Which layers are open: the options panel, a page over it, the list of
     /// what a button does over that, "Who's playing?", a dialog over home,
     /// quick access, a dialog over it, the power menu, the no-controller
-    /// layer, and the critical battery dialog.
-    fn layers(&self) -> [bool; 11] {
+    /// layer, the dialog about lost controllers, and that of a critical battery.
+    fn layers(&self) -> [bool; 12] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
@@ -2538,6 +2575,7 @@ impl Shell {
             self.disc_menu.is_some(),
             self.power_menu.is_some(),
             self.no_controller.is_open(),
+            self.lost_controllers.is_open(),
             self.critical_dialog.is_some(),
         ]
     }
@@ -2572,8 +2610,7 @@ impl Shell {
         }
     }
 
-    /// Whether quick access, the power menu or the critical battery dialog
-    /// is open.
+    /// Whether quick access or a layer of the system is open.
     fn menu_open(&self) -> bool {
         matches!(self.screen, Screen::QuickAccess { .. }) || self.system_layer_open()
     }
@@ -2882,11 +2919,7 @@ impl Shell {
             && self.critical_dialog.take().is_some()
         {
             self.pending.take_if(|pending| pending.by_critical_dialog);
-            if self.layers_over_game() {
-                self.screen = Screen::MENU_OVER_GAME;
-            } else if self.playing() {
-                self.forget_held_home();
-            }
+            self.uncover_game();
         }
         let notice = match self.battery.update(battery) {
             Some(Change::Warn(notice)) => notice,
@@ -2932,8 +2965,35 @@ impl Shell {
         }
     }
 
-    /// The critical battery dialog and the no-controller layer pause the game
-    /// in front, under quick access or not, until they close.
+    /// A dialog that closed by itself leaves the game in front, or quick access
+    /// under the power menu that opened over it.
+    fn uncover_game(&mut self) {
+        if self.screen == Screen::Playing && self.power_menu.is_some() {
+            self.screen = Screen::MENU_OVER_GAME;
+        } else if self.playing() {
+            self.forget_held_home();
+        }
+    }
+
+    /// A player's controller that went during the game in front opens a dialog,
+    /// once that of a critical battery, which is more urgent, is closed. The
+    /// no-controller layer takes its place when nothing can answer it, and it
+    /// closes when the game leaves the front.
+    fn settle_lost_dialog(&mut self) {
+        if !self.game_in_front() || self.no_controller.is_alone() {
+            self.lost_controllers.close();
+        } else if self.critical_dialog.is_none()
+            && !self.request_pending()
+            && self.lost_controllers.open(self.power_menu.is_some())
+        {
+            self.guide_pressed_ms = None;
+            self.sound = Some(Sound::Error);
+            self.swallow_accept();
+        }
+    }
+
+    /// The dialogs of the system and the no-controller layer pause the game in
+    /// front, under quick access or not, until they close.
     fn pause_under_layers(&mut self) -> Vec<Effect> {
         if self.game_held() || self.no_controller.is_open() && self.screen.shows_the_game() {
             self.pause_until_due()
@@ -3134,6 +3194,9 @@ impl Shell {
                     resumes: self.game_held(),
                 },
             };
+        }
+        if self.lost_dialog_in_front() {
+            return Accepts::Continue;
         }
         if let Some(row) = self.power_menu() {
             return Accepts::Power(row);
@@ -3577,11 +3640,12 @@ impl Shell {
         effects
     }
 
-    /// The power menu, the critical battery dialog and an editor close,
+    /// The power menu, the dialogs of the system and an editor close,
     /// nothing is held any more, and no screen waits for an answer: logind has
     /// given its own, and a reset still goes on.
     fn release_all(&mut self) {
         self.power_menu = None;
+        self.lost_controllers.close();
         self.critical_dialog = None;
         self.editor = None;
         self.pending = None;
@@ -3827,6 +3891,9 @@ impl Shell {
         {
             return self.act_critical_dialog(dialog, action, repeat);
         }
+        if self.lost_dialog_in_front() {
+            return self.act_lost_dialog(action, repeat);
+        }
         if let Some(menu) = self.power_menu {
             return self.act_power_menu(menu, action, repeat);
         }
@@ -3870,6 +3937,7 @@ impl Shell {
         self.held = None;
         let covered = self.system_layer_open();
         self.power_menu = None;
+        self.lost_controllers.close();
         self.dismiss_critical_dialog();
         match self.screen {
             Screen::Launching(launch)
@@ -3923,14 +3991,15 @@ impl Shell {
     }
 
     /// A hold of HOME, or `quick`: opens quick access over the place, or
-    /// closes it. A dialog that also opens over the menu, the power menu, the
-    /// critical battery dialog, the close dialog or the list of discs, closes
+    /// closes it. A dialog that also opens over the menu, the power menu, a
+    /// dialog of the system, the close dialog or the list of discs, closes
     /// with it, and never stays under it.
     fn toggle_menu(&mut self) -> Vec<Effect> {
         if self.request_pending() {
             return Vec::new();
         }
         self.power_menu = None;
+        self.lost_controllers.close();
         self.dismiss_critical_dialog();
         let over = match self.screen {
             Screen::QuickAccess { over, .. } => {
@@ -3979,6 +4048,11 @@ impl Shell {
                     self.dismiss_critical_dialog();
                     if over_game && dialog.request.is_some() {
                         self.power_menu = None;
+                        // One that opened first closes too; one that waited
+                        // opens now.
+                        if self.lost_controllers.is_open() {
+                            self.lost_controllers.close();
+                        }
                         self.screen = Screen::Playing;
                     }
                     Vec::new()
@@ -3989,6 +4063,20 @@ impl Shell {
                 Vec::new()
             }
         }
+    }
+
+    /// "Continue without it" closes every layer; B closes the dialog.
+    fn act_lost_dialog(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
+        match action {
+            Act::Move(direction) => return self.boundary(Some(direction), repeat),
+            Act::Accept => {
+                self.power_menu = None;
+                self.screen = Screen::Playing;
+            }
+            Act::Back => {}
+        }
+        self.lost_controllers.close();
+        Vec::new()
     }
 
     fn dismiss_critical_dialog(&mut self) {
@@ -4997,13 +5085,14 @@ impl Shell {
         effects
     }
 
-    /// The paused game that a sleep, a restart of the shell, the end of the
-    /// last controller or a critical battery left in front resumes once the
+    /// The paused game that a sleep, a restart of the shell, the end of a
+    /// controller or a critical battery left in front resumes once the
     /// console is awake, something drives it and no dialog holds it, unless
     /// what happened meanwhile took it away.
     fn resume_if_due(&mut self) -> Vec<Effect> {
         if self.sleep == Sleep::Asleep
             || !self.no_controller.is_driven()
+            || self.lost_controllers.is_open()
             || self.critical_dialog.is_some()
             || !std::mem::take(&mut self.resume_due)
         {

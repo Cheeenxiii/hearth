@@ -69,7 +69,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 79] = [
+const IMPLEMENTED: [&str; 80] = [
     CONTROLLER_PAGE,
     HEADPHONES_PAGE,
     CONTROLLER_TEST,
@@ -88,6 +88,7 @@ const IMPLEMENTED: [&str; 79] = [
     DATE_AND_TIME,
     "Asleep",
     BATTERY_CRITICAL,
+    CONTROLLER_LOST,
     BOOT,
     CHANGE_DISC,
     CHOOSE_BUTTON,
@@ -288,7 +289,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 42] = [
+const PLANS: [Plan; 43] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -1383,6 +1384,35 @@ const PLANS: [Plan; 42] = [
         discs: false,
         bluetooth: false,
     },
+    // Over a game that the second of two players leaves and joins again.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &PLAYED,
+            node: "Playing",
+            game_open: true,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: false,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: true,
+        networks: false,
+        network_time: false,
+        bluetooth: false,
+        discs: false,
+    },
     // Over the clock, which the network's time sets.
     Plan {
         games: 1,
@@ -1773,6 +1803,7 @@ const CONFIRM_CLOSE: &str = "Confirm (close)";
 const CHANGE_DISC: &str = "Change disc";
 const POWER_MENU: &str = "Power menu";
 const BATTERY_CRITICAL: &str = "Battery critical";
+const CONTROLLER_LOST: &str = "Controller lost";
 const BOOT: &str = "Boot";
 const SHUTTING_DOWN: &str = "Shutting down";
 const NO_CONTROLLER: &str = "No-controller state";
@@ -2407,6 +2438,14 @@ fn view(shell: &Shell) -> View {
         .filter(|_| shell.critical_dialog_in_front())
     {
         return critical_view(shell, dialog);
+    }
+    if shell.lost_dialog_in_front() {
+        let go_on = || Element::named("button", "Continue without it");
+        return View {
+            node: CONTROLLER_LOST,
+            elements: vec![go_on()],
+            focus: Some(go_on()),
+        };
     }
     if shell.no_controller().is_some() {
         return View {
@@ -4554,6 +4593,7 @@ impl State {
             discs,
             disc_menu,
             power_menu,
+            lost_controllers,
             critical_dialog,
             pending,
             release_due,
@@ -4751,6 +4791,7 @@ impl State {
         power_menu
             .map(|menu| (menu.focus, menu.sleep_at_ms.is_some()))
             .hash(&mut hasher);
+        lost_controllers.hash(&mut hasher);
         let critical = critical_dialog.map(|it| (it.focus, it.request, it.over_power_menu));
         (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
@@ -5833,19 +5874,33 @@ impl State {
                 });
             }
             Symbol::SecondPlayer => {
+                let in_game = self.shell.game_in_front();
+                // The dialog about it waits for the answer of logind, and a
+                // controller that comes back after a wake is not missed.
+                if in_game && (self.shell.request_pending() || self.shell.sleep == Sleep::Asleep) {
+                    return None;
+                }
                 let connected = self.world.players.as_mut()?;
                 *connected = !*connected;
                 let id = CONTROLLERS[1];
                 if *connected {
+                    let missed = self.on_stack(CONTROLLER_LOST);
                     for event in second_player() {
                         self.handle(Input::Controller(event));
                     }
-                    return Some(Happening::Unseen);
+                    return Some(if missed {
+                        Happening::Event(&["controller-reconnected"])
+                    } else {
+                        Happening::Unseen
+                    });
                 }
                 let focused = self.shell.focused_controller();
                 let opened = focused.is_some_and(|controller| controller.id == id);
                 self.handle(Input::Controller(ControllerEvent::Removed { id }));
                 self.handle(Input::Controller(ControllerEvent::Done));
+                if in_game {
+                    return Some(Happening::Event(&["controller-lost"]));
+                }
                 return Some(Happening::OpenersGone(if opened {
                     &OPENED_BY_SECOND_PLAYER
                 } else {
@@ -6547,6 +6602,7 @@ fn check_running(state: &State, symbol: Symbol) -> Result<(), String> {
     let runs = state.shell.screen.shows_the_game()
         && !asleep
         && state.shell.critical_dialog.is_none()
+        && !state.shell.lost_controllers.is_open()
         && state.shell.no_controller().is_none();
     if state.world.open().is_some() && unit.paused == runs {
         return Err(format!("the game paused: {}, wrongly", unit.paused));
