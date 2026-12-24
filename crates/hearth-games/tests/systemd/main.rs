@@ -114,7 +114,10 @@ fn level2(player_data: &std::path::Path) -> anyhow::Result<bool> {
             !context.committed
                 || !context.closed
                 || context.sandbox_engine.as_deref() != Some("org.hearth")
-                || context.app_id.as_deref() != Some(runner::ENGINE_ID)
+                || !context
+                    .app_id
+                    .as_deref()
+                    .is_some_and(|id| runner::ENGINE_IDS.contains(&id))
                 || !context
                     .instance_id
                     .as_deref()

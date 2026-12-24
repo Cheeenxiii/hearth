@@ -18,22 +18,24 @@ use crates::Graph;
 use files::{copy, files_under};
 
 /// Hearth's own programs in the image.
-const PROGRAMS: [&str; 7] = [
+const PROGRAMS: [&str; 8] = [
     "hearth-compositor",
     "hearth-disc",
     "hearth-emu",
     "hearth-machine",
+    "hearth-native",
     "hearth-pc",
     "hearth-recovery",
     "hearth-shell",
 ];
 
 /// The packages that build them.
-const PACKAGES: [&str; 7] = [
+const PACKAGES: [&str; 8] = [
     "hearth-compositor",
     "hearth-emu",
     "hearth-library",
     "hearth-machine",
+    "hearth-native",
     "hearth-pc",
     "hearth-recovery",
     "hearth-shell",

@@ -9,7 +9,9 @@ mod harness;
 use std::fs;
 use std::process::Command;
 
-use crate::harness::{Console, Game, kill, wait_for};
+use hearth_test_unit::{Unit, kill, wait_for};
+
+use crate::harness::Console;
 
 type TestResult = anyhow::Result<()>;
 
@@ -17,7 +19,7 @@ type TestResult = anyhow::Result<()>;
 const FOREVER: &str = "echo $$ > started; while :; do sleep 0.02; done";
 
 /// Starts a game that runs until it is told to end, and waits until it runs.
-fn play_forever(console: &mut Console) -> anyhow::Result<Game> {
+fn play_forever(console: &mut Console) -> anyhow::Result<Unit> {
     let mut game = console.play("ann", FOREVER)?;
     game.ready()?;
     wait_for(&console.path("saves/ann/game/bin/started"))?;

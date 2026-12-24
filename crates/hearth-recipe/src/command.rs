@@ -196,6 +196,9 @@ impl Recipe {
         settings: Option<&SettingValues>,
     ) -> Command {
         let fill = |template: &Template| self.fill(template, files, settings);
+        let app_dir = self
+            .app_dir()
+            .map(|directory| ("APPDIR".to_owned(), directory));
         Command {
             arguments: exec.iter().filter_map(fill).collect(),
             environment: self
@@ -203,8 +206,22 @@ impl Recipe {
                 .iter()
                 .filter(|(_, value)| settings.is_some() || !value.is_personal())
                 .filter_map(|(name, value)| Some((name.clone(), fill(value)?)))
+                .chain(app_dir)
                 .collect(),
         }
+    }
+
+    /// Where the program finds what an AppImage holds, which its launch script is told when it
+    /// runs packed.
+    fn app_dir(&self) -> Option<String> {
+        let image = self
+            .downloads
+            .iter()
+            .find(|download| download.is_app_image())?;
+        Some(match &image.into {
+            Some(directory) => format!("{PROGRAM}/{directory}"),
+            None => PROGRAM.to_owned(),
+        })
     }
 
     /// The text of `template`; none when it names a file that is not there, or a setting

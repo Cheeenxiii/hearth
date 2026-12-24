@@ -243,6 +243,8 @@ Item {
             return qsTr("Reduced motion");
         case Shell.SystemUpdateRow:
             return qsTr("System update");
+        case Shell.LookForUpdatesRow:
+            return qsTr("Look for updates");
         case Shell.AboutRow:
             return qsTr("About");
         case Shell.FactoryResetRow:
@@ -316,7 +318,9 @@ Item {
         case Shell.ReducedMotionRow:
             return qsTr("Replaces movement with short fades.");
         case Shell.SystemUpdateRow:
-            return qsTr("Update from a USB drive.");
+            return qsTr("Update online or from a USB drive.");
+        case Shell.LookForUpdatesRow:
+            return qsTr("Tells you when an update is online. Nothing is downloaded until you choose to.");
         case Shell.FactoryResetRow:
             return qsTr("Erases games, profiles, saves and settings.");
         default:
@@ -392,7 +396,7 @@ Item {
 
     function toggles(row) {
         return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
-            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow].includes(row);
+            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow, Shell.LookForUpdatesRow].includes(row);
     }
 
     function isOn(row) {
@@ -413,6 +417,8 @@ Item {
             return shell.wifiOn;
         case Shell.ReducedMotionRow:
             return shell.reducedMotion;
+        case Shell.LookForUpdatesRow:
+            return shell.lookForUpdates;
         default:
             return false;
         }

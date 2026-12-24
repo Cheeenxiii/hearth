@@ -217,7 +217,7 @@ impl Raw {
             "two downloads bring the file",
         )?;
 
-        let has_app_image = downloads.iter().any(is_app_image);
+        let has_app_image = downloads.iter().any(Download::is_app_image);
         let scope = Scope {
             files: &files,
             is_app,
@@ -451,14 +451,16 @@ fn build(build: RawBuild, builder: Option<String>) -> Result<Build> {
     }
 }
 
-fn is_app_image(download: &Download) -> bool {
-    matches!(
-        download.content,
-        Content::Archive {
-            format: ArchiveFormat::AppImage,
-            ..
-        } | Content::Archive { inner: Some(_), .. }
-    )
+impl Download {
+    pub(crate) fn is_app_image(&self) -> bool {
+        matches!(
+            self.content,
+            Content::Archive {
+                format: ArchiveFormat::AppImage,
+                ..
+            } | Content::Archive { inner: Some(_), .. }
+        )
+    }
 }
 
 impl RawDownload {

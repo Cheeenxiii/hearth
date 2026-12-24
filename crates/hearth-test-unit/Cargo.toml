@@ -1,0 +1,15 @@
+[package]
+name = "hearth-test-unit"
+description = "Test support: runs the engine of a program without systemd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+zbus = { version = "6", features = ["p2p"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,26 @@
+[package]
+name = "hearth-native"
+description = "Hearth's engine for native games and apps: runs the program of a recipe, over layers that keep each player's files apart."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+calloop = { version = "0.14", features = ["signals"] }
+clap.workspace = true
+hearth-engine = { path = "../hearth-engine" }
+hearth-program = { path = "../hearth-program" }
+hearth-recipe = { path = "../hearth-recipe" }
+rustix = { version = "1", features = ["process"] }
+tracing.workspace = true
+
+[dev-dependencies]
+hearth-test-unit = { path = "../hearth-test-unit" }
+tempfile.workspace = true
+zbus = { version = "6", features = ["p2p"] }
+
+[lints]
+workspace = true
