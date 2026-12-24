@@ -12,6 +12,7 @@ mod control;
 mod games;
 mod id;
 mod manifest;
+mod names;
 mod profile;
 mod security_context;
 mod systemd;
@@ -30,6 +31,7 @@ pub use manifest::{
     ENGINES_DIR, Engine, Engines, ManifestError, Picture, PictureSettings, RefusedManifest,
     SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
 };
+pub use names::{TITLE_LIMIT, is_bidi_format, is_storable};
 pub use profile::{InvalidProfileId, ProfileId};
 pub use security_context::SecurityContextError;
 pub use unit::{Exit, Termination, UnitName};

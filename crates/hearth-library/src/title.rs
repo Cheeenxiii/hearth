@@ -6,6 +6,8 @@
 //! article that catalogs move to the end of the name (`Legend of Zelda, The - A Link to
 //! the Past`) comes back to the front.
 
+use hearth_games::{TITLE_LIMIT, is_bidi_format};
+
 /// Articles that catalog names move behind a comma, with the separator that follows
 /// each when it is put back in front.
 const ARTICLES: &[(&str, &str)] = &[
@@ -27,12 +29,9 @@ const ARTICLES: &[(&str, &str)] = &[
     ("Gli", " "),
 ];
 
-/// Longest title kept, in characters.
-pub(crate) const LIMIT: usize = 200;
-
 /// `title` with control characters turned into spaces, without bidirectional formatting
 /// characters (which would reorder the text around it), runs of white space or
-/// characters beyond [`LIMIT`].
+/// characters beyond [`TITLE_LIMIT`].
 pub(crate) fn sanitize(title: &str) -> String {
     let words = title
         .chars()
@@ -44,12 +43,8 @@ pub(crate) fn sanitize(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
-        .take(LIMIT)
+        .take(TITLE_LIMIT)
         .collect()
-}
-
-pub(crate) fn is_bidi_format(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// The title shown for a game known only by `name`, a file name without its extension
@@ -165,7 +160,7 @@ mod tests {
             clean("Evil\u{202e}cfs.\u{0007}Game\n(USA)"),
             "Evilcfs. Game"
         );
-        assert_eq!(sanitize(&"x".repeat(500)).chars().count(), LIMIT);
+        assert_eq!(sanitize(&"x".repeat(500)).chars().count(), TITLE_LIMIT);
         assert_eq!(sanitize(" a \t b "), "a b");
     }
 

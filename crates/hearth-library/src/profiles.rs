@@ -6,14 +6,13 @@
 
 use std::time::SystemTime;
 
-use hearth_games::ProfileId;
+use hearth_games::{ProfileId, is_bidi_format};
 use rusqlite::types::{Type, ValueRef};
 use rusqlite::{Connection, Row, params};
 use tracing::{error, info, warn};
 
 use crate::database;
 use crate::library::{Error, Library, Result, decoded, from_unix_seconds, lock, unix_seconds};
-use crate::title::is_bidi_format;
 
 /// Profiles a console has at most.
 pub const MAX_PROFILES: usize = 8;

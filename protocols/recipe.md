@@ -1,0 +1,163 @@
+# Recipes
+
+A recipe says where a native game or an app is published, how to start it and
+which files the player supplies
+([ADR 0041](../docs/adr/0041-recipes.md)). `hearth-recipe` reads the format,
+and `hearth-library` the file that holds it. Nothing installs a recipe yet
+(M8).
+
+A `.hearth-recipe` file is a ZIP archive of at most 16 MiB, 64 MiB unpacked,
+that holds:
+
+- `recipe.toml`, in UTF-8, at most 256 KiB;
+- the cover it names, a still PNG or JPEG image of at most 8 MiB and 4,096
+  pixels a side;
+- files under `program/` and `home/`, laid over the program and its home
+  directory, executable when the archive says so.
+
+Anything else in it, a link, or two paths that differ by case alone, refuses
+the recipe.
+
+```toml
+format = 1
+id = "example-quest"
+revision = 3
+type = "game"
+title = { en = "Example Quest", fr = "La Quête" }
+version = "1.4.0"
+licence = "GPL-2.0-only"
+sources = "https://example.org/quest"
+build = "official"
+
+exec = ["{program}/bin/quest", "--data", "{file:original}", "--language={language}"]
+
+[[download]]
+url = "https://example.org/quest/1.4.0/quest-1.4.0.tar.xz"
+size = 20000000
+sha256 = "<64 hexadecimal digits>"
+kind = "tar"
+unpacked = 60000000
+root = "quest-1.4.0"
+
+[[file]]
+id = "original"
+label = "Your copy of Example Quest"
+names = ["quest.dat"]
+
+[settings.language]
+other = "english"
+fr = "french"
+```
+
+A key that is not below is an error, so a key added later raises `format`.
+
+- A **text** is a string, or a table by language code (`fr`, `pt-BR`) with at
+  least `en`; each has 1 to 200 characters, none of them invisible.
+- A **path** is relative, of plain names with `/` between them.
+- An **address** starts with `https://`.
+- A **licence** has the syntax of an SPDX expression.
+- An **id** is 1 to 64 of `a` to `z`, `0` to `9` and `-`. Those that start
+  with `hearth-`, and the word "Hearth" in `builder` or `from`, are for
+  Hearth's own apps ([ADR 0052](../docs/adr/0052-hearths-own-apps.md)).
+
+## The program
+
+| Key | Meaning |
+|---|---|
+| `format` | `1`. A larger number needs a newer Hearth. |
+| `id` | Names the game or app for good: its saves are kept under it. |
+| `revision` | From 1; grows with each change of the recipe. |
+| `type` | `game` or `app`. |
+| `title` | A text. |
+| `version` | The version of the program, shown in the details. |
+| `cover` | Optional. The path of the cover in the file. |
+| `network` | Optional, `false` by default. Whether the program has a network. |
+| `drives` | Optional, for apps, `false` by default. Whether it reads the USB drives. |
+| `keyboard` | Optional, for apps. `on-request`: the program enables `text-input-v3` only for a field the player chose, and the on-screen keyboard then opens by itself. |
+| `licence`, `sources` | The licence of the program, and the address of the sources of this build. |
+| `build` | `official`, or `rebuilt` or `modified` with `builder`, the name of who built it. |
+| `exec` | The command line. The first element is `{program}/` and a path. |
+| `environment` | Optional table of variables, for the program only. |
+
+Hearth sets, and a recipe cannot: `HOME`, `LANG`, `WAYLAND_DISPLAY`, those that
+start with `XDG_` or `HEARTH_`, `SDL_JOYSTICK_DISABLE_UDEV`, `APPDIR` when a
+download is an AppImage, and the variables of systemd.
+
+## Downloads
+
+At least one `[[download]]`. They are put together in the directory of the
+program, and may share directories, but no other path. The files of the recipe
+then replace what they bring.
+
+| Key | Meaning |
+|---|---|
+| `url`, `size`, `sha256` | The address, the size in bytes and the SHA-256 of what is downloaded. |
+| `kind` | `tar` (any compression `bsdtar` reads), `zip`, `appimage`, or `file`, kept as it is. |
+| `unpacked` | Archives. The bytes it takes once unpacked, at most. |
+| `inner` | Optional, `tar` and `zip`. The path of an AppImage in the archive, unpacked in its place. |
+| `root` | Optional, archives. The directory whose content is taken; that of the AppImage when there is an `inner`. |
+| `name`, `executable` | `file`. Its name, and optionally whether it can be executed. |
+| `into` | Optional. The directory of the program it goes in. |
+| `from`, `licence`, `sources` | All or none. Who publishes a part that the project of the program does not, its licence, and the address of its sources, or its page. |
+
+## The player's files
+
+One optional `[[file]]` for each thing the player supplies.
+
+| Key | Meaning |
+|---|---|
+| `id` | Names it in placeholders, and from one revision to the next. |
+| `label` | A text that says what is asked. |
+| `names` | The files offered: those with one of these names, whatever their case. |
+| `extensions` | Or those with one of these extensions, given in lowercase without a dot. |
+| `folder_with` | Or the folders that directly hold a file of this name, taken whole. |
+| `optional` | Optional, `false` by default. Whether the player may go on without it. |
+| `place` | Optional. Where the program looks for it: `home/<path>` or `program/<path>`. One that ends with `/` goes with `names`, and keeps the name as the recipe spells it. |
+
+`[prepare]`, optional, has the `exec` of a command that runs once after the
+installation, without display, sound, devices, drives or network, and `space`,
+the bytes it writes at most. Status 0 is success. A line `progress <0 to 1>`
+on its standard output moves the bar.
+
+## Placeholders
+
+In any argument or variable, any number of times. A brace has no other use.
+
+| Placeholder | Value |
+|---|---|
+| `{program}`, `{home}` | `/run/hearth/program`, `/run/hearth/home` |
+| `{file:<id>}` | A file without a `place`: `/run/hearth/files/<id>`, with the extension of what the player chose. An argument or a variable that names one the player went without is left out. |
+| `{drives}` | `/run/hearth/drives`, for an app with `drives` |
+| `{language}` | A code such as `fr` |
+| `{interface_size}` | `standard`, `large` or `larger`: 1, 1.15 and 1.3 times |
+| `{reduced_motion}`, `{fill_screen}`, `{vibration}` | `true` or `false` |
+| `{picture}`, `{surround}` | As in the [engine manifest](engine-manifest.md) |
+| `{button_labels}` | Apps: `position`, `xbox`, `playstation` or `nintendo` |
+| `{confirm_button}` | Apps: `bottom` or `right` |
+| `{player}` | The name of the profile. An argument cannot start with it, since the player may have typed an option. |
+
+The settings, and `{drives}`, are not for `prepare`, which also lacks the
+variables that use them. They have the values of when the program starts.
+
+`[settings.<name>]`, optional, for any of them but `player`, gives the
+program's word for each value, and `other` for any value not listed.
+
+## How it fits the console
+
+| Key | Meaning |
+|---|---|
+| `marks` | Optional, for games: whose button marks the game shows, `xbox`, `playstation` or `nintendo`. |
+| `[[action]]` | Optional, for games: a `name`, a text; `sends`, one to four [positions](engine-manifest.md#buttons) pressed together; optionally `at`, the position of the button it is on at first. No two have the same `sends`, nor the same `at`. |
+| `[shared]` | Optional: an `id`, a `title` and a `place` under `home/`, a directory that a player's games with the same `id` share. Nothing the recipe or the player supplies goes there. |
+| `[saves]` | Optional: `local`, the paths under `home/` or `program/` of what the program keeps for one console alone ([ADR 0046](../docs/adr/0046-saves-and-profiles-across-consoles.md)). |
+
+## For authors
+
+```sh
+cargo run -p hearth-recipe-tool -- check <directory>...
+cargo run -p hearth-recipe-tool -- pack --output <directory> <directory>...
+```
+
+A recipe is written as a directory, named by its id, that holds what the file
+will. `check` says what is wrong with it, without the network. `pack` writes
+the file, the same for the same content.

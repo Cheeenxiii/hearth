@@ -7,6 +7,7 @@
 //! the catalog files of the image, or from the file name. Decisions are recorded in
 //! `docs/adr/0018-game-library.md`, covers in `docs/adr/0021-game-visuals.md`,
 //! games of several files in `docs/adr/0031-games-of-several-files.md`,
+//! recipes in `docs/adr/0041-recipes.md`,
 //! profiles in `docs/adr/0029-player-profiles.md`.
 //!
 //! The API is blocking: the shell calls it from worker threads.
@@ -27,6 +28,7 @@ mod kept;
 mod library;
 mod package;
 mod profiles;
+mod recipe;
 mod saves;
 mod scan;
 mod title;
@@ -38,5 +40,6 @@ pub use import::{ImportEnd, ImportEvent, ImportReport, STORAGE_RESERVE};
 pub use interrupt::{Interrupt, Interruption};
 pub use library::{Error, Game, Library, Play, Result};
 pub use profiles::{MAX_PROFILE_NAME, MAX_PROFILES, Profile, ProfileName};
+pub use recipe::{RECIPE_EXTENSION, RecipeFileError, read_recipe};
 pub use saves::Save;
 pub use scan::{Candidate, DriveContents, FileName, NotImported, Reason};
