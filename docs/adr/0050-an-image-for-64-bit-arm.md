@@ -32,7 +32,7 @@ By hand, before the image was in the repository; no scenario repeats the return 
 - **The return to the previous version works through U-Boot.** A kernel image with three attempts that restarts at once was started three times, renamed each time, then the previous one started. The same with the usual UEFI firmware. U-Boot can rename a file since 2025, which the counting needs.
 - **The variables that systemd-boot leaves for the system are there**, among them the disk that was booted and the file whose attempts are counted.
 - **The image starts through both**, without Hearth's programs in it: slots and state partition made at the first boot, `/usr` checked by dm-verity, up to the session.
-- **U-Boot refuses a boot partition with sectors of 4096 bytes**, which mkosi makes by default, on a disk with sectors of 512. The ARM image has sectors of 512.
+- **U-Boot refuses a boot partition with sectors of 4096 bytes**, which mkosi makes by default, on a disk with sectors of 512. The boot partition of the image has sectors of 512 (`FileSystemSectorSize=`), on both processors, as an installed disk already does.
 
 ## Alternatives rejected
 - **Holo Core**, the port by Valve and Collabora: a dated snapshot, but a preview from November 2025 that holds part of Arch.
