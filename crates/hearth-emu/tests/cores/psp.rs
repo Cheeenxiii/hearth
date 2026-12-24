@@ -23,9 +23,12 @@ use crate::{SERIAL, core_library, game_loaded_field, manifest_arguments};
 pub const CORE: &str = "ppsspp";
 const FILE_NAME: &str = "game.cso";
 
-/// Width and height of the picture in pixels: three times the console's screen,
-/// whose pixels are square.
-const PICTURE: (u32, u32) = (1440, 816);
+/// Width and height of the console's screen in pixels, which are square.
+const SCREEN: (u32, u32) = (480, 272);
+
+/// The power of a GPU, as the shell gives it to the game host, that draws three
+/// times the console's screen, which covers the output's.
+const GPU_POWER: &str = "1638";
 
 /// The save file in the save directory the host gives the core. It holds the
 /// signature alone.
@@ -533,7 +536,7 @@ fn psp_speed_and_sound() -> anyhow::Result<()> {
 /// Where an output shows the picture.
 fn picture() -> layout::Rect {
     let (width, height) = harness::OUTPUT_SIZE;
-    layout::fit(width, height, PICTURE.0 as f32 / PICTURE.1 as f32)
+    layout::fit(width, height, SCREEN.0 as f32 / SCREEN.1 as f32)
 }
 
 /// Whether an output shows the picture at `rect`, black around it, with
@@ -567,15 +570,17 @@ fn is_saved(session: &Session) -> bool {
 
 /// Starts the game host on the file as the shell does.
 fn start_game(session: &Session, content: &[u8]) -> anyhow::Result<Game> {
-    start_game_with(session, content, None)
+    start_game_with(session, content, GPU_POWER, None)
 }
 
 fn start_game_with(
     session: &Session,
     content: &[u8],
+    gpu_power: &str,
     cache: Option<&Path>,
 ) -> anyhow::Result<Game> {
-    let arguments = manifest_arguments(CORE)?;
+    let mut arguments = manifest_arguments(CORE)?;
+    arguments.extend(["--gpu-power", gpu_power].map(str::to_owned));
     session.start_game(&Launch {
         core: &core_library(CORE)?,
         system: "psp",
@@ -591,14 +596,18 @@ fn ppsspp_runs_a_psp_game_and_finds_its_save_again() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     let content = game(None);
-    for run in [FIRST, AGAIN] {
-        let mut game = start_game(&session, &content)?;
+    // Without the power of the GPU, the game is drawn at its console's own size.
+    for (run, gpu_power, scale) in [(FIRST, "unknown", 1), (AGAIN, GPU_POWER, 3)] {
+        let mut game = start_game_with(&session, &content, gpu_power, None)?;
         game.connect()?;
         let size = ["width", "height"].map(|name| game_loaded_field(&game, name));
         let [Ok(width), Ok(height)] = size else {
             bail!("no size of the picture:\n{}", game.log());
         };
-        ensure!((width as u32, height as u32) == PICTURE, "{width}x{height}");
+        ensure!(
+            (width as u32, height as u32) == (SCREEN.0 * scale, SCREEN.1 * scale),
+            "{width}x{height}"
+        );
         let expected = |frame: &Frame| shows(frame, picture(), screen(run, 0, CENTRE));
         session
             .capture_until(expected)
@@ -755,7 +764,7 @@ fn a_dialog_of_the_console_can_be_read() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let session = Session::start()?;
     let cache = tempfile::tempdir()?;
-    let mut game = start_game_with(&session, &game(Some(&ASK)), Some(cache.path()))?;
+    let mut game = start_game_with(&session, &game(Some(&ASK)), GPU_POWER, Some(cache.path()))?;
     game.connect()?;
     // The question with its answers, and the buttons to press, in pixels of the
     // console.

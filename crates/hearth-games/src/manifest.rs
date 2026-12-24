@@ -97,6 +97,7 @@ pub(crate) enum Arg {
     Surround,
     FillScreen,
     Vibration,
+    GpuPower,
 }
 
 impl Arg {
@@ -110,12 +111,26 @@ impl Arg {
             "{surround}" => Self::Surround,
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
+            "{gpu_power}" => Self::GpuPower,
             _ if arg.starts_with('{') && arg.ends_with('}') => {
                 return Err(ManifestError::UnknownPlaceholder(arg));
             }
             _ => Self::Literal(arg),
         })
     }
+}
+
+/// What the placeholders of a command line stand for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Values<'a> {
+    pub system: SystemId,
+    pub content: &'a str,
+    /// The directory of the game's files, or `content` for a game of one file.
+    pub files: &'a str,
+    pub save_dir: &'a str,
+    pub picture: PictureSettings,
+    pub vibration: bool,
+    pub gpu_power: Option<u32>,
 }
 
 /// How the game's pixels are drawn.
@@ -319,27 +334,22 @@ impl Engine {
         &self.program
     }
 
-    /// The command line for one game, program first, placeholders replaced. `files` is the
-    /// directory of the game's files, or `content` for a game of one file.
-    pub(crate) fn command(
-        &self,
-        system: SystemId,
-        content: &str,
-        files: &str,
-        save_dir: &str,
-        picture: PictureSettings,
-        vibration: bool,
-    ) -> Vec<String> {
+    /// The command line for one game, program first, placeholders replaced.
+    pub(crate) fn command(&self, values: &Values<'_>) -> Vec<String> {
+        let picture = values.picture;
         let args = self.args.iter().map(|arg| match arg {
             Arg::Literal(arg) => arg.clone(),
-            Arg::Content => content.to_owned(),
-            Arg::ContentDir => files.to_owned(),
-            Arg::System => system.as_str().to_owned(),
-            Arg::SaveDir => save_dir.to_owned(),
+            Arg::Content => values.content.to_owned(),
+            Arg::ContentDir => values.files.to_owned(),
+            Arg::System => values.system.as_str().to_owned(),
+            Arg::SaveDir => values.save_dir.to_owned(),
             Arg::Picture => picture.picture.as_str().to_owned(),
             Arg::Surround => picture.surround.as_str().to_owned(),
             Arg::FillScreen => picture.fill_screen.to_string(),
-            Arg::Vibration => vibration.to_string(),
+            Arg::Vibration => values.vibration.to_string(),
+            Arg::GpuPower => values
+                .gpu_power
+                .map_or_else(|| "unknown".to_owned(), |power| power.to_string()),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
@@ -555,14 +565,15 @@ exec = [
     fn the_engine_for_windows_games_gets_the_directory_of_the_game() -> TestResult {
         let engine = Engine::parse("proton", include_str!("../../../image/proton/engine.toml"))?;
         assert_eq!(engine.systems(), [SystemId::Pc]);
-        let command = engine.command(
-            SystemId::Pc,
-            "/games/a/bin/a.exe",
-            "/games/a",
-            "/saves/a",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Values {
+            system: SystemId::Pc,
+            content: "/games/a/bin/a.exe",
+            files: "/games/a",
+            save_dir: "/saves/a",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(
             command,
             [
@@ -603,14 +614,15 @@ exec = [
                 resume_points: false,
             })
         );
-        let command = engine.command(
-            SystemId::Gba,
-            "/games/a.gba",
-            "/games/a.gba",
-            "/saves/a",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Values {
+            system: SystemId::Gba,
+            content: "/games/a.gba",
+            files: "/games/a.gba",
+            save_dir: "/saves/a",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(
             command,
             [
@@ -638,14 +650,15 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             engine.systems(),
             [SystemId::Nes, SystemId::Snes, SystemId::N3ds]
         );
-        let command = engine.command(
-            SystemId::Nes,
-            "/g.nes",
-            "/g.nes",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Values {
+            system: SystemId::Nes,
+            content: "/g.nes",
+            files: "/g.nes",
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(
             command,
             [
@@ -826,14 +839,15 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--x={content}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(
-            SystemId::Gba,
-            "/g.gba",
-            "/g.gba",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Values {
+            system: SystemId::Gba,
+            content: "/g.gba",
+            files: "/g.gba",
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
     }
@@ -844,14 +858,15 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"nds\"]\nexec = [\"/bin/e\", \"{system}\", \"{save_dir}\", \"{content_dir}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(
-            SystemId::Nds,
-            "/games/a/b c.nds",
-            "/games/a",
-            "/saves/x",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Values {
+            system: SystemId::Nds,
+            content: "/games/a/b c.nds",
+            files: "/games/a",
+            save_dir: "/saves/x",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(
             command,
             ["/bin/e", "nds", "/saves/x", "/games/a", "/games/a/b c.nds"]
@@ -865,21 +880,30 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{picture}\", \"{surround}\", \"{fill_screen}\"]\n",
         )?;
-        let defaults = engine.command(
-            SystemId::Gba,
-            "/g",
-            "/g",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let defaults = engine.command(&Values {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
             picture: Picture::Soft,
             surround: Surround::Blurred,
             fill_screen: true,
         };
-        let command = engine.command(SystemId::Gba, "/g", "/g", "/s", chosen, true);
+        let command = engine.command(&Values {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            save_dir: "/s",
+            picture: chosen,
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
         Ok(())
     }
@@ -890,23 +914,25 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--vibration\", \"{vibration}\"]\n",
         )?;
-        let on = engine.command(
-            SystemId::Gba,
-            "/g",
-            "/g",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let on = engine.command(&Values {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+            gpu_power: None,
+        });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
-        let off = engine.command(
-            SystemId::Gba,
-            "/g",
-            "/g",
-            "/s",
-            PictureSettings::default(),
-            false,
-        );
+        let off = engine.command(&Values {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: false,
+            gpu_power: None,
+        });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())
     }

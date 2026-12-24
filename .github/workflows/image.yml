@@ -59,7 +59,7 @@ jobs:
             ^crates/hearth-compositor/src/backend/drm/
             ^crates/hearth-games/tests/systemd/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
-            ^crates/hearth-(recovery|system)/src/
+            ^crates/hearth-(machine|recovery|system)/src/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/

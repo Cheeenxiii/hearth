@@ -1,6 +1,6 @@
 # 0048: What a machine can run is read from its drivers, then measured in play
 
-Status: accepted (2026-12-24). Amends [0022](0022-libretro-cores.md), whose manifests fixed every option of a core for the Steam Deck, and [0032](0032-windows-games-through-proton.md) and the compositor contract, for the size of display a Windows game is shown. Extends to every engine what [0024](0024-original-screen.md) does for the original screen. Nothing of it is built: it is the plan of M24.
+Status: accepted (2026-12-24). Amends [0022](0022-libretro-cores.md), whose manifests fixed every option of a core for the Steam Deck, and [0032](0032-windows-games-through-proton.md) and the compositor contract, for the size of display a Windows game is shown. Extends to every engine what [0024](0024-original-screen.md) does for the original screen. It is the plan of M24; [what is built](#built) is at the end.
 
 ## Context
 Hearth runs on any Linux machine, from an ARM handheld to a desktop PC, and does not adapt games to it yet:
@@ -20,7 +20,7 @@ Three rules hold everywhere:
 
 ### Facts
 - **An engine says what it needs.** Its manifest gains `[requires]`: a version of OpenGL ES, or the features and extensions of Vulkan that the engine cannot do without. A version of Vulkan alone refuses nothing, since DXVK still runs on some drivers below the one it asks for. A processor that lacks an instruction set the engine was compiled for is the same kind of fact.
-- **A program of its own asks the drivers**, once per boot and again when a GPU comes or goes, and writes the answer in the session's runtime directory. It is a process apart because a driver can crash the program that loads it. It runs with the devices a game unit has, the render nodes alone, and asks about the GPU `hearth-emu` draws with: a session program could open more, and report a driver no game gets. The shell compares the answer with the manifests. Displays stay the compositor's to know, and the battery UPower's.
+- **A program of its own asks the drivers**, each time the compositor starts, and writes the answer in the session's runtime directory. It is a process apart because a driver can crash the program that loads it. It opens a render node alone, as a game unit does, that of the GPU `hearth-emu` draws with. The compositor names that GPU to its clients, as the main device of `linux-dmabuf`, and keeps it until it starts again. The shell compares the answer with the manifests. Displays stay the compositor's to know, and the battery UPower's.
 - **When the program fails**, nothing is refused: the engine's own status 4 remains the last word.
 - **A system that this console cannot run is said before the player tries.** Import marks its games, not selected, and a game already in the library, brought by a drive or another console, says it on its page in place of Play. The words are those of the design documents, and speak of the game and the console only.
 - **Windows games are refused only when nothing can draw them.** Proton draws Direct3D with Vulkan, and has another way for versions 8 to 11, WineD3D, with OpenGL. The first trial of M24 says whether that way is good enough to be the rule on a GPU too old for DXVK, or whether Hearth asks for Vulkan; the need in the manifest follows. The libraries a program names in its file hint at the version it uses, but many load it later, so that hint refuses nothing.
@@ -92,3 +92,8 @@ When no setting helps, the page of the game says that it runs slower than it sho
 
 ## What would change it
 Measurements on real GPUs that do not predict the next start of a game; Wine ignoring the size it is offered; a standard way for a game to say what it needs.
+
+## Built
+- **The first start of the PSP and the Nintendo 3DS.** `hearth-machine` reads the power of a GPU from `amdgpu`, `i915` and `xe`, and `hearth-emu` picks the level. The windows are created before the core loads, because a core takes its size as it loads its game and the picture's is known only from them.
+- **The need of a pixel is an estimate** in both manifests: 130 thousand operations a second for the PSP, twice that for the Nintendo 3DS. A level must need less than a quarter of the GPU's power. A Steam Deck then starts a PSP game at three times the console's size on its panel, as the fixed option did, and at four on a television of 1920x1080. All of it is unverified on a real GPU.
+- **Mali has no reading yet**: the width of its cores comes from its Vulkan driver, which `hearth-machine` will load once it answers `[requires]`. Until then its games start at the console's own size.

@@ -41,6 +41,7 @@ use hearth_games::{
     DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId,
     Recovered, SaveError, SystemId,
 };
+use hearth_machine::Machine;
 use tracing::{error, info, warn};
 
 use crate::first_boot::{self, Step};
@@ -709,6 +710,11 @@ impl<R: Fn(Input)> Supervisor<R> {
         let save_dir = blocking::unblock(move || library.create_save_dir(&profile, &game))
             .await?
             .ok_or(StartError::NoProfile(profile))?;
+        // Read at each start: it is written again when the compositor starts again.
+        let machine = Machine::read().unwrap_or_else(|error| {
+            warn!(%error, "nothing is known of the machine");
+            Machine::default()
+        });
         let game = self
             .games
             .start(
@@ -722,6 +728,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                     save_dir: &save_dir,
                     picture: self.settings.preferences.picture,
                     vibration: self.settings.preferences.vibration,
+                    gpu_power: machine.gpu_power,
                 },
                 cancelled,
             )

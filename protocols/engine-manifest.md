@@ -46,6 +46,7 @@ there, one per core, and the image installs each as
 | `{surround}` | The shell's setting "Around the picture": `black` or `blurred`. |
 | `{fill_screen}` | The shell's setting "Fill the screen": `true` or `false`. |
 | `{vibration}` | The shell's setting "Vibration": `true` or `false`. |
+| `{gpu_power}` | The raw power of the GPU in billions of operations a second, as `hearth-machine` read it from the driver, or `unknown`. |
 
 `{picture}`, `{surround}` and `{fill_screen}` are the picture settings
 ([ADR 0016](../docs/adr/0016-game-host-draws-around-the-picture.md)): their
@@ -88,7 +89,26 @@ the core asks for an option it has not declared, so a core must declare its
 options before its first frame: later declarations are checked, but a core
 that asked earlier has already received its default.
 
-So is the place of the game's buttons on the player's controller. A core puts
+The size at which a core draws a 3D game is the exception: the manifest lists the
+sizes it can draw, and `hearth-emu` picks one for the machine
+([ADR 0048](../docs/adr/0048-what-a-machine-can-run.md)):
+
+- `"--level", "<scale>:<key>=<value>"`, once for each size: the option that makes
+  the core draw `<scale>` times the console's pixels in both directions. `exec` sets
+  no value for that option otherwise.
+- `"--pixel-power", "<number>"`: the power that a pixel of the game's picture takes, in
+  thousands of operations a second. One number per system, measured on a real GPU
+  or, until then, estimated.
+- `"--gpu-power", "{gpu_power}"`.
+- `"--console-size", "<width>x<height>"`: the console's screen in its own pixels.
+  That of a console with two is in `--screen`, below.
+
+`hearth-emu` reads the size of its windows before it loads the core. A game starts at
+the richest level that needs less than a quarter of the GPU's power, and at none
+richer than the smallest that covers the picture on every screen; when the power
+is unknown, at the lightest. The log line `level chosen` tells which.
+
+The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of
 the same position unless the manifest says otherwise:
 

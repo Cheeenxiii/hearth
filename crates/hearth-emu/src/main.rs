@@ -9,6 +9,7 @@ mod app;
 mod audio;
 mod discs;
 mod input;
+mod levels;
 mod libretro;
 mod multitap;
 mod pacing;
@@ -39,12 +40,15 @@ use hearth_engine::{Picture, PictureSettings, Surround};
 use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
-use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
+use crate::levels::{GpuPower, Level, Shown, Size};
+use crate::libretro::{
+    Controller, Core, CoreLibrary, Environment, Geometry, Memory, OptionOverride,
+};
 use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
-use crate::video::{Cache, Game, Kind, Presentation, Split};
+use crate::video::{Cache, Game, Kind, Presentation, SCREENS, Split};
 
 /// How long the service manager waits for a sign of life before it kills the
 /// game: a crashed game can keep its core in a frame for ever. It is asked for
@@ -101,6 +105,30 @@ struct Cli {
     /// again for the same key, the last one wins.
     #[arg(long = "option", value_name = "KEY=VALUE")]
     options: Vec<OptionOverride>,
+
+    /// A size at which the core can draw the game, as a whole number of times the
+    /// console's, and the option of the core that sets it; given again for each.
+    #[arg(
+        long = "level",
+        value_name = "SCALE:KEY=VALUE",
+        requires = "pixel_power"
+    )]
+    levels: Vec<Level>,
+
+    /// The power that a pixel of the game's picture takes, in thousands of
+    /// operations a second.
+    #[arg(long, value_name = "NUMBER")]
+    pixel_power: Option<u32>,
+
+    /// The raw power of the GPU, in billions of operations a second, or
+    /// `unknown`.
+    #[arg(long, value_name = "NUMBER", default_value = "unknown")]
+    gpu_power: GpuPower,
+
+    /// The size of the console's screen in its own pixels, for the levels; that
+    /// of a console with two is in `--screen`.
+    #[arg(long, value_name = "WIDTHxHEIGHT", conflicts_with = "screens")]
+    console_size: Option<Size>,
 
     /// A button of the controller and the RetroPad button it presses, in place
     /// of the one at the same position; given again for the same button, the
@@ -209,9 +237,29 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         None => create_system_directory().context("cannot create the system directory"),
     }
     .status(STATUS_FAILURE)?;
+    let picture = PictureSettings {
+        picture: cli.picture,
+        surround: cli.surround,
+        fill_screen: cli.fill_screen,
+    };
+    // Before the core loads: the size at which it draws depends on theirs.
+    let toplevels =
+        wayland::Toplevels::connect(&engine, split.is_some()).status(Exit::WaylandLost.status())?;
+    tracing::info!(screens = cli.screens.len().max(1), "windows configured");
+    let mut options = cli.options.clone();
+    if let Some(level) =
+        first_level(cli, split.as_ref(), &toplevels, picture).status(STATUS_FAILURE)?
+    {
+        tracing::info!(
+            scale = level.scale,
+            gpu_power = cli.gpu_power.0,
+            "level chosen"
+        );
+        options.push(level.option.clone());
+    }
     let mut library = CoreLibrary::open(
         &cli.core,
-        Environment::new(save_directory, system_directory, cli.options.clone()),
+        Environment::new(save_directory, system_directory, options),
     )
     .status(STATUS_FAILURE)?;
     let (name, needs) = library.system_info();
@@ -278,11 +326,6 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let console = Console::new(core, set);
     let saves = saves.start(console.media(), Box::new(SettleOrDeadline::new(timing.fps)));
 
-    let picture = PictureSettings {
-        picture: cli.picture,
-        surround: cli.surround,
-        fill_screen: cli.fill_screen,
-    };
     let presentation = Presentation {
         format: frame_format,
         geometry,
@@ -291,18 +334,16 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         game: Game::new(Kind::of_system(&cli.system), timing.fps),
         cache: Rc::new(Cache::new(cache_directory())),
     };
-    let display =
-        wayland::Display::connect(&engine, &presentation).map_err(|error| match error {
-            wayland::ConnectError::Wayland(error) => Failure {
-                status: Exit::WaylandLost.status(),
-                error,
-            },
-            wayland::ConnectError::Gpu(error) => Failure {
-                status: Exit::Gpu.status(),
-                error,
-            },
-        })?;
-    tracing::info!(screens = cli.screens.len().max(1), "windows configured");
+    let display = toplevels.show(&presentation).map_err(|error| match error {
+        wayland::ConnectError::Wayland(error) => Failure {
+            status: Exit::WaylandLost.status(),
+            error,
+        },
+        wayland::ConnectError::Gpu(error) => Failure {
+            status: Exit::Gpu.status(),
+            error,
+        },
+    })?;
     let audio = Audio::connect(&engine, timing.sample_rate).status(STATUS_FAILURE)?;
     tracing::info!("audio thread ready");
     let mut buttons = cli.buttons.clone();
@@ -412,6 +453,37 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let exit = exit.unwrap_or(Exit::Stopped);
     tracing::info!(?exit, "save written; exiting");
     Ok(exit)
+}
+
+/// The level the game starts with, if its engine lists any.
+fn first_level<'a>(
+    cli: &'a Cli,
+    split: Option<&Split>,
+    toplevels: &wayland::Toplevels,
+    picture: PictureSettings,
+) -> anyhow::Result<Option<&'a Level>> {
+    let Some(pixel_power) = cli.pixel_power.filter(|_| !cli.levels.is_empty()) else {
+        return Ok(None);
+    };
+    let screens: Vec<Size> = match split {
+        Some(split) => (0..SCREENS)
+            .map(|screen| split.geometry(screen))
+            .map(|Geometry { width, height, .. }| Size { width, height })
+            .collect(),
+        None => vec![cli.console_size.context("levels without --console-size")?],
+    };
+    let shown: Vec<Shown> = screens
+        .into_iter()
+        .zip(toplevels.sizes())
+        .map(|(screen, window)| Shown { screen, window })
+        .collect();
+    Ok(levels::first(
+        &cli.levels,
+        pixel_power,
+        cli.gpu_power,
+        &shown,
+        picture,
+    ))
 }
 
 /// Gives the core the media of the last commit. A medium of another size

@@ -19,6 +19,7 @@ use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath};
 
 use crate::control::{DiscDrive, Game1Proxy, SaveError};
+use crate::manifest::Values;
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{
@@ -97,6 +98,8 @@ pub struct Launch<'a> {
     pub picture: PictureSettings,
     /// Whether the game may make controllers vibrate.
     pub vibration: bool,
+    /// The raw power of the GPU in billions of operations a second, if known.
+    pub gpu_power: Option<u32>,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -183,6 +186,7 @@ impl Games {
             save_dir,
             picture,
             vibration,
+            gpu_power,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -222,7 +226,15 @@ impl Games {
             unit: &unit,
             system,
             program: engine.program(),
-            command: engine.command(system, content, files, save_dir, picture, vibration),
+            command: engine.command(&Values {
+                system,
+                content,
+                files,
+                save_dir,
+                picture,
+                vibration,
+                gpu_power,
+            }),
             game,
             profile,
             engine: engine.id(),
