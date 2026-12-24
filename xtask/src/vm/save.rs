@@ -79,6 +79,15 @@ impl Save {
         )
     }
 
+    /// What was typed into the native test game that left its save in `game`.
+    pub fn typed(game: &Path) -> Result<String> {
+        let path = game.join("home/typed");
+        match fs::read_to_string(&path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(String::new()),
+            read => read.with_context(|| format!("failed to read {}", path.display())),
+        }
+    }
+
     /// Reads the save of a test game that adds a byte to the file of what it counts.
     fn read_lengths(boots: &Path, played: &Path, presses: &Path) -> Result<Self> {
         // The game creates each file with its first byte.
