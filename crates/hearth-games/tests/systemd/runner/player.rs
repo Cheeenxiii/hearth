@@ -27,8 +27,14 @@ impl Run {
             Err(error) => return self.record("player-engine-start", Err(error)),
         };
 
-        match self.start_player_engine(&engines, "play").await {
-            Ok((game, save_dir)) => {
+        // The shell that starts this game goes, and another finds it.
+        let started = async {
+            let shell = Games::connect(&self.player_data).await.map_err(fail)?;
+            let (game, save_dir) = self.start_player_engine(&shell, &engines, "play").await?;
+            Ok((shell, game, save_dir))
+        };
+        match started.await {
+            Ok((shell, game, save_dir)) => {
                 self.record("player-engine-start", Ok(()));
                 let surroundings = finds_all(&save_dir.join("faults")).await;
                 self.record("player-engine-surroundings", surroundings);
@@ -41,7 +47,9 @@ impl Run {
                 .await;
                 self.record("player-engine-pause", paused);
                 let stopped = async {
-                    let game = self.find_paused(&game).await?;
+                    self.pause_with(&game, PausedSave::Unanswered).await?;
+                    drop((game, shell));
+                    let game = self.find_paused().await?;
                     self.stop_normally(&game).await?;
                     match save_dir.join("told").exists() {
                         true => Ok(()),
@@ -63,7 +71,9 @@ impl Run {
         self.clean_up();
 
         let crashed = async {
-            let (game, _) = self.start_player_engine(&engines, "crash").await?;
+            let (game, _) = self
+                .start_player_engine(&self.games, &engines, "crash")
+                .await?;
             match within(PLAY_LIMIT, game.ended()).await?.map_err(fail)? {
                 CRASHED => self.no_unit_left(),
                 exit => Err(format!("exit {exit:?}")),
@@ -102,6 +112,7 @@ impl Run {
     /// Starts a game that holds `content`: the game, and its save directory.
     async fn start_player_engine(
         &self,
+        games: &Games,
         engines: &Engines,
         content: &str,
     ) -> Result<(Game, PathBuf), String> {
@@ -128,20 +139,20 @@ impl Run {
             program: &program_settings(),
             app: None,
         };
-        let start = self.games.start(launch, future::pending());
+        let start = games.start(launch, future::pending());
         let game = within(START_LIMIT, start).await?.map_err(fail)?;
         Ok((game, save_dir))
     }
 
-    /// Pauses `game`, then finds it again as a shell that starts does.
-    async fn find_paused(&self, game: &Game) -> Result<Game, String> {
-        self.pause_with(game, PausedSave::Unanswered).await?;
-        let games = Games::connect(&self.player_data).await.map_err(fail)?;
-        let recovered = within(START_LIMIT, games.recover()).await?.map_err(fail)?;
-        let [Recovered::Paused(found, PausedSave::Unanswered)] = recovered.as_slice() else {
-            return Err(format!("recovered {recovered:?}"));
-        };
-        self.expect_state(found, GameState::Frozen).await?;
-        Ok(found.clone())
+    /// Finds the game that another shell left paused.
+    async fn find_paused(&self) -> Result<Game, String> {
+        let recovered = within(START_LIMIT, self.games.recover()).await?;
+        match recovered.map_err(fail)?.as_slice() {
+            [Recovered::Paused(game, PausedSave::Unanswered)] => {
+                self.expect_state(game, GameState::Frozen).await?;
+                Ok(game.clone())
+            }
+            other => Err(format!("recovered {other:?}")),
+        }
     }
 }
