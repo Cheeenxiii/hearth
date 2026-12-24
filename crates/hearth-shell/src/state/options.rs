@@ -23,7 +23,7 @@ const RIGHT_SIDE: [Position; 8] = [
 /// An entry of the panel, in its order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GameOption {
-    /// Resumes the game when it is the suspended one.
+    /// Resumes the game when it is the suspended one. Shows for a game that the console runs.
     Play,
     Details,
     /// Shows for a game whose engine places the buttons of its console.
@@ -36,6 +36,8 @@ pub enum GameOption {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GameConditions {
     pub(super) suspended: bool,
+    /// The machine runs its system.
+    pub(super) runs: bool,
     pub(super) has_buttons: bool,
 }
 
@@ -125,17 +127,19 @@ pub struct Options {
 }
 
 impl Options {
-    pub(super) fn new(game: usize) -> Self {
-        Self {
+    pub(super) fn new(game: usize, conditions: GameConditions) -> Self {
+        let mut options = Self {
             game,
             focus: GameOption::Play,
             page: None,
-        }
+        };
+        options.settle(conditions);
+        options
     }
 
     pub(super) fn entries(conditions: GameConditions) -> Vec<GameOption> {
         [
-            (GameOption::Play, true),
+            (GameOption::Play, conditions.runs || conditions.suspended),
             (GameOption::Details, true),
             (GameOption::Buttons, conditions.has_buttons),
             (GameOption::Close, conditions.suspended),
@@ -152,10 +156,12 @@ impl Options {
             .is_some()
     }
 
-    /// Focus leaves Close with the game, for the entry before it.
+    /// Focus leaves an entry that no longer shows for the one before it, or the first.
     pub(super) fn settle(&mut self, conditions: GameConditions) {
-        if let Some(&last) = Self::entries(conditions).last() {
-            self.focus = self.focus.min(last);
+        let entries = Self::entries(conditions);
+        let before = entries.iter().rfind(|&&entry| entry <= self.focus);
+        if let Some(&entry) = before.or(entries.first()) {
+            self.focus = entry;
         }
     }
 

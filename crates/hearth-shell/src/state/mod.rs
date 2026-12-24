@@ -58,7 +58,7 @@ use hearth_design::text_entry::{
 };
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, Exit, GameButton, GameId, Position, ProfileId,
-    SaveError, SeenButtons,
+    SaveError, SeenButtons, SystemId,
 };
 use hearth_library::{Play, Profile};
 use hearth_wireless::{bluetooth, network as wireless};
@@ -264,6 +264,9 @@ pub enum Input {
         /// The one of `profiles` whose history `library` has.
         current: ProfileId,
     },
+    /// The systems whose engine needs something that this machine lacks. Comes once the
+    /// machine is known, and again when that changes.
+    Beyond(Vec<SystemId>),
     /// The first screen is loaded, after [`Effect::LoadScreens`]: it replaces
     /// the boot scene.
     ScreenReady,
@@ -1537,8 +1540,16 @@ impl Shell {
     fn game_conditions(&self, game: usize) -> GameConditions {
         GameConditions {
             suspended: self.suspended_game() == Some(game),
+            runs: self.runs(game),
             has_buttons: self.library.buttons(game).is_some(),
         }
+    }
+
+    /// Whether the console runs `game`, as far as is known.
+    pub fn runs(&self, game: usize) -> bool {
+        self.library
+            .get(game)
+            .is_none_or(|title| self.library.runs(title.system))
     }
 
     /// A page of the panel, which is a screen of its own, stays where the
@@ -2599,6 +2610,10 @@ impl Shell {
                 self.library = library;
                 self.profiles.load(profiles, current);
                 vec![Effect::LoadScreens]
+            }
+            Input::Beyond(systems) => {
+                self.library.set_beyond(systems);
+                Vec::new()
             }
             Input::ScreenReady => self.screen_ready(),
             Input::SceneShown => {
@@ -4041,7 +4056,12 @@ impl Shell {
             match options {
                 Some(options) if options.page.is_some() => {}
                 Some(_) => self.screen = Screen::HOME,
-                None => self.screen = Screen::home(self.focused_game().map(Options::new)),
+                None => {
+                    self.screen = Screen::home(
+                        self.focused_game()
+                            .map(|game| Options::new(game, self.game_conditions(game))),
+                    )
+                }
             }
         }
     }
@@ -4834,6 +4854,9 @@ impl Shell {
             Vec::new()
         } else if self.open_game() == Some(game) {
             self.resume_from_home()
+        } else if !self.runs(game) {
+            self.notify(NoticeKind::GameBeyondConsole, Subject::Game(game));
+            Vec::new()
         } else if self.ask_who_plays(game) {
             Vec::new()
         } else {

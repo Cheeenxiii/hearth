@@ -629,6 +629,10 @@
         <source>Back</source>
         <translation>Retour</translation>
     </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <translation>Ne fonctionne pas sur cette console</translation>
+    </message>
 </context>
 <context>
     <name>GameTile</name>
@@ -711,6 +715,10 @@
     <message>
         <source>Already on the console</source>
         <translation>Déjà sur la console</translation>
+    </message>
+    <message>
+        <source>Can&apos;t run on this console</source>
+        <translation>Ne fonctionne pas sur cette console</translation>
     </message>
 </context>
 <context>
@@ -2549,6 +2557,10 @@
     <message>
         <source>The controller&apos;s buttons can&apos;t be tested right now</source>
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
+    </message>
+    <message>
+        <source>This console can&apos;t run this game</source>
+        <translation>Cette console ne peut pas lancer ce jeu</translation>
     </message>
 </context>
 <context>

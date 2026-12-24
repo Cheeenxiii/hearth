@@ -42,20 +42,26 @@ pub enum Error {
 }
 
 impl Machine {
+    /// Where the report of this session is, once it is written.
+    pub fn report() -> Result<PathBuf, Error> {
+        let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(Error::NoSession)?;
+        Ok(Path::new(&runtime_dir).join(REPORT))
+    }
+
     /// Reads the report of this session.
     pub fn read() -> Result<Machine, Error> {
-        Self::read_from(&report()?)
+        Self::read_from(&Self::report()?)
     }
 
     /// Writes the report of this session, in one step for who reads it.
     pub fn write(&self) -> Result<(), Error> {
-        self.write_to(&report()?)
+        self.write_to(&Self::report()?)
     }
 
     /// Removes the report of this session, if there is one: a machine that cannot be asked
     /// again must not keep the answers of a GPU that is gone.
     pub fn forget() -> Result<(), Error> {
-        Self::forget_at(&report()?)
+        Self::forget_at(&Self::report()?)
     }
 
     fn read_from(path: &Path) -> Result<Machine, Error> {
@@ -78,11 +84,6 @@ impl Machine {
             _ => Ok(()),
         }
     }
-}
-
-fn report() -> Result<PathBuf, Error> {
-    let runtime_dir = env::var_os("XDG_RUNTIME_DIR").ok_or(Error::NoSession)?;
-    Ok(Path::new(&runtime_dir).join(REPORT))
 }
 
 #[cfg(test)]

@@ -31,7 +31,8 @@ use hearth_shell::settings::Settings;
 use hearth_shell::state::{Input, Shell};
 use hearth_shell::supervisor::{Command, Supervisor};
 use hearth_shell::{
-    audio, backlight, clock, drives, first_boot, installation, logind, sounds, updates, upower,
+    audio, backlight, clock, drives, first_boot, installation, logind, machine, sounds, updates,
+    upower,
 };
 use hearth_system::{journal, service};
 use hearth_wireless::{bluetooth, network};
@@ -232,9 +233,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         logind::watch_power(report.clone()),
                         logind::watch_lid(report.clone()),
                     ),
-                    future::join(
+                    future::join3(
                         backlight::serve(brightnesses, report.clone()),
                         upower::watch(report.clone()),
+                        machine::watch(engines.clone(), report.clone()),
                     ),
                     future::join(
                         language::serve(languages, language_games, move |language, taken| {

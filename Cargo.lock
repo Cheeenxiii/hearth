@@ -1555,6 +1555,7 @@ dependencies = [
  "hearth-test-udisks",
  "hearth-wireless",
  "hound",
+ "inotify",
  "libc",
  "pipewire",
  "pkg-config",

@@ -388,6 +388,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `values-changed` | A value of the panel differs from its default (sort and filter); the game has a layout of its buttons of its own ([Buttons of a game](content.md#buttons-of-a-game)) |
 | `no-games` | The console holds no game |
 | `orphan-saves` | A save belongs to no game on the console (Settings > Storage > Saves without a game) |
+| `game-runs` | The console has what the engine of the game needs, or does not know that it lacks it ([Games beyond the console](content.md#games-beyond-the-console)) |
 | `buttons-placed` | The game's buttons can be moved ([Buttons of a game](content.md#buttons-of-a-game)) |
 | `more-than-row` | The console holds more games than the recent row shows ([Home](experience.md#home)) |
 | `several-profiles` | The console has two profiles or more |

@@ -207,6 +207,7 @@ Item {
                 case Shell.NowOnDisplay:
                 case Shell.SwitchFailed:
                     return "monitor";
+                case Shell.GameBeyondConsole:
                 case Shell.ControllerDisconnected:
                     return "game-controller";
                 case Shell.NetworkNeedsAccount:

@@ -19,6 +19,8 @@ pub struct Library {
     rows: Vec<usize>,
     /// The systems whose games the console runs.
     systems: Vec<SystemId>,
+    /// Those that this machine lacks something for.
+    beyond: Vec<SystemId>,
     /// What the current profile did with each game it played or marked,
     /// listed or not: a game added later has its history here.
     history: HashMap<GameId, Play>,
@@ -39,6 +41,7 @@ impl Library {
             games,
             rows,
             systems: Vec::new(),
+            beyond: Vec::new(),
             history,
             buttons: HashMap::new(),
         }
@@ -84,6 +87,20 @@ impl Library {
     /// The systems whose games the console runs.
     pub fn systems(&self) -> &[SystemId] {
         &self.systems
+    }
+
+    /// Which systems this machine lacks something for.
+    pub fn set_beyond(&mut self, systems: Vec<SystemId>) {
+        self.beyond = systems;
+    }
+
+    pub fn beyond(&self) -> &[SystemId] {
+        &self.beyond
+    }
+
+    /// Whether this machine runs the games of `system`, as far as is known.
+    pub fn runs(&self, system: SystemId) -> bool {
+        !self.beyond.contains(&system)
     }
 
     /// The current profile's history of the game at `index`.
