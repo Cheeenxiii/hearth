@@ -90,7 +90,7 @@ The changes are written in the protocols with the engine, for the system `pc` on
 - A commit of Hearth whose version of Proton is no longer published can only be built with the package kept in a cache, or by compiling that version.
 - [0013](0013-game-saves.md)'s container, generations and checksum do not apply: the files are the game's own.
 - The game layer, `setup/`, comes with the installers that write it: until then the engine mounts the two others.
-- To prove with the implementation: vibration on a real controller; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound; the crash of a 32-bit program; the decided layers in the sandbox. To settle with it: the crash of a helper program while the game goes on.
+- To prove with the implementation: vibration on a real controller; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound; the decided layers in the sandbox.
 
 ## What would change it
 The package or its archive disappearing; Proton gaining a verb that starts a game without preparing its environment and still applies its fixes; overlays that copy up files of another user without privileges.
