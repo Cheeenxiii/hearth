@@ -132,6 +132,7 @@ impl Run {
             profile: self.profile,
             content: &content,
             content_dir: Some(&files.content_dir),
+            installed: false,
             save_dir: &files.save_dir,
             picture: PictureSettings::default(),
             vibration: true,

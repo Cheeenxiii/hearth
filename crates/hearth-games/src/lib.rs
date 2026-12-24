@@ -11,6 +11,7 @@ mod buttons;
 mod control;
 mod games;
 mod id;
+mod installation;
 mod manifest;
 mod profile;
 mod security_context;
@@ -26,9 +27,10 @@ pub use games::{
     Error, Game, GameEvent, GameSettings, GameState, Games, Launch, PausedSave, Recovered, Result,
 };
 pub use id::{GameId, InvalidGameId};
+pub use installation::Installation;
 pub use manifest::{
-    ENGINES_DIR, Engine, Engines, ManifestError, Picture, PictureSettings, RefusedManifest,
-    SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
+    ENGINES_DIR, Engine, Engines, InstallerKind, ManifestError, Picture, PictureSettings,
+    RefusedManifest, SaveMedium, Surround, SystemId, SystemSaves, UnknownSystem,
 };
 pub use profile::{InvalidProfileId, ProfileId};
 pub use security_context::SecurityContextError;
