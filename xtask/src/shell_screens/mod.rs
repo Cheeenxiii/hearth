@@ -1352,9 +1352,9 @@ impl Session<'_> {
             )?;
             wait_until(
                 || {
-                    Ok(read_log(&shell_log)?
-                        .lines()
-                        .any(|line| line.contains("game ended") && line.contains("exit=Normal")))
+                    let log = read_log(&shell_log)?;
+                    let mut ends = log.lines().filter(|line| line.contains("game ended"));
+                    Ok(ends.any(|line| line.contains("termination=Status(0)")))
                 },
                 "the end of the game's unit",
             )?;
