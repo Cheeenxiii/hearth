@@ -559,6 +559,9 @@ pub enum Effect {
     /// it.
     StartImport,
     StopImport,
+    /// Deletes a game from the console, but for its saves and its history.
+    /// `Report::Removed` answers it.
+    RemoveGame(GameId),
     /// `Report::FreeSpace` answers it.
     ReadFreeSpace,
     /// Looks for an update of the system on a USB drive; `Input::Update`
@@ -642,6 +645,8 @@ pub enum Confirm {
     Switch { to: usize },
     /// Close the open game; over quick access or its options panel.
     Close,
+    /// Remove a game from the console; over its options panel or its details.
+    RemoveGame { game: usize },
     /// Stop the import that copies; over its screen.
     StopImport,
     /// Close the open game for `to` to become the current profile; over
@@ -676,6 +681,7 @@ impl Confirm {
             | Self::SwitchProfile { .. }
             | Self::RemoveProfile
             | Self::Close
+            | Self::RemoveGame { .. }
             | Self::StopImport
             | Self::Erase
             | Self::Install
@@ -1111,6 +1117,7 @@ enum Accepts {
     Close {
         game: usize,
     },
+    RemoveGame(usize),
     System(SystemButton),
     Section(Section),
     Row(SettingsRow),
@@ -1573,8 +1580,15 @@ impl Shell {
     fn game_conditions(&self, game: usize) -> GameConditions {
         GameConditions {
             suspended: self.suspended_game() == Some(game),
+            removable: self.is_removable(game),
             has_buttons: self.library.buttons(game).is_some(),
         }
+    }
+
+    /// Whether the game can leave the console: it has no unit, nor may it have
+    /// one that a previous shell left.
+    pub fn is_removable(&self, game: usize) -> bool {
+        !self.recovering && self.session_game() != Some(game)
     }
 
     /// A page of the panel, which is a screen of its own, stays where the
@@ -2878,6 +2892,31 @@ impl Shell {
         Vec::new()
     }
 
+    /// The player confirmed that a game goes: its tile does at once, with the
+    /// layers and the page over it. The focus goes to the next game, or else to
+    /// the one before.
+    fn remove_game(&mut self, game: usize) -> Vec<Effect> {
+        self.screen = Screen::HOME;
+        let in_row = self.recent().slot(self.home.recent_focus);
+        let Some((id, row)) = self.library.remove(game) else {
+            return Vec::new();
+        };
+        if row < self.home.library_focus {
+            self.home.library_focus -= 1;
+        }
+        self.follow_in_row(in_row);
+        let row = self.recent();
+        if in_row == Some(Slot::Game(game)) && !row.library_tile() {
+            let last = row.games().len().saturating_sub(1);
+            self.home.recent_focus = self.home.recent_focus.min(last);
+        }
+        if self.home.view == HomeView::Library && !row.library_tile() {
+            self.home.view = HomeView::Recent;
+        }
+        self.import_removes(id);
+        vec![Effect::RemoveGame(id)]
+    }
+
     /// Moves the focus of the recent row, which was on `slot`, to its new
     /// place there.
     fn follow_in_row(&mut self, slot: Option<Slot>) {
@@ -3206,13 +3245,16 @@ impl Shell {
                 options: Some(options),
                 dialog: None,
             } => match options.focus {
-                _ if options.page.is_some() => match options.buttons_page() {
-                    Some(ButtonsPage {
+                _ if options.page.is_some() => match options.page {
+                    Some(GamePage::Buttons(ButtonsPage {
                         focus: ButtonsFocus::Button(position),
                         choice,
-                    }) => choice.map_or(Accepts::ChooseFor(position), |choice| {
+                    })) => choice.map_or(Accepts::ChooseFor(position), |choice| {
                         Accepts::Choose(position, choice.focus)
                     }),
+                    Some(GamePage::Details) if self.is_removable(options.game) => {
+                        Accepts::RemoveGame(options.game)
+                    }
                     _ => Accepts::Nothing,
                 },
                 GameOption::Play => Accepts::Game {
@@ -3221,6 +3263,7 @@ impl Shell {
                 },
                 GameOption::Details | GameOption::Buttons => Accepts::GamePage(options.focus),
                 GameOption::Close => Accepts::Close { game: options.game },
+                GameOption::Remove => Accepts::RemoveGame(options.game),
             },
             Screen::Home {
                 options: None,
@@ -4159,6 +4202,10 @@ impl Shell {
                     self.ask(Confirm::Close);
                     Vec::new()
                 }
+                GameOption::Remove => {
+                    self.ask(Confirm::RemoveGame { game: options.game });
+                    Vec::new()
+                }
             },
         }
     }
@@ -4202,7 +4249,12 @@ impl Shell {
                     });
                 options.page = Some(GamePage::Buttons(ButtonsPage { choice, ..page }));
             }
-            (Act::Accept, GamePage::Details) => return Vec::new(),
+            (Act::Accept, GamePage::Details) => {
+                if self.is_removable(options.game) {
+                    self.ask(Confirm::RemoveGame { game: options.game });
+                }
+                return Vec::new();
+            }
         }
         self.screen = Screen::home(Some(options));
         Vec::new()
@@ -5138,6 +5190,7 @@ impl Shell {
             (Confirm::Switch { to }, _) => self.switch_to(to),
             (Confirm::Close, Screen::QuickAccess { over, .. }) => self.close_from_menu(over),
             (Confirm::Close, _) => self.close_suspended(),
+            (Confirm::RemoveGame { game }, _) => self.remove_game(game),
             (Confirm::StopImport, _) => self.stop_import(),
             (Confirm::Install, _) => self.install(),
             (Confirm::SwitchProfile { to }, _) => self.close_and_switch(to),
@@ -5506,31 +5559,32 @@ impl Shell {
                 _ => Screen::HOME,
             };
         }
-        // Removing a profile is not about the game.
-        let close_switch = |dialog: &mut Option<Dialog>| {
-            dialog.take_if(|dialog| matches!(dialog.confirm, Confirm::SwitchProfile { .. }));
+        // Removing a profile or another game is not about the game.
+        let close_dialog = |dialog: &mut Option<Dialog>| {
+            dialog.take_if(|dialog| {
+                matches!(
+                    dialog.confirm,
+                    Confirm::Switch { .. } | Confirm::Close | Confirm::SwitchProfile { .. }
+                )
+            });
         };
         match &mut self.screen {
-            Screen::Home { dialog, .. } => *dialog = None,
-            Screen::Profiles { dialog } => close_switch(dialog),
+            Screen::Home { dialog, .. } | Screen::Profiles { dialog } => close_dialog(dialog),
             Screen::QuickAccess {
                 over: MenuOver::Home { dialog: under, .. },
                 dialog,
+            }
+            | Screen::QuickAccess {
+                over: MenuOver::Profiles { dialog: under },
+                dialog,
             } => {
-                *under = None;
+                close_dialog(under);
                 *dialog = None;
             }
             Screen::QuickAccess {
                 over: MenuOver::Settings { .. } | MenuOver::Add | MenuOver::Import { .. },
                 dialog,
             } => *dialog = None,
-            Screen::QuickAccess {
-                over: MenuOver::Profiles { dialog: under },
-                dialog,
-            } => {
-                close_switch(under);
-                *dialog = None;
-            }
             Screen::Starting
             | Screen::Settings { .. }
             | Screen::Launching(_)

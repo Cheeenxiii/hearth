@@ -1,0 +1,90 @@
+# The image for 64-bit ARM, built on an ARM machine and started in a VM (ADR 0050).
+# No merge waits for it: these runners have no KVM, so everything the VM does is
+# emulated.
+name: image-arm64
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/image-arm64.yml
+      - image/arm64/**
+      - image/mkosi.conf.d/arm64/**
+  workflow_dispatch:
+  # For the changes of what both images share.
+  schedule:
+    - cron: "17 5 * * *"
+
+concurrency:
+  group: image-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build the ARM image and start it
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    container:
+      # The packages of the date in image/mkosi.conf.d/arm64.
+      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:4022acc4596905a8981da95f3e5bd54af3954075ad9a00fba151699f9aef373c
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      # As for the x86-64 image: mkosi needs to create namespaces and mounts, and
+      # QEMU needs /dev/vhost-vsock.
+      options: --privileged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build image
+        # The container's overlay root cannot host mkosi's overlay mounts.
+        run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
+      - name: The console starts on a 1080p TV
+        run: target/debug/xtask vm --twin tv-1080p --cpus 4
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-arm64
+          path: |
+            out/vm/*/summary.json
+            out/vm/*/*.png
+            out/vm/*/film/
+            out/vm/*/*.log
+            out/vm/*/journal.*
+            out/vm/*/guest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  report:
+    name: Report a failed night
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: The ARM image fails on main
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue, unless one is open
+        run: |
+          open=$(gh api --method GET "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' \
+            --jq 'any(.[]; .title == env.TITLE)')
+          if [ "$open" = false ]; then
+            gh issue create --title "$TITLE" --body "$RUN fails at $GITHUB_SHA. It holds no merge."
+          fi

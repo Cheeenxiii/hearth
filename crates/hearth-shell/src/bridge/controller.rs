@@ -375,6 +375,7 @@ pub mod ffi {
         DetailsOption,
         ButtonsOption,
         CloseOption,
+        RemoveOption,
     }
 
     /// The layout of the buttons of one game.
@@ -473,6 +474,7 @@ pub mod ffi {
         NoDialog,
         SwitchDialog,
         CloseDialog,
+        RemoveGameDialog,
         StopImportDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
@@ -545,6 +547,7 @@ pub mod ffi {
         StartFailed,
         Unresponsive,
         CloseFailed,
+        NotRemoved,
         DiscNotChanged,
         SleepFailed,
         RestartFailed,
@@ -765,6 +768,7 @@ pub mod ffi {
         #[qproperty(bool, library_tile, READ = library_tile, NOTIFY = library_tile_changed)]
         #[qproperty(i32, library_games, READ = library_games, NOTIFY = library_games_changed)]
         #[qproperty(i32, library_focus, READ = library_focus, NOTIFY = library_focus_changed)]
+        #[qproperty(i32, library_game, READ = library_game, NOTIFY = library_game_changed)]
         #[qproperty(i32, suspended_game, READ = suspended_game, NOTIFY = suspended_game_changed)]
         #[qproperty(i32, session_game, READ = session_game, NOTIFY = session_game_changed)]
         #[qproperty(SaveError, save_error, READ = save_error, NOTIFY = save_error_changed)]
@@ -979,6 +983,8 @@ pub mod ffi {
         fn library_tile(self: &ShellController) -> bool;
         fn library_games(self: &ShellController) -> i32;
         fn library_focus(self: &ShellController) -> i32;
+        /// The game at `library_focus`; -1 without one.
+        fn library_game(self: &ShellController) -> i32;
         /// The game A resumes; -1 for none.
         fn suspended_game(self: &ShellController) -> i32;
         /// The game whose unit is alive, whatever it does; -1 for none.
@@ -1423,6 +1429,8 @@ pub mod ffi {
         #[qsignal]
         fn library_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn library_game_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn suspended_game_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn session_game_changed(self: Pin<&mut ShellController>);
@@ -1699,6 +1707,9 @@ pub mod ffi {
         /// The title of the game of this index.
         #[qinvokable]
         fn title_name(self: &ShellController, game: i32) -> QString;
+        /// The bytes that the game of this index takes.
+        #[qinvokable]
+        fn title_size(self: &ShellController, game: i32) -> f64;
         /// The cover of the game of this index, a local file; empty for a
         /// game without one.
         #[qinvokable]
@@ -1720,9 +1731,6 @@ pub mod ffi {
         /// number.
         #[qinvokable]
         fn set_default_name(self: Pin<&mut ShellController>, wording: &QString);
-        /// The index of the game at a library row; -1 without one.
-        #[qinvokable]
-        fn game_at_row(self: &ShellController, row: i32) -> i32;
         /// The title of a game found on the drive.
         #[qinvokable]
         fn found_title(self: &ShellController, found: i32) -> QString;
@@ -1866,6 +1874,15 @@ pub mod ffi {
         );
         #[inherit]
         fn end_insert_rows(self: Pin<&mut ShellController>);
+        #[inherit]
+        fn begin_remove_rows(
+            self: Pin<&mut ShellController>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        fn end_remove_rows(self: Pin<&mut ShellController>);
         #[inherit]
         fn index(
             self: &ShellController,

@@ -1,0 +1,49 @@
+# Publishes the container that builds the ARM image, with the packages the image
+# is made of (ADR 0050). Run by hand, after `LocalMirror=` in
+# image/mkosi.conf.d/arm64 has the date of the day: the digest that the last step
+# writes to the summary then goes into image-arm64.yml, in the same change.
+name: arm64-packages
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish the packages of the day
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      container: ghcr.io/${{ github.repository }}/arm64-packages
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check that the date is today's and not published yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          date=$(sed --quiet 's|^LocalMirror=file:///srv/packages/||p' image/mkosi.conf.d/arm64/mkosi.conf)
+          if [ "$date" != "$(date --utc +%F)" ]; then
+            echo "::error::LocalMirror= names $date, and the mirrors hold the packages of today"
+            exit 1
+          fi
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          if answer=$(docker manifest inspect "$container:$date" 2>&1); then
+            echo "::error::$container:$date is already published"
+            exit 1
+          elif ! grep --quiet "manifest unknown" <<<"$answer"; then
+            echo "::error::$answer"
+            exit 1
+          fi
+          echo "date=$date" >> "$GITHUB_ENV"
+      - name: Build the container
+        run: |
+          docker build --file image/arm64/Containerfile --tag "$container:$date" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - name: Publish it
+        run: |
+          docker push "$container:$date"
+          docker inspect --format '{{ index .RepoDigests 0 }}' "$container:$date" | tee --append "$GITHUB_STEP_SUMMARY"
