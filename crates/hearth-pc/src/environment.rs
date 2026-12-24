@@ -10,10 +10,10 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context as _;
+use hearth_program::child::{spawn, wait_within};
+use hearth_program::layers::sync_file_system;
 
-use crate::child::{spawn, wait_within};
 use crate::crash;
-use crate::layers::sync_file_system;
 use crate::proton::{Proton, Server};
 
 /// Changes when the engine prepares environments differently.

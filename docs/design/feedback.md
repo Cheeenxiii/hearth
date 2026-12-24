@@ -46,7 +46,7 @@ A notice is shown during play when it concerns the play itself; housekeeping is 
 
 | Shown during play (silent) | Deferred to the next time home or quick access appears | Dropped during play |
 |---|---|---|
-| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, display changed, USB drive connected, save failed | Storage almost full, storage full | Charging, battery charged |
+| Level indicator, battery low and almost empty, controller connected, disconnected and low battery, audio output changed, display changed, USB drive connected, save failed | Storage almost full, storage full, an update online (until home appears, [lifecycle.md](lifecycle.md#update)) | Charging, battery charged |
 
 A deferred notice is dropped if its condition no longer holds when it would show. Deferred notices show once, in event order, after the quick access slide or the home transition ends.
 

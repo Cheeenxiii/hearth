@@ -44,6 +44,12 @@ impl Language {
         TRANSLATIONS[self.0].0
     }
 
+    /// Its code, without the country: no two translations are of one language.
+    pub fn code(self) -> &'static str {
+        let locale = self.locale();
+        locale.split_once('_').map_or(locale, |(code, _)| code)
+    }
+
     /// Its translation, in the form QTranslator loads.
     pub fn translation(self) -> &'static [u8] {
         TRANSLATIONS[self.0].1
@@ -176,6 +182,7 @@ async fn read(localed: &zbus::Proxy<'_>) -> zbus::Result<Language> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
@@ -219,6 +226,12 @@ mod tests {
             assert_eq!(block_on(read(&localed))?, language);
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_code_names_one_language() {
+        let codes: HashSet<_> = Language::all().map(Language::code).collect();
+        assert_eq!(codes.len(), Language::all().count());
     }
 
     #[test]

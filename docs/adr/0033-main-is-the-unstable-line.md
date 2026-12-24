@@ -63,3 +63,7 @@ On its first day the queue waited. From 08:51 to 10:46 UTC, 20 jobs ran at a tim
 - **What is short shares a job:** the game host is tested in the job of the cores, before them, and one job copies the four repositories to GitLab.
 
 From 07:05 UTC that day, right after the repositories moved to the organization, only five jobs ran at a time, and 20 again from 09:47. GitHub reported no incident. [Another organization](https://github.com/devantler-tech/monorepo/issues/5520) saw the same on 2026-12-20, without finding why.
+
+The same afternoon, PR 318 added packages to build with. Only runs of `main` save the caches, so it and each PR behind it in the queue compiled all the cores and InputPlumber again: 38 minutes to build the image instead of 12. `image` therefore also runs on `main` after a merge that changes what the keys of its caches are made from, about ten a day at the pace of that week, once the run of `main` under way has ended.
+
+From 13:40 to 16:20 that day, all 20 runners were busy, and `ARM` on ready PRs took 12 % of them, once for each push. It now runs once for each PR, when it is marked ready.
