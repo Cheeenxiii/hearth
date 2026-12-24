@@ -1,6 +1,6 @@
 # 0058: Everything by touch, and a built-in keyboard that turns off when it is folded back
 
-Status: accepted (2026-12-24). Extends [0011](0011-input-focus-in-the-compositor.md) (gestures of the system, devices that drive the interface), [0012](0012-shell-protocol-input-and-outputs.md) (the shell protocol) and [0035](0035-on-screen-keyboard.md) (touch beyond the on-screen keyboard)
+Status: accepted (2026-12-24). Extends [0011](0011-input-focus-in-the-compositor.md) (gestures of the system, devices that drive the interface), [0023](0023-controllers-in-the-shell-protocol.md) (which keyboards the shell is told of), [0012](0012-shell-protocol-input-and-outputs.md) (the shell protocol) and [0035](0035-on-screen-keyboard.md) (touch beyond the on-screen keyboard)
 
 ## Context
 A convertible laptop folds its keyboard back and becomes a tablet: the player holds the keys in their fingers, and only the screen is left to use. A handheld has a touch screen beside its controls. The project owner wants the keyboard to turn off in that posture and all of Hearth to be used by touch, then games to have buttons on the screen.
@@ -24,14 +24,16 @@ What there is:
 - A finger is activity: it keeps the console awake, and the touch that lights the screen does nothing else.
 
 ### In the compositor
-- **Two gestures from the edges work everywhere, over a game too.** Up from the bottom edge is `guide`, home; down from the top edge is `quick`, quick access. The compositor recognises them, since a game would otherwise get the finger, and sends the actions the shell already knows.
-- A finger that lands in the narrow strip of these edges is held back until it has moved: far enough inwards, it is the gesture and the client never hears of it; in any other way, or lifted, or after a short time, the client gets it from where it landed. No other touch waits.
-- **A touch screen on the primary output drives the interface.** The compositor tells the shell when there is one, and the no-controller state then stays closed, as with a keyboard.
+- **Two gestures from the edges work everywhere, over a game too.** Up from the bottom edge goes home, down from the top edge opens or closes quick access: what a press of HOME and `quick` do. The compositor recognises them, since a game would otherwise get the finger, and sends the shell an event of their own. An action would say neither that it came from a finger nor, for `guide`, that it is not a hold.
+- **They belong to the primary output**, the one that shows the interface. The touch screens of other displays, and of a device that serves as one ([0047](0047-a-phone-as-second-screen.md)), belong to the game whole.
+- A finger that lands in the narrow strip of these edges is held back for a fraction of a second at most. If it goes far enough inwards in that time, it is the gesture and the client never hears of it. Otherwise the client gets it, from where it landed. No other touch waits.
+- **A touch screen on the primary output drives the interface.** The compositor tells the shell when there is one, and the no-controller state then stays closed, as with a keyboard. So the automatic pairing of that state does not start either: a finger pairs a controller in Settings.
+- **A finger is not a controller.** Where the interface waits for a press of a given controller (the check of the first boot, the order of the players, the controller test), a tap leaves the step or goes on, and never counts as that press.
 
 ### The built-in keyboard
 - **The compositor turns it off while the machine says it is folded back**, whatever libinput does. It is a keyboard whose bus says it is built in, by the rule that already tells a handheld's own controls (0023). Off, it is gone for the shell: its keys are released and it no longer counts as a device that drives the interface. A keyboard that the player plugs in or pairs is never touched, nor are the volume and power keys that are a device of their own.
-- **A setting does it by hand**: "Built-in keyboard", on or off, in Settings > Controllers, on a machine that has one. It covers a machine that does not report its posture, and a player who sets a console down on its keys. The shell keeps it and sends it, like the confirm button ([0044](0044-confirm-follows-the-controller.md)).
-- **It never locks the player out.** Turned off by hand, it stays on as long as neither a touch screen nor a controller can drive the interface, and comes back when the last of them goes.
+- **A setting decides otherwise**: "Built-in keyboard", in Settings > Controllers, on a machine that has one. "Automatic", the default, follows the posture. "Off" is for a machine that does not report it, and "On" for one that reports it wrongly. The shell keeps it and sends it, like the confirm button ([0044](0044-confirm-follows-the-controller.md)).
+- **It never locks the player out.** Whether the posture or the setting turns it off, the keyboard stays on as long as neither a touch screen of the primary output nor a controller can drive the interface, and comes back when the last of them goes.
 
 ### In games
 Buttons on the screen come after the menus, with a record of their own: they are a virtual gamepad, so they concern the player numbers of 0023 and the layouts of [0034](0034-button-layouts-of-games.md).
@@ -46,13 +48,12 @@ Buttons on the screen come after the menus, with a record of their own: they are
 - **Turning the keyboard off whenever the screen is touched.** A laptop is used with both at once.
 
 ## Consequences
-- `hearth-shell-v1` gains two events, the touch screen of the primary output and the state of the built-in keyboard, and one request, the setting.
+- `hearth-shell-v1` gains three events, the touch screen of the primary output, the built-in keyboard and the gestures, and one request, the setting.
 - Every element that can have the focus can be tapped, and a test goes through them: an element of the navigation graph that no finger reaches fails.
 - A new screen is not done until it works by touch: a line of the [review checklist](../design/review-checklist.md) says so.
 - The applications made with the interface library get the same behaviour from its components, each when it takes them.
 - The picture does not turn when the machine is held upright. Hearth's screens are made for a wide display, and the panel's mounting is the only rotation.
-- Unproven until real hardware: which machines report the posture, whether their report can be trusted, and how the strips of the edges feel over a game.
+- Unproven until real hardware, in the list of [ARCHITECTURE.md](../../ARCHITECTURE.md#unproven-until-real-hardware): which machines report the posture, whether their report can be trusted, and how the strips of the edges feel over a game.
 
 ## What would change it
 - A game that needs the edges of the screen, which would make the gestures ask for a second swipe there.
-- Machines that report a folded keyboard while it is not, which would need the setting to have a third value, always on.

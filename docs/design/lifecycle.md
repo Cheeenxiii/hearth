@@ -107,7 +107,7 @@ Details:
 
 **Waking**, on `PrepareForSleep(false)`:
 
-1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). A game in the foreground thaws and resumes as soon as a controller or a keyboard is connected: the player is back where they were. A game suspended behind another screen stays suspended.
+1. Every output turns on and fades from black in `durationSlow`, showing what step 1 of going to sleep left, with the stack as it was ([Closing layers](navigation.md#navigation-stack)). A game in the foreground thaws and resumes as soon as a controller or a keyboard is connected (or a [touch screen](feedback.md#no-controller), to build): the player is back where they were. A game suspended behind another screen stays suspended.
 2. The first action received in the first 500 ms after waking is swallowed, so the press that woke the console does not also act. Over a game the shell receives HOME, `quick` and the keys of the console only: another press goes to the game, if the hardware delivers the one that woke the console at all (unverified).
 3. Time, battery and controllers refresh; controllers that reconnect raise their usual notices ([feedback.md](feedback.md#controllers)).
 
@@ -121,7 +121,7 @@ Details:
 
 ## Idle
 
-**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button. Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, quick access, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under quick access or not, it goes on and its picture is watched, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over. A game paused under the [no-controller state](feedback.md#no-controller) has no player: the timers run.
+**What counts as activity.** Any action or key the shell receives, and any touch on text entry's keyboard, field or Cancel button, then any touch on a screen of the shell ([Touch](interaction.md#touch), to build). Where an input is swallowed below, a touch is swallowed until its finger lifts. The shell receives input only while it has focus (home, settings, dialogs, panels, quick access, first boot, update, installation), so idle timing applies only then. While a game is in the foreground, under quick access or not, it goes on and its picture is watched, and while one launches, or a [change of profile](content.md#profiles) waits, the player waits for it: no idle timer runs, and the console never dims or sleeps then. The timers start anew once the wait is over. A game paused under the [no-controller state](feedback.md#no-controller) has no player: the timers run.
 
 **Settings.** "Screen off after" and "Sleep after" (hidden without sleep) are in Settings > Display, with their values and defaults ([content.md](content.md#display)). As on the Switch, the console sleeps after one delay while its own screen shows the picture, and after another, longer, while an external display does.
 

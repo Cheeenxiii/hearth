@@ -16,7 +16,7 @@ Each rule below answers a defect of an earlier Hearth prototype, named N1 to N12
 6. **Edges behave the same everywhere (N7).** Wrapping in some lists and stopping in others makes the player guess. Nothing wraps.
 7. **A layer owns the input (N8).** A dialog that lets a button through to the screen under it, two focus rings, or a direction still held across a change of layer cause actions the player did not choose. A layer takes every input while open.
 8. **Each action lives where it belongs (N10).** Per-game actions forced onto one surface, and a close without confirmation, lose progress silently. Game actions are in the game options panel; closing a game asks first.
-9. **Press, not release (N11).** Acting on release or repeating a confirm makes a double action. HOME acts on release, because its hold is another action; every other button acts on press. Only directions, jumps and level keys repeat, and the buttons of [text entry](#button-grammar) that delete or move the caret.
+9. **Press, not release (N11).** Acting on release or repeating a confirm makes a double action. HOME acts on release, because its hold is another action; every other button acts on press. A finger that taps acts on its lift, because until then it may scroll ([Touch](interaction.md#touch), to build). Only directions, jumps and level keys repeat, and the buttons of [text entry](#button-grammar) that delete or move the caret.
 10. **The spec is the build (N12).** A model that drifts from the code is worse than none. The model is a graph: the checker verifies it on the file in CI; the shell's tests check that the shell's states and transitions match the graph, so the invariants hold for the shell ([ADR 0025](../adr/0025-navigation-graph-tooling.md)).
 
 Focus memory is not a general rule: each type of screen follows what the Switch and the PS5 do ([Focus on entry](#focus-on-entry)).
@@ -348,7 +348,7 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | Condition | Holds when |
 |---|---|
 | `first-boot`, `installer` | The system is in that phase |
-| `no-controller` | Nothing drives the interface: no gamepad and no keyboard ([feedback.md](feedback.md#no-controller)) |
+| `no-controller` | Nothing drives the interface: no gamepad and no keyboard, nor, to build, a touch screen ([feedback.md](feedback.md#no-controller)) |
 | `write-in-progress` | A write is in progress ([System events](#system-events)) |
 | `sleep-available` | logind's `CanSuspend` answers `yes` and the system is in the shell phase |
 | `quick-access-open` | Quick access is open |

@@ -130,6 +130,7 @@ The one list of what levels 1 to 3 cannot show ([0005](docs/adr/0005-four-level-
 - Real radios: pairing and range of Bluetooth controllers, Wi-Fi chips.
 - The built-in controls of handhelds, controllers without public descriptors, which button each controller reports as X and as Y, vibration.
 - Latency from a press to the picture, the mapping of touch panels, and the touch feel of the on-screen keyboard.
+- Which convertible laptops report a keyboard folded back, and rightly; the gestures from the edges of the screen over a game ([0058](docs/adr/0058-everything-by-touch.md)).
 - Boot on real PC firmware, with Secure Boot and Hearth's key in it.
 - Heat, noise and battery life.
 - A real GPU driver, the frame rate of a 3D game, the size chosen for it from measurements (M24) and the cost of the picture filters (rented machine).
