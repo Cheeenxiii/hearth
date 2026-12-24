@@ -15,5 +15,7 @@ without it. It then shows a white window and plays until it is stopped. The
 - `presses`, there too: one more byte each time a button of any
   controller goes down, as `/dev/input` reports it.
 
-It plays a tone of 440 Hz as long as it runs, for the harness to hear. Of the
+It plays a tone of 440 Hz as long as it runs, for the harness to hear. It ends
+at once if PipeWire shows it anything but the outputs and what plays on them, or
+lets it change them. Of the
 image, it uses only what [recipes can count on](../../protocols/recipe-offers.txt).

@@ -162,7 +162,7 @@ An app is a program that is not a game: a film client, a media centre, a client 
 - **"Who's watching?"** takes the place of "Who's playing?" in the same dialog, under the same rules. `{home}` is the profile's, so each one has their own sign-ins and history without the app knowing of profiles.
 - **One program at a time.** Opening a game while an app is open asks to close the app, and the reverse, as between two games. HOME pauses an app, and its tile has the badge "Paused": its film or music stops, and nothing plays behind home.
 - **Quick access** is the one of a game, and the app goes on under it, in view, so the volume of a film is set by ear. Its block shows the app's art and title, without play time or session. Its entries are those of a game, with "Close app".
-- **`network` waits for one more thing.** A game unit can reach the microphone today, by the PipeWire socket ([engine manifest](../../protocols/engine-manifest.md#sandbox)). No recipe gets a network before that socket is limited to playback.
+- **`network` comes without the microphone.** PipeWire has a socket for games, limited to playback ([engine manifest](../../protocols/engine-manifest.md#sandbox)): a program with a network cannot send what is said in the room.
 - **Without a network** the app says so itself. Hearth neither greys its tile nor warns.
 - **Video** decoded by the GPU uses the render node the sandbox already gives. The image has the VA-API driver of AMD, in Mesa, and gains `libva` and the driver of Intel. Unverified on a GPU.
 
