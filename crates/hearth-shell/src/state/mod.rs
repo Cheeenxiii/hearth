@@ -3542,6 +3542,7 @@ impl Shell {
                 ..
             } => {
                 self.screen = Screen::Add { dialog: None };
+                self.close_transfer_options();
                 Vec::new()
             }
             Screen::Import { .. }

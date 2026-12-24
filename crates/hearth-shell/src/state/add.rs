@@ -302,6 +302,15 @@ impl Shell {
         }
     }
 
+    pub(super) fn close_transfer_options(&mut self) {
+        if let Some(Add {
+            list: Some(list), ..
+        }) = &mut self.add
+        {
+            list.options = None;
+        }
+    }
+
     fn set_list(&mut self, list: Option<List>) {
         if let Some(add) = &mut self.add {
             add.list = list;

@@ -50,7 +50,7 @@ NAMELESS = {"game", "slot"}
 ROW_ROLES = {"value", "toggle", "section", "field", "choice"}
 ROW_FAMILIES = {"controller", "controller-button", "drive", "game", "game-button", "save", "language", "region",
                 "city", "component", "size", "output", "network", "device-with-display", "keyboard", "gamepad",
-                "audio-device", "transfer"}
+                "audio-device", "transfer", "download"}
 LABEL = re.compile(r"^[A-Z]")
 TARGET_KEYWORDS = {"pop", "flow-opener", "pop-layers"}
 FIRST_INCOMPLETE = "first-incomplete-step:"

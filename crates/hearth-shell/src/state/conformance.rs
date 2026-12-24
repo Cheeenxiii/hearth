@@ -44,7 +44,8 @@ use hearth_design::avatars::COLLECTIONS;
 use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
-    Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
+    Candidate, Carrier, DriveContents, Hold, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
+    STORAGE_RESERVE, TransferFailure, TransferProgress,
 };
 use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
@@ -54,6 +55,7 @@ use hearth_wireless::network::{
 
 use super::settings::CLOCK_ROWS;
 use super::tests::{KEYBOARD, opening_for};
+use super::transfers::Phase;
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};
@@ -70,7 +72,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 80] = [
+const IMPLEMENTED: [&str; 82] = [
     CONTROLLER_PAGE,
     CONTROLLER_TEST,
     PLAYER_ORDER,
@@ -85,6 +87,8 @@ const IMPLEMENTED: [&str; 80] = [
     ABOUT,
     ADD,
     TRANSFERS,
+    TRANSFER_OPTIONS,
+    REMOVE_TRANSFER,
     ADD_PROFILE,
     LANGUAGE,
     DATE_AND_TIME,
@@ -257,6 +261,8 @@ struct Plan {
     bluetooth: bool,
     /// Whether the games are of several discs.
     discs: bool,
+    /// Whether two downloads are in the list of transfers at first.
+    downloads: bool,
 }
 
 const INSTALLER: Plan = Plan {
@@ -281,6 +287,7 @@ const INSTALLER: Plan = Plan {
     networks: false,
     bluetooth: false,
     discs: false,
+    downloads: false,
     updates: false,
     timers: ATTENDED,
     controllers: false,
@@ -289,7 +296,29 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 40] = [
+const PLANS: [Plan; 41] = [
+    Plan {
+        games: 1,
+        installer: None,
+        starts: &[
+            Start {
+                path: &TRANSFERS_OPEN,
+                node: TRANSFERS,
+                game_open: false,
+            },
+            Start {
+                path: &DOWNLOAD_REMOVED,
+                node: REMOVE_TRANSFER,
+                game_open: false,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        power_key_held: false,
+        system_row: true,
+        downloads: true,
+        ..INSTALLER
+    },
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -321,6 +350,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -361,6 +391,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -391,6 +422,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // The power key opens the power menu instead.
     Plan {
@@ -422,6 +454,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // The power key held opens it where a press asks for sleep.
     Plan {
@@ -453,6 +486,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -487,6 +521,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -514,6 +549,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -550,6 +586,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -581,6 +618,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -615,6 +653,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -646,6 +685,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -695,6 +735,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
@@ -736,6 +777,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
         timers: ATTENDED,
         controllers: false,
         players: false,
@@ -785,6 +827,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
@@ -809,6 +852,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -832,6 +876,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // Asleep before its screen turns off.
     Plan {
@@ -856,6 +901,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -890,6 +936,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 0,
@@ -917,6 +964,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // A name to type, and the pictures.
     Plan {
@@ -945,6 +993,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
@@ -973,6 +1022,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
@@ -998,6 +1048,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -1021,6 +1072,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
@@ -1053,6 +1105,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -1083,6 +1136,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -1110,6 +1164,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -1137,6 +1192,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     Plan {
         games: 1,
@@ -1164,6 +1220,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // One too low for an update and for an installation.
     Plan {
@@ -1188,6 +1245,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
         updates: true,
         timers: ATTENDED,
         controllers: false,
@@ -1221,6 +1279,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
     },
     // The discs of the game in front.
     Plan {
@@ -1249,6 +1308,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: true,
+        downloads: false,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
@@ -1277,6 +1337,7 @@ const PLANS: [Plan; 40] = [
         players: false,
         networks: true,
         discs: false,
+        downloads: false,
         bluetooth: false,
     },
     // Over the controllers, one paired and others to pair, with airplane mode
@@ -1306,6 +1367,7 @@ const PLANS: [Plan; 40] = [
         players: false,
         networks: false,
         discs: false,
+        downloads: false,
         bluetooth: true,
     },
     // Over the controllers of two players, with a game open and without one.
@@ -1341,6 +1403,7 @@ const PLANS: [Plan; 40] = [
         players: true,
         networks: false,
         discs: false,
+        downloads: false,
         bluetooth: false,
     },
     // Over airplane mode, with both radios.
@@ -1370,6 +1433,7 @@ const PLANS: [Plan; 40] = [
         networks: true,
         bluetooth: true,
         discs: false,
+        downloads: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
     // alone.
@@ -1409,6 +1473,7 @@ const PLANS: [Plan; 40] = [
         networks: false,
         bluetooth: false,
         discs: false,
+        downloads: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
         players: false,
@@ -1530,6 +1595,17 @@ const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
 /// Import, opened from the page "Add".
+const TRANSFERS_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
+/// The dialog that removes the first of two downloads, which received something.
+const DOWNLOAD_REMOVED: [Symbol; TRANSFERS_OPEN.len() + 4] = then(
+    TRANSFERS_OPEN,
+    [
+        Symbol::Received,
+        Symbol::A,
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
 const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
 /// The copy of the games of a drive, but for one that does not fit.
 const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
@@ -1705,6 +1781,7 @@ const INSTALLER_DONE: &str = "Installer: Done";
 const INSTALLER_FAILED: &str = "Installer: Failed";
 const ADD: &str = "Add";
 const TRANSFERS: &str = "Transfers";
+const TRANSFER_OPTIONS: &str = "Transfer options";
 const REMOVE_TRANSFER: &str = "Remove transfer";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
@@ -2331,6 +2408,9 @@ fn view(shell: &Shell) -> View {
         | Screen::Installer {
             dialog: Some(shown),
         }
+        | Screen::Add {
+            dialog: Some(shown),
+        }
         | Screen::Import {
             dialog: Some(shown),
         }
@@ -2370,7 +2450,7 @@ fn view(shell: &Shell) -> View {
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
-        Screen::Add { .. } => add_view(shell),
+        Screen::Add { dialog: None } => add_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -2886,31 +2966,50 @@ fn zones_view(shell: &Shell, lists: &ZoneLists) -> View {
 
 /// The page "Add", or its list of transfers.
 fn add_view(shell: &Shell) -> View {
-    let (node, elements, focus) = match shell.add_focus() {
-        Some(focus) => {
-            let rows = shell.add_rows();
-            let elements = rows.iter().map(|row| {
-                Element::named(
-                    "row",
-                    match row {
-                        AddRow::Transfers => "Transfers",
-                        AddRow::UsbDrive => "USB drive",
-                    },
-                )
-            });
-            let focus = rows.iter().position(|&row| row == focus);
-            (ADD, elements.collect(), focus)
-        }
-        None => (
-            TRANSFERS,
-            vec![Element::listed("transfer", 0, false)],
-            Some(0),
-        ),
+    if let Some((entry, focus)) = shell.transfer_options() {
+        let option = |action| {
+            Element::named(
+                "entry",
+                match (action, entry.transfer.hold) {
+                    (TransferAction::Pause, _) => "Pause",
+                    (TransferAction::GoOn, Some(Hold::Failed(_))) => "Try again",
+                    (TransferAction::GoOn, Some(Hold::Needs(_))) => "Continue",
+                    (TransferAction::GoOn, _) => "Resume",
+                    (TransferAction::Remove, _) => "Remove",
+                },
+            )
+        };
+        let actions = TransferAction::of(entry).iter();
+        return View {
+            node: TRANSFER_OPTIONS,
+            elements: actions.copied().map(option).collect(),
+            focus: Some(option(focus)),
+        };
+    }
+    if let Some(focus) = shell.listed_focus() {
+        let transfer = |listed| match listed {
+            Listed::Import => Element::listed("transfer", 0, false),
+            Listed::Transfer(id) => Element::listed("download", id, false),
+        };
+        return View {
+            node: TRANSFERS,
+            elements: shell.listed().into_iter().map(transfer).collect(),
+            focus: Some(transfer(focus)),
+        };
+    }
+    let row = |row: &AddRow| {
+        Element::named(
+            "row",
+            match row {
+                AddRow::Transfers => "Transfers",
+                AddRow::UsbDrive => "USB drive",
+            },
+        )
     };
     View {
-        node,
-        focus: focus.and_then(|focus: usize| elements.get(focus).cloned()),
-        elements,
+        node: ADD,
+        elements: shell.add_rows().iter().map(row).collect(),
+        focus: shell.add_focus().as_ref().map(row),
     }
 }
 
@@ -3117,6 +3216,7 @@ struct Expect<'a> {
     /// Whether a drive holds games.
     drive_with_games: bool,
     copying: bool,
+    downloads: DownloadConditions,
     /// Whether a connected drive holds an update.
     update_found: bool,
     updating: bool,
@@ -3144,6 +3244,15 @@ struct Expect<'a> {
 }
 
 /// What the graph asks of the controllers.
+#[derive(Clone, Copy)]
+struct DownloadConditions {
+    listed: bool,
+    pausable: bool,
+    paused: bool,
+    failed: bool,
+    received: bool,
+}
+
 #[derive(Clone, Copy)]
 struct ControllerConditions {
     listed: bool,
@@ -3259,6 +3368,14 @@ impl Expect<'_> {
             "no-controller" => self.alone,
             "write-in-progress" => self.copying || self.updating || self.installing,
             "copy-running" => self.copying,
+            "transfers-listed" => self.copying || self.downloads.listed,
+            "downloads-listed" => self.downloads.listed,
+            "download-pausable" => self.downloads.pausable,
+            "download-paused" => self.downloads.paused,
+            // The walks have no recipe, whose files are the player's.
+            "download-needs-player" => false,
+            "download-failed" => self.downloads.failed,
+            "download-received" => self.downloads.received,
             "update-found" => self.update_found,
             // Each of the drives left holds one.
             "other-update" => self.update_found && self.drives > 0,
@@ -4242,6 +4359,12 @@ enum Symbol {
     RadioSwitch,
     /// The battery becomes critical, or the charger is connected.
     Battery,
+    /// The download that has its turn receives something, is installed, fails or
+    /// ends.
+    Received,
+    Installing,
+    TransferFailed,
+    TransferDone,
 }
 
 impl Symbol {
@@ -4263,7 +4386,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 57] = [
+const SYMBOLS: [Symbol; 61] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -4321,6 +4444,10 @@ const SYMBOLS: [Symbol; 57] = [
     Symbol::JoinFailed,
     Symbol::RadioSwitch,
     Symbol::Battery,
+    Symbol::Received,
+    Symbol::Installing,
+    Symbol::TransferFailed,
+    Symbol::TransferDone,
 ];
 
 /// What a symbol is in the graph.
@@ -4701,6 +4828,7 @@ impl State {
                 .flatten()
                 .any(|drive| drive.scanned == Some(Scanned::Games)),
             copying: self.world.copying.is_some(),
+            downloads: self.download_conditions(),
             update_found: self.world.updates
                 && self
                     .world
@@ -4753,6 +4881,21 @@ impl State {
                 connected: self.shell.focused_controller().is_some(),
                 paired: self.shell.focused_device().is_some(),
             },
+        }
+    }
+
+    fn download_conditions(&self) -> DownloadConditions {
+        let entry = self.shell.listed_focus().and_then(|focus| match focus {
+            Listed::Import => None,
+            Listed::Transfer(id) => self.shell.transfers().get(id),
+        });
+        let hold = entry.and_then(|entry| entry.transfer.hold);
+        DownloadConditions {
+            listed: !self.shell.transfers().entries().is_empty(),
+            pausable: entry.is_some_and(Transfers::can_pause),
+            paused: hold == Some(Hold::Paused),
+            failed: matches!(hold, Some(Hold::Failed(_))),
+            received: entry.is_some_and(|entry| entry.transfer.progress.received > 0),
         }
     }
 
@@ -5646,6 +5789,25 @@ impl State {
                 self.update_ends(updates::Report::Stopped(Failure::Damaged));
                 return Some(Happening::Event(&["update-stopped"]));
             }
+            Symbol::Received
+            | Symbol::Installing
+            | Symbol::TransferFailed
+            | Symbol::TransferDone => {
+                let mut entries = self.shell.transfers().entries().iter();
+                let entry = entries.find(|entry| entry.phase == Phase::Copying)?;
+                let (id, to_write) = (entry.transfer.id, entry.transfer.progress.to_write);
+                let event = match symbol {
+                    Symbol::Received => Event::Progress(TransferProgress {
+                        received: 1,
+                        to_write,
+                    }),
+                    Symbol::Installing => Event::Installing,
+                    Symbol::TransferFailed => Event::Failed(TransferFailure::DamagedFile),
+                    _ => Event::Done,
+                };
+                self.handle(Input::Transfer(id, event));
+                return Some(Happening::Unseen);
+            }
             Symbol::Installed | Symbol::InstallFailed => {
                 if !self.shell.installing() {
                     return None;
@@ -6152,6 +6314,11 @@ fn walk(
     let needed: u64 = games.map(Candidate::size).sum();
     let free = Report::FreeSpace(STORAGE_RESERVE + needed - 1);
     shell.handle(0, Input::Import(free));
+    if plan.downloads {
+        let kept = transfers::tests::asked(&[Carrier::Network; 2]);
+        let kept = kept.map_err(|error| error.to_string())?;
+        shell.handle(0, Input::Transfers(kept));
+    }
     if plan.first_boot.is_some() {
         for id in CONTROLLERS {
             shell.handle(0, Input::Controller(ControllerEvent::Connected { id }));
@@ -6459,9 +6626,14 @@ fn step(
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
     }
+    // What is open over a transfer that ended closes.
+    let ended = |listed| !next.shell.listed().contains(&listed);
+    if state.shell.listed_focus().is_some_and(ended) {
+        later.push(Happening::OpenersGone(&[TRANSFER_OPTIONS, REMOVE_TRANSFER]));
+    }
     // The last transfer ended: the list closes. Under an import that it opened,
     // it alone leaves the stack.
-    if state.world.copying.is_some() && next.world.copying.is_none() {
+    if !state.shell.listed().is_empty() && next.shell.listed().is_empty() {
         let stack = &mut outcome.stack;
         let list = stack.iter().position(|entry| entry.node == TRANSFERS);
         match list {
