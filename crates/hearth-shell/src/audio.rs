@@ -19,7 +19,7 @@ use anyhow::{Context, Result, anyhow};
 use pipewire as pw;
 use pw::device::{Device, DeviceListener};
 use pw::metadata::{Metadata, MetadataListener};
-use pw::node::{Node, NodeListener};
+use pw::node::{Node, NodeChangeMask, NodeListener};
 use pw::registry::{GlobalObject, RegistryRc};
 use pw::spa;
 use pw::types::ObjectType;
@@ -365,7 +365,10 @@ impl Mixer {
         let of_level = Weak::clone(mixer);
         node.add_listener_local()
             .info(move |info| {
-                if let Some(place) = info.props().map(place_of) {
+                // A change of anything else comes with no properties at all.
+                if info.change_mask().contains(NodeChangeMask::PROPS)
+                    && let Some(place) = info.props().map(place_of)
+                {
                     Self::update_sink(&of_place, id, |sink| sink.place = place);
                 }
             })
