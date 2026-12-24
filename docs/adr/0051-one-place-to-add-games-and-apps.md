@@ -1,6 +1,6 @@
 # 0051: One place to add games and apps, one list of transfers
 
-Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Nothing of it is built: it is the plan of M8, which M9, M15, M20 and M21 join.
+Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Nothing of it is built: it is the plan of M8, which M9, M15, M21 and M25 join.
 
 ## Context
 Games and apps will reach the console in several ways, each designed on its own: a USB drive (M3), recipes from a drive or a source ([0041](0041-recipes.md), M8), PC stores (M9), another console or the preparation tool (M15, [#244](https://github.com/hearth-console/hearth/issues/244)) and a home server (M21, [#245](https://github.com/hearth-console/hearth/issues/245)). Left apart, they would give the player as many pages, as many progress bars and as many ways to pause.
@@ -18,7 +18,7 @@ The button "Import" of Home's system row becomes "Add" and opens one page, a lis
 | Hearth apps | Once the image holds a list of them | The apps of [0052](0052-hearths-own-apps.md) | M8 |
 | Each paired console or server, by its name, or "Another console" while none is | Always | Its games that are not here. "Another console" opens the pairing, in Settings | M15, M21 |
 | Each store the player turned on, or "Stores" while none is | Always | Its games. "Stores" opens the page that turns one on | M9 |
-| Each paired computer, paired in Settings | Once one is | Its games, which take a tile ([#309](https://github.com/hearth-console/hearth/issues/309)) | M20 |
+| Each paired computer, paired in Settings | Once one is | Its games, which take a tile ([#309](https://github.com/hearth-console/hearth/issues/309)) | M25 |
 | Catalogues | Always | The catalogues the player added, which 0041 calls sources, each by its name, and "Add a catalogue" ([0053](0053-catalogues-for-every-player.md)) | M8 |
 
 - **A milestone that brings an origin adds a row**, and the page behind it. It adds no button on Home, no list of transfers and no notice of its own.
