@@ -45,7 +45,7 @@ The game sees one environment, an overlay mounted by the engine in its own mount
 - **What is promised.** Every file the game has written is on the storage when `Pause()` returns, and at the latest 5 s after it was written during play, since the engine also syncs every 5 s. The engine cannot know whether the game had finished writing it: a game cut in the middle of a save is where a power cut would leave it on a computer. The crash notice for a PC game therefore speaks of the last save the game made, never of the last seconds.
 - **A save that fails.** When a sync fails, `SaveError` is set and stays set until the game ends, as in [0013](0013-game-saves.md): a later sync can succeed without the lost data. When the storage is full, the write is refused to the game itself, which tells the player in its own way: the engine cannot see it.
 - **The registry** is written by Wine every 30 s and when the environment closes. A setting changed there less than 30 s before a power cut can be lost.
-- **`Vibration`** is applied by the engine on the controllers, whatever the game asks for. How is settled with the implementation.
+- **`Vibration`** is applied by the compositor, not by the engine, which has no hold on what a Windows program sends to a controller. InputPlumber, which carries it from the virtual gamepad to the real one, has a switch for each device and a call that turns its motors off. The shell asks for both through `hearth_shell_v1`: `set_vibration` with the setting, and `stop_vibration` each time a game is frozen, since a frozen program cannot turn off a motor it turned on. The switch does not follow the focus: `hearth-emu` gives the motors back as it resumes, and InputPlumber would drop that request if it came before the switch.
 - `Picture`, `Surround` and `FillScreen` have no effect on a PC game ([0032](0032-windows-games-through-proton.md)).
 
 ### The end of a game
@@ -91,7 +91,7 @@ The changes are written in the protocols with the engine, for the system `pc` on
 - A commit of Hearth whose version of Proton is no longer published can only be built with the package kept in a cache, or by compiling that version.
 - [0013](0013-game-saves.md)'s container, generations and checksum do not apply: the files are the game's own.
 - The game layer, `setup/`, comes with the installers that write it: until then the engine mounts the two others.
-- To prove with the implementation: the "Vibration" setting; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound.
+- To prove with the implementation: vibration on a real controller; the InputPlumber controllers in the sandbox; a change of Proton's major version under existing saves; sound.
 
 ## What would change it
 The package or its archive disappearing; Proton gaining a verb that starts a game without preparing its environment and still applies its fixes; overlays that copy up files of another user without privileges.

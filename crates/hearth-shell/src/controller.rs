@@ -585,6 +585,7 @@ impl ShellController {
                 }
             }
             Effect::PauseGame => Command::Pause,
+            Effect::StopVibration => return self.vibration_stop_requested(),
             Effect::ResumeGame => Command::Resume,
             Effect::StopGame => Command::Stop,
             Effect::KillGame => Command::Kill,

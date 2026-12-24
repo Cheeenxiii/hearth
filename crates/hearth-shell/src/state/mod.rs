@@ -312,6 +312,9 @@ pub enum Input {
     /// A `PauseGame`, a `ResumeGame`, a `ChangeDisc` or the settings of a
     /// `StoreSettings` failed: the game's state is unknown.
     GameEffectFailed,
+    /// A game was frozen: after a `PauseGame`, or again after the recovery,
+    /// a `StoreSettings` or a `ChangeDisc` thawed it.
+    GameFrozen,
     /// A `StopGame` failed: the unit may still be alive.
     GameStopFailed,
     /// The game ended, by itself or after `StopGame`.
@@ -431,6 +434,9 @@ pub enum Effect {
     },
     /// `Pause()`, then `FreezeUnit`.
     PauseGame,
+    /// Turns off the motors of every controller, which a frozen game may have
+    /// left on.
+    StopVibration,
     /// Thaw, then `Resume()`.
     ResumeGame,
     StopGame,
@@ -2623,6 +2629,7 @@ impl Shell {
             }
             Input::GameStartFailed(exit) => self.start_failed(exit),
             Input::GameEffectFailed => self.control_failed(),
+            Input::GameFrozen => vec![Effect::StopVibration],
             Input::GameStopFailed => self.stop_failed(),
             Input::GameExited(exit) => self.ended(Some(exit)),
             Input::GoingToSleep => self.going_to_sleep(),
