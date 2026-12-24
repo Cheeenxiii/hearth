@@ -1,5 +1,5 @@
 //! Installers of Windows games: which files on a drive are one, running them, and the game
-//! they leave ([ADR 0051](../../../docs/adr/0051-installers-of-windows-games.md)).
+//! they leave ([ADR 0054](../../../docs/adr/0054-installers-of-windows-games.md)).
 
 use std::cell::Cell;
 use std::fs::{self, File};

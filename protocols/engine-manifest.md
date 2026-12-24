@@ -299,7 +299,7 @@ the profile that started it until its unit ends.
 ## Installing a game
 
 An engine whose manifest has `install` runs the installers of the games of its
-systems ([ADR 0051](../docs/adr/0051-installers-of-windows-games.md)):
+systems ([ADR 0054](../docs/adr/0054-installers-of-windows-games.md)):
 
 ```toml
 install = [

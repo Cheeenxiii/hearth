@@ -1,5 +1,5 @@
 //! An installer run to its end, unattended
-//! ([ADR 0051](../../../docs/adr/0051-installers-of-windows-games.md)).
+//! ([ADR 0054](../../../docs/adr/0054-installers-of-windows-games.md)).
 //!
 //! What it writes is staged: a failure needs no care, and the service manager
 //! may kill the engine at any time.
