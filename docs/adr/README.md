@@ -52,7 +52,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted, amended by 0053 |
 | [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
-| [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted |
+| [0051](0051-one-place-to-add-games-and-apps.md) | One place to add games and apps, one list of transfers | accepted, amended by 0056 |
 | [0052](0052-hearths-own-apps.md) | Hearth offers its own apps, from a signed list | accepted |
 | [0053](0053-catalogues-for-every-player.md) | Catalogues are open to every player, player engines stay in developer mode | accepted |
 | [0054](0054-installers-of-windows-games.md) | Installers of Windows games: run without a display, into the game's own layer | accepted, amended by 0056 |

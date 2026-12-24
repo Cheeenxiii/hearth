@@ -1,6 +1,6 @@
 # 0056: A pointer moved by the controller, for installers that ask
 
-Status: accepted (2026-12-24, project owner), not built. The part on [games played with a mouse](#games-played-with-a-mouse) is proposed. Amends [0020](0020-offline-first-and-player-engines.md) (an installer may show its window), [0054](0054-installers-of-windows-games.md) (what follows an installer that asks), [0006](0006-in-house-smithay-compositor.md), [0032](0032-windows-games-through-proton.md) and [0035](0035-on-screen-keyboard.md) (the seat can have a pointer).
+Status: accepted (2026-12-24, project owner), not built. The part on [games played with a mouse](#games-played-with-a-mouse) is proposed. Amends [0020](0020-offline-first-and-player-engines.md) (an installer may show its window), [0054](0054-installers-of-windows-games.md) (what follows an installer that asks), [0006](0006-in-house-smithay-compositor.md), [0032](0032-windows-games-through-proton.md) and [0035](0035-on-screen-keyboard.md) (the seat can have a pointer), and [0051](0051-one-place-to-add-games-and-apps.md) (an installer that asks leaves its import).
 
 ## Context
 [0054](0054-installers-of-windows-games.md) runs the installer of a Windows game without a window. One that insists on a question fails, and the game can only be installed on a computer. [0020](0020-offline-first-and-player-engines.md) refused to show its window, with a pointer moved by the controller, as a desktop on a console. The project owner accepts it as a last resort: a game that the player owns and cannot install is worse than a pointer seen once.
@@ -14,12 +14,13 @@ What is known, from the pinned Proton (11.0-20261204) on the prototype's composi
 ## Decision
 ### When it is offered
 - **Every installer first runs without a window**, as in 0054, and most never show one.
-- **Hearth offers to open one that asked something, or failed**: it did nothing for the time 0054 gives, or it ended with a status that is a failure. Some do not wait for an answer that cannot come, and fail at once. One that was stopped, that lost its drive or its storage, or that left no game, is not offered.
-- **The player is never interrupted.** The entry of the game, in the [list of transfers](0051-one-place-to-add-games-and-apps.md#the-list-of-transfers), "needs the player": "This game asks questions before it installs", with the action "Answer". The other entries go on. The word "installer" is still not used.
+- **Hearth offers to open one that stayed blocked**: it did nothing for the time 0054 gives. It leaves its import and becomes an entry of its own in the [list of transfers](0051-one-place-to-add-games-and-apps.md#the-list-of-transfers), which "needs the player": "This game asks questions before it installs", with the action "Answer". The player is never interrupted, and the other entries go on. The word "installer" is still not used.
+- **One that ended with a failure can be opened too**, which goes further than the last resort that was asked for: some do not wait for an answer that cannot come, and fail at once. Its entry has failed, "Couldn't be installed", and offers "Open" beside "Remove", since its window may say why. One that was stopped, that lost its drive or its storage, or that left no game, is not offered.
 - **It starts again from the beginning**, on an empty layer. The dialog that opens it says so, and which buttons do what.
 
 ### While it is open
 - **It is in front like a game**, one at a time with the games: HOME goes home and freezes it, its entry brings it back, a hold of HOME opens quick access, which can close it. What 0054 says of its end, of its storage and of an interruption still holds; only the watch for an installer that does nothing is off, since the player may be reading.
+- **For the power key and the list it is a game, not a write in progress**: sleep freezes it, power off closes it, and it holds no turn in the list, so that a question left unanswered keeps nothing waiting.
 - **Its unit is that of 0054 with the Wayland socket.** It still has no controllers, sound, graphics processor or network, so an answer that needs the Internet fails there too.
 - **The buttons**, the same for every installer:
 
@@ -27,16 +28,17 @@ What is known, from the pinned Proton (11.0-20261204) on the prototype's composi
   |---|---|
   | Left stick | Moves the pointer |
   | Confirm button ([0044](0044-confirm-follows-the-controller.md)) | Left click; held, it drags |
-  | X | Right click |
-  | Right stick | Turns the wheel |
+  | X (`context`) | Right click |
+
+  A long text is scrolled by dragging its bar: InputPlumber cannot turn a stick into a wheel.
 
   Text is typed on Hearth's keyboard, opened from quick access, as 0035 decides for the fields of a program. A finger on a touch screen goes to the window as it does to any program.
-- **When it ends, by itself or closed, the pointer goes with it.** Closed or cancelled, the game is not installed, and "Answer" is there again while the drive is.
+- **When it ends, by itself or closed, the pointer goes with it.** Closed or cancelled, the game is not installed, and its entry offers it again while the drive is there.
 
 ### The pointer
 - **The seat has a pointer exactly while a program that the shell opened for it is in front**, never over the interface, and not while quick access or the keyboard covers it. The shell says so with the program, in `hearth_shell_v1`; the compositor decides nothing by itself.
 - **The compositor still draws no cursor of its own.** It shows the surface the program gives it, at the scale of its window, and does not offer `cursor-shape-v1`. It parses no image.
-- **The shell chooses, the compositor applies**: it adds InputPlumber's `mouse` target and the profile when the program takes the focus, and takes both out when it loses it, as it does for the layouts of 0034. It reads the virtual mouse, and a real one if the player has one.
+- **The shell chooses, the compositor applies**: it adds InputPlumber's `mouse` target and the profile when the program takes the focus, and takes both out whenever the pointer goes, the keyboard and quick access included: the intercept mode of InputPlumber holds back only the events of a controller, so a stick that is a mouse would never reach the interface.
 
 ### Games played with a mouse
 Proposed, for after the beta. The same pointer can serve a game that is played with a mouse, which 0032 leaves out.
