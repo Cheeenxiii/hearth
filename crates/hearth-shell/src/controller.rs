@@ -203,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 107] = [
+        let changes: [(bool, Notify); 108] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
