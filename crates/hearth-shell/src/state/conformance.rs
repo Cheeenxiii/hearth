@@ -40,6 +40,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use hearth_design::avatars::COLLECTIONS;
+use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
@@ -52,7 +53,6 @@ use hearth_wireless::network::{
 
 use super::settings::CLOCK_ROWS;
 use super::tests::{KEYBOARD, opening_for};
-use super::text_entry::{Key, Placed};
 use super::*;
 use crate::clock::{City, Region, time_zones};
 use crate::drives::{Drive, DriveId};

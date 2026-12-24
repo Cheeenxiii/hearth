@@ -136,13 +136,13 @@ pub(crate) mod tests {
     use std::sync::LazyLock;
     use std::time::{Duration, SystemTime};
 
+    use hearth_design::text_entry;
     use hearth_games::SystemId;
     use hearth_library::{Interrupt, MAX_PROFILE_NAME, MAX_PROFILES, ProfileName};
 
     use super::*;
     use crate::settings::Settings;
     use crate::state::tests::opened_for;
-    use crate::state::text_entry;
     use crate::state::{Action, Effect, Input};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;

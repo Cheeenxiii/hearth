@@ -1,7 +1,7 @@
 //! Text entry as QML reads it.
 //!
-//! [`TextEntryView`] publishes the state of `crate::state::text_entry`, and
-//! only what changed: a key press notifies the few properties it touches.
+//! [`TextEntryView`] publishes the state of a [`TextEntry`], and only what
+//! changed: a key press notifies the few properties it touches.
 
 use std::pin::Pin;
 use std::rc::Rc;
@@ -10,24 +10,21 @@ use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 
-pub use crate::bridge::text_entry::TextEntryView;
-use crate::bridge::text_entry::ffi;
-use crate::state::TextSubject;
-use crate::state::text_entry::{Arrangement, Charset, DOT, Face, Key, Placed, Shift, TextEntry};
+use super::{Arrangement, Charset, DOT, Face, Key, Kind, Phase, Placed, Shift, TextEntry};
+use crate::text_entry_bridge::{TextEntryView, ffi};
 
 /// What the properties show, as last published.
 #[derive(Clone, PartialEq)]
 pub struct TextEntryViewRust {
     open: bool,
-    subject: ffi::Subject,
     minimum: i32,
     password: bool,
     /// The keys of each of [`Face::ALL`], and what they were made for.
     faces: Rc<[Vec<KeyView>]>,
-    faces_for: Option<(bool, Charset)>,
+    faces_for: Option<(Kind, Charset)>,
     /// What the keys of `faces` read, and what the labels were made for.
     labels: Rc<[Vec<String>]>,
-    labels_for: Option<(bool, Arrangement)>,
+    labels_for: Option<(Kind, Arrangement)>,
     face: ffi::Face,
     shift: ffi::Shift,
     focus: i32,
@@ -61,7 +58,6 @@ impl Default for TextEntryViewRust {
     fn default() -> Self {
         Self {
             open: false,
-            subject: ffi::Subject::Name,
             minimum: 0,
             password: false,
             faces: Rc::new([]),
@@ -87,16 +83,16 @@ impl Default for TextEntryViewRust {
 
 impl TextEntryViewRust {
     /// `before` gives its faces and labels, which most inputs leave as they are.
-    fn of(subject: TextSubject, entry: &TextEntry, before: &Self) -> Self {
+    fn of(entry: &TextEntry, before: &Self) -> Self {
         let text = entry.text();
         let variants = entry.variants();
-        let faces_for = Some((entry.is_password(), entry.charset()));
+        let faces_for = Some((entry.kind(), entry.charset()));
         let faces = if before.faces_for == faces_for {
             Rc::clone(&before.faces)
         } else {
             Rc::new(Face::ALL.map(|face| key_views(entry, face)))
         };
-        let labels_for = Some((entry.is_password(), entry.arrangement()));
+        let labels_for = Some((entry.kind(), entry.arrangement()));
         let labels = if before.labels_for == labels_for {
             Rc::clone(&before.labels)
         } else {
@@ -104,13 +100,6 @@ impl TextEntryViewRust {
         };
         Self {
             open: true,
-            subject: match subject {
-                TextSubject::Name => ffi::Subject::Name,
-                TextSubject::Password => ffi::Subject::Password,
-                TextSubject::NetworkPassword => ffi::Subject::NetworkPassword,
-                TextSubject::WrongPassword => ffi::Subject::WrongPassword,
-                TextSubject::NetworkName => ffi::Subject::NetworkName,
-            },
             minimum: index(entry.min_chars()),
             password: entry.is_password(),
             faces,
@@ -170,22 +159,18 @@ impl TextEntryView {
 
     /// Notifies the properties that `entry` changes. Once it is closed, the
     /// others stand, as the screen is fading out, but for a password.
-    pub fn publish(mut self: Pin<&mut Self>, entry: Option<(TextSubject, &TextEntry)>) {
+    pub fn publish(mut self: Pin<&mut Self>, entry: Option<&TextEntry>) {
         let after = match entry {
-            Some((subject, entry)) => TextEntryViewRust::of(subject, entry, self.rust()),
+            Some(entry) => TextEntryViewRust::of(entry, self.rust()),
             None if self.open => self.rust().closed(),
             None => return,
         };
         let before = std::mem::replace(&mut *self.as_mut().rust_mut(), after);
         let after = self.rust();
         type Notify = fn(Pin<&mut TextEntryView>);
-        let changes: [(bool, Notify); 17] = [
-            (
-                before.subject != after.subject
-                    || before.minimum != after.minimum
-                    || before.password != after.password,
-                Self::subject_changed,
-            ),
+        let changes: [(bool, Notify); 18] = [
+            (before.minimum != after.minimum, Self::minimum_changed),
+            (before.password != after.password, Self::password_changed),
             (before.faces_for != after.faces_for, Self::faces_changed),
             (before.labels_for != after.labels_for, Self::labels_changed),
             (before.face != after.face, Self::face_changed),
@@ -215,10 +200,6 @@ impl TextEntryView {
 
     pub(crate) fn open(&self) -> bool {
         self.open
-    }
-
-    pub(crate) fn subject(&self) -> ffi::Subject {
-        self.subject
     }
 
     pub(crate) fn faces(&self) -> QList<QVariant> {
@@ -315,6 +296,17 @@ impl TextEntryView {
     }
 }
 
+impl From<ffi::TouchPhase> for Phase {
+    fn from(phase: ffi::TouchPhase) -> Self {
+        match phase {
+            ffi::TouchPhase::TouchDown => Self::Down,
+            ffi::TouchPhase::TouchMoved => Self::Moved,
+            ffi::TouchPhase::TouchUp => Self::Up,
+            _ => Self::Cancelled,
+        }
+    }
+}
+
 fn key_views(entry: &TextEntry, face: Face) -> Vec<KeyView> {
     entry
         .keys_of(face)
@@ -329,14 +321,15 @@ fn key_views(entry: &TextEntry, face: Face) -> Vec<KeyView> {
         .collect()
 }
 
-/// What the keys of a face read, for those of a character and of the
-/// arrangement.
+/// What the keys of a face read, for those whose text is the same in every
+/// language.
 fn key_labels(entry: &TextEntry, face: Face) -> Vec<String> {
     entry
         .keys_of(face)
         .into_iter()
         .map(|placed| match placed.key {
             Key::Char(c) => face.label(c).to_string(),
+            Key::Colon => ":".to_owned(),
             Key::Arrangement => entry.arrangement().name().to_owned(),
             _ => String::new(),
         })
@@ -366,6 +359,7 @@ fn key_kind(key: Key) -> ffi::KeyKind {
         Key::Page => ffi::KeyKind::PageKey,
         Key::Arrangement => ffi::KeyKind::ArrangementKey,
         Key::Space => ffi::KeyKind::SpaceKey,
+        Key::Colon => ffi::KeyKind::ColonKey,
         Key::Left => ffi::KeyKind::LeftKey,
         Key::Right => ffi::KeyKind::RightKey,
         Key::Done => ffi::KeyKind::DoneKey,
@@ -380,7 +374,7 @@ fn utf16_position(text: &str, index: usize) -> i32 {
 
 /// The character of `text` at a position in UTF-16 units, or their number
 /// past the end.
-pub(crate) fn char_index(text: &str, position: i32) -> usize {
+pub fn char_index(text: &str, position: i32) -> usize {
     let position = usize::try_from(position).unwrap_or_default();
     text.chars()
         .scan(0, |before, c| {
@@ -401,7 +395,7 @@ fn index(value: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::text_entry::{Input, Kind, Limit, Request};
+    use crate::text_entry::{Input, Limit, Request};
 
     #[test]
     fn a_closed_password_leaves_only_its_length() {
@@ -416,13 +410,34 @@ mod tests {
             Arrangement::Qwerty,
         );
         entry.handle(0, Input::Typed('e'));
-        let mut open = TextEntryViewRust::of(TextSubject::Password, &entry, &Default::default());
+        let mut open = TextEntryViewRust::of(&entry, &Default::default());
         assert_eq!(open.text, "••••••e");
         open.forms.forms = vec!['e', 'é'];
         open.pressed = vec![14];
         let closed = open.closed();
         assert_eq!(closed.text, "•••••••");
         assert!(!closed.open && closed.forms.forms.is_empty() && closed.pressed.is_empty());
+    }
+
+    #[test]
+    fn an_address_has_its_own_faces() {
+        let view = |kind, before: &TextEntryViewRust| {
+            let request = Request {
+                text: String::new(),
+                kind,
+                min_chars: 0,
+                max: Limit::Chars(63),
+                charset: Charset::VisibleAscii,
+            };
+            TextEntryViewRust::of(&TextEntry::new(request, Arrangement::Qwerty), before)
+        };
+        let text = view(Kind::Text, &TextEntryViewRust::default());
+        let address = view(Kind::Address, &text);
+        for (keys, labels) in address.faces.iter().zip(address.labels.iter()) {
+            let is_colon = |key: &KeyView| key_kind(key.placed.key) == ffi::KeyKind::ColonKey;
+            let colon = keys.iter().position(is_colon);
+            assert_eq!(colon.map(|index| labels[index].as_str()), Some(":"));
+        }
     }
 
     #[test]
@@ -437,7 +452,7 @@ mod tests {
                     charset,
                 };
                 let entry = TextEntry::new(request, arrangement);
-                TextEntryViewRust::of(TextSubject::Password, &entry, before)
+                TextEntryViewRust::of(&entry, before)
             };
             let drawn = |view: &TextEntryViewRust| {
                 let keys = view.faces.iter().map(|face| {

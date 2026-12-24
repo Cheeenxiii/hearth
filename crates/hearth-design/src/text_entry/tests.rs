@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use super::keys::{forms, layout};
 use super::*;
-use crate::state::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS};
+use crate::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS};
 
 const TEXT: Request = Request {
     text: String::new(),
@@ -84,11 +84,11 @@ impl TextEntry {
         }
     }
 
-    fn press(&mut self, now_ms: u64, button: Action) -> Reply {
+    fn press(&mut self, now_ms: u64, button: Button) -> Reply {
         self.handle(now_ms, Input::Pressed(button))
     }
 
-    fn click(&mut self, now_ms: u64, button: Action) -> Reply {
+    fn click(&mut self, now_ms: u64, button: Button) -> Reply {
         let reply = self.press(now_ms, button);
         self.handle(now_ms, Input::Released(button));
         reply
@@ -137,22 +137,19 @@ fn edge(direction: Direction) -> Reply {
 #[test]
 fn the_keys_cover_the_grid_without_hole_or_overlap() {
     for arrangement in Arrangement::ALL {
-        for (page, eye) in [
-            (Page::Letters, false),
-            (Page::Letters, true),
-            (Page::Symbols, false),
-            (Page::Symbols, true),
-        ] {
-            let mut keys = layout(arrangement, page, eye).into_iter().peekable();
-            for row in 0..ROWS {
-                let mut column = 0;
-                while let Some(placed) = keys.next_if(|placed| placed.row == row) {
-                    assert_eq!(placed.column, column, "{arrangement:?} {page:?} {placed:?}");
-                    column += placed.columns;
+        for page in [Page::Letters, Page::Symbols] {
+            for kind in [Kind::Text, Kind::Password, Kind::Address] {
+                let mut keys = layout(arrangement, page, kind).into_iter().peekable();
+                for row in 0..ROWS {
+                    let mut column = 0;
+                    while let Some(placed) = keys.next_if(|placed| placed.row == row) {
+                        assert_eq!(placed.column, column, "{arrangement:?} {page:?} {placed:?}");
+                        column += placed.columns;
+                    }
+                    assert_eq!(column, COLUMNS, "{arrangement:?} {page:?} row {row}");
                 }
-                assert_eq!(column, COLUMNS, "{arrangement:?} {page:?} row {row}");
+                assert_eq!(keys.next(), None);
             }
-            assert_eq!(keys.next(), None);
         }
     }
 }
@@ -160,7 +157,7 @@ fn the_keys_cover_the_grid_without_hole_or_overlap() {
 #[test]
 fn the_pages_together_hold_every_printable_ascii_character() {
     let letters = |arrangement| -> BTreeSet<_> {
-        let keys = layout(arrangement, Page::Letters, false).into_iter();
+        let keys = layout(arrangement, Page::Letters, Kind::Text).into_iter();
         keys.filter_map(|placed| match placed.key {
             Key::Char(c) if c.is_ascii() => Some(c),
             _ => None,
@@ -172,7 +169,7 @@ fn the_pages_together_hold_every_printable_ascii_character() {
         assert_eq!(letters(arrangement), letters(Arrangement::Qwerty));
         let mut typed: BTreeSet<char> = [' '].into();
         for page in [Page::Letters, Page::Symbols] {
-            for placed in layout(arrangement, page, false) {
+            for placed in layout(arrangement, page, Kind::Text) {
                 if let Key::Char(c) = placed.key {
                     typed.extend([c, keys::capital(c)]);
                 }
@@ -202,11 +199,11 @@ fn a_key_changes_the_arrangement_and_keeps_the_text() {
         Arrangement::Qwerty,
     ] {
         entry.focus_on(Key::Arrangement);
-        let reply = entry.handle(0, Input::Pressed(Action::Accept));
-        entry.handle(0, Input::Released(Action::Accept));
+        let reply = entry.handle(0, Input::Pressed(Button::Accept));
+        entry.handle(0, Input::Released(Button::Accept));
         assert_eq!(reply, Reply::Arranged(arrangement));
         assert_eq!(entry.arrangement(), arrangement);
-        assert_eq!(entry.keys(), layout(arrangement, Page::Letters, false));
+        assert_eq!(entry.keys(), layout(arrangement, Page::Letters, Kind::Text));
         assert_eq!(entry.focused(), Some(Key::Arrangement));
     }
     assert_eq!(entry.text(), "a");
@@ -256,7 +253,7 @@ fn the_arrangement_changes_from_the_symbols_too() {
     entry.tap(200, Key::Page);
     assert_eq!(
         entry.keys(),
-        layout(Arrangement::Azerty, Page::Letters, false)
+        layout(Arrangement::Azerty, Page::Letters, Kind::Text)
     );
 }
 
@@ -265,6 +262,7 @@ fn the_arrangement_is_that_of_the_locale() {
     for (locale, expected) in [
         ("en_GB", Arrangement::Qwerty),
         ("fr_FR", Arrangement::Azerty),
+        ("fr", Arrangement::Azerty),
     ] {
         assert_eq!(Arrangement::of_locale(locale), expected, "{locale}");
     }
@@ -272,8 +270,8 @@ fn the_arrangement_is_that_of_the_locale() {
 
 #[test]
 fn a_password_takes_the_last_column_of_space_for_the_eye() {
-    let bottom = |eye| {
-        layout(Arrangement::Qwerty, Page::Letters, eye)
+    let bottom = |kind| {
+        layout(Arrangement::Qwerty, Page::Letters, kind)
             .into_iter()
             .filter(|placed| placed.row == 4)
             .map(|placed| (placed.key, placed.columns))
@@ -287,8 +285,24 @@ fn a_password_takes_the_last_column_of_space_for_the_eye() {
         (Key::Space, 3),
         (Key::Reveal, 1),
     ];
-    assert_eq!(bottom(false), [&plain[..], &end].concat());
-    assert_eq!(bottom(true), [&eye[..], &end].concat());
+    assert_eq!(bottom(Kind::Text), [&plain[..], &end].concat());
+    assert_eq!(bottom(Kind::Password), [&eye[..], &end].concat());
+}
+
+#[test]
+fn an_address_has_a_colon_in_place_of_the_space() {
+    let mut entry = entry_of(Request {
+        kind: Kind::Address,
+        charset: Charset::VisibleAscii,
+        ..TEXT
+    });
+    assert!(entry.keys().iter().all(|placed| placed.key != Key::Space));
+    entry.write(0, "tv");
+    assert_eq!(entry.click(0, Button::Action), Reply::Nothing);
+    entry.tap(0, Key::Colon);
+    assert_eq!(entry.handle(0, Input::Typed(' ')), Reply::Boundary(None));
+    assert_eq!(entry.given_back(), "tv::");
+    assert_eq!(entry.handle(0, Input::Done), Reply::Done("tv::".to_owned()));
 }
 
 #[test]
@@ -356,7 +370,7 @@ fn a_finger_that_slides_changes_nothing() {
     assert_eq!(entry.text(), "h");
     assert_eq!(entry.pressed_keys(), [Key::Char('h')]);
     entry.finger(20, 1, Phase::Up, (4, 0));
-    assert_eq!((entry.text().as_str(), entry.page()), ("h", Page::Letters));
+    assert_eq!((entry.text().as_str(), entry.page), ("h", Page::Letters));
 }
 
 #[test]
@@ -382,20 +396,20 @@ fn the_focus_hides_at_a_touch_and_a_first_press_only_shows_it() {
     entry.touch_key(0, 1, Key::Char('h'));
     entry.lift(0, 1);
     assert_eq!((entry.focus(), entry.touch_last()), (None, true));
-    assert_eq!(entry.click(10, Action::Accept), Reply::Nothing);
+    assert_eq!(entry.click(10, Button::Accept), Reply::Nothing);
     assert_eq!(entry.focused(), Some(Key::Char('g')));
     assert!(!entry.touch_last());
 
     entry.handle(20, Input::PlaceCaret(0));
     assert_eq!((entry.focus(), entry.touch_last()), (None, true));
-    entry.press(30, Action::Right);
+    entry.press(30, Button::Move(Direction::Right));
     assert_eq!(entry.focused(), Some(Key::Char('g')));
     entry.tick(430);
     assert_eq!(entry.focused(), Some(Key::Char('h')));
-    entry.handle(440, Input::Released(Action::Right));
+    entry.handle(440, Input::Released(Button::Move(Direction::Right)));
 
     entry.tap(450, Key::Char('h'));
-    entry.click(460, Action::Context);
+    entry.click(460, Button::Context);
     assert_eq!((entry.text().as_str(), entry.touch_last()), ("h", false));
 }
 
@@ -452,7 +466,7 @@ fn the_variants_stay_within_the_columns() {
 #[test]
 fn the_variants_take_the_case_of_the_letter_typed() {
     let mut entry = text();
-    entry.click(0, Action::L2);
+    entry.click(0, Button::L2);
     entry.touch_key(0, 1, Key::Char('s'));
     assert_eq!(entry.shift(), Shift::Off);
     entry.tick(400);
@@ -482,8 +496,8 @@ fn another_press_ends_the_wait_for_the_variants() {
     assert_eq!(entry.variants(), None);
 
     for input in [
-        Input::Pressed(Action::L2),
-        Input::Pressed(Action::Right),
+        Input::Pressed(Button::L2),
+        Input::Pressed(Button::Move(Direction::Right)),
         Input::Typed('x'),
         Input::PlaceCaret(0),
     ] {
@@ -510,9 +524,9 @@ fn a_second_finger_elsewhere_closes_the_variants_and_types() {
 fn a_finger_takes_a_variant_that_the_controller_opened() {
     let mut entry = text();
     entry.focus_on(Key::Char('e'));
-    entry.press(0, Action::Accept);
+    entry.press(0, Button::Accept);
     entry.tick(400);
-    entry.handle(450, Input::Released(Action::Accept));
+    entry.handle(450, Input::Released(Button::Accept));
     entry.finger(500, 1, Phase::Down, (0, 3));
     assert_eq!((entry.text().as_str(), entry.chosen()), ("e", Some('é')));
     entry.lift(520, 1);
@@ -523,20 +537,26 @@ fn a_finger_takes_a_variant_that_the_controller_opened() {
 fn the_variants_with_the_controller() {
     let mut entry = text();
     entry.focus_on(Key::Char('e'));
-    entry.press(0, Action::Accept);
+    entry.press(0, Button::Accept);
     entry.tick(400);
-    entry.handle(500, Input::Released(Action::Accept));
+    entry.handle(500, Input::Released(Button::Accept));
     assert_eq!(entry.chosen(), Some('e'));
 
-    assert_eq!(entry.click(510, Action::Left), edge(Direction::Left));
-    assert_eq!(entry.click(510, Action::Up), edge(Direction::Up));
-    assert_eq!(entry.click(510, Action::Context), EDGE);
-    assert_eq!(entry.click(510, Action::Option), EDGE);
-    entry.press(600, Action::Right);
+    assert_eq!(
+        entry.click(510, Button::Move(Direction::Left)),
+        edge(Direction::Left)
+    );
+    assert_eq!(
+        entry.click(510, Button::Move(Direction::Up)),
+        edge(Direction::Up)
+    );
+    assert_eq!(entry.click(510, Button::Context), EDGE);
+    assert_eq!(entry.click(510, Button::Option), EDGE);
+    entry.press(600, Button::Move(Direction::Right));
     assert_eq!(entry.chosen(), Some('é'));
     entry.tick(1000);
     assert_eq!(entry.chosen(), Some('è'));
-    assert_eq!(entry.click(1010, Action::Accept), Reply::Nothing);
+    assert_eq!(entry.click(1010, Button::Accept), Reply::Nothing);
     assert_eq!((entry.text().as_str(), entry.variants()), ("è", None));
     assert_eq!(entry.focused(), Some(Key::Char('e')));
     entry.tick(1100);
@@ -547,12 +567,12 @@ fn the_variants_with_the_controller() {
 fn back_closes_the_variants_and_keeps_the_plain_letter() {
     let mut entry = text();
     entry.focus_on(Key::Char('e'));
-    entry.press(0, Action::Accept);
+    entry.press(0, Button::Accept);
     entry.tick(400);
-    entry.click(410, Action::Right);
-    assert_eq!(entry.click(420, Action::Back), Reply::Nothing);
+    entry.click(410, Button::Move(Direction::Right));
+    assert_eq!(entry.click(420, Button::Back), Reply::Nothing);
     assert_eq!((entry.text().as_str(), entry.variants()), ("e", None));
-    assert_eq!(entry.click(430, Action::Back), Reply::Cancelled);
+    assert_eq!(entry.click(430, Button::Back), Reply::Cancelled);
 }
 
 #[test]
@@ -588,7 +608,7 @@ fn only_variants_that_the_text_accepts_show() {
 #[test]
 fn shift_goes_from_once_to_lock_to_off() {
     let mut entry = text();
-    entry.click(0, Action::L2);
+    entry.click(0, Button::L2);
     assert_eq!((entry.shift(), entry.face().label('é')), (Shift::Once, 'É'));
     entry.write(0, "1-a");
     assert_eq!((entry.text().as_str(), entry.shift()), ("1-A", Shift::Off));
@@ -610,7 +630,7 @@ fn a_refused_letter_does_not_end_one_capital() {
         max: Limit::Chars(0),
         ..TEXT
     });
-    entry.click(0, Action::L2);
+    entry.click(0, Button::L2);
     assert_eq!(entry.tap(0, Key::Char('a')), EDGE);
     assert_eq!(entry.shift(), Shift::Once);
 }
@@ -618,19 +638,19 @@ fn a_refused_letter_does_not_end_one_capital() {
 #[test]
 fn changing_page_keeps_the_place_of_the_focus() {
     let mut entry = text();
-    entry.click(0, Action::R2);
-    assert_eq!(entry.page(), Page::Symbols);
+    entry.click(0, Button::R2);
+    assert_eq!(entry.page, Page::Symbols);
     assert_eq!(entry.focused(), Some(Key::Char('[')));
     // The symbols have no Shift.
-    assert_eq!(entry.click(0, Action::L2), EDGE);
+    assert_eq!(entry.click(0, Button::L2), EDGE);
     entry.focus_on(Key::Page);
-    entry.click(0, Action::Accept);
+    entry.click(0, Button::Accept);
     assert_eq!(
-        (entry.page(), entry.focused()),
+        (entry.page, entry.focused()),
         (Page::Letters, Some(Key::Page))
     );
     entry.focus_on(Key::Shift);
-    entry.click(0, Action::Accept);
+    entry.click(0, Button::Accept);
     assert_eq!(
         (entry.shift(), entry.focused()),
         (Shift::Once, Some(Key::Shift))
@@ -654,20 +674,20 @@ fn a_name_starts_with_a_capital() {
     assert_eq!(entry.shift(), Shift::Once);
     entry.write(0, "bo");
     assert_eq!((entry.text().as_str(), entry.shift()), ("Bo", Shift::Off));
-    entry.click(0, Action::Context);
+    entry.click(0, Button::Context);
     assert_eq!(entry.shift(), Shift::Off);
-    entry.click(0, Action::Context);
+    entry.click(0, Button::Context);
     assert_eq!(entry.shift(), Shift::Once);
 }
 
 #[test]
 fn a_name_respects_a_shift_the_player_turned_off() {
     let mut entry = name();
-    entry.click(0, Action::L2);
-    entry.click(0, Action::L2);
+    entry.click(0, Button::L2);
+    entry.click(0, Button::L2);
     assert_eq!(entry.shift(), Shift::Off);
     entry.write(0, "b");
-    entry.click(0, Action::Context);
+    entry.click(0, Button::Context);
     assert_eq!((entry.text().as_str(), entry.shift()), ("", Shift::Off));
 }
 
@@ -691,12 +711,12 @@ fn a_name_is_given_back_without_the_spaces_at_its_ends() {
     assert!(entry.is_empty() && !entry.ready());
     entry.write(0, "  ");
     assert!(entry.is_empty() && !entry.ready());
-    assert_eq!(entry.click(0, Action::Option), EDGE);
+    assert_eq!(entry.click(0, Button::Option), EDGE);
     entry.write(0, "a b ");
     assert!(!entry.is_empty() && entry.ready());
     assert_eq!(entry.text(), "  A b ");
     assert_eq!(
-        entry.click(0, Action::Option),
+        entry.click(0, Button::Option),
         Reply::Done("A b".to_owned())
     );
 }
@@ -726,7 +746,7 @@ fn a_password_shows_its_last_character_for_a_second() {
     );
 
     entry.write(2000, "c");
-    entry.click(2010, Action::Context);
+    entry.click(2010, Button::Context);
     assert_eq!(entry.text(), "••");
     entry.tap(2020, Key::Reveal);
     assert!(entry.revealed());
@@ -748,7 +768,7 @@ fn a_starting_password_is_hidden_and_given_back_whole() {
         entry.handle(0, Input::Done),
         Reply::Done("12345678".to_owned())
     );
-    entry.click(0, Action::Context);
+    entry.click(0, Button::Context);
     assert_eq!(entry.handle(0, Input::Done), EDGE);
 }
 
@@ -823,7 +843,7 @@ fn the_parts_of_a_composed_character_are_edited_one_by_one() {
     entry.handle(0, Input::Typed('e'));
     entry.handle(0, Input::Typed('\u{301}'));
     assert_eq!((entry.text().as_str(), entry.caret()), ("e\u{301}", 2));
-    entry.click(0, Action::Context);
+    entry.click(0, Button::Context);
     assert_eq!(entry.text(), "e");
 }
 
@@ -844,7 +864,7 @@ fn run(entry: &mut TextEntry, until_ms: u64) -> Vec<u64> {
 fn backspace_and_the_caret_repeat_on_the_curve_however_pressed() {
     let long = "x".repeat(32);
     let finger = |key| {
-        let keys = layout(Arrangement::Qwerty, Page::Letters, false);
+        let keys = layout(Arrangement::Qwerty, Page::Letters, Kind::Text);
         let placed = keys.into_iter().find(|placed| placed.key == key);
         let placed = placed.unwrap_or_else(|| panic!("no {key:?}"));
         Input::Touch {
@@ -872,13 +892,13 @@ fn backspace_and_the_caret_repeat_on_the_curve_however_pressed() {
     let deleted = (23, 16);
     for ((pressed, released), expected) in [
         ((finger(Key::Backspace), lifted), erased),
-        (button(Action::Context), erased),
+        (button(Button::Context), erased),
         (hardware(Edit::Backspace), erased),
         ((finger(Key::Left), lifted), left),
-        (button(Action::L1), left),
+        (button(Button::L1), left),
         (hardware(Edit::Left), left),
         ((finger(Key::Right), lifted), right),
-        (button(Action::R1), right),
+        (button(Button::R1), right),
         (hardware(Edit::Right), right),
         (hardware(Edit::Delete), deleted),
     ] {
@@ -903,10 +923,10 @@ fn backspace_and_the_caret_repeat_on_the_curve_however_pressed() {
 fn backspace_with_the_focused_key_repeats_too() {
     let mut entry = text_of("abc");
     entry.focus_on(Key::Backspace);
-    entry.press(0, Action::Accept);
+    entry.press(0, Button::Accept);
     entry.tick(400);
     assert_eq!(entry.text(), "a");
-    entry.handle(410, Input::Released(Action::Accept));
+    entry.handle(410, Input::Released(Button::Accept));
     assert_eq!(entry.next_deadline_ms(), None);
 }
 
@@ -919,7 +939,7 @@ fn no_other_key_repeats() {
         assert_eq!(entry.next_deadline_ms(), None, "{key:?}");
         entry.lift(PASSWORD_REVEAL_MS, 1);
     }
-    entry.press(0, Action::Action);
+    entry.press(0, Button::Action);
     entry.tick(PASSWORD_REVEAL_MS);
     assert_eq!(entry.text(), "1 ");
     entry.edit_key(0, Edit::Home, true);
@@ -929,13 +949,13 @@ fn no_other_key_repeats() {
 #[test]
 fn only_the_last_press_repeats() {
     let mut entry = text_of("abcdef");
-    entry.press(0, Action::Context);
-    entry.press(100, Action::L1);
+    entry.press(0, Button::Context);
+    entry.press(100, Button::L1);
     entry.tick(500);
     assert_eq!((entry.text().as_str(), entry.caret()), ("abcde", 3));
     assert_eq!(entry.pressed_keys(), [Key::Backspace, Key::Left]);
     // The release of the other does not stop it.
-    entry.handle(510, Input::Released(Action::Context));
+    entry.handle(510, Input::Released(Button::Context));
     entry.tick(580);
     assert_eq!(entry.caret(), 2);
 }
@@ -943,19 +963,19 @@ fn only_the_last_press_repeats() {
 #[test]
 fn the_ends_of_the_text_are_boundaries() {
     let mut entry = text_of("a");
-    assert_eq!(entry.click(0, Action::R1), EDGE);
+    assert_eq!(entry.click(0, Button::R1), EDGE);
     assert_eq!(entry.edit_key(0, Edit::Delete, true), EDGE);
-    assert_eq!(entry.click(0, Action::L1), Reply::Nothing);
-    assert_eq!(entry.click(0, Action::L1), EDGE);
-    assert_eq!(entry.click(0, Action::Context), EDGE);
+    assert_eq!(entry.click(0, Button::L1), Reply::Nothing);
+    assert_eq!(entry.click(0, Button::L1), EDGE);
+    assert_eq!(entry.click(0, Button::Context), EDGE);
     assert_eq!(entry.edit_key(0, Edit::Home, true), Reply::Nothing);
     assert_eq!(entry.edit_key(0, Edit::End, true), Reply::Nothing);
     assert_eq!(entry.caret(), 1);
     // A repeat stops there without another boundary.
-    entry.press(100, Action::Context);
+    entry.press(100, Button::Context);
     entry.tick(500);
     assert_eq!(entry.next_deadline_ms(), None);
-    assert_eq!(entry.press(600, Action::Context), EDGE);
+    assert_eq!(entry.press(600, Button::Context), EDGE);
     assert_eq!(entry.next_deadline_ms(), None);
 }
 
@@ -975,14 +995,14 @@ fn a_touch_on_the_field_places_the_caret() {
 fn buttons_press_their_keys() {
     let mut entry = text_of("a");
     for (button, key) in [
-        (Action::Accept, Key::Char('g')),
-        (Action::Context, Key::Backspace),
-        (Action::Action, Key::Space),
-        (Action::Option, Key::Done),
-        (Action::L1, Key::Left),
-        (Action::R1, Key::Right),
-        (Action::L2, Key::Shift),
-        (Action::R2, Key::Page),
+        (Button::Accept, Key::Char('g')),
+        (Button::Context, Key::Backspace),
+        (Button::Action, Key::Space),
+        (Button::Option, Key::Done),
+        (Button::L1, Key::Left),
+        (Button::R1, Key::Right),
+        (Button::L2, Key::Shift),
+        (Button::R2, Key::Page),
     ] {
         entry.press(0, button);
         assert_eq!(entry.pressed_keys(), [key]);
@@ -996,11 +1016,14 @@ fn buttons_press_their_keys() {
 fn the_focus_starts_on_g_and_repeats_to_the_edge() {
     let mut entry = text();
     assert_eq!(entry.focused(), Some(Key::Char('g')));
-    entry.press(0, Action::Right);
+    entry.press(0, Button::Move(Direction::Right));
     assert_eq!(entry.focused(), Some(Key::Char('h')));
     assert_eq!(run(&mut entry, 2000), [400, 480, 560, 640, 720, 800, 880]);
     assert_eq!(entry.focused(), Some(Key::Char('/')));
-    assert_eq!(entry.press(2000, Action::Right), edge(Direction::Right));
+    assert_eq!(
+        entry.press(2000, Button::Move(Direction::Right)),
+        edge(Direction::Right)
+    );
     assert_eq!(entry.next_deadline_ms(), None);
 }
 
@@ -1008,10 +1031,14 @@ fn the_focus_starts_on_g_and_repeats_to_the_edge() {
 fn the_focus_never_wraps() {
     let mut entry = text();
     for (key, direction, button) in [
-        (Key::Char('1'), Direction::Left, Action::Left),
-        (Key::Char('5'), Direction::Up, Action::Up),
-        (Key::Space, Direction::Down, Action::Down),
-        (Key::Done, Direction::Right, Action::Right),
+        (
+            Key::Char('1'),
+            Direction::Left,
+            Button::Move(Direction::Left),
+        ),
+        (Key::Char('5'), Direction::Up, Button::Move(Direction::Up)),
+        (Key::Space, Direction::Down, Button::Move(Direction::Down)),
+        (Key::Done, Direction::Right, Button::Move(Direction::Right)),
     ] {
         entry.focus_on(key);
         assert_eq!(entry.click(0, button), edge(direction));
@@ -1023,25 +1050,25 @@ fn the_focus_never_wraps() {
 fn up_and_down_keep_their_column_across_wide_keys() {
     let mut entry = text();
     entry.focus_on(Key::Char('n'));
-    entry.click(0, Action::Down);
+    entry.click(0, Button::Move(Direction::Down));
     assert_eq!(entry.focused(), Some(Key::Space));
-    entry.click(0, Action::Up);
+    entry.click(0, Button::Move(Direction::Up));
     assert_eq!(entry.focused(), Some(Key::Char('n')));
     // From the side, a wide key is entered at its middle.
     entry.focus_on(Key::Left);
-    entry.click(0, Action::Left);
+    entry.click(0, Button::Move(Direction::Left));
     assert_eq!(entry.focused(), Some(Key::Space));
-    entry.click(0, Action::Up);
+    entry.click(0, Button::Move(Direction::Up));
     assert_eq!(entry.focused(), Some(Key::Char('v')));
     entry.focus_on(Key::Space);
-    entry.click(0, Action::Right);
+    entry.click(0, Button::Move(Direction::Right));
     assert_eq!(entry.focused(), Some(Key::Left));
 }
 
 #[test]
 fn release_all_drops_what_is_held() {
     let mut entry = text_of("abc");
-    entry.press(0, Action::Context);
+    entry.press(0, Button::Context);
     entry.touch_key(0, 1, Key::Char('e'));
     entry.tick(400);
     assert!(entry.variants().is_some());
@@ -1067,4 +1094,29 @@ fn a_password_is_never_printed() {
         printed,
         "Request { kind: Password, .. } TextEntry { kind: Password, .. } Done Typed"
     );
+}
+
+#[test]
+fn the_keys_of_a_hardware_keyboard_type() {
+    let left = |pressed| Input::Edit {
+        edit: Edit::Left,
+        pressed,
+    };
+    assert_eq!(Input::of_key(HardwareKey::Left, "", true), [left(true)]);
+    assert_eq!(Input::of_key(HardwareKey::Left, "", false), [left(false)]);
+    assert_eq!(Input::of_key(HardwareKey::Enter, "\r", true), [Input::Done]);
+    assert_eq!(Input::of_key(HardwareKey::Enter, "\r", false), []);
+    assert_eq!(
+        Input::of_key(HardwareKey::Escape, "\u{1b}", true),
+        [Input::Cancel]
+    );
+    assert_eq!(Input::of_key(HardwareKey::Up, "", true), []);
+    // Qt::Key_Tab and Qt::Key_E
+    assert_eq!(
+        Input::of_key(HardwareKey { repr: 0x0100_0001 }, "\t", true),
+        []
+    );
+    let e = HardwareKey { repr: 0x45 };
+    assert_eq!(Input::of_key(e, "é", true), [Input::Typed('é')]);
+    assert_eq!(Input::of_key(e, "é", false), []);
 }

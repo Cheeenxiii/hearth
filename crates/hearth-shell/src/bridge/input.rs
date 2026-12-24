@@ -53,34 +53,6 @@ pub mod ffi {
         Nothing = 12,
     }
 
-    /// The `Qt::Key` values the shell maps; cxx asserts that they match Qt's.
-    #[namespace = "Qt"]
-    #[repr(i32)]
-    enum Key {
-        #[cxx_name = "Key_Escape"]
-        Escape = 0x0100_0000,
-        #[cxx_name = "Key_Return"]
-        Return = 0x0100_0004,
-        #[cxx_name = "Key_Enter"]
-        Enter = 0x0100_0005,
-        #[cxx_name = "Key_Backspace"]
-        Backspace = 0x0100_0003,
-        #[cxx_name = "Key_Delete"]
-        Delete = 0x0100_0007,
-        #[cxx_name = "Key_Home"]
-        Home = 0x0100_0010,
-        #[cxx_name = "Key_End"]
-        End = 0x0100_0011,
-        #[cxx_name = "Key_Left"]
-        Left = 0x0100_0012,
-        #[cxx_name = "Key_Up"]
-        Up = 0x0100_0013,
-        #[cxx_name = "Key_Right"]
-        Right = 0x0100_0014,
-        #[cxx_name = "Key_Down"]
-        Down = 0x0100_0015,
-    }
-
     /// A connected display: the events of its `hearth_display_v1`.
     struct DisplayInfo {
         id: u32,
@@ -101,14 +73,6 @@ pub mod ffi {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
     }
-
-    // SAFETY: `Qt::Key` is an existing enum; declaring it only makes cxx
-    // check the values above against Qt's header.
-    #[namespace = "Qt"]
-    unsafe extern "C++" {
-        include!(<QtCore/qnamespace.h>);
-        type Key;
-    }
 }
 
-pub use ffi::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};
+pub use ffi::{DisplayInfo, GameButton, ShellAction, SystemKey};

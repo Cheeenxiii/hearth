@@ -14,7 +14,7 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 94] = [
+const QML_FILES: [&str; 89] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -69,10 +69,6 @@ const QML_FILES: [&str; 94] = [
     "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
-    "qml/Hearth/Shell/EntryField.qml",
-    "qml/Hearth/Shell/Keyboard.qml",
-    "qml/Hearth/Shell/KeyboardKey.qml",
-    "qml/Hearth/Shell/KeyGlyph.qml",
     "qml/Hearth/Shell/GameArt.qml",
     "qml/Hearth/Shell/GameButtons.qml",
     "qml/Hearth/Shell/ButtonCallout.qml",
@@ -87,7 +83,6 @@ const QML_FILES: [&str; 94] = [
     "qml/Hearth/Shell/ProfileButton.qml",
     "qml/Hearth/Shell/ProfileTile.qml",
     "qml/Hearth/Shell/Avatar.qml",
-    "qml/Hearth/Shell/FocusRing.qml",
     "qml/Hearth/Shell/Tabs.qml",
     "qml/Hearth/Shell/StatusBar.qml",
     "qml/Hearth/Shell/StatusGroup.qml",
@@ -144,7 +139,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             "src/bridge/input.rs",
             "src/bridge/language.rs",
             "src/bridge/controller.rs",
-            "src/bridge/text_entry.rs",
             "src/bridge/host.rs",
         ])
         .cpp_file("cpp/drive_covers.h")
