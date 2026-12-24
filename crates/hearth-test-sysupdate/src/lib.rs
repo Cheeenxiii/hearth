@@ -24,15 +24,14 @@ const JOB_ID: u64 = 7;
 const OTHER_JOB: &str = "/org/freedesktop/sysupdate1/job/_6";
 /// `SD_SYSUPDATE_OFFLINE`: about the console only, without the source.
 const OFFLINE: u64 = 1;
-/// The version that runs.
-const RUNNING: &str = "1";
-
 /// The status of a job that found damage: `-EBADMSG`.
 pub const DAMAGED: i32 = -74;
 
 /// What sysupdate has to say, and to do.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Updates {
+    /// The version that runs.
+    pub current: String,
     /// The version newer than the one that runs; none on the drive.
     pub newer: Option<&'static str>,
     /// Whether the signature of the list of files does not match it.
@@ -43,6 +42,20 @@ pub struct Updates {
     /// How far the version asked about is on the console.
     pub written: Written,
     pub writing: Writing,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self {
+            current: "1".into(),
+            newer: None,
+            untrusted: false,
+            online: Network::default(),
+            running: None,
+            written: Written::default(),
+            writing: Writing::default(),
+        }
+    }
 }
 
 /// What the network has.
@@ -308,7 +321,7 @@ impl Target {
         if self.updates.untrusted {
             return Err(Refusal::BadMessage("bad signature".into()));
         }
-        let versions = self.newer()?.into_iter().chain([RUNNING]);
+        let versions = self.newer()?.into_iter().chain([&*self.updates.current]);
         Ok(versions.map(str::to_owned).collect())
     }
 

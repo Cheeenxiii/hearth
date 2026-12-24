@@ -222,6 +222,7 @@ pub fn run(args: &Args) -> Result<()> {
     let sysupdate = FakeSysupdate::start(
         bus.address(),
         Updates {
+            current: running_version()?,
             newer: Some(NEXT_VERSION),
             online: Network::Holds(NEXT_VERSION),
             writing: Writing::Waits(42),
@@ -1738,6 +1739,16 @@ impl Drop for Guard {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// The version that the shell takes for the one that runs: that of this
+/// machine's system, empty if it has none.
+fn running_version() -> Result<String> {
+    let release = fs::read_to_string("/etc/os-release").context("cannot read /etc/os-release")?;
+    let version = release
+        .lines()
+        .find_map(|line| line.strip_prefix("IMAGE_VERSION="));
+    Ok(version.unwrap_or_default().trim_matches('"').to_owned())
 }
 
 /// Captures `output` into `path` until `ready` holds and the frame stays
