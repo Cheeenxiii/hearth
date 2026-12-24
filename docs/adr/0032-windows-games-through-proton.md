@@ -70,7 +70,7 @@ Vulkan drivers and the libraries of Proton that the image lacks come on top; tho
 - **Wine's virtual desktop**: it does not contain the windows with the Wayland driver.
 
 ## Consequences
-- Hearth follows the versions of Proton-CachyOS and does not patch it. A new version comes with a system update, and is tested before it ships.
+- Hearth follows the versions of Proton-CachyOS, and patches it only for a fault that nothing outside it can solve ([0037](0037-the-engine-for-windows-games.md)). A new version comes with a system update, and is tested before it ships.
 - Proton-CachyOS calls its Wayland driver experimental, and Hearth depends on it.
 - A window that is not fullscreen is composed instead of being handed to a display plane, unless the plane can scale it. A fullscreen game can still use one.
 - The cross-fade between home and a game draws home on top both ways, over the opaque game. A game is now several layers (its black, its windows), and each fading over the other would darken its picture for the 250 ms.
