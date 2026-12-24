@@ -1,0 +1,30 @@
+# The tests of CI on a 64-bit ARM machine. No merge waits for them yet: `Checks`
+# takes them in once they have proven stable. A draft does not run them, because
+# the runners are shared with the checks that a merge does wait for. For the same
+# reason it saves only packages, Qt and the built cores: all the caches of the
+# repository share 10 GB, and the tests take a quarter of an hour without
+# compiled dependencies.
+name: ARM
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: [docs/images/**, tools/navigation/**, LICENSES/**, "**.md", REUSE.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: ARM
+    if: ${{ !github.event.pull_request.draft }}
+    uses: ./.github/workflows/tests.yml
+    with:
+      runner: ubuntu-24.04-arm
