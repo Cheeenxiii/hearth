@@ -4243,10 +4243,7 @@ fn settings_open_from_the_system_row_and_b_goes_back_one_place_at_a_time() -> Te
     let mut console = Console::new(3)?;
     console.press(Action::Right);
     console.press(Action::Down);
-    assert_eq!(
-        console.shell.home().system_focus,
-        Some(SystemButton::Import)
-    );
+    assert_eq!(console.shell.home().system_focus, Some(SystemButton::Add));
     console.press(Action::Back);
     assert_eq!(console.shell.home().system_focus, None);
     assert_eq!(console.shell.home().recent_focus, 1, "the row keeps it");
@@ -4595,10 +4592,15 @@ impl Console {
         self.settle();
     }
 
-    /// Opens Import from home's system row.
+    /// Opens Import from the page "Add".
     fn open_import(&mut self) {
         self.press(Action::Down);
         self.settle();
+        assert_eq!(self.press(Action::Accept), []);
+        assert_eq!(*self.screen(), Screen::Add);
+        while self.shell.add_focus() != Some(AddRow::UsbDrive) {
+            self.press(Action::Down);
+        }
         assert_eq!(self.press(Action::Accept), [Effect::ReadFreeSpace]);
         assert_eq!(*self.screen(), Screen::Import { dialog: None });
     }
@@ -4611,6 +4613,14 @@ impl Console {
         let effects = self.press(Action::Accept);
         assert_eq!(effects.first(), Some(&Effect::StartImport));
         assert_eq!(self.step(), Some(ImportStep::Copy));
+    }
+
+    /// From Import back home, past the page "Add".
+    fn leave_import(&mut self) {
+        self.press(Action::Back);
+        assert_eq!(*self.screen(), Screen::Add);
+        self.press(Action::Back);
+        assert_eq!(*self.screen(), home());
     }
 
     fn step(&self) -> Option<ImportStep> {
@@ -4745,12 +4755,85 @@ fn a_drive_that_goes_closes_the_screen_that_reads_it() -> ImportResult {
     console.open_import();
     console.drives(&[1]);
     console.drives(&[]);
-    assert_eq!(*console.screen(), home());
-    assert_eq!(
-        console.shell.home().system_focus,
-        Some(SystemButton::Import)
-    );
+    assert_eq!(*console.screen(), Screen::Add);
     assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), home());
+    assert_eq!(console.shell.home().system_focus, Some(SystemButton::Add));
+    Ok(())
+}
+
+#[test]
+fn the_transfers_show_while_games_are_copied() -> ImportResult {
+    let games = found(&[Finding::new("One"), Finding::new("Two")])?;
+    let mut console = Console::new(3)?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.add_rows(), [AddRow::UsbDrive]);
+    console.press(Action::Back);
+    console.press(Action::Back);
+    console.copy(&games);
+
+    console.press(Action::Back);
+    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
+    console.press(Action::Up);
+    assert_eq!(console.shell.add_focus(), Some(AddRow::Transfers));
+    console.press(Action::Accept);
+    assert!(console.shell.transfers_open());
+    console.press(Action::Accept);
+    assert_eq!(console.step(), Some(ImportStep::Copy));
+    console.press(Action::Back);
+    assert!(console.shell.transfers_open(), "back to the list");
+
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
+    assert_eq!(*console.screen(), Screen::Add);
+    assert!(!console.shell.transfers_open(), "nothing is left to list");
+    assert_eq!(console.shell.add_rows(), [AddRow::UsbDrive]);
+    assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
+    assert_eq!(
+        console.kinds(),
+        [NoticeKind::ImportFinished {
+            imported: 2,
+            not_imported: 0,
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_new_games_are_counted_once_no_drive_is_being_read() -> ImportResult {
+    let games = found(&[Finding::new("One"), Finding::new("Two")])?;
+    let mut console = Console::new(0)?;
+    let counted = |console: &Console| console.shell.import().counted_new_games();
+    assert_eq!(counted(&console), None);
+    console.drives(&[1, 2]);
+    console.scanned(2, None);
+    assert_eq!(counted(&console), None, "one is still being read");
+    console.scanned(1, Some(&games));
+    assert_eq!(counted(&console), Some(2), "the other cannot be read");
+    console.drives(&[2]);
+    assert_eq!(counted(&console), None);
+    Ok(())
+}
+
+#[test]
+fn an_import_opened_from_the_transfers_shows_its_end_over_the_page() -> ImportResult {
+    let games = found(&[Finding::new("One")])?;
+    let mut console = Console::new(3)?;
+    console.copy(&games);
+    console.press(Action::Back);
+    console.press(Action::Back);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.add_focus(), Some(AddRow::Transfers));
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    console.import(Report::Finished(report_of(ImportEnd::Completed, 1)?));
+    assert_eq!(console.step(), Some(ImportStep::Done));
+    console.settle();
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
     Ok(())
 }
 
@@ -4773,8 +4856,7 @@ fn several_drives_are_offered_until_one_is_left() -> ImportResult {
 fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportResult {
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
-    console.press(Action::Back);
-    assert_eq!(*console.screen(), home());
+    console.leave_import();
     let new = hearth_library::Game {
         added: std::time::SystemTime::now(),
         ..game(3)?
@@ -4802,6 +4884,8 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
     assert_eq!(short_power_press(&mut console), [Effect::MapNotices]);
     assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
 
+    console.press(Action::Accept);
+    console.press(Action::Accept);
     console.press(Action::Accept);
     assert_eq!(console.step(), Some(ImportStep::Copy), "it shows again");
     console.press(Action::Guide);
@@ -4850,8 +4934,7 @@ fn a_copy_stops_only_once_confirmed() -> ImportResult {
     console.import(Report::Finished(report_of(stopped, 1)?));
     assert_eq!(console.step(), Some(ImportStep::Done));
     console.settle();
-    console.press(Action::Accept);
-    assert_eq!(*console.screen(), home());
+    console.leave_import();
     assert_eq!(console.shell.home().system_focus, None, "on the new games");
     Ok(())
 }
@@ -4866,8 +4949,7 @@ fn an_import_leads_to_its_games_beside_a_paused_one() -> ImportResult {
     report.imported = vec![game(imported)?.id];
     console.import(Report::Finished(report));
     console.settle();
-    console.press(Action::Accept);
-    assert_eq!(*console.screen(), home());
+    console.leave_import();
     assert_eq!(console.shell.home().system_focus, None);
     assert_eq!(console.shell.home().recent_focus, 3);
     Ok(())
@@ -7628,7 +7710,7 @@ fn the_power_button_of_home_opens_the_power_menu() -> ImportResult {
 
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
-    console.press(Action::Back);
+    console.leave_import();
     console.presses(Action::Right, 2);
     console.press(Action::Accept);
     assert_eq!(console.shell.power_menu(), None);
@@ -8119,7 +8201,7 @@ fn a_confirmed_factory_reset_holds_the_dialog_until_the_console_restarts() -> Te
 fn nothing_is_erased_while_an_import_copies() -> ImportResult {
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
-    console.press(Action::Back);
+    console.leave_import();
     console.open_factory_reset();
     assert_eq!(console.erase_everything(), [Effect::MapNotices]);
     assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
@@ -8987,7 +9069,7 @@ fn the_end_of_a_copy_tells_of_the_removal_of_its_drive() -> ImportResult {
         let mut console = Console::new(3)?;
         console.copy(&three_games()?);
         console.update(updates::Report::Found(update_on(1)));
-        console.press(Action::Back);
+        console.leave_import();
         console.open_update();
         assert_eq!(console.update_step(), Some(UpdateStep::Found(DriveId(1))));
         if removal_first {
@@ -9598,7 +9680,7 @@ fn an_open_game_learns_when_the_console_works() -> ImportResult {
 fn a_game_started_while_the_console_works_learns_it() -> ImportResult {
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
-    console.press(Action::Back);
+    console.leave_import();
     console.press(Action::Up);
     console.settle();
     assert_eq!(
@@ -9958,7 +10040,7 @@ fn the_date_opens_with_a_sound() -> TestResult {
 fn a_refused_press_has_only_the_sound_of_its_notice() -> ImportResult {
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
-    console.press(Action::Back);
+    console.leave_import();
     console.open_factory_reset();
     console.erase_everything();
     assert_eq!(console.kinds(), [NoticeKind::WaitForImport]);
@@ -9972,7 +10054,7 @@ fn a_refused_press_has_only_the_sound_of_its_notice() -> ImportResult {
 fn the_restart_of_an_update_is_refused_while_an_import_copies() -> ImportResult {
     let mut console = Console::new(3)?;
     console.copy(&three_games()?);
-    console.press(Action::Back);
+    console.leave_import();
     console.update_ready();
     console.open_update();
     assert_eq!(console.update_step(), Some(UpdateStep::Ready));

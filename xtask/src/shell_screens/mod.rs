@@ -1355,6 +1355,8 @@ impl Session<'_> {
             press(plumber, "ui_left")?;
             press(plumber, "ui_accept")?;
             let of_import = |frame: &Frame| !layout.shows_system_row(frame);
+            capture("add", STILL, &of_import, "the origins of games")?;
+            press(plumber, "ui_accept")?;
             capture("import", STILL, &of_import, "Import without a drive")?;
             press(plumber, "ui_accept")?;
             capture("import-help", STILL, &of_import, "the help of Import")?;
@@ -1387,6 +1389,7 @@ impl Session<'_> {
             thread::sleep(ACCEPT_SWALLOW);
             udisks.unplug("sda")?;
             press(plumber, "ui_accept")?;
+            press(plumber, "ui_back")?;
             capture(
                 "home-imported",
                 STILL,

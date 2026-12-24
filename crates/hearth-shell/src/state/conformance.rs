@@ -21,11 +21,12 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of quick access, home's system row with the Settings screen it
-//! opens, the USB drives with the Import screen, those that hold an update
-//! with the System update stage, home's profile button with the Profiles
-//! screen, the options of a game, the first boot, the installer, a critical
-//! battery, the idle timers, over Profiles and "Who's playing?" too, and the
-//! controllers that go and come back each have walks of their own.
+//! opens, the USB drives with the page "Add" and the Import screen, those
+//! that hold an update with the System update stage, home's profile button
+//! with the Profiles screen, the options of a game, the first boot, the
+//! installer, a critical battery, the idle timers, over Profiles and "Who's
+//! playing?" too, and the controllers that go and come back each have walks of
+//! their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
@@ -69,7 +70,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 78] = [
+const IMPLEMENTED: [&str; 80] = [
     CONTROLLER_PAGE,
     CONTROLLER_TEST,
     PLAYER_ORDER,
@@ -82,6 +83,8 @@ const IMPLEMENTED: [&str; 78] = [
     JOINING,
     JOIN_FAILED,
     ABOUT,
+    ADD,
+    TRANSFERS,
     ADD_PROFILE,
     LANGUAGE,
     DATE_AND_TIME,
@@ -1597,8 +1600,8 @@ const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
 );
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
-/// Import, opened from the system row.
-const IMPORT_OPEN: [Symbol; 2] = [Symbol::Move(Direction::Down), Symbol::A];
+/// Import, opened from the page "Add".
+const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
 /// The copy of the games of a drive, but for one that does not fit.
 const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
 const IMPORT_SUSPENDED: [Symbol; SUSPENDED.len() + IMPORT_COPIES.len()] =
@@ -1771,6 +1774,8 @@ const INSTALLER_CONFIRM: &str = "Installer: Confirm";
 const INSTALLER_INSTALLING: &str = "Installer: Installing";
 const INSTALLER_DONE: &str = "Installer: Done";
 const INSTALLER_FAILED: &str = "Installer: Failed";
+const ADD: &str = "Add";
+const TRANSFERS: &str = "Transfers";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
 const IMPORT_COPY: &str = "Import: Copy";
@@ -2434,6 +2439,7 @@ fn view(shell: &Shell) -> View {
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
+        Screen::Add => add_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -2947,6 +2953,36 @@ fn zones_view(shell: &Shell, lists: &ZoneLists) -> View {
     }
 }
 
+/// The page "Add", or its list of transfers.
+fn add_view(shell: &Shell) -> View {
+    let (node, elements, focus) = match shell.add_focus() {
+        Some(focus) => {
+            let rows = shell.add_rows();
+            let elements = rows.iter().map(|row| {
+                Element::named(
+                    "row",
+                    match row {
+                        AddRow::Transfers => "Transfers",
+                        AddRow::UsbDrive => "USB drive",
+                    },
+                )
+            });
+            let focus = rows.iter().position(|&row| row == focus);
+            (ADD, elements.collect(), focus)
+        }
+        None => (
+            TRANSFERS,
+            vec![Element::listed("transfer", 0, false)],
+            Some(0),
+        ),
+    };
+    View {
+        node,
+        focus: focus.and_then(|focus: usize| elements.get(focus).cloned()),
+        elements,
+    }
+}
+
 fn import_view(import: &Import) -> View {
     let help = || vec![Element::named("button", "How to prepare the drive")];
     let (node, elements) = match import.step() {
@@ -3009,14 +3045,14 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
                 })
                 .collect();
             let focus = match shell.home.system_focus {
-                Some(SystemButton::Import) => elements.len(),
+                Some(SystemButton::Add) => elements.len(),
                 Some(SystemButton::Settings) => elements.len() + 1,
                 Some(SystemButton::Power) => elements.len() + 2,
                 Some(SystemButton::Profile) => elements.len() + 3,
                 None => shell.home.recent_focus,
             };
             elements.extend(
-                ["Import", "Settings", "Power", "Profile"].map(|button| Element {
+                ["Add", "Settings", "Power", "Profile"].map(|button| Element {
                     inner: true,
                     ..Element::named("button", button)
                 }),
@@ -4459,6 +4495,7 @@ impl State {
             time_zone,
             chosen_zone,
             chosen_language,
+            add,
             import,
             profiles,
             who_plays,
@@ -4672,6 +4709,7 @@ impl State {
         (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
+        add.hash(&mut hasher);
         // The world tells the rest of the import.
         let read = self.read_drive().and_then(|drive| self.place(drive));
         (import.step(), read).hash(&mut hasher);
@@ -6493,6 +6531,23 @@ fn step(
     }
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
+    }
+    // The last transfer ended: the list closes. Under an import that it opened,
+    // it alone leaves the stack.
+    if state.world.copying.is_some() && next.world.copying.is_none() {
+        let stack = &mut outcome.stack;
+        let list = stack.iter().position(|entry| entry.node == TRANSFERS);
+        match list {
+            Some(list)
+                if stack[list + 1..]
+                    .iter()
+                    .any(|entry| entry.node.starts_with("Import: ")) =>
+            {
+                stack.remove(list);
+            }
+            Some(_) => later.push(Happening::OpenersGone(&[TRANSFERS])),
+            None => {}
+        }
     }
     for happening in later {
         let later = Expect {

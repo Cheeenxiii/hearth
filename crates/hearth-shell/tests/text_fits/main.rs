@@ -231,7 +231,7 @@ fn home(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Right; 2]);
     check.companion(&mut console, "companion with a game never played");
     console.press(Action::Down);
-    check.home(&mut console, "RecentView", "home on Import");
+    check.home(&mut console, "RecentView", "home on Add");
     console.press(Action::Right);
     check.home(&mut console, "RecentView", "home on Settings");
 
@@ -899,12 +899,19 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
 fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     let open = |games| -> Result<Console> {
         let mut console = Console::new(games, scale)?;
-        console.presses(&[Action::Down, Action::Accept]);
+        console.presses(&[Action::Down, Action::Accept, Action::Accept]);
         Ok(console)
     };
     let (drive, scan) = (DriveId(1), ScanId(1));
     let found = found(scan)?;
     let scanned = |found| Report::Scanned { drive, scan, found };
+
+    let mut console = open(1)?;
+    console.press(Action::Back);
+    check.home(&mut console, "AddView", "the origins of games");
+    console.plug(1);
+    console.import(scanned(Some(Arc::clone(&found))));
+    check.home(&mut console, "AddView", "the origins of games with a drive");
 
     let mut console = open(1)?;
     check.home(&mut console, "ImportView", "import without a drive");
@@ -946,11 +953,20 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     console.import(Report::FreeSpace(STORAGE_RESERVE));
     check.home(&mut console, "ImportChoice", "import without room");
 
-    // Every game, as the scan chose them, then what became of them.
-    let copy = || -> Result<Console> {
+    // Every game, as the scan chose them, or one of them; then what became of them.
+    let copy = |only: Option<&str>| -> Result<Console> {
         let mut console = open(1)?;
         console.plug(1);
         console.import(scanned(Some(Arc::clone(&found))));
+        for game in &found.contents.games {
+            console.press(Action::Down);
+            if only.is_some_and(|title| title != game.title()) && !game.already_on_console() {
+                console.press(Action::Accept);
+            }
+        }
+        for _ in &found.contents.games {
+            console.press(Action::Up);
+        }
         console.press(Action::Accept);
         console.import(Report::Copying { index: 0 });
         for copied in [0, 123_456_789, 734_003_200] {
@@ -963,10 +979,22 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
         }
         Ok(console)
     };
-    let mut console = copy()?;
+    let mut console = copy(None)?;
     check.home(&mut console, "ImportView", "import copying");
+    console.presses(&[Action::Back, Action::Up]);
+    check.home(
+        &mut console,
+        "AddView",
+        "the origins of games during a copy",
+    );
+    console.press(Action::Accept);
+    check.home(&mut console, "AddView", "the transfers");
+    console.press(Action::Accept);
     console.press(Action::Accept);
     check.home(&mut console, "StopImportDialog", "import stopping");
+    let mut console = copy(Some(GAME))?;
+    console.presses(&[Action::Back, Action::Up, Action::Accept]);
+    check.home(&mut console, "AddView", "the transfer of one game");
     let refused: Vec<NotImported> = found.contents.refused.clone();
     for (scene, end, not_imported) in [
         ("import done", ImportEnd::Completed, refused),
@@ -982,7 +1010,7 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
             Vec::new(),
         ),
     ] {
-        let mut console = copy()?;
+        let mut console = copy(None)?;
         console.import(Report::Finished(ImportReport {
             end,
             imported: Vec::new(),
