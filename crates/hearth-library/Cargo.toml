@@ -11,6 +11,7 @@ publish.workspace = true
 chd = { version = "0.4", default-features = false, features = ["std", "cd_full", "verify_block_crc"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 hearth-games = { path = "../hearth-games" }
+png = "0.18"
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
@@ -20,6 +21,7 @@ thiserror.workspace = true
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 tracing.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 libc = "0.2"

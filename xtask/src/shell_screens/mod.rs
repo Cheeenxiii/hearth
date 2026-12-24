@@ -558,7 +558,12 @@ impl Session<'_> {
                 "focus on the game with a cover",
             )?;
             failures.extend(layout.check_title(&covered, fixture::COVERED, tiles, true));
-            failures.extend(layout.check_cover(&covered, fixture::COVERED, fixture::COVER_HALVES));
+            failures.extend(layout.check_cover(
+                &covered,
+                fixture::COVERED,
+                fixture::COVER_HALVES,
+                fixture::COVER_PAPER,
+            ));
             press(plumber, "ui_left")?;
         }
 

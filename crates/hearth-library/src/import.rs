@@ -24,8 +24,9 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
+use crate::band::{self, Trim};
 use crate::catalog::Catalog;
-use crate::cover::ArtFormat;
+use crate::cover::{self, ArtFormat};
 use crate::discs;
 use crate::format::GameFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
@@ -110,7 +111,7 @@ pub(crate) struct Staged {
     pub data: Vec<[u8; 32]>,
     /// Of its first data file, which the catalog knows it by.
     pub sha1: [u8; 20],
-    pub cover: Option<ArtFormat>,
+    pub cover: Option<cover::Stored>,
     pub staging: Staging,
 }
 
@@ -348,9 +349,13 @@ impl Library {
                 .title(format.system, &sha1)
                 .unwrap_or_else(|| candidate.title().to_owned()),
         };
-        let cover = match on_console.as_ref().and_then(|game| game.cover.as_deref()) {
-            Some(kept) => staging.keep_cover(kept, cover)?,
-            None => cover,
+        let cover = match &on_console {
+            Some(Game {
+                cover: Some(kept),
+                cover_trim,
+                ..
+            }) => staging.keep_cover(kept, *cover_trim, cover)?,
+            _ => cover,
         };
         let game = Installed {
             id,
@@ -445,9 +450,15 @@ impl Staging {
         sync_dir(&self.path)
     }
 
-    /// Copies `kept`, the cover of the game that this one completes, in place of `cover`,
-    /// the one staged. One that cannot be opened leaves the game with the other.
-    fn keep_cover(&self, kept: &Path, cover: Option<ArtFormat>) -> io::Result<Option<ArtFormat>> {
+    /// Copies `kept`, the cover of the game that this one completes, which leaves `trim` out,
+    /// in place of `cover`, the one staged. One that cannot be opened leaves the game with the
+    /// other.
+    fn keep_cover(
+        &self,
+        kept: &Path,
+        trim: Trim,
+        cover: Option<cover::Stored>,
+    ) -> io::Result<Option<cover::Stored>> {
         let Some((name, art)) = kept
             .file_name()
             .and_then(|name| Some((name, ArtFormat::of_name(name.to_str()?)?)))
@@ -462,12 +473,12 @@ impl Staging {
             }
         };
         if let Some(cover) = cover {
-            fs::remove_file(self.path.join(cover.file_name()))?;
+            fs::remove_file(self.path.join(cover.art.file_name()))?;
         }
         let mut copy = File::create_new(self.path.join(name))?;
         io::copy(&mut source, &mut copy)?;
         copy.sync_all()?;
-        Ok(Some(art))
+        Ok(Some(cover::Stored { art, trim }))
     }
 
     /// Swaps the staging directory with `place`, in one step.
@@ -604,7 +615,7 @@ pub(crate) fn install_cover(
     candidate: &Candidate,
     archive: Option<&mut Archive>,
     staging: &Path,
-) -> Result<Option<ArtFormat>, CopyFailure> {
+) -> Result<Option<cover::Stored>, CopyFailure> {
     let Some(cover) = &candidate.cover else {
         return Ok(None);
     };
@@ -624,7 +635,10 @@ pub(crate) fn install_cover(
     let mut file = File::create_new(path).map_err(CopyFailure::Write)?;
     file.write_all(&bytes).map_err(CopyFailure::Write)?;
     file.sync_all().map_err(CopyFailure::Write)?;
-    Ok(Some(cover.art))
+    Ok(Some(cover::Stored {
+        art: cover.art,
+        trim: band::trim(candidate.format.system, cover.art, &bytes),
+    }))
 }
 
 fn is_storage_full(error: &io::Error) -> bool {

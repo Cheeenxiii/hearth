@@ -11,5 +11,6 @@ GameTile {
     implicitHeight: width
     name: ""
     cover: game >= 0 ? shell.titleCover(game) : ""
+    coverPart: shell.titleCoverPart(game)
     showsTitle: false
 }

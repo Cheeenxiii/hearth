@@ -20,7 +20,7 @@ use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{
     ItemDataRole, QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap,
-    QMapPair_QString_QVariant, QString, QStringList, QUrl, QVariant,
+    QMapPair_QString_QVariant, QRectF, QString, QStringList, QUrl, QVariant,
 };
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
@@ -29,7 +29,7 @@ use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
 };
-use hearth_library::{Candidate, Game, NotImported, Play, Profile, ProfileName, Reason};
+use hearth_library::{Candidate, Game, NotImported, Play, Profile, ProfileName, Reason, Trim};
 use hearth_wireless::{bluetooth, network};
 use tracing::{debug, error, info};
 
@@ -68,7 +68,14 @@ pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 5] = ["game", "name", "cover", "playSeconds", "lastPlayed"];
+const ROLES: [&str; 6] = [
+    "game",
+    "name",
+    "cover",
+    "coverPart",
+    "playSeconds",
+    "lastPlayed",
+];
 
 /// What runs the effects outside the interface.
 pub struct Services {
@@ -800,6 +807,14 @@ impl ShellController {
 
     pub(crate) fn title_cover(&self, game: i32) -> QUrl {
         self.title(game).map(cover_url).unwrap_or_default()
+    }
+
+    pub(crate) fn title_cover_part(&self, game: i32) -> QRectF {
+        shown_part(
+            self.title(game)
+                .map(|title| title.cover_trim)
+                .unwrap_or_default(),
+        )
     }
 
     pub(crate) fn avatar_tabs(&self) -> QStringList {
@@ -1893,8 +1908,9 @@ impl ShellController {
             0 => QVariant::from(&game),
             1 => QVariant::from(&QString::from(title.title.as_str())),
             2 => QVariant::from(&cover_url(title)),
-            3 => QVariant::from(&self.play(game).play_time.as_secs()),
-            4 => self
+            3 => QVariant::from(&shown_part(title.cover_trim)),
+            4 => QVariant::from(&self.play(game).play_time.as_secs()),
+            5 => self
                 .play(game)
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))
@@ -2790,6 +2806,13 @@ fn cover_url(game: &Game) -> QUrl {
         .and_then(|cover| cover.to_str())
         .map(|cover| QUrl::from_local_file(&QString::from(cover)))
         .unwrap_or_default()
+}
+
+/// What shows of a cover that leaves `trim` out, in shares of its size.
+fn shown_part(trim: Trim) -> QRectF {
+    let [left, top, right, bottom] =
+        [trim.left, trim.top, trim.right, trim.bottom].map(|side| f64::from(side) / 1000.0);
+    QRectF::new(left, top, 1.0 - left - right, 1.0 - top - bottom)
 }
 
 /// Labels of a later protocol version are unknown: hints fall back to

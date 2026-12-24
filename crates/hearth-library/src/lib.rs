@@ -11,6 +11,7 @@
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
+mod band;
 mod catalog;
 mod chd;
 mod cover;
@@ -32,6 +33,7 @@ mod scan;
 mod title;
 mod windows;
 
+pub use band::Trim;
 pub use chd::{DISC_READER, read_disc};
 pub use format::{PACKAGE_EXTENSION, extensions};
 pub use import::{ImportEnd, ImportEvent, ImportReport, STORAGE_RESERVE};

@@ -56,9 +56,18 @@ const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
 
 /// The game with a cover, by its place in [`TITLES`] and in the recent row.
 pub const COVERED: usize = 1;
-/// The colours of the two halves of its cover, twice as wide as high.
+/// The colours of the two halves of what shows of its cover, the front of a
+/// box: the square at the top, right of the band with the name of a console.
 pub const COVER_HALVES: [[u8; 3]; 2] = [[0xc0, 0x40, 0x40], [0x40, 0x40, 0xc0]];
-const COVER_SIZE: (u32, u32) = (2400, 1200);
+const COVER_SIDE: usize = 2400;
+const COVER_BAND: usize = COVER_SIDE / 4;
+/// Pixels of a hundredth of the width of the cover.
+const COVER_HUNDREDTH: usize = COVER_SIDE / 100;
+/// The paper of the band.
+pub const COVER_PAPER: [u8; 3] = [0xc8, 0xc8, 0xcd];
+/// Its letters, and the foot of the cover, below what shows.
+const COVER_INK: [u8; 3] = [0x1e, 0x1e, 0x78];
+const COVER_FOOT: [u8; 3] = [0x40, 0xc0, 0x40];
 /// The game that is slow to open, by its place in [`TITLES`] and in the
 /// recent row: its content ends as the test core expects of one.
 pub const SLOW: usize = 2;
@@ -189,13 +198,30 @@ pub fn update_drive(data: &Path) -> Result<PathBuf> {
 }
 
 fn write_cover(path: &Path) -> Result<()> {
-    let (width, height) = COVER_SIZE;
-    let mut cover = png::Encoder::new(File::create(path)?, width, height);
+    let side = u32::try_from(COVER_SIDE)?;
+    let mut cover = png::Encoder::new(File::create(path)?, side, side);
     cover.set_color(png::ColorType::Rgb);
-    let half = usize::try_from(width / 2)?;
-    let row = COVER_HALVES.map(|colour| colour.repeat(half)).concat();
+    let shown = COVER_SIDE - COVER_BAND;
+    let rows = (0..COVER_SIDE).flat_map(|y| {
+        // Lines two hundredths high stand for the letters.
+        let is_line = (y / (2 * COVER_HUNDREDTH)).is_multiple_of(2);
+        let letters = if is_line { COVER_INK } else { COVER_PAPER };
+        let [left, right] = if y < shown {
+            COVER_HALVES
+        } else {
+            [COVER_FOOT; 2]
+        };
+        [
+            COVER_PAPER.repeat(5 * COVER_HUNDREDTH),
+            letters.repeat(10 * COVER_HUNDREDTH),
+            COVER_PAPER.repeat(COVER_BAND - 15 * COVER_HUNDREDTH),
+            left.repeat(shown / 2),
+            right.repeat(shown / 2),
+        ]
+        .concat()
+    });
     cover
         .write_header()?
-        .write_image_data(&row.repeat(usize::try_from(height)?))?;
+        .write_image_data(&rows.collect::<Vec<_>>())?;
     Ok(())
 }

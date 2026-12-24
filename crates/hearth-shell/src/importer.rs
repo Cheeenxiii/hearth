@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use hearth_games::SystemId;
 use hearth_library::{
-    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
+    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library, Trim,
 };
 use tracing::{error, info, warn};
 
@@ -98,15 +98,18 @@ impl Finds {
     }
 
     /// The image file of the cover of the game at `index` in the scan
-    /// `scan`; none without one, or once another scan replaced that one.
-    /// Reads the drive.
-    pub fn cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
+    /// `scan`, and what it leaves out when it shows; none without one, or
+    /// once another scan replaced that one. Reads the drive.
+    pub fn cover(&self, scan: ScanId, index: usize) -> Option<(Vec<u8>, Trim)> {
         let found = self
             .lock()
             .values()
             .find(|found| found.scan == scan)
             .cloned()?;
-        found.contents.games.get(index)?.read_cover()
+        let game = found.contents.games.get(index)?;
+        let image = game.read_cover()?;
+        let trim = game.cover_trim(&image);
+        Some((image, trim))
     }
 }
 

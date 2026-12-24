@@ -13,6 +13,18 @@ use hearth_system::service::notify_watchdog;
 
 #[cxx::bridge(namespace = "hearth")]
 mod ffi {
+    /// A cover on a USB drive.
+    struct DriveCover {
+        /// Its image file; empty without one.
+        file: Vec<u8>,
+        /// What it leaves out on each side when it shows, in thousandths of
+        /// its size.
+        left: u16,
+        top: u16,
+        right: u16,
+        bottom: u16,
+    }
+
     // SAFETY: the declarations match cpp/shell_host.h.
     unsafe extern "C++" {
         include!("hearth-shell/shell_host.h");
@@ -41,10 +53,9 @@ mod ffi {
         /// The games found on USB drives.
         type Finds;
 
-        /// The image file of the cover of the game at `position` in the scan
-        /// `scan`; empty without one.
+        /// The cover of the game at `position` in the scan `scan`.
         #[cxx_name = "cover"]
-        fn cover_file(self: &Finds, scan: u32, position: u32) -> Vec<u8>;
+        fn drive_cover(self: &Finds, scan: u32, position: u32) -> DriveCover;
 
         /// On each tick of the watchdog timer.
         #[cxx_name = "notifyWatchdog"]
@@ -53,11 +64,18 @@ mod ffi {
 }
 
 impl Finds {
-    fn cover_file(&self, scan: u32, position: u32) -> Vec<u8> {
-        usize::try_from(position)
+    fn drive_cover(&self, scan: u32, position: u32) -> ffi::DriveCover {
+        let (file, trim) = usize::try_from(position)
             .ok()
             .and_then(|position| self.cover(ScanId(scan), position))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        ffi::DriveCover {
+            file,
+            left: trim.left,
+            top: trim.top,
+            right: trim.right,
+            bottom: trim.bottom,
+        }
     }
 }
 

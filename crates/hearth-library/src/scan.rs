@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use hearth_games::SystemId;
 use tracing::{debug, warn};
 
+use crate::band::{self, Trim};
 use crate::chd::DiscReader;
 use crate::cover::{ArtFormat, Cover, Images};
 use crate::disc::Image;
@@ -135,6 +136,14 @@ impl Candidate {
                 |error| debug!(path = %self.path().display(), %error, "cannot read a cover"),
             )
             .ok()
+    }
+
+    /// What `image`, the cover that [`Candidate::read_cover`] gave, leaves out when it shows.
+    /// Decodes it: call it off the UI thread.
+    pub fn cover_trim(&self, image: &[u8]) -> Trim {
+        self.cover.as_ref().map_or(Trim::default(), |cover| {
+            band::trim(self.format.system, cover.art, image)
+        })
     }
 
     pub fn file_name(&self) -> FileName {

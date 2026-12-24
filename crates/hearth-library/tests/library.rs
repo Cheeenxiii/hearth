@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use hearth_games::{GameId, ProfileId, SystemId};
 use hearth_library::{
     Candidate, DISC_READER, DriveContents, ImportEnd, ImportEvent, ImportReport, Interrupt,
-    Interruption, Library, Play, Reason,
+    Interruption, Library, Play, Reason, Trim,
 };
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
@@ -24,6 +24,7 @@ use zip::{CompressionMethod, ZipWriter};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const SYSTEMS: &[SystemId] = &[
+    SystemId::Gb,
     SystemId::Gba,
     SystemId::Nes,
     SystemId::Snes,
@@ -31,7 +32,7 @@ const SYSTEMS: &[SystemId] = &[
     SystemId::N3ds,
 ];
 
-/// The headers of a 64 by 64 PNG image, all the library reads of a cover.
+/// The headers of a 64 by 64 PNG image, enough for a cover that shows whole.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40\x08\x06\0\0\0\0\0\0\0\
                      \0\0\0\0IDAT\0\0\0\0";
 
@@ -568,6 +569,99 @@ fn images_beside_games_on_the_drive_are_their_covers() -> TestResult {
     Ok(())
 }
 
+/// The front of a Game Boy box with a band along its left side, in plain colours.
+const BAND: &[u8] = include_bytes!("covers/band.jpg");
+
+const WITHOUT_BAND: Trim = Trim {
+    left: 210,
+    top: 0,
+    right: 0,
+    bottom: 0,
+};
+
+#[test]
+fn a_cover_shows_without_the_band_that_its_file_keeps() -> TestResult {
+    let console = Console::new()?;
+    console.put("Land.gb", b"land")?;
+    let image = console.put("Land.jpg", BAND)?;
+    console.put("Contra.nes", b"contra")?;
+    console.put("Contra.jpg", BAND)?;
+
+    let contents = console.scan()?;
+    let trims: Vec<_> = contents
+        .games
+        .iter()
+        .map(|game| (game.title(), game.cover_trim(BAND)))
+        .collect();
+    assert_eq!(trims, [("Contra", Trim::default()), ("Land", WITHOUT_BAND)]);
+    console.import(&contents.games);
+    let land = console.library.game(&id_of(b"land"))?.ok_or("land")?;
+    assert_eq!(land.cover_trim, WITHOUT_BAND);
+    assert_eq!(fs::read(land.cover.as_ref().ok_or("cover")?)?, BAND);
+    assert_eq!(fs::read(image)?, BAND);
+    let contra = console.library.game(&id_of(b"contra"))?.ok_or("contra")?;
+    assert_eq!(contra.cover_trim, Trim::default());
+
+    let console = console.reopen_after(|_| Ok(()))?;
+    assert_eq!(console.library.games()?, [contra, land]);
+    Ok(())
+}
+
+#[test]
+fn a_game_imported_again_shows_as_its_new_cover_does() -> TestResult {
+    let console = Console::new()?;
+    console.put("Land.gb", b"land")?;
+    let image = console.put("Land.jpg", BAND)?;
+    console.import_all()?;
+    let trim = || -> Result<Trim, Box<dyn std::error::Error>> {
+        let land = console.library.game(&id_of(b"land"))?.ok_or("land")?;
+        Ok(land.cover_trim)
+    };
+    assert_eq!(trim()?, WITHOUT_BAND);
+
+    console.library.remove(&id_of(b"land"))?;
+    fs::write(image, JPEG)?;
+    console.import_all()?;
+    assert_eq!(trim()?, Trim::default());
+    Ok(())
+}
+
+#[test]
+fn a_side_of_a_trim_that_is_damaged_is_shown() -> TestResult {
+    for (damage, trim) in [
+        ("from_left = 1000", Trim::default()),
+        ("from_left = -1", Trim::default()),
+        ("from_top = 70000", WITHOUT_BAND),
+    ] {
+        let console = Console::new()?;
+        console.put("Land.gb", b"land")?;
+        console.put("Land.jpg", BAND)?;
+        console.import_all()?;
+        let console = console.reopen_after(|root| {
+            Ok(database(root)?.execute_batch(&format!("UPDATE cover_trims SET {damage}"))?)
+        })?;
+        let land = console.library.game(&id_of(b"land"))?.ok_or("land")?;
+        assert!(land.cover.is_some());
+        assert_eq!(land.cover_trim, trim, "{damage}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cover_that_an_older_version_replaced_shows_whole() -> TestResult {
+    let console = Console::new()?;
+    console.put("Land.gb", b"land")?;
+    console.put("Land.jpg", BAND)?;
+    console.import_all()?;
+    // It writes the game anew and knows nothing of the trim.
+    let console = console.reopen_after(|root| {
+        Ok(database(root)?.execute_batch("UPDATE games SET added = added + 60")?)
+    })?;
+    let land = console.library.game(&id_of(b"land"))?.ok_or("land")?;
+    assert_eq!(land.cover_trim, Trim::default());
+    Ok(())
+}
+
 #[test]
 fn images_in_zip_archives_and_beside_them_are_covers() -> TestResult {
     let console = Console::new()?;
@@ -1043,11 +1137,11 @@ fn a_lost_database_never_deletes_games() -> TestResult {
 #[test]
 fn games_the_catalog_knows_survive_a_lost_database() -> TestResult {
     let console = Console::new()?;
-    console.put("a.sfc", b"a")?;
-    console.put("a.png", PNG)?;
+    console.put("a.gb", b"a")?;
+    console.put("a.jpg", BAND)?;
     console.put("b.sfc", b"b")?;
     fs::write(
-        console.catalog.join("snes.dat"),
+        console.catalog.join("gb.dat"),
         dat_entry("Known Game (USA)", b"a"),
     )?;
     console.import_all()?;
@@ -1063,7 +1157,7 @@ fn games_the_catalog_knows_survive_a_lost_database() -> TestResult {
         added: written,
         ..before
     };
-    assert!(recovered.cover.is_some());
+    assert_eq!(recovered.cover_trim, WITHOUT_BAND);
     assert_eq!(console.library.games()?, [recovered]);
     console.import_all()?;
     assert_eq!(console.titles()?, ["Known Game", "b"]);
@@ -1577,7 +1671,7 @@ fn a_database_of_a_newer_version_is_never_set_aside() -> TestResult {
             ))
         };
         database(root)?
-            .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 3;")?;
+            .execute_batch("CREATE TABLE future (name TEXT) STRICT; PRAGMA user_version = 4;")?;
         rewrite("(name TEXT) STRICT", "(name TEXT) TIMELESS")?;
         let before = fs::read(root.join("library.sqlite"))?;
         assert!(open(root, root).is_err());
@@ -1695,7 +1789,7 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
         db.execute_batch(
             "ALTER TABLE games ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
              CREATE TABLE collections (name TEXT PRIMARY KEY) STRICT;
-             PRAGMA user_version = 3;",
+             PRAGMA user_version = 4;",
         )?;
         db.execute(
             "INSERT INTO games (id, system, title, extension, size, added, installed)
@@ -1718,7 +1812,7 @@ fn rows_written_by_a_newer_version_survive_a_rollback() -> TestResult {
         )?;
         assert!(installed);
         let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         Ok(())
     })?;
     Ok(())

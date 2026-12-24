@@ -100,6 +100,7 @@ Item {
             required property int game
             required property string name
             required property url cover
+            required property rect coverPart
             readonly property bool launched: game === root.shell.launchedGame
 
             z: tile.focused || launched ? 1 : 0
@@ -122,6 +123,7 @@ Item {
                 metrics: root.metrics
                 name: cell.name
                 cover: cell.cover
+                coverPart: cell.coverPart
                 titleStyle: UiText.Label
                 paused: cell.game === root.shell.suspendedGame && !cell.launched
                 spinner: cell.game === root.shell.spinnerGame

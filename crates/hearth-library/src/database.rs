@@ -16,10 +16,14 @@ use crate::library::{Result, sync_dir};
 /// Version of the database schema this version writes. Schema changes are additive (new
 /// tables, new columns with defaults) and in SQL the SQLite of the previous version parses,
 /// so that a version rolled back to reads and writes a database a newer version created.
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 
 /// `disc_files` keeps the SHA-256 of the data files of a game on discs in one value, so that
 /// damage never leaves a part of them, which another set would complete.
+///
+/// `cover_trims` has a row for each cover that is not shown whole, in thousandths of its size.
+/// The row is of the import that `game_added` tells, the `added` of its game then: a version
+/// without this table that imports the game again, with another cover, leaves the row behind.
 ///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for
@@ -45,6 +49,14 @@ CREATE TABLE IF NOT EXISTS sources (
 CREATE TABLE IF NOT EXISTS disc_files (
     game TEXT PRIMARY KEY REFERENCES games (id),
     digests BLOB NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS cover_trims (
+    game TEXT PRIMARY KEY REFERENCES games (id),
+    game_added INTEGER NOT NULL,
+    from_left INTEGER NOT NULL,
+    from_top INTEGER NOT NULL,
+    from_right INTEGER NOT NULL,
+    from_bottom INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE IF NOT EXISTS kept_files (
     copy TEXT NOT NULL,
@@ -94,6 +106,10 @@ const TABLES: &[Table] = &[
     Table {
         name: "disc_files",
         columns: "game, digests",
+    },
+    Table {
+        name: "cover_trims",
+        columns: "game, game_added, from_left, from_top, from_right, from_bottom",
     },
     Table {
         name: "kept_files",

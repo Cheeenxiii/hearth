@@ -178,6 +178,7 @@ pub(crate) mod tests {
     use std::time::{Duration, SystemTime};
 
     use hearth_games::{InvalidGameId, SystemId};
+    use hearth_library::Trim;
 
     use super::*;
 
@@ -190,6 +191,7 @@ pub(crate) mod tests {
             content: PathBuf::from(format!("/library/games/{index:04}/game.gba")),
             content_dir: None,
             cover: None,
+            cover_trim: Trim::default(),
             size: 0,
             added: SystemTime::UNIX_EPOCH,
         })

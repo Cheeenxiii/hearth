@@ -4,12 +4,14 @@
 //!
 //! A cover is checked before it is shown or installed: a PNG or JPEG image of at most
 //! [`COVER_LIMIT`] bytes, no side over [`SIDE_LIMIT`] pixels, not animated, and a JPEG of
-//! at most [`SCAN_LIMIT`] scans. Only the structure is read; decoding is the shell's.
+//! at most [`SCAN_LIMIT`] scans. Only the structure is read for this; `band`
+//! decodes the covers of some systems, and the shell those it shows.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 
+use crate::band::Trim;
 use crate::files::At;
 use crate::format;
 use crate::package::{Archive, PackageError};
@@ -64,12 +66,17 @@ impl ArtFormat {
     /// Whether `bytes` are a still image of this format, no side of which is zero or
     /// over [`SIDE_LIMIT`].
     pub(crate) fn accepts(self, bytes: &[u8]) -> bool {
+        self.size(bytes).is_some()
+    }
+
+    /// The width and the height of an image that [`ArtFormat::accepts`], from its headers.
+    pub(crate) fn size(self, bytes: &[u8]) -> Option<(u32, u32)> {
         let size = match self {
             Self::Png => png_size(bytes),
             Self::Jpeg => jpeg_size(bytes),
         };
-        size.is_some_and(|(width, height)| {
-            (1..=SIDE_LIMIT).contains(&width) && (1..=SIDE_LIMIT).contains(&height)
+        size.filter(|(width, height)| {
+            (1..=SIDE_LIMIT).contains(width) && (1..=SIDE_LIMIT).contains(height)
         })
     }
 }
@@ -140,6 +147,13 @@ fn be_u16(bytes: &[u8], at: usize) -> Option<u16> {
 
 fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// A cover in the directory of its game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Stored {
+    pub art: ArtFormat,
+    pub trim: Trim,
 }
 
 /// Where a candidate's cover is, and its format.

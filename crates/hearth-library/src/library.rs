@@ -35,9 +35,10 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 
+use crate::band::{self, Trim};
 use crate::catalog::{self, Catalog};
 use crate::chd::DiscReader;
-use crate::cover::ArtFormat;
+use crate::cover::{self, ArtFormat};
 use crate::database;
 use crate::discs;
 use crate::files::{self, DriveFolder, Found};
@@ -48,7 +49,11 @@ use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
 /// The directory of the files of a game of several, in the game's own.
 pub(crate) const CONTENT_DIR: &str = "content";
 
-const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added";
+const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added, \
+    from_left, from_top, from_right, from_bottom";
+
+/// The games, each with what its cover leaves out.
+const GAMES: &str = "games LEFT JOIN cover_trims ON game = id AND game_added = added";
 
 const PLAY_COLUMNS: &str = "favourite, play_seconds, last_played";
 
@@ -80,6 +85,8 @@ pub struct Game {
     pub content_dir: Option<PathBuf>,
     /// The cover image (PNG or JPEG), when the game came with one.
     pub cover: Option<PathBuf>,
+    /// What the cover leaves out when it shows.
+    pub cover_trim: Trim,
     /// Size of the game's files, in bytes.
     pub size: u64,
     pub added: SystemTime,
@@ -110,7 +117,7 @@ pub(crate) struct Installed<'a> {
     pub extension: &'a str,
     /// For a game of several files, the path of the one the engine opens.
     pub entry: Option<&'a str>,
-    pub cover: Option<ArtFormat>,
+    pub cover: Option<cover::Stored>,
     pub size: u64,
     pub added: SystemTime,
     /// For a game on discs, the digests of its data files.
@@ -180,7 +187,7 @@ impl Library {
     pub fn games(&self) -> Result<Vec<Game>> {
         let db = self.db();
         let mut statement = db.prepare(&format!(
-            "SELECT {GAME_COLUMNS} FROM games WHERE installed = 1"
+            "SELECT {GAME_COLUMNS} FROM {GAMES} WHERE installed = 1"
         ))?;
         let rows = statement.query_map([], |row| decoded(self.game_of_row(row)))?;
         let mut games = Vec::new();
@@ -195,7 +202,7 @@ impl Library {
         Ok(self
             .db()
             .query_row(
-                &format!("SELECT {GAME_COLUMNS} FROM games WHERE id = ?1 AND installed = 1"),
+                &format!("SELECT {GAME_COLUMNS} FROM {GAMES} WHERE id = ?1 AND installed = 1"),
                 [id.to_string()],
                 |row| decoded(self.game_of_row(row)),
             )
@@ -360,7 +367,7 @@ impl Library {
         Ok(self
             .db()
             .query_row(
-                &format!("SELECT {GAME_COLUMNS} FROM games WHERE id = ?1 AND installed = 1"),
+                &format!("SELECT {GAME_COLUMNS} FROM {GAMES} WHERE id = ?1 AND installed = 1"),
                 [id.to_string()],
                 |row| decoded(self.game_of_row(row)),
             )
@@ -483,7 +490,7 @@ impl Library {
         {
             let db = self.db();
             let mut statement =
-                db.prepare(&format!("SELECT {GAME_COLUMNS}, installed FROM games"))?;
+                db.prepare(&format!("SELECT {GAME_COLUMNS}, installed FROM {GAMES}"))?;
             let mut rows = statement.query([])?;
             while let Some(row) = rows.next()? {
                 let Some(game) = decoded(self.game_of_row(row))? else {
@@ -576,6 +583,7 @@ impl Library {
                 .as_deref()
                 .and_then(ArtFormat::of_extension)
                 .map(|art| dir.join(art.file_name())),
+            cover_trim: trim_of_row(row)?,
             size: u64::try_from(size).unwrap_or(0),
             added: from_unix_seconds(row.get("added")?),
         }))
@@ -596,12 +604,29 @@ fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
             game.system.as_str(),
             game.title,
             game.extension,
-            game.cover.map(ArtFormat::extension),
+            game.cover.map(|cover| cover.art.extension()),
             sql_size(game.size),
             unix_seconds(game.added),
             game.entry,
         ],
     )?;
+    db.execute("DELETE FROM cover_trims WHERE game = ?1", [&id])?;
+    if let Some(cover) = game.cover
+        && cover.trim != Trim::default()
+    {
+        let Trim {
+            left,
+            top,
+            right,
+            bottom,
+        } = cover.trim;
+        db.execute(
+            "INSERT INTO cover_trims
+                 (game, game_added, from_left, from_top, from_right, from_bottom)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, unix_seconds(game.added), left, top, right, bottom],
+        )?;
+    }
     db.execute("DELETE FROM disc_files WHERE game = ?1", [&id])?;
     if !game.disc_files.is_empty() {
         db.execute(
@@ -630,6 +655,26 @@ fn content_path(extension: &str, entry: Option<String>) -> PathBuf {
     }
 }
 
+/// What the cover leaves out, from a row of [`GAME_COLUMNS`]. Values that do not decode, or
+/// leave nothing of the cover, count as none.
+fn trim_of_row(row: &Row<'_>) -> rusqlite::Result<Trim> {
+    let side = |name| -> rusqlite::Result<u16> {
+        let side: Option<u16> = decoded(row.get(name))?.flatten();
+        Ok(side.unwrap_or_default())
+    };
+    let trim = Trim {
+        left: side("from_left")?,
+        top: side("from_top")?,
+        right: side("from_right")?,
+        bottom: side("from_bottom")?,
+    };
+    Ok(if trim.leaves_something() {
+        trim
+    } else {
+        Trim::default()
+    })
+}
+
 /// A history from a row of [`PLAY_COLUMNS`]. A value that does not decode counts as none.
 fn play_of_row(row: &Row<'_>) -> rusqlite::Result<Play> {
     let play_seconds: i64 = decoded(row.get("play_seconds"))?.unwrap_or_default();
@@ -645,7 +690,7 @@ fn play_of_row(row: &Row<'_>) -> rusqlite::Result<Play> {
 struct Unrecorded {
     format: GameFormat,
     title: String,
-    cover: Option<ArtFormat>,
+    cover: Option<cover::Stored>,
     size: u64,
     /// When the game file was written.
     added: SystemTime,
@@ -667,7 +712,7 @@ impl Unrecorded {
             };
             match format::stem(name) {
                 "game" => game = format::file_type(name).map(|kind| (kind, name.to_owned())),
-                "cover" => cover = ArtFormat::of_name(name),
+                "cover" => cover = ArtFormat::of_name(name).map(|art| (art, entry.path())),
                 _ => {}
             }
         }
@@ -707,6 +752,16 @@ impl Unrecorded {
             }
             return Ok(None);
         };
+        let cover = cover.map(|(art, path)| cover::Stored {
+            art,
+            trim: match fs::read(path) {
+                Ok(image) => band::trim(format.system, art, &image),
+                Err(error) => {
+                    warn!(path = %dir.display(), %error, "cannot read the cover of a game");
+                    Trim::default()
+                }
+            },
+        });
         Ok(Some(Self {
             format,
             title,

@@ -619,9 +619,16 @@ impl Home {
         failures
     }
 
-    /// The cover of the tile `tile`, in two halves of one colour each, fills
-    /// the tile to its edges, cropped, and is sharp where they meet.
-    pub fn check_cover(&self, frame: &Frame, tile: usize, halves: [[u8; 3]; 2]) -> Vec<String> {
+    /// What shows of the cover of the tile `tile`, in two halves of one colour
+    /// each, fills the tile to its edges, and is sharp where they meet. Nothing shows of the
+    /// band it leaves out, in the colour `band`.
+    pub fn check_cover(
+        &self,
+        frame: &Frame,
+        tile: usize,
+        halves: [[u8; 3]; 2],
+        band: [u8; 3],
+    ) -> Vec<String> {
         let left = self.tile_left(tile, 0) + INSET;
         let right = left + self.px(HOME_TILE) - 2.0 * INSET;
         let y = self.row_middle();
@@ -630,6 +637,22 @@ impl Home {
             if frame.is(x, y, half) != Some(true) {
                 failures.push(format!("the cover of tile {tile} is not at x = {x:.0}"));
             }
+        }
+        // The tile with the focus is larger than its slot.
+        let around = self.px(HOME_TILE_GAP);
+        if (((left - around) as u32)..right as u32)
+            .any(|x| frame.is(f64::from(x), y, band) == Some(true))
+        {
+            failures.push(format!("the cover of tile {tile} shows its band"));
+        }
+        let bottom = self.system_row_top() - self.px(HOME_ROW_GAP) - INSET;
+        if frame.is(
+            (left + right) / 2.0 - self.px(HOME_TILE / 4.0),
+            bottom,
+            halves[0],
+        ) != Some(true)
+        {
+            failures.push(format!("the cover of tile {tile} is not at its bottom"));
         }
         let blurred = (left as u32..right as u32)
             .filter_map(|x| frame.colour(f64::from(x), y))

@@ -12,6 +12,8 @@ Rectangle {
     required property string name
     // Empty for a game without a cover.
     property url cover
+    // The part of the cover that shows, in shares of its size.
+    property rect coverPart: Qt.rect(0, 0, 1, 1)
     // The longest side a larger cover is read at. The same for every tile of
     // a window by default, so that they share one reading of a cover: at twice
     // the side of home's tiles, a cover up to twice as long as wide is still
@@ -21,8 +23,8 @@ Rectangle {
     property bool paused: false
     property bool spinner: false
     property bool showsTitle: true
-    // Width over height of the cover; 1 without one.
-    readonly property real coverRatio: art.drawn ? art.implicitWidth / Math.max(1, art.implicitHeight) : 1
+    // Width over height of what shows of the cover; 1 without one.
+    readonly property real coverRatio: art.drawn ? art.partWidth / art.partHeight : 1
     property int titleStyle: UiText.Heading
     // Whether the cover is on its way.
     readonly property bool loading: art.status === Image.Loading
@@ -43,6 +45,9 @@ Rectangle {
         // Whether there is a cover to draw, an earlier reading included.
         readonly property bool drawn: implicitWidth > 0 && status !== Image.Error
 
+        readonly property real partWidth: Math.max(1, implicitWidth * root.coverPart.width)
+        readonly property real partHeight: Math.max(1, implicitHeight * root.coverPart.height)
+
         // Read again at another size, a cover stays until the new reading is
         // there; another game's goes at once.
         onWantedChanged: {
@@ -58,18 +63,23 @@ Rectangle {
     }
 
     // The cover fills the tile's rounded rectangle. A fill item is drawn at its
-    // own size; the transform scales it to cover the tile, and centres it.
+    // own size; the transform scales it so that what shows of it covers the
+    // tile, and centres it. The front of a box, which shows without its band,
+    // keeps its top instead, where its title is.
     Shape {
         anchors.fill: parent
         visible: art.drawn
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            readonly property real fill: Math.max(root.width / Math.max(1, art.implicitWidth), root.height / Math.max(1, art.implicitHeight))
+            readonly property real fill: Math.max(root.width / art.partWidth, root.height / art.partHeight)
+            readonly property bool isBox: root.coverPart.width < 1 || root.coverPart.height < 1
+            readonly property real left: (root.width - art.partWidth * fill) / 2 - art.implicitWidth * root.coverPart.x * fill
+            readonly property real top: (isBox ? 0 : (root.height - art.partHeight * fill) / 2) - art.implicitHeight * root.coverPart.y * fill
 
             strokeWidth: -1
             fillItem: art
-            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, (root.width - art.implicitWidth * fill) / 2, (root.height - art.implicitHeight * fill) / 2)
+            fillTransform: PlanarTransform.fromAffineMatrix(fill, 0, 0, fill, left, top)
 
             PathRectangle {
                 width: root.width

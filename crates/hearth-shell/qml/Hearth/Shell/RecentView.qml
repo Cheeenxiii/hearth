@@ -131,6 +131,7 @@ Item {
                         metrics: root.metrics
                         name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
                         cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
+                        coverPart: root.shell.titleCoverPart(slot.game)
                         paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
                         spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
                         focused: slot.focused

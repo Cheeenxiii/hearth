@@ -22,6 +22,8 @@ pub mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
+        include!("cxx-qt-lib/qrectf.h");
+        type QRectF = cxx_qt_lib::QRectF;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qlist.h");
@@ -1576,6 +1578,9 @@ pub mod ffi {
         /// game without one.
         #[qinvokable]
         fn title_cover(self: &ShellController, game: i32) -> QUrl;
+        /// The part of that cover that shows, in shares of its size.
+        #[qinvokable]
+        fn title_cover_part(self: &ShellController, game: i32) -> QRectF;
         /// The names of the pictures of a tab, in the order they show.
         #[qinvokable]
         fn avatars_of(self: &ShellController, tab: i32) -> QStringList;

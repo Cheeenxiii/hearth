@@ -132,6 +132,7 @@ WindowContent {
             required property int game
             required property string name
             required property url cover
+            required property rect coverPart
             required property real playSeconds
             // Milliseconds since the Unix epoch, undefined for a game never
             // played.
@@ -154,6 +155,7 @@ WindowContent {
                     metrics: metrics
                     name: entry.name
                     cover: entry.cover
+                    coverPart: entry.coverPart
                     coverSize: 2 * width
                     showsTitle: false
                     paused: entry.game === root.shell.suspendedGame

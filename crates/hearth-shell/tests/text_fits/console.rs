@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use cxx::UniquePtr;
 use hearth_design::avatars;
 use hearth_games::{ButtonMarks, Engines, ProfileId, SystemId};
-use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName};
+use hearth_library::{DriveContents, Game, Interrupt, Play, Profile, ProfileName, Trim};
 use hearth_shell::audio;
 use hearth_shell::clock::{self, Date, Time};
 use hearth_shell::controller::{Services, ShellController};
@@ -113,6 +113,7 @@ fn game(index: usize) -> Result<Game, Box<dyn Error>> {
         content: PathBuf::from(format!("/library/games/{index}/game.chd")),
         content_dir: None,
         cover: None,
+        cover_trim: Trim::default(),
         size: 734_003_200,
         added: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
     })
