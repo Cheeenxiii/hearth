@@ -1,6 +1,6 @@
 [package]
 name = "hearth-test-save"
-description = "Test support: an independent reader of the engine's save container"
+description = "Test support: reads what the test games save"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

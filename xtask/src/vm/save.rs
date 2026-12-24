@@ -1,8 +1,9 @@
-//! The test ROM's save, exported from the guest as it powers off. It proves what the
-//! journal cannot: that the game ran, that the gamepad reached it, and that it wrote its
-//! save.
+//! The save of the test ROM, or of the Windows test game, exported from the guest as it
+//! powers off. It proves what the journal cannot: that the game ran, that the gamepad reached
+//! it, and that the save was written.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -22,6 +23,9 @@ const PRESSES: usize = 12;
 /// Length of `tests/gamepad/recordings/play.rec`, and the buttons it presses.
 const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
+
+/// Ticks of `tests/windows/game.c`, which adds a byte to `played` at each.
+const TICKS_PER_SECOND: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Save {
@@ -47,20 +51,32 @@ impl Save {
         })
     }
 
-    /// Reads the save of the one game under `saves`, in
-    /// `<profile id>/<game id>/`.
     fn read(saves: &Path) -> Result<Self> {
-        let mut games = Vec::new();
-        for profile in directories_of::<ProfileId>(saves)? {
-            games.extend(directories_of::<GameId>(&profile)?);
-        }
-        let [game] = games.as_slice() else {
-            bail!("{} games have saves, expected one", games.len());
-        };
-        hearth_test_save::saved_ram(game)
+        let game = one_game(saves)?;
+        hearth_test_save::saved_ram(&game)
             .as_deref()
             .and_then(Self::parse)
             .with_context(|| format!("{} holds no save of the test ROM", game.display()))
+    }
+
+    /// Reads the save of the Windows test game, the one game under `saves`.
+    fn read_windows(saves: &Path) -> Result<Self> {
+        let game = one_game(saves)?;
+        // The game creates each file with its first byte.
+        let length = |path: PathBuf| -> Result<u32> {
+            match fs::metadata(&path) {
+                Ok(metadata) => Ok(u32::try_from(metadata.len())?),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(0),
+                Err(error) => {
+                    Err(error).with_context(|| format!("failed to read {}", path.display()))
+                }
+            }
+        };
+        Ok(Self {
+            boots: length(hearth_test_save::windows_picture(&game))?,
+            seconds: length(hearth_test_save::windows_data(&game, "played"))? / TICKS_PER_SECOND,
+            presses: length(hearth_test_save::windows_data(&game, "presses"))?,
+        })
     }
 
     /// Checks that the game started once and was played with the recording for `played`
@@ -78,6 +94,18 @@ impl Save {
             bail!("the game saw {} of {presses} button presses", self.presses);
         }
         Ok(())
+    }
+}
+
+/// The save directory of the one game under `saves`, `<profile id>/<game id>/`.
+fn one_game(saves: &Path) -> Result<PathBuf> {
+    let mut games = Vec::new();
+    for profile in directories_of::<ProfileId>(saves)? {
+        games.extend(directories_of::<GameId>(&profile)?);
+    }
+    match <[PathBuf; 1]>::try_from(games) {
+        Ok([game]) => Ok(game),
+        Err(games) => bail!("{} games have saves, expected one", games.len()),
     }
 }
 
@@ -100,7 +128,9 @@ fn played(scenario: Scenario) -> u32 {
         Scenario::Play => PLAY_SECONDS,
         // Whole replays until the time is over, then one on the panel and one on both.
         Scenario::TwoScreens => (PLAY_SECONDS.div_ceil(RECORDING_SECONDS) + 2) * RECORDING_SECONDS,
-        Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
+        Scenario::ShellKilled | Scenario::WindowsGame | Scenario::InputPlumberKilled => {
+            2 * RECORDING_SECONDS
+        }
         _ => RECORDING_SECONDS,
     }
 }
@@ -108,7 +138,10 @@ fn played(scenario: Scenario) -> u32 {
 /// Checks the save that `scenario`, which plays, left under `saves`, and returns the
 /// seconds the game ran.
 pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
-    let save = Save::read(saves)?;
+    let save = match scenario {
+        Scenario::WindowsGame => Save::read_windows(saves)?,
+        _ => Save::read(saves)?,
+    };
     save.check(played(scenario))?;
     Ok(save.seconds)
 }

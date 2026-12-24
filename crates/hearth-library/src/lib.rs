@@ -30,6 +30,7 @@ mod profiles;
 mod saves;
 mod scan;
 mod title;
+mod windows;
 
 pub use chd::{DISC_READER, read_disc};
 pub use format::{PACKAGE_EXTENSION, extensions};

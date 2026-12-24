@@ -164,7 +164,7 @@ pub(crate) fn locate(folder: &mut dyn Folder, path: &str) -> Result<Found, Packa
 /// Whether a path a game gives can be kept as it is below `content/`: relative, of plain
 /// names, with the separator of the console, and not too long. A replacement character
 /// stands for bytes that were not UTF-8.
-fn is_storable(path: &str) -> bool {
+pub(crate) fn is_storable(path: &str) -> bool {
     path.len() <= PATH_LIMIT
         && !path
             .contains(|c: char| matches!(c, '\\' | char::REPLACEMENT_CHARACTER) || c.is_control())
