@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Pairs a controller, a keyboard or headphones over Bluetooth: how to be found, then the
-// devices found and what happens to them.
+// Pairs a controller, a keyboard or headphones over Bluetooth: how to be found,
+// then the devices found and what happens to them.
 StageTemplate {
     id: root
 
