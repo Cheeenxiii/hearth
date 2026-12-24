@@ -1,4 +1,5 @@
-//! `hearth_game_v1`: screen assignment for dual-screen games.
+//! `hearth_game_v1`: the screens of dual-screen games, the size of display a game is shown, and
+//! how many of its pictures were.
 
 use std::cell::Cell;
 
@@ -66,7 +67,7 @@ impl GlobalDispatch<HearthGameV1, GameGlobal> for State {
 impl Dispatch<HearthGameV1, ()> for State {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         game: &HearthGameV1,
         request: hearth_game_v1::Request,
         _data: &(),
@@ -78,7 +79,25 @@ impl Dispatch<HearthGameV1, ()> for State {
             hearth_game_v1::Request::SetScreen { toplevel, screen } => {
                 set_screen(state, game, &toplevel, screen);
             }
+            hearth_game_v1::Request::SetDisplayHeight { height } => {
+                if let Some(id) = instance_id(client) {
+                    state.hearth.set_display_height(&id, height);
+                }
+            }
+            hearth_game_v1::Request::CountFrames => {
+                if let Some(id) = instance_id(client) {
+                    game.frames(state.hearth.game_frames(&id));
+                }
+            }
         }
+    }
+}
+
+/// The instance id of the game that `client` belongs to.
+fn instance_id(client: &Client) -> Option<String> {
+    match &client.get_data::<ClientState>()?.kind {
+        ClientKind::Game(id) => Some(id.clone()),
+        ClientKind::Shell | ClientKind::Untrusted => None,
     }
 }
 
