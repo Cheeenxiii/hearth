@@ -177,6 +177,8 @@ fn direction(axis: Axis, value: f32) -> Option<Button> {
 struct Hold {
     labels: Labels,
     follows_labels: bool,
+    /// The program wants no more reports.
+    is_over: bool,
 }
 
 impl Hold {
@@ -214,7 +216,10 @@ impl Listener {
     /// Reports what `hear` gives. False once the program wants no more.
     fn tell(&self, hear: impl FnOnce(&mut Hold) -> Vec<Heard>) -> bool {
         let mut hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
-        hear(&mut hold).into_iter().all(&self.report)
+        if !hold.is_over {
+            hold.is_over = !hear(&mut hold).into_iter().all(&self.report);
+        }
+        !hold.is_over
     }
 
     fn listen(&self, used: &'static [Button]) {
@@ -273,8 +278,8 @@ fn labels_of(controller: &Gamepad) -> Labels {
 /// last pressed or plugged in, from another thread, as long as it returns true.
 /// Only the buttons that the program uses are heard: one of the others held down
 /// must not silence them. `follows_labels` is that of
-/// [`Listener::follow_labels`], which calls `report` too, and which `report` must
-/// not call.
+/// [`Listener::follow_labels`], which calls `report` too: `report` must neither
+/// call it nor wait for a thread that does.
 pub fn listen(
     used: &'static [Button],
     follows_labels: bool,
@@ -409,6 +414,7 @@ mod tests {
             hold: Mutex::new(Hold {
                 labels: Labels::Nintendo,
                 follows_labels: true,
+                is_over: false,
             }),
             report: Box::new(move |it| sender.send(it).is_ok()),
         };
@@ -422,6 +428,38 @@ mod tests {
             })
         });
         assert_eq!(heard.try_iter().collect::<Vec<_>>(), hands);
+    }
+
+    #[test]
+    fn a_program_that_wants_no_more_hears_nothing_more() {
+        let (sender, heard) = mpsc::channel();
+        let listener = Listener {
+            hold: Mutex::new(Hold {
+                labels: Labels::Nintendo,
+                ..Hold::default()
+            }),
+            report: Box::new(move |it| {
+                let _ = sender.send(it);
+                false
+            }),
+        };
+        listener.follow_labels(true);
+        listener.follow_labels(false);
+        assert_eq!(heard.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_button_is_released_as_what_it_was_pressed_as() {
+        let south = Source::Button(gilrs::Button::South);
+        let [followed, ignored] = [true, false].map(|follows_labels| Meanings {
+            hand: Hand::new(Labels::Nintendo, follows_labels),
+            ..MEANINGS
+        });
+        let mut down = Down::default();
+        let pressed = down.set(south, ignored.of_button(gilrs::Button::South));
+        assert_eq!(pressed, [Change::Pressed(Button::Confirm)]);
+        assert_eq!(followed.of_button(gilrs::Button::South), Some(Button::Back));
+        assert_eq!(down.set(south, None), [Change::Released(Button::Confirm)]);
     }
 
     #[test]
