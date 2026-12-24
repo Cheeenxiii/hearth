@@ -47,7 +47,7 @@ The compositor dims the secondary home. The shell shows one block, its left edge
 
 ## Two-screen game on two outputs
 
-Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit. Quick access opens on the primary output; the secondary is dimmed by the compositor while it is open.
+Screen 0 on the primary output, screen 1 on the secondary, each scaled to fit. After the beta, a phone that shows the second screen comes before the secondary output ([0047](../adr/0047-a-phone-as-second-screen.md)). Quick access opens on the primary output; the secondary is dimmed by the compositor while it is open.
 
 ## One output
 
