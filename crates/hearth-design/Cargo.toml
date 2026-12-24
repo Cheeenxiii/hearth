@@ -12,6 +12,7 @@ links = "hearth-design"
 cxx = "1"
 cxx-qt = "0.10"
 cxx-qt-lib = "0.10"
+serde.workspace = true
 
 [build-dependencies]
 cxx-qt-build = "0.10"

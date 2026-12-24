@@ -19,7 +19,7 @@ runs:
         PACKAGES: ${{ inputs.packages }}
       run: |
         packages=$(printf '%s\n' $PACKAGES | sort --unique | sha256sum | cut --characters=1-16)
-        echo "key=packages-$ImageOS-$ImageVersion-$packages" >> "$GITHUB_OUTPUT"
+        echo "key=packages-$ImageOS-$RUNNER_ARCH-$ImageVersion-$packages" >> "$GITHUB_OUTPUT"
 
     - id: cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

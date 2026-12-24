@@ -302,15 +302,15 @@ QtObject {
     // `network` is the name of the network that the player joins.
     function entryTitle(subject, network) {
         switch (subject) {
-        case TextEntryView.Password:
+        case Shell.PasswordText:
             return qsTr("Password");
-        case TextEntryView.NetworkPassword:
+        case Shell.NetworkPasswordText:
             //: %1 is the name of a Wi-Fi network.
             return qsTr("Password for %1").arg(network);
-        case TextEntryView.WrongPassword:
+        case Shell.WrongPasswordText:
             //: %1 is the name of a Wi-Fi network.
             return qsTr("Wrong password for %1").arg(network);
-        case TextEntryView.NetworkName:
+        case Shell.NetworkNameText:
             return qsTr("Network name");
         default:
             //: The title of the screen where the player types a name.
@@ -318,12 +318,10 @@ QtObject {
         }
     }
 
-    // What a key of the on-screen keyboard reads when it is not a character.
-    // Empty for a key that shows an icon.
-    function keyWord(kind, label, symbols) {
+    // What a key of the on-screen keyboard without a label reads, empty for
+    // one that shows an icon.
+    function keyWord(kind, symbols) {
         switch (kind) {
-        case TextEntryView.ArrangementKey:
-            return label;
         case TextEntryView.PageKey:
             //: On the key of the on-screen keyboard that shows the letters again.
             return symbols ? qsTr("abc") : "#+=";
@@ -367,7 +365,7 @@ QtObject {
         case TextEntryView.RevealKey:
             return revealed ? qsTr("Hide password") : qsTr("Show password");
         default:
-            return keyWord(kind, label, symbols);
+            return keyWord(kind, symbols);
         }
     }
 

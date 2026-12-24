@@ -1321,6 +1321,7 @@ dependencies = [
  "cxx-qt-build",
  "cxx-qt-lib",
  "hearth-qt-build",
+ "serde",
 ]
 
 [[package]]

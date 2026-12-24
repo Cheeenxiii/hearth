@@ -1,6 +1,9 @@
-//! The `TextEntryView` QObject, implemented in `crate::text_view`.
+//! The `TextEntryView` QObject, implemented in `crate::text_entry::view`: its
+//! declarations to C++ are unsafe code.
 
-use crate::text_view::TextEntryViewRust;
+#![allow(unsafe_code)]
+
+use crate::text_entry::view::TextEntryViewRust;
 
 #[cxx_qt::bridge]
 pub mod ffi {
@@ -28,19 +31,6 @@ pub mod ffi {
     // The enums are reached in QML as `TextEntryView.<value>`; value names
     // are unique across them.
 
-    /// What text entry asks for.
-    #[qenum(TextEntryView)]
-    enum Subject {
-        Name,
-        Password,
-        /// Of the network to join.
-        NetworkPassword,
-        /// The same, after a wrong one.
-        WrongPassword,
-        /// Of a network that does not show it.
-        NetworkName,
-    }
-
     /// The faces of the keyboard, whose values are indexes in `faces`.
     #[qenum(TextEntryView)]
     enum Face {
@@ -57,10 +47,20 @@ pub mod ffi {
         PageKey,
         ArrangementKey,
         SpaceKey,
+        ColonKey,
         LeftKey,
         RightKey,
         DoneKey,
         RevealKey,
+    }
+
+    /// What a finger does.
+    #[qenum(TextEntryView)]
+    enum TouchPhase {
+        TouchDown,
+        TouchMoved,
+        TouchUp,
+        TouchCancelled,
     }
 
     #[qenum(TextEntryView)]
@@ -68,6 +68,43 @@ pub mod ffi {
         ShiftOff,
         ShiftOnce,
         ShiftLock,
+    }
+
+    /// The keys of a hardware keyboard that programs give a meaning, as
+    /// `Qt::Key` numbers them; cxx asserts that they match Qt's.
+    #[namespace = "Qt"]
+    #[repr(i32)]
+    enum Key {
+        #[cxx_name = "Key_Escape"]
+        Escape = 0x0100_0000,
+        #[cxx_name = "Key_Return"]
+        Return = 0x0100_0004,
+        #[cxx_name = "Key_Enter"]
+        Enter = 0x0100_0005,
+        #[cxx_name = "Key_Backspace"]
+        Backspace = 0x0100_0003,
+        #[cxx_name = "Key_Delete"]
+        Delete = 0x0100_0007,
+        #[cxx_name = "Key_Home"]
+        Home = 0x0100_0010,
+        #[cxx_name = "Key_End"]
+        End = 0x0100_0011,
+        #[cxx_name = "Key_Left"]
+        Left = 0x0100_0012,
+        #[cxx_name = "Key_Up"]
+        Up = 0x0100_0013,
+        #[cxx_name = "Key_Right"]
+        Right = 0x0100_0014,
+        #[cxx_name = "Key_Down"]
+        Down = 0x0100_0015,
+    }
+
+    // SAFETY: `Qt::Key` is an existing enum; declaring it only makes cxx
+    // check the values above against Qt's header.
+    #[namespace = "Qt"]
+    unsafe extern "C++" {
+        include!(<QtCore/qnamespace.h>);
+        type Key;
     }
 
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
@@ -79,7 +116,6 @@ pub mod ffi {
         #[qml_element]
         #[qml_uncreatable]
         #[qproperty(bool, open, READ = open, NOTIFY = open_changed)]
-        #[qproperty(Subject, subject, READ = subject, NOTIFY = subject_changed)]
         #[qproperty(QList_QVariant, faces, READ = faces, NOTIFY = faces_changed)]
         #[qproperty(QList_QVariant, labels, READ = labels, NOTIFY = labels_changed)]
         #[qproperty(Face, face, READ = face, NOTIFY = face_changed)]
@@ -95,14 +131,13 @@ pub mod ffi {
         #[qproperty(i32, variants_chosen, READ = variants_chosen, NOTIFY = variants_chosen_changed)]
         #[qproperty(bool, ready, READ = ready, NOTIFY = ready_changed)]
         #[qproperty(bool, empty, READ = empty, NOTIFY = empty_changed)]
-        #[qproperty(i32, minimum, READ = minimum, NOTIFY = subject_changed)]
-        #[qproperty(bool, password, READ = password, NOTIFY = subject_changed)]
+        #[qproperty(i32, minimum, READ = minimum, NOTIFY = minimum_changed)]
+        #[qproperty(bool, password, READ = password, NOTIFY = password_changed)]
         #[qproperty(bool, revealed, READ = revealed, NOTIFY = revealed_changed)]
         #[qproperty(bool, touch, READ = touch, NOTIFY = touch_changed)]
         type TextEntryView = super::TextEntryViewRust;
 
         fn open(self: &TextEntryView) -> bool;
-        fn subject(self: &TextEntryView) -> Subject;
         /// The faces of the keyboard: small letters, capitals, symbols. They
         /// stay the same while text entry is open, so that a change of face
         /// costs no more than showing another. A face is a list of keys, each
@@ -148,7 +183,9 @@ pub mod ffi {
         #[qsignal]
         fn open_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
-        fn subject_changed(self: Pin<&mut TextEntryView>);
+        fn minimum_changed(self: Pin<&mut TextEntryView>);
+        #[qsignal]
+        fn password_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
         fn faces_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
@@ -182,4 +219,4 @@ pub mod ffi {
     }
 }
 
-pub use ffi::TextEntryView;
+pub use ffi::{Key as HardwareKey, TextEntryView, TouchPhase};

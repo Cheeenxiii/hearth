@@ -1,6 +1,6 @@
 # 0005: Four-level cloud validation
 
-Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22)
+Status: accepted (2026-12-21), amended (2026-12-21, 2026-12-22, 2026-12-23)
 
 ## Context
 In the earlier project every check depended on a machine and a person. The first session on the Deck found five defects that green tests had missed, often because they did not run the assembled product (post-mortem of the previous prototype: `research/m5/DECK-TEST-POSTMORTEM.md` in the hearth-old repository, which is not public).
@@ -47,3 +47,6 @@ GitHub's merge queue would run the second stage on the exact result of the merge
 A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario. Which PRs wait for the image, and what comes of a tested one, is decided in [0033](0033-main-is-the-unstable-line.md).
 
 The scenarios that a merge waits for run in the job that built the image. Three parallel jobs were a few minutes faster when runners were free, and could be run again without building the image, but they queued again after the build, and the free plan's 20 concurrent jobs are often all taken.
+
+## Amended (2026-12-23)
+Levels 1 and 2 also run on GitHub's 64-bit ARM runners, free for public repositories: Hearth, its shell and its cores are compiled and tested there, natively, so that the code is still portable when the ARM image is built (M17). They run once a PR is ready and on main, and no merge waits for them until they have proven stable. Level 3 does not: these runners have no `/dev/kvm`, and there is no ARM image to start.

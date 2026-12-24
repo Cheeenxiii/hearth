@@ -11,11 +11,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::sounds::Sound;
+use hearth_design::text_entry::{self, Charset, Kind, Limit};
 use hearth_games::{GameId, ProfileId};
 use hearth_library::{MAX_PROFILE_NAME, MAX_PROFILES, Play, Profile, ProfileName};
 
 use super::home::step_in_grid;
-use super::text_entry::{self, Charset, Kind, Limit};
 use super::{
     Accepts, Act, AfterStop, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind,
     SPINNER_AFTER_MS, SPINNER_MINIMUM_MS, Screen, Shell, Subject, TextSubject, step_in,

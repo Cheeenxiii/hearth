@@ -90,9 +90,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
+      - uses: ./.github/actions/rust-cache
         with:
-          cache: lint
-          save-cache: true
+          name: clippy
+          save: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The `cores` targets have `test = false`, which `--all-targets` skips.
@@ -101,101 +102,14 @@ jobs:
       - run: cargo xtask licenses hearth
       - run: cargo xtask translations check
 
-  test:
-    name: Tests, levels 1 and 2 (${{ matrix.crates }})
+  tests:
+    name: x86-64
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - crates: game host
-            qt: false
-            cache: cores
-            build: --package hearth-compositor
-            test: --package hearth-emu
-          # One test, as long as all the others together.
-          - crates: navigation of the shell
-            qt: true
-            cache: tests
-            test: '--package hearth-shell --lib -- state::conformance::'
-            packages: fontconfig
-          - crates: all others
-            qt: true
-            cache: tests
-            save-cache: true
-            test: '--workspace --exclude hearth-emu -- --skip state::conformance::'
-            packages: fontconfig
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/workspace
-        with:
-          qt: ${{ matrix.qt }}
-          cache: ${{ matrix.cache }}
-          save-cache: ${{ matrix.save-cache || false }}
-          packages: ${{ matrix.packages }}
-      # The shell's tests measure the text of the interface.
-      - if: ${{ matrix.qt }}
-        name: Install the interface typeface
-        run: |
-          image/fetch-typeface.sh ~/.local/share/fonts
-          fc-cache --force
-      # The game host's harness runs the compositor binary of target/debug.
-      - if: ${{ matrix.build }}
-        run: cargo build --locked ${{ matrix.build }}
-      # Ubuntu confines unprivileged user namespaces, which the engine for
-      # Windows games mounts its layers in.
-      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-      - run: cargo test --locked ${{ matrix.test }}
-      - if: ${{ matrix.crates == 'all others' }}
-        name: Listen to a virtual controller
-        run: |
-          sudo modprobe uinput
-          sudo chmod a+rw /dev/uinput
-          # The session of a real user gets this access to its controllers.
-          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' |
-            sudo tee /etc/udev/rules.d/99-test-controller.rules
-          sudo udevadm control --reload
-          cargo test --locked --package hearth-controller --test listen -- --ignored
-
-  cores:
-    name: Libretro cores (level 2)
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/workspace
-        with:
-          packages: g++ make cmake git python3 bsdextrautils libfreetype-dev
-          qt: false
-          cache: cores
-          save-cache: true
-      # Kept for the whole Ubuntu release: a compiler update within it does not
-      # change what these tests check, and the image has its own build.
-      - name: Restore the built cores
-        id: cores
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: target/cores-build/built
-          key: cores-ubuntu-24.04-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
-          restore-keys: cores-ubuntu-24.04-
-      - name: Build the cores that changed
-        run: cargo xtask cores build --toolchain ubuntu-24.04 --destdir target/cores
-      # Saved on main only, where every branch finds it.
-      - name: Save the built cores
-        if: ${{ github.ref == 'refs/heads/main' && steps.cores.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: target/cores-build/built
-          key: ${{ steps.cores.outputs.cache-primary-key }}
-      # The harness runs the compositor binary of target/debug.
-      - run: cargo build -p hearth-compositor --locked
-      - name: Run the cores in the game host
-        run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --test cores-ps1 --locked
+    uses: ./.github/workflows/tests.yml
+    with:
+      runner: ubuntu-24.04
+      save-cache: true
 
   games-systemd:
     name: Game units under a systemd user manager
@@ -264,7 +178,7 @@ jobs:
     name: Checks
     # A cancelled run fails the check too, without waiting for a runner to say so.
     if: ${{ !cancelled() }}
-    needs: [scope, reuse, navigation, lint, test, cores, games-systemd, dependencies]
+    needs: [scope, reuse, navigation, lint, tests, games-systemd, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

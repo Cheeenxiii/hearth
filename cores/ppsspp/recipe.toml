@@ -36,7 +36,7 @@ build = [
     ["rm", "-rf", "ffmpeg/linux", "ext/armips/Tests"],
     [
         "cmake", "-E", "chdir", "ffmpeg", "./configure",
-        "--prefix=linux/x86_64", "--arch=x86_64",
+        "--prefix=installed",
         "--extra-cflags=-D__STDC_CONSTANT_MACROS",
         "--enable-static", "--disable-shared", "--enable-pic", "--disable-yasm",
         "--disable-everything", "--disable-programs", "--disable-doc",
@@ -54,6 +54,7 @@ build = [
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_ASM_FLAGS=-MMD",
         "-DLIBRETRO=ON",
         "-DUSING_GLES2=ON",
+        "-DFFMPEG_DIR=ffmpeg/installed",
         "-DUSE_MINIUPNPC=OFF", "-DUSE_DISCORD=OFF",
         "-DUSE_WAYLAND_WSI=OFF", "-DUSING_X11_VULKAN=OFF",
         "-DUSE_SYSTEM_LIBPNG=OFF", "-DUSE_CCACHE=OFF",

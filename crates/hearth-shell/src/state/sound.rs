@@ -1,12 +1,12 @@
 //! What an input sounds like (`docs/design/design-system.md`, "Sound").
 
 use hearth_design::sounds::Sound;
+use hearth_design::text_entry::{self, Reply};
 
 use super::clock::Editor;
 use super::import::ImportAccept;
 use super::installer::Installer;
 use super::profiles::ProfilesAccept;
-use super::text_entry::{self, Reply};
 use super::{
     Accepts, Act, CriticalDialog, Effect, FirstBoot, Home, ImportStep, MenuEntry, MenuOver, Mode,
     Outcome, PowerRequest, ProfileRow, ProfilesPlace, RowKind, Screen, SettingsScreen, Shell,

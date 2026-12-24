@@ -113,6 +113,7 @@ impl Text {
         match self.charset {
             Charset::Any => !c.is_control() && !is_invisible_format(c),
             Charset::PrintableAscii => c == ' ' || c.is_ascii_graphic(),
+            Charset::VisibleAscii => c.is_ascii_graphic(),
         }
     }
 }

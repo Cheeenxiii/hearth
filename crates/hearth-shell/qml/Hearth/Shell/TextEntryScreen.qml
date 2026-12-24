@@ -39,7 +39,7 @@ Item {
         metrics: root.metrics
         entry: root.entry
         onCaretRequested: position => root.shell.placeTextCaret(position)
-        title: Strings.entryTitle(root.entry.subject, root.shell.joinedNetwork)
+        title: Strings.entryTitle(root.shell.textSubject, root.shell.joinedNetwork)
     }
 
     UiText {
@@ -84,6 +84,8 @@ Item {
         entry: root.entry
         active: root.active
         buttonLabels: root.shell.buttonLabels
+        word: Strings.keyWord
+        spokenName: Strings.keyName
         onTouched: (finger, phase, x, y) => root.shell.touchKeyboard(finger, phase, x, y)
     }
 
