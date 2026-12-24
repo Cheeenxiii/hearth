@@ -98,7 +98,7 @@ pub fn capture_all(
         !layout.shows_settings(frame)
     })?;
     session.timedated.follow_network(true)?;
-    session.timedated.time_server_answers(false)?;
+    session.timedated.time_server_answers()?;
     // Language and region comes right after, and the clock on its fourth row.
     presses(&["ui_back", "ui_back", "ui_down", "ui_right"])?;
     presses(&["ui_down", "ui_down", "ui_down", "ui_accept"])?;

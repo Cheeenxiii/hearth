@@ -4436,7 +4436,7 @@ impl State {
             element_pressed: _,
             network_time,
             // Follows from the networks.
-            follows_network_time: _,
+            time_connections: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         radios.hash(&mut hasher);

@@ -1,5 +1,6 @@
 //! The units of the system that the player's session may start, and those it
-//! may stop (`docs/adr/0028-updates-and-installation-by-systemd.md`).
+//! may stop (`docs/adr/0028-updates-and-installation-by-systemd.md`,
+//! `docs/adr/0036-networkmanager-for-an-optional-network.md`).
 
 use futures_util::StreamExt;
 use zbus::{Connection, OwnedObjectPath, proxy};
@@ -35,6 +36,8 @@ trait Manager {
 
     fn start_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
 
+    fn restart_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
     fn stop_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
 
     fn list_units_by_patterns(
@@ -69,6 +72,14 @@ pub enum Error {
 pub async fn run(bus: &Connection, unit: &str) -> Result<(), Error> {
     finish(bus, async |systemd| {
         systemd.start_unit(unit, "replace").await
+    })
+    .await
+}
+
+/// Starts `unit` anew, whether it runs or not, and waits until it is up.
+pub async fn restart(bus: &Connection, unit: &str) -> Result<(), Error> {
+    finish(bus, async |systemd| {
+        systemd.restart_unit(unit, "replace").await
     })
     .await
 }

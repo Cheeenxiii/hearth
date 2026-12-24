@@ -78,7 +78,7 @@ impl Timedated {
 
 /// What timesyncd tells of the last answer: leap, version, mode, stratum,
 /// precision, root delay and dispersion, reference, the four times, whether it
-/// was ignored, packets and jitter.
+/// was far from those before it, packets and jitter.
 type NtpMessage = (
     u32,
     u32,
@@ -101,19 +101,17 @@ type NtpMessage = (
 struct Timesyncd {
     /// 0 before the first answer.
     stratum: u32,
-    ignored: bool,
 }
 
 #[zbus::interface(name = "org.freedesktop.timesync1.Manager")]
 impl Timesyncd {
     #[zbus(property, name = "NTPMessage")]
     fn ntp_message(&self) -> NtpMessage {
-        let (stratum, ignored) = (self.stratum, self.ignored);
         (
             0,
             4,
             4,
-            stratum,
+            self.stratum,
             0,
             0,
             0,
@@ -122,24 +120,25 @@ impl Timesyncd {
             0,
             0,
             0,
-            ignored,
+            false,
             0,
             0,
         )
     }
 }
 
-/// Has timesyncd run, before any answer, or stop.
+/// Has timesyncd run anew, before any answer, or stop.
 async fn run_timesyncd(bus: &zbus::Connection, runs: bool) -> zbus::Result<()> {
     let server = bus.object_server();
     let timedated = server.interface::<_, Timedated>(PATH).await?;
-    timedated.get_mut().await.network_time = runs;
+    let ran = std::mem::replace(&mut timedated.get_mut().await.network_time, runs);
+    if ran {
+        bus.release_name(TIMESYNCD_NAME).await?;
+        server.remove::<Timesyncd, _>(TIMESYNCD_PATH).await?;
+    }
     if runs {
         server.at(TIMESYNCD_PATH, Timesyncd::default()).await?;
         bus.request_name(TIMESYNCD_NAME).await?;
-    } else {
-        bus.release_name(TIMESYNCD_NAME).await?;
-        server.remove::<Timesyncd, _>(TIMESYNCD_PATH).await?;
     }
     Ok(())
 }
@@ -151,7 +150,7 @@ struct Systemd {
 }
 
 impl Systemd {
-    /// Has timesyncd run or not, and tells that the job has ended.
+    /// Has timesyncd run anew or stop, and tells that the job has ended.
     async fn job(
         &mut self,
         unit: String,
@@ -174,7 +173,7 @@ impl Systemd {
 impl Systemd {
     fn subscribe(&self) {}
 
-    async fn start_unit(
+    async fn restart_unit(
         &mut self,
         unit: String,
         _mode: &str,
@@ -245,14 +244,11 @@ impl FakeTimedated {
         Ok(runs)
     }
 
-    /// A time server answers timesyncd, which takes the time or ignores it.
-    pub fn time_server_answers(&self, ignored: bool) -> zbus::Result<()> {
+    /// A time server answers timesyncd, which takes its time.
+    pub fn time_server_answers(&self) -> zbus::Result<()> {
         let server = self.connection.object_server();
         let timesyncd = server.interface::<_, Timesyncd>(TIMESYNCD_PATH)?;
-        *timesyncd.get_mut() = Timesyncd {
-            stratum: 2,
-            ignored,
-        };
+        timesyncd.get_mut().stratum = 2;
         zbus::block_on(
             timesyncd
                 .get()

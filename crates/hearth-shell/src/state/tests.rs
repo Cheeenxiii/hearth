@@ -9786,33 +9786,38 @@ fn by_cable(link: WiredLink) -> Input {
     })))
 }
 
-fn follow_network(follow: bool) -> Effect {
-    Effect::SetClock(ClockCommand::FollowNetwork(follow))
-}
-
 #[test]
-fn the_clock_follows_the_network_while_the_console_is_connected() -> TestResult {
+fn the_clock_follows_the_network_while_the_console_is_connected() -> NetworkResult {
     let mut console = Console::new(1)?;
     // It may still follow it, if the shell has restarted.
     assert_eq!(
         console.input(by_cable(WiredLink::Unplugged)),
-        [follow_network(false)]
+        [Effect::FollowNetworkTime(false)]
     );
     assert_eq!(console.input(by_cable(WiredLink::Connecting)), []);
     assert_eq!(
         console.input(by_cable(WiredLink::Connected)),
-        [follow_network(true)]
+        [Effect::FollowNetworkTime(true)]
     );
     assert_eq!(console.input(by_cable(WiredLink::Connected)), []);
     assert_eq!(
         console.input(by_cable(WiredLink::Unplugged)),
-        [follow_network(false)]
+        [Effect::FollowNetworkTime(false)]
     );
-    console.input(Input::ClockAnswered {
-        command: ClockCommand::FollowNetwork(false),
-        taken: false,
-    });
-    assert!(console.shell.notices().is_empty());
+    // Each network may give the time that the one before did not.
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let effects = console.is_joined(in_range.clone(), &home);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    let away = secured("Away")?;
+    let effects = console.is_joined(in_range, &away);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
     Ok(())
 }
 
@@ -11293,7 +11298,7 @@ fn a_network_is_joined_with_its_password() -> NetworkResult {
     assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
     assert_eq!(
         console.is_joined(in_range, &home),
-        [follow_network(true), SCAN]
+        [Effect::FollowNetworkTime(true), SCAN]
     );
     assert_eq!(console.network_dialog(), None);
     assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);

@@ -78,7 +78,7 @@ use idle::{Delays, Idle};
 use import::ImportAccept;
 use installer::Installer;
 use levels::Indicator;
-use network::Networks;
+use network::{Connections, Networks};
 use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
@@ -505,6 +505,9 @@ pub enum Effect {
     SetLanguage(Language),
     /// Answered by [`Input::ClockAnswered`].
     SetClock(ClockCommand),
+    /// The network's time sets the clock, asked for at once, or no longer
+    /// does.
+    FollowNetworkTime(bool),
     /// Asks for the time zones to choose from, named in the language.
     ReadTimeZones,
     /// Asks for the date and time to edit.
@@ -1173,8 +1176,8 @@ pub struct Shell {
     time_zone: String,
     /// Whether the network's time sets the clock, as far as timesyncd tells.
     network_time: bool,
-    /// What was last asked of timesyncd, if anything.
-    follows_network_time: Option<bool>,
+    /// The networks whose time was last asked for, once they are known.
+    time_connections: Option<Connections>,
     /// The one the system was asked to take, until it answers.
     chosen_zone: Option<String>,
     /// The same, for `language`.
@@ -1291,7 +1294,7 @@ impl Shell {
             editor: None,
             time_zone: String::new(),
             network_time: false,
-            follows_network_time: None,
+            time_connections: None,
             chosen_zone: None,
             chosen_language: None,
             import: Import::default(),
@@ -4464,28 +4467,31 @@ impl Shell {
     /// Whether the clock follows the network's time, so that the player does
     /// not set it.
     pub fn network_sets_clock(&self) -> bool {
-        self.network_time && self.networks.connected() == Some(true)
+        self.network_time
+            && self
+                .networks
+                .connections()
+                .is_some_and(|connections| connections.any())
     }
 
-    /// The network's time sets the clock while the console is connected.
+    /// The network's time sets the clock while the console is connected. It is
+    /// asked for again at each change: the network before may have given none.
     fn follow_network_time(&mut self) -> Option<Effect> {
-        let connected = self.networks.connected();
-        let changed = connected != self.follows_network_time;
-        self.follows_network_time = connected;
-        let follow = connected.filter(|_| changed)?;
-        Some(Effect::SetClock(ClockCommand::FollowNetwork(follow)))
+        let connections = self.networks.connections()?;
+        let follow = connections.any();
+        let before = self.time_connections.replace(connections);
+        (before != self.time_connections).then_some(Effect::FollowNetworkTime(follow))
     }
 
     fn clock_answered(&mut self, command: ClockCommand, taken: bool) {
-        if let ClockCommand::SetTimeZone(zone) = &command {
+        if let ClockCommand::SetTimeZone(zone) = command {
             // A later choice still waits for its own answer.
-            self.chosen_zone.take_if(|chosen| chosen == zone);
+            self.chosen_zone.take_if(|chosen| *chosen == zone);
             if taken {
-                self.time_zone.clone_from(zone);
+                self.time_zone = zone;
             }
         }
-        // The player asked nothing of the network's time.
-        if !taken && !matches!(command, ClockCommand::FollowNetwork(_)) {
+        if !taken {
             self.notify(NoticeKind::ClockFailed, Subject::Console);
         }
     }

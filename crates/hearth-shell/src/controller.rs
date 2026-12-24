@@ -36,7 +36,7 @@ use tracing::{debug, error, info};
 use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
-use crate::clock::{self, ClockCommand, time_zones};
+use crate::clock::{self, time_zones};
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
@@ -79,7 +79,7 @@ pub struct Services {
     pub sounds: SoundSender,
     pub brightness: Sender<BrightnessCommand>,
     pub language: Sender<Language>,
-    pub clock: Sender<ClockCommand>,
+    pub clock: Sender<clock::Request>,
     pub importer: Sender<importer::Command>,
     pub updates: Sender<updates::Command>,
     /// The name of the disk to install the system on.
@@ -620,10 +620,10 @@ impl ShellController {
                 return;
             }
             Effect::SetClock(command) => {
-                if self.services.clock.try_send(command).is_err() {
-                    error!("nothing sets the clock any more");
-                }
-                return;
+                return self.ask_clock(clock::Request::Change(command));
+            }
+            Effect::FollowNetworkTime(follow) => {
+                return self.ask_clock(clock::Request::FollowNetwork(follow));
             }
             Effect::ReadTimeZones => match time_zones(self.shell.language()) {
                 Ok(zones) => return self.handle_now(Input::TimeZones(zones)),
@@ -743,6 +743,12 @@ impl ShellController {
     fn ask_updates(&self, command: updates::Command) {
         if let Err(error) = self.services.updates.try_send(command) {
             error!(command = ?error.into_inner(), "nothing updates the system any more");
+        }
+    }
+
+    fn ask_clock(&self, request: clock::Request) {
+        if self.services.clock.try_send(request).is_err() {
+            error!("nothing sets the clock any more");
         }
     }
 

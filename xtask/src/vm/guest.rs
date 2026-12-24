@@ -483,7 +483,7 @@ ExecStart=/usr/bin/sh -c 'until systemctl --quiet is-active NetworkManager.servi
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/hostapd -B /run/payload/radios/hostapd.conf
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox udhcpd /run/payload/radios/udhcpd.conf
 ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox dnsd -d -c /run/payload/radios/dnsd.conf
-ExecStart=/usr/bin/ip netns exec hearth-vm-air /run/payload/radios/busybox ntpd -l
+ExecStart=/usr/bin/sh -c 'ip netns exec hearth-vm-air /run/payload/radios/hearth-test-radios time-server &'
 ";
 
 /// System units of the wireless scenario: restart NetworkManager when the player's session,

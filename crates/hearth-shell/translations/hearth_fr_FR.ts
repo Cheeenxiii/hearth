@@ -1708,7 +1708,7 @@
     </message>
     <message>
         <source>Set here by hand, or by the network while the console is connected.</source>
-        <translation>À régler ici, ou par le réseau quand la console est connectée.</translation>
+        <translation>Se règle ici, ou par le réseau quand la console est connectée.</translation>
     </message>
 </context>
 <context>

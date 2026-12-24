@@ -35,7 +35,7 @@ polkit.addRule(function (action, subject) {
 polkit.addRule(function (action, subject) {
     if (action.id === "org.freedesktop.systemd1.manage-units" &&
         action.lookup("unit") === "systemd-timesyncd.service" &&
-        ["start", "stop"].indexOf(action.lookup("verb")) >= 0 &&
+        ["restart", "stop"].indexOf(action.lookup("verb")) >= 0 &&
         subject.user === "hearth" && subject.local && subject.active) {
         return polkit.Result.YES;
     }
