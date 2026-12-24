@@ -921,6 +921,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dtoolkit"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fafc9212e876dc19fa61f93879d641fe1397bbbc48fbdeb37cf50bddf24098c5"
+dependencies = [
+ "indexmap",
+ "thiserror 2.0.21",
+ "twox-hash",
+ "zerocopy",
+ "zerocopy-derive",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3240,6 +3253,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "twox-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
+
+[[package]]
 name = "typed-path"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3900,6 +3919,7 @@ dependencies = [
  "anyhow",
  "base64",
  "clap",
+ "dtoolkit",
  "goblin",
  "hearth-games",
  "hearth-library",

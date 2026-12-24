@@ -8,10 +8,14 @@ modules=$(echo /usr/lib/modules/*)
 mv /boot/Image "$modules/vmlinuz"
 rm -r /boot/*
 
-# Of the 570 MB of firmware for Qualcomm's chips, what a Snapdragon 7c loads: that
-# of its graphics and of its video decoder.
+# Of the 570 MB of firmware for Qualcomm's chips, that of the GPUs: the files at the
+# top, and the one that each maker signs. And that of a Snapdragon 7c's video decoder.
 cd /usr/lib/firmware/qcom
-mkdir ../qcom-kept
-mv a630_gmu.bin a630_sqe.fw venus-5.4 ../qcom-kept/
-rm -r ../qcom ../a300_*.fw
+for file in * */*_zap.mbn* */*/*/*_zap.mbn* */qcdxkms*.mbn* */*/*/qcdxkms*.mbn* venus-5.4/*; do
+    if [ -L "$file" ] || [ -f "$file" ]; then
+        mkdir -p "../qcom-kept/$(dirname "$file")"
+        mv "$file" "../qcom-kept/$file"
+    fi
+done
+rm -r ../qcom
 mv ../qcom-kept ../qcom

@@ -11,6 +11,8 @@ on:
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
       - tests/u-boot/**
+      - xtask/src/machines/**
+      - docs/arm-machines.md
   workflow_dispatch:
   # For the changes of what both images share.
   schedule:
@@ -48,6 +50,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      - name: The machines and their modules are those of the packages
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          for package in linux-aarch64 linux-firmware-other linux-firmware-qcom; do
+            # Each lies beside its signature.
+            tar --extract --file "$(find /srv/packages -name "$package-[0-9]*" ! -name '*.sig')" \
+              --directory "$RUNNER_TEMP/packages"
+          done
+          cargo --locked xtask machines --check --packages "$RUNNER_TEMP/packages"
       - name: Build image
         # The container's overlay root cannot host mkosi's overlay mounts.
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"

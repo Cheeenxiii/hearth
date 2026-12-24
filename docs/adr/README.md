@@ -59,3 +59,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0054](0054-installers-of-windows-games.md) | Installers of Windows games: run without a display, into the game's own layer | accepted, completed by 0055 |
 | [0055](0055-updates-and-add-ons-of-imported-games.md) | Updates and add-ons of imported games: a new state of the game beside the previous one | accepted |
 | [0057](0057-how-a-chromebook-starts.md) | A Chromebook with a Snapdragon 7c starts through U-Boot | accepted, not tried on a machine |
+| [0059](0059-arm-machines-from-device-trees.md) | The ARM machines are found in Linux's device trees | accepted, no machine tried |

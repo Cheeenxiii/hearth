@@ -8,6 +8,7 @@ mod disk;
 mod image;
 mod installer;
 mod licenses;
+mod machines;
 mod shell_screens;
 mod test_rom;
 mod test_windows_game;
@@ -42,6 +43,8 @@ enum Task {
     Installer(installer::Args),
     /// Check the licences of the crates in the image, and install their notices.
     Licenses(licenses::Args),
+    /// List the ARM machines that the image has the drivers for, and the modules they start with.
+    Machines(machines::Args),
     /// Build the Game Boy Advance test ROM.
     TestRom,
     /// Build the Windows test game.
@@ -66,6 +69,7 @@ fn main() -> ExitCode {
         Task::Update(args) => update::run(&args),
         Task::Installer(args) => installer::run(&args),
         Task::Licenses(args) => licenses::run(&args),
+        Task::Machines(args) => machines::run(&args),
         Task::TestRom => test_rom::run(),
         Task::TestWindowsGame => test_windows_game::run(),
         Task::Vm(args) => vm::run(&args),

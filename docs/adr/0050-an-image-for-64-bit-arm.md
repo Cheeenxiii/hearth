@@ -12,7 +12,7 @@ Hearth's code, its shell and its cores are compiled and tested on ARM, but there
 
 **A machine starts it through UEFI, its own or U-Boot's.** From there the chain of [0027](0027-verified-system-in-two-slots.md) and [0028](0028-updates-and-installation-by-systemd.md) is the same: systemd-boot, one kernel image per version, two slots, three attempts. U-Boot is made for a family of machines and lies outside the system partitions; updates do not touch it.
 
-**The families**, in the order they are taken. Each comes with its boot loader, its device trees, and its graphics drivers in the initrd with their firmware ([0014](0014-no-splash-before-the-compositor.md)); until then, the image drives the display of a VM only:
+**The families**, in the order they are taken. Each comes with its boot loader and its device trees. The graphics drivers of all of them, and of the machines that need no boot loader of ours, are in the initrd, and their firmware in the image ([0014](0014-no-splash-before-the-compositor.md), [0059](0059-arm-machines-from-device-trees.md)):
 
 | Family | How it starts | Play |
 |---|---|---|
@@ -44,7 +44,7 @@ By hand, before the image was in the repository, in a VM of QEMU without KVM, wi
 
 ## Consequences
 - **The dates of the two images differ**, and so do some versions, the kernel first: 7.4 on ARM, 7.3.9 on x86-64. When Hearth builds its own kernel (0045), the same version and series serve both.
-- **Raising the date** is a change of `LocalMirror=` to the date of the day, a run of the workflow `arm64-packages`, which refuses another date and one already published, and the new digest in `image-arm64.yml`. A package added to the image needs the same.
+- **Raising the date** is a change of `LocalMirror=` to the date of the day, a run of the workflow `arm64-packages`, which refuses another date and one already published, the new digest in `image-arm64.yml`, and `cargo xtask machines` ([0059](0059-arm-machines-from-device-trees.md)). A package added to the image needs the same.
 - **The packages are redistributed** with the container, as with any image of Hearth: the same duty to publish the sources applies to both, before the first release.
 - **Level 3 is slow on ARM.** GitHub's ARM machines have no KVM, so the VM is emulated, and the time that systemd gives Hearth's programs to start and to answer is ten times longer in it. The limits inside the programs, such as the 2 seconds InputPlumber has to answer, stay the same: it runs out there, and the call is made again. The image is built and started every night, when what is specific to ARM changes, and by hand; no merge waits for it, so a change to what both images share may break the ARM one until the next night.
 - **Secure Boot is not tested on ARM**: the firmware of the VM does not have it. On a Chromebook in developer mode and on the machines started by U-Boot, nothing checks the boot loader or the kernel image: dm-verity still finds damage, not someone who holds the machine.
