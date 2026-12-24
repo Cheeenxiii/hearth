@@ -47,7 +47,15 @@ runs:
       working-directory: ${{ runner.temp }}
       run: >-
         pipx run --spec aqtinstall==3.3.0
-        aqt install-qt linux desktop 6.8.3 linux_gcc_64 --outputdir qt
+        aqt install-qt ${{ runner.arch == 'ARM64' && 'linux_arm64' || 'linux' }} desktop 6.8.3
+        linux_gcc_${{ runner.arch == 'ARM64' && 'arm64' || '64' }} --outputdir qt
+
+    # Qt's package for ARM has them, unlike the one for x86-64. They would link the
+    # shell to Qt's version of ICU, with the headers of the system's.
+    - name: Remove the development links of Qt's own ICU
+      if: ${{ inputs.qt == 'true' && steps.qt.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: rm --force "$RUNNER_TEMP"/qt/6.8.3/*/lib/libicu*.so
 
     # Saved on main only, where every branch finds it.
     - name: Save Qt
@@ -61,7 +69,7 @@ runs:
       if: ${{ inputs.qt == 'true' }}
       shell: bash
       run: |
-        qt="$RUNNER_TEMP/qt/6.8.3/gcc_64"
+        qt="$RUNNER_TEMP/qt/6.8.3/gcc_${{ runner.arch == 'ARM64' && 'arm64' || '64' }}"
         echo "QMAKE=$qt/bin/qmake" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=$qt/lib" >> "$GITHUB_ENV"
 
