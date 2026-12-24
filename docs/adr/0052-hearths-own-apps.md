@@ -1,6 +1,6 @@
 # 0052: Hearth offers its own apps, from a signed list
 
-Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Built: [the format](../../protocols/recipe-index.md) of the list, and the tool that writes it. The rest is part of "Developer mode and polish".
+Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Built: [the format](../../protocols/recipe-index.md) of the list, the tool that writes it, and in `hearth-library` the check of its signature and the look for a newer one. The rest is part of "Developer mode and polish".
 
 ## Context
 The project makes apps of its own, in repositories of their own: a film client today, others later. Under 0041 a player would have to add a source to get them.
@@ -26,7 +26,7 @@ The list is a source in the format of 0041, with a signature.
 ### Signature
 - **The chain.** The image, verified by dm-verity, holds the key; the key signs the list, `index.toml`, as a detached OpenPGP signature that `gpg` checks before the file is read; the list has the SHA-256 of each recipe, and each recipe those of its downloads.
 - **A key of its own**, not that of the system's updates: apps are published more often, and whoever stole this key could publish an app in a sandbox, not a system. Both belong to the project owner, and neither is in CI. The image can hold two, for the time of a change.
-- **The list has a number that only grows.** The console keeps the highest it has seen and ignores an older list, so nobody brings back a version with a known fault. A drive prepared earlier still installs an app whose recipe is the one in the current list. When the recipe has changed since, the drive's page shows the app greyed, with "A newer version is needed".
+- **The list has a number that only grows.** The console keeps the highest it has seen and ignores an older list, so nobody brings back a version with a known fault. It keeps that list itself, with its signature, which it checks again at each start: a list by a key that a new image no longer has is left out. A drive prepared earlier still installs an app whose recipe is the one in the current list. When the recipe has changed since, the drive's page shows the app greyed, with "A newer version is needed".
 
 ### What being Hearth's changes
 - **Not the rights.** An app of the project runs in the sandbox of any recipe, with the same limits. A signature says who made a program, not that it has no fault. `network` and `drives` are declared as by any app, and the dialog of an installation says so. No app has a network before the conditions of [0053](0053-catalogues-for-every-player.md#what-protects-the-player) hold.

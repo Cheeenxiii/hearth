@@ -14,7 +14,7 @@ use crate::{Kind, Text, is_id_of_hearth, is_named_hearth};
 pub const INDEX: &str = "index.toml";
 
 /// Largest index, in bytes.
-const INDEX_LIMIT: usize = 1024 * 1024;
+pub const INDEX_LIMIT: u64 = 1024 * 1024;
 
 /// Recipes that one place publishes, as its `index.toml` describes them.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -68,7 +68,7 @@ impl Index {
     /// ([ADR 0052](../../../docs/adr/0052-hearths-own-apps.md)). Whether Hearth published it
     /// is for its signature to tell.
     pub fn parse(text: &str) -> Result<Self> {
-        need(text.len() <= INDEX_LIMIT, || {
+        need(text.len() as u64 <= INDEX_LIMIT, || {
             format!("{INDEX} is over {INDEX_LIMIT} bytes")
         })?;
         let raw = RawIndex::deserialize(table(INDEX, text)?)

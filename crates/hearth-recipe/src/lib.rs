@@ -17,7 +17,7 @@ use hearth_games::Position;
 
 pub use command::{Command, DRIVES, FILES, HOME, PROGRAM, SettingValues};
 use command::{Setting, Template};
-pub use index::{INDEX, Index, Listed};
+pub use index::{INDEX, INDEX_LIMIT, Index, Listed};
 pub use licence::Licence;
 pub use parse::RecipeError;
 pub use text::Text;
