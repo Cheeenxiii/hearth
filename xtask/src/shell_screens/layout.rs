@@ -53,7 +53,7 @@ const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
-/// The buttons of the system row: Import, Settings, then Power.
+/// The buttons of the system row: Add, Settings, then Power.
 const SYSTEM_BUTTONS: usize = 3;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
