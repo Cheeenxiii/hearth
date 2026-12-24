@@ -1,6 +1,6 @@
 # 0037: The engine for Windows games: Proton's own launch script over three layers
 
-Status: accepted (2026-12-22). Completes [0032](0032-windows-games-through-proton.md), and amends, for PC games, [0013](0013-game-saves.md) and the engine protocols (listed at the end of the decision). Extended to native programs by [0041](0041-recipes.md).
+Status: accepted (2026-12-22). Completes [0032](0032-windows-games-through-proton.md), and amends, for PC games, [0013](0013-game-saves.md) and the engine protocols (listed at the end of the decision). Extended to native programs by [0041](0041-recipes.md). For the moment the shared environment is prepared, amended by [0048](0048-what-a-machine-can-run.md).
 
 ## Context
 [0032](0032-windows-games-through-proton.md) chose Proton-CachyOS `native` and left to this record how a Windows game starts, pauses, ends and keeps its files. Everything below was measured with that build (11.0-20261204), unpatched, without a network, with a test program and OpenTTD, on the headless compositor with a software Vulkan driver. The three layers were then mounted without privileges in the game sandbox, in a virtual machine: a game was shown and wrote its saves in the player's layer, and the hidden directories were empty for it. That run kept Proton's own record of the environment with the player's files; the layout decided here, which does not, ran outside the sandbox only.
