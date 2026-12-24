@@ -302,7 +302,7 @@ fn numbered_discs_are_one_game_with_a_list_the_import_writes() -> TestResult {
     assert_eq!(console.scan()?.new_games().count(), 0);
 
     // The same discs in an archive, and in one with a list.
-    console.library.remove(&game.id)?;
+    console.library.remove(&game.id, |_| {})?;
     let nested: Vec<_> = files
         .iter()
         .map(|(name, bytes)| (format!("In/{name}"), *bytes))
@@ -316,7 +316,7 @@ fn numbered_discs_are_one_game_with_a_list_the_import_writes() -> TestResult {
     assert_eq!(console.import()?.imported, [id(&[&bin(1), &bin(2)])]);
     assert!(console.game(game.id)?.cover.is_some());
 
-    console.library.remove(&game.id)?;
+    console.library.remove(&game.id, |_| {})?;
     entries.push((
         "In/Quest.m3u",
         b"Quest (Europe) (Disc 1).cue\nQuest (Europe) (Disc 2).cue",
@@ -532,7 +532,7 @@ fn a_damaged_record_of_a_set_leaves_that_set_and_completes_others() -> TestResul
 fn a_set_completes_a_game_removed_from_the_console() -> TestResult {
     let console = Console::with(&[("One.chd", &ONE)])?;
     console.import()?;
-    console.library.remove(&id(&[&ONE]))?;
+    console.library.remove(&id(&[&ONE]), |_| {})?;
     console.swap_drive(&[
         ("Set.m3u", b"1.chd\n2.chd"),
         ("1.chd", &ONE),

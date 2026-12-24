@@ -257,7 +257,7 @@ fn an_installed_game_is_there_after_a_restart_and_goes_whole() -> TestResult {
         Path::new(DISC_READER),
     )?;
     assert_eq!(library.games()?, std::slice::from_ref(&game));
-    assert!(library.remove(&game.id)?);
+    assert!(library.remove(&game.id, |_| {})?);
     assert_eq!(library.games()?, []);
     assert!(!game.content_dir.ok_or("one file")?.exists());
     Ok(())
@@ -382,7 +382,7 @@ fn links_pipes_and_closed_folders_of_an_installer_are_passed_over() -> TestResul
     console.put(&[("setup.exe", &nsis())])?;
     let game = console.install()?;
     assert_eq!(game.title, "Star Quest");
-    assert!(console.library.remove(&game.id)?);
+    assert!(console.library.remove(&game.id, |_| {})?);
     assert!(!game.content_dir.ok_or("one file")?.exists());
     Ok(())
 }

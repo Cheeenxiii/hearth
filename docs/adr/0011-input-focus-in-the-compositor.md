@@ -1,6 +1,6 @@
 # 0011: Input focus policy lives in the compositor
 
-Status: accepted (2026-12-21), amended (2026-12-22), extended by [0023](0023-controllers-in-the-shell-protocol.md) and, for touch, by [0035](0035-on-screen-keyboard.md). Amends [0009](0009-inputplumber-and-standard-hardware-knowledge.md). Amended by [0038](0038-home-goes-home.md): the mode is not written again while HOME is held in pass mode, and a press of HOME goes home instead of mapping the overlay. Amended by [0041](0041-recipes.md#dimming-and-sleep): an app receives no input while the screen is dimmed or off.
+Status: accepted (2026-12-21), amended (2026-12-22), extended by [0023](0023-controllers-in-the-shell-protocol.md) and, for touch, by [0035](0035-on-screen-keyboard.md) and [0058](0058-home-by-touch.md). Amends [0009](0009-inputplumber-and-standard-hardware-knowledge.md). Amended by [0038](0038-home-goes-home.md): the mode is not written again while HOME is held in pass mode, and a press of HOME goes home instead of mapping the overlay. Amended by [0041](0041-recipes.md#dimming-and-sleep): an app receives no input while the screen is dimmed or off.
 
 ## Context
 ADR 0009 makes InputPlumber the single owner of controllers and leaves focus routing to "an input broker" without naming the process that runs it. Three facts decide where it belongs:
@@ -31,10 +31,10 @@ Only the compositor decides focus. The shell never opens an input device; engine
 
 ## Consequences
 - The compositor becomes a system-bus client. It sets one property and listens to one signal per device; it parses no content.
-- InputPlumber's shipped bus policy lets any local process reach it, and its property access goes through polkit; whether the session user may set `InterceptMode` by default is unverified, and the image ships a polkit rule if not. The compositor's main Wayland socket is likewise reachable by any process of the session user. Game units are therefore denied the buses and that socket by their sandbox ([engines and game units](../../protocols/engine-manifest.md#sandbox)), verified by a VM test in M1.
+- InputPlumber's shipped bus policy lets any local process reach it, and its property access goes through polkit; whether the session user may set `InterceptMode` by default is unverified, and the image ships a polkit rule if not. The compositor's main Wayland socket is likewise reachable by any process of the session user. Game units are therefore denied the buses and that socket by their sandbox ([engines and game units](../../protocols/engine-manifest.md#sandbox)), verified by a VM test.
 - Menu navigation is digital: InputPlumber thresholds sticks and triggers.
 - A quick-access button (Steam Deck "...") reaches the compositor in every mode through the image's InputPlumber profile (2026-12-22, [0012](0012-shell-protocol-input-and-outputs.md)); in mode `1` only a Guide press is intercepted, and only it switches the device to mode `3`.
-- Unverified, to settle in M1: the latency of the intercepted path.
+- Unverified, to settle with the first game: the latency of the intercepted path.
 
 ## What would change it
 InputPlumber's intercept path proving unable to carry HOME reliably, or too slow for navigation. The fallback keeps the policy in the compositor and has it read controllers through its own source instead of InputPlumber's D-Bus target.

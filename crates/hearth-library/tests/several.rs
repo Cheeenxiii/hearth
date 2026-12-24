@@ -297,7 +297,7 @@ fn a_disc_is_one_game_with_all_its_files() -> TestResult {
     );
     assert_eq!(fs::read(dir.join("content/Game (Track 2).bin"))?, TWO);
 
-    assert!(console.library.remove(&disc_id())?);
+    assert!(console.library.remove(&disc_id(), |_| {})?);
     assert!(!dir.exists());
     assert_eq!(console.left()?, [""; 0]);
     Ok(())
@@ -484,7 +484,7 @@ fn archives_and_packages_hold_discs() -> TestResult {
         ["Game (Track 1).bin", "Game (Track 2).bin", "Game.cue"]
     );
 
-    console.library.remove(&disc_id())?;
+    console.library.remove(&disc_id(), |_| {})?;
     fs::remove_file(console.drive.join("disc.zip"))?;
     let manifest = "format = 1\ntitle = \"Ridge\"\nsystem = \"ps1\"\ngame = \"In/Game.cue\"\n";
     let mut package = vec![("hearth.toml", manifest.as_bytes())];
@@ -524,7 +524,7 @@ fn a_copy_cut_short_by_the_drive_goes_on_from_the_files_finished() -> TestResult
     assert_eq!(console.left()?, [""; 0]);
 
     // Nothing is kept once the game is in the library.
-    console.library.remove(&disc_id())?;
+    console.library.remove(&disc_id(), |_| {})?;
     let (_, kept) = console.resume()?;
     assert_eq!(kept, 0);
     Ok(())

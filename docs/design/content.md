@@ -21,12 +21,12 @@ Entries are navigation entries with icons from the [icon table](design-system.md
 
 | Game state | Entries | Milestone |
 |---|---|---|
-| Suspended (paused) | Resume `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Close game `x`, after a `space4` gap | M1 (Resume, Close game); M3 (others) |
-| Not running, nothing suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | M1 (Play); M3 (others) |
+| Suspended (paused) | Resume `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Close game `x`, after a `space4` gap | One game (Resume, Close game); Library and import (others) |
+| Not running, nothing suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | One game (Play); Library and import (others) |
 | Not running, another game suspended | Play `play` · Favourite `star` · Game details `info` with `caret-right` · Buttons `game-controller` with `caret-right` · Remove game `trash`, after a `space4` gap | as above |
 
 - **Resume** and **Play** do what A does on the tile ([experience.md](experience.md#journeys)). With two profiles or more, Play first asks ["Who's playing?"](experience.md#whos-playing), in a dialog beside the panel, and B there returns to the panel with Play focused; Resume never asks. While another game is suspended, Play then opens the switch dialog, which stands there too.
-- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database, for the current profile. M3.
+- **Favourite**: a toggle row; A switches it (hint "Add to favourites" or "Remove from favourites"), the panel stays open, the Favourites tab appears or disappears behind it. The row is [hidden](navigation.md#within-a-screen) while the console holds 12 games or fewer, since the Favourites tab cannot show then. Stored in the library database, for the current profile. Milestone: Library and import.
 - **Game details** and **Buttons**, the rows with `caret-right`, open [Game details](#game-details) and [Buttons of a game](#buttons-of-a-game); B there returns to this panel with the row focused. Buttons is [hidden](navigation.md#within-a-screen) for a game whose engine places no buttons.
 - **Close game** opens the close dialog of [experience.md](experience.md#close-a-game) over the panel; Cancel returns to the panel.
 - **Remove game** opens [Remove a game](#remove-a-game) over the panel. It is [hidden](navigation.md#within-a-screen) while the game is suspended or closing: a running game is closed first.
@@ -35,7 +35,7 @@ Focus starts on the first entry every time (Resume or Play). Resume clears the s
 
 ## Sort and filter
 
-T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). M3. Each section header repeats the chosen value of its rows ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
+T5 Panel from the left, opened with Y in the library (screen action "Sort and filter"). Milestone: Library and import. Each section header repeats the chosen value of its rows ("Sort by · Last played"); a `panelFade` fade shows under the panel header while the list scrolls and another above the panel's hints. Every choice is a single choice, drawn as everywhere ([Row](design-system.md#components)): the chosen row shows `check` on the right. The one exception is "Never played", a toggle row. No rule lines: a SectionHeader or a `space4` gap separates groups. The panel opens unscrolled, with focus on its first row ("Last played") every time it opens. Y closes it, as the button that opened it.
 
 | Section | Rows | Control | Default |
 |---|---|---|---|
@@ -56,7 +56,7 @@ Hints: B Back, A Choose. Back: B closes the panel. HOME closes it and goes home;
 
 ## Game details
 
-T3 List without a navigation column. Status bar title: "Game details". Opened from game options. M3.
+T3 List without a navigation column. Status bar title: "Game details". Opened from game options. Milestone: Library and import.
 
 Two columns. The left column runs from `marginX` to the horizontal centre and holds, top to bottom, a header block (the title in title type, laid out in its own direction, the text starting at the same x as the row text, `marginX` + `rowPadding`), the information rows (read-only, not focusable), then the manage rows. Each row is as high as its text asks ([Room for text](design-system.md#room-for-text)). On the right, the game's art is shown large in its own aspect ratio, radius `radiusLarge`, against the right margin, its top at `contentTop`, as large as fits from x = W / 2 + `space5` to W − `marginX` and down to `contentBottom`; a game without art gets the plain tile of [GameTile](design-system.md#components) at the same size. There is no Play row: Play is in [game options](#game-options).
 
@@ -79,7 +79,7 @@ Hints: B Back; A Choose on a manage row. Back: B returns to game options with th
 
 ## Profiles
 
-T2 Grid of one row, status bar title "Profiles". Opened by [Home's profile button](experience.md#home). M5. A profile holds one player's saves, favourites, play time and last played ([ADR 0029](../adr/0029-player-profiles.md)); it has no password.
+T2 Grid of one row, status bar title "Profiles". Opened by [Home's profile button](experience.md#home). Milestone: Profiles, keyboard and touch. A profile holds one player's saves, favourites, play time and last played ([ADR 0029](../adr/0029-player-profiles.md)); it has no password.
 
 - **Row**: one [ProfileTile](design-system.md#components) per profile, oldest first, an order that never changes, the current one marked; then the tile "Add a profile", [hidden](navigation.md#within-a-screen) at eight profiles or more. A fresh entry focuses the current profile. Left and right move, stopping at the ends.
 - **A on a profile** makes it the current one and clears the stack to Home, its first slot focused: Home, the library and the games' pages then show that player's history. On the current profile, A only returns to Home, the same way, with an open game left suspended and first.
@@ -122,7 +122,7 @@ T6 Dialog over the profile's page: its avatar, "Delete <name>?", "Its saves and 
 
 ## Buttons of a game
 
-T9 Controller. Status bar title: "Buttons". Opened from game options. M3. What the buttons of the player's controller do in one game ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
+T9 Controller. Status bar title: "Buttons". Opened from game options. Milestone: Library and import. What the buttons of the player's controller do in one game ([ADR 0034](../adr/0034-button-layouts-of-games.md)).
 
 The page starts from the controller in the player's hands, as the Switch, the PlayStation 5 and the Xbox do: the player presses a button they can see, and chooses what it does. The controller last used is [drawn](assets.md) in the middle, Xbox's for an unknown one, without the signs on its face buttons.
 
@@ -143,7 +143,7 @@ Hints: Y Reset, unless the layout is Same as Settings, which it goes back to; B 
 
 ## Add
 
-T4 Stage. M8. Every place a game can come from, in one list ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)). A row shows once something is behind it, so the page grows with the milestones.
+T4 Stage. Milestone: Developer mode and polish. Every place a game can come from, in one list ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)). A row shows once something is behind it, so the page grows with the milestones.
 
 Entry point: Home > Add (system row). Title "Add", body "Choose where your games come from." Focus is on the first row, then on the row that opened the page above it.
 
@@ -156,7 +156,7 @@ Hints: B Back, A Choose. When the copy ends while the page shows, the row Transf
 
 ## Transfers
 
-T4 Stage. M8. What is being brought to the console. An import of several games is one transfer.
+T4 Stage. Milestone: Developer mode and polish. What is being brought to the console. An import of several games is one transfer.
 
 Title "Transfers", body "Keep the USB drive connected until the end. You can go back home and play while games are copied." Control group: one row per transfer. Its cover at the start (`rowArt`, as in Import's Choose), its title ("<n> games" when it brings several) with its size at the right; under them, in caption type, a line "USB drive “<label>”" ("USB drive" without a label; the label elided when it does not fit), then a line "<percent> %", and "About <duration>" at the right under the rule of Import's Copy. A on it opens Import's Copy, where it is stopped.
 
@@ -164,7 +164,7 @@ Hints: B Back, A Choose. When the last transfer ends, the list closes and Add sh
 
 ## Import
 
-T4 Stage for the steps, notice for drive events. M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
+T4 Stage for the steps, notice for drive events. Milestone: Library and import. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
 
 Entry points: Home > Add > USB drive, a transfer from a drive in [Transfers](#transfers), Settings > Games > Import games, and first boot's "Import <n> games". Each opens the state the drives lead to: the copy while one runs; otherwise, with a drive mounted, Reading, which the result of the scan replaces at once when it has ended (Choose when games were found), or Several drives; with no drive, No drive.
 
@@ -201,8 +201,8 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Titles** of raw files are cleaned file names (experience.md rule) until the library knows better; a `.hearth` package gives its own title and art. Other games take as cover a PNG or JPEG image with the same name next to them, and otherwise get the plain tile ([ADR 0021](../adr/0021-game-visuals.md)).
 - **Already on the console**: before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console" (unverified heuristic, [ADR 0018](../adr/0018-game-library.md)); during the copy the game id (SHA-256) decides. A game found identical after copying is discarded and counted in "Already on the console", not as a failure. Two identical files on one drive are listed once.
 - **Copy**: one game at a time, written to a temporary file, verified, then moved into the library; the game appears in the library and on home as soon as it is moved, with its art. A game never appears half-copied.
-- **Installers**: the installer of a Windows game is a game like any other in the list, by the name of its file without the words that say it installs, and its size is that of its files. It is run, unattended and without a window, where another game would be copied, with the same progress bar, and the game takes the name its installer gives it ([ADR 0054](../adr/0054-installers-of-windows-games.md)).
-- **Updates and add-ons** of a game on the console get their rows here, and theirs in [Game details](#game-details), with M8. [ADR 0055](../adr/0055-updates-and-add-ons-of-imported-games.md) says what they show; the texts, the dialogs and the navigation graph are written then.
+- **Installers**: the installer of a Windows game is a game like any other in the list, by the name of its file without the words that say it installs, and its size is that of its files. It is run, unattended and without a window, where another game would be copied, with the same progress bar, and the game takes the name its installer gives it ([ADR 0054](../adr/0054-installers-of-windows-games.md)). One that asks questions will be opened for the player to answer ([ADR 0056](../adr/0056-a-pointer-moved-by-the-controller.md), not built).
+- **Updates and add-ons** of a game on the console get their rows here, and theirs in [Game details](#game-details), with "Developer mode and polish". [ADR 0055](../adr/0055-updates-and-add-ons-of-imported-games.md) says what they show; the texts, the dialogs and the navigation graph are written then.
 - **Reasons** for "Not imported", the only place where a file name is shown (exception to [review-checklist](review-checklist.md) item 27: the player must find the file on the drive):
 
 | Cause | Reason text |
@@ -219,7 +219,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Stop importing** never stops at once: it opens a T6 dialog, "Stop importing?", "Games already copied stay on the console.", buttons Cancel (focused), Stop. Stop discards the game being copied, and Done replaces Copy.
 - **Drive removed before the copy**: when it is the drive the state reads (Reading, Unreadable drive, Nothing found, Choose), the import closes to the screen it was opened from, with the notice "USB drive removed" ([feedback.md](feedback.md#usb-drives)). On Several drives the state stays and the list updates, focus by stable focus; when one drive remains, Reading replaces the state for that drive.
 - **Drive removed mid-copy**: the partial file is deleted; games already moved stay. For a game of several files, the files already copied are kept, and importing it again goes on from them ([ADR 0031](../adr/0031-games-of-several-files.md)). Plugging the drive back in returns to Choose once it is read, where the imported games are now "Already on the console"; a drive without games shows its notice instead. A drive that was connected before the shell started gives no notice.
-- **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on the M3 twin).
+- **Leaving during the copy**: B returns to the screen Import was opened from; the copy continues at low I/O priority and ends with a notice. Opening Import again shows the copy. A game started meanwhile is not slowed perceptibly (unverified, needs measurement on a hardware twin).
 - **Back**: the states replace one another on the stack, so B from every state returns to the screen Import was opened from (Add, Transfers, Settings > Games, or Home after first boot); a copy in progress continues. Once a copy has ended on screen, home shows next with the focus on the first game imported, if any. HOME goes home, and a copy continues there too; held, it opens quick access.
 - **Storage full, then Manage storage.** When the player comes back from Manage storage with enough space for the games not imported and the import's drive still mounted (`read-drive-mounted`), Choose replaces Storage full, with those games selected. A drive removed meanwhile shows Drive removed instead.
 - **Manage storage** is a row wherever it appears. From Import it opens the "Games on the console" page of [Storage](#storage), the same page as in Settings, shown without the Settings navigation column; B returns to Import; removing the import's drive closes it, and the import follows its own drive-removed rule ([Events of a node](navigation.md#navigation-stack)).
@@ -237,7 +237,7 @@ Hints: B Back.
 
 ## Remove a game
 
-T6 Dialog over the panel or page that opened it. M3.
+T6 Dialog over the panel or page that opened it. Milestone: Library and import.
 
 - Art, title "Remove <title>?", subtitle the size on the console.
 - Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again." With two profiles or more, the second sentence is "Every player's save is kept and comes back if you import the game again."
@@ -256,17 +256,17 @@ T3 List, status bar title "Settings". Navigation and value rules are in [experie
 
 | Row | Control and values | Default | Description under the row | Milestone | Owner |
 |---|---|---|---|---|---|
-| Interface size | Standard, Large, Larger | Standard | "Makes text and controls larger on all screens." | M1 | shell (`uiScale`) |
-| Reduced motion | Toggle | Off | "Replaces movement with short fades." | M1 | shell |
-| Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | M1 | shell, [lifecycle.md](lifecycle.md#idle) |
-| Sleep after on this screen † | 1 min, 3 min, 5 min, 10 min, 30 min, Never | 10 min | "The console goes to sleep when it isn't used. A paused game stays paused." (applies while the console's own screen shows the picture; hidden where the device cannot sleep or has no built-in panel) | M1 | shell, lifecycle.md |
-| Sleep after on a TV † | 1 h, 2 h, 3 h, 6 h, 12 h, Never | 1 h | The same (applies while an external display shows the picture; hidden where the device cannot sleep; named "Sleep after" on a device with no built-in panel) | M1 | shell, lifecycle.md |
-| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed); the same setting as the quick access Screen row, applied to the external display in use and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | M6 | shell |
+| Interface size | Standard, Large, Larger | Standard | "Makes text and controls larger on all screens." | One game | shell (`uiScale`) |
+| Reduced motion | Toggle | Off | "Replaces movement with short fades." | One game | shell |
+| Screen off after | 1 min, 2 min, 5 min, 10 min, 30 min, Never | 5 min | "The screen dims, then turns off when the console isn't used. Any button wakes it." | One game | shell, [lifecycle.md](lifecycle.md#idle) |
+| Sleep after on this screen † | 1 min, 3 min, 5 min, 10 min, 30 min, Never | 10 min | "The console goes to sleep when it isn't used. A paused game stays paused." (applies while the console's own screen shows the picture; hidden where the device cannot sleep or has no built-in panel) | One game | shell, lifecycle.md |
+| Sleep after on a TV † | 1 h, 2 h, 3 h, 6 h, 12 h, Never | 1 h | The same (applies while an external display shows the picture; hidden where the device cannot sleep; named "Sleep after" on a device with no built-in panel) | One game | shell, lifecycle.md |
+| Screen † | External, This screen, Both | External for a display never seen | "Chooses which screens are on while an external display is connected." (hidden unless `screen-choice`: an external display is connected, the device has a built-in panel and its lid is not closed); the same setting as the quick access Screen row, applied to the external display in use and remembered per display ([multi-screen.md](multi-screen.md#display-modes)) | Breadth and dual screen | shell |
 | *Game picture* (section) | | | | | |
-| Picture | Sharp, Soft, Original screen | Sharp | "Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen." | M1 polish | shell; applied by the game host ([technical-needs.md](technical-needs.md#picture-settings)) |
-| Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | M1 polish | as above |
-| Around the picture † | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." (hidden while "Fill the screen" is on) | M1 polish | as above |
-| Screen arrangement † `caret-right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | M6 | shell |
+| Picture | Sharp, Soft, Original screen | Sharp | "Sharp keeps every pixel crisp. Soft smooths the picture. Original screen shows each game as it looked on its console's own screen." | One game | shell; applied by the game host ([technical-needs.md](technical-needs.md#picture-settings)) |
+| Fill the screen | Toggle | Off | "Stretches the picture to the whole screen." | One game | as above |
+| Around the picture † | Black bars, Blurred picture | Black bars | "What fills the screen around the picture when its shape differs from the screen's." (hidden while "Fill the screen" is on) | One game | as above |
+| Screen arrangement † `caret-right` | Page, [multi-screen.md](multi-screen.md#arrangement) | — | shown on a device with no built-in panel and two or more outputs | Breadth and dual screen | shell |
 
 The three "Game picture" settings are global; the picture itself is described in [experience.md](experience.md#the-game-picture).
 
@@ -274,26 +274,27 @@ The three "Game picture" settings are global; the picture itself is described in
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
-| Volume | 0 to 100 in 5 % steps | the output's | None; the same setting as the quick access Volume row, "Muted" while the sound is off; hidden without a sound output | M1 | WirePlumber |
-| Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
-| Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M7 | BlueZ |
-| *Headphones* (section) † | One row per paired audio device: leading icon `headphones`, its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
+| Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | Library and import | WirePlumber |
+| Volume | 0 to 100 in 5 % steps | the output's | None; the same setting as the quick access Volume row, "Muted" while the sound is off; hidden without a sound output | One game | WirePlumber |
+| Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | One game | shell |
+| Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | Network and wireless | BlueZ |
+| *Headphones* (section) † | One row per paired audio device: leading icon `headphones`, its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | Network and wireless | BlueZ |
 
 ### Controllers
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| *Connected* (section) | One row per connected controller that is not among the paired devices: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons." | M1 | InputPlumber (name, player order), UPower (battery) |
-| No controller | Read-only text "No controller connected." | — | — | M1 | — |
-| *All controllers* (section) | Heads the rows that follow, down to the paired devices, while *Connected* shows | — | — | M1 | — |
-| Button layout `caret-right` | Page | — | "Which button does what in menus." | M1 | — |
-| Confirm button | Follow the controller, Bottom button | Follow the controller | "A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller." | M3 | shell; compositor ([ADR 0044](../adr/0044-confirm-follows-the-controller.md)) |
-| Buttons in games | Original layout, Matching labels | Original layout | "Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one." | M3 | shell; compositor ([technical-needs.md](technical-needs.md#buttons-games-see)) |
-| Vibration | Toggle | On | "Lets games make controllers vibrate." | M3, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; compositor; game host |
-| Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | M3; in the image, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
-| Pair a controller † `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing); greyed while airplane mode keeps Bluetooth off, with the reason line "Bluetooth is off in airplane mode", which A shows as a notice | — | "Connects a wireless controller or keyboard by Bluetooth." (hidden without a Bluetooth adapter) | M7 | BlueZ |
-| *Paired devices* (section) † | One row per controller or keyboard paired by Bluetooth, by name: the icon of its type, its name, value "Controller <n>" while it plays, "Connected" or "Not connected", `caret-right`; opens its [page](#controller-page) | — | shown while Bluetooth is on and any is paired; the last rows, since the list grows | M7 | BlueZ |
+| *Connected* (section) | One row per connected controller that is not among the paired devices: "Controller <n>", value its name and battery ("8BitDo Pro 2 · 80 %"), `caret-right`; opens the [controller page](#controller-page) | — | "Test its buttons." | One game | InputPlumber (name, player order), UPower (battery) |
+| No controller | Read-only text "No controller connected." | — | — | One game | — |
+| *All controllers* (section) | Heads the rows that follow, down to the paired devices, while *Connected* shows | — | — | One game | — |
+| Button layout `caret-right` | Page | — | "Which button does what in menus." | One game | — |
+| Confirm button | Follow the controller, Bottom button | Follow the controller | "A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller." | Library and import | shell; compositor ([ADR 0044](../adr/0044-confirm-follows-the-controller.md)) |
+| Buttons in games | Original layout, Matching labels | Original layout | "Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one." | Library and import | shell; compositor ([technical-needs.md](technical-needs.md#buttons-games-see)) |
+| Vibration | Toggle | On | "Lets games make controllers vibrate." | Library and import, unverified ([technical-needs.md](technical-needs.md#rumble)) | shell; compositor; game host |
+| Turn off the keyboard when folded † | Toggle | On | "The keyboard stays off while it is folded back behind the screen." (hidden without a built-in keyboard, and on a machine that does not tell when it is folded) | To build | shell; compositor ([ADR 0058](../adr/0058-home-by-touch.md)) |
+| Change player order † | Opens [Change player order](#change-player-order); shown with two controllers or more | — | "Choose which controller is player 1, 2 and so on." | Library and import; in the image, unverified ([technical-needs.md](technical-needs.md#player-order-request)) | compositor |
+| Pair a controller † `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing); greyed while airplane mode keeps Bluetooth off, with the reason line "Bluetooth is off in airplane mode", which A shows as a notice | — | "Connects a wireless controller or keyboard by Bluetooth." (hidden without a Bluetooth adapter) | Network and wireless | BlueZ |
+| *Paired devices* (section) † | One row per controller or keyboard paired by Bluetooth, by name: the icon of its type, its name, value "Controller <n>" while it plays, "Connected" or "Not connected", `caret-right`; opens its [page](#controller-page) | — | shown while Bluetooth is on and any is paired; the last rows, since the list grows | Network and wireless | BlueZ |
 
 **Confirm button** is about menus only ([interaction.md](interaction.md#confirm-button)). It shows whatever is connected, and applies from the next press.
 
@@ -303,7 +304,7 @@ See [Controller pages](#controller-pages) for the controller page, the controlle
 
 ### Network section
 
-M7. Owner of every value: NetworkManager ([technical-needs.md](technical-needs.md#network)). Shown only while the console has a Wi-Fi adapter, a Bluetooth adapter or a network port (`wifi-adapter`, `bluetooth-adapter`, `network-port`), so a console with none has no Network section. Pages, strings and failures are in [Network](#network). Airplane mode comes first because it changes the rows under it, and the networks last so that nothing sits under a list that grows.
+Milestone: Network and wireless. Owner of every value: NetworkManager ([technical-needs.md](technical-needs.md#network)). Shown only while the console has a Wi-Fi adapter, a Bluetooth adapter or a network port (`wifi-adapter`, `bluetooth-adapter`, `network-port`), so a console with none has no Network section. Pages, strings and failures are in [Network](#network). Airplane mode comes first because it changes the rows under it, and the networks last so that nothing sits under a list that grows.
 
 | Row | Control and values | Default | Description |
 |---|---|---|---|
@@ -318,24 +319,24 @@ M7. Owner of every value: NetworkManager ([technical-needs.md](technical-needs.m
 
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
-| Import games `caret-right` | Opens [Import](#import) | "Copy games from a USB drive." | M3 | shell |
-| How to prepare a USB drive `caret-right` | Opens [Import help](#import-help) | — | M3 | shell |
+| Import games `caret-right` | Opens [Import](#import) | "Copy games from a USB drive." | Library and import | shell |
+| How to prepare a USB drive `caret-right` | Opens [Import help](#import-help) | — | Library and import | shell |
 
 ### Storage section
 
-See [Storage](#storage). M3.
+See [Storage](#storage). Milestone: Library and import.
 
 ### Language and region
 
 | Row | Control and values | Default | Description | Milestone | Owner |
 |---|---|---|---|---|---|
-| Language `caret-right` | The current language, in itself. Page: one row per shipped translation, each written in itself, `check` on the right of the current one | the first-boot choice | — | M3 | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
-| Keyboard layout | QWERTY, AZERTY, QWERTZ: the [arrangement of the letters](keyboard.md) of the on-screen keyboard, the same setting as its Arrangement key | from the language | "Where the letters are on the on-screen keyboard." | M5 | shell |
-| Time zone `caret-right` | "<city> (UTC±hh:mm)", or "UTC" alone. Page: a list of regions, with UTC, which has no place, as the last one, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | the first-boot choice; UTC if none was made | — | M3 | systemd-timedated `SetTimezone` |
-| Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." (M7, with the network's time) | M3; the network's time M7 | systemd-timedated `SetTime`; systemd-timesyncd |
-| Time format | 24-hour, 12-hour | from the language | — | M3 | shell |
+| Language `caret-right` | The current language, in itself. Page: one row per shipped translation, each written in itself, `check` on the right of the current one | the first-boot choice | — | Library and import | system locale, set by the shell through localed `SetLocale` ([technical-needs.md](technical-needs.md#interface-language)) |
+| Keyboard layout | QWERTY, AZERTY, QWERTZ: the [arrangement of the letters](keyboard.md) of the on-screen keyboard, the same setting as its Arrangement key | from the language | "Where the letters are on the on-screen keyboard." | Profiles, keyboard and touch | shell |
+| Time zone `caret-right` | "<city> (UTC±hh:mm)", or "UTC" alone. Page: a list of regions, with UTC, which has no place, as the last one, then a list of the region's cities with their current offset ("Paris · UTC+1"), sorted by name; B from the cities returns to the regions with the region focused. The same structure as in [first boot](lifecycle.md#first-boot) | the first-boot choice; UTC if none was made | — | Library and import | systemd-timedated `SetTimezone` |
+| Date and time `caret-right` | Page: the rows "Date" and "Time" only, edited as in [first boot step 3](lifecycle.md#first-boot) | — | "Set here by hand, or by the network while the console is connected." (Network and wireless; with the network's time) | Library and import; for the network's time, Network and wireless | systemd-timedated `SetTime`; systemd-timesyncd |
+| Time format | 24-hour, 12-hour | from the language | — | Library and import | shell |
 
-**Time from the network** (M7). While the console is connected and its clock follows the network's time (`network-time`), the rows "Date" and "Time" of the Date and time page keep their values and are [greyed](navigation.md#within-a-screen), with the description "The network sets the clock", which A shows as a notice. When the connection ends they can be edited again, at once. A field being edited when the network's time arrives closes and keeps nothing. There is no setting for it: Settings > Network decides whether the console has a network, and the time zone stays the player's choice. The clock changes without a notice.
+**Time from the network** (Network and wireless). While the console is connected and its clock follows the network's time (`network-time`), the rows "Date" and "Time" of the Date and time page keep their values and are [greyed](navigation.md#within-a-screen), with the description "The network sets the clock", which A shows as a notice. When the connection ends they can be edited again, at once. A field being edited when the network's time arrives closes and keeps nothing. There is no setting for it: Settings > Network decides whether the console has a network, and the time zone stays the player's choice. The clock changes without a notice.
 
 Each page in this section returns to its row with B. A list page (language, time zone regions and cities) opens with focus on the current value; choosing a language or a city applies it and returns to its row in this section. L2 and R2 jump by letter in the city lists, and in the language list when it is longer than one screen ([button grammar](navigation.md#button-grammar)). The interface changes language at once, without a restart.
 
@@ -344,13 +345,13 @@ Each page in this section returns to its row with B. A list page (language, time
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Software* (section) | | | | |
-| System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update from a USB drive." | M2 | systemd-sysupdate |
-| About `caret-right` | [About](#about) | — | M1 | — |
-| Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Erases games, profiles, saves and settings." | M2 | `/var` reset |
+| System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update from a USB drive." | Installable and updatable | systemd-sysupdate |
+| About `caret-right` | [About](#about) | — | One game | — |
+| Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Erases games, profiles, saves and settings." | Installable and updatable | `/var` reset |
 
 ## Controller pages
 
-Pages of Settings > Controllers. T3. M1.
+Pages of Settings > Controllers. T3.
 
 ### Controller page
 
@@ -359,7 +360,7 @@ Opened from the row of a controller or of a paired keyboard. Heading, in heading
 - "Test buttons" `caret-right` (shown while the controller is connected): opens the [controller test](#controller-test).
 - "Forget this device" (shown for a paired device): opens [Forget a device](#forget-a-device).
 
-B returns to the row. The page closes with its row: that of a paired device when the device is forgotten or Bluetooth turns off, any other when the controller goes. The row follows a controller that is paired while its page is open. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". M7 for "Forget this device".
+B returns to the row. The page closes with its row: that of a paired device when the device is forgotten or Bluetooth turns off, any other when the controller goes. The row follows a controller that is paired while its page is open. While a game is open, "Test buttons" is [unavailable](navigation.md#within-a-screen): greyed, with the reason line "Close <title> to test buttons", which A shows as a notice; while the game is [closing](navigation.md#end-of-a-game), the line is "<title> is closing". "Forget this device" comes with "Network and wireless".
 
 ### Controller test
 
@@ -379,11 +380,11 @@ The four rows share the height left above the description when it is short of `r
 
 ### Headphones page
 
-Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device", which opens [Forget a device](#forget-a-device). B returns to the row. M7.
+Opened from a paired headphones row in Settings > Sound. Heading: the device's name. One row, focused: "Forget this device", which opens [Forget a device](#forget-a-device). B returns to the row. Milestone: Network and wireless.
 
 ### Forget a device
 
-T6 Dialog over the controller page or the headphones page. M7. Title "Forget <name>?", body "It will need to be paired again to be used.", buttons "Cancel" (focused) and "Forget". Forget removes the pairing and the trust (BlueZ `RemoveDevice`) on every adapter, closes the dialog and the device page, and returns to the list with focus by [stable focus](navigation.md#navigation-stack). B or Cancel returns to the page with the row focused.
+T6 Dialog over the controller page or the headphones page. Milestone: Network and wireless. Title "Forget <name>?", body "It will need to be paired again to be used.", buttons "Cancel" (focused) and "Forget". Forget removes the pairing and the trust (BlueZ `RemoveDevice`) on every adapter, closes the dialog and the device page, and returns to the list with focus by [stable focus](navigation.md#navigation-stack). B or Cancel returns to the page with the row focused.
 
 ### Change player order
 
@@ -409,11 +410,11 @@ Hints: B Back.
 
 ## Network
 
-Settings > Network and what it opens. M7. The network is optional ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): only this section and what the player does in it speak of a network, and nothing tells the player that one is missing or lost ([feedback.md](feedback.md#network)). Networks belong to the console, not to a player. A factory reset forgets them.
+Settings > Network and what it opens. Milestone: Network and wireless. The network is optional ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): only this section and what the player does in it speak of a network, and nothing tells the player that one is missing or lost ([feedback.md](feedback.md#network)). Networks belong to the console, not to a player. A factory reset forgets them.
 
 ### Airplane mode
 
-One switch turns off every radio of the console, for a plane or a hospital. It is in Settings > Network on every console with a radio, and in [quick access](experience.md#quick-access) of one with a battery, the only kind that is taken there ([principle 6](experience.md#principles)). M7.
+One switch turns off every radio of the console, for a plane or a hospital. It is in Settings > Network on every console with a radio, and in [quick access](experience.md#quick-access) of one with a battery, the only kind that is taken there ([principle 6](experience.md#principles)). Milestone: Network and wireless.
 
 - **On.** Wi-Fi and Bluetooth turn off at once, without a question. A radio plugged in later turns off too. A wired connection stays, as nothing of it is in the air.
 - **The controller in use comes first.** Bluetooth stays on when the controller used last, or every controller, needs it: a switch never takes away the means to undo it. When no controller is left in airplane mode, Bluetooth turns back on, so that the player's own can come back ([no controller](feedback.md#no-controller)).
@@ -449,7 +450,7 @@ One row per network, under the header "Networks":
 
 ### Text typed to join
 
-The shell's text entry screen (M5) opens over the screen that asks and ends with the text or, on B, with nothing, which ends the join.
+The shell's text entry screen (Profiles, keyboard and touch) opens over the screen that asks and ends with the text or, on B, with nothing, which ends the join.
 
 | Asked for | Title | Kind | Length | Starting text |
 |---|---|---|---|---|
@@ -505,7 +506,7 @@ When the connection starts or ends while the page shows, the first row changes i
 
 ## Storage
 
-Settings > Storage. T3. M3. All values describe the console's data partition; no path is shown.
+Settings > Storage. T3. Milestone: Library and import. All values describe the console's data partition; no path is shown.
 
 | Row | Value | Action |
 |---|---|---|
@@ -522,7 +523,7 @@ Settings > Storage. T3. M3. All values describe the console's data partition; no
 
 ## About
 
-Settings > System > About. T3. M1.
+Settings > System > About. T3.
 
 | Row | Value | Source |
 |---|---|---|
