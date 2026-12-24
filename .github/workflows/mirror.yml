@@ -5,7 +5,10 @@
 # GITLAB_MIRROR_TOKEN.
 name: Mirror
 
+# A push here copies all four. The schedule is for the changes of the others.
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
