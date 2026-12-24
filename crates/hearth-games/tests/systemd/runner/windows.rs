@@ -136,6 +136,7 @@ impl Run {
             save_dir: &files.save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         };
         let start = self.games.start(launch, std::future::pending());
         let game = within(START_LIMIT, start).await?.map_err(fail)?;

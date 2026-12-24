@@ -185,10 +185,10 @@ Item {
 
             SystemButton {
                 metrics: root.metrics
-                icon: "download-simple"
-                //: A button of home: opens the import of games from a USB drive.
-                text: qsTr("Import")
-                focused: root.showsFocus && root.shell.systemFocus === Shell.ImportButton
+                icon: "plus"
+                //: A button of home: opens the page that brings games to the console.
+                text: qsTr("Add")
+                focused: root.showsFocus && root.shell.systemFocus === Shell.AddButton
             }
 
             SystemButton {

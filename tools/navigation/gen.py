@@ -323,7 +323,7 @@ HOME = [
            actions=[*GAME_ACTIONS,
                     accept("button:Profile", "Open", "Profiles"),
                     accept("tile:Library", "Open", "Home Library", when="more-than-row"),
-                    *import_entry("button:Import", "Import"),
+                    accept("button:Add", "Open", "Add"),
                     accept("button:Settings", "Open", "Settings"),
                     accept("button:Power", "Open", "Power menu", when="not write-in-progress"),
                     accept("button:Power", "Open", when="write-in-progress", effect=WAIT_NOTICE)]),
@@ -687,6 +687,14 @@ def import_state(name, *actions, step=None, fresh="primary-action", **kw):
 
 
 IMPORT = [
+    screen("Add", "T4", "content.md#add", ret="opener",
+           actions=[accept("row:Transfers", "Choose", "Transfers", when="copy-running"),
+                    *import_entry("row:USB drive", "Choose")]),
+    screen("Transfers", "T4", "content.md#transfers", ret="stable-id",
+           actions=[accept("row:transfer", "Choose", "Import: Copy"),
+                    event("opener-gone", "pop",
+                          effect="the last transfer ended: the list closes, and leaves the stack under an import that "
+                                 "it opened, which stays to show its end; stable focus under it")]),
     import_state("No drive", HELP, event("drive-present", "Import: Reading"),
                  event("several-drives", "Import: Several drives")),
     import_state("Reading", event("scan-found", "Import: Choose"), event("scan-empty", "Import: Nothing found"),

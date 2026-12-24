@@ -11,6 +11,8 @@ use anyhow::{Context, Result, ensure};
 use hearth_games::SystemId;
 use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library};
 
+use crate::cover;
+
 /// Game titles, as file names on the drive; the first `PLAYED` imported are
 /// played, the first most recently.
 pub const TITLES: [&str; 16] = [
@@ -56,9 +58,6 @@ const NEW_GAME_SIZE: u64 = 32 * 1024 * 1024;
 
 /// The game with a cover, by its place in [`TITLES`] and in the recent row.
 pub const COVERED: usize = 1;
-/// The colours of the two halves of its cover, twice as wide as high.
-pub const COVER_HALVES: [[u8; 3]; 2] = [[0xc0, 0x40, 0x40], [0x40, 0x40, 0xc0]];
-const COVER_SIZE: (u32, u32) = (2400, 1200);
 /// The game that is slow to open, by its place in [`TITLES`] and in the
 /// recent row: its content ends as the test core expects of one.
 pub const SLOW: usize = 2;
@@ -91,7 +90,7 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
             format!("HEARTH-TEST shell screens {index}{suffix}"),
         )?;
         if index == COVERED {
-            write_cover(&drive.join(format!("{title}.png")))?;
+            cover::write(&drive.join(format!("{title}.png")))?;
         }
     }
     let interrupt = Interrupt::new();
@@ -161,7 +160,7 @@ pub fn usb_drive(data: &Path) -> Result<PathBuf> {
     let drive = data.with_file_name("usb");
     fs::create_dir(&drive)?;
     let cover = data.with_file_name("cover.png");
-    write_cover(&cover)?;
+    cover::write(&cover)?;
     for (index, title) in NEW_TITLES.iter().enumerate() {
         let game = File::create(drive.join(format!("{title}.gba")))?;
         game.set_len(NEW_GAME_SIZE - u64::try_from(index)?)?;
@@ -186,16 +185,4 @@ pub fn update_drive(data: &Path) -> Result<PathBuf> {
         fs::write(drive.join(file), "")?;
     }
     Ok(drive)
-}
-
-fn write_cover(path: &Path) -> Result<()> {
-    let (width, height) = COVER_SIZE;
-    let mut cover = png::Encoder::new(File::create(path)?, width, height);
-    cover.set_color(png::ColorType::Rgb);
-    let half = usize::try_from(width / 2)?;
-    let row = COVER_HALVES.map(|colour| colour.repeat(half)).concat();
-    cover
-        .write_header()?
-        .write_image_data(&row.repeat(usize::try_from(height)?))?;
-    Ok(())
 }
