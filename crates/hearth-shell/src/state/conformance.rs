@@ -4910,7 +4910,9 @@ impl State {
 
     fn report_networks(&mut self) {
         let state = self.world.network.clone();
+        let looked = std::mem::take(&mut self.world.looks_online);
         self.handle(Input::Network(wireless::Event::State(state)));
+        self.world.looks_online |= looked && self.shell.connected();
     }
 
     /// The network being joined.
@@ -5292,8 +5294,13 @@ impl State {
                 wifi.hardware_blocked = !wifi.hardware_blocked;
                 wifi.connection = None;
                 self.world.finding = None;
+                let offers = self.offered() == Some(Origin::Online);
                 self.report_networks();
-                return Some(Happening::OpenersGone(&OPENED_BY_NETWORKS));
+                return Some(if offers && !self.shell.connected() {
+                    Happening::Event(&["network-lost"])
+                } else {
+                    Happening::OpenersGone(&OPENED_BY_NETWORKS)
+                });
             }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
             // Too many states for the walk over the networks: two others switch it.
@@ -5545,7 +5552,6 @@ impl State {
                     WiredLink::Unplugged
                 };
                 let offers = self.offered() == Some(Origin::Online);
-                self.world.looks_online &= connects;
                 self.report_networks();
                 return Some(if offers && !connects {
                     Happening::Event(&["network-lost"])

@@ -336,7 +336,7 @@ impl Shell {
     /// Looks for an update online each time the stage opens without any, and
     /// each time the console connects while it waits.
     pub(super) fn follow_update_online(&mut self) -> Option<Effect> {
-        let connected = self.wifi_connected() || self.wired().1;
+        let connected = self.connected();
         let step = self.update_step();
         let online = &mut self.update.online;
         if !connected {
