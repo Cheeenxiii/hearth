@@ -1,4 +1,4 @@
-//! Checks and packs recipes, for their authors (`protocols/recipe.md`).
+//! Checks, packs and lists recipes, for their authors (`protocols/recipe.md`).
 //!
 //! A recipe is written as a directory, named by its id, that holds what its
 //! `.hearth-recipe` file will. The file is read back by the code of the console, so one that
@@ -13,10 +13,13 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use hearth_library::{RECIPE_EXTENSION, read_recipe};
+use hearth_recipe::{INDEX, Index, Kind, Recipe, Text};
+use serde::Serialize;
+use sha2::{Digest as _, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-/// Checks and packs recipes for Hearth.
+/// Checks, packs and lists recipes for Hearth.
 #[derive(Parser)]
 struct Arguments {
     #[command(subcommand)]
@@ -38,32 +41,75 @@ enum Command {
         #[arg(required = true)]
         recipes: Vec<PathBuf>,
     },
+    /// Writes the file of each recipe in these directories, and the list of them all.
+    Index {
+        /// Who publishes them, as the player reads it.
+        #[arg(long)]
+        name: String,
+        /// For the list of Hearth's own apps: its number, higher than that of the last one.
+        #[arg(long)]
+        number: Option<u64>,
+        /// Where the files go.
+        #[arg(long)]
+        output: PathBuf,
+        recipes: Vec<PathBuf>,
+    },
 }
 
 fn main() -> Result<ExitCode> {
-    let (recipes, output) = match Arguments::parse().command {
-        Command::Check { recipes } => (recipes, None),
-        Command::Pack { output, recipes } => {
-            fs::create_dir_all(&output).with_context(|| output.display().to_string())?;
-            (recipes, Some(output))
+    let packed = match Arguments::parse().command {
+        Command::Check { recipes } => pack_all(&recipes, None, false)?,
+        Command::Pack { output, recipes } => pack_all(&recipes, Some(&output), false)?,
+        Command::Index {
+            name,
+            number,
+            output,
+            recipes,
+        } => {
+            let listed = pack_all(&recipes, Some(&output), number.is_some())?;
+            if let Some(listed) = &listed {
+                write_index(name, number, listed, &output)?;
+            }
+            listed
         }
     };
-    let mut code = ExitCode::SUCCESS;
+    Ok(match packed {
+        Some(_) => ExitCode::SUCCESS,
+        None => ExitCode::FAILURE,
+    })
+}
+
+/// Writes the file of each recipe into `output`, or nowhere without one, and says how each
+/// went. Gives them all, or nothing if one of them is refused.
+fn pack_all(
+    recipes: &[PathBuf],
+    output: Option<&Path>,
+    are_hearths: bool,
+) -> Result<Option<Vec<Listed>>> {
+    if let Some(output) = output {
+        fs::create_dir_all(output).with_context(|| output.display().to_string())?;
+    }
+    let mut packed = Some(Vec::new());
     for recipe in recipes {
-        match pack(&recipe, output.as_deref()) {
-            Ok(()) => println!("{}: ok", recipe.display()),
+        match pack(recipe, output, are_hearths) {
+            Ok(listed) => {
+                println!("{}: ok", recipe.display());
+                if let Some(packed) = &mut packed {
+                    packed.push(listed);
+                }
+            }
             Err(error) => {
                 eprintln!("{}: {error:#}", recipe.display());
-                code = ExitCode::FAILURE;
+                packed = None;
             }
         }
     }
-    Ok(code)
+    Ok(packed)
 }
 
 /// Writes the file of the recipe in `directory` into `output`, or nowhere without one, if
-/// Hearth reads it.
-fn pack(directory: &Path, output: Option<&Path>) -> Result<()> {
+/// Hearth reads it. Only one of Hearth's own may bear its name.
+fn pack(directory: &Path, output: Option<&Path>, is_hearths: bool) -> Result<Listed> {
     let mut files = Vec::new();
     list(directory, directory, &mut files)?;
     let temporary = match output {
@@ -81,16 +127,67 @@ fn pack(directory: &Path, output: Option<&Path>) -> Result<()> {
         "the directory does not have the id of the recipe, {}",
         recipe.id
     );
-    if let Some(claim) = recipe.claim_to_be_hearths() {
+    if !is_hearths && let Some(claim) = recipe.claim_to_be_hearths() {
         bail!("only a recipe of Hearth's own may bear its name: {claim}");
     }
+    let listed = Listed::new(recipe, &fs::read(&packed)?);
     if let Some(output) = output {
-        fs::rename(
-            &packed,
-            output.join(format!("{}.{RECIPE_EXTENSION}", recipe.id)),
-        )?;
+        fs::rename(&packed, output.join(&listed.file))?;
     }
-    Ok(())
+    Ok(listed)
+}
+
+/// What an index says, as it is written.
+#[derive(Serialize)]
+struct WrittenIndex<'a> {
+    format: u32,
+    name: String,
+    number: Option<u64>,
+    recipe: &'a [Listed],
+}
+
+#[derive(Serialize)]
+struct Listed {
+    id: String,
+    title: Text,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    revision: u64,
+    file: String,
+    size: usize,
+    sha256: String,
+}
+
+impl Listed {
+    fn new(recipe: Recipe, file: &[u8]) -> Self {
+        Self {
+            file: format!("{}.{RECIPE_EXTENSION}", recipe.id),
+            id: recipe.id,
+            title: recipe.title,
+            kind: match recipe.kind {
+                Kind::Game => "game",
+                Kind::App => "app",
+            },
+            revision: recipe.revision,
+            size: file.len(),
+            sha256: Sha256::digest(file)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        }
+    }
+}
+
+fn write_index(name: String, number: Option<u64>, recipe: &[Listed], output: &Path) -> Result<()> {
+    let text = toml::to_string(&WrittenIndex {
+        format: 1,
+        name,
+        number,
+        recipe,
+    })?;
+    Index::parse(&text)?;
+    let path = output.join(INDEX);
+    fs::write(&path, text).with_context(|| path.display().to_string())
 }
 
 /// Adds every file below `directory` to `files`, by its path below `root`.
