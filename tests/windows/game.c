@@ -1,8 +1,12 @@
 /* Hearth's Windows test game; README.md says what it does. */
 
+#define COBJMACROS
+
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
 #include <mmsystem.h>
 #include <xinput.h>
 #include <wchar.h>
@@ -12,6 +16,9 @@
 #define TICK_MS 100
 #define CONTROLLER 2
 #define CONTROLLER_MS 10
+
+#define WIDTH 1280
+#define HEIGHT 720
 
 /* A tone of 440 Hz: a square wave of 109 samples, over about a second. */
 #define SAMPLE_RATE 48000
@@ -52,9 +59,28 @@ static struct {
 };
 #pragma pack(pop)
 
+/* One white triangle that covers the whole picture. */
+static const char shaders[] =
+	"float4 corner(uint index : SV_VertexID) : SV_Position\n"
+	"{\n"
+	"	return float4(index == 2 ? 3 : -1, index == 1 ? 3 : -1, 0, 1);\n"
+	"}\n"
+	"float4 colour() : SV_Target\n"
+	"{\n"
+	"	return 1;\n"
+	"}\n";
+
 static WCHAR directory[MAX_PATH];
 static WCHAR saves[MAX_PATH];
-static BOOL drawn;
+static IDXGISwapChain *swap_chain;
+static ID3D11DeviceContext *context;
+static ID3D11RenderTargetView *target;
+
+static void check(HRESULT result)
+{
+	if (FAILED(result))
+		ExitProcess(1);
+}
 
 static void append(const WCHAR *folder, const WCHAR *name)
 {
@@ -103,6 +129,61 @@ static void play_tone(void)
 	PlaySoundW((const WCHAR *)&tone, NULL, SND_MEMORY | SND_ASYNC | SND_LOOP);
 }
 
+static ID3DBlob *compile(const char *function, const char *model)
+{
+	ID3DBlob *code;
+
+	check(D3DCompile(shaders, sizeof(shaders) - 1, NULL, NULL, NULL, function, model, 0, 0, &code, NULL));
+	return code;
+}
+
+/* Has Direct3D draw in the window. */
+static void start_drawing(HWND window)
+{
+	const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+	const D3D11_VIEWPORT viewport = { .Width = WIDTH, .Height = HEIGHT, .MaxDepth = 1 };
+	DXGI_SWAP_CHAIN_DESC description = {
+		.BufferDesc = { .Width = WIDTH, .Height = HEIGHT, .Format = DXGI_FORMAT_R8G8B8A8_UNORM },
+		.SampleDesc = { .Count = 1 },
+		.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
+		.BufferCount = 2,
+		.OutputWindow = window,
+		.Windowed = TRUE,
+		.SwapEffect = DXGI_SWAP_EFFECT_DISCARD,
+	};
+	ID3D11VertexShader *corners;
+	ID3D11PixelShader *colours;
+	ID3D11Texture2D *picture;
+	ID3D11Device *device;
+	ID3DBlob *code;
+
+	check(D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, &level, 1, D3D11_SDK_VERSION,
+			&description, &swap_chain, &device, NULL, &context));
+	check(IDXGISwapChain_GetBuffer(swap_chain, 0, &IID_ID3D11Texture2D, (void **)&picture));
+	check(ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)picture, NULL, &target));
+	code = compile("corner", "vs_5_0");
+	check(ID3D11Device_CreateVertexShader(device, ID3D10Blob_GetBufferPointer(code), ID3D10Blob_GetBufferSize(code),
+			NULL, &corners));
+	code = compile("colour", "ps_5_0");
+	check(ID3D11Device_CreatePixelShader(device, ID3D10Blob_GetBufferPointer(code), ID3D10Blob_GetBufferSize(code),
+			NULL, &colours));
+	ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	ID3D11DeviceContext_VSSetShader(context, corners, NULL, 0);
+	ID3D11DeviceContext_PSSetShader(context, colours, NULL, 0);
+	ID3D11DeviceContext_RSSetViewports(context, 1, &viewport);
+}
+
+/* Black, unless the shaders run. */
+static void draw(void)
+{
+	const FLOAT black[4] = { 0, 0, 0, 1 };
+
+	ID3D11DeviceContext_ClearRenderTargetView(context, target, black);
+	ID3D11DeviceContext_OMSetRenderTargets(context, 1, &target, NULL);
+	ID3D11DeviceContext_Draw(context, 3, 0);
+	check(IDXGISwapChain_Present(swap_chain, 1, 0));
+}
+
 /* Counts the buttons of the first controller as they go down. */
 static void read_controller(void)
 {
@@ -119,26 +200,14 @@ static void read_controller(void)
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
-	PAINTSTRUCT paint;
-
 	switch (message) {
-	case WM_PAINT:
-		BeginPaint(window, &paint);
-		FillRect(paint.hdc, &paint.rcPaint, GetStockObject(WHITE_BRUSH));
-		EndPaint(window, &paint);
-		if (!drawn) {
-			drawn = TRUE;
-			append(directory, L"picture");
-			SetTimer(window, TICK, TICK_MS, NULL);
-			SetTimer(window, CONTROLLER, CONTROLLER_MS, NULL);
-			play_tone();
-		}
-		return 0;
 	case WM_TIMER:
-		if (wparam == CONTROLLER)
+		if (wparam == CONTROLLER) {
 			read_controller();
-		else
-			append(saves, L"played");
+			return 0;
+		}
+		draw();
+		append(saves, L"played");
 		return 0;
 	case WM_DESTROY:
 		PostQuitMessage(0);
@@ -157,6 +226,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
 		.lpszClassName = L"hearth-test",
 	};
 	WCHAR *name;
+	HWND window;
 	BOOL crashes;
 	MSG message;
 
@@ -173,14 +243,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
 		append(saves, L"loopback");
 
 	RegisterClassW(&class);
-	if (!CreateWindowW(class.lpszClassName, L"Hearth Test", WS_POPUP | WS_VISIBLE, 0, 0, 1280, 720, NULL, NULL,
-			instance, NULL))
+	window = CreateWindowW(class.lpszClassName, L"Hearth Test", WS_POPUP | WS_VISIBLE, 0, 0, WIDTH, HEIGHT, NULL,
+			NULL, instance, NULL);
+	if (!window)
 		return 1;
+	start_drawing(window);
+	draw();
+	append(directory, L"picture");
+	if (crashes)
+		RaiseException(EXCEPTION_ACCESS_VIOLATION, EXCEPTION_NONCONTINUABLE, 0, NULL);
+	play_tone();
+	SetTimer(window, TICK, TICK_MS, NULL);
+	SetTimer(window, CONTROLLER, CONTROLLER_MS, NULL);
 	while (GetMessageW(&message, NULL, 0, 0) > 0) {
 		TranslateMessage(&message);
 		DispatchMessageW(&message);
-		if (crashes && drawn)
-			RaiseException(EXCEPTION_ACCESS_VIOLATION, EXCEPTION_NONCONTINUABLE, 0, NULL);
 	}
 	return 0;
 }

@@ -79,12 +79,12 @@ impl Save {
         })
     }
 
-    /// Checks that the game started once and was played with the recording for `played`
-    /// seconds. It must have run for nine tenths of them and seen nine tenths of the
+    /// Checks that the game started `starts` times and was played with the recording for
+    /// `played` seconds. It must have run for nine tenths of them and seen nine tenths of the
     /// presses, which leaves room for a slow virtual machine.
-    fn check(&self, played: u32) -> Result<()> {
-        if self.boots != 1 {
-            bail!("the game started {} times, expected once", self.boots);
+    fn check(&self, starts: u32, played: u32) -> Result<()> {
+        if self.boots != starts {
+            bail!("the save tells of {} starts, expected {starts}", self.boots);
         }
         if self.seconds < played * 9 / 10 {
             bail!("the game ran for {}s of {played}s of play", self.seconds);
@@ -128,9 +128,9 @@ fn played(scenario: Scenario) -> u32 {
         Scenario::Play => PLAY_SECONDS,
         // Whole replays until the time is over, then one on the panel and one on both.
         Scenario::TwoScreens => (PLAY_SECONDS.div_ceil(RECORDING_SECONDS) + 2) * RECORDING_SECONDS,
-        Scenario::ShellKilled | Scenario::WindowsGame | Scenario::InputPlumberKilled => {
-            2 * RECORDING_SECONDS
-        }
+        Scenario::ShellKilled | Scenario::InputPlumberKilled => 2 * RECORDING_SECONDS,
+        // Twice before the console restarts, then once.
+        Scenario::WindowsGame => 3 * RECORDING_SECONDS,
         _ => RECORDING_SECONDS,
     }
 }
@@ -138,11 +138,11 @@ fn played(scenario: Scenario) -> u32 {
 /// Checks the save that `scenario`, which plays, left under `saves`, and returns the
 /// seconds the game ran.
 pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
-    let save = match scenario {
-        Scenario::WindowsGame => Save::read_windows(saves)?,
-        _ => Save::read(saves)?,
+    let (save, starts) = match scenario {
+        Scenario::WindowsGame => (Save::read_windows(saves)?, 2),
+        _ => (Save::read(saves)?, 1),
     };
-    save.check(played(scenario))?;
+    save.check(starts, played(scenario))?;
     Ok(save.seconds)
 }
 
@@ -179,7 +179,7 @@ mod tests {
                 seconds,
                 presses,
             }
-            .check(600)
+            .check(1, 600)
         };
         assert!(check(1, 597, 930).is_ok());
         assert!(check(2, 597, 930).is_err());

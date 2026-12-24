@@ -284,8 +284,10 @@ pub enum Scenario {
     /// those of a USB drive; then the first one starts, is played and writes its save as in
     /// `play`.
     Import,
-    /// As `import`, but the game is a Windows one, in a folder of several files: it is
-    /// played, left for home, played on, and ends as the console powers off.
+    /// As `import`, but the game is a Windows one, in a folder of several files, which draws
+    /// with Direct3D: it is played, left for home, played on and closed from quick access.
+    /// After a restart of the console, it finds its save, is played again, and ends as the
+    /// console powers off.
     WindowsGame,
     /// As `import`, with a PlayStation game of two discs, which shows the one it reads: from
     /// quick access, the player changes to the second, and the same game carries on with it.
@@ -367,7 +369,7 @@ impl Scenario {
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || matches!(self, Self::Install | Self::Recovery)
+            || matches!(self, Self::Install | Self::Recovery | Self::WindowsGame)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
 
@@ -964,6 +966,8 @@ fn boot_and_unit(
 ///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the
 ///   shell starts twice in shell killed, and the television is the primary output again in two
 ///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
+/// - Windows game passes once the gamepad's drive closed the game and restarted the guest, and
+///   the second boot passes as Play does.
 /// - No session passes once the sentence shows, after the restarts that the session is
 ///   allowed.
 ///
@@ -1109,6 +1113,22 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let play = &observations.play;
+            // The gamepad's drive ends the first boot, once the game was closed.
+            if scenario == Scenario::WindowsGame {
+                match observations.boot_ids.len() {
+                    0 | 1 if play.game_unit_failed => {
+                        return Verdict::Failed("a game unit failed".to_owned());
+                    }
+                    0 | 1 => return Verdict::Pending,
+                    2 => {}
+                    boots => {
+                        return Verdict::Failed(format!(
+                            "the guest booted {}",
+                            times(boots as u32)
+                        ));
+                    }
+                }
+            }
             if let Some(failure) = play.failure() {
                 return Verdict::Failed(failure);
             }
@@ -1124,9 +1144,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 Verdict::Passed => {
                     let resumed = match scenario {
                         Scenario::RoundTrips => ROUND_TRIPS,
-                        Scenario::ShellKilled
-                        | Scenario::WindowsGame
-                        | Scenario::InputPlumberKilled => 1,
+                        Scenario::ShellKilled | Scenario::InputPlumberKilled => 1,
                         _ => 0,
                     };
                     if observations.gamepad.done
@@ -3170,11 +3188,24 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_game_comes_back_once_and_ends_at_power_off() {
+    fn a_windows_game_is_closed_then_played_after_a_restart_until_power_off() {
         let engine = |message| logged(GAME_UNIT, WINDOWS_ENGINE_IDENTIFIER, ENGINE, message);
-        let mut entries = after_boot(vec![launched(), engine(ENGINE_STARTING), gamepad_done()]);
+        let starts = |id| entry(&[("_BOOT_ID", id), ("MESSAGE", "Linux version")]);
+        let mut entries = vec![starts("a")];
+        entries.extend(after_boot(vec![
+            launched(),
+            engine(ENGINE_STARTING),
+            resumed(),
+            engine(WINDOWS_ENGINE_EXITING),
+            gamepad_done(),
+        ]));
         assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Pending);
-        entries.push(resumed());
+        entries.push(starts("b"));
+        entries.extend(after_boot(vec![
+            launched(),
+            engine(ENGINE_STARTING),
+            gamepad_done(),
+        ]));
         assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Passed);
         entries.extend([long_press(), engine(WINDOWS_ENGINE_EXITING)]);
         assert_eq!(observe(&entries).play.check_power_off(), None);

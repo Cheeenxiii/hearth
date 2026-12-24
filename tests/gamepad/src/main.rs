@@ -75,7 +75,8 @@ enum Mode {
     /// plays it.
     Import { recording: PathBuf },
     /// Imports the Windows game of the USB drive into the empty console, starts it, plays it,
-    /// goes to home and back, with pictures, and plays on.
+    /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
+    /// starts it again from home and plays it.
     WindowsGame { recording: PathBuf },
     /// Imports the game of two discs of the USB drive into the empty console, starts it and
     /// changes to its second disc.
@@ -179,12 +180,20 @@ fn main() -> Result<()> {
         }
         Mode::WindowsGame { recording } => {
             let recording = read(&recording)?;
-            let mut driver = Driver::start_with_drive(handheld)?;
-            driver.import_games()?;
-            driver.launch_first_windows_game()?;
-            driver.replay(&recording)?;
-            driver.round_trip_with_pictures()?;
-            driver.replay(&recording)?;
+            if Driver::is_set_up() {
+                let mut driver = Driver::start(handheld)?;
+                driver.launch_first_windows_game()?;
+                driver.replay(&recording)?;
+            } else {
+                let mut driver = Driver::start_with_drive(handheld)?;
+                driver.import_games()?;
+                driver.launch_first_windows_game()?;
+                driver.replay(&recording)?;
+                driver.round_trip_with_pictures()?;
+                driver.replay(&recording)?;
+                driver.close_windows_game()?;
+                driver.restart()?;
+            }
         }
         Mode::TwoDiscs => {
             let mut driver = Driver::start_with_drive(handheld)?;
