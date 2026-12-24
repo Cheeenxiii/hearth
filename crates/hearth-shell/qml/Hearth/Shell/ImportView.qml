@@ -25,6 +25,8 @@ Item {
     //: %L1 is how many of the %Ln games are on the console.
     readonly property string partlyImported: qsTr("%L1 of %Ln games were imported.", "", shell.importGames).arg(shell.importImported)
 
+    //: Closes a screen that has nothing more to do.
+    readonly property string finish: qsTr("OK")
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -39,7 +41,12 @@ Item {
         if (needsDrive)
             return accept(qsTr("Open"));
         if (ended)
-            return accept(qsTr("Go to home"));
+            return [
+                {
+                    button: HintBar.Back,
+                    label: finish
+                }
+            ];
         switch (step) {
         case Shell.ImportSeveralDrives:
             return accept(qsTr("Choose"));
@@ -99,7 +106,7 @@ Item {
         case Shell.ImportNoDrive:
             return qsTr("Copy your games onto a USB drive, then plug it into the console.");
         case Shell.ImportReading:
-            return qsTr("Leave the drive plugged in.");
+            return qsTr("Keep the USB drive connected.");
         case Shell.ImportUnreadable:
             return qsTr("Prepare it on a computer as described in the help, then copy your games again.");
         case Shell.ImportNothingFound:
@@ -115,7 +122,7 @@ Item {
                 return known ? choose + "\n" + qsTr("Free space after import: %1").arg(Strings.size(shell.importFreeBytes - shell.importSelectedBytes)) : choose;
             }
         case Shell.ImportCopy:
-            return qsTr("Leave the drive plugged in until the end. You can go back home and play while games are copied.");
+            return qsTr("Keep the USB drive connected until the end. You can go back home and play while games are copied.");
         case Shell.ImportDone:
             return shell.importImported > 0 ? qsTr("They are at the front of home. You can unplug the drive.", "", shell.importImported) : qsTr("You can unplug the drive.");
         case Shell.ImportDriveRemoved:
@@ -139,8 +146,8 @@ Item {
         title: root.title()
         body: root.body()
         //: %1 and %2 are sizes, such as "1.3 GB".
-        warning: root.step === Shell.ImportChoose && !root.shell.importFits ? qsTr("Not enough space: %1 needed, %2 free. Turn off some games.").arg(Strings.size(root.shell.importSelectedBytes)).arg(Strings.size(root.shell.importFreeBytes)) : ""
-        action: root.needsDrive ? qsTr("How to prepare the drive") : root.ended && !root.listsEnd ? qsTr("Go to home") : ""
+        warning: root.step === Shell.ImportChoose && !root.shell.importFits ? qsTr("Not enough space: %1 needed, %2 free. Exclude some games.").arg(Strings.size(root.shell.importSelectedBytes)).arg(Strings.size(root.shell.importFreeBytes)) : ""
+        action: root.needsDrive ? qsTr("How to prepare the drive") : root.ended && !root.listsEnd ? root.finish : ""
         actionFocused: root.showsFocus
         step: root.step === Shell.ImportChoose ? 1 : root.step === Shell.ImportCopy ? 2 : root.step === Shell.ImportDone ? 3 : 0
 
@@ -263,7 +270,6 @@ Item {
                         height: root.metrics.panelArt
                         metrics: root.metrics
                         name: title.text
-                        hue: -1
                         cover: root.shell.foundHasCover(subject.game) ? `image://drive/${root.shell.importScan}/${subject.game}` : ""
                         coverSize: width
                         showsTitle: false
@@ -405,7 +411,7 @@ Item {
                     width: Math.min(implicitWidth, parent.width)
                     metrics: root.metrics
                     focused: root.showsFocus
-                    text: qsTr("Go to home")
+                    text: root.finish
                 }
 
                 MenuRow {

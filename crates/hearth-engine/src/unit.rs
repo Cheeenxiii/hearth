@@ -2,6 +2,7 @@
 //! (`protocols/engine-manifest.md`).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use sd_notify::NotifyState;
@@ -44,6 +45,24 @@ pub fn control_socket_path() -> anyhow::Result<PathBuf> {
 /// Tells the service manager that the game runs and its control socket listens.
 pub fn notify_ready() {
     notify(NotifyState::Ready);
+}
+
+/// Asks the service manager to kill the engine once `patience` passes without a
+/// [`notify_alive`].
+pub fn notify_watchdog(patience: Duration) {
+    let microseconds = u32::try_from(patience.as_micros()).unwrap_or(u32::MAX);
+    notify(NotifyState::WatchdogUsec(microseconds));
+}
+
+/// Gives the service manager the sign of life that [`notify_watchdog`] asks for.
+pub fn notify_alive() {
+    notify(NotifyState::Watchdog);
+}
+
+/// Asks the service manager to wait `more` for [`notify_ready`], from now on.
+pub fn extend_start(more: Duration) {
+    let microseconds = u32::try_from(more.as_micros()).unwrap_or(u32::MAX);
+    notify(NotifyState::ExtendTimeoutUsec(microseconds));
 }
 
 /// Tells the service manager that the engine is ending and may still write a save.

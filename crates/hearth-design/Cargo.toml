@@ -1,6 +1,6 @@
 [package]
 name = "hearth-design"
-description = "The Hearth.Design QML module: design tokens shared by Hearth's Qt Quick programs"
+description = "The Hearth.Design QML module: the design tokens and components shared by Hearth's Qt Quick programs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ cxx-qt-lib = "0.10"
 
 [build-dependencies]
 cxx-qt-build = "0.10"
+hearth-qt-build = { path = "../hearth-qt-build" }
 
 [lints]
 workspace = true

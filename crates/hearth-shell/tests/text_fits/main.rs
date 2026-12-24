@@ -28,15 +28,17 @@ use hearth_shell::controller::ShellController;
 use hearth_shell::drives::DriveId;
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::Report;
+use hearth_shell::installation::{self, Disk};
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
-    Action, Connection, ControllerEvent, Input, Level, LevelKey, PowerRequest, ScanId, TextSubject,
+    Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
+    PowerRequest, ScanId, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
-use hearth_wireless::bluetooth::{self, Device, DeviceId, Event, Failure};
+use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
@@ -55,14 +57,16 @@ const SIZES: [&str; 5] = [
     "2560x1080",
     "3840x2160",
 ];
+/// The model of a disk, in place of a name.
+const DISK: &str = "Western Digital WD_BLACK SN850X NVMe Solid State Drive";
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 8] = [
-    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, NETWORK, PROFILE,
+const NAMES: [&str; 9] = [
+    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
-/// The entries of the HOME menu over a game, on a console with every one.
-const MENU_ENTRIES: usize = 6;
+/// The entries of quick access over a game, on a console with every one.
+const MENU_ENTRIES: usize = 7;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
 const LEFT_BUTTONS: usize = 4;
@@ -105,11 +109,14 @@ fn at_this_scale() -> Result<()> {
     home(&mut check, scale)?;
     settings(&mut check, scale)?;
     networks(&mut check, scale)?;
+    devices(&mut check, scale)?;
+    airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
     profiles(&mut check, scale)?;
-    home_menu(&mut check, scale)?;
+    quick_access(&mut check, scale)?;
     importing(&mut check, scale)?;
+    installer(&mut check, scale)?;
     first_boots(&mut check, scale)?;
     text(&mut check, scale)?;
     notices(&mut check, scale)?;
@@ -181,7 +188,7 @@ impl Check {
     }
 
     fn menu(&mut self, console: &mut Console, shows: &str, scene: &str) {
-        self.view(console, "HomeMenu", shows, scene);
+        self.view(console, "QuickAccess", shows, scene);
     }
 
     fn companion(&mut self, console: &mut Console, scene: &str) {
@@ -222,6 +229,17 @@ fn home(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "RecentView", "home on the Library tile");
     console.press(Action::Accept);
     check.home(&mut console, "LibraryView", "library");
+    // The last game has the longest name.
+    console.presses(&[Action::Down; ROW_SLOTS]);
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    check.home(&mut console, "LibraryView", "library on a long name");
+    // Its hints are longer once it is paused. Home shows then.
+    console.suspend();
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    console.press(Action::Accept);
+    console.presses(&[Action::Down; ROW_SLOTS]);
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    check.home(&mut console, "LibraryView", "library on a paused game");
 
     let mut console = Console::new(3, scale)?;
     console.press(Action::Accept);
@@ -247,11 +265,11 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     console.connect_display();
     console.presses(&[Action::Down, Action::Right, Action::Accept]);
     let sections = [
-        ("Display", 7),
-        ("Sound", 1),
-        ("Controllers", 2),
+        ("Display", 9),
+        ("Sound", 2),
+        ("Controllers", 3),
         ("Language and region", 5),
-        ("System", 4),
+        ("System", 3),
     ];
     for (index, (section, rows)) in sections.into_iter().enumerate() {
         check.home(
@@ -296,7 +314,7 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
         let mut console = Console::new(1, scale)?;
         console.presses(&[Action::Down, Action::Right, Action::Accept]);
         console.presses(&[Action::Down; 4]);
-        console.presses(&[Action::Right, Action::Down, Action::Accept]);
+        console.presses(&[Action::Right, Action::Accept]);
         console.plug(1);
         Ok(console)
     };
@@ -308,9 +326,8 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let mut console = open()?;
     console.input(Input::Update(found()));
-    check.home(&mut console, "UpdatePage", "system update, one found");
-    console.press(Action::Accept);
     check.home(&mut console, "UpdateStage", "the update found");
+    refuse_without_charger(check, &mut console, "UpdateStage", "the update found");
     console.press(Action::Accept);
     console.input(Input::Update(updates::Report::Applying {
         version: version(),
@@ -318,13 +335,8 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
         progress: 100,
     }));
     check.home(&mut console, "ProgressBar", "the update being applied");
-    console.press(Action::Back);
-    check.home(&mut console, "UpdatePage", "system update, being applied");
-    console.press(Action::Accept);
     console.input(Input::Update(updates::Report::Ready { version: version() }));
     check.home(&mut console, "UpdateStage", "the update ready");
-    console.press(Action::Back);
-    check.home(&mut console, "UpdatePage", "system update, ready");
     console.presses(&[Action::Back, Action::Down, Action::Down, Action::Accept]);
     check.home(
         &mut console,
@@ -333,20 +345,15 @@ fn system_update(check: &mut Check, scale: UiScale) -> Result<()> {
     );
 
     for failure in [updates::Failure::Damaged, updates::Failure::NotWritten] {
-        for shows in ["UpdateStage", "UpdatePage"] {
-            let mut console = open()?;
-            console.input(Input::Update(found()));
-            console.presses(&[Action::Accept, Action::Accept]);
-            if shows == "UpdatePage" {
-                console.press(Action::Back);
-            }
-            console.input(Input::Update(updates::Report::Stopped(failure)));
-            check.home(
-                &mut console,
-                shows,
-                &format!("an update that stopped, {failure:?}, {shows}"),
-            );
-        }
+        let mut console = open()?;
+        console.input(Input::Update(found()));
+        console.press(Action::Accept);
+        console.input(Input::Update(updates::Report::Stopped(failure)));
+        check.home(
+            &mut console,
+            "UpdateStage",
+            &format!("an update that stopped, {failure:?}"),
+        );
     }
     Ok(())
 }
@@ -452,7 +459,9 @@ fn networks(check: &mut Check, scale: UiScale) -> Result<()> {
         settings(&mut console, "SettingsView", "Wi-Fi");
         console.press(Action::Up);
         settings(&mut console, "SettingsView", "the wired connection");
-        console.presses(&[Action::Down; 3]);
+        console.press(Action::Up);
+        settings(&mut console, "SettingsView", "airplane mode");
+        console.presses(&[Action::Down; 4]);
         settings(&mut console, "SettingsView", "the last row");
     }
 
@@ -496,6 +505,120 @@ fn networks(check: &mut Check, scale: UiScale) -> Result<()> {
         );
     }
     joins(check, scale, &wifi(vec![secured(true)?]))
+}
+
+fn device(id: &str, kind: bluetooth::Kind) -> Device {
+    Device {
+        id: DeviceId(id.to_owned()),
+        name: CONTROLLER.to_owned(),
+        address: id.to_owned(),
+        kind,
+        connected: false,
+        trusted: true,
+    }
+}
+
+/// Settings > Controllers, the page of a device and the pairing of others.
+fn devices(check: &mut Check, scale: UiScale) -> Result<()> {
+    let paired = || {
+        vec![
+            device("paired", bluetooth::Kind::Gamepad),
+            device("typed", bluetooth::Kind::Keyboard),
+        ]
+    };
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(paired());
+    console.open_pairing_row();
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, pairing a controller",
+    );
+    console.press(Action::Down);
+    check.home(&mut console, "SettingsView", "settings, a paired device");
+    console.press(Action::Accept);
+    check.home(&mut console, "DevicePage", "the page of a device");
+    console.press(Action::Accept);
+    check.home(&mut console, "ForgetDeviceDialog", "forgetting a device");
+
+    let found = [
+        device("found", bluetooth::Kind::Gamepad),
+        device("keys", bluetooth::Kind::Keyboard),
+    ];
+    let pairing = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.bluetooth(paired());
+        console.open_pairing_row();
+        console.press(Action::Accept);
+        Ok(console)
+    };
+    let mut console = pairing()?;
+    check.home(&mut console, "Spinner", "searching for controllers");
+    for _ in 0..30 {
+        console.input(Input::Tick);
+    }
+    check.home(&mut console, "Spinner", "no controller found yet");
+    console.input(Input::Bluetooth(Event::SearchFailed(Failure::Other)));
+    check.home(&mut console, "UiText", "a search that failed");
+    let mut console = pairing()?;
+    console.input(Input::Bluetooth(Event::SearchFailed(Failure::Blocked)));
+    check.home(&mut console, "UiText", "Bluetooth blocked");
+
+    let connecting = || -> Result<Console> {
+        let mut console = pairing()?;
+        console.input(Input::Bluetooth(Event::Found(found.to_vec())));
+        console.press(Action::Accept);
+        Ok(console)
+    };
+    check.home(&mut connecting()?, "PairingStage", "pairing a device");
+    let mut console = connecting()?;
+    console.input(Input::Bluetooth(Event::PairingEnded {
+        device: found[0].id.clone(),
+        result: Err(Failure::NoAnswer),
+    }));
+    check.home(&mut console, "PairingStage", "a device not paired");
+    let device = found[0].clone();
+    let code = Code::new("888888");
+    for (event, shows) in [
+        (
+            Event::Confirm {
+                device: device.clone(),
+                code: code.clone(),
+            },
+            "CompareCodeDialog",
+        ),
+        (Event::ShowCode { device, code }, "TypeCodeDialog"),
+    ] {
+        let mut console = connecting()?;
+        console.input(Input::Bluetooth(event));
+        check.home(&mut console, shows, &format!("a code to pair, {shows}"));
+    }
+    Ok(())
+}
+
+/// What airplane mode changes in Settings.
+fn airplane_mode(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::new(1, scale)?;
+    console.networks(wifi(vec![]));
+    console.bluetooth(vec![]);
+    console.presses(&[Action::Down, Action::Right, Action::Accept]);
+    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Right, Action::Accept]);
+    check.home(&mut console, "SettingsView", "settings, in airplane mode");
+    console.press(Action::Down);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, Bluetooth in airplane mode",
+    );
+    console.press(Action::Accept);
+    console.press(Action::Up);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, airplane mode with Bluetooth on",
+    );
+    Ok(())
 }
 
 /// The dialogs of a join and its text entries, from the page of the known network
@@ -660,22 +783,28 @@ fn profiles(check: &mut Check, scale: UiScale) -> Result<()> {
     Ok(())
 }
 
-fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
+fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     let mut console = Console::new(3, scale)?;
     console.connect_display();
+    console.bluetooth(vec![]);
+    console.input(Input::Battery(Some(Battery {
+        percent: 100,
+        charge: Charge::Charging,
+        warning: Warning::None,
+    })));
     console.play();
     console.press(Action::Quick);
     for entry in 0..MENU_ENTRIES {
         check.menu(
             &mut console,
             "RowList",
-            &format!("HOME menu, entry {entry}"),
+            &format!("Quick access, entry {entry}"),
         );
         console.press(Action::Right);
         check.menu(
             &mut console,
             "RowList",
-            &format!("HOME menu, entry {entry} changed"),
+            &format!("Quick access, entry {entry} changed"),
         );
         console.press(Action::Down);
     }
@@ -690,6 +819,20 @@ fn home_menu(check: &mut Check, scale: UiScale) -> Result<()> {
         "ConfirmDialog",
         "closing a game that cannot save",
     );
+
+    let mut console = Console::new(3, scale)?;
+    console.play();
+    console.input(Input::Discs(Discs {
+        numbers: vec![1, 2, 3, 4],
+        current: 1,
+        failed: false,
+    }));
+    console.press(Action::Quick);
+    // Change disc, after Volume.
+    console.press(Action::Down);
+    check.menu(&mut console, "RowList", "Quick access on Change disc");
+    console.press(Action::Accept);
+    check.menu(&mut console, "DiscMenu", "discs of a game");
     Ok(())
 }
 
@@ -846,6 +989,10 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         "FirstBootView",
         "first boot, interface size",
     );
+    let mut console = at(Step::Profile)?;
+    check.home(&mut console, "FirstBootView", "first boot, profile");
+    console.presses(&[Action::Up, Action::Accept]);
+    check.home(&mut console, "FirstBootView", "first boot, pictures");
     let mut console = at(Step::Games)?;
     check.home(&mut console, "FirstBootView", "first boot, games");
     console.plug(1);
@@ -855,6 +1002,66 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         found: Some(found(ScanId(1))?),
     });
     check.home(&mut console, "FirstBootView", "first boot, games to import");
+    Ok(())
+}
+
+/// `scene` with a battery too low for the button in focus, then its notice;
+/// the charger is connected again after that.
+fn refuse_without_charger(check: &mut Check, console: &mut Console, focus: &str, scene: &str) {
+    let battery = |charge| {
+        Input::Battery(Some(Battery {
+            percent: 20,
+            charge,
+            warning: Warning::None,
+        }))
+    };
+    console.input(battery(Charge::Discharging));
+    check.home(console, focus, &format!("{scene}, a low battery"));
+    console.press(Action::Accept);
+    let scene = format!("{scene}, refused by a low battery");
+    check.view(console, "NoticeLayer", "NoticeLayer", &scene);
+    console.input(battery(Charge::Charging));
+}
+
+/// The installer, from its choice of a language to each of its ends.
+fn installer(check: &mut Check, scale: UiScale) -> Result<()> {
+    let disk = |name: &str, model: Option<&str>| Disk {
+        name: name.to_owned(),
+        model: model.map(str::to_owned),
+        size: 2_000_398_934_016,
+    };
+    let mut console = Console::installer(scale)?;
+    check.home(&mut console, "InstallerView", "installer, language");
+    console.press(Action::Accept);
+    check.home(&mut console, "InstallerView", "installer, no disk");
+    console.input(Input::Disks(vec![disk("nvme0n1", Some(DISK))]));
+    check.home(&mut console, "InstallerView", "installer, one disk");
+    console.input(Input::Disks(vec![
+        disk("mmcblk0", None),
+        disk("nvme0n1", Some(DISK)),
+    ]));
+    check.home(&mut console, "InstallerView", "installer, two disks");
+    refuse_without_charger(check, &mut console, "InstallerView", "installer, two disks");
+    console.presses(&[Action::Up, Action::Accept, Action::Down, Action::Accept]);
+    check.home(&mut console, "InstallDialog", "installer, confirmation");
+    console.presses(&[Action::Right, Action::Accept]);
+    console.input(Input::Installation(installation::Report::Progress(100)));
+    // Nothing to focus while the system is written.
+    check.home(&mut console, "ProgressBar", "installer, writing");
+    console.input(Input::PowerKey { pressed: true });
+    console.input(Input::PowerKey { pressed: false });
+    check.view(
+        &mut console,
+        "NoticeLayer",
+        "NoticeLayer",
+        "installer, a refused power key",
+    );
+    console.input(Input::Installation(installation::Report::Failed));
+    check.home(&mut console, "InstallerView", "installer, failed");
+    refuse_without_charger(check, &mut console, "InstallerView", "installer, failed");
+    console.press(Action::Accept);
+    console.input(Input::Installation(installation::Report::Installed));
+    check.home(&mut console, "InstallerView", "installer, done");
     Ok(())
 }
 
@@ -928,7 +1135,7 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
         console.press(Action::Quick);
         notice(
             &mut console,
-            &format!("the same beside the HOME menu, {exit:?}"),
+            &format!("the same beside quick access, {exit:?}"),
         );
         let mut console = Console::new(3, scale)?;
         console.play();
@@ -987,6 +1194,45 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     console.open_networks();
     console.press(Action::Accept);
     notice(&mut console, "notice of Wi-Fi blocked");
+    let in_airplane_mode = |needed: bool| -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.bluetooth(vec![]);
+        if needed {
+            // The one connected by Bluetooth.
+            console.input(Input::Controller(ControllerEvent::Active { id: 1 }));
+        }
+        console.presses(&[Action::Down, Action::Right, Action::Accept]);
+        console.presses(&[Action::Down; 3]);
+        console.presses(&[Action::Right, Action::Accept]);
+        Ok(console)
+    };
+    let mut console = in_airplane_mode(true)?;
+    console.presses(&[Action::Down, Action::Accept]);
+    notice(&mut console, "notice of a controller that needs Bluetooth");
+    let mut console = in_airplane_mode(false)?;
+    console.presses(&[Action::Back, Action::Up, Action::Right]);
+    console.presses(&[Action::Down; 3]);
+    console.press(Action::Accept);
+    notice(&mut console, "notice of Bluetooth off");
+    let paired = device("paired", bluetooth::Kind::Gamepad);
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(vec![paired.clone()]);
+    console.input(Input::Bluetooth(Event::ForgetFailed {
+        device: paired.id,
+        failure: Failure::Other,
+    }));
+    notice(&mut console, "notice of a device not forgotten");
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(vec![]);
+    console.open_pairing_row();
+    console.press(Action::Accept);
+    console.input(Input::Bluetooth(Event::Found(vec![
+        device("found", bluetooth::Kind::Gamepad),
+        device("keys", bluetooth::Kind::Keyboard),
+    ])));
+    console.presses(&[Action::Accept, Action::Down, Action::Accept]);
+    notice(&mut console, "notice of a device that waits for another");
+
     let version = || VERSION.to_owned();
     let drive = DriveId(1);
     let update = Update {

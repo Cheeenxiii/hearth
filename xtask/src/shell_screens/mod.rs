@@ -3,8 +3,9 @@
 //! geometric checks of home on the captures.
 //!
 //! A console that has no controller asks for one, until two are connected.
-//! One starts for the first time, and goes through its first boot. Then, for
-//! each library (no game, 3 games, and more than the recent row holds)
+//! One starts from the installation medium, and goes through the installer.
+//! Another starts for the first time, and goes through its first boot. Then,
+//! for each library (no game, 3 games, and more than the recent row holds)
 //! and each size, a fresh compositor drives one virtual output, beside which
 //! a display is connected for a while, and a fresh shell runs on it, against
 //! the library imported by `hearth-library` and two controllers of a fake
@@ -17,13 +18,15 @@
 //!
 //! The life of a console comes first, at each size: the boot scene while the
 //! library opens, home, a shell that goes and the next one, between which
-//! home stays, and the boot scene again at a shutdown, which waits for it.
+//! home stays, and the boot scene again at a shutdown, which waits for it. Then
+//! comes that of a console whose shell went for good, where the recovery client
+//! shows the failure screen.
 //! Before it, a console with networks in range joins one.
 //!
 //! The libraries with games have three profiles, and the other one lets the
 //! shell create its profile. With 3 games, the language of the system then
 //! changes to French, which the shell follows at once, and the shell plays one
-//! as another profile, chosen in "Who's playing?", so that the HOME menu and
+//! as another profile, chosen in "Who's playing?", so that quick access and
 //! its dialogs show over a real game: `hearth-emu` with the test core of
 //! its level 2 scenarios, in a game unit that `hearth-games` starts on the
 //! systemd user manager of the session bus, as in the image. The manager
@@ -31,14 +34,17 @@
 //! namespaces and run a PipeWire server with a default sink, whose volume the
 //! captures change, then restore.
 
+mod devices;
 mod engine;
 mod first_boot;
 mod fixture;
+mod installer;
 pub(crate) mod layout;
 mod lifecycle;
 mod logind;
 mod network;
 mod no_controller;
+mod recovery;
 mod sink;
 
 use std::ffi::OsString;
@@ -61,8 +67,8 @@ use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
 use crate::shell_screens::engine::Engine;
 use crate::shell_screens::layout::{
-    CLOSE_GAME, DISPLAY_ROWS, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SETTINGS_SECTIONS,
-    SUCCESS, WARNING,
+    CLOSE_GAME, FILL_ROW, Frame, Home, POWER, REGION_SECTION, ROW_SLOTS, SCREEN_OFF_ROW,
+    SETTINGS_SECTIONS, SUCCESS, WARNING,
 };
 use crate::shell_screens::sink::SinkVolume;
 use crate::{recreate_dir, repo_root, run_command};
@@ -118,11 +124,11 @@ pub(crate) const CONTROLLER: u32 = 0;
 /// `InterceptMode` the compositor gives the controllers while the shell is
 /// in front (ADR 0023): every gamepad event reaches the shell.
 pub(crate) const SHELL_MODE: u32 = 3;
-/// `InterceptMode` it gives them while a game is: only HOME and the quick
-/// menu button reach the shell.
+/// `InterceptMode` it gives them while a game is: only HOME and the
+/// quick button reach the shell.
 const GAME_MODE: u32 = 1;
 /// The shell ignores A this soon after an event changed what it does, as the
-/// end of an import (`ACCEPT_SWALLOW_MS`).
+/// end of an import or of a pairing (`ACCEPT_SWALLOW_MS`).
 const ACCEPT_SWALLOW: Duration = Duration::from_millis(500);
 /// The tabs of the pictures captured after the first, each by its distance
 /// from the one before, with the name of the capture: one in the middle of
@@ -158,7 +164,7 @@ const CRITICAL_BATTERY: DisplayDevice = DisplayDevice {
 };
 /// Time between a press and its release.
 pub(crate) const PRESS: Duration = Duration::from_millis(60);
-/// How long HOME is held to open or close the HOME menu, which takes 500 ms.
+/// How long HOME is held to open or close quick access, which takes 500 ms.
 const HOLD: Duration = Duration::from_millis(700);
 
 #[derive(clap::Args)]
@@ -194,6 +200,8 @@ pub fn run(args: &Args) -> Result<()> {
         "hearth-compositor",
         "-p",
         "hearth-shell",
+        "-p",
+        "hearth-recovery",
         "-p",
         "hearth-emu",
     ]))?;
@@ -252,6 +260,7 @@ pub fn run(args: &Args) -> Result<()> {
                 localed: &localed,
                 timedated: &timedated,
             };
+            fs::write(session.kernel_command_line(), "quiet\n")?;
             let found =
                 visit(&session, &data, &catalog).with_context(|| format!("{name} at {size}"))?;
             failures.extend(
@@ -276,6 +285,9 @@ pub fn run(args: &Args) -> Result<()> {
     at_each_size("network", PLAYED_LIBRARY, &|session, data, catalog| {
         network::capture_all(session, &plumber, data, catalog, engine.manifests())
     })?;
+    at_each_size("devices", PLAYED_LIBRARY, &|session, data, catalog| {
+        devices::capture_all(session, &plumber, data, catalog, engine.manifests())
+    })?;
     let stand_ins = StandIns {
         plumber: &plumber,
         udisks: &udisks,
@@ -284,6 +296,21 @@ pub fn run(args: &Args) -> Result<()> {
     at_each_size("lifecycle", lifecycle::GAMES, &|session, data, catalog| {
         first_boot::complete(data)?;
         lifecycle::capture(session, &engine, data, catalog)
+    })?;
+    at_each_size("recovery", recovery::GAMES, &|session, data, catalog| {
+        first_boot::complete(data)?;
+        recovery::capture_all(session, &plumber, data, catalog, engine.manifests())
+    })?;
+    at_each_size("installer", 0, &|session, data, catalog| {
+        installer::capture_all(
+            session,
+            &plumber,
+            &udisks,
+            &upower,
+            data,
+            catalog,
+            engine.manifests(),
+        )
     })?;
     at_each_size("first-boot", 0, &|session, data, catalog| {
         first_boot::capture_all(
@@ -345,6 +372,16 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
+    /// The kernel command line that the shell reads.
+    fn kernel_command_line(&self) -> PathBuf {
+        self.runtime.join("cmdline")
+    }
+
+    /// What the installer shares with the unit that installs the system.
+    fn installation(&self) -> PathBuf {
+        self.runtime.join("installation")
+    }
+
     /// Starts a compositor with one output, and the shell on it.
     fn start(&self, data: &Path, catalog: &Path, engines: &Path) -> Result<Console> {
         let shell_log = self.log_path("shell");
@@ -357,13 +394,13 @@ impl Session<'_> {
         })
     }
 
-    /// Captures home, the HOME menu's choice of screens and the companion
-    /// while a display is connected, the HOME menu over home, a game with a
+    /// Captures home, the choice of screens in quick access and the companion
+    /// while a display is connected, quick access over home, a game with a
     /// cover, the system row and Settings, for `LEFT_ALONE` its picture dimmed
     /// and off, the profile button and Profiles with a name to type and the
     /// pictures, one of them for a profile added to a console without games,
     /// the notices and the dialog of the battery, the recent row scrolled to
-    /// its end, then, past the row's slots, the library and the HOME menu over
+    /// its end, then, past the row's slots, the library and quick access over
     /// it, and from `PLAYED_LIBRARY` "Who's playing?" from a tile and from the
     /// options of a game, the level indicator over home and over a game
     /// played, moved to the display and back, and closed, with its options
@@ -416,7 +453,7 @@ impl Session<'_> {
         let layout = Home::new(&home);
         failures.extend(layout.check_row(&home, 0, tiles));
         failures.extend(layout.check_slots(&home, 0, tiles, in_row, library_tile));
-        failures.extend(layout.check_title(&home, 0, tiles, in_row > 0));
+        failures.extend(layout.check_title(&home, 0, tiles, false));
         failures.extend(layout.check_system_row(&home, None));
         failures.extend(layout.check_controllers(&home));
         failures.extend(layout.check_profile_button(&home, false));
@@ -461,7 +498,7 @@ impl Session<'_> {
             let path = self.out.join(format!("{}-{screen}.png", self.name));
             let shows_menu = |frame: &Frame| Home::new(frame).shows_menu(frame);
             await_capture(&control, output, &path, STILL, &shows_menu)
-                .with_context(|| format!("waiting for the HOME menu on {output}"))?;
+                .with_context(|| format!("waiting for quick access on {output}"))?;
             let unused = self.runtime.join("off.png");
             wait_until(
                 || Ok(is_off(&reply(&control, &capture_line(off, &unused))?)),
@@ -498,10 +535,10 @@ impl Session<'_> {
 
         hold_home(plumber)?;
         let under_menu = capture(
-            "home-menu",
+            "quick-access",
             STILL,
             &|frame| layout.shows_menu(frame) && !layout.shows_home(frame),
-            "the HOME menu over home",
+            "quick access over home",
         )?;
         failures.extend(layout.check_unfocused(&under_menu, 0, tiles));
         hold_home(plumber)?;
@@ -509,7 +546,7 @@ impl Session<'_> {
             "home-again",
             STILL,
             &|frame| layout.check_row(frame, 0, tiles).is_empty(),
-            "home after the HOME menu",
+            "home after quick access",
         )?;
 
         if games == PLAYED_LIBRARY {
@@ -559,14 +596,20 @@ impl Session<'_> {
         )?;
         failures.extend(layout.check_display_rows(&rows, Some(0)));
         if (games, self.name) == LEFT_ALONE {
-            press(plumber, "ui_down")?;
+            for _ in 0..SCREEN_OFF_ROW {
+                press(plumber, "ui_down")?;
+            }
             for _ in ["2 min", "1 min"] {
                 press(plumber, "ui_left")?;
             }
             let lit = capture(
                 "idle-lit",
                 STILL,
-                &|frame| layout.check_display_rows(frame, Some(1)).is_empty(),
+                &|frame| {
+                    layout
+                        .check_display_rows(frame, Some(SCREEN_OFF_ROW))
+                        .is_empty()
+                },
                 "the Screen off after row",
             )?;
             capture(
@@ -597,11 +640,13 @@ impl Session<'_> {
             for _ in ["2 min", "5 min"] {
                 press(plumber, "ui_right")?;
             }
-            press(plumber, "ui_up")?;
+            for _ in 0..SCREEN_OFF_ROW {
+                press(plumber, "ui_up")?;
+            }
         }
         // The largest interface size, at which the rows may scroll.
         press(plumber, "ui_left")?;
-        for _ in 1..DISPLAY_ROWS {
+        for _ in 0..FILL_ROW {
             press(plumber, "ui_down")?;
         }
         press(plumber, "ui_accept")?;
@@ -625,7 +670,7 @@ impl Session<'_> {
             "the last row of Display, at the largest interface size",
         )?;
         press(plumber, "ui_accept")?;
-        for _ in 1..DISPLAY_ROWS {
+        for _ in 0..FILL_ROW {
             press(plumber, "ui_up")?;
         }
         press(plumber, "ui_right")?;
@@ -702,9 +747,7 @@ impl Session<'_> {
             "the System section",
         )?;
         press(plumber, "ui_right")?;
-        for _ in ["System update", "About"] {
-            press(plumber, "ui_down")?;
-        }
+        press(plumber, "ui_down")?;
         press(plumber, "ui_accept")?;
         let about = capture(
             "settings-about",
@@ -890,8 +933,7 @@ impl Session<'_> {
         )?;
         failures.extend(layout.check_row(&scrolled, tiles - 1, tiles));
         failures.extend(layout.check_slots(&scrolled, tiles - 1, tiles, in_row, library_tile));
-        let titled = library_tile || in_row == tiles;
-        failures.extend(layout.check_title(&scrolled, tiles - 1, tiles, titled));
+        failures.extend(layout.check_title(&scrolled, tiles - 1, tiles, library_tile));
 
         if library_tile {
             press(plumber, "ui_accept")?;
@@ -902,12 +944,13 @@ impl Session<'_> {
                 "the library grid",
             )?;
             failures.extend(layout.check_time(&library, false));
+            failures.extend(layout.check_library_title(&library));
             press(plumber, "ui_quick")?;
             let menu = capture(
                 "menu",
                 STILL,
                 &|frame| layout.shows_menu(frame),
-                "the HOME menu",
+                "quick access",
             )?;
             failures.extend(layout.check_library_unfocused(&menu));
             failures.extend(layout.check_menu_time(&menu));
@@ -916,7 +959,7 @@ impl Session<'_> {
                 "library-again",
                 STILL,
                 &|frame| layout.shows_library(frame) && !layout.shows_menu(frame),
-                "the library after the HOME menu",
+                "the library after quick access",
             )?;
             for _ in 1..layout.library_columns() {
                 press(plumber, "ui_right")?;
@@ -1083,7 +1126,7 @@ impl Session<'_> {
                 "game-menu",
                 MOVING,
                 &|frame| layout.shows_menu_entry(frame, 0),
-                "the HOME menu over the game",
+                "quick access over the game",
             )?;
             failures.extend(layout.check_menu_time(&menu));
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
@@ -1091,7 +1134,7 @@ impl Session<'_> {
                 "game-menu-later",
                 MOVING,
                 &|frame| layout.shows_menu_over_running_game(frame, &menu),
-                "the game to go on under the HOME menu",
+                "the game to go on under quick access",
             )?;
             press(plumber, "ui_quick")?;
             plumber.wait_mode(CONTROLLER, GAME_MODE)?;
@@ -1175,7 +1218,7 @@ impl Session<'_> {
             press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
             press(plumber, "ui_accept")?;
-            for _ in 1..DISPLAY_ROWS {
+            for _ in 0..FILL_ROW {
                 press(plumber, "ui_down")?;
             }
             press(plumber, "ui_accept")?;
@@ -1214,7 +1257,7 @@ impl Session<'_> {
                 "game-menu-again",
                 MOVING,
                 &|frame| layout.shows_menu_entry(frame, 0),
-                "the HOME menu over the stretched game",
+                "quick access over the stretched game",
             )?;
             plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
             for _ in 0..POWER {
@@ -1224,7 +1267,7 @@ impl Session<'_> {
                 "game-menu-last",
                 MOVING,
                 &|frame| layout.shows_menu_entry(frame, POWER),
-                "the last entry of the HOME menu",
+                "the last entry of quick access",
             )?;
             press(plumber, "ui_accept")?;
             capture(
@@ -1241,7 +1284,7 @@ impl Session<'_> {
                 "game-menu-close",
                 MOVING,
                 &|frame| layout.shows_menu_entry(frame, CLOSE_GAME),
-                "Close game in the HOME menu",
+                "Close game in quick access",
             )?;
             press(plumber, "ui_accept")?;
             capture(
@@ -1357,10 +1400,9 @@ impl Session<'_> {
                 press(plumber, "ui_down")?;
             }
             press(plumber, "ui_right")?;
-            press(plumber, "ui_down")?;
             press(plumber, "ui_accept")?;
-            let page = |frame: &Frame| layout.shows_about(frame);
-            capture("update", STILL, &page, "System update without a drive")?;
+            let step = |frame: &Frame| layout.shows_stage(frame);
+            capture("update", STILL, &step, "System update without a drive")?;
             udisks.plug(&FakeDrive {
                 name: "sdb",
                 bus: "usb",
@@ -1368,17 +1410,13 @@ impl Session<'_> {
                 size: 32_000_000_000,
                 mounts_at: Some(&fixture::update_drive(data)?),
             })?;
-            let offers = |frame: &Frame| layout.shows_update(frame);
-            capture("update-page", STILL, &offers, "the version of the drive")?;
-            press(plumber, "ui_accept")?;
             let choice = |frame: &Frame| layout.check_stage(frame, 0).is_empty();
-            let step = |frame: &Frame| layout.shows_stage(frame);
             capture("update-found", STILL, &choice, "the update of the drive")?;
             press(plumber, "ui_accept")?;
             capture("update-applying", STILL, &step, "the update being applied")?;
             self.sysupdate.end(DAMAGED)?;
             capture("update-stopped", STILL, &step, "the update that stopped")?;
-            for _ in ["Close", "Install version", "Update"] {
+            for _ in ["OK", "System update", "Update"] {
                 press(plumber, "ui_accept")?;
             }
             capture("update-again", STILL, &step, "the update applied again")?;
@@ -1436,34 +1474,52 @@ impl Session<'_> {
         engines: &Path,
         log: &Path,
     ) -> Result<Guard> {
+        let mut shell = self.client("hearth-shell", log)?;
+        shell
+            .arg("--data-dir")
+            .arg(data)
+            .arg("--catalog")
+            .arg(catalog)
+            .arg("--avatars")
+            .arg(repo_root().join("crates/hearth-design/assets/avatars"))
+            .arg("--engines")
+            .arg(engines)
+            .arg("--updates")
+            .arg(self.runtime.join("updates"))
+            .arg("--kernel-command-line")
+            .arg(self.kernel_command_line())
+            .arg("--installation")
+            .arg(self.installation());
+        Ok(Guard(shell.spawn().context("cannot start hearth-shell")?))
+    }
+
+    /// Starts the recovery client on the compositor, logging to `log`.
+    fn start_recovery(&self, data: &Path, log: &Path) -> Result<Guard> {
+        let mut recovery = self.client("hearth-recovery", log)?;
+        recovery.arg("--data-dir").arg(data);
         Ok(Guard(
-            Command::new(self.bin.join("hearth-shell"))
-                .arg("--data-dir")
-                .arg(data)
-                .arg("--catalog")
-                .arg(catalog)
-                .arg("--avatars")
-                .arg(repo_root().join("crates/hearth-design/assets/avatars"))
-                .arg("--engines")
-                .arg(engines)
-                .arg("--updates")
-                .arg(self.runtime.join("updates"))
-                .env("XDG_RUNTIME_DIR", user_runtime()?)
-                .env("WAYLAND_DISPLAY", SOCKET_NAME)
-                .env("QT_QPA_PLATFORM", "wayland")
-                .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
-                .env("NOTIFY_SOCKET", self.notify_path())
-                // Qt may log to the journal when its output is not a terminal.
-                .env("QT_FORCE_STDERR_LOGGING", "1")
-                .env_remove("JOURNAL_STREAM")
-                .env_remove("WATCHDOG_USEC")
-                .env_remove("WATCHDOG_PID")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(create(log)?)
-                .spawn()
-                .context("cannot start hearth-shell")?,
+            recovery.spawn().context("cannot start hearth-recovery")?,
         ))
+    }
+
+    /// A program that draws the interface, as its unit starts it.
+    fn client(&self, program: &str, log: &Path) -> Result<Command> {
+        let mut command = Command::new(self.bin.join(program));
+        command
+            .env("XDG_RUNTIME_DIR", user_runtime()?)
+            .env("WAYLAND_DISPLAY", SOCKET_NAME)
+            .env("QT_QPA_PLATFORM", "wayland")
+            .env("DBUS_SYSTEM_BUS_ADDRESS", self.bus.address())
+            .env("NOTIFY_SOCKET", self.notify_path())
+            // Qt may log to the journal when its output is not a terminal.
+            .env("QT_FORCE_STDERR_LOGGING", "1")
+            .env_remove("JOURNAL_STREAM")
+            .env_remove("WATCHDOG_USEC")
+            .env_remove("WATCHDOG_PID")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(create(log)?);
+        Ok(command)
     }
 
     /// Waits for the sink to be at `percent`.
@@ -1588,7 +1644,7 @@ fn press_key(control: &Path, key: u32) -> Result<()> {
     Ok(())
 }
 
-/// Holds HOME until the HOME menu opens or closes, then releases it.
+/// Holds HOME until quick access opens or closes, then releases it.
 fn hold_home(plumber: &FakeInputPlumber) -> Result<()> {
     for (value, pause) in [(1.0, HOLD), (0.0, PRESS)] {
         plumber.emit_intercepted(CONTROLLER, "ui_guide", value)?;
@@ -1658,7 +1714,7 @@ pub(crate) fn qml_warnings(log: &str) -> Vec<String> {
     let mut warnings: Vec<String> = log
         .lines()
         .filter(|line| QML_WARNINGS.iter().any(|warning| line.contains(warning)))
-        .map(|line| format!("the shell logged: {line}"))
+        .map(|line| format!("logged: {line}"))
         .collect();
     warnings.sort();
     warnings.dedup();
@@ -1774,16 +1830,16 @@ mod tests {
     fn warnings_of_the_qml_engine_are_found_once_each() {
         let log = "\
 2026-12-21T20:00:00Z  INFO hearth_shell: ready
-qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null
-qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null
+qrc:/qt/qml/Hearth/Shell/QuickAccess.qml:146: TypeError: Cannot read property 'width' of null
+qrc:/qt/qml/Hearth/Shell/QuickAccess.qml:146: TypeError: Cannot read property 'width' of null
 2026-12-21T20:00:01Z  WARN hearth_shell: a warning of another kind
 QML Row: Binding loop detected for property \"width\"
 ";
         assert_eq!(
             qml_warnings(log),
             [
-                "the shell logged: QML Row: Binding loop detected for property \"width\"",
-                "the shell logged: qrc:/qt/qml/Hearth/Shell/HomeMenu.qml:146: TypeError: Cannot read property 'width' of null",
+                "logged: QML Row: Binding loop detected for property \"width\"",
+                "logged: qrc:/qt/qml/Hearth/Shell/QuickAccess.qml:146: TypeError: Cannot read property 'width' of null",
             ]
         );
     }

@@ -374,10 +374,10 @@ impl Actuator for Evdev {
             }
             None => self.effect.insert(self.device.upload_ff_effect(data)?),
         };
-        if !self.playing {
-            effect.play(1)?;
-            self.playing = true;
-        }
+        // Played again after a change too: InputPlumber hands the new strength to the motors
+        // of some controllers only then.
+        effect.play(1)?;
+        self.playing = true;
         Ok(())
     }
 

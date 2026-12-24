@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use vsock::{VMADDR_CID_ANY, VsockListener};
 
 use super::journal::{Entry, ExportReader, Record};
-use super::scenario::{COMPOSITOR_UNIT, GAME_UNIT_PREFIX, SHELL_UNIT};
+use super::scenario::{COMPOSITOR_UNIT, GAME_UNIT_PREFIX, RECOVERY_UNIT, SHELL_UNIT};
 
 /// `VMADDR_PORT_ANY`: binding to it lets the kernel pick a free port.
 const VMADDR_PORT_ANY: u32 = u32::MAX;
@@ -270,7 +270,7 @@ impl Excerpt {
     }
 }
 
-/// Whether `entry` concerns the compositor, the shell, a game unit or a unit of the
+/// Whether `entry` concerns the compositor, the shell, the recovery client, a game unit or a unit of the
 /// harness, as `journalctl` matches units, or has priority `err` or more severe.
 fn is_relevant(entry: &Entry) -> bool {
     let units = |fields: &[&str], matches: fn(&str) -> bool| {
@@ -284,6 +284,7 @@ fn is_relevant(entry: &Entry) -> bool {
         |unit| {
             unit == COMPOSITOR_UNIT
                 || unit == SHELL_UNIT
+                || unit == RECOVERY_UNIT
                 || unit.starts_with(GAME_UNIT_PREFIX)
                 || unit.starts_with(HARNESS_UNIT_PREFIX)
         },
@@ -353,6 +354,7 @@ mod tests {
             [("USER_UNIT", COMPOSITOR_UNIT), ("PRIORITY", "5")],
             [("COREDUMP_USER_UNIT", COMPOSITOR_UNIT), ("PRIORITY", "2")],
             [("_SYSTEMD_USER_UNIT", SHELL_UNIT), ("PRIORITY", "6")],
+            [("_SYSTEMD_USER_UNIT", RECOVERY_UNIT), ("PRIORITY", "6")],
             [
                 ("_SYSTEMD_USER_UNIT", "hearth-game-0123.service"),
                 ("PRIORITY", "6"),
@@ -379,6 +381,7 @@ mod tests {
                 "app: _SYSTEMD_USER_UNIT",
                 "app: USER_UNIT",
                 "app: COREDUMP_USER_UNIT",
+                "app: _SYSTEMD_USER_UNIT",
                 "app: _SYSTEMD_USER_UNIT",
                 "app: _SYSTEMD_USER_UNIT",
                 "app: _SYSTEMD_UNIT",

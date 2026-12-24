@@ -4,7 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Home's library: every game, as a grid under the status bar.
+// Home's library: every game, as a grid under the status bar, with the title
+// of the focused one on the line of the hints.
 Item {
     id: root
 
@@ -12,15 +13,21 @@ Item {
     required property Metrics metrics
     // Whether the focused tile is drawn focused.
     required property bool showsFocus
+    // The left edge of the hints, whose line the title is on.
+    required property real hintsLeft
     // Whether the grid has the focus, and its edges answer.
     property bool active: false
 
     readonly property int columns: metrics.libraryColumns(width)
     readonly property real tile: metrics.libraryTileWidth(width)
-    readonly property real cellWidth: tile + metrics.libraryGapX
-    readonly property real cellHeight: tile + metrics.libraryGapY
+    readonly property real cellWidth: tile + metrics.libraryGap
+    readonly property real cellHeight: tile + metrics.libraryGap
     // The focus ring stays inside the clipped grid, around a tile grown.
     readonly property real ringRoom: (metrics.focusGap + metrics.focusRingWidth) * Tokens.launchScale + tile * (Tokens.launchScale - 1) / 2
+    // From the top of the first row to the bottom of the last, with the room
+    // for their rings.
+    readonly property real gridLength: Math.ceil(grid.count / columns) * cellHeight - metrics.libraryGap + 2 * ringRoom
+    readonly property real lastScroll: Math.max(0, gridLength - grid.height)
     // What stays behind fades while a game takes the screen.
     readonly property real restOpacity: shell.launchedGame >= 0 ? Tokens.launchDimLevel : 1
 
@@ -28,16 +35,18 @@ Item {
     // showing below it when there is one.
     function followFocus() {
         const top = Math.floor(shell.libraryFocus / columns) * cellHeight;
-        const bottom = top + cellHeight;
-        const peek = tile / 2;
+        const bottom = top + tile + 2 * ringRoom;
+        const peek = metrics.libraryGap + tile / 2;
         let target = grid.scroll;
         if (bottom + peek - target > grid.height)
             target = bottom + peek - grid.height;
         if (top - target < 0)
             target = top;
-        grid.scroll = Math.max(0, Math.min(target, grid.contentHeight - grid.height));
+        grid.scroll = Math.min(target, lastScroll);
     }
 
+    // A game imported before the focused one may add a grid row.
+    onLastScrollChanged: Qt.callLater(followFocus)
     onColumnsChanged: shell.setLibraryColumns(columns)
     Component.onCompleted: shell.setLibraryColumns(columns)
 
@@ -54,9 +63,8 @@ Item {
 
         property real scroll: 0
 
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.topMargin: root.metrics.marginTop + root.metrics.statusBarHeight + root.metrics.space6 - root.ringRoom
+        y: root.metrics.marginTop + root.metrics.statusBarHeight + root.metrics.space6 - root.ringRoom
+        height: root.metrics.contentBottom - y
         anchors.left: parent.left
         anchors.leftMargin: root.metrics.marginX - root.ringRoom
         width: root.columns * root.cellWidth + 2 * root.ringRoom
@@ -70,8 +78,6 @@ Item {
         currentIndex: root.shell.libraryFocus
         highlightFollowsCurrentItem: false
         contentY: scroll - topMargin
-        // A game imported before the focused one may add a grid row.
-        onContentHeightChanged: root.followFocus()
         transform: Nudge {
             id: nudge
 
@@ -93,12 +99,10 @@ Item {
             required property int index
             required property int game
             required property string name
-            required property int hue
             required property url cover
-            readonly property bool focused: root.showsFocus && index === root.shell.libraryFocus
             readonly property bool launched: game === root.shell.launchedGame
 
-            z: focused || launched ? 1 : 0
+            z: tile.focused || launched ? 1 : 0
             opacity: launched ? 1 : root.restOpacity
             width: root.cellWidth
             height: root.cellHeight
@@ -117,58 +121,18 @@ Item {
                 height: root.tile
                 metrics: root.metrics
                 name: cell.name
-                hue: cell.hue
                 cover: cell.cover
                 titleStyle: UiText.Label
                 paused: cell.game === root.shell.suspendedGame && !cell.launched
                 spinner: cell.game === root.shell.spinnerGame
-                focused: cell.focused
+                focused: root.showsFocus && cell.index === root.shell.libraryFocus
                 transform: Lift {
-                    id: lift
-
                     target: tile
-                    focused: cell.focused
+                    focused: tile.focused
                     launched: cell.launched
                     focusScale: Tokens.tileFocusScale
                 }
             }
-
-            // The focused tile's caption: its title, which a tile without art
-            // already shows inside it. The play time line comes with play
-            // time in the view.
-            UiText {
-                y: root.tile * (1 + lift.level) / 2 + root.metrics.space3
-                width: root.tile
-                visible: cell.focused && cell.cover.toString() !== ""
-                metrics: root.metrics
-                textStyle: UiText.Label
-                elide: Text.ElideRight
-                text: cell.name
-            }
-        }
-    }
-
-    // Empty: text only.
-    Column {
-        anchors.centerIn: parent
-        visible: root.shell.libraryGames === 0
-        spacing: root.metrics.space4
-
-        UiText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            metrics: root.metrics
-            textStyle: UiText.Title
-            text: qsTr("No games yet")
-        }
-
-        UiText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(implicitWidth, root.metrics.readingWidth)
-            metrics: root.metrics
-            color: Tokens.textSecondary
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            text: qsTr("Copy your games onto a USB drive, then plug it into the console.")
         }
     }
 
@@ -178,6 +142,51 @@ Item {
 
         function onBoundaryReached(direction) {
             nudge.play(direction);
+        }
+    }
+
+    Rectangle {
+        anchors.bottom: grid.bottom
+        width: parent.width
+        height: root.metrics.hintFade
+        visible: grid.scroll < root.lastScroll - 1
+        gradient: Gradient {
+            GradientStop {
+                position: 0
+                color: Qt.alpha(Tokens.bgBase, 0)
+            }
+            GradientStop {
+                position: 1
+                color: Tokens.bgBase
+            }
+        }
+    }
+
+    ScrollIndicator {
+        x: root.width - root.metrics.marginX + root.metrics.space4
+        y: grid.y
+        height: grid.height
+        metrics: root.metrics
+        total: root.gridLength
+        shown: grid.height
+        from: grid.scroll
+    }
+
+    UiText {
+        x: root.metrics.marginX
+        y: root.height - root.metrics.marginBottom - (root.metrics.glyphSize + height) / 2
+        width: root.hintsLeft - root.metrics.space5 - x
+        metrics: root.metrics
+        textStyle: UiText.Label
+        elide: Text.ElideRight
+        text: root.shell.libraryOpen ? root.shell.titleName(root.shell.gameAtRow(root.shell.libraryFocus)) : ""
+        opacity: root.restOpacity
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Tokens.durationSlow
+                easing.type: Tokens.easingMove
+            }
         }
     }
 }

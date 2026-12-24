@@ -20,8 +20,11 @@ const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_READY: Event = shell("the update is ready");
+const INSTALLABLE_DISKS: Event = shell("internal disks");
+const INSTALLED: Event = shell("installed");
 const ENGINE_PAUSED: Event = engine("paused");
 const ENGINE_RESUMED: Event = engine("resumed");
+const DISC_CHANGED: Event = engine("disc changed");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
     identifier: "hearth-vm-write-update",
@@ -29,12 +32,18 @@ const UPDATE_BEING_WRITTEN: Event = Event {
     fields: &[],
 };
 
+/// The unit of InputPlumber.
+pub const INPUT_PLUMBER: &str = "inputplumber.service";
+
 /// The options of systemctl that select the player's service manager.
 const PLAYER: [&str; 2] = ["--user", "--machine=hearth@.host"];
 
 const INPUT_PLUMBER_GONE: Event =
     compositor("InputPlumber went away; controllers wait for it", &[]);
 const GAMEPAD_REGISTERED: Event = compositor("controller registered", &[GAMEPAD_NAME]);
+
+const DISPLAY_CONNECTED: Event = compositor("display connected", &[]);
+const DISPLAY_DISCONNECTED: Event = compositor("display disconnected", &[]);
 
 /// The gamepad's input goes to the shell, or to the game. A press made earlier goes where
 /// input went before.
@@ -50,6 +59,12 @@ const GAMEPAD_NAME: (&str, &str) = ("F_NAME", "Microsoft X-Box 360 pad");
 const CONTROLLERS_REORDERED: Event = Event {
     identifier: "inputplumber",
     message: "Finished reordering target devices",
+    fields: &[],
+};
+
+const FAILURE_SHOWN: Event = Event {
+    identifier: "hearth-recovery",
+    message: "failure screen shown",
     fields: &[],
 };
 
@@ -90,8 +105,9 @@ const fn compositor(
 /// The steps of a new console's first boot, by the name the shell records each under once
 /// it is done, and what takes each on, from the focus it starts with: A on the language, A
 /// twice to check the controller and go on, down to Next under the clock's rows, A on the
-/// size, and A on Go to home, or on Import with games on a drive.
-const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
+/// size, A on Next under the profile, and A on Go to home, or on Import with games on a
+/// drive.
+const FIRST_BOOT: [(&str, Event, &[Press]); 6] = [
     (
         "language",
         first_boot_step(&[("COMPLETED", "Language")]),
@@ -113,6 +129,11 @@ const FIRST_BOOT: [(&str, Event, &[Press]); 5] = [
         &[Press::A],
     ),
     (
+        "profile",
+        first_boot_step(&[("COMPLETED", "Profile")]),
+        &[Press::A],
+    ),
+    (
         "games",
         first_boot_step(&[("COMPLETED", "Games")]),
         &[Press::A],
@@ -128,9 +149,14 @@ const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 /// Waits until an update is written to the disk.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Waits until the system is copied to a disk.
+const INSTALLATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Longer than any transition of the shell, so that a picture shows a screen at rest.
 const REST_TIME: Duration = Duration::from_secs(2);
+/// The drive of a PlayStation takes some six seconds to start and to read what the game of two
+/// discs shows; this leaves room for a slow machine.
+const DISC_READ_TIME: Duration = Duration::from_secs(15);
 /// More than a list of the settings holds, so that Down as many times ends on its last item.
 const LIST_END: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -164,6 +190,23 @@ impl Driver {
     }
 
     fn start_after(events: &[Event], handheld: bool) -> Result<Self> {
+        let mut driver = Self::plug_in_after(events, handheld)?;
+        driver.complete_first_boot()?;
+        Ok(driver)
+    }
+
+    /// As `start`, on the installation medium, up to its choice of the language, once the
+    /// shell has found the disk of the console.
+    pub fn start_installer(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[HOME_SHOWN, INSTALLABLE_DISKS], handheld)
+    }
+
+    /// As `start`, on a console whose shell cannot start, up to the failure screen.
+    pub fn start_on_failure(handheld: bool) -> Result<Self> {
+        Self::plug_in_after(&[FAILURE_SHOWN], handheld)
+    }
+
+    fn plug_in_after(events: &[Event], handheld: bool) -> Result<Self> {
         let mut journal = Journal::follow()?;
         journal.wait(events, BOOT_TIMEOUT)?;
         let mut driver = Self {
@@ -174,7 +217,6 @@ impl Driver {
         if handheld {
             driver.wait(&[CONTROLLERS_REORDERED])?;
         }
-        driver.complete_first_boot()?;
         Ok(driver)
     }
 
@@ -196,6 +238,30 @@ impl Driver {
         Ok(())
     }
 
+    /// From the choice of the language, installs the system in French on the only disk of the
+    /// console, with a picture of each screen on the way.
+    pub fn install(&mut self) -> Result<()> {
+        // The languages are in the order of their names: French is last.
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.capture("installer-language")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[first_boot_step(&[("COMPLETED", "Language")])])?;
+        self.capture("installer-disk")?;
+        // Install, which has the focus, then the button of the dialog that erases.
+        self.press_all(&[Press::A, Press::Right])?;
+        self.capture("installer-dialog")?;
+        self.controller.press(Press::A)?;
+        self.capture("installer-writing")?;
+        println!("waiting for: {}", INSTALLED.message);
+        self.journal.wait(&[INSTALLED], INSTALLATION_TIMEOUT)?;
+        self.capture("installer-done")
+    }
+
+    /// Restarts the console, as removing the medium and turning it on again would.
+    pub fn restart(&self) -> Result<()> {
+        systemctl(&[], &["reboot"])
+    }
+
     /// A on the first game of home's row, which has the focus when home first shows.
     pub fn launch_first_game(&mut self) -> Result<()> {
         self.controller.press(Press::A)?;
@@ -213,7 +279,7 @@ impl Driver {
         self.controller.press(Press::A)?;
         self.wait(&[IMPORT_FINISHED])?;
         self.capture("import-done")?;
-        // Go to home.
+        // OK.
         self.controller.press(Press::A)?;
         self.capture("home-imported")
     }
@@ -246,7 +312,7 @@ impl Driver {
         self.controller.hold(Press::Home)?;
         self.wait_without(&[INPUT_TO_SHELL], &[ENGINE_PAUSED])
             .context("the menu did not open over the running game")?;
-        self.capture("home-menu")?;
+        self.capture("quick-access")?;
         self.journal
             .refuse(&[ENGINE_PAUSED])
             .context("the game stopped under the menu")?;
@@ -256,6 +322,54 @@ impl Driver {
         // The suspended game has the focus when home shows.
         self.controller.press(Press::A)?;
         self.wait_for_the_game()
+    }
+
+    /// From a game on the television, chooses Both in the menu's Screen row, which is under
+    /// the volume, and goes back to the game, which applies the choice.
+    pub fn use_both_displays(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // From External, past This screen.
+        self.press_all(&[Press::Down, Press::Right, Press::Right])?;
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_GAME])
+    }
+
+    /// From the game of two discs on its first one, puts the second in the drive, from
+    /// Change disc of quick access, which is under the volume.
+    pub fn change_to_second_disc(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // The disc in the drive has the focus.
+        self.press_all(&[Press::Down, Press::A, Press::Down])?;
+        self.capture("disc-menu")?;
+        self.controller.press(Press::A)?;
+        self.wait(&[INPUT_TO_GAME, DISC_CHANGED])
+    }
+
+    /// As `capture`, once the game has read the disc in the drive.
+    pub fn capture_disc(&mut self, name: &str) -> Result<()> {
+        thread::sleep(DISC_READ_TIME);
+        self.capture(name)
+    }
+
+    /// As `capture`, with A held, which the game shows.
+    pub fn capture_play(&mut self, name: &str) -> Result<()> {
+        self.controller.set(Press::A, true)?;
+        self.capture(name)?;
+        self.controller.set(Press::A, false)
+    }
+
+    /// Has the harness unplug the television, and waits until the console has seen it.
+    pub fn unplug_television(&mut self) -> Result<()> {
+        println!("unplug the television");
+        self.wait(&[DISPLAY_DISCONNECTED])
+    }
+
+    /// Has the harness plug the television in again, and waits until the console has seen it.
+    pub fn plug_television_in(&mut self) -> Result<()> {
+        println!("plug the television in");
+        self.wait(&[DISPLAY_CONNECTED])
     }
 
     /// Waits until the suspended game is back in front and running.
@@ -275,8 +389,8 @@ impl Driver {
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, its row, then Update on the stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A, Press::A])?;
+        // Over Factory reset and About: System update, then Update on its stage.
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }
@@ -310,6 +424,15 @@ impl Driver {
 
     /// A on the button of the dialog that erases.
     pub fn erase(&mut self) -> Result<()> {
+        self.controller.press(Press::A)
+    }
+
+    /// From the failure screen, whose first row has the focus, has the console erase
+    /// everything.
+    pub fn erase_after_failure(&mut self) -> Result<()> {
+        self.capture("failure")?;
+        self.press_all(&[Press::Down, Press::A, Press::Right])?;
+        self.capture("failure-dialog")?;
         self.controller.press(Press::A)
     }
 
@@ -372,7 +495,7 @@ impl Driver {
     /// Kills InputPlumber as a crash would, and waits until the game can be played with the
     /// gamepad again.
     pub fn kill_input_plumber(&mut self) -> Result<()> {
-        systemctl(&[], &["kill", "--signal=SIGKILL", "inputplumber.service"])?;
+        systemctl(&[], &["kill", "--signal=SIGKILL", INPUT_PLUMBER])?;
         println!("InputPlumber killed");
         self.wait(&[INPUT_PLUMBER_GONE])?;
         self.wait(&[GAMEPAD_REGISTERED, INPUT_TO_GAME])
@@ -380,7 +503,7 @@ impl Driver {
 }
 
 /// Has the service manager that `manager`, options of systemctl, selects do `command`.
-fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
+pub fn systemctl(manager: &[&str], command: &[&str]) -> Result<()> {
     let status = Command::new("systemctl")
         .args(manager)
         .args(command)

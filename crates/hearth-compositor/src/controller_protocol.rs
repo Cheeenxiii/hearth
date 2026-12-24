@@ -2,6 +2,9 @@
 //! the shell is told of, their player numbers and the raw input of one of
 //! them (ADR 0023).
 
+use std::time::Duration;
+
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 
@@ -14,6 +17,10 @@ use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
 use crate::state::{Hearth, State};
 
 const VERSION: u32 = 1;
+
+/// How long InputPlumber may take to come back with the controllers, as the
+/// shell counts it too (ADR 0023).
+const INTERRUPTION: Duration = Duration::from_secs(20);
 
 /// The controller a `hearth_controller_v1` object stands for.
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +57,8 @@ impl Hearth {
     pub fn bridge_event(&mut self, event: Event) {
         match event {
             Event::Interrupted => {
+                self.controllers.interrupted();
+                self.time_interruption();
                 if let Some(shell) = &self.shell {
                     shell.controllers_interrupted();
                 }
@@ -57,6 +66,9 @@ impl Hearth {
             Event::Controllers { removed, added } => {
                 let deltas = self.controllers.update(&removed, added);
                 self.apply(deltas);
+                if let Some(labels) = self.controllers.expected_labels() {
+                    self.set_button_labels(labels);
+                }
             }
             Event::Input(event) => self.shell_input(event.input, event.source),
             Event::Raw {
@@ -74,6 +86,24 @@ impl Hearth {
                 }
             }
         }
+    }
+
+    /// Has the places of the controllers forgotten once InputPlumber had the
+    /// time to come back, counted from its last interruption.
+    fn time_interruption(&mut self) {
+        if let Some(previous) = self.interruption_timer.take() {
+            self.loop_handle.remove(previous);
+        }
+        let timer = Timer::from_duration(INTERRUPTION);
+        self.interruption_timer = self
+            .loop_handle
+            .insert_source(timer, |_, _, state| {
+                state.hearth.interruption_timer = None;
+                state.hearth.controllers.interruption_over();
+                TimeoutAction::Drop
+            })
+            .inspect_err(|error| tracing::error!(%error, "cannot time an interruption"))
+            .ok();
     }
 
     /// The shell chose who is player 1, 2 and so on.

@@ -63,6 +63,8 @@ pub enum NoticeKind {
     Unresponsive,
     /// Closing the game failed; it is still suspended.
     CloseFailed,
+    /// The disc chosen for the game could not go in the drive of its console.
+    DiscNotChanged,
     /// logind could not put the console to sleep.
     SleepFailed,
     /// logind could not restart the console.
@@ -109,6 +111,12 @@ pub enum NoticeKind {
     ProfileNotRemoved,
     /// Nor while an update is applied.
     WaitForUpdate,
+    /// Nor while the system is installed.
+    WaitForInstallation,
+    /// The battery is too low to start an update.
+    ConnectToUpdate,
+    /// Nor an installation.
+    ConnectToInstall,
     /// A USB drive connected holds this newer version of the system.
     UpdateFound(String),
     /// A USB drive connected holds an update that its signature does not
@@ -128,6 +136,16 @@ pub enum NoticeKind {
     NetworkTooOld,
     /// A switch of the device keeps Wi-Fi off.
     WifiBlocked,
+    /// Airplane mode keeps Bluetooth off: no controller can be paired.
+    BluetoothOff,
+    /// Bluetooth cannot go off: the player acts through it.
+    BluetoothNeeded,
+    /// The device chosen is being paired.
+    DeviceConnecting,
+    /// Another one is.
+    WaitForDevice,
+    /// BlueZ could not remove a pairing.
+    DeviceNotForgotten,
     /// In percent, as for the next two.
     BatteryLow(u8),
     BatteryAlmostEmpty(u8),
@@ -166,6 +184,9 @@ impl NoticeKind {
             | Self::NothingSelected
             | Self::WaitForImport
             | Self::WaitForUpdate
+            | Self::WaitForInstallation
+            | Self::ConnectToUpdate
+            | Self::ConnectToInstall
             | Self::UpdateFound(_)
             | Self::UpdateReady
             | Self::Updated(_)
@@ -174,6 +195,10 @@ impl NoticeKind {
             | Self::NetworkNeedsAccount
             | Self::NetworkTooOld
             | Self::WifiBlocked
+            | Self::BluetoothOff
+            | Self::BluetoothNeeded
+            | Self::DeviceConnecting
+            | Self::WaitForDevice
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
@@ -193,6 +218,7 @@ impl NoticeKind {
             | Self::StartFailed
             | Self::Unresponsive
             | Self::CloseFailed
+            | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
             | Self::PowerOffFailed
@@ -201,6 +227,7 @@ impl NoticeKind {
             | Self::LanguageFailed
             | Self::SwitchFailed
             | Self::UpdateStopped
+            | Self::DeviceNotForgotten
             | Self::ProfileNotAdded
             | Self::ProfileNotChanged
             | Self::ProfileNotRemoved => Class::Failure,
@@ -228,9 +255,14 @@ impl NoticeKind {
             | Self::NothingSelected
             | Self::WaitForImport
             | Self::WaitForUpdate
+            | Self::WaitForInstallation
+            | Self::ConnectToUpdate
+            | Self::ConnectToInstall
             | Self::Updated(_)
             | Self::ControllerConnected
             | Self::ControllerDisconnected
+            | Self::DeviceConnecting
+            | Self::WaitForDevice
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
@@ -273,6 +305,8 @@ pub enum Subject {
     Profiles,
     /// The update of the system.
     Update,
+    /// The installation of the system.
+    Installation,
     /// The update that a USB drive holds.
     UpdateOn(DriveId),
     /// A USB drive.

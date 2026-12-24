@@ -4,7 +4,9 @@ Engines read InputPlumber's virtual gamepads and, for a console with a touch
 screen, the touches the compositor sends them with `wl_touch`. They never read
 keyboards, never read InputPlumber's D-Bus API, and do not use `wl_keyboard`.
 
-- **Devices**: InputPlumber takes the physical controllers and hides them;
+- **Devices**: InputPlumber takes the physical controllers, which no engine
+  can open, whether it runs or not
+  ([ADR 0023](../docs/adr/0023-controllers-in-the-shell-protocol.md));
   each composite device presents one virtual gamepad as an evdev node, of the
   kind InputPlumber's configuration gives the controller: Xbox for most, a
   DualSense for Sony's, one of its own for a few others (whose codes are
@@ -84,6 +86,7 @@ Verification: at level 3, recordings are replayed through virtual
 controllers in the VM. Level 2 has no `/dev/uinput`, so reading a device is not
 exercised there; the cores' tests feed evdev events to the host's mapping, with
 the layout of each engine manifest, and check every button the game reads
-(`crates/hearth-emu/tests/cores/controls.rs`) and that a Nintendo DS game feels
-the stylus at the pixel it points at (`nds.rs` there). They do not go through the host's
-main loop: that a manifest's layout reaches a device is unverified until level 3.
+(`crates/hearth-emu/tests/cores/controls.rs`) and that a Nintendo DS and a
+Nintendo 3DS game feel the stylus at the pixel it points at (`nds.rs` and
+`n3ds.rs` there). They do not go through the host's main loop: that a manifest's
+layout reaches a device is unverified until level 3.

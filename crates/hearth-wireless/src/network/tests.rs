@@ -624,7 +624,7 @@ fn the_radio_and_its_hardware_switch_are_told_apart() -> Result {
 }
 
 #[test]
-fn the_wired_connection_waits_for_the_player() -> Result {
+fn the_wired_connection_is_one_profile_turned_on_and_off() -> Result {
     let (shell, manager) = Shell::with(&[])?;
     let until = |enabled, link| shell.until(|state| wired(state) == Some(Wired { enabled, link }));
     manager.plug_cable()?;

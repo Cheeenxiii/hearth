@@ -73,7 +73,7 @@ Item {
         }
 
         function onLevelBoundaryReached(direction) {
-            // The HOME menu nudges its own row.
+            // Quick access nudges its own row.
             if (!root.shell.indicatorShown)
                 return;
             if (indicator.opacity < 1)
@@ -154,8 +154,8 @@ Item {
         // the delegate of a removed notice once its transition has ended.
         property int slots: 0
 
-        // Left of the HOME menu while it is open.
-        readonly property real rightEdge: root.width - (root.shell.screen === Shell.HomeMenu ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
+        // Left of quick access while it is open.
+        readonly property real rightEdge: root.width - (root.shell.screen === Shell.QuickAccess ? metrics.overlayPanelWidth + metrics.space4 : metrics.marginX)
 
         x: rightEdge - width
         y: metrics.marginTop
@@ -224,9 +224,12 @@ Item {
                 case Shell.NothingSelected:
                 case Shell.WaitForImport:
                 case Shell.WaitForUpdate:
+                case Shell.WaitForInstallation:
                 case Shell.UpdateFound:
                 case Shell.UpdateReady:
                     return "download-simple";
+                case Shell.ConnectToUpdate:
+                case Shell.ConnectToInstall:
                 case Shell.BatteryLow:
                 case Shell.BatteryAlmostEmpty:
                     return "battery-low";

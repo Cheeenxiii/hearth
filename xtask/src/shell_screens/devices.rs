@@ -1,0 +1,143 @@
+//! Settings > Controllers with a controller paired by Bluetooth, its page, the
+//! pairing of others with their codes, then airplane mode, in Settings and in
+//! quick access. In French after the first capture, whose strings are longer.
+
+use std::path::Path;
+use std::thread;
+
+use anyhow::{Result, bail};
+use hearth_test_bluez::{FakeBluez, Script};
+use hearth_test_inputplumber::FakeInputPlumber;
+
+use super::layout::{Frame, Home, NETWORK_SECTION};
+use super::{
+    ACCEPT_SWALLOW, Captures, Console, ENGLISH, FRENCH, MOVING, STILL, Session, first_boot, press,
+    qml_warnings, read_log,
+};
+
+const PAIRED: &str = "dev_AA_00_00_00_00_01";
+const GAMEPAD: &str = "dev_AA_00_00_00_00_02";
+const KEYBOARD: &str = "dev_AA_00_00_00_00_03";
+const CODE: u32 = 482_915;
+/// The place of Controllers among the sections, right before Network.
+const CONTROLLERS_SECTION: usize = NETWORK_SECTION - 1;
+
+/// Captures the section, a device's page, a pairing and airplane mode; returns
+/// what the checks found.
+pub fn capture_all(
+    session: &Session,
+    plumber: &FakeInputPlumber,
+    data: &Path,
+    catalog: &Path,
+    engines: &Path,
+) -> Result<Vec<String>> {
+    first_boot::complete(data)?;
+    session.localed.set_locale(ENGLISH)?;
+    let bluez = FakeBluez::start(session.bus.address())?;
+    bluez.bring_paired(PAIRED, "8BitDo Ultimate Wireless")?;
+    let Console {
+        compositor,
+        mut shell,
+        control,
+        notify: _notify,
+        shell_log,
+    } = session.start(data, catalog, engines)?;
+    let mut captures = Captures {
+        session,
+        shell: &mut shell,
+        control: &control,
+        last: None,
+    };
+    let mut take = |screen: &str, still: usize, shows: &dyn Fn(&Home, &Frame) -> bool| {
+        captures.take(
+            screen,
+            still,
+            &|frame| shows(&Home::new(frame), frame),
+            screen,
+        )
+    };
+    let presses = |actions: &[&str]| actions.iter().try_for_each(|action| press(plumber, action));
+    let shows_settings = |layout: &Home, frame: &Frame| layout.shows_settings(frame);
+    let shows_stage = |layout: &Home, frame: &Frame| layout.shows_stage(frame);
+    let shows_dialog = |layout: &Home, frame: &Frame| layout.check_dialog(frame, 0).is_empty();
+
+    bluez.wait_for_agent()?;
+    take("home", STILL, &|layout, frame| layout.shows_home(frame))?;
+    presses(&["ui_down", "ui_right", "ui_accept"])?;
+    for _ in 0..CONTROLLERS_SECTION {
+        press(plumber, "ui_down")?;
+    }
+    // Past Confirm button, Buttons in games, Vibration and Pair a controller.
+    presses(&["ui_right", "ui_down", "ui_down", "ui_down", "ui_down"])?;
+    take("list", STILL, &shows_settings)?;
+    session.localed.set_locale(FRENCH)?;
+    take("list-french", STILL, &shows_settings)?;
+    press(plumber, "ui_accept")?;
+    take("page", STILL, &|layout, frame| {
+        layout.shows_settings_list(frame, 0)
+    })?;
+    press(plumber, "ui_accept")?;
+    take("forget", STILL, &shows_dialog)?;
+    presses(&["ui_back", "ui_back", "ui_up", "ui_accept"])?;
+    take("searching", MOVING, &shows_stage)?;
+    bluez.bring(
+        GAMEPAD,
+        "Xbox Wireless Controller",
+        "input-gaming",
+        &[Script::DoesNotAnswer, Script::JustWorks],
+    )?;
+    bluez.bring(
+        KEYBOARD,
+        "Keychron K3",
+        "input-keyboard",
+        &[Script::Type(CODE), Script::Confirm(CODE)],
+    )?;
+    bluez.wait_for_call("StartDiscovery", "")?;
+    take("found", MOVING, &|layout, frame| {
+        layout.shows_found_devices(frame, 3)
+    })?;
+    // The paired one, in pairing mode too, comes first.
+    presses(&["ui_down", "ui_accept"])?;
+    bluez.wait_for_call("Pair", GAMEPAD)?;
+    take("failed", MOVING, &shows_stage)?;
+    // A was for what showed before the end of the pairing.
+    let accept_again = || {
+        thread::sleep(ACCEPT_SWALLOW);
+        press(plumber, "ui_accept")
+    };
+    press(plumber, "ui_down")?;
+    accept_again()?;
+    take("type-code", STILL, &|layout, frame| {
+        !layout.shows_stage(frame)
+    })?;
+    press(plumber, "ui_back")?;
+    accept_again()?;
+    take("compare-code", STILL, &shows_dialog)?;
+    presses(&["ui_back", "ui_up"])?;
+    accept_again()?;
+    take("paired", STILL, &shows_settings)?;
+    press(plumber, "ui_back")?;
+    presses(&["ui_down", "ui_right"])?;
+    take("network", STILL, &shows_settings)?;
+    press(plumber, "ui_accept")?;
+    take("airplane-mode", STILL, &shows_settings)?;
+    presses(&["ui_back", "ui_up"])?;
+    take("list-airplane-mode", STILL, &shows_settings)?;
+    presses(&["ui_quick", "ui_down"])?;
+    take("quick-access", STILL, &|layout, frame| {
+        layout.shows_menu(frame)
+    })?;
+    presses(&["ui_quick", "ui_back"])?;
+    take("home-airplane-mode", STILL, &|layout, frame| {
+        layout.shows_home(frame)
+    })?;
+
+    if let Some(status) = shell.0.try_wait()? {
+        bail!("the shell exited with {status}; see its log");
+    }
+    drop(shell);
+    drop(compositor);
+    // The consoles after this one have no Bluetooth.
+    bluez.stop()?;
+    Ok(qml_warnings(&read_log(&shell_log)?))
+}

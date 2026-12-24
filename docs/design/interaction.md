@@ -6,24 +6,30 @@ The shell receives semantic actions from the compositor ([`hearth-shell-v1`](../
 
 | Action | Hint label | Meaning |
 |---|---|---|
-| `accept` | A | Activate the focused element |
-| `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)) |
+| `accept` | A | Activate the focused element. The bottom face button, or the right one of a Nintendo controller ([Confirm button](#confirm-button)) |
+| `back` | B | Go back one level ([Button grammar](navigation.md#button-grammar)). The other one of these two buttons |
 | `option` | ≡ | Options of the focused game (game options panel); nothing elsewhere |
 | `action` | Y | The screen's single action: sort and filter in the library, edit the focused profile in Profiles, back to the layout of Settings for the [buttons of a game](content.md#buttons-of-a-game); nothing elsewhere |
 | `context`, `select` | | No effect, but for `context` in text entry |
 | `up`, `down`, `left`, `right` | | Move focus; adjust a focused value with left and right |
 | `l1`, `r1` | L, R | Previous, next tab |
 | `l2`, `r2` | two glyphs, L2 and R2 | Previous, next jump: by letter or by page ([Button grammar](navigation.md#button-grammar)) |
-| `guide` | ⌂ | HOME. Pressed: goes home ([HOME](navigation.md#home)). Held: opens the [quick menu](experience.md#the-home-menu); closes it when open |
-| `quick` | ··· | Opens and closes the quick menu, as a hold of HOME does (the Steam Deck's ··· button); no other meaning |
+| `guide` | ⌂ | HOME. Pressed: goes home ([HOME](navigation.md#home)). Held: opens [quick access](experience.md#quick-access); closes it when open |
+| `quick` | ··· | Opens and closes quick access, as a hold of HOME does (the Steam Deck's ··· button); no other meaning |
 
 A press acts on press, except `guide` ([Holding HOME](#holding-home)). Keyboard keys from keyboards InputPlumber does not manage map to the same actions: arrows, Enter (accept), Escape (back), Super (guide). While a game has keyboard focus, these keys go to the game, except Super, which the compositor always sends to the shell as `guide` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)).
 
 While text entry shows, the buttons type ([keyboard.md](keyboard.md#controller)), and so do the keys of a connected keyboard.
 
+## Confirm button
+
+A Nintendo controller confirms with A, on the right, and goes back with B, at the bottom, as on a Switch; every other controller confirms with its bottom button and goes back with the right one. "Confirm button", in [Settings > Controllers](content.md#controllers), keeps the bottom button on every controller. The compositor applies it to each controller, so every screen agrees, first boot, the installer, the on-screen keyboard and the failure screen included; it also says which button confirms, and hints show that one ([ADR 0044](../adr/0044-confirm-follows-the-controller.md)). Games keep their own buttons.
+
+These pages call A the button that confirms and B the one that goes back, wherever they are.
+
 ## Button glyphs
 
-Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. The family comes from `button_labels` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)):
+Hint glyphs are [Kenney Input Prompts](assets.md) images (the ButtonGlyph component) for the active controller family. The family comes from `button_labels` ([ADR 0012](../adr/0012-shell-protocol-input-and-outputs.md)). While the right button confirms, `accept` and `back` trade their glyphs:
 
 | Family | `accept` | `back` | `option` | Left and right | Up and down |
 |---|---|---|---|---|---|
@@ -63,7 +69,7 @@ A held direction moves once on press, again after 400 ms, then every 80 ms; afte
 `guide` has two effects, told apart by the time it is held. The time is a constant of the Rust shell, `HOME_HOLD_MS`, 500 ms:
 
 - released before 500 ms, it acts on that release: home;
-- still held at 500 ms, it acts at that instant, without waiting for the release: the quick menu. The release then does nothing.
+- still held at 500 ms, it acts at that instant, without waiting for the release: quick access. The release then does nothing.
 
 Each press has at most one effect. A press that wakes the console, or that is still held when the console sleeps or a game comes to the front, has none. A controller that goes away releases what it held. The hold repeats nothing. Every other button acts on press, `quick` included.
 

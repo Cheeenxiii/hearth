@@ -5,12 +5,12 @@
 use std::ffi::{CString, c_uint};
 use std::path::Path;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, ensure};
 use clap::ValueEnum as _;
 use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet};
+use hearth_test_ps1::disc::{Disc, IMAGE_NAME};
+use hearth_test_ps1::game::{BLACK, Rgb, WIDTH};
 
-use crate::disc::{Disc, IMAGE_NAME};
-use crate::game::{BLACK, Rgb, WIDTH};
 use crate::input::layout::{Button, Layout, Side};
 use crate::input::pad::{FaceCodes, Mapper};
 use crate::libretro::{
@@ -146,10 +146,29 @@ impl Frontend for Players {
 
 /// The console running a disc.
 pub struct Console {
-    core: Core,
+    pub core: Core,
     pub players: Players,
     // Holds the disc and the directories the core was given.
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
+}
+
+/// The files of a game of several discs: a folder for each, and their list.
+fn set(discs: &[Disc]) -> anyhow::Result<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    let mut list = String::new();
+    for (number, disc) in (1..).zip(discs) {
+        let folder = directory.path().join(number.to_string());
+        std::fs::create_dir(&folder)?;
+        write(disc, &folder)?;
+        list += &format!("{number}/game.cue\n");
+    }
+    std::fs::write(directory.path().join("game.m3u"), list)?;
+    Ok(directory)
+}
+
+/// Takes the files of the disc `number` of a set away.
+fn remove(set: &Path, number: u32) -> std::io::Result<()> {
+    std::fs::remove_dir_all(set.join(number.to_string()))
 }
 
 impl Console {
@@ -157,17 +176,45 @@ impl Console {
     /// No frame has run yet.
     pub fn load(disc: &Disc, players: usize) -> anyhow::Result<Console> {
         let directory = tempfile::tempdir()?;
+        write(disc, directory.path())?;
+        Console::start(directory, "game.cue", None, players)
+    }
+
+    /// Puts the first of `discs` in the console, the game being all of them.
+    pub fn load_set(discs: &[Disc], players: usize) -> anyhow::Result<Console> {
+        Console::load_set_from(discs, 1, players)
+    }
+
+    /// As [`Console::load_set`], with the disc `first`, counted from 1, in the console.
+    pub fn load_set_from(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
+        Console::start(set(discs)?, "game.m3u", Some(first), players)
+    }
+
+    /// As [`Console::load_set_from`], the files of the disc `first` being gone.
+    pub fn load_set_without(discs: &[Disc], first: u32, players: usize) -> anyhow::Result<Console> {
+        let directory = set(discs)?;
+        remove(directory.path(), first)?;
+        Console::start(directory, "game.m3u", Some(first), players)
+    }
+
+    fn start(
+        directory: tempfile::TempDir,
+        content: &str,
+        first: Option<u32>,
+        players: usize,
+    ) -> anyhow::Result<Console> {
         let c_path = |path: &Path| CString::new(path.as_os_str().as_encoded_bytes());
         let environment = Environment::new(
             c_path(directory.path())?,
             c_path(directory.path())?,
             manifest::<OptionOverride>("--option")?,
         );
-        let library = CoreLibrary::open(&core_library()?, environment)?;
-        std::fs::write(directory.path().join(IMAGE_NAME), &disc.image)?;
-        let cue = directory.path().join("game.cue");
-        std::fs::write(&cue, &disc.cue)?;
-        let mut core = library.load(&cue, None)?;
+        let mut library = CoreLibrary::open(&core_library()?, environment)?;
+        if let Some(first) = first {
+            let disc = directory.path().join(format!("{first}/game.cue"));
+            ensure!(library.start_with_disc(first, &disc), "the core refused");
+        }
+        let mut core = library.load(&directory.path().join(content), None)?;
         core.connect(&manifest::<Controller>("--controller")?);
         Ok(Console {
             core,
@@ -177,8 +224,13 @@ impl Console {
                 heard: false,
                 motors: vec![(0, 0); players],
             },
-            _directory: directory,
+            directory,
         })
+    }
+
+    /// Takes the files of a disc of a set away.
+    pub fn remove_disc(&self, number: u32) -> std::io::Result<()> {
+        remove(self.directory.path(), number)
     }
 
     pub fn run(&mut self, frames: usize) -> anyhow::Result<()> {
@@ -188,6 +240,11 @@ impl Console {
         }
         Ok(())
     }
+}
+
+fn write(disc: &Disc, folder: &Path) -> std::io::Result<()> {
+    std::fs::write(folder.join(IMAGE_NAME), &disc.image)?;
+    std::fs::write(folder.join("game.cue"), &disc.cue)
 }
 
 /// The values the engine manifest gives for `flag`, as the host reads them.

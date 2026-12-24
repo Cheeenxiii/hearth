@@ -20,16 +20,16 @@
 //! The walk stops at a number of inputs other than moves, which it takes
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
-//! rows of the HOME menu, home's system row with the Settings screen it
+//! rows of quick access, home's system row with the Settings screen it
 //! opens, the USB drives with the Import screen, those that hold an update
-//! with the System update page, home's profile button with the Profiles
-//! screen, the options of a game, the first boot, a critical battery, the idle
-//! timers, over Profiles and "Who's playing?" too, and the controllers that go
-//! and come back each have walks of their own.
+//! with the System update stage, home's profile button with the Profiles
+//! screen, the options of a game, the first boot, the installer, a critical
+//! battery, the idle timers, over Profiles and "Who's playing?" too, and the
+//! controllers that go and come back each have walks of their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the
-//! pairing page, are absent from [`IMPLEMENTED`].
+//! controller test, are absent from [`IMPLEMENTED`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -44,6 +44,7 @@ use hearth_games::Exit;
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
 };
+use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
     Connection as Connecting, JoinFailure, Link, Network, NetworkId, Security, Signal, Ssid, Wifi,
     Wired, WiredLink,
@@ -60,7 +61,7 @@ use crate::importer::{Found, Report};
 use crate::library::tests::{library, library_with_buttons};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
-use crate::settings::{ScreenOff, SleepAfter, UiScale};
+use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
 use crate::updates::{self, Failure, Update};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
@@ -68,7 +69,12 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 62] = [
+const IMPLEMENTED: [&str; 76] = [
+    CONTROLLER_PAGE,
+    FORGET_DEVICE,
+    PAIRING,
+    COMPARE_CODE,
+    TYPE_CODE,
     NETWORK_PAGE,
     FORGET_NETWORK,
     JOINING,
@@ -80,6 +86,7 @@ const IMPLEMENTED: [&str; 62] = [
     "Asleep",
     BATTERY_CRITICAL,
     BOOT,
+    CHANGE_DISC,
     CHOOSE_BUTTON,
     CONFIRM_CLOSE,
     CONFIRM_SWITCH,
@@ -91,11 +98,12 @@ const IMPLEMENTED: [&str; 62] = [
     FIRST_BOOT_CONTROLLER,
     FIRST_BOOT_CLOCK,
     FIRST_BOOT_SIZE,
+    FIRST_BOOT_PROFILE,
     FIRST_BOOT_GAMES,
     GAME_BUTTONS,
     GAME_DETAILS,
     GAME_OPTIONS,
-    "HOME menu",
+    "Quick access",
     HOME_LIBRARY,
     HOME_RECENT,
     IMPORT_CHOOSE,
@@ -110,6 +118,13 @@ const IMPLEMENTED: [&str; 62] = [
     "Import: Unreadable",
     IMPORT_HELP,
     IDLE,
+    INSTALLER_LANGUAGE,
+    INSTALLER_CHOOSE,
+    INSTALLER_NO_DRIVE,
+    INSTALLER_CONFIRM,
+    INSTALLER_INSTALLING,
+    INSTALLER_DONE,
+    INSTALLER_FAILED,
     LAUNCHING,
     LAUNCHING_SPINNER,
     NO_CONTROLLER,
@@ -126,7 +141,7 @@ const IMPLEMENTED: [&str; 62] = [
     STOP_IMPORTING,
     TEXT_ENTRY,
     WHO_PLAYS,
-    UPDATE_PAGE,
+    UPDATE_NONE,
     UPDATE_FOUND,
     UPDATE_APPLYING,
     UPDATE_READY,
@@ -139,11 +154,11 @@ const GAPS: [(&str, &str); 19] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
-    ("HOME menu", "row:Layout"),
-    (SETTINGS, "row:controller"),
+    ("Quick access", "row:Layout"),
+    (CONTROLLER_PAGE, "row:Test buttons"),
     (SETTINGS, "row:Button layout"),
     (SETTINGS, "row:Change player order"),
-    (SETTINGS, "row:Pair a controller"),
+    (PAIRING, "row:audio-device"),
     (SETTINGS, "row:Pair headphones"),
     (SETTINGS, "row:audio-device"),
     (SETTINGS, "row:Screen arrangement"),
@@ -157,7 +172,7 @@ const GAPS: [(&str, &str); 19] = [
     (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
-const BUTTON_GAPS: [(&str, &str); 13] = [
+const BUTTON_GAPS: [(&str, &str); 15] = [
     (LANGUAGE, "L2"),
     (LANGUAGE, "R2"),
     (HOME_LIBRARY, "Y"),
@@ -171,6 +186,8 @@ const BUTTON_GAPS: [(&str, &str); 13] = [
     (ZONE_CITIES, "R2"),
     (FIRST_BOOT_LANGUAGE, "L2"),
     (FIRST_BOOT_LANGUAGE, "R2"),
+    (INSTALLER_LANGUAGE, "L2"),
+    (INSTALLER_LANGUAGE, "R2"),
 ];
 
 /// Where a walk starts: the inputs that lead there from home, the node they
@@ -191,12 +208,19 @@ struct Plan {
     games: usize,
     /// The step the first boot starts at, on a console that has not done it.
     first_boot: Option<Step>,
+    /// How many disks the installer offers, on a console that started from its
+    /// medium.
+    installer: Option<usize>,
     starts: &'static [Start],
+    /// As many as keep the walk under `MAX_STATES`.
     depth: usize,
     /// Whether the console has a panel of its own and an external display
     /// comes and goes.
     displays: bool,
     can_sleep: bool,
+    /// Whether the walk holds the power key, which opens the power menu over
+    /// any screen where a press asks for sleep.
+    power_key_held: bool,
     /// Whether the walk goes to home's system row, and to Settings and
     /// Import from it.
     system_row: bool,
@@ -215,25 +239,68 @@ struct Plan {
     /// for games.
     updates: bool,
     /// The values of the idle timers.
-    timers: (ScreenOff, SleepAfter),
+    timers: (ScreenOff, SleepAfterOnTv),
     /// Whether the only controller goes and comes back, and gamepads are
     /// paired meanwhile.
     controllers: bool,
     /// Whether the console has a port for a cable and a Wi-Fi adapter, with
     /// networks in range.
     networks: bool,
+    /// Whether the console has a Bluetooth adapter, with devices to pair, and a
+    /// battery.
+    bluetooth: bool,
+    /// Whether the games are of several discs.
+    discs: bool,
 }
+
+const INSTALLER: Plan = Plan {
+    games: 0,
+    first_boot: None,
+    installer: Some(2),
+    starts: &[Start {
+        path: &[],
+        node: INSTALLER_LANGUAGE,
+        game_open: false,
+    }],
+    depth: 8,
+    displays: true,
+    can_sleep: true,
+    power_key_held: true,
+    system_row: false,
+    drives: false,
+    profiles: 1,
+    profile_button: false,
+    options: false,
+    battery: false,
+    networks: false,
+    bluetooth: false,
+    discs: false,
+    updates: false,
+    timers: ATTENDED,
+    controllers: false,
+};
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 28] = [
+const PLANS: [Plan; 39] = [
+    Plan {
+        installer: Some(0),
+        ..INSTALLER
+    },
+    Plan {
+        installer: Some(1),
+        ..INSTALLER
+    },
+    INSTALLER,
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[AT_HOME],
         depth: 11,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -244,10 +311,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -269,6 +339,7 @@ const PLANS: [Plan; 28] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -279,10 +350,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -294,6 +368,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: true,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -304,11 +379,14 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     // The power key opens the power menu instead.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -320,6 +398,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -330,10 +409,43 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    // The power key held opens it where a press asks for sleep.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            AT_HOME,
+            Start {
+                path: &SUSPENDED,
+                node: HOME_RECENT,
+                game_open: true,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &SETTINGS_OPEN,
@@ -346,9 +458,10 @@ const PLANS: [Plan; 28] = [
                 game_open: true,
             },
         ],
-        depth: 5,
+        depth: 4,
         displays: true,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -359,10 +472,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_REGION,
             node: SETTINGS,
@@ -371,6 +487,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -381,10 +498,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &IMPORT_OPEN,
@@ -405,6 +525,7 @@ const PLANS: [Plan; 28] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: true,
         drives: true,
         profiles: 1,
@@ -413,6 +534,8 @@ const PLANS: [Plan; 28] = [
         battery: false,
         updates: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -420,6 +543,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -431,6 +555,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 2,
@@ -439,12 +564,15 @@ const PLANS: [Plan; 28] = [
         battery: false,
         updates: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &PROFILES_OPEN,
@@ -460,6 +588,7 @@ const PLANS: [Plan; 28] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -468,6 +597,8 @@ const PLANS: [Plan; 28] = [
         battery: false,
         updates: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -475,6 +606,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &PROFILES_OPEN,
             node: PROFILES,
@@ -483,6 +615,7 @@ const PLANS: [Plan; 28] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: MAX_PROFILES - 1,
@@ -493,14 +626,22 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
+                path: &UPDATE_AWAITED,
+                node: UPDATE_NONE,
+                game_open: false,
+            },
+            Start {
                 path: &UPDATE_OFFERED,
-                node: UPDATE_PAGE,
+                node: UPDATE_FOUND,
                 game_open: false,
             },
             Start {
@@ -522,6 +663,7 @@ const PLANS: [Plan; 28] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: true,
         drives: true,
         profiles: 1,
@@ -532,10 +674,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: ROW_SLOTS + 1,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -561,6 +706,7 @@ const PLANS: [Plan; 28] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -569,6 +715,8 @@ const PLANS: [Plan; 28] = [
         battery: false,
         updates: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
         timers: ATTENDED,
         controllers: false,
     },
@@ -577,6 +725,7 @@ const PLANS: [Plan; 28] = [
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             Start {
                 path: &OPTIONS,
@@ -602,6 +751,7 @@ const PLANS: [Plan; 28] = [
         depth: 4,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 2,
@@ -612,15 +762,19 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     // The console left alone, where it can sleep and where it cannot.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -631,14 +785,18 @@ const PLANS: [Plan; 28] = [
         timers: DEFAULT_TIMERS,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
-        depth: 5,
+        depth: 4,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -649,15 +807,19 @@ const PLANS: [Plan; 28] = [
         timers: DEFAULT_TIMERS,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     // Asleep before its screen turns off.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -665,13 +827,16 @@ const PLANS: [Plan; 28] = [
         options: false,
         battery: false,
         updates: false,
-        timers: (ScreenOff::Never, SleepAfter::TenMinutes),
+        timers: (ScreenOff::Never, SleepAfterOnTv::OneHour),
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: Some(Step::Language),
+        installer: None,
         starts: &[
             Start {
                 path: &[],
@@ -687,6 +852,7 @@ const PLANS: [Plan; 28] = [
         depth: 7,
         displays: true,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -697,10 +863,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 0,
         first_boot: Some(Step::Games),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_GAMES,
@@ -709,6 +878,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: true,
         profiles: 1,
@@ -719,11 +889,41 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    // A name to type, and the pictures.
+    Plan {
+        games: 0,
+        first_boot: Some(Step::Profile),
+        installer: None,
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_PROFILE,
+            game_open: false,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+        discs: false,
     },
     // Resumed: the steps before were not shown in this boot.
     Plan {
         games: 0,
         first_boot: Some(Step::InterfaceSize),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_SIZE,
@@ -732,6 +932,7 @@ const PLANS: [Plan; 28] = [
         depth: 7,
         displays: false,
         can_sleep: false,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -742,16 +943,20 @@ const PLANS: [Plan; 28] = [
         timers: DEFAULT_TIMERS,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     // The only controller goes and comes back, where the console can sleep and
     // where it cannot.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -762,14 +967,18 @@ const PLANS: [Plan; 28] = [
         timers: DEFAULT_TIMERS,
         controllers: true,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -780,12 +989,15 @@ const PLANS: [Plan; 28] = [
         timers: DEFAULT_TIMERS,
         controllers: true,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
     // a write, and in the first boot.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -797,6 +1009,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -807,10 +1020,13 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -822,6 +1038,7 @@ const PLANS: [Plan; 28] = [
         depth: 6,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -832,25 +1049,22 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: None,
-        starts: &[
-            Start {
-                path: &IMPORT_COPIES,
-                node: IMPORT_COPY,
-                game_open: false,
-            },
-            Start {
-                path: &IMPORT_SUSPENDED,
-                node: IMPORT_COPY,
-                game_open: true,
-            },
-        ],
+        installer: None,
+        starts: &[Start {
+            path: &IMPORT_COPIES,
+            node: IMPORT_COPY,
+            game_open: false,
+        }],
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: true,
         profiles: 1,
@@ -861,10 +1075,39 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &IMPORT_SUSPENDED,
+            node: IMPORT_COPY,
+            game_open: true,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: true,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+        discs: false,
     },
     Plan {
         games: 1,
         first_boot: Some(Step::InterfaceSize),
+        installer: None,
         starts: &[Start {
             path: &[],
             node: FIRST_BOOT_SIZE,
@@ -873,6 +1116,7 @@ const PLANS: [Plan; 28] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -883,15 +1127,51 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    // One too low for an update and for an installation.
+    Plan {
+        games: 0,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &UPDATE_OFFERED,
+            node: UPDATE_FOUND,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: true,
+        drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: true,
+        networks: false,
+        bluetooth: false,
+        discs: false,
+        updates: true,
+        timers: ATTENDED,
+        controllers: false,
+    },
+    Plan {
+        displays: false,
+        battery: true,
+        ..INSTALLER
     },
     // With no controller left, where it cannot sleep.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &IDLE_STARTS,
         depth: 5,
         displays: false,
         can_sleep: false,
+        power_key_held: false,
         system_row: false,
         drives: false,
         profiles: 1,
@@ -902,12 +1182,42 @@ const PLANS: [Plan; 28] = [
         timers: DEFAULT_TIMERS,
         controllers: true,
         networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    // The discs of the game in front.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &PLAYED,
+            node: "Playing",
+            game_open: true,
+        }],
+        depth: 6,
+        displays: false,
+        can_sleep: false,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        bluetooth: false,
+        discs: true,
     },
     // Over the networks, one to join, one known and one the console cannot
     // join, beside one that does not show its name.
     Plan {
         games: 1,
         first_boot: None,
+        installer: None,
         starts: &[Start {
             path: &SETTINGS_NETWORK,
             node: SETTINGS,
@@ -916,6 +1226,7 @@ const PLANS: [Plan; 28] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: false,
         system_row: true,
         drives: false,
         profiles: 1,
@@ -926,12 +1237,70 @@ const PLANS: [Plan; 28] = [
         timers: ATTENDED,
         controllers: false,
         networks: true,
+        discs: false,
+        bluetooth: false,
+    },
+    // Over the controllers, one paired and others to pair, with airplane mode
+    // to keep Bluetooth off.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &SETTINGS_CONTROLLERS,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: false,
+        discs: false,
+        bluetooth: true,
+    },
+    // Over airplane mode, with both radios.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &SETTINGS_NETWORK,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 3,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        networks: true,
+        bluetooth: true,
+        discs: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
     // alone.
     Plan {
         games: 2,
         first_boot: None,
+        installer: None,
         starts: &[
             AT_HOME,
             Start {
@@ -953,6 +1322,7 @@ const PLANS: [Plan; 28] = [
         depth: 5,
         displays: false,
         can_sleep: true,
+        power_key_held: true,
         system_row: false,
         drives: false,
         profiles: 2,
@@ -961,14 +1331,17 @@ const PLANS: [Plan; 28] = [
         battery: false,
         updates: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
     },
 ];
 
 /// The timers never fire.
-const ATTENDED: (ScreenOff, SleepAfter) = (ScreenOff::Never, SleepAfter::Never);
-const DEFAULT_TIMERS: (ScreenOff, SleepAfter) = (ScreenOff::FiveMinutes, SleepAfter::ThirtyMinutes);
+const ATTENDED: (ScreenOff, SleepAfterOnTv) = (ScreenOff::Never, SleepAfterOnTv::Never);
+const DEFAULT_TIMERS: (ScreenOff, SleepAfterOnTv) =
+    (ScreenOff::FiveMinutes, SleepAfterOnTv::OneHour);
 
 const IDLE_STARTS: [Start; 2] = [
     AT_HOME,
@@ -1020,8 +1393,10 @@ impl TestDisplay {
     }
 }
 
-/// The first game of the row, played, then suspended behind home.
-const SUSPENDED: [Symbol; 4] = [Symbol::A, Symbol::Started, Symbol::Mapped, Symbol::Home];
+/// The first game of the row, played.
+const PLAYED: [Symbol; 3] = [Symbol::A, Symbol::Started, Symbol::Mapped];
+/// As [`PLAYED`], then suspended behind home.
+const SUSPENDED: [Symbol; PLAYED.len() + 1] = then(PLAYED, [Symbol::Home]);
 /// As [`SUSPENDED`], the first of several profiles playing.
 const SUSPENDED_BY_ONE: [Symbol; 1 + SUSPENDED.len()] = then([Symbol::A], SUSPENDED);
 /// Profiles, opened from its button.
@@ -1054,6 +1429,15 @@ const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
         Symbol::A,
     ],
 );
+/// Its rows of Controllers.
+const SETTINGS_CONTROLLERS: [Symbol; SETTINGS_OPEN.len() + 3] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
 /// Its rows of Network.
 const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     SETTINGS_OPEN,
@@ -1080,8 +1464,8 @@ const COPY: [Symbol; 6] = [
     Symbol::Move(Direction::Up),
     Symbol::A,
 ];
-/// The page of the update that a drive holds.
-const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
+/// The stage of the update, which waits for a drive.
+const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 6] = then(
     SETTINGS_OPEN,
     [
         Symbol::Move(Direction::Down),
@@ -1089,13 +1473,11 @@ const UPDATE_OFFERED: [Symbol; SETTINGS_OPEN.len() + 8] = then(
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::A,
-        Symbol::Move(Direction::Down),
         Symbol::A,
-        Symbol::Plug,
     ],
 );
-const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 2] =
-    then(UPDATE_OFFERED, [Symbol::A, Symbol::A]);
+const UPDATE_OFFERED: [Symbol; UPDATE_AWAITED.len() + 1] = then(UPDATE_AWAITED, [Symbol::Plug]);
+const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 1] = then(UPDATE_OFFERED, [Symbol::A]);
 const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
@@ -1186,6 +1568,7 @@ const LAUNCHING: &str = "Launching";
 const LAUNCHING_SPINNER: &str = "Launching (spinner)";
 const CONFIRM_SWITCH: &str = "Confirm (switch)";
 const CONFIRM_CLOSE: &str = "Confirm (close)";
+const CHANGE_DISC: &str = "Change disc";
 const POWER_MENU: &str = "Power menu";
 const BATTERY_CRITICAL: &str = "Battery critical";
 const BOOT: &str = "Boot";
@@ -1201,6 +1584,14 @@ const ABOUT: &str = "About";
 const RESET: &str = "Factory reset (explain)";
 const CONFIRM_RESET: &str = "Factory reset (confirm)";
 const LANGUAGE: &str = "Language page";
+const CONTROLLER_PAGE: &str = "Controller page";
+const FORGET_DEVICE: &str = "Forget device";
+const PAIRING: &str = "Pairing";
+const COMPARE_CODE: &str = "Pairing (confirm)";
+const TYPE_CODE: &str = "Pairing (passkey)";
+/// What the rows of the devices, and of the networks, open.
+const OPENED_BY_DEVICES: [&str; 2] = [CONTROLLER_PAGE, PAIRING];
+const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
 const NETWORK_PAGE: &str = "Network page";
 const FORGET_NETWORK: &str = "Forget network";
 const JOINING: &str = "Joining network";
@@ -1211,6 +1602,7 @@ const FIRST_BOOT_LANGUAGE: &str = "First boot: Language";
 const FIRST_BOOT_CONTROLLER: &str = "First boot: Controller";
 const FIRST_BOOT_CLOCK: &str = "First boot: Date and time";
 const FIRST_BOOT_SIZE: &str = "First boot: Interface size";
+const FIRST_BOOT_PROFILE: &str = "First boot: Your profile";
 const FIRST_BOOT_GAMES: &str = "First boot: Your games";
 const ZONE_REGIONS: &str = "Time zone: regions";
 const ZONE_CITIES: &str = "Time zone: cities";
@@ -1218,6 +1610,14 @@ const EDITING: &str = "Editing (date/time field)";
 
 const SHELL_PHASE: &str = "shell";
 const FIRST_BOOT_PHASE: &str = "first-boot";
+const INSTALLER_PHASE: &str = "installer";
+const INSTALLER_LANGUAGE: &str = "Installer: Language";
+const INSTALLER_CHOOSE: &str = "Installer: Choose";
+const INSTALLER_NO_DRIVE: &str = "Installer: No drive";
+const INSTALLER_CONFIRM: &str = "Installer: Confirm";
+const INSTALLER_INSTALLING: &str = "Installer: Installing";
+const INSTALLER_DONE: &str = "Installer: Done";
+const INSTALLER_FAILED: &str = "Installer: Failed";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
 const IMPORT_COPY: &str = "Import: Copy";
@@ -1233,7 +1633,7 @@ const ADD_PROFILE: &str = "Add a profile";
 const REMOVE_PROFILE: &str = "Delete profile";
 const CONFIRM_SWITCH_PROFILE: &str = "Confirm (switch profile)";
 const WHO_PLAYS: &str = "Who's playing";
-const UPDATE_PAGE: &str = "Update page";
+const UPDATE_NONE: &str = "Update (none)";
 const UPDATE_FOUND: &str = "Update (found)";
 const UPDATE_APPLYING: &str = "Update (applying)";
 const UPDATE_READY: &str = "Update (ready)";
@@ -1244,7 +1644,7 @@ type Error = Box<dyn std::error::Error>;
 /// The parts of the graph the walk reads.
 struct Graph {
     root: String,
-    home_menu: String,
+    quick_access: String,
     playing: String,
     nodes: HashMap<String, Node>,
     globals: Vec<Global>,
@@ -1415,14 +1815,14 @@ impl Graph {
                     when: conditions(global),
                     target: string(global, "target"),
                     over_menu_if_playing: string(global, "over").as_deref()
-                        == Some("home-menu-if-playing"),
+                        == Some("quick-access-if-playing"),
                     closes_layers: flag(global, "closes_layers"),
                 })
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             root: required(meta, "root")?,
-            home_menu: required(meta, "home_menu")?,
+            quick_access: required(meta, "quick_access")?,
             playing: required(meta, "playing")?,
             nodes,
             globals,
@@ -1435,10 +1835,10 @@ impl Graph {
             .ok_or_else(|| format!("`{id}` is not a node of the graph"))
     }
 
-    /// Whether a node stays over a node whose event replaces it: the HOME
-    /// menu, and the nodes of system events.
+    /// Whether a node stays over a node whose event replaces it: quick
+    /// access, and the nodes of system events.
     fn stays(&self, id: &str) -> bool {
-        id == self.home_menu
+        id == self.quick_access
             || self
                 .globals
                 .iter()
@@ -1468,6 +1868,13 @@ impl Graph {
             .map(|(id, _)| id.as_str())
     }
 
+    /// Whether B leads from a step to the one before in the flow of `id`.
+    fn steps_back(&self, id: &str) -> bool {
+        self.nodes
+            .iter()
+            .any(|(other, node)| node.back == "previous-step" && self.same_flow(id, other))
+    }
+
     fn is_layer(&self, id: &str) -> bool {
         self.is(id, "layer")
     }
@@ -1488,7 +1895,7 @@ impl Graph {
         })
     }
 
-    /// Whether `layer` opens over the HOME menu when the game shows.
+    /// Whether `layer` opens over quick access when the game shows.
     fn opens_over_menu(&self, layer: &str) -> bool {
         self.globals
             .iter()
@@ -1500,13 +1907,19 @@ impl Graph {
     fn show(&self, stack: &mut Vec<Entry>, target: &str) {
         let mut entry = Entry::new(target);
         let left = stack.pop_if(|top| self.same_flow(&top.node, target));
-        let returns = self
-            .nodes
-            .get(target)
-            .is_some_and(|node| node.back == "previous-step");
-        if let Some(mut left) = left.filter(|_| returns) {
+        if let Some(mut left) = left.filter(|_| self.steps_back(target)) {
             entry.passed = std::mem::take(&mut left.passed);
-            entry.passed.push(left);
+            if self
+                .nodes
+                .get(&left.node)
+                .is_some_and(|node| node.fresh != "none")
+            {
+                entry.passed.push(left);
+            }
+            // A step shown again is not behind itself.
+            if let Some(again) = entry.passed.iter().position(|step| step.node == target) {
+                entry.passed.truncate(again);
+            }
         }
         if stack.last().is_none_or(|top| top.node != target) {
             stack.push(entry);
@@ -1623,16 +2036,39 @@ impl Element {
         }
     }
 
+    /// The row of a device paired, which keeps its name wherever it is listed.
+    fn paired(device: Option<&bluetooth::Device>) -> Self {
+        Self {
+            inner: true,
+            ..Self::listed("controller", device.map(|device| &device.id), false)
+        }
+    }
+
+    fn found(device: &bluetooth::Device) -> Self {
+        let class = match device.kind {
+            Kind::Keyboard => "keyboard",
+            _ if device.id == display_gamepad().id => "device-with-display",
+            _ => "gamepad",
+        };
+        Self::listed(class, &device.id, false)
+    }
+
     fn setting(shell: &Shell, row: SettingsRow) -> Self {
-        if let SettingsRow::Network(index) = row {
-            return Self::network(shell, index);
+        match row {
+            SettingsRow::Network(index) => return Self::network(shell, index),
+            SettingsRow::Device(index) => return Self::paired(shell.paired_devices().nth(index)),
+            _ => {}
         }
         Self {
             class: match row.kind() {
                 RowKind::Value => Some("value"),
                 RowKind::Toggle => Some("toggle"),
                 RowKind::Network => Some("network"),
-                RowKind::Page(_) | RowKind::TimeZones | RowKind::OtherNetwork => None,
+                RowKind::Page(_)
+                | RowKind::TimeZones
+                | RowKind::SystemUpdate
+                | RowKind::OtherNetwork
+                | RowKind::PairController => None,
             },
             inner: true,
             ..Self::named(
@@ -1640,14 +2076,21 @@ impl Element {
                 match row {
                     SettingsRow::InterfaceSize => "Interface size",
                     SettingsRow::ScreenOff => "Screen off after",
-                    SettingsRow::SleepAfter => "Sleep after",
+                    SettingsRow::SleepAfter => "Sleep after on this screen",
+                    SettingsRow::SleepAfterOnTv => "Sleep after on a TV",
+                    SettingsRow::Volume => "Volume",
                     SettingsRow::Picture => "Picture",
                     SettingsRow::Surround => "Around the picture",
                     SettingsRow::FillScreen => "Fill the screen",
                     SettingsRow::Screen => "Screen",
+                    SettingsRow::ConfirmButton => "Confirm button",
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::PairController => "Pair a controller",
+                    SettingsRow::Device(_) => "controller",
+                    SettingsRow::AirplaneMode => "Airplane mode",
+                    SettingsRow::Bluetooth => "Bluetooth",
                     SettingsRow::WiredConnection => "Wired connection",
                     SettingsRow::Wifi => "Wi-Fi",
                     SettingsRow::Network(_) => "network",
@@ -1703,19 +2146,23 @@ fn view(shell: &Shell) -> View {
     let dialog = |dialog: &Dialog| {
         let (node, confirm) = match dialog.confirm {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
-            Confirm::Close => (CONFIRM_CLOSE, "Close"),
+            Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
+            Confirm::Install => (INSTALLER_CONFIRM, "Erase and install"),
             Confirm::ForgetNetwork => (FORGET_NETWORK, "Forget"),
             Confirm::Joining => (JOINING, ""),
             Confirm::JoinFailed => (JOIN_FAILED, "Try again"),
+            Confirm::ForgetDevice => (FORGET_DEVICE, "Forget"),
+            Confirm::CompareCode => (COMPARE_CODE, "Pair"),
+            Confirm::TypeCode => (TYPE_CODE, ""),
         };
         let button = |button: &DialogButton| {
             let name = match button {
                 DialogButton::Confirm => confirm,
-                DialogButton::Cancel if dialog.confirm == Confirm::JoinFailed => "Close",
+                DialogButton::Cancel if dialog.confirm == Confirm::JoinFailed => "Cancel",
                 DialogButton::Cancel => "Cancel",
             };
             Element::named("button", name)
@@ -1751,6 +2198,19 @@ fn view(shell: &Shell) -> View {
             focus: shell.power_menu().map(row),
         };
     }
+    if let (Some(discs), Some(focus)) = (shell.discs(), shell.disc_menu()) {
+        let elements: Vec<_> = discs
+            .numbers
+            .iter()
+            .enumerate()
+            .map(|(place, number)| Element::choice(number, place == discs.current))
+            .collect();
+        return View {
+            node: CHANGE_DISC,
+            focus: elements.get(focus).cloned(),
+            elements,
+        };
+    }
     if let Some((_, entry)) = shell.text_entry().filter(|_| shell.is_typing()) {
         return text_entry_view(entry);
     }
@@ -1769,6 +2229,9 @@ fn view(shell: &Shell) -> View {
             dialog: Some(shown),
             ..
         }
+        | Screen::Installer {
+            dialog: Some(shown),
+        }
         | Screen::Import {
             dialog: Some(shown),
         }
@@ -1778,7 +2241,7 @@ fn view(shell: &Shell) -> View {
         | Screen::Profiles {
             dialog: Some(shown),
         }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             dialog: Some(shown),
             ..
         } => dialog(shown),
@@ -1807,6 +2270,7 @@ fn view(shell: &Shell) -> View {
         }
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
+        Screen::Installer { dialog: None } => installer_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -1825,17 +2289,22 @@ fn view(shell: &Shell) -> View {
             elements: Vec::new(),
             focus: None,
         },
-        Screen::HomeMenu { dialog: None, .. } => {
+        Screen::QuickAccess { dialog: None, .. } => {
             let entry = |entry| match entry {
                 MenuEntry::Volume => Element::named("row", "Volume"),
                 MenuEntry::Screen => Element::named("row", "Screen"),
                 MenuEntry::Brightness => Element::named("row", "Brightness"),
+                MenuEntry::AirplaneMode => Element {
+                    class: Some("toggle"),
+                    ..Element::named("row", "Airplane mode")
+                },
+                MenuEntry::ChangeDisc => Element::named("entry", "Change disc"),
                 MenuEntry::CloseGame => Element::named("entry", "Close game"),
                 MenuEntry::Sleep => Element::named("entry", "Sleep"),
                 MenuEntry::Power => Element::named("entry", "Power"),
             };
             View {
-                node: "HOME menu",
+                node: "Quick access",
                 elements: shell.menu_entries().into_iter().map(entry).collect(),
                 focus: shell.menu_entry().map(entry),
             }
@@ -1859,28 +2328,24 @@ fn text_entry_view(entry: &TextEntry) -> View {
 }
 
 fn critical_view(shell: &Shell, dialog: CriticalDialog) -> View {
-    let power = dialog.request.map(|request| match request {
-        PowerRequest::Sleep => "Sleep",
-        PowerRequest::Restart => "Restart",
-        PowerRequest::PowerOff => "Power off",
-    });
-    let dismiss = match power {
+    let dismiss = match dialog.request {
         None => "OK",
         Some(_) if shell.game_held() => "Keep playing",
-        Some(_) => "Close",
+        Some(_) => "Cancel",
     };
-    let elements = power
-        .into_iter()
-        .chain([dismiss])
-        .map(|name| Element::named("button", name))
-        .collect::<Vec<_>>();
+    let button = |button| {
+        let name = match button {
+            CriticalButton::Power(PowerRequest::Sleep) => "Sleep",
+            CriticalButton::Power(PowerRequest::Restart) => "Restart",
+            CriticalButton::Power(PowerRequest::PowerOff) => "Power off",
+            CriticalButton::Dismiss => dismiss,
+        };
+        Element::named("button", name)
+    };
     View {
         node: BATTERY_CRITICAL,
-        focus: match dialog.focus {
-            CriticalButton::Power(_) => elements.first().cloned(),
-            CriticalButton::Dismiss => elements.last().cloned(),
-        },
-        elements,
+        focus: Some(button(dialog.focus)),
+        elements: dialog.buttons().map(button).collect(),
     }
 }
 
@@ -2013,28 +2478,34 @@ fn settings_view(shell: &Shell) -> View {
                 focus: Some(row(focused)),
             };
         }
-        Place::Update => {
-            let row = shell.system_update().row().map(|row| {
-                Element::named(
-                    "row",
-                    match row {
-                        UpdateRow::Install => "Install version",
-                        UpdateRow::Restart => "Restart",
-                    },
-                )
-            });
+        Place::Device => {
+            let row = Element::named("row", "Forget this device");
             return View {
-                node: UPDATE_PAGE,
-                elements: row.iter().cloned().collect(),
-                focus: row,
+                node: CONTROLLER_PAGE,
+                elements: vec![row.clone()],
+                focus: Some(row),
+            };
+        }
+        Place::Pairing => {
+            let elements: Vec<_> = shell
+                .found_devices()
+                .map(|(device, _)| Element::found(device))
+                .collect();
+            return View {
+                node: PAIRING,
+                focus: shell
+                    .focused_found()
+                    .and_then(|index| elements.get(index).cloned()),
+                elements,
             };
         }
         Place::UpdateStage { step, focus } => {
             let (node, main) = match step {
+                UpdateStep::Waiting => (UPDATE_NONE, ""),
                 UpdateStep::Found(_) => (UPDATE_FOUND, "Update"),
                 UpdateStep::Applying => (UPDATE_APPLYING, ""),
                 UpdateStep::Ready => (UPDATE_READY, "Restart"),
-                UpdateStep::Stopped => (UPDATE_STOPPED, "Close"),
+                UpdateStep::Stopped => (UPDATE_STOPPED, "OK"),
             };
             let button = |button: &UpdateButton| {
                 Element::named(
@@ -2158,6 +2629,9 @@ fn first_boot_view(shell: &Shell) -> View {
             focus: None,
         };
     }
+    if shell.first_boot_pictures() {
+        return profiles_view(shell);
+    }
     let (node, elements, focus) = match first_boot.step() {
         Step::Language => {
             let row = |language| Element::language(shell, language);
@@ -2194,6 +2668,18 @@ fn first_boot_view(shell: &Shell) -> View {
                 Some(row(first_boot.ui_scale())),
             )
         }
+        Step::Profile => {
+            let element = |element| match element {
+                ProfileElement::Name => Element::named("row", "Name"),
+                ProfileElement::Picture => Element::named("row", "Picture"),
+                ProfileElement::Next => Element::named("button", "Next"),
+            };
+            (
+                FIRST_BOOT_PROFILE,
+                ProfileElement::ALL.map(element).into(),
+                Some(element(first_boot.profile_element())),
+            )
+        }
         Step::Games => {
             let games = shell.import().new_games();
             let button = |button| {
@@ -2219,6 +2705,38 @@ fn first_boot_view(shell: &Shell) -> View {
         node,
         elements,
         focus,
+    }
+}
+
+fn installer_view(shell: &Shell) -> View {
+    let Some(installer) = shell.installer() else {
+        return View {
+            node: "no step of the installer",
+            elements: Vec::new(),
+            focus: None,
+        };
+    };
+    let element = |element| match element {
+        installer::Element::Language(language) => {
+            let current = language == shell.language();
+            Element::listed("language", language.locale(), current)
+        }
+        installer::Element::Disk(index) => Element::listed("drive", index, false),
+        installer::Element::Install => Element::named("button", "Install"),
+        installer::Element::TryAgain => Element::named("button", "Try again"),
+        installer::Element::PowerOff => Element::named("button", "Power off"),
+    };
+    View {
+        node: match installer.step() {
+            installer::Step::Language => INSTALLER_LANGUAGE,
+            installer::Step::Disk if installer.disks().is_empty() => INSTALLER_NO_DRIVE,
+            installer::Step::Disk => INSTALLER_CHOOSE,
+            installer::Step::Installing { .. } => INSTALLER_INSTALLING,
+            installer::Step::Done => INSTALLER_DONE,
+            installer::Step::Failed => INSTALLER_FAILED,
+        },
+        elements: installer.elements().into_iter().map(element).collect(),
+        focus: installer.focus().map(element),
     }
 }
 
@@ -2277,15 +2795,13 @@ fn import_view(import: &Import) -> View {
             IMPORT_COPY,
             vec![Element::named("button", "Stop importing")],
         ),
-        Some(ImportStep::Done) => (IMPORT_DONE, vec![Element::named("button", "Go to home")]),
-        Some(ImportStep::DriveRemoved) => (
-            IMPORT_DRIVE_REMOVED,
-            vec![Element::named("button", "Go to home")],
-        ),
-        Some(ImportStep::StorageFull) => (
-            IMPORT_STORAGE_FULL,
-            vec![Element::named("button", "Go to home")],
-        ),
+        Some(ImportStep::Done) => (IMPORT_DONE, vec![Element::named("button", "OK")]),
+        Some(ImportStep::DriveRemoved) => {
+            (IMPORT_DRIVE_REMOVED, vec![Element::named("button", "OK")])
+        }
+        Some(ImportStep::StorageFull) => {
+            (IMPORT_STORAGE_FULL, vec![Element::named("button", "OK")])
+        }
         Some(ImportStep::Help) => (IMPORT_HELP, Vec::new()),
     };
     let focus = import
@@ -2315,13 +2831,16 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
             let focus = match shell.home.system_focus {
                 Some(SystemButton::Import) => elements.len(),
                 Some(SystemButton::Settings) => elements.len() + 1,
-                Some(SystemButton::Profile) => elements.len() + 2,
+                Some(SystemButton::Power) => elements.len() + 2,
+                Some(SystemButton::Profile) => elements.len() + 3,
                 None => shell.home.recent_focus,
             };
-            elements.extend(["Import", "Settings", "Profile"].map(|button| Element {
-                inner: true,
-                ..Element::named("button", button)
-            }));
+            elements.extend(
+                ["Import", "Settings", "Power", "Profile"].map(|button| Element {
+                    inner: true,
+                    ..Element::named("button", button)
+                }),
+            );
             (HOME_RECENT, elements, focus)
         }
         HomeView::Library => (
@@ -2427,6 +2946,8 @@ struct Expect<'a> {
     values_changed: bool,
     /// The games of the library.
     games: usize,
+    /// Whether the open game has several discs.
+    discs: bool,
     /// Whether an external display is connected beside the console's panel.
     external: bool,
     /// Whether the console's own panel is on, which has a backlight.
@@ -2452,8 +2973,14 @@ struct Expect<'a> {
     /// Whether a connected drive holds an update.
     update_found: bool,
     updating: bool,
+    /// The disks that the installer offers.
+    disks: usize,
+    installing: bool,
+    /// Whether the battery is too low for an update or an installation.
+    battery_low: bool,
     update_ready: bool,
-    /// The games turned on, and whether they fit.
+    update_stopped: bool,
+    /// The games included, and whether they fit.
     selection: (usize, bool),
     /// The profiles of the console.
     profiles: usize,
@@ -2465,6 +2992,18 @@ struct Expect<'a> {
     /// Whether text entry asks for the password or the name of a network.
     text_for_network: bool,
     networks: NetworkConditions,
+    bluetooth: BluetoothConditions,
+}
+
+/// What the graph asks of Bluetooth and of airplane mode.
+#[derive(Clone, Copy)]
+struct BluetoothConditions {
+    adapter: bool,
+    /// Whether airplane mode keeps it off.
+    off: bool,
+    paired: bool,
+    connecting: bool,
+    airplane_mode_offered: bool,
 }
 
 /// What the graph asks of the networks.
@@ -2473,7 +3012,7 @@ struct NetworkConditions {
     /// Whether the section lists them: the rows of the other sections show
     /// all along.
     listed: bool,
-    /// Whether a switch of the device keeps the focused toggle off.
+    /// Whether the focused toggle cannot be switched.
     blocked: bool,
     /// That of the focused row or of the page, or else one the console knows.
     usable: bool,
@@ -2499,18 +3038,20 @@ impl Expect<'_> {
         }
     }
 
-    /// The phase of the system: the first boot until the stack is cleared of
-    /// it.
+    /// The phase of the system: the first boot or the installer until the
+    /// stack is cleared of it.
     fn phase(&self) -> &'static str {
-        let in_first_boot = self.stack.iter().any(|entry| {
-            let phases = self.graph.nodes.get(&entry.node).map(|node| &node.phases);
-            phases.is_some_and(|phases| phases == &[FIRST_BOOT_PHASE])
-        });
-        if in_first_boot {
-            FIRST_BOOT_PHASE
-        } else {
-            SHELL_PHASE
-        }
+        let mut nodes = self
+            .stack
+            .iter()
+            .filter_map(|entry| self.graph.nodes.get(&entry.node));
+        nodes
+            .find_map(|node| {
+                [FIRST_BOOT_PHASE, INSTALLER_PHASE]
+                    .into_iter()
+                    .find(|&phase| node.phases == [phase])
+            })
+            .unwrap_or(SHELL_PHASE)
     }
 
     fn top(&self) -> &str {
@@ -2544,8 +3085,10 @@ impl Expect<'_> {
     fn condition(&self, name: &str) -> Result<bool, String> {
         Ok(match name {
             "first-boot" => self.phase() == FIRST_BOOT_PHASE,
-            // The shell has no such phase yet.
-            "installer" => false,
+            "installer" => self.phase() == INSTALLER_PHASE,
+            "no-internal-drive" => self.disks == 0,
+            // The walks change no disk.
+            "chosen-drive-gone" => false,
             "text-for-network" => self.text_for_network,
             "several-profiles" => self.profiles > 1,
             "profiles-full" => self.profiles == MAX_PROFILES,
@@ -2556,19 +3099,21 @@ impl Expect<'_> {
             // The languages fit on a screen.
             "long-list" => false,
             "no-controller" => self.alone,
-            "write-in-progress" => self.copying || self.updating,
+            "write-in-progress" => self.copying || self.updating || self.installing,
             "copy-running" => self.copying,
             "update-found" => self.update_found,
+            // Each of the drives left holds one.
+            "other-update" => self.update_found && self.drives > 0,
             "update-running" => self.updating,
             "update-ready" => self.update_ready,
-            // The shell does not read the battery yet.
-            "battery-low" => false,
+            "update-stopped" => self.update_stopped,
+            "battery-low" => self.battery_low,
             "import-on-stack" => self
                 .stack
                 .iter()
                 .any(|entry| entry.node.starts_with("Import: ")),
             "drive-mounted" => self.drives > 0,
-            "several-drives" => self.drives > 1,
+            "several-drives" => self.drives.max(self.disks) > 1,
             "read-drive" => self.read_drive,
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
@@ -2587,6 +3132,8 @@ impl Expect<'_> {
             "values-changed" => self.values_changed,
             "more-than-row" => self.games > ROW_SLOTS,
             "screen-choice" => self.external,
+            "several-discs" => self.discs,
+            "disc-in-drive" => self.focus.is_some_and(|focus| focus.current),
             "toggled-on" => self.toggled,
             "focused-row-confirmed" => self.confirmed,
             "presser-focused" => self
@@ -2596,6 +3143,11 @@ impl Expect<'_> {
             "network-time" => false,
             "switch-blocked" => self.networks.blocked,
             "wifi-on" => self.networks.listed,
+            "bluetooth-adapter" => self.bluetooth.adapter,
+            "bluetooth-off" => self.bluetooth.off,
+            "controllers-paired" => self.bluetooth.paired,
+            "connecting" => self.bluetooth.connecting,
+            "airplane-mode-offered" => self.bluetooth.airplane_mode_offered,
             "network-usable" => self.networks.usable,
             "network-known" => self.networks.known,
             "network-secured" => self.networks.secured,
@@ -2761,21 +3313,24 @@ impl Expect<'_> {
                 Ok(self.with(stack, Entered::Return))
             }
             "previous-step" => {
-                let previous = self
-                    .graph
-                    .previous_step(node)
-                    .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
                 let mut stack = self.stack.to_vec();
                 let mut passed = stack.pop().map(|left| left.passed).unwrap_or_default();
                 let (entry, entered) = match passed.pop() {
-                    Some(entry) if entry.node == previous => {
+                    Some(entry) => {
+                        let steps = (self.graph.node(&entry.node)?.step, node.step);
+                        if !matches!(steps, (Some(from), Some(to)) if from == to || from + 1 == to)
+                        {
+                            return Err(format!("`{}` led to `{}`", entry.node, self.top()));
+                        }
                         (Entry { passed, ..entry }, Entered::Return)
                     }
-                    Some(entry) => {
-                        return Err(format!("`{}` led to `{}`", entry.node, self.top()));
-                    }
                     // Not shown in this boot.
-                    None => (Entry::new(previous), Entered::Fresh),
+                    None => {
+                        let previous = self.graph.previous_step(node);
+                        let previous = previous
+                            .ok_or_else(|| format!("no step comes before `{}`", self.top()))?;
+                        (Entry::new(previous), Entered::Fresh)
+                    }
                 };
                 stack.push(entry);
                 Ok(self.with(stack, entered))
@@ -2794,7 +3349,7 @@ impl Expect<'_> {
     /// A press of HOME.
     fn home(&self) -> Result<Outcome, String> {
         let node = self.graph.node(self.top())?;
-        if self.waits(node) || self.phase() == FIRST_BOOT_PHASE {
+        if self.waits(node) || self.phase() != SHELL_PHASE {
             return Ok(self.same());
         }
         let mut stack = self.stack.to_vec();
@@ -2840,7 +3395,7 @@ impl Expect<'_> {
         let node = self.graph.node(&top)?;
         match node.menu.as_str() {
             "open" => {
-                stack.push(Entry::new(&self.graph.home_menu));
+                stack.push(Entry::new(&self.graph.quick_access));
                 Ok(self.with(stack, Entered::Fresh))
             }
             "replace" => {
@@ -2855,14 +3410,14 @@ impl Expect<'_> {
                 stack.pop();
                 if stack
                     .last()
-                    .is_some_and(|entry| entry.node == self.graph.home_menu)
+                    .is_some_and(|entry| entry.node == self.graph.quick_access)
                 {
                     stack.pop();
                     Ok(self.with(stack, Entered::Return))
                 } else if node.menu_else.as_deref() == Some("open") {
                     self.menu_on(stack)
                 } else {
-                    Err(format!("`{top}` closes all without the HOME menu under it"))
+                    Err(format!("`{top}` closes all without quick access under it"))
                 }
             }
             "none" => Ok(self.same()),
@@ -2926,7 +3481,7 @@ impl Expect<'_> {
             stack.pop();
         }
         if global.over_menu_if_playing && self.top() == self.graph.playing {
-            stack.push(Entry::new(&self.graph.home_menu));
+            stack.push(Entry::new(&self.graph.quick_access));
         }
         if global.closes_layers {
             self.close_layers(&mut stack);
@@ -2951,15 +3506,20 @@ impl Expect<'_> {
             (Happening::Press, Symbol::R1) => self.press("R1"),
             (Happening::Press | Happening::Unseen, _) => Ok(self.same()),
             (Happening::Event(names), _) => self.event(names)?.ok_or_else(|| unknown(&names)),
-            (Happening::OpenersGone, _) => self.openers_gone(),
+            (Happening::OpenersGone(opened), _) => self.openers_gone(opened),
             (Happening::GameEnd(name), _) => self.game_end(&[name])?.ok_or_else(|| unknown(&name)),
         }
     }
 
-    /// Every page and layer that closes with its opener does.
-    fn openers_gone(&self) -> Result<Outcome, String> {
+    /// Every page and layer that closes with its opener does, if one of
+    /// `opened` is there.
+    fn openers_gone(&self, opened: &[&str]) -> Result<Outcome, String> {
         let mut outcome = self.same();
         loop {
+            let mut nodes = outcome.stack.iter().map(|entry| entry.node.as_str());
+            if !nodes.any(|node| opened.contains(&node)) {
+                return Ok(outcome);
+            }
             let left = Expect {
                 stack: &outcome.stack,
                 ..*self
@@ -2995,7 +3555,7 @@ impl Expect<'_> {
     }
 
     /// The node at `position` acts on its event: the layers it opened close,
-    /// the HOME menu stays over it, and its target replaces it.
+    /// quick access stays over it, and its target replaces it.
     fn replace(&self, position: usize, edge: &Edge) -> Result<Outcome, String> {
         let mut stack = self.stack[..position].to_vec();
         let kept: Vec<Entry> = if edge.closes_layers {
@@ -3025,6 +3585,10 @@ impl Expect<'_> {
                 }
                 // After HOME, the game stays behind home.
                 if !(self.behind_home && target == self.graph.playing) {
+                    let left = &self.stack[position];
+                    if self.graph.steps_back(target) && self.graph.same_flow(&left.node, target) {
+                        stack.push(left.clone());
+                    }
                     self.graph.show(&mut stack, target);
                 }
                 Entered::Fresh
@@ -3032,11 +3596,11 @@ impl Expect<'_> {
         };
         if !kept.is_empty() {
             let layer = &kept[0].node;
-            // A game that maps under a layer shows under the HOME menu, if it
+            // A game that maps under a layer shows under quick access, if it
             // can open there; one already there does under the layers that open
             // over that menu.
             let under_menu = if matches!(entered, Entered::Fresh) {
-                *layer != self.graph.home_menu && self.graph.node(layer)?.menu != "none"
+                *layer != self.graph.quick_access && self.graph.node(layer)?.menu != "none"
             } else {
                 self.graph.opens_over_menu(layer)
             };
@@ -3045,7 +3609,7 @@ impl Expect<'_> {
                     .last()
                     .is_some_and(|top| top.node == self.graph.playing)
             {
-                stack.push(Entry::new(&self.graph.home_menu));
+                stack.push(Entry::new(&self.graph.quick_access));
             }
             stack.extend(kept);
             return Ok(self.with(stack, Entered::Same));
@@ -3086,7 +3650,7 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
         return match &view.focus {
             Some(Element {
                 kind: "button",
-                name: Some("Back" | "Cancel" | "Keep"),
+                name: Some("Back" | "Keep"),
                 ..
             }) => Ok(()),
             Some(Element {
@@ -3096,7 +3660,7 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             }) => Ok(()),
             Some(Element {
                 kind: "button",
-                name: Some("Close" | "Keep playing" | "OK"),
+                name: Some("Cancel" | "Keep playing" | "OK"),
                 ..
             }) if !offers_sleep => Ok(()),
             _ => Err(format!("focus on {focus:?}, not on the safe choice")),
@@ -3221,6 +3785,8 @@ struct World {
     /// The foreground the shell asked for and the compositor has not
     /// reported yet.
     requested: Option<Option<String>>,
+    /// Whether the games are of several discs.
+    discs: bool,
     /// Whether an external display is connected beside the console's panel;
     /// none on a console whose displays stay as they are.
     external: Option<bool>,
@@ -3230,6 +3796,7 @@ struct World {
     /// Whether the console's own panel is on.
     panel: bool,
     can_sleep: bool,
+    power_key_held: bool,
     system_row: bool,
     profile_button: bool,
     /// The USB drives, in the order they were connected; none on a console
@@ -3262,6 +3829,17 @@ struct World {
     network: Option<wireless::State>,
     /// The name of the network that is looked for.
     finding: Option<Ssid>,
+    /// What BlueZ tells, on a console with an adapter for it.
+    bluetooth: Option<Radio>,
+}
+
+/// The Bluetooth of the walk.
+#[derive(Debug, Clone, Hash)]
+struct Radio {
+    /// Whether the adapter is there.
+    adapter: bool,
+    paired: BTreeSet<DeviceId>,
+    pairing: Option<DeviceId>,
 }
 
 /// A drive of the walk.
@@ -3453,6 +4031,8 @@ enum Symbol {
     /// The stop asked for fails.
     StopFailed,
     PowerKey,
+    /// The power key, held until it opens the power menu.
+    PowerKeyHeld,
     /// logind refuses what a choice asked, or systemd the factory reset.
     Refused,
     Sleep,
@@ -3471,6 +4051,8 @@ enum Symbol {
     StorageFull,
     UpdateReady,
     UpdateStopped,
+    Installed,
+    InstallFailed,
     /// The only controller goes.
     ControllerGone,
     /// It comes back.
@@ -3480,6 +4062,10 @@ enum Symbol {
     /// The gamepad being paired is connected and pressed.
     GamepadAnswers,
     PairFailed,
+    /// The device being paired is.
+    Paired,
+    /// The Bluetooth adapter goes, or comes back.
+    Adapter,
     /// The player types a text that the entry takes, and ends it.
     Text,
     /// The join under way ends well, or the name looked for is found.
@@ -3511,7 +4097,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 51] = [
+const SYMBOLS: [Symbol; 56] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -3537,6 +4123,7 @@ const SYMBOLS: [Symbol; 51] = [
     Symbol::ControlFailed,
     Symbol::StopFailed,
     Symbol::PowerKey,
+    Symbol::PowerKeyHeld,
     Symbol::Refused,
     Symbol::Sleep,
     Symbol::Wake,
@@ -3552,11 +4139,15 @@ const SYMBOLS: [Symbol; 51] = [
     Symbol::StorageFull,
     Symbol::UpdateReady,
     Symbol::UpdateStopped,
+    Symbol::Installed,
+    Symbol::InstallFailed,
     Symbol::ControllerGone,
     Symbol::ControllerBack,
     Symbol::GamepadFound,
     Symbol::GamepadAnswers,
     Symbol::PairFailed,
+    Symbol::Paired,
+    Symbol::Adapter,
     Symbol::Text,
     Symbol::Joined,
     Symbol::WrongPassword,
@@ -3577,8 +4168,8 @@ enum Happening {
     /// The end of a game that the player did not ask for, by its name in the
     /// graph.
     GameEnd(&'static str),
-    /// What the rows on screen opened closes with them, if anything is open.
-    OpenersGone,
+    /// The rows that open these nodes go, and what they opened with them.
+    OpenersGone(&'static [&'static str]),
 }
 
 /// A state of the walk: the shell, the world around it and the graph's
@@ -3612,6 +4203,15 @@ struct State {
 enum ProfileChange {
     MadeCurrent,
     Added(ProfileId),
+}
+
+/// The discs of a game, the one at `current` in the drive.
+fn discs(current: usize) -> Input {
+    Input::Discs(Discs {
+        numbers: vec![1, 3],
+        current,
+        failed: false,
+    })
 }
 
 impl State {
@@ -3649,6 +4249,8 @@ impl State {
             asked_text,
             settings_screen,
             networks,
+            pairing,
+            radios,
             first_boot,
             zone_lists,
             editor,
@@ -3658,9 +4260,10 @@ impl State {
             import,
             profiles,
             who_plays,
-            // They tell where buttons are in games, not where anything leads.
+            // They tell where buttons are, not where anything leads.
             game_layouts: _,
             marks: _,
+            confirms_right: _,
             // The world tells what of it the screens show.
             update: _,
             // They tell when the idle timers fire, and where the buttons of the
@@ -3668,6 +4271,8 @@ impl State {
             // values that reach it.
             preferences,
             menu_entry,
+            discs,
+            disc_menu,
             power_menu,
             critical_dialog,
             pending,
@@ -3701,11 +4306,12 @@ impl State {
             // Past, once `feed` returns.
             accept_from_ms: _,
             guide_pressed_ms,
-            power_pressed,
+            power_pressed_ms,
             sleep,
             idle,
             // Follow from the world and from `State::asleep`.
             waiting_reports: _,
+            installer,
             first_screen: _,
             resume_due,
             now_ms: _,
@@ -3715,6 +4321,7 @@ impl State {
             element_pressed: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
+        radios.hash(&mut hasher);
         // The order of the games' last plays, not their times.
         let mut played: Vec<_> = (0..library.len())
             .filter_map(|index| Some((library.play(index).last_played?, index)))
@@ -3760,7 +4367,7 @@ impl State {
         }
         let mut screen = *screen;
         if let Screen::Launching(launch)
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over: MenuOver::Launching(launch),
             ..
         } = &mut screen
@@ -3776,7 +4383,7 @@ impl State {
             options: Some(options),
             ..
         }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over:
                 MenuOver::Home {
                     options: Some(options),
@@ -3806,7 +4413,7 @@ impl State {
             },
             other => *other,
         };
-        (home, screen, menu_entry, session, mapped).hash(&mut hasher);
+        (home, screen, menu_entry, discs, disc_menu, session, mapped).hash(&mut hasher);
         button_does_something.hash(&mut hasher);
         // The rows the other sections remember do not count: they would
         // multiply the states, and lead nowhere else.
@@ -3820,6 +4427,10 @@ impl State {
             .map(|asked| asked.subject)
             .hash(&mut hasher);
         networks.hash_place(&mut hasher);
+        if let Some(pairing) = pairing {
+            pairing.hash_place(self.now, &mut hasher);
+        }
+        preferences.airplane.hash(&mut hasher);
         let choices = (
             (language, chosen_language),
             preferences.ui_scale,
@@ -3831,6 +4442,7 @@ impl State {
             || zone_lists.is_some();
         choosing.then_some(choices).hash(&mut hasher);
         first_boot.hash(&mut hasher);
+        installer.hash(&mut hasher);
         zone_lists
             .as_ref()
             .map(|lists| (lists.region(), lists.city()))
@@ -3844,7 +4456,10 @@ impl State {
         (idle.light, idle.sleep_requested).hash(&mut hasher);
         (no_controller.is_open(), no_controller.is_listening()).hash(&mut hasher);
         (no_controller.in_grace(), no_controller.prompt()).hash(&mut hasher);
-        (guide_pressed_ms.is_some(), power_pressed, power_menu).hash(&mut hasher);
+        (guide_pressed_ms.is_some(), power_pressed_ms.is_some()).hash(&mut hasher);
+        power_menu
+            .map(|menu| (menu.focus, menu.sleep_at_ms.is_some()))
+            .hash(&mut hasher);
         let critical = critical_dialog.map(|it| (it.focus, it.request, it.over_power_menu));
         (critical, battery.is_unanswered()).hash(&mut hasher);
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
@@ -3889,6 +4504,7 @@ impl State {
             values_changed: game
                 .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
+            discs: self.world.discs,
             external: self.world.external == Some(true),
             panel: self.world.panel,
             can_sleep: self.world.can_sleep,
@@ -3915,7 +4531,17 @@ impl State {
                     .as_ref()
                     .is_some_and(|all| !all.is_empty()),
             updating: self.world.updating.is_some(),
+            disks: self
+                .shell
+                .installer()
+                .map_or(0, |installer| installer.disks().len()),
+            installing: self.shell.installing(),
+            battery_low: self.world.battery_critical == Some(true),
             update_ready: self.world.update_ready,
+            update_stopped: matches!(
+                self.shell.system_update().progress(),
+                Progress::Stopped { .. }
+            ),
             selection: (import.selection().0, import.selection_fits()),
             profiles: self.shell.profiles().listed().count(),
             profile_in_game: self.world.unit.is_some()
@@ -3930,6 +4556,19 @@ impl State {
                 .text_entry()
                 .is_some_and(|(subject, _)| subject != TextSubject::Name),
             networks: self.network_conditions(),
+            bluetooth: BluetoothConditions {
+                adapter: self.shell.has_bluetooth(),
+                off: !self.shell.bluetooth_wanted(),
+                paired: self.shell.bluetooth_wanted()
+                    && self.shell.paired_devices().next().is_some(),
+                connecting: self
+                    .shell
+                    .found_devices()
+                    .any(|(_, state)| state == Pairable::Connecting),
+                airplane_mode_offered: self.shell.has_radio()
+                    && self.shell.battery().is_some()
+                    && self.shell.first_boot().is_none(),
+            },
         }
     }
 
@@ -3938,8 +4577,13 @@ impl State {
         let standing = focused.map(|(_, standing)| standing);
         NetworkConditions {
             listed: self.shell.networks().next().is_some(),
-            blocked: self.shell.settings_row() == Some(SettingsRow::Wifi)
-                && self.shell.wifi_blocked(),
+            blocked: match self.shell.settings_row() {
+                Some(SettingsRow::Wifi) => self.shell.wifi_blocked(),
+                Some(SettingsRow::Bluetooth) => {
+                    self.shell.bluetooth_wanted() && self.shell.needs_bluetooth()
+                }
+                _ => false,
+            },
             usable: !matches!(standing, Some(Standing::NeedsAccount | Standing::TooOld)),
             known: focused.is_none_or(|(network, _)| network.known),
             secured: focused
@@ -3983,6 +4627,9 @@ impl State {
     }
 
     fn toggled(&self) -> bool {
+        if self.shell.menu_entry() == Some(MenuEntry::AirplaneMode) {
+            return self.shell.airplane_mode();
+        }
         let import = self.shell.import();
         if let Some(game) = import.focused_game() {
             return import.is_included(game);
@@ -3995,6 +4642,8 @@ impl State {
             Some(SettingsRow::ReducedMotion) => preferences.reduced_motion,
             Some(SettingsRow::WiredConnection) => self.shell.wired().0,
             Some(SettingsRow::Wifi) => self.shell.wifi_on(),
+            Some(SettingsRow::AirplaneMode) => self.shell.airplane_mode(),
+            Some(SettingsRow::Bluetooth) => self.shell.bluetooth_wanted(),
             _ => false,
         }
     }
@@ -4018,6 +4667,8 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::ChangeDisc(place) = effect {
+                self.handle(discs(*place));
             } else if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
@@ -4038,8 +4689,10 @@ impl State {
             }));
         }
         for effect in effects {
-            if let Effect::Network(command) = effect {
-                self.network_command(command);
+            match effect {
+                Effect::Network(command) => self.network_command(command),
+                Effect::Bluetooth(command) => self.bluetooth_command(command),
+                _ => {}
             }
         }
         if let Some(question) = self.world.question.take() {
@@ -4055,6 +4708,75 @@ impl State {
                 },
             });
         }
+    }
+
+    /// BlueZ carries `command` out. A pairing asks at once for a code, if it
+    /// needs one, and goes on until a symbol ends it.
+    fn bluetooth_command(&mut self, command: bluetooth::Command) {
+        let Some(radio) = &mut self.world.bluetooth else {
+            return;
+        };
+        match command {
+            // One already paired is found too: it may have lost its pairing.
+            bluetooth::Command::StartSearch => {
+                let found = bluetooth::Event::Found(devices().into());
+                self.handle(Input::Bluetooth(found));
+            }
+            bluetooth::Command::Pair(id) => {
+                let Some(device) = devices().into_iter().find(|device| device.id == id) else {
+                    return;
+                };
+                radio.pairing = Some(id.clone());
+                self.handle(Input::Bluetooth(bluetooth::Event::PairingStarted(id)));
+                let code = bluetooth::Code::new("123456");
+                if device.kind == Kind::Keyboard {
+                    let event = bluetooth::Event::ShowCode { device, code };
+                    self.handle(Input::Bluetooth(event));
+                } else if device == display_gamepad() {
+                    let event = bluetooth::Event::Confirm { device, code };
+                    self.handle(Input::Bluetooth(event));
+                }
+            }
+            bluetooth::Command::CancelPairing(_) => {
+                self.pairing_ends(Err(bluetooth::Failure::Cancelled));
+            }
+            bluetooth::Command::Forget(id) => {
+                radio.paired.retain(|paired| *paired != id);
+                self.report_paired();
+            }
+            _ => {}
+        }
+    }
+
+    fn report_paired(&mut self) {
+        let Some(radio) = &self.world.bluetooth else {
+            return;
+        };
+        let listed = devices().into_iter().chain([paired_gamepad()]);
+        let paired = listed
+            .filter(|device| radio.adapter && radio.paired.contains(&device.id))
+            .map(|device| bluetooth::Device {
+                trusted: true,
+                ..device
+            });
+        self.handle(Input::Bluetooth(bluetooth::Event::Paired(paired.collect())));
+    }
+
+    /// Whether there was a pairing under way.
+    fn pairing_ends(&mut self, result: Result<(), bluetooth::Failure>) -> bool {
+        let radio = self.world.bluetooth.as_mut();
+        let Some(device) = radio.and_then(|radio| radio.pairing.take()) else {
+            return false;
+        };
+        if result.is_ok() {
+            if let Some(radio) = &mut self.world.bluetooth {
+                radio.paired.insert(device.clone());
+            }
+            self.report_paired();
+        }
+        let ended = bluetooth::Event::PairingEnded { device, result };
+        self.handle(Input::Bluetooth(ended));
+        true
     }
 
     /// NetworkManager carries `command` out: a join and a search by name go on
@@ -4438,6 +5160,7 @@ impl State {
             return None;
         }
         let in_first_boot = self.shell.first_boot().is_some();
+        let in_setup = in_first_boot || self.shell.installer().is_some();
         let idle = !asleep && self.shell.idle.is_idle();
         // The keys of text entry have tests of their own.
         let typing = self.shell.is_typing();
@@ -4455,16 +5178,47 @@ impl State {
             Symbol::Joined | Symbol::WrongPassword | Symbol::JoinFailed => {
                 return self.join_ends(symbol);
             }
-            Symbol::RadioSwitch if asleep => return None,
+            Symbol::RadioSwitch | Symbol::Paired | Symbol::Adapter if asleep => return None,
+            Symbol::Paired => {
+                return self
+                    .pairing_ends(Ok(()))
+                    .then_some(Happening::Event(&["paired"]));
+            }
+            Symbol::PairFailed if self.world.bluetooth.is_some() => {
+                return (!asleep && self.pairing_ends(Err(bluetooth::Failure::Refused)))
+                    .then_some(Happening::Event(&["pair-failed"]));
+            }
+            Symbol::Adapter => {
+                let radio = self.world.bluetooth.as_mut()?;
+                radio.adapter = !radio.adapter;
+                let adapter = if radio.adapter {
+                    Adapter::On
+                } else {
+                    Adapter::Absent
+                };
+                self.pairing_ends(Err(bluetooth::Failure::Unavailable));
+                self.handle(Input::Bluetooth(bluetooth::Event::Adapter(adapter)));
+                self.report_paired();
+                return Some(Happening::OpenersGone(&OPENED_BY_DEVICES));
+            }
             Symbol::RadioSwitch => {
                 let wifi = self.world.network.as_mut()?.wifi.as_mut()?;
                 wifi.hardware_blocked = !wifi.hardware_blocked;
                 wifi.connection = None;
                 self.world.finding = None;
                 self.report_networks();
-                return Some(Happening::OpenersGone);
+                return Some(Happening::OpenersGone(&OPENED_BY_NETWORKS));
             }
             Symbol::Move(Direction::Down) if self.at_last_zone() => return None,
+            // Too many states for the walk over the networks: two others switch it.
+            Symbol::A
+                if self.world.network.is_some()
+                    && self.world.bluetooth.is_none()
+                    && self.shell.settings_screen().place() == Place::Rows
+                    && self.shell.settings_row() == Some(SettingsRow::AirplaneMode) =>
+            {
+                return None;
+            }
             Symbol::OtherA if node != FIRST_BOOT_CONTROLLER => return None,
             Symbol::OtherA => self.accept_of(CONTROLLERS[1]),
             Symbol::A if in_first_boot => self.accept_of(CONTROLLERS[0]),
@@ -4529,7 +5283,10 @@ impl State {
                     Happening::Event(&["no-controller"])
                 } else if !asleep && !idle && self.shell.idle.is_idle() {
                     Happening::Event(&["idle"])
-                } else if due.is_none() && asked && self.world.request.is_none() {
+                } else if due.is_none()
+                    && asked
+                    && (self.world.request.is_none() || self.on_stack(POWER_MENU))
+                {
                     Happening::Event(&["sleep-timer"])
                 } else if let Some(event) = due {
                     Happening::Event(event)
@@ -4537,8 +5294,13 @@ impl State {
                     Happening::Unseen
                 });
             }
-            Symbol::PowerKey => {
+            Symbol::PowerKeyHeld if !self.world.power_key_held => return None,
+            Symbol::PowerKey | Symbol::PowerKeyHeld => {
                 self.handle(Input::PowerKey { pressed: true });
+                let held = symbol == Symbol::PowerKeyHeld;
+                if held {
+                    self.now += POWER_HOLD_MS;
+                }
                 self.handle(Input::PowerKey { pressed: false });
                 // While a choice waits for the answer, the key asks nothing.
                 if self.shell.request_pending() {
@@ -4549,14 +5311,16 @@ impl State {
                 // shuts down.
                 return Some(if asleep || self.shell.screen == Screen::ShuttingDown {
                     Happening::Unseen
+                } else if held {
+                    Happening::Event(&["power-key-held"])
                 } else {
                     Happening::Event(&["power-key-short"])
                 });
             }
             Symbol::Sleep => {
                 // logind does one at a time. The graph has no sleep in the first
-                // boot, nor during a write, which only the lid can start then.
-                if in_first_boot
+                // boot and the installer, nor during a write, which only the lid can start then.
+                if in_setup
                     || asleep
                     || self.shell.screen == Screen::ShuttingDown
                     || self.world.copying.is_some()
@@ -4586,10 +5350,10 @@ impl State {
                 return Some(Happening::Event(&["prepare-for-shutdown"]));
             }
             Symbol::ShutdownCancelled => {
-                // In a first boot, the graph names no target: the step that
-                // showed is not on its stack any more. Without a controller, two
+                // In the first boot and the installer, the graph names no target:
+                // the step that showed is not on its stack any more. Without a controller, two
                 // events happen at once: the no-controller state opens too.
-                if in_first_boot
+                if in_setup
                     || self.shell.screen != Screen::ShuttingDown
                     || self.world.controller == Some(None)
                 {
@@ -4612,6 +5376,8 @@ impl State {
             | Symbol::StorageFull
             | Symbol::UpdateReady
             | Symbol::UpdateStopped
+            | Symbol::Installed
+            | Symbol::InstallFailed
                 if asleep || self.shell.screen == Screen::ShuttingDown =>
             {
                 return None;
@@ -4632,6 +5398,8 @@ impl State {
                 self.report_drives();
                 return Some(if first && self.on_stack("Import: No drive") {
                     Happening::Event(&["drive-present"])
+                } else if self.world.updates && self.on_stack(UPDATE_NONE) {
+                    Happening::Event(&["update-found"])
                 } else {
                     Happening::Unseen
                 });
@@ -4677,6 +5445,18 @@ impl State {
                 self.world.updating?;
                 self.update_ends(updates::Report::Stopped(Failure::Damaged));
                 return Some(Happening::Event(&["update-stopped"]));
+            }
+            Symbol::Installed | Symbol::InstallFailed => {
+                if !self.shell.installing() {
+                    return None;
+                }
+                let (report, event) = if symbol == Symbol::Installed {
+                    (installation::Report::Installed, &["install-done"])
+                } else {
+                    (installation::Report::Failed, &["install-failed"])
+                };
+                self.handle(Input::Installation(report));
+                return Some(Happening::Event(event));
             }
             Symbol::CopyDone | Symbol::StorageFull => {
                 self.world.copying?;
@@ -4858,6 +5638,9 @@ impl State {
                 self.handle(Input::GameStarted {
                     instance: unit.name,
                 });
+                if self.world.discs {
+                    self.handle(discs(0));
+                }
                 Some(launched)
             }
             Symbol::Mapped if unit.toplevel == Toplevel::Unmapped => {
@@ -4958,6 +5741,38 @@ fn gamepad() -> bluetooth::Device {
     }
 }
 
+/// The gamepad paired from the start.
+fn paired_gamepad() -> bluetooth::Device {
+    bluetooth::Device {
+        id: DeviceId("paired".into()),
+        name: "Paired gamepad".into(),
+        address: "00:00:00:00:00:02".into(),
+        ..gamepad()
+    }
+}
+
+/// The gamepad that shows a code.
+fn display_gamepad() -> bluetooth::Device {
+    bluetooth::Device {
+        id: DeviceId("display".into()),
+        name: "Gamepad with a display".into(),
+        address: "00:00:00:00:00:03".into(),
+        ..gamepad()
+    }
+}
+
+/// The devices that the walk pairs from the page that pairs.
+fn devices() -> [bluetooth::Device; 3] {
+    let keyboard = bluetooth::Device {
+        id: DeviceId("keyboard".into()),
+        name: "Keyboard".into(),
+        address: "00:00:00:00:00:04".into(),
+        kind: Kind::Keyboard,
+        ..gamepad()
+    };
+    [gamepad(), display_gamepad(), keyboard]
+}
+
 /// The networks of the walk, Wi-Fi being on.
 fn networks() -> Result<wireless::State, String> {
     let network = |name: &str, security, known| {
@@ -5019,6 +5834,7 @@ fn boot(
     profiles: Vec<Profile>,
     settings: Settings,
     first_step: Option<Step>,
+    installs: bool,
 ) -> (Shell, Result<(), String>) {
     let mut shell = Shell::new(settings);
     let mut acted = Vec::new();
@@ -5030,6 +5846,9 @@ fn boot(
     let scene = view(&shell).node;
     if let Some(step) = first_step {
         shell.handle(0, Input::FirstBoot(step));
+    }
+    if installs {
+        shell.handle(0, Input::Installer(installation::Found::Nothing));
     }
     shell.handle(0, opening_for(profiles, library));
     shell.handle(0, Input::ScreenReady);
@@ -5043,6 +5862,7 @@ fn boot(
                 "event:first-boot-incomplete",
                 "first-incomplete-step:First boot",
             ),
+            _ if installs => ("event:removable-boot", first),
             _ => ("event:first-screen-ready", first),
         };
         let edge = node.actions.iter().find(|edge| edge.button == event);
@@ -5063,9 +5883,10 @@ fn walk(
     found: &Arc<Found>,
 ) -> Result<Walk, String> {
     let mut settings = Settings::default();
+    settings.preferences.sleep_after = SleepAfter::Never;
     (
         settings.preferences.screen_off,
-        settings.preferences.sleep_after,
+        settings.preferences.sleep_after_on_tv,
     ) = plan.timers;
     let library = if plan.options {
         library_with_buttons(plan.games).map_err(|error| error.to_string())?
@@ -5078,6 +5899,7 @@ fn walk(
         players(plan.profiles),
         settings,
         plan.first_boot,
+        plan.installer.is_some(),
     );
     shell.handle(0, Input::LibraryColumns(COLUMNS));
     // Each tab of the pictures in one row.
@@ -5108,6 +5930,14 @@ fn walk(
         }
         shell.handle(0, Input::Controller(ControllerEvent::Done));
     }
+    if let Some(disks) = plan.installer {
+        let disk = |index| Disk {
+            name: format!("nvme{index}n1"),
+            model: None,
+            size: 512_000_000_000,
+        };
+        shell.handle(0, Input::Disks((0..disks).map(disk).collect()));
+    }
     if plan.controllers {
         for event in connected(CONTROLLERS[0], None) {
             shell.handle(0, Input::Controller(event));
@@ -5121,6 +5951,15 @@ fn walk(
             0,
             Input::Network(wireless::Event::State(Some(state.clone()))),
         );
+    }
+    if plan.bluetooth {
+        shell.handle(0, Input::Battery(Some(battery(false))));
+        shell.handle(0, Input::Bluetooth(bluetooth::Event::Adapter(Adapter::On)));
+        let paired = bluetooth::Device {
+            trusted: true,
+            ..paired_gamepad()
+        };
+        shell.handle(0, Input::Bluetooth(bluetooth::Event::Paired(vec![paired])));
     }
     // The first A is no longer swallowed, and no controller is waited for.
     let now = shell.accept_from_ms.unwrap_or_default() + GRACE_MS;
@@ -5136,9 +5975,11 @@ fn walk(
         now,
         sessions: 0,
         world: World {
+            discs: plan.discs,
             external: plan.displays.then_some(false),
             panel: plan.displays,
             can_sleep: plan.can_sleep,
+            power_key_held: plan.power_key_held,
             system_row: plan.system_row,
             profile_button: plan.profile_button,
             drives: plan.drives.then(Vec::new),
@@ -5147,6 +5988,11 @@ fn walk(
             updates: plan.updates,
             controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
             network,
+            bluetooth: plan.bluetooth.then(|| Radio {
+                adapter: true,
+                paired: BTreeSet::from([paired_gamepad().id]),
+                pairing: None,
+            }),
             ..World::default()
         },
         behind_home: false,
@@ -5374,6 +6220,9 @@ fn step(
     if let Some(ProfileChange::Added(_)) = change {
         later.push(Happening::Event(&["profile-added"]));
     }
+    if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
+        later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
+    }
     for happening in later {
         let later = Expect {
             stack: &outcome.stack,
@@ -5419,6 +6268,30 @@ fn step(
     let after = view(&next.shell);
     let node = graph.node(after.node)?;
     let mut stack = outcome.stack;
+    if symbol == Symbol::Adapter {
+        // The rows that go with it give the focus to others, which keep it.
+        let rows = settings_view(&next.shell).elements;
+        for entry in stack.iter_mut().filter(|entry| entry.node == SETTINGS) {
+            entry
+                .focus
+                .take_if(|focus| rows.iter().all(|row| row.id != focus.id));
+        }
+    }
+    if symbol == Symbol::Paired
+        && let Some(settings) = stack.iter_mut().find(|entry| entry.node == SETTINGS)
+    {
+        // The row of the device just paired takes the focus.
+        let radio = state.world.bluetooth.as_ref();
+        let paired = radio.and_then(|radio| radio.pairing.as_ref());
+        let device = next
+            .shell
+            .paired_devices()
+            .find(|device| Some(&device.id) == paired);
+        settings.focus = Focused::of(&View {
+            focus: device.map(|device| Element::paired(Some(device))),
+            ..settings_view(&next.shell)
+        });
+    }
     let top = stack
         .last_mut()
         .filter(|top| top.node == after.node)
@@ -5428,9 +6301,9 @@ fn step(
                 before.node, after.node
             )
         })?;
-    // A HOME menu that loses its focused entry with the game shows as if
+    // Quick access that loses its focused entry with the game shows as if
     // opened anew.
-    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.home_menu;
+    let gone_fresh = matches!(happening, Happening::GameEnd(_)) && after.node == graph.quick_access;
     if symbol == Symbol::Joined && after.node == SETTINGS {
         // The row of the network joined takes the focus.
         let joined = next

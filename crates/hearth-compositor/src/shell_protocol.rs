@@ -16,7 +16,7 @@ use smithay::wayland::compositor::with_states;
 use crate::displays::DisplayId;
 use crate::input::buttons::GameButtons;
 use crate::input::controllers::ControllerId;
-use crate::input::{ButtonLabels, ShellInput, SystemKey, UiAction};
+use crate::input::{ButtonLabels, ConfirmChoice, ConfirmPlace, ShellInput, SystemKey, UiAction};
 use crate::protocols::hearth_shell::hearth_display_v1::{self, HearthDisplayV1};
 use crate::protocols::hearth_shell::hearth_shell_v1::{self, HearthShellV1};
 use crate::stage::Foreground;
@@ -93,6 +93,7 @@ impl GlobalDispatch<HearthShellV1, ShellGlobal> for State {
         if let Some(primary) = state.hearth.primary_output() {
             send_primary_output_to(&shell, primary);
         }
+        shell.confirm_button(protocol_place(state.hearth.confirm_place()));
         shell.button_labels(protocol_labels(state.hearth.button_labels));
         state.hearth.bind_controllers(&shell);
         for keyboard in state.hearth.keyboards.connected() {
@@ -233,6 +234,20 @@ impl Dispatch<HearthShellV1, ()> for State {
                 state.hearth.inputplumber.set_vibration(enabled != 0);
             }
             hearth_shell_v1::Request::StopVibration => state.hearth.inputplumber.stop_vibration(),
+            hearth_shell_v1::Request::SetConfirmButton { choice } => {
+                let choice = match choice.into_result() {
+                    Ok(hearth_shell_v1::ConfirmChoice::Follow) => ConfirmChoice::Follow,
+                    Ok(hearth_shell_v1::ConfirmChoice::Bottom) => ConfirmChoice::Bottom,
+                    Err(_) => {
+                        shell.post_error(
+                            hearth_shell_v1::Error::ConfirmChoice,
+                            "unknown choice of the button that confirms",
+                        );
+                        return;
+                    }
+                };
+                state.hearth.set_confirm(choice);
+            }
         }
     }
 
@@ -451,6 +466,12 @@ fn send_retained_frame_to(shell: &HearthShellV1, output: &Output) {
     }
 }
 
+pub fn send_confirm_button(hearth: &Hearth) {
+    if let Some(shell) = &hearth.shell {
+        shell.confirm_button(protocol_place(hearth.confirm_place()));
+    }
+}
+
 pub fn send_button_labels(hearth: &Hearth) {
     if let Some(shell) = &hearth.shell {
         shell.button_labels(protocol_labels(hearth.button_labels));
@@ -535,6 +556,13 @@ fn labels_of(labels: WEnum<hearth_shell_v1::ButtonLabels>) -> Option<ButtonLabel
         hearth_shell_v1::ButtonLabels::Playstation => ButtonLabels::PlayStation,
         hearth_shell_v1::ButtonLabels::Nintendo => ButtonLabels::Nintendo,
     })
+}
+
+fn protocol_place(place: ConfirmPlace) -> hearth_shell_v1::ConfirmPlace {
+    match place {
+        ConfirmPlace::Bottom => hearth_shell_v1::ConfirmPlace::Bottom,
+        ConfirmPlace::Right => hearth_shell_v1::ConfirmPlace::Right,
+    }
 }
 
 fn protocol_labels(labels: ButtonLabels) -> hearth_shell_v1::ButtonLabels {

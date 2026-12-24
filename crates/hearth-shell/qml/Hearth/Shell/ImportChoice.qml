@@ -14,7 +14,7 @@ Item {
     required property ShellController shell
     required property bool showsFocus
 
-    readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is turned on") : shell.importFits ? "" : qsTr("Not enough space")
+    readonly property string refusal: shell.importSelected === 0 ? qsTr("No game is included") : shell.importFits ? "" : qsTr("Not enough space")
     readonly property real headerHeight: header.height
     readonly property real contentLength: headerHeight + shell.importFound * ruler.implicitHeight
 
@@ -159,7 +159,6 @@ Item {
                     radius: root.metrics.radiusSmall
                     metrics: root.metrics
                     name: row.text
-                    hue: -1
                     cover: row.scan > 0 && root.shell.foundHasCover(row.game) ? `image://drive/${row.scan}/${row.game}` : ""
                     // A cover on a drive is read to fill this size, not to fit in it.
                     coverSize: width

@@ -2,82 +2,21 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// A centred card over a scrim; the content is a column inside its padding.
-Item {
+// A dialog of the shell, which answers the controller.
+DialogLayer {
     id: root
 
     required property ShellController shell
-    required property Metrics metrics
-    required property bool shown
-    // Whether the dialog is the topmost layer, which has the focus.
-    required property bool active
-    required property var hints
-    // Width of the panel the dialog opens over, if any, on the right or on
-    // the left: the dialog centres on the part of the output beside it, or on
-    // the whole output when that part is too narrow.
-    property real panelWidth: 0
-    property bool panelAtLeft: false
-    readonly property bool fitsBesidePanel: width - panelWidth >= cardWidth + 2 * metrics.space4
-    property real cardWidth: metrics.dialogWidth
-    // Between the parts of the content.
-    property alias spacing: card.spacing
-    // The content that fits above the hint bar.
-    readonly property real maxContentHeight: 2 * (metrics.contentBottom - height / 2) - 2 * metrics.space6
-    default property alias content: card.content
 
-    anchors.fill: parent
-    enabled: shown
-    opacity: shown ? 1 : 0
-    visible: opacity > 0
+    buttonLabels: shell.buttonLabels
+    confirmsRight: shell.confirmsRight
 
-    Behavior on opacity {
-        NumberAnimation {
-            duration: Tokens.durationBase
-            easing.type: root.shown ? Tokens.easingEnter : Tokens.easingExit
-        }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: Tokens.scrim
-    }
-
-    DialogCard {
-        id: card
-
-        anchors.centerIn: parent
-        // Kept while the dialog fades out after its panel has closed.
-        Binding on anchors.horizontalCenterOffset {
-            when: root.shown
-            value: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
-            restoreMode: Binding.RestoreNone
-        }
-
-        width: root.cardWidth
-        metrics: root.metrics
-        shown: root.shown
-        transform: Nudge {
-            id: nudge
-
-            metrics: root.metrics
-        }
-    }
-
-    HintBar {
-        visible: root.active
-        anchors.right: parent.right
-        anchors.rightMargin: root.metrics.marginX
-        metrics: root.metrics
-        buttonLabels: root.shell.buttonLabels
-        hints: root.hints
-    }
-
-    Connections {
+    property Connections boundary: Connections {
         target: root.shell
         enabled: root.shown && root.active
 
         function onBoundaryReached(direction) {
-            nudge.play(direction);
+            root.nudge(direction);
         }
     }
 }

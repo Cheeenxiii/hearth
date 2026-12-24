@@ -96,14 +96,15 @@ Item {
                     }
                 }
 
-                // The title, over the focused tile and clear of its ring.
+                // The title, over the focused tile and clear of its ring; a
+                // tile without art shows it inside.
                 UiText {
                     y: -height - root.metrics.space3 - (root.metrics.focusGap + root.metrics.focusRingWidth) * lift.level - slot.height * (lift.level - 1) / 2
                     width: parent.width
                     metrics: root.metrics
                     textStyle: UiText.Label
                     elide: Text.ElideRight
-                    text: slot.library ? qsTr("Library") : slot.game >= 0 ? root.shell.titleName(slot.game) : ""
+                    text: slot.library ? qsTr("Library") : slot.game >= 0 && root.shell.titleCover(slot.game).toString() !== "" ? root.shell.titleName(slot.game) : ""
                     opacity: slot.focused ? 1 : 0
 
                     Behavior on opacity {
@@ -129,7 +130,6 @@ Item {
                         visible: slot.game >= 0
                         metrics: root.metrics
                         name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                        hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
                         cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
                         paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
                         spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
@@ -196,6 +196,15 @@ Item {
                 icon: "gear-six"
                 text: qsTr("Settings")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+            }
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "power"
+                //: The button that opens the menu to sleep, restart or power off.
+                text: qsTr("Power")
+                held: root.shell.writing
+                focused: root.showsFocus && root.shell.systemFocus === Shell.PowerButton
             }
         }
     }

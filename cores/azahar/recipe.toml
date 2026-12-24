@@ -1,0 +1,87 @@
+systems = ["3ds"]
+source = "https://github.com/azahar-emu/azahar"
+commit = "47578f8e8a46557774abd4d3b50d8b60d27ba694"
+submodules = true
+# Azahar is GPL-2.0-or-later, and GPL-3.0-or-later in its newer files. The build
+# includes faad2 (GPL-2.0-or-later), SoundTouch (LGPL-2.1-or-later), teakra,
+# fmt, ENet, mcl, Zydis, robin-map, microtar, cpp-httplib, JSON for Modern C++,
+# libretro-common, glad and texture filters (MIT), Zstandard, Xbyak, nihstro,
+# inih and GameMode's client (BSD-3-Clause), xxHash and dds-ktx (BSD-2-Clause),
+# Boost and Crypto++ (BSL-1.0, the latter with public-domain code and, in its
+# Poly1305, code of CRYPTOGAMS under BSD-3-Clause), dynarmic (0BSD) and LodePNG
+# (Zlib). JSON for Modern C++ takes some code from Abseil (Apache-2.0). The free
+# replacement for the console's shared font is drawn from Montserrat (OFL-1.1)
+# and GNU Unifont 10.0.05 (GPL-2.0-or-later, with its exception for embedding).
+#
+# ENABLE_BUILTIN_KEYBLOB=OFF leaves out the console's keys, so the core runs
+# decrypted games only. The patches leave out what has no option: the
+# certificates and the private key of a retail console, the interpreter whose
+# floating-point code is GPL-2.0-only and the header that comes with it,
+# LibreSSL, whose licence includes OpenSSL's, the emulator's name as the
+# player's name, and the calibration data, firmware tables and identifiers
+# copied from a console.
+#
+# USING_GLES makes the core ask for OpenGL ES 3.2, the client API of the host's
+# own contexts, instead of OpenGL 4.3: EGL shares textures within one API only.
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSD-2-Clause AND BSD-3-Clause AND 0BSD AND Apache-2.0 AND BSL-1.0 AND OFL-1.1 AND Zlib AND LicenseRef-public-domain"
+build = [
+    [
+        "cmake", "-S", ".", "-B", "build",
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_ASM_FLAGS=-MMD",
+        "-DENABLE_LIBRETRO=ON",
+        "-DENABLE_BUILTIN_KEYBLOB=OFF",
+        "-DENABLE_BUILTIN_CERTIFICATES=OFF",
+        "-DENABLE_BUILTIN_CONSOLE_DATA=OFF",
+        "-DENABLE_DYNCOM=OFF",
+        "-DENABLE_TLS=OFF",
+        "-DENABLE_VULKAN=OFF",
+        "-DENABLE_QT=OFF",
+        "-DENABLE_SDL2=OFF",
+        "-DENABLE_ROOM=OFF",
+        "-DENABLE_WEB_SERVICE=OFF",
+        "-DENABLE_SCRIPTING=OFF",
+        "-DENABLE_GDBSTUB=OFF",
+        "-DENABLE_DISCORD_RPC=OFF",
+        "-DENABLE_OPENAL=OFF",
+        "-DENABLE_CUBEB=OFF",
+        "-DENABLE_LIBUSB=OFF",
+        "-DENABLE_FFMPEG=OFF",
+        "-DENABLE_TESTS=OFF",
+        "-DENABLE_LTO=OFF",
+        "-DCMAKE_CXX_FLAGS=-DUSING_GLES",
+        "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-undefined",
+    ],
+    ["cmake", "--build", "build", "--target", "citra_libretro", "--parallel", "{jobs}"],
+    ["strip", "--strip-unneeded", "build/bin/Release/azahar_libretro.so"],
+]
+output = "build/bin/Release/azahar_libretro.so"
+license_files = [
+    "LICENSE.txt",
+    "misc/licenses/gplv2.txt",
+    "externals/boost/LICENSE_1_0.txt",
+    "externals/cryptopp/LICENSE",
+    "externals/dds-ktx/LICENSE",
+    "externals/dynarmic/LICENSE.txt",
+    "externals/dynarmic/externals/mcl/LICENSE",
+    "externals/dynarmic/externals/robin-map/LICENSE",
+    "externals/dynarmic/externals/zycore/LICENSE",
+    "externals/dynarmic/externals/zydis/LICENSE",
+    "externals/enet/LICENSE",
+    "externals/faad2/faad2/COPYING",
+    "externals/fmt/LICENSE",
+    "externals/inih/inih/LICENSE.txt",
+    "externals/lodepng/lodepng/LICENSE",
+    "externals/microtar/LICENSE",
+    "externals/nihstro/license.txt",
+    "externals/soundtouch/COPYING.TXT",
+    "externals/teakra/LICENSE",
+    "externals/xxHash/LICENSE",
+    "externals/zstd/LICENSE",
+]
+unverified = [
+    "externals/open_source_archives/include/bad_word_list.app.romfs.h",
+    "externals/open_source_archives/include/country_list.app.romfs.h",
+    "externals/open_source_archives/include/mii.app.romfs.h",
+    "externals/open_source_archives/include/shared_font.app.romfs.h",
+]

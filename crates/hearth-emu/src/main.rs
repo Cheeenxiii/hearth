@@ -7,6 +7,7 @@
 
 mod app;
 mod audio;
+mod discs;
 mod input;
 mod libretro;
 mod multitap;
@@ -21,19 +22,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
 use calloop::EventLoop;
 use calloop::signals::{Signal, Signals};
+use calloop::timer::{TimeoutAction, Timer};
 use clap::{ArgAction, Parser};
 use hearth_engine::control::{Control, State, Status};
 use hearth_engine::unit::{
-    cache_directory, control_socket_path, init_logging, notify_ready, notify_stopping,
-    runtime_directory,
+    cache_directory, control_socket_path, init_logging, notify_alive, notify_ready,
+    notify_stopping, notify_watchdog, runtime_directory,
 };
 use hearth_engine::{Picture, PictureSettings, Surround};
 
-use crate::app::{App, Exit, Host};
+use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
 use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
@@ -42,6 +45,16 @@ use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
 use crate::video::{Cache, Game, Kind, Presentation, Split};
+
+/// How long the service manager waits for a sign of life before it kills the
+/// game: a crashed game can keep its core in a frame for ever. It is asked for
+/// once the game is ready, and does not run while the unit is frozen. The
+/// compositor's own is 5 s: a game that waits for one that hangs sees it end
+/// first, and writes its save.
+const WATCHDOG: Duration = Duration::from_secs(10);
+/// Time between two signs of life: a game that hangs just before one still
+/// has nearly the whole of [`WATCHDOG`].
+const PING_PERIOD: Duration = Duration::from_secs(1);
 
 /// Name of the empty system directory in the unit's runtime directory.
 const SYSTEM_DIRECTORY: &str = "system";
@@ -196,7 +209,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         None => create_system_directory().context("cannot create the system directory"),
     }
     .status(STATUS_FAILURE)?;
-    let library = CoreLibrary::open(
+    let mut library = CoreLibrary::open(
         &cli.core,
         Environment::new(save_directory, system_directory, cli.options.clone()),
     )
@@ -212,6 +225,18 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 .status(STATUS_CONTENT)?,
         )
     };
+    let set = discs::Set::read(&cli.content)
+        .with_context(|| format!("cannot read {}", cli.content.display()))
+        .status(STATUS_CONTENT)?;
+    // The disc that the player left in the drive.
+    if let Some((disc, path)) = saves
+        .loaded()
+        .get(Medium::Disc)
+        .and_then(|path| set.find(path))
+        && !library.start_with_disc(disc, &cli.content.with_file_name(path))
+    {
+        tracing::warn!(disc, "the core starts with the first disc");
+    }
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
     core.connect(&cli.controllers);
     if let Some(path) = &cli.multitaps {
@@ -249,10 +274,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     }
 
     restore(&mut core, saves.loaded());
-    let saves = saves.start(
-        app::media(&core),
-        Box::new(SettleOrDeadline::new(timing.fps)),
-    );
+    let frame_format = core.frame_format();
+    let console = Console::new(core, set);
+    let saves = saves.start(console.media(), Box::new(SettleOrDeadline::new(timing.fps)));
 
     let picture = PictureSettings {
         picture: cli.picture,
@@ -260,7 +284,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         fill_screen: cli.fill_screen,
     };
     let presentation = Presentation {
-        format: core.frame_format(),
+        format: frame_format,
         geometry,
         split,
         settings: picture,
@@ -302,15 +326,16 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let socket = control_socket_path().status(STATUS_FAILURE)?;
     let initial = Status {
         state: State::Running,
-        play_time: std::time::Duration::ZERO,
+        play_time: Duration::ZERO,
         save_error: saves.error(),
         picture,
         vibration: cli.vibration,
+        discs: console.discs(),
     };
     let (control, publisher) =
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
     let mut app = App::new(
-        core,
+        console,
         Host::new(screens, audio, gamepads, touch_screen),
         saves,
         wayland::Wayland::new(connection.clone(), queue, events, handle.clone()),
@@ -348,11 +373,21 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         })
         .map_err(|e| e.error)
         .status(STATUS_FAILURE)?;
+    // From the loop itself, so that a core that never returns from a frame
+    // stops the pings.
+    handle
+        .insert_source(Timer::from_duration(PING_PERIOD), |_, _, _| {
+            notify_alive();
+            TimeoutAction::ToDuration(PING_PERIOD)
+        })
+        .map_err(|e| e.error)
+        .status(STATUS_FAILURE)?;
     // The first frame is emulated before anything is shown, so the window
     // never appears empty; frame callbacks drive the rest. A game that starts
     // with "Original screen" is reported ready once the compositor placed it.
     app.start(move || {
         notify_ready();
+        notify_watchdog(WATCHDOG);
         tracing::info!(socket = %socket.display(), "ready");
     });
 

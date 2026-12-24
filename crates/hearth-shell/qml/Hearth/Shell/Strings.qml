@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import Hearth.Design
 import Hearth.Shell
 
 // Interface strings built from state values.
@@ -17,7 +18,6 @@ QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
-    readonly property string close: qsTr("Close")
     //: The name of a player who chose none: %1 is a number, from 1.
     readonly property string defaultName: qsTr("Profile %1")
     readonly property string enterName: qsTr("Enter a name")
@@ -74,6 +74,8 @@ QtObject {
             return qsTr("Damaged file");
         case Shell.NeedsNewerHearth:
             return qsTr("Needs a newer Hearth");
+        case Shell.EncryptedGame:
+            return qsTr("Encrypted game");
         case Shell.UnreadableFile:
             return qsTr("Couldn't be read");
         case Shell.NoSpace:
@@ -159,10 +161,12 @@ QtObject {
     }
 
     // The city and the offset of the time zone in use, on the Julian day
-    // `day`: "Paris (UTC+01:00)".
+    // `day`: "Paris (UTC+01:00)", or "UTC" alone.
     function timeZone(shell, day) {
         if (shell.timeZone === "")
             return "";
+        if (shell.timeZone === "UTC")
+            return zoneRegion(Shell.UtcRegion);
         const city = shell.cityOf(shell.timeZone, day);
         if (city.name === undefined)
             return "";
@@ -272,6 +276,26 @@ QtObject {
     }
 
     readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
+    readonly property string bluetoothOff: qsTr("Bluetooth is off in airplane mode")
+    readonly property string bluetoothNeeded: qsTr("The controller you're using needs Bluetooth")
+    readonly property string waitForDevice: qsTr("Wait for the other device")
+    readonly property string airplaneMode: qsTr("Airplane mode")
+    //: What a network being joined does, or a device being paired.
+    readonly property string connecting: qsTr("Connecting…")
+    //: What a button does to a setting that is on.
+    readonly property string turnOff: qsTr("Turn off")
+    //: What a button does to a setting that is off.
+    readonly property string turnOn: qsTr("Turn on")
+
+    // For one of the shell's `devices` or `foundDevices`.
+    function deviceIcon(device) {
+        return device.keyboard ? "keyboard" : "game-controller";
+    }
+
+    // What A does on a setting that is on or off.
+    function switches(on) {
+        return on ? turnOff : turnOn;
+    }
 
     // `network` is the name of the network that the player joins.
     function entryTitle(subject, network) {
@@ -348,6 +372,10 @@ QtObject {
     // Why a text that is too short cannot be given back.
     function atLeast(count) {
         return qsTr("At least %Ln characters", "", count);
+    }
+
+    function confirmChoice(choice) {
+        return choice === Shell.AlwaysBottom ? qsTr("Bottom button") : qsTr("Follow the controller");
     }
 
     function buttonLayout(layout) {
@@ -448,14 +476,20 @@ QtObject {
         case Shell.NotEnoughSpace:
             return qsTr("Not enough space on the console");
         case Shell.NothingSelected:
-            return qsTr("Turn on a game to import it");
+            return qsTr("Include a game to import it");
         case Shell.WaitForImport:
             return qsTr("Wait until the import finishes");
         case Shell.WaitForUpdate:
             return qsTr("Wait until the update finishes");
+        case Shell.WaitForInstallation:
+            return qsTr("Wait until the installation finishes");
+        case Shell.ConnectToUpdate:
+            return qsTr("Connect the charger to update");
+        case Shell.ConnectToInstall:
+            return qsTr("Connect the charger to install");
         case Shell.UpdateFound:
             //: %1 is the version of the system that the update brings.
-            return qsTr("Version %1 is on the USB drive, ready to install from Settings > System").arg(name);
+            return qsTr("Version %1 is on the USB drive, ready to install from Settings\u00a0›\u00a0System").arg(name);
         case Shell.UpdateDamaged:
             return qsTr("The update on this USB drive is damaged");
         case Shell.UpdateReady:
@@ -507,6 +541,9 @@ QtObject {
         case Shell.CloseFailed:
             //: %1 is the title of a game.
             return qsTr("%1 couldn't be closed").arg(name);
+        case Shell.DiscNotChanged:
+            //: The player chose another disc of the open game, which could not be read.
+            return qsTr("The disc couldn't be changed");
         case Shell.SleepFailed:
             return qsTr("The console couldn't go to sleep");
         case Shell.RestartFailed:
@@ -557,6 +594,16 @@ QtObject {
             return qsTr("The console can't join a network whose protection is too old");
         case Shell.WifiBlocked:
             return wifiBlocked;
+        case Shell.BluetoothOff:
+            return bluetoothOff;
+        case Shell.BluetoothNeeded:
+            return bluetoothNeeded;
+        case Shell.DeviceConnecting:
+            return connecting;
+        case Shell.WaitForDevice:
+            return waitForDevice;
+        case Shell.DeviceNotForgotten:
+            return qsTr("The device couldn't be forgotten");
         default:
             return "";
         }

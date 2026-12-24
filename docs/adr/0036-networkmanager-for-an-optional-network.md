@@ -1,6 +1,6 @@
 # 0036: NetworkManager for a network that stays optional
 
-Status: accepted (2026-12-22), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
+Status: accepted (2026-12-22), amended (2026-12-23: a plugged cable connects by itself), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
 
 ## Context
 Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is off until the player sets it up, nothing depends on it, waits for it or speaks of its absence, and the shell drives the stack over D-Bus with polkit, without privileged code of Hearth's ([0008](0008-no-in-house-privileged-code.md)). It named two candidates: NetworkManager, and iwd with systemd-networkd.
@@ -11,7 +11,7 @@ Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is
 - One D-Bus interface covers Wi-Fi and cable, saved networks, addresses and the reason of a failure. Its actions are authorized by polkit, so one rule for the player's session is enough.
 - wpa_supplicant is NetworkManager's default and best tested Wi-Fi backend. SteamOS moved its new installations [to it in its 3.9 preview](https://gamingonlinux.com/2026/08/steamos-3-9-0-preview-brings-major-updates-to-desktop-mode-linux-kernel-wifi-and-more), after years with iwd.
 
-**Off by default, in the image's configuration.** Wi-Fi starts disabled. No wired connection is created by itself: the wired toggle creates and removes the one profile that Hearth owns. NetworkManager's connectivity check, which the distribution points at its own server, is off. systemd-resolved answers nothing on the local network.
+**Wi-Fi off, cable on by default, in the image's configuration.** Wi-Fi starts disabled, as it needs a network and a password. A plugged cable connects by itself, as on every console: plugging it in is the request. The image holds the one wired profile, under `/usr/lib/NetworkManager/system-connections`, and the wired toggle is its presence. Turning it off deletes the profile, which NetworkManager records in `/etc`, so it stays off across restarts and updates; turning it on writes the same profile there. Being connected downloads nothing and asks nothing outside by itself, beyond an address and, once the console follows it, the network's time ([0020](0020-offline-first-and-player-engines.md)). NetworkManager's connectivity check, which the distribution points at its own server, is off. systemd-resolved answers nothing on the local network.
 
 **Started by the shell, not by the boot.** No boot target wants the network services: the shell asks the bus for NetworkManager, which asks for systemd-resolved. The packages start neither this way: the image adds the bus activation file of NetworkManager and the alias that systemd-resolved's names. Both are ordered before `network.target`, for which logins wait, so a service that hangs at boot would hold the first screen.
 
@@ -27,7 +27,8 @@ Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is
 ## Alternatives rejected
 - iwd with systemd-networkd: smaller, and it reconnects faster after sleep, but it takes two interfaces for one page, and iwd has no polkit. NetworkManager can use iwd later without a change in the shell.
 - NetworkManager with iwd: NetworkManager still calls this backend experimental.
-- A wired connection that works as soon as a cable is plugged in: it would put the console on a network nobody asked for.
+- A wired connection that stays off until the player turns it on in Settings, the first choice of this record: no console does it, and a cable that does nothing looks like a fault.
+- NetworkManager's automatic wired profiles: one for each port, named and recorded by NetworkManager, where Settings has one toggle.
 
 ## Consequences
 - The first controller pairs by itself while the console has none. A device counts as a gamepad only after its press, but someone within range who presses it at that moment controls the console: the price of a console set up without a cable.

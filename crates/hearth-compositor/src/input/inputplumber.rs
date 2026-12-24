@@ -55,7 +55,8 @@ use crate::input::controllers::ControllerInfo;
 use crate::input::raw::{RawDecoder, RawEvent};
 use crate::input::sources::{self, Facts};
 use crate::input::{
-    ButtonLabels, ControllerEvent, ControllerFocus, InputSource, ShellInput, monotonic_ms,
+    ButtonLabels, ConfirmChoice, ControllerEvent, ControllerFocus, InputSource, ShellInput,
+    monotonic_ms,
 };
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
@@ -140,6 +141,8 @@ enum Command {
     SetVibration(bool),
     /// Turn the motors of every controller off.
     StopVibration,
+    /// Choose the button that confirms.
+    SetConfirm(ConfirmChoice),
     /// Have InputPlumber create the virtual gamepads of these composite
     /// devices in this order.
     SetOrder(Vec<String>),
@@ -234,6 +237,11 @@ impl InputPlumber {
         self.send(Command::StopVibration);
     }
 
+    /// Chooses the button that confirms, from the next press on.
+    pub fn set_confirm(&mut self, choice: ConfirmChoice) {
+        self.send(Command::SetConfirm(choice));
+    }
+
     /// Has InputPlumber create the virtual gamepads of the composite
     /// devices at `paths` in this order.
     pub fn set_order(&mut self, paths: Vec<String>) {
@@ -287,6 +295,7 @@ async fn run(
         game_buttons: HashMap::new(),
         vibration: true,
         vibrating: HashSet::new(),
+        confirm: ConfirmChoice::default(),
         commands,
         events,
         devices: HashMap::new(),
@@ -937,6 +946,7 @@ struct Bridge {
     /// The objects that can vibrate. InputPlumber adds the interface to a
     /// device apart from the device itself, before or after it.
     vibrating: HashSet<OwnedObjectPath>,
+    confirm: ConfirmChoice,
     commands: async_channel::Receiver<Command>,
     events: channel::Sender<Event>,
     devices: HashMap<OwnedObjectPath, Device>,
@@ -1163,6 +1173,7 @@ impl Bridge {
                     self.game_buttons.insert(labels, buttons);
                 }
                 Some(Some(Command::SetVibration(enabled))) => self.vibration = enabled,
+                Some(Some(Command::SetConfirm(choice))) => self.confirm = choice,
                 Some(Some(Command::StartInput { stream, .. })) => {
                     self.send(Event::InputFailed { stream });
                 }
@@ -1197,6 +1208,7 @@ impl Bridge {
                     }
                 }
             }
+            Command::SetConfirm(choice) => self.confirm = choice,
             Command::SetOrder(order) => {
                 self.queued_order = Some(order);
                 self.write_queued_order(calls);
@@ -1994,7 +2006,14 @@ impl Bridge {
             device: path.to_string(),
             labels: device.facts.labels,
         });
-        if let Some(input) = self.decoder.decode(target.as_str(), &event, value, time_ms) {
+        let labels = source
+            .as_ref()
+            .map_or_else(ButtonLabels::default, |source| source.labels);
+        let confirm = self.confirm.place(labels);
+        if let Some(input) = self
+            .decoder
+            .decode(target.as_str(), &event, value, confirm, time_ms)
+        {
             self.send_input(input, source);
         }
     }
@@ -2234,6 +2253,7 @@ fn controller_info(path: &OwnedObjectPath, device: &Device) -> ControllerInfo {
             .or_else(|| device.name.clone())
             .unwrap_or_default(),
         connection: device.facts.connection,
+        labels: device.facts.labels,
         syspath: device.facts.syspath.clone(),
     }
 }

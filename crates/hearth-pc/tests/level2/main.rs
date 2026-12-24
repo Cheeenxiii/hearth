@@ -1,0 +1,259 @@
+//! Level 2 scenarios: the real engine and its layers, with shell scripts in
+//! place of Proton and of the games (`proton.sh`, `wineserver.sh`).
+//!
+//! They need user namespaces without privileges, and a user other than root:
+//! root keeps its privileges in the programs it starts.
+
+mod harness;
+
+use std::fs;
+use std::process::Command;
+
+use crate::harness::{Console, Game, kill, wait_for};
+
+type TestResult = anyhow::Result<()>;
+
+/// Runs until it is told to end.
+const FOREVER: &str = "echo $$ > started; while :; do sleep 0.02; done";
+
+/// Starts a game that runs until it is told to end, and waits until it runs.
+fn play_forever(console: &mut Console) -> anyhow::Result<Game> {
+    let mut game = console.play("ann", FOREVER)?;
+    game.ready()?;
+    wait_for(&console.path("saves/ann/game/bin/started"))?;
+    Ok(game)
+}
+
+#[test]
+fn what_a_game_writes_goes_to_its_player_and_the_system_s_part_to_nobody() -> TestResult {
+    let mut console = Console::new()?;
+    let script = r#"
+        echo progress > "$prefix/drive_c/users/save"
+        echo settings > settings.ini
+        echo temporary > "$prefix/drive_c/windows/temporary"
+        rm "$prefix/system.reg"
+    "#;
+    assert_eq!(console.play("ann", script)?.status()?, 0);
+
+    let saves = console.path("saves/ann");
+    assert_eq!(
+        fs::read_to_string(saves.join("environment/drive_c/users/save"))?,
+        "progress\n"
+    );
+    assert_eq!(
+        fs::read_to_string(saves.join("game/bin/settings.ini"))?,
+        "settings\n"
+    );
+    assert!(!saves.join("environment/drive_c/windows").exists());
+    assert_eq!(fs::read_dir(console.path("content/bin"))?.count(), 1);
+    // Only the two layers are left: a work directory would keep the library
+    // from deleting the save.
+    assert_eq!(fs::read_dir(&saves)?.count(), 2);
+    fs::remove_dir_all(&saves)?;
+    assert_eq!(fs::read_dir(console.path("cache/running"))?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_player_finds_their_files_again_and_not_those_of_another() -> TestResult {
+    let mut console = Console::new()?;
+    console
+        .play(
+            "ann",
+            r#"echo ann > "$prefix/drive_c/users/name"; echo ann > name"#,
+        )?
+        .wait()?;
+    let read = r#"cat "$prefix/drive_c/users/name" name > "$prefix/drive_c/users/read" 2>&1"#;
+    console.play("ann", read)?.wait()?;
+    assert_eq!(
+        fs::read_to_string(console.path("saves/ann/environment/drive_c/users/read"))?,
+        "ann\nann\n"
+    );
+    let look = r#"[ ! -e "$prefix/drive_c/users/name" ] && [ ! -e name ]; echo $? > alone"#;
+    console.play("bob", look)?.wait()?;
+    assert_eq!(
+        fs::read_to_string(console.path("saves/bob/game/bin/alone"))?,
+        "0\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_layers_and_the_engine_s_files_are_out_of_the_game_s_reach() -> TestResult {
+    let mut console = Console::new()?;
+    let (saves, cache) = (console.path("saves/ann"), console.path("cache"));
+    // The engine keeps both directories open.
+    let script = format!(
+        r#"
+        ls -A "{saves}" "{cache}" > seen
+        for file in /proc/$PPID/root /proc/$PPID/fd/*; do
+            ls "$file/" 2> /dev/null >> seen && echo "$file" >> seen
+        done
+        umount "{cache}" 2> /dev/null && echo unmounted >> seen
+        : "#,
+        saves = saves.display(),
+        cache = cache.display()
+    );
+    assert_eq!(console.play("ann", &script)?.status()?, 0);
+    assert_eq!(
+        fs::read_to_string(saves.join("game/bin/seen"))?,
+        format!("{}:\n\n{}:\n", cache.display(), saves.display())
+    );
+    Ok(())
+}
+
+#[test]
+fn the_environment_is_prepared_once_for_each_version_of_proton() -> TestResult {
+    let mut console = Console::new()?;
+    console.play("ann", "")?.wait()?;
+    console.play("bob", "")?.wait()?;
+    assert_eq!(console.log().matches("prepared").count(), 1);
+
+    console.set_proton_version("2 proton-two")?;
+    console.play("ann", "")?.wait()?;
+    assert_eq!(console.log().matches("prepared").count(), 2);
+    let environments = fs::read_dir(console.path("cache/environments"))?
+        .map(|entry| Ok(entry?.file_name()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(environments, ["2-proton-two-1"]);
+    let registry = console.path("cache/environments/2-proton-two-1/pfx/system.reg");
+    assert!(fs::read_to_string(registry)?.contains("report-crash"));
+    Ok(())
+}
+
+#[test]
+fn an_interrupted_preparation_is_started_again() -> TestResult {
+    for (signal, status) in [("TERM", Some(0)), ("KILL", None)] {
+        let mut console = Console::new()?;
+        console.hold_preparation(true)?;
+        let mut game = console.play("ann", "")?;
+        wait_for(&console.path("log"))?;
+        assert!(
+            game.control().is_err(),
+            "a client sees an engine without a game"
+        );
+        game.signal(signal)?;
+        assert_eq!(game.wait()?.code(), status);
+        assert!(!console.path("cache/environments").exists());
+
+        console.hold_preparation(false)?;
+        assert_eq!(console.play("ann", "")?.status()?, 0);
+        assert_eq!(console.log().matches("prepared").count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_killed_engine_leaves_nothing_in_the_way_of_the_next() -> TestResult {
+    let mut console = Console::new()?;
+    let mut game = play_forever(&mut console)?;
+    game.signal("KILL")?;
+    game.wait()?;
+    // The unit's PID namespace would end it with the engine.
+    let program = fs::read_to_string(console.path("saves/ann/game/bin/started"))?;
+    kill("KILL", program.trim())?;
+    assert!(console.path("saves/ann/game.work").exists());
+
+    assert_eq!(console.play("ann", "cat started > again")?.status()?, 0);
+    assert_eq!(
+        fs::read_to_string(console.path("saves/ann/game/bin/again"))?,
+        program
+    );
+    assert!(!console.path("saves/ann/game.work").exists());
+    assert_eq!(fs::read_dir(console.path("cache/running"))?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_game_ends_with_its_last_program() -> TestResult {
+    let mut console = Console::new()?;
+    let launcher = r#"
+        (sleep 0.5; echo done > child) &
+        echo $! >> "$SERVER/programs"
+        exit 5
+    "#;
+    assert_eq!(console.play("ann", launcher)?.status()?, 0);
+    assert!(console.path("saves/ann/game/bin/child").exists());
+    Ok(())
+}
+
+#[test]
+fn a_crash_is_what_the_debugger_reports_whatever_the_status() -> TestResult {
+    let mut console = Console::new()?;
+    let engine = env!("CARGO_BIN_EXE_hearth-pc");
+    let crash = format!("{engine} report-crash 32 152; exit 0");
+    assert_eq!(console.play("ann", &crash)?.status()?, 3);
+    // The server is gone by the time the engine sees the program's status.
+    let quit = r#"rm "$SERVER/socket"; exit 3"#;
+    assert_eq!(console.play("ann", quit)?.status()?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_proton_cannot_start_is_a_failure() -> TestResult {
+    let mut console = Console::new()?;
+    console.play("ann", "")?.wait()?;
+    console.break_proton()?;
+    assert_eq!(console.play("ann", "")?.status()?, 1);
+    Ok(())
+}
+
+#[test]
+fn a_file_that_is_no_windows_program_is_unreadable_content() -> TestResult {
+    let mut console = Console::new()?;
+    fs::write(console.path("content/bin/game.exe"), "#!/bin/sh\n")?;
+    assert_eq!(console.start("ann")?.status()?, 2);
+    fs::remove_file(console.path("content/bin/game.exe"))?;
+    assert_eq!(console.start("ann")?.status()?, 2);
+    Ok(())
+}
+
+#[test]
+fn sigterm_ends_every_program_and_exits_normally() -> TestResult {
+    let mut console = Console::new()?;
+    let mut game = play_forever(&mut console)?;
+    game.signal("TERM")?;
+    assert_eq!(game.status()?, 0);
+    assert!(console.log().contains("wineserver -k"));
+    assert!(!console.path("saves/ann/game.work").exists());
+    Ok(())
+}
+
+#[test]
+fn losing_the_compositor_ends_the_game_with_status_6() -> TestResult {
+    let mut console = Console::new()?;
+    let mut game = play_forever(&mut console)?;
+    game.lose_compositor()?;
+    assert_eq!(game.status()?, 6);
+    assert!(console.log().contains("wineserver -k"));
+    Ok(())
+}
+
+#[test]
+fn a_pause_answers_and_the_game_goes_on_after_it() -> TestResult {
+    let mut console = Console::new()?;
+    let mut game = play_forever(&mut console)?;
+    let control = game.control()?;
+    zbus::block_on(async {
+        assert_eq!(control.state().await?, "running");
+        control.pause().await?;
+        assert_eq!(control.state().await?, "paused");
+        assert_eq!(control.save_error().await?, "");
+        control.resume().await?;
+        assert_eq!(control.state().await?, "running");
+        zbus::Result::Ok(())
+    })?;
+    game.signal("TERM")?;
+    assert_eq!(game.status()?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_crash_cannot_be_reported_outside_a_unit() -> TestResult {
+    let status = Command::new(env!("CARGO_BIN_EXE_hearth-pc"))
+        .arg("report-crash")
+        .env_remove("RUNTIME_DIRECTORY")
+        .status()?;
+    assert_eq!(status.code(), Some(1));
+    Ok(())
+}

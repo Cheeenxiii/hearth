@@ -4,8 +4,8 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The first boot: one step per screen, and over the date and time the lists
-// of the time zones.
+// The first boot: one step per screen, over the date and time the lists of
+// the time zones, and over the profile the pictures.
 Item {
     id: root
 
@@ -19,6 +19,17 @@ Item {
     property bool active: false
 
     readonly property bool zonesOpen: shell.zoneRegion >= 0
+    readonly property bool picturesOpen: shell.firstBootOpen && shell.profilesPlace === Shell.AtProfilePicture
+    // Tells the page that shows from the others.
+    readonly property string page: {
+        if (shell.profilesPlace === Shell.AtProfilePicture)
+            return "pictures";
+        if (shell.firstBootHelp)
+            return "help";
+        if (shell.zoneRegion >= 0)
+            return shell.zoneCity < 0 ? "regions" : "cities";
+        return `step ${shell.firstBootStep}`;
+    }
     readonly property int clockRow: shell.firstBootStep === Shell.DateAndTimeStep && !zonesOpen ? shell.firstBootFocus : -1
     // The buttons of the last step, each with its hint.
     readonly property var gamesButtons: {
@@ -43,10 +54,17 @@ Item {
             button: HintBar.Accept,
             label: qsTr("Choose")
         };
+        const next = {
+            button: HintBar.Accept,
+            //: Goes on to the next step.
+            label: qsTr("Next")
+        };
         if (shell.editedField !== Shell.NoField)
             return Strings.clockHints(true);
         if (shell.firstBootHelp)
             return [back];
+        if (picturesOpen)
+            return [back, choose];
         switch (clockRow) {
         case Shell.DateRow:
         case Shell.TimeRow:
@@ -59,13 +77,7 @@ Item {
                 }
             ];
         case Shell.NextRow:
-            return [back,
-                {
-                    button: HintBar.Accept,
-                    //: Goes on to the next step.
-                    label: qsTr("Next")
-                }
-            ];
+            return [back, next];
         }
         switch (shell.firstBootStep) {
         case Shell.LanguageStep:
@@ -74,7 +86,7 @@ Item {
             {
                 const focused = shell.controllers[shell.firstBootFocus];
                 if (focused === undefined || focused.responds)
-                    return [back, choose];
+                    return [back, next];
                 return [back,
                     {
                         button: HintBar.Accept,
@@ -83,6 +95,8 @@ Item {
                     }
                 ];
             }
+        case Shell.ProfileStep:
+            return [back, shell.firstBootFocus === 2 ? next : choose];
         case Shell.GamesStep:
             return [back,
                 {
@@ -115,10 +129,7 @@ Item {
         anchors.fill: parent
         shell: root.shell
         metrics: root.metrics
-        opacity: root.shell.firstBootStep === stage && !root.zonesOpen && !root.shell.firstBootHelp ? 1 : 0
-        visible: opacity > 0
-
-        CrossFade on opacity {}
+        visible: root.shell.firstBootStep === stage && !root.zonesOpen && !root.picturesOpen && !root.shell.firstBootHelp
     }
 
     Item {
@@ -138,7 +149,6 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 maxHeight: root.bandHeight
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.LanguageStep ? root.shell.firstBootFocus : -1
@@ -159,7 +169,6 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 maxHeight: root.bandHeight
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.ControllerStep ? root.shell.firstBootFocus : -1
@@ -235,13 +244,12 @@ Item {
         Stage {
             stage: Shell.InterfaceSizeStep
             title: qsTr("Interface size")
-            body: qsTr("You can change it later in Settings\u00a0›\u00a0Display.")
+            body: qsTr("You can change it later in Settings.")
 
             ChoiceList {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 maxHeight: root.bandHeight
-                shell: root.shell
                 metrics: root.metrics
                 showsFocus: root.showsFocus
                 focusIndex: root.shell.firstBootStep === Shell.InterfaceSizeStep ? root.shell.firstBootFocus : -1
@@ -253,9 +261,69 @@ Item {
         }
 
         Stage {
+            id: profile
+
+            readonly property int focusIndex: root.shell.firstBootStep === stage && root.showsFocus ? root.shell.firstBootFocus : -1
+
+            stage: Shell.ProfileStep
+            title: qsTr("Your profile")
+            body: qsTr("Choose a picture and a name. You can change them later from home.")
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+
+                Avatar {
+                    x: root.metrics.rowPadding
+                    width: root.metrics.avatarTile
+                    metrics: root.metrics
+                    picture: root.shell.avatarSource(root.shell.chosenProfile.avatar)
+                }
+
+                Item {
+                    width: 1
+                    height: root.metrics.space4
+                }
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    //: What a player is called.
+                    text: qsTr("Name")
+                    value: Strings.profileName(root.shell.chosenProfile)
+                    opensPage: true
+                    focused: profile.focusIndex === 0
+                }
+
+                MenuRow {
+                    width: parent.width
+                    metrics: root.metrics
+                    //: The picture that stands for a player.
+                    text: qsTr("Picture")
+                    opensPage: true
+                    focused: profile.focusIndex === 1
+                }
+
+                Item {
+                    width: 1
+                    height: root.metrics.space5
+                }
+
+                PillButton {
+                    minWidth: root.metrics.buttonStackWidth
+                    width: Math.min(implicitWidth, parent.width)
+                    metrics: root.metrics
+                    //: Goes on to the next step.
+                    text: qsTr("Next")
+                    focused: profile.focusIndex === 2
+                }
+            }
+        }
+
+        Stage {
             stage: Shell.GamesStep
             title: qsTr("Your games")
-            body: qsTr("Copy your games to a USB drive, then plug it into the console. Hearth offers to import them.")
+            body: qsTr("Copy your games onto a USB drive, then plug it into the console. Hearth offers to import them.")
 
             Column {
                 id: buttons
@@ -283,14 +351,19 @@ Item {
             }
         }
 
+        AvatarGrid {
+            anchors.fill: parent
+            shell: root.shell
+            metrics: root.metrics
+            showsFocus: root.showsFocus
+            visible: root.picturesOpen
+        }
+
         ImportHelp {
             anchors.fill: parent
             shell: root.shell
             metrics: root.metrics
-            opacity: root.shell.firstBootHelp ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
+            visible: root.shell.firstBootHelp
         }
 
         Loader {

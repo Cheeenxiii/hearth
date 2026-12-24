@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 
+use crate::input::ButtonLabels;
+
 /// Identifies a controller from its connection until it goes. Counts the
 /// connections since the compositor started and is never reused.
 pub type ControllerId = u32;
@@ -29,6 +31,7 @@ pub struct ControllerInfo {
     pub path: String,
     pub name: String,
     pub connection: ConnectionType,
+    pub labels: ButtonLabels,
     /// The sysfs path of the device its kernel driver is bound to; empty
     /// when unknown.
     pub syspath: String,
@@ -58,8 +61,8 @@ enum Write {
     /// A controller connected or the last game went: not worth a write if a
     /// game has connected since.
     Membership,
-    /// The shell asked for an order.
-    Requested,
+    /// The shell asked for an order, or a running game numbers its gamepads anew.
+    Needed,
 }
 
 #[derive(Debug, Default)]
@@ -73,6 +76,11 @@ pub struct Registry {
     /// that is not. Otherwise the built-in ones are the last players
     /// whenever no game is connected.
     built_in_first: bool,
+    /// While InputPlumber comes back, the devices of the controllers it took with it, in
+    /// player order: they return to these places.
+    places: Vec<String>,
+    /// InputPlumber takes every controller with it: those that go next come back.
+    leaving: bool,
     games: usize,
     streaming: bool,
     deferred: Option<Write>,
@@ -80,23 +88,62 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// InputPlumber is about to take every controller with it, and to bring
+    /// them back. If it had not brought them all back since the last time, the
+    /// places of then hold.
+    pub fn interrupted(&mut self) {
+        self.leaving = !self.controllers.is_empty();
+        for (id, _) in self.listing().collect::<Vec<_>>() {
+            let device = &self.controllers[&id].syspath;
+            if !device.is_empty() && !self.places.contains(device) {
+                self.places.push(device.clone());
+            }
+        }
+    }
+
+    /// InputPlumber had the time to bring every controller back: one that
+    /// connects from now on is new.
+    pub fn interruption_over(&mut self) {
+        self.places.clear();
+    }
+
     /// Takes the controllers that went and those that connected, in this
-    /// order. A new controller takes the lowest free number.
+    /// order. A new controller takes the lowest free number, and one that
+    /// InputPlumber brings back its place among the others.
+    ///
+    /// Until InputPlumber has brought them all back, the order is written at
+    /// each connection during a game too: the game has just lost every virtual
+    /// gamepad, and numbers them in the order in which InputPlumber creates
+    /// them.
     pub fn update(&mut self, removed: &[String], added: Vec<ControllerInfo>) -> Vec<Delta> {
         let before = self.numbers();
         let mut deltas = Vec::new();
         for path in removed {
             if let Some(id) = self.id_of(path) {
+                if !self.leaving {
+                    let device = &self.controllers[&id].syspath;
+                    self.places.retain(|other| other != device);
+                }
                 self.remove(id);
                 deltas.push(Delta::Removed(id));
             }
         }
+        if self.controllers.is_empty() {
+            self.leaving = false;
+        }
         let mut connected = false;
+        let coming_back = !self.places.is_empty();
+        if coming_back && !added.is_empty() {
+            self.slots.retain(Option::is_some);
+        }
         for info in added {
             if self.id_of(&info.path).is_none() {
                 deltas.push(Delta::Added(self.add(info)));
                 connected = true;
             }
+        }
+        if self.all_back() {
+            self.places.clear();
         }
         if self.games == 0 {
             self.close_up();
@@ -108,8 +155,12 @@ impl Registry {
         }
         deltas.extend(self.player_changes(&before));
         deltas.push(Delta::Done);
-        if connected && self.games == 0 && self.controllers.len() >= 2 {
-            deltas.extend(self.write(Write::Membership));
+        if connected && self.controllers.len() >= 2 {
+            if self.games == 0 {
+                deltas.extend(self.write(Write::Membership));
+            } else if coming_back {
+                deltas.extend(self.write(Write::Needed));
+            }
         }
         deltas
     }
@@ -119,6 +170,7 @@ impl Registry {
     /// and repeated ids are ignored.
     pub fn set_order(&mut self, ids: &[ControllerId]) -> Vec<Delta> {
         let before = self.numbers();
+        self.places.clear();
         let mut order: Vec<ControllerId> = Vec::new();
         for &id in ids {
             if self.controllers.contains_key(&id) && !order.contains(&id) {
@@ -140,7 +192,7 @@ impl Registry {
         }
         let mut deltas = self.player_changes(&before);
         deltas.push(Delta::Done);
-        deltas.extend(self.write(Write::Requested));
+        deltas.extend(self.write(Write::Needed));
         deltas
     }
 
@@ -206,6 +258,16 @@ impl Registry {
         self.active
     }
 
+    /// The labels to expect of the next input while no connected controller
+    /// has reached the shell: those of player 1.
+    pub fn expected_labels(&self) -> Option<ButtonLabels> {
+        if self.active.is_some() {
+            return None;
+        }
+        let (first, _) = self.listing().next()?;
+        Some(self.controllers[&first].labels)
+    }
+
     pub fn info(&self, id: ControllerId) -> Option<&ControllerInfo> {
         self.controllers.get(&id)
     }
@@ -248,12 +310,38 @@ impl Registry {
     fn add(&mut self, info: ControllerInfo) -> ControllerId {
         let id = self.next_id;
         self.next_id += 1;
+        let place = self.place_of(&info.syspath);
         self.controllers.insert(id, info);
-        match self.slots.iter_mut().find(|slot| slot.is_none()) {
-            Some(slot) => *slot = Some(id),
-            None => self.slots.push(Some(id)),
+        if let Some(index) = place {
+            self.slots.insert(index, Some(id));
+        } else if let Some(hole) = self.slots.iter_mut().find(|slot| slot.is_none()) {
+            *hole = Some(id);
+        } else {
+            self.slots.push(Some(id));
         }
         id
+    }
+
+    /// The slot that `device` takes from the first controller whose place is
+    /// after its own, or else the next one, if InputPlumber brings it back.
+    fn place_of(&self, device: &str) -> Option<usize> {
+        let place = |device: &str| self.places.iter().position(|other| other == device);
+        let own = place(device)?;
+        let next = self.slots.iter().position(|slot| {
+            slot.is_some_and(|id| {
+                place(&self.controllers[&id].syspath).is_none_or(|other| other > own)
+            })
+        });
+        Some(next.unwrap_or(self.slots.len()))
+    }
+
+    /// Whether InputPlumber has brought back every controller it took.
+    fn all_back(&self) -> bool {
+        self.places.iter().all(|device| {
+            self.controllers
+                .values()
+                .any(|info| info.syspath == *device)
+        })
     }
 
     fn is_built_in(&self, id: ControllerId) -> bool {
@@ -312,6 +400,7 @@ mod tests {
             path: path.to_owned(),
             name: format!("Pad {path}"),
             connection: ConnectionType::Usb,
+            labels: ButtonLabels::Position,
             syspath: String::new(),
         }
     }
@@ -591,6 +680,119 @@ mod tests {
         );
     }
 
+    /// Controllers with a device each, which outlives InputPlumber.
+    fn plug(registry: &mut Registry, names: &[(&str, &str)]) -> Vec<Delta> {
+        let added = names
+            .iter()
+            .map(|&(path, device)| ControllerInfo {
+                syspath: device.to_owned(),
+                ..info(path)
+            })
+            .collect();
+        registry.update(&[], added)
+    }
+
+    fn interrupt(registry: &mut Registry, paths: &[&str]) {
+        registry.interrupted();
+        disconnect(registry, paths);
+    }
+
+    #[test]
+    fn players_keep_their_places_when_inputplumber_comes_back_during_a_game() {
+        let mut registry = Registry::default();
+        plug(
+            &mut registry,
+            &[("0", "red"), ("1", "blue"), ("2", "green")],
+        );
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1", "2"]);
+
+        assert_eq!(
+            plug(&mut registry, &[("0", "blue")]),
+            [Delta::Added(3), player(3, 1), Delta::Done]
+        );
+        assert_eq!(
+            plug(&mut registry, &[("1", "red")]),
+            [
+                Delta::Added(4),
+                player(4, 1),
+                player(3, 2),
+                Delta::Done,
+                write(&["1", "0"])
+            ]
+        );
+        assert_eq!(
+            plug(&mut registry, &[("2", "green")]),
+            [
+                Delta::Added(5),
+                player(5, 3),
+                Delta::Done,
+                write(&["1", "0", "2"])
+            ],
+            "its virtual gamepad may be there before those that the last write creates again"
+        );
+        assert_eq!(
+            plug(&mut registry, &[("3", "new")]),
+            [Delta::Added(6), player(6, 4), Delta::Done],
+            "all are back"
+        );
+    }
+
+    #[test]
+    fn a_controller_unplugged_after_it_came_back_is_a_new_one() {
+        let mut registry = Registry::default();
+        plug(
+            &mut registry,
+            &[("0", "red"), ("1", "blue"), ("2", "green")],
+        );
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1", "2"]);
+        plug(&mut registry, &[("0", "red"), ("1", "blue")]);
+        disconnect(&mut registry, &["0"]);
+        plug(&mut registry, &[("2", "green"), ("0", "red")]);
+        assert_eq!(numbers(&registry), [(4, 1), (5, 2), (6, 3)]);
+    }
+
+    #[test]
+    fn a_new_controller_goes_after_those_inputplumber_brings_back() {
+        let mut registry = Registry::default();
+        plug(&mut registry, &[("0", "red")]);
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0"]);
+        plug(&mut registry, &[("0", "new"), ("1", "red")]);
+        assert_eq!(numbers(&registry), [(2, 1), (1, 2)]);
+    }
+
+    #[test]
+    fn a_second_interruption_keeps_the_places_of_the_first() {
+        let mut registry = Registry::default();
+        plug(&mut registry, &[("0", "red"), ("1", "blue")]);
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1"]);
+        plug(&mut registry, &[("0", "blue")]);
+        interrupt(&mut registry, &["0"]);
+        plug(&mut registry, &[("0", "blue"), ("1", "red")]);
+        assert_eq!(numbers(&registry), [(4, 1), (3, 2)]);
+    }
+
+    #[test]
+    fn places_are_forgotten_once_the_interruption_is_over_or_the_player_chose() {
+        let mut registry = Registry::default();
+        plug(&mut registry, &[("0", "red"), ("1", "blue")]);
+        registry.games_changed(1);
+        interrupt(&mut registry, &["0", "1"]);
+        plug(&mut registry, &[("0", "blue")]);
+        registry.interruption_over();
+        plug(&mut registry, &[("1", "red")]);
+        assert_eq!(numbers(&registry), [(2, 1), (3, 2)]);
+
+        interrupt(&mut registry, &["0", "1"]);
+        plug(&mut registry, &[("0", "red")]);
+        registry.set_order(&[4]);
+        plug(&mut registry, &[("1", "blue")]);
+        assert_eq!(numbers(&registry), [(4, 1), (5, 2)]);
+    }
+
     #[test]
     fn ids_are_never_reused() {
         let mut registry = Registry::default();
@@ -708,6 +910,28 @@ mod tests {
         assert_eq!(registry.activate("b"), Some(Delta::Active(1)));
         assert_eq!(registry.activate("unknown"), None);
         assert_eq!(registry.active(), Some(1));
+    }
+
+    #[test]
+    fn the_labels_of_player_1_are_expected_until_a_controller_is_used() {
+        let mut registry = Registry::default();
+        assert_eq!(registry.expected_labels(), None);
+        let labelled = |path, labels| ControllerInfo {
+            labels,
+            ..info(path)
+        };
+        registry.update(
+            &[],
+            vec![
+                labelled("a", ButtonLabels::Nintendo),
+                labelled("b", ButtonLabels::Xbox),
+            ],
+        );
+        assert_eq!(registry.expected_labels(), Some(ButtonLabels::Nintendo));
+        registry.activate("a");
+        assert_eq!(registry.expected_labels(), None);
+        disconnect(&mut registry, &["a"]);
+        assert_eq!(registry.expected_labels(), Some(ButtonLabels::Xbox));
     }
 
     #[test]

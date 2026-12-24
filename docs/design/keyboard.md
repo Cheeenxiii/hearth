@@ -24,7 +24,7 @@ Template T8 ([templates.md](templates.md#templates)). A screen opens it with a r
 - **Done** gives the text back and closes the screen. While the text is too short, Done is greyed and the line under the field says why: "At least 8 characters"; "Enter a name" for an empty name.
 - **B** closes the screen, asks nothing and gives nothing back: the text that was there before stays. For a finger, a Cancel button stands at the left of the field while touch was the last to act.
 - A character that the length or the allowed characters refuse is not typed: the field nudges and the boundary sound plays.
-- HOME goes home, which ends the entry with nothing, as B does. The quick menu, sleep and system events behave as on any screen: the text, the caret and the focused key are there on return. Leaving the screen that asked, for a game or for Home, cancels, as does a shutdown.
+- HOME goes home, which ends the entry with nothing, as B does. Quick access, sleep and system events behave as on any screen: the text, the caret and the focused key are there on return. Leaving the screen that asked, for a game or for Home, cancels, as does a shutdown.
 - **Password.** Each character shows as a dot, the one just typed for `passwordReveal` first. The key with an eye shows the whole text, and hides it again.
 
 ## Keys
@@ -90,7 +90,7 @@ Together the pages hold every printable ASCII character.
 | ≡ (`option`) | Done |
 | B | Cancel |
 
-In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Close". The other buttons are boundaries. Releasing the A that opened the row does nothing.
+In the row of variants, left and right choose, A takes the form, B closes the row and keeps the plain letter; its hint then reads "Back". The other buttons are boundaries. Releasing the A that opened the row does nothing.
 
 The focus starts on "g", the middle of the keyboard. The keys that have a button show its glyph and the focused key shows what A types, so the hint bar holds B alone, and "Hold for accents" with A before it while the focused letter has variants that the text can take: B keeps its place as the focus crosses the letters. Every key and every variant can be reached with the directions and A. The glyphs and the focused key show while a controller was the last to act, and leave at the first touch. After a touch, the first direction or A only brings the focused key back. The ring leaves while the focused key is held, which shows the press.
 
@@ -130,10 +130,10 @@ The same holds for a controller's press. `cargo xtask text-entry` types by touch
 | 1920x1080 | 27.9 ms | 48.7 ms | 25.9 ms | 46.7 ms |
 | 2560x1080 | 30.0 ms | 53.7 ms | 39.9 ms | 62.7 ms |
 
-Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. A change of arrangement replaces only the characters that move. The screens of Home, Profiles, Settings and the options panel are not drawn while text entry covers them.
+Two choices serve it. The keyboard draws its three faces (small letters, capitals, symbols) once for a kind of text, when text entry opens, and only shows another when Shift or Symbols is pressed: laying out the characters again took 40 ms. A change of arrangement replaces only the characters that move. The screens of Home, Profiles, Settings, the first boot and the options panel are not drawn while text entry covers them.
 
 What a real touch panel, controller and display add is [unproven](../../ARCHITECTURE.md#unproven-until-real-hardware).
 
 ## Over a program
 
-To build with the PC games engine ([ADR 0035](../adr/0035-on-screen-keyboard.md)). The player opens the keyboard from the HOME menu, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
+To build with the PC games engine ([ADR 0035](../adr/0035-on-screen-keyboard.md)). The player opens the keyboard from quick access, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.

@@ -127,6 +127,15 @@ impl Library {
         )
     }
 
+    /// Updates a game already listed, which keeps its title: a set of discs
+    /// that completes a game changes its files. Returns the game's index if it
+    /// is listed.
+    pub fn update(&mut self, game: &Game) -> Option<usize> {
+        let index = self.position(&game.id)?;
+        self.games[index].clone_from(game);
+        Some(index)
+    }
+
     /// Lists a new game; its row, returned, moves those after it down.
     pub fn add(&mut self, game: Game) -> Option<usize> {
         let row = self.row_to_add(&game)?;
@@ -161,13 +170,6 @@ impl Library {
         });
         games
     }
-}
-
-/// The hue, in degrees, of a game's key colour: its tile while it has no
-/// art. Stable for a game, whatever its title.
-pub fn key_hue(id: &GameId) -> u16 {
-    let [high, low, ..] = *id.as_bytes();
-    u16::from_be_bytes([high, low]) % 360
 }
 
 #[cfg(test)]
@@ -326,8 +328,15 @@ pub(crate) mod tests {
             (library.row(1), library.position(&new.id)),
             (Some(2), Some(2))
         );
-        assert_eq!(library.add(new), None, "listed once");
+        assert_eq!(library.add(new.clone()), None, "listed once");
         assert_eq!(library.len(), 3);
+        let completed = Game {
+            content: PathBuf::from("/library/games/0002/content/game.m3u"),
+            ..new
+        };
+        assert_eq!(library.update(&completed), Some(2));
+        assert_eq!(library.get(2), Some(&completed));
+        assert_eq!(library.update(&game(3)?), None, "not listed");
         assert_eq!(library.by_activity(), [0, 2, 1], "equal times: by title");
         Ok(())
     }
@@ -364,14 +373,6 @@ pub(crate) mod tests {
                 "titles that differ only in case go by id, however listed"
             );
         }
-        Ok(())
-    }
-
-    #[test]
-    fn the_key_hue_comes_from_the_game_id() -> Result<(), InvalidGameId> {
-        assert_eq!(key_hue(&"0".repeat(64).parse()?), 0);
-        let id = format!("0169{}", "f".repeat(60));
-        assert_eq!(key_hue(&id.parse()?), 0x0169 % 360);
         Ok(())
     }
 }

@@ -11,6 +11,7 @@ use std::str::FromStr;
 
 use super::controllers::Ports;
 use super::core::{c_str, current_framebuffer, proc_address, set_rumble_state};
+use super::drive::DiskControl;
 use super::hardware::HardwareRequest;
 use super::{Frontend, Geometry, PixelFormat, TARGET_SAMPLE_RATE, Timing, ffi};
 
@@ -55,6 +56,8 @@ pub struct Environment {
     /// Width and height of the framebuffer the core was given, if it draws
     /// with the GPU.
     pub(super) framebuffer: Option<(u32, u32)>,
+    /// The disc drive of the console, if the core lets the host change discs.
+    pub(super) disk_control: Option<DiskControl>,
     save_directory: CString,
     system_directory: CString,
     /// What the manifest sets: option key to value.
@@ -65,6 +68,9 @@ pub struct Environment {
     declared: HashMap<CString, Vec<CString>>,
     /// Override keys already reported as requested without being declared.
     reported: HashSet<CString>,
+    /// The last message logged: a core can repeat one without end when a game
+    /// crashes.
+    message: Option<CString>,
 }
 
 impl Environment {
@@ -79,11 +85,13 @@ impl Environment {
             hardware: None,
             loading: false,
             framebuffer: None,
+            disk_control: None,
             save_directory,
             system_directory,
             overrides: overrides.into_iter().map(|o| (o.key, o.value)).collect(),
             declared: HashMap::new(),
             reported: HashSet::new(),
+            message: None,
         }
     }
 
@@ -186,6 +194,7 @@ impl Environment {
                 // a NUL-terminated string.
                 if let Some(message) =
                     unsafe { read(data.cast::<*const c_char>()) }.and_then(|p| unsafe { c_str(p) })
+                    && self.is_new_message(message)
                 {
                     tracing::info!(message = %message.to_string_lossy(), "core message");
                 }
@@ -236,6 +245,26 @@ impl Environment {
                 // `retro_controller_info` ended by a null list.
                 self.ports = unsafe { ports(data.cast::<ffi::ControllerInfo>()) };
                 true
+            }
+            ffi::ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
+                // SAFETY: the command takes a
+                // `const struct retro_disk_control_callback *`.
+                let callbacks = unsafe { read(data.cast::<ffi::DiskControlCallback>()) };
+                self.disk_control = callbacks.and_then(|base| DiskControl::from_raw(base, None));
+                self.disk_control.is_some()
+            }
+            ffi::ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION => {
+                // SAFETY: the command takes `unsigned *`.
+                unsafe { write(data.cast::<c_uint>(), 1) };
+                true
+            }
+            ffi::ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE => {
+                // SAFETY: the command takes a
+                // `const struct retro_disk_control_ext_callback *`.
+                let callbacks = unsafe { read(data.cast::<ffi::DiskControlExtCallback>()) };
+                self.disk_control = callbacks
+                    .and_then(|ext| DiskControl::from_raw(ext.base, ext.set_initial_image));
+                self.disk_control.is_some()
             }
             // Only a running game ends the host: a core that cannot load one
             // says so from `retro_load_game`.
@@ -324,6 +353,15 @@ impl Environment {
         for key in self.undeclared_overrides() {
             tracing::warn!(key = %key.to_string_lossy(), "the core declares no such option");
         }
+    }
+
+    /// Whether `message` differs from the one before it.
+    fn is_new_message(&mut self, message: &CStr) -> bool {
+        let is_new = self.message.as_deref() != Some(message);
+        if is_new {
+            self.message = Some(message.to_owned());
+        }
+        is_new
     }
 
     /// The override keys the core's last declaration lacks.
@@ -661,6 +699,14 @@ mod tests {
         let answered =
             unsafe { environment.handle(ffi::ENVIRONMENT_SHUTDOWN, std::ptr::null_mut(), None) };
         assert!(!answered);
+    }
+
+    #[test]
+    fn a_repeated_message_is_logged_once() {
+        let mut environment = Environment::new(CString::default(), CString::default(), Vec::new());
+        let new = [c"crashed", c"crashed", c"loaded", c"crashed"]
+            .map(|message| environment.is_new_message(message));
+        assert_eq!(new, [true, false, true, true]);
     }
 
     #[test]

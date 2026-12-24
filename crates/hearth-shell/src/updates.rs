@@ -15,12 +15,13 @@ use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
 use zbus::proxy::OwnerChangedStream;
-use zbus::{Connection, OwnedFd, OwnedObjectPath, proxy};
+use zbus::{Connection, OwnedObjectPath, proxy};
 
 use crate::about::About;
 use crate::drives::DriveId;
-use crate::logind::{self, Inhibit};
-use crate::{bus, files, system_units};
+use crate::files;
+use crate::logind;
+use hearth_system::{bus, system_units};
 
 /// Where the transfers of the image look for updates.
 pub const SOURCE: &str = "/run/hearth/update";
@@ -347,7 +348,7 @@ impl<R: Fn(Report)> Updates<R> {
         update: &Update,
     ) -> Result<String, Error> {
         let bus = connect().await?;
-        let _awake = stay_awake(&bus).await;
+        let _awake = logind::stay_awake(&bus).await;
         self.prepare(&bus, &update.source).await?;
         let mut record = Record {
             version: update.version.clone(),
@@ -446,7 +447,7 @@ impl<R: Fn(Report)> Updates<R> {
         record: &Record,
     ) -> Result<(), Error> {
         let bus = connect().await?;
-        let _awake = stay_awake(&bus).await;
+        let _awake = logind::stay_awake(&bus).await;
         self.applying(record, 0);
         loop {
             let jobs = Jobs::follow(&bus).await?;
@@ -529,14 +530,6 @@ fn is_source(mount: &Path) -> bool {
                     .starts_with(FILES.as_bytes())
             })
         })
-}
-
-/// Keeps the console awake, or else lets a sleep delay the update.
-async fn stay_awake(bus: &Connection) -> Option<OwnedFd> {
-    logind::inhibit_through(bus, Inhibit::Sleep)
-        .await
-        .inspect_err(|error| warn!(%error, "cannot keep the console awake"))
-        .ok()
 }
 
 /// The target that updates the system.

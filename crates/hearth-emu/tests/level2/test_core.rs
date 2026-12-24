@@ -30,6 +30,12 @@ pub const TALL_GPU_CONTENT: &[u8] = b"HEARTH-TEST content TALL GPU";
 /// than the core said it can be.
 pub const LARGE_GPU_CONTENT: &[u8] = b"HEARTH-TEST content LARGE GPU";
 
+/// Contents the test core stops for ever with, at its frame 60.
+pub const HANGING_CONTENT: &[u8] = b"HEARTH-TEST content HANG";
+
+/// The list of a game of three discs, the last of which cannot be read.
+pub const DISCS_CONTENT: &[u8] = b"HEARTH-TEST 1\nHEARTH-TEST 2\nHEARTH-TEST DISCS";
+
 /// Launches games with the test core, by default as a game of the Game Boy
 /// Advance.
 pub trait TestGames {
@@ -39,6 +45,8 @@ pub trait TestGames {
     fn launch_as(&self, system: &str, content: &[u8], options: &[&str]) -> anyhow::Result<Game>;
     /// Starts the game host with `content` as the game.
     fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game>;
+    /// Starts the game host with the list `content` as the game.
+    fn launch_list(&self, content: &[u8]) -> anyhow::Result<Game>;
     /// Starts the game host with `options` on its command line, as the
     /// manifest's placeholders would give them.
     fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game>;
@@ -54,6 +62,17 @@ impl TestGames for Session {
 
     fn launch_with(&self, content: &[u8]) -> anyhow::Result<Game> {
         self.launch_as("gba", content, &[])
+    }
+
+    fn launch_list(&self, content: &[u8]) -> anyhow::Result<Game> {
+        self.start_game(&Launch {
+            core: test_core()?,
+            system: "gba",
+            file_name: "game.m3u",
+            content,
+            options: &[],
+            cache: None,
+        })
     }
 
     fn launch_with_options(&self, options: &[&str]) -> anyhow::Result<Game> {

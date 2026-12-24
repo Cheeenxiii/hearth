@@ -337,7 +337,7 @@ impl Profiles {
 
     /// Opens the pictures on the one the focused profile has, in its tab, or
     /// on the first one of the first tab.
-    fn open_pictures(&mut self, place: ProfilesPlace) {
+    pub(super) fn open_pictures(&mut self, place: ProfilesPlace) {
         let avatar = match place {
             ProfilesPlace::Picture => self.focused().map(|profile| profile.avatar.as_str()),
             _ => None,
@@ -388,12 +388,12 @@ impl Shell {
         &self.profiles
     }
 
-    /// Whether the Profiles screen shows, under the HOME menu or not.
+    /// Whether the Profiles screen shows, under quick access or not.
     pub fn profiles_open(&self) -> bool {
         matches!(
             self.screen,
             Screen::Profiles { .. }
-                | Screen::HomeMenu {
+                | Screen::QuickAccess {
                     over: MenuOver::Profiles { .. },
                     ..
                 }
@@ -506,8 +506,8 @@ impl Shell {
         }
     }
 
-    /// B goes up one place: from the pictures to the page or the row that
-    /// opened them, from the page to the row, and from there to home.
+    /// B goes up one place: from the pictures to what opened them, from the
+    /// page to the row, and from there to home.
     pub(super) fn act_profiles(&mut self, action: Act, repeat: bool) -> Vec<Effect> {
         match (action, self.profiles.place) {
             (Act::Accept, _) => return self.accept_profiles(),
@@ -515,7 +515,7 @@ impl Shell {
             (Act::Back, ProfilesPlace::Page | ProfilesPlace::New) => {
                 self.profiles.place = ProfilesPlace::Profiles;
             }
-            (Act::Back, ProfilesPlace::Picture) => self.profiles.place = ProfilesPlace::Page,
+            (Act::Back, ProfilesPlace::Picture) => self.close_pictures(),
             (Act::Move(direction), _) => {
                 let rows = self.profile_rows();
                 if !self.profiles.move_focus(direction, &rows) {
@@ -549,7 +549,9 @@ impl Shell {
             self.profiles.place,
             ProfilesPlace::Picture | ProfilesPlace::New
         );
-        if !on_pictures || !self.profiles_in_front() {
+        let in_front = self.profiles_in_front()
+            || self.screen == Screen::FirstBoot && !self.system_layer_open();
+        if !on_pictures || !in_front {
             return Vec::new();
         }
         let collection = match direction {
@@ -616,8 +618,18 @@ impl Shell {
         Vec::new()
     }
 
-    /// The picture is that of a new profile, or of the one whose page shows
-    /// again. The pictures stay until the library has added the new one.
+    /// The pictures of a profile that exists give way to what opened them: its
+    /// page, or its step of the first boot.
+    fn close_pictures(&mut self) {
+        self.profiles.place = if self.first_boot.is_some() {
+            ProfilesPlace::Profiles
+        } else {
+            ProfilesPlace::Page
+        };
+    }
+
+    /// The picture is that of a new profile, or of the one the pictures opened
+    /// for. The pictures stay until the library has added the new one.
     fn choose_picture(&mut self, avatar: &'static str) -> Vec<Effect> {
         let request = if self.profiles.place == ProfilesPlace::New {
             if self.profiles.adding.is_some() {
@@ -626,7 +638,7 @@ impl Shell {
             self.profiles.adding = Some(avatar);
             Request::Add { avatar }
         } else {
-            self.profiles.place = ProfilesPlace::Page;
+            self.close_pictures();
             let Some(profile) = self.profiles.focused().map(|profile| profile.id) else {
                 return Vec::new();
             };
@@ -636,7 +648,7 @@ impl Shell {
     }
 
     /// Asks for the name of the focused profile, from the one that shows.
-    fn ask_name(&mut self) {
+    pub(super) fn ask_name(&mut self) {
         let request = text_entry::Request {
             text: self.profiles.focused_name().unwrap_or_default(),
             kind: Kind::Name,
@@ -773,7 +785,7 @@ impl Shell {
         if self.profiles_open() {
             self.home.show_recent(0);
             self.screen = match self.screen {
-                Screen::HomeMenu { .. } => Screen::HomeMenu {
+                Screen::QuickAccess { .. } => Screen::QuickAccess {
                     over: MenuOver::HOME,
                     dialog: None,
                 },

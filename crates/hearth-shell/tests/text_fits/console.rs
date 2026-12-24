@@ -17,6 +17,7 @@ use hearth_shell::controller::{Services, ShellController};
 use hearth_shell::drives::{Drive, DriveId};
 use hearth_shell::first_boot::Step;
 use hearth_shell::importer::{Found, Report};
+use hearth_shell::installation::Found as Installation;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
 use hearth_shell::settings::{Settings, UiScale};
@@ -25,6 +26,7 @@ use hearth_shell::state::{
     Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
     ScanId, Shell, Volume,
 };
+use hearth_wireless::bluetooth::{self, Device};
 use hearth_wireless::network::{
     Event, InvalidSsid, Network, NetworkId, Security, Signal, Ssid, State, Wifi, Wired, WiredLink,
 };
@@ -176,7 +178,13 @@ impl Console {
 
     /// A console without games, at `step` of the first boot.
     pub fn first_boot(step: Step, scale: UiScale) -> Result<Self, Box<dyn Error>> {
-        Self::started(0, 1, scale, Some(step), |_| {})
+        Self::started(0, 1, scale, Some(Input::FirstBoot(step)), |_| {})
+    }
+
+    /// A console that started from the installation medium.
+    pub fn installer(scale: UiScale) -> Result<Self, Box<dyn Error>> {
+        let found = Input::Installer(Installation::Nothing);
+        Self::started(0, 1, scale, Some(found), |_| {})
     }
 
     /// The same as [`Console::new`], with `profiles` profiles.
@@ -201,7 +209,7 @@ impl Console {
         games: usize,
         profiles: usize,
         scale: UiScale,
-        first_step: Option<Step>,
+        setup: Option<Input>,
         prepare: impl FnOnce(&mut Shell),
     ) -> Result<Self, Box<dyn Error>> {
         let games = (0..games).map(game).collect::<Result<Vec<_>, _>>()?;
@@ -215,8 +223,8 @@ impl Console {
         let library = Library::playable(games, history, &engines()?);
         let mut shell = Shell::new(settings);
         shell.handle(0, Input::Language(language()));
-        if let Some(step) = first_step {
-            shell.handle(0, Input::FirstBoot(step));
+        if let Some(setup) = setup {
+            shell.handle(0, setup);
         }
         for (id, connection) in [(1, Connection::Bluetooth), (2, Connection::BuiltIn)] {
             for event in [
@@ -255,6 +263,7 @@ impl Console {
             clock: async_channel::unbounded().0,
             importer: async_channel::unbounded().0,
             updates: async_channel::unbounded().0,
+            installer: async_channel::unbounded().0,
             bluetooth: async_channel::unbounded().0,
             network: async_channel::unbounded().0,
         };
@@ -373,8 +382,27 @@ impl Console {
         self.presses(&[Action::Down, Action::Right, Action::Accept]);
         self.presses(&[Action::Down; 3]);
         self.press(Action::Right);
-        // Past Wired connection and Wi-Fi.
+        // Past Airplane mode, Wired connection and Wi-Fi.
+        self.presses(&[Action::Down; 3]);
+    }
+
+    /// Gives it a Bluetooth adapter, with which these devices are paired.
+    pub fn bluetooth(&mut self, paired: Vec<Device>) {
+        for event in [
+            bluetooth::Event::Adapter(bluetooth::Adapter::On),
+            bluetooth::Event::Paired(paired),
+        ] {
+            self.input(Input::Bluetooth(event));
+        }
+    }
+
+    /// Opens the rows of Settings > Controllers, on Pair a controller.
+    pub fn open_pairing_row(&mut self) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
         self.presses(&[Action::Down; 2]);
+        self.press(Action::Right);
+        // Past Confirm button, Buttons in games and Vibration.
+        self.presses(&[Action::Down; 3]);
     }
 
     pub fn plug(&mut self, drives: u32) {

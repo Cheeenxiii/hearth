@@ -1,17 +1,18 @@
 //! Scenarios that run SwanStation, the PlayStation core, in the real game
-//! host with a disc this test writes ([`game`]), on the real headless
+//! host with a disc of the tests ([`hearth_test_ps1`]), on the real headless
 //! compositor ([ADR 0022](../../../../../docs/adr/0022-libretro-cores.md),
 //! "Acceptance"). The console starts with the free BIOS built into the core,
 //! without its opening screen. The scenarios of this file run the game host;
-//! [`controls`] runs the core in this process ([`console`]).
+//! [`controls`] and [`disc_change`] run the core in this process ([`console`]).
 //!
 //! `HEARTH_CORES_DIR` names the directory of the built cores, as for the
 //! `cores` target. Run it with `cargo test -p hearth-emu --test cores-ps1`.
 
 mod console;
 mod controls;
-mod disc;
-mod game;
+mod disc_change;
+#[path = "../../../src/discs.rs"]
+mod discs;
 #[path = "../../../src/video/layout.rs"]
 #[allow(
     dead_code,
@@ -25,7 +26,6 @@ mod layout;
     reason = "the host's libretro code, of which the tests run a core"
 )]
 mod libretro;
-mod mips;
 mod pads;
 // The paths below are relative to this file rather than to a directory `input`.
 #[path = "."]
@@ -52,10 +52,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, ensure};
 use hearth_games::Engine;
 use hearth_test_pipewire::dominant_frequency;
+use hearth_test_ps1::disc::IMAGE_NAME;
+use hearth_test_ps1::game::{self, Rgb, Television};
 use rustix::process::Signal;
 
-use crate::disc::IMAGE_NAME;
-use crate::game::{Rgb, Television};
 use crate::support::harness::{self, Frame, Game as Running, Launch, Session, wait_until};
 
 /// One game at a time: they share a few CPU cores with software rendering

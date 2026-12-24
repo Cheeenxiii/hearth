@@ -45,8 +45,8 @@
     <description summary="shell control">
       Global singleton. On bind, the compositor sends display for every
       connected display with the events of its object, output_configuration,
-      primary_output, button_labels, controller for every controller with the
-      events of its object, then controllers_done, keyboard for every
+      primary_output, confirm_button, button_labels, controller for every
+      controller with the events of its object, then controllers_done, keyboard for every
       keyboard, output_level for every output whose level is not settled at
       1, retained_frame for every output that holds one, game_mapped for
       every mapped game, then foreground, so that a shell restarted while a
@@ -100,6 +100,8 @@
              summary="configure_outputs without the output policy"/>
       <entry name="game_buttons" value="5"
              summary="the array of set_game_buttons is not one game_button value per button, or its labels are not a button_labels value"/>
+      <entry name="confirm_choice" value="6"
+             summary="set_confirm_button with a value confirm_choice does not have"/>
     </enum>
 
     <request name="destroy" type="destructor"/>
@@ -291,12 +293,46 @@
     </enum>
 
     <event name="button_labels">
-      <description summary="the labels of the controller last used">
-        Sent on bind and when the controller whose input reached the shell
-        last has other labels than the one before. Button hints use these
-        labels.
+      <description summary="the labels button hints show">
+        Those of the controller whose input reached the shell last. While
+        no connected controller has, those of player 1, and without one
+        those of before. Sent on bind and when they change.
       </description>
       <arg name="labels" type="uint" enum="button_labels"/>
+    </event>
+
+    <enum name="confirm_choice">
+      <description summary="how the button that confirms is chosen"/>
+      <entry name="follow" value="0"
+             summary="as the maker of the controller does: right on nintendo labels, bottom on others"/>
+      <entry name="bottom" value="1" summary="the bottom button of every controller"/>
+    </enum>
+
+    <request name="set_confirm_button">
+      <description summary="choose the button that confirms">
+        Of the bottom and right face buttons, the one that confirms is the
+        accept action and the other is back (ADR 0044). The compositor
+        applies the choice to each controller by its own labels. A button
+        held meanwhile keeps its action until its release. The choice is
+        follow until the first request. It is the compositor's state: it
+        outlives this object and is not stored across compositor restarts.
+        Games and hearth_controller_input_v1 are not concerned.
+      </description>
+      <arg name="choice" type="uint" enum="confirm_choice"/>
+    </request>
+
+    <enum name="confirm_place">
+      <entry name="bottom" value="0" summary="back is the right button"/>
+      <entry name="right" value="1" summary="back is the bottom button"/>
+    </enum>
+
+    <event name="confirm_button">
+      <description summary="the button that confirms in button hints">
+        It is that of the controller whose labels button_labels gives. Sent
+        on bind and when it changes, by the choice or with the labels, before
+        the button_labels event of the same change.
+      </description>
+      <arg name="place" type="uint" enum="confirm_place"/>
     </event>
 
     <enum name="game_button">
@@ -325,8 +361,8 @@
         its buttons to it as the array says (ADR 0034): entry n is what the
         game sees for the button of value n in game_button, a button or none.
         Any other array, and unknown labels, are the game_buttons error. Two
-        buttons may be seen as one. The shell, its actions and
-        hearth_controller_input_v1 always get every button as itself.
+        buttons may be seen as one. Neither the shell's actions nor
+        hearth_controller_input_v1 are concerned.
         Every button is seen as itself until the first request. The choice is
         the compositor's state: it outlives this object and is not stored
         across compositor restarts. The shell sends it before show_game.
@@ -454,7 +490,8 @@
         Actions emitted by InputPlumber's D-Bus target (InputEvent), turned
         into presses and releases by the compositor (ADR 0011). Which
         physical button produces which action, label correction included,
-        belongs to InputPlumber profiles. The stick and the D-pad both
+        belongs to InputPlumber profiles, but for accept and back, which
+        set_confirm_button places. The stick and the D-pad both
         produce up, down, left and right. The shell implements key repeat,
         and treats wl_keyboard keys from keyboards InputPlumber does not
         manage as navigation too.
@@ -577,6 +614,7 @@
 
       Player numbers start at 1. A controller takes the lowest free
       number. While a game is connected, controllers keep their numbers, and
+      find them again among the others after controllers_interrupted, and
       a number freed by a removal stays free until a controller takes it, as
       it does in running games. While no game is connected, numbers are
       closed up, order kept, and the built-in controllers are the last

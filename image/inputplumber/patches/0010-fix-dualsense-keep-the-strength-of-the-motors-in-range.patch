@@ -1,0 +1,38 @@
+fix(dualsense): keep the strength of the motors in range
+
+One was added to the strength scaled to a byte, and the sum cut to a byte: a
+stop left both motors at 1, and the strongest rumble came out as 0 or 2. Scale
+it to 0-255, as for the other controllers.
+
+diff --git a/src/input/source/hidraw/dualsense.rs b/src/input/source/hidraw/dualsense.rs
+index 8770919..1d22ffe 100644
+--- a/src/input/source/hidraw/dualsense.rs
++++ b/src/input/source/hidraw/dualsense.rs
+@@ -140,8 +140,8 @@ impl DualSenseController {
+                 weak_magnitude,
+             } => {
+                 // Scale the rumble values to the DS5 values
+-                let left_speed = strong_magnitude / u8::MAX as u16 + 1;
+-                let right_speed = weak_magnitude / u8::MAX as u16 + 1;
++                let left_speed = strong_magnitude / 256;
++                let right_speed = weak_magnitude / 256;
+ 
+                 // Do rumble
+                 if let Err(e) =
+@@ -158,13 +158,11 @@ impl DualSenseController {
+ 
+     /// Procces Steam Deck FFB events.
+     fn process_deck_ff(&mut self, report: PackedTriggerVibration) -> Result<(), Box<dyn Error>> {
+-        let left_speed =
+-            magnitude(report.left_speed.to_primitive(), report.left_gain, 255.0) as u16 + 1;
++        let left_speed = magnitude(report.left_speed.to_primitive(), report.left_gain, 255.0) as u8;
+         let right_speed =
+-            magnitude(report.right_speed.to_primitive(), report.right_gain, 255.0) as u16 + 1;
++            magnitude(report.right_speed.to_primitive(), report.right_gain, 255.0) as u8;
+         log::trace!("Writing rumble left={left_speed} right={right_speed}");
+-        Self::write_rumble(&mut self.driver, left_speed as u8, right_speed as u8)
+-            .map_err(|e| e.to_string())?;
++        Self::write_rumble(&mut self.driver, left_speed, right_speed).map_err(|e| e.to_string())?;
+         Ok(())
+     }
+ }

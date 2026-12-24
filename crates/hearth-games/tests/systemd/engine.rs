@@ -46,6 +46,10 @@ pub struct Options {
     /// Wait this long before reporting ready, like an engine loading large content.
     #[arg(long, default_value_t = 0)]
     ready_delay_ms: u64,
+    /// Ask systemd to watch the engine with this time, and never give a sign of life, like an
+    /// engine whose game took it down.
+    #[arg(long)]
+    watchdog_ms: Option<u32>,
     /// A socket the sandbox must hide.
     #[arg(long)]
     forbid_socket: Vec<PathBuf>,
@@ -112,7 +116,13 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     });
 
     thread::sleep(std::time::Duration::from_millis(options.ready_delay_ms));
-    sd_notify::notify(&[sd_notify::NotifyState::Ready])?;
+    let mut ready = vec![sd_notify::NotifyState::Ready];
+    ready.extend(
+        options
+            .watchdog_ms
+            .map(|time| sd_notify::NotifyState::WatchdogUsec(time * 1000)),
+    );
+    sd_notify::notify(&ready)?;
     loop {
         thread::park();
     }
@@ -325,6 +335,7 @@ fn serve(listener: UnixListener, ignore_pause: bool, save_dir: &Path, play: Arc<
                 vibration: false,
             },
             play: Arc::clone(&play),
+            disc: 1,
         };
         let connection = zbus::block_on(
             zbus::connection::Builder::unix_stream(stream)
@@ -346,6 +357,8 @@ struct Game1 {
     pause_received: PathBuf,
     settings: Settings,
     play: Arc<Mutex<Play>>,
+    /// The disc in the drive.
+    disc: u32,
 }
 
 /// The settings the shell wrote, copied to `file` at every write.
@@ -472,5 +485,25 @@ impl Game1 {
     fn set_vibration(&mut self, value: bool) -> zbus::fdo::Result<()> {
         self.settings.vibration = value;
         self.settings.write()
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn discs(&self) -> u32 {
+        2
+    }
+
+    #[zbus(property)]
+    fn disc(&self) -> u32 {
+        self.disc
+    }
+
+    #[zbus(property)]
+    fn set_disc(&mut self, value: u32) {
+        self.disc = value;
+    }
+
+    #[zbus(property)]
+    fn disc_error(&self) -> bool {
+        false
     }
 }

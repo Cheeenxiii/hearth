@@ -1,5 +1,3 @@
-pragma ComponentBehavior: Bound
-
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
@@ -11,9 +9,9 @@ StageTemplate {
     // Whether the focused button is drawn focused.
     required property bool showsFocus
 
-    // The step and its version show until the stage has faded out.
-    property int step: Shell.UpdateStageFound
-    property string version
+    readonly property int step: shell.updateStep
+    readonly property string version: shell.updateVersion
+    readonly property int end: shell.updateEnd
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -22,7 +20,8 @@ StageTemplate {
         case Shell.UpdateStageReady:
             return [qsTr("Restart"), qsTr("Later")];
         case Shell.UpdateStageStopped:
-            return [qsTr("Close")];
+            //: Closes a screen that has nothing more to do.
+            return [qsTr("OK")];
         default:
             return [];
         }
@@ -43,7 +42,17 @@ StageTemplate {
         ];
     }
 
-    icon: step === Shell.UpdateStageStopped ? "download-simple" : ""
+    // What the stage waits for, or the subject of the failure.
+    icon: {
+        switch (step) {
+        case Shell.UpdateStageWaiting:
+            return "usb";
+        case Shell.UpdateStageStopped:
+            return end === Shell.UpdateNotWritten ? "hard-drive" : "usb";
+        default:
+            return "";
+        }
+    }
     title: {
         switch (step) {
         case Shell.UpdateStageApplying:
@@ -58,13 +67,20 @@ StageTemplate {
     }
     body: {
         switch (step) {
+        case Shell.UpdateStageWaiting:
+            if (shell.updateDamaged)
+                return Strings.updateEnd(Shell.UpdateFilesDamaged);
+            if (shell.consoleVersion === "")
+                return qsTr("Plug in a USB drive that holds an update.");
+            //: %1 is the version of the system of the console.
+            return qsTr("Plug in a USB drive that holds an update. This console has version %1.").arg(shell.consoleVersion);
         case Shell.UpdateStageApplying:
             return qsTr("Keep the USB drive connected until the update is ready.");
         case Shell.UpdateStageReady:
             //: %1 is the version of the system that the update brings.
             return qsTr("Restart to finish. The console restarts with version %1.").arg(version);
         case Shell.UpdateStageStopped:
-            return Strings.updateEnd(shell.updateEnd);
+            return Strings.updateEnd(end);
         default:
             if (shell.consoleVersion === "")
                 //: %1 is the version of the system that the update brings.
@@ -78,18 +94,6 @@ StageTemplate {
             return "";
         //: %1 is the title of a game.
         return qsTr("Restarting closes %1. Progress since the game's last save will be lost.").arg(shell.titleName(shell.suspendedGame));
-    }
-
-    Binding on step {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateStep
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on version {
-        when: root.shell.updateStep !== Shell.NoUpdateStep
-        value: root.shell.updateVersion
-        restoreMode: Binding.RestoreNone
     }
 
     Column {
@@ -116,29 +120,16 @@ StageTemplate {
             text: qsTr("%L1 %").arg(Math.max(0, root.shell.updatePercent))
         }
 
-        Column {
-            id: buttons
+        ButtonStack {
+            readonly property bool needsCharger: root.step === Shell.UpdateStageFound && root.shell.updateNeedsCharger
 
-            // As wide as the longest label asks.
-            readonly property real buttonWidth: Math.min(parent.width, Math.max(...Array.from(children).map(button => button.implicitWidth)))
-
-            spacing: parent.spacing
-
-            Repeater {
-                model: root.labels
-
-                delegate: PillButton {
-                    required property int index
-                    required property string modelData
-
-                    minWidth: root.metrics.buttonStackWidth
-                    width: buttons.buttonWidth
-                    metrics: root.metrics
-                    focused: root.showsFocus && index === root.shell.settingsPageFocus
-                    held: root.shell.requestPending || root.step === Shell.UpdateStageReady && root.shell.writing && index === 0
-                    text: modelData
-                }
-            }
+            width: parent.width
+            metrics: root.metrics
+            labels: root.labels
+            focusIndex: root.showsFocus ? root.shell.settingsPageFocus : -1
+            held: root.shell.requestPending
+            firstHeld: needsCharger || root.step === Shell.UpdateStageReady && root.shell.writing
+            reason: needsCharger ? qsTr("Connect the charger to update.") : ""
         }
     }
 }

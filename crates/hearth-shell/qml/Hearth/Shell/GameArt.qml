@@ -15,7 +15,6 @@ GameTile {
     width: Math.min(roomWidth, roomHeight * coverRatio)
     height: width / coverRatio
     name: game >= 0 ? shell.titleName(game) : ""
-    hue: game >= 0 ? shell.titleHue(game) : 0
     cover: game >= 0 ? shell.titleCover(game) : ""
     coverSize: Math.max(roomWidth, roomHeight)
 }

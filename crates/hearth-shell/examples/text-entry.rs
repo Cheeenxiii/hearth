@@ -22,7 +22,7 @@ use hearth_shell::library::Library;
 use hearth_shell::settings::Settings;
 use hearth_shell::state::text_entry::{Charset, Kind, Limit, Request};
 use hearth_shell::state::{Input, Shell, TextSubject};
-use tracing_subscriber::EnvFilter;
+use hearth_system::journal;
 
 /// The pictures of the profiles.
 const AVATARS: &str = concat!(
@@ -47,11 +47,7 @@ struct Cli {
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::new("info"))
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .init();
+    journal::init();
 
     let (subject, request) = if cli.password {
         (
@@ -117,6 +113,7 @@ fn main() -> anyhow::Result<()> {
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (updates, _update_commands) = async_channel::unbounded();
+    let (installer, _disks) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
     let (network, _network_commands) = async_channel::unbounded();
     let services = Services {
@@ -129,6 +126,7 @@ fn main() -> anyhow::Result<()> {
         clock,
         importer,
         updates,
+        installer,
         bluetooth,
         network,
     };

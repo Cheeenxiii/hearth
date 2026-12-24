@@ -34,7 +34,7 @@ const SHORT: Delays = Delays {
     release: Duration::from_millis(30),
     pairing: TIMEOUT,
     code: TIMEOUT,
-    pairable: Duration::from_millis(30),
+    adapter: Duration::from_millis(30),
     connect: Duration::from_millis(10),
     settlement: Duration::from_millis(30),
 };
@@ -418,7 +418,7 @@ fn a_gamepad_that_nobody_presses_is_forgotten_and_paired_again() -> TestResult {
     bluez.bring(PAD, "Pad", "input-gaming", &[])?;
     console.send(Command::StartAutomaticPairing)?;
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
-    console.send(Command::Forget(id(PAD)))?;
+    console.send(Command::Release(id(PAD)))?;
     console.wait_paired(&[])?;
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
     Ok(())
@@ -458,6 +458,40 @@ fn the_adapter_is_pairable_only_for_a_search_or_a_pairing() -> TestResult {
     bluez.type_code(PAD);
     assert_eq!(console.wait_end()?, (id(PAD), Ok(())));
     Ok(bluez.wait_pairable(None)?)
+}
+
+#[test]
+fn bluetooth_stays_off_until_it_is_wanted_again() -> TestResult {
+    let (console, bluez) = Console::with_bluez()?;
+    console.send(Command::SetPower(true))?;
+    console.wait_for(&Event::Adapter(Adapter::On))?;
+    bluez.bring(PAD, "Pad", "input-gaming", &[Script::Hangs])?;
+    console.pair(PAD, "Pad")?;
+    bluez.wait_for_call("Pair", PAD)?;
+
+    console.send(Command::SetPower(false))?;
+    // The end of the pairing and that of the adapter come in either order.
+    let (mut ended, mut off) = (false, false);
+    while !(ended && off) {
+        match console.events.recv_timeout(TIMEOUT)? {
+            Event::PairingEnded { device, result } => {
+                assert_eq!((device, result), (id(PAD), Err(Failure::Unavailable)));
+                ended = true;
+            }
+            Event::Adapter(Adapter::Off) => off = true,
+            _ => {}
+        }
+    }
+    let searches = bluez.count("StartDiscovery", "");
+    bluez.add_adapter(OTHER_ADAPTER, true)?;
+    console.send(Command::StartAutomaticPairing)?;
+    thread::sleep(QUIET);
+    assert_eq!(bluez.count("StartDiscovery", ""), searches);
+    assert_eq!(bluez.count("Powered", OTHER_ADAPTER), 0);
+
+    console.send(Command::SetPower(true))?;
+    console.wait_found(&["Pad"])?;
+    Ok(())
 }
 
 #[test]

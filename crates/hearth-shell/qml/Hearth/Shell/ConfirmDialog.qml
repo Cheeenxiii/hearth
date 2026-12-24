@@ -3,7 +3,7 @@ import Hearth.Design
 import Hearth.Shell
 
 // Closing a game: to play another one, to change profile, or from its options
-// or the HOME menu.
+// or quick access.
 QuestionDialog {
     id: root
 
@@ -25,7 +25,8 @@ QuestionDialog {
             //: A button: closes the open game, for another profile to play.
             return qsTr("Close and switch");
         default:
-            return qsTr("Close");
+            //: A button: closes the open game.
+            return qsTr("Close game");
         }
     }
 

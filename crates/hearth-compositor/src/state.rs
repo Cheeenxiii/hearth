@@ -36,7 +36,7 @@ use crate::input::controllers::{ControllerId, Registry};
 use crate::input::inputplumber::{Event, InputPlumber};
 use crate::input::keyboards::Keyboards;
 use crate::input::touch::Touch;
-use crate::input::{ButtonLabels, ControllerFocus, UiAction};
+use crate::input::{ButtonLabels, ConfirmChoice, ControllerFocus, UiAction};
 use crate::layout::Layer;
 use crate::output_level::{OutputLevel, RESTORE_FADE};
 use crate::protocols::hearth_shell::hearth_controller_v1::HearthControllerV1;
@@ -109,10 +109,13 @@ pub struct Hearth {
     /// The labels of the controller whose input was last forwarded to the
     /// shell: what the shell was told last, or is told on bind.
     pub button_labels: ButtonLabels,
+    pub confirm: ConfirmChoice,
     pub inputplumber: InputPlumber,
     /// The controllers InputPlumber presents as gamepads, and their player
     /// numbers; the shell's objects of them exist while it is bound.
     pub controllers: Registry,
+    /// Runs while InputPlumber may still bring the controllers back.
+    pub interruption_timer: Option<RegistrationToken>,
     pub keyboards: Keyboards,
     pub controller_objects: HashMap<ControllerId, HearthControllerV1>,
     /// The raw input of one controller, while the shell reads it.
@@ -280,8 +283,10 @@ impl Hearth {
             controller_focus,
             shell_pressed: HashMap::new(),
             button_labels: ButtonLabels::Position,
+            confirm: ConfirmChoice::default(),
             inputplumber,
             controllers: Registry::default(),
+            interruption_timer: None,
             keyboards: Keyboards::default(),
             controller_objects: HashMap::new(),
             input_stream: None,

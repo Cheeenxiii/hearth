@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use hearth_games::GameId;
 use hearth_library::{
     Candidate, ImportEnd, ImportReport, Interruption, NotImported, STORAGE_RESERVE,
 };
@@ -246,7 +247,8 @@ pub(super) enum ImportAccept {
     Toggle(usize),
     /// Asks whether to stop the copy.
     Stop,
-    GoHome,
+    /// Closes the screen, whose import has ended.
+    Finish,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -492,7 +494,7 @@ impl Import {
             }
             ImportStep::Copy => ImportAccept::Stop,
             ImportStep::Done | ImportStep::DriveRemoved | ImportStep::StorageFull => {
-                ImportAccept::GoHome
+                ImportAccept::Finish
             }
         })
     }
@@ -559,12 +561,12 @@ impl Shell {
         &self.import
     }
 
-    /// Whether the Import screen shows, under the HOME menu or not.
+    /// Whether the Import screen shows, under quick access or not.
     pub fn import_open(&self) -> bool {
         matches!(
             self.screen,
             Screen::Import { .. }
-                | Screen::HomeMenu {
+                | Screen::QuickAccess {
                     over: MenuOver::Import { .. },
                     ..
                 }
@@ -582,11 +584,11 @@ impl Shell {
         vec![Effect::ReadFreeSpace]
     }
 
-    /// The Import screen gives way to home, under the HOME menu if it is
+    /// The Import screen gives way to home, under quick access if it is
     /// open.
     fn leave_import(&mut self) {
         match &mut self.screen {
-            Screen::HomeMenu { over, .. } => {
+            Screen::QuickAccess { over, .. } => {
                 *over = MenuOver::Home {
                     options: None,
                     dialog: None,
@@ -636,7 +638,7 @@ impl Shell {
                     dialog: Some(Dialog::new(Confirm::StopImport)),
                 };
             }
-            ImportAccept::GoHome => self.enter_home(),
+            ImportAccept::Finish => self.leave_import(),
         }
         Vec::new()
     }
@@ -858,23 +860,22 @@ impl Shell {
                     copying.total = total;
                 }
             }
-            Report::Imported(game) => {
-                self.add_game(game);
-            }
+            Report::Imported(game) => return self.add_game(game),
             Report::Finished(report) => return self.import_ended(report),
         }
         Vec::new()
     }
 
-    /// The end shows in place of the copy, or in a notice when its screen is
-    /// closed. The drives are read again: what they hold may be on the
-    /// console now.
+    /// The end shows in place of the copy, and leads to the games imported, or
+    /// in a notice when its screen is closed. The drives are read again: what
+    /// they hold may be on the console now.
     fn import_ended(&mut self, report: ImportReport) -> Vec<Effect> {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
+        let imported = report.imported.clone();
         let mut outcome = Outcome::new(&copying, report, last_drive.unwrap_or(copying.drive));
         if outcome.end == End::StorageFull && self.import.source(outcome.drive).is_none() {
             outcome.end = End::DriveRemoved;
@@ -885,6 +886,7 @@ impl Shell {
         if self.import_open() {
             self.dismiss_import_dialog();
             self.import.step = Some(Step::Ended(outcome));
+            self.focus_imported(&imported);
         } else {
             let kind = match outcome.end {
                 End::DriveRemoved => NoticeKind::RemovedDuringImport {
@@ -918,10 +920,22 @@ impl Shell {
         effects
     }
 
-    /// Closes the dialog of the Import screen, under the HOME menu or not.
+    /// Home will show with the focus on the first of the games `imported`.
+    fn focus_imported(&mut self, imported: &[GameId]) {
+        let first = self.recent().games().iter().position(|&game| {
+            self.library
+                .get(game)
+                .is_some_and(|game| imported.contains(&game.id))
+        });
+        if let Some(slot) = first {
+            self.home.show_recent(slot);
+        }
+    }
+
+    /// Closes the dialog of the Import screen, under quick access or not.
     fn dismiss_import_dialog(&mut self) {
         if let Screen::Import { dialog }
-        | Screen::HomeMenu {
+        | Screen::QuickAccess {
             over: MenuOver::Import { dialog },
             ..
         } = &mut self.screen

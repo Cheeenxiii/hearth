@@ -23,19 +23,19 @@ Item {
     readonly property bool inLanguages: shell.settingsPlace === Shell.AtLanguage
     readonly property bool inClock: shell.settingsPlace === Shell.AtDateAndTime
     readonly property bool inNetwork: shell.settingsPlace === Shell.AtNetwork
+    readonly property bool inDevice: shell.settingsPlace === Shell.AtDevice
     // The place of the first row of the list of networks, with "Other
     // network" at its end.
     readonly property int firstNetwork: shell.settingsRows.findIndex(row => row === Shell.NetworkRow || row === Shell.OtherNetworkRow)
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
-    readonly property bool onUpdatePage: shell.settingsPlace === Shell.AtUpdate
+    readonly property int firstDevice: shell.settingsRows.indexOf(Shell.DeviceRow)
+    // The controller or keyboard of the focused row, or of the page open from
+    // it.
+    readonly property var device: deviceAt(shell.settingsFocus)
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
     readonly property real contentX: divider.x + metrics.space5
-    //: What a button does to a setting that is on.
-    readonly property string turnOff: qsTr("Turn off")
-    //: What a button does to a setting that is off.
-    readonly property string turnOn: qsTr("Turn on")
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -43,7 +43,7 @@ Item {
         };
         if (inClock)
             return Strings.clockHints(shell.editedField !== Shell.NoField);
-        if (inSections || inZones || inLanguages || inNetwork || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow || onUpdatePage && shell.updateRow !== Shell.NoUpdateRow)
+        if (inSections || inZones || inLanguages || inNetwork || inDevice || opensPage(focusedRow) || focusedRow === Shell.NetworkRow || focusedRow === Shell.OtherNetworkRow)
             return [back,
                 {
                     button: HintBar.Accept,
@@ -54,10 +54,10 @@ Item {
             return [back,
                 {
                     button: HintBar.Accept,
-                    label: isOn(focusedRow) ? turnOff : turnOn
+                    label: Strings.switches(isOn(focusedRow))
                 }
             ];
-        if (value(focusedRow, network) !== "")
+        if (value(focusedRow, network, device) !== "")
             return [back,
                 {
                     button: HintBar.LeftRight,
@@ -73,6 +73,11 @@ Item {
         return shell.settingsRows[index] === Shell.NetworkRow ? shell.networks[index - firstNetwork] ?? null : null;
     }
 
+    // The device of the row at `index`; null for another row.
+    function deviceAt(index) {
+        return shell.settingsRows[index] === Shell.DeviceRow ? shell.devices[index - firstDevice] ?? null : null;
+    }
+
     function signalIcon(network) {
         return ["wifi-none", "wifi-low", "wifi-medium", "wifi-high"][network.signal];
     }
@@ -85,7 +90,7 @@ Item {
         case Shell.NetworkOutOfRange:
             return qsTr("Out of range");
         case Shell.ConnectingNetwork:
-            return qsTr("Connecting…");
+            return Strings.connecting;
         case Shell.ConnectedNetwork:
             return qsTr("Connected");
         case Shell.AccountNetwork:
@@ -103,6 +108,10 @@ Item {
     function isGreyed(row, network) {
         if (row === Shell.WifiRow)
             return shell.wifiBlocked;
+        if (row === Shell.PairControllerRow)
+            return !shell.bluetoothOn;
+        if (row === Shell.BluetoothRow)
+            return shell.bluetoothNeeded;
         return row === Shell.NetworkRow && [Shell.AccountNetwork, Shell.OutdatedNetwork].includes(network?.standing);
     }
 
@@ -141,8 +150,16 @@ Item {
         }
     }
 
-    function label(row, network) {
+    function label(row, network, device) {
         switch (row) {
+        case Shell.PairControllerRow:
+            return qsTr("Pair a controller");
+        case Shell.DeviceRow:
+            return device?.name ?? "";
+        case Shell.AirplaneModeRow:
+            return Strings.airplaneMode;
+        case Shell.BluetoothRow:
+            return qsTr("Bluetooth");
         case Shell.WiredRow:
             return qsTr("Wired connection");
         case Shell.WifiRow:
@@ -156,7 +173,10 @@ Item {
         case Shell.ScreenOffRow:
             return qsTr("Screen off after");
         case Shell.SleepAfterRow:
-            return qsTr("Sleep after");
+            //: "This screen" is the console's own.
+            return qsTr("Sleep after on this screen");
+        case Shell.SleepAfterOnTvRow:
+            return shell.settingsRows.includes(Shell.SleepAfterRow) ? qsTr("Sleep after on a TV") : qsTr("Sleep after");
         case Shell.PictureRow:
             //: The look of the picture of games.
             return qsTr("Picture");
@@ -167,8 +187,13 @@ Item {
         case Shell.DisplayModeRow:
             //: Which screens are on.
             return qsTr("Screen");
+        case Shell.ConfirmButtonRow:
+            //: The button that chooses in menus.
+            return qsTr("Confirm button");
         case Shell.ButtonsInGamesRow:
             return qsTr("Buttons in games");
+        case Shell.VolumeSettingRow:
+            return qsTr("Volume");
         case Shell.InterfaceSoundsRow:
             return qsTr("Interface sounds");
         case Shell.VibrationRow:
@@ -198,10 +223,18 @@ Item {
 
     function description(row) {
         switch (row) {
+        case Shell.PairControllerRow:
+            return qsTr("Connects a wireless controller or keyboard by Bluetooth.");
+        case Shell.AirplaneModeRow:
+            if (shell.airplaneMode && shell.bluetoothOn)
+                return qsTr("Bluetooth stays on for your controller.");
+            return qsTr("Turns off Wi-Fi, and Bluetooth unless your controller needs it.");
+        case Shell.BluetoothRow:
+            return qsTr("Wireless controllers use Bluetooth.");
         case Shell.WiredRow:
             return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
         case Shell.WifiRow:
-            return qsTr("System updates and the clock can use a network. The console works without one.");
+            return qsTr("The console works without a network.");
         case Shell.OtherNetworkRow:
             return qsTr("Joins a network that doesn't show its name.");
         case Shell.InterfaceSizeRow:
@@ -209,6 +242,7 @@ Item {
         case Shell.ScreenOffRow:
             return qsTr("The screen dims, then turns off when the console isn't used. Any button wakes it.");
         case Shell.SleepAfterRow:
+        case Shell.SleepAfterOnTvRow:
             return qsTr("The console goes to sleep when it isn't used. A paused game stays paused.");
         case Shell.PictureRow:
             //: The choices of the picture are named as in their own strings:
@@ -220,6 +254,8 @@ Item {
             return qsTr("Stretches the picture to the whole screen.");
         case Shell.DisplayModeRow:
             return qsTr("Chooses which screens are on while an external display is connected.");
+        case Shell.ConfirmButtonRow:
+            return qsTr("A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller.");
         case Shell.ButtonsInGamesRow:
             return qsTr("Original layout keeps each button where the game's own controller had it. Matching labels puts A on the button marked A, when your controller has one.");
         case Shell.InterfaceSoundsRow:
@@ -233,7 +269,7 @@ Item {
         case Shell.SystemUpdateRow:
             return qsTr("Update from a USB drive.");
         case Shell.FactoryResetRow:
-            return qsTr("Deletes games, profiles, saves and settings.");
+            return qsTr("Erases games, profiles, saves and settings.");
         default:
             return "";
         }
@@ -244,23 +280,27 @@ Item {
         switch (row) {
         case Shell.PictureRow:
             return qsTr("Game picture");
-        case Shell.DisplayModeRow:
-            //: The header of the settings of the console's and external displays.
-            return qsTr("Screens");
-        case Shell.ReducedMotionRow:
-            return qsTr("Accessibility");
         case Shell.SystemUpdateRow:
             //: The header of what concerns the system itself.
             return qsTr("Software");
-        case Shell.FactoryResetRow:
-            return qsTr("Reset");
         default:
             return "";
         }
     }
 
-    function value(row, network) {
+    function value(row, network, device) {
         switch (row) {
+        case Shell.DeviceRow:
+            if (!device)
+                return "";
+            if (device.player > 0)
+                //: %1 is the number of a player, from 1.
+                return qsTr("Controller %L1").arg(device.player);
+            return device.connected ? qsTr("Connected") : qsTr("Not connected");
+        case Shell.PairControllerRow:
+            return shell.bluetoothOn ? "" : Strings.bluetoothOff;
+        case Shell.BluetoothRow:
+            return shell.bluetoothNeeded ? Strings.bluetoothNeeded : "";
         case Shell.WifiRow:
             return shell.wifiBlocked ? Strings.wifiBlocked : "";
         case Shell.NetworkRow:
@@ -271,12 +311,18 @@ Item {
             return Strings.delay(shell.screenOffMinutes);
         case Shell.SleepAfterRow:
             return Strings.delay(shell.sleepMinutes);
+        case Shell.SleepAfterOnTvRow:
+            return Strings.delay(shell.sleepOnTvMinutes);
         case Shell.PictureRow:
             return Strings.picture(shell.picture);
         case Shell.SurroundRow:
             return Strings.surround(shell.surround);
         case Shell.DisplayModeRow:
             return Strings.displayMode(shell.screenChoice);
+        case Shell.VolumeSettingRow:
+            return Strings.level(shell.volume, shell.muted);
+        case Shell.ConfirmButtonRow:
+            return Strings.confirmChoice(shell.confirmChoice);
         case Shell.ButtonsInGamesRow:
             return Strings.buttonLayout(shell.buttonsInGames);
         case Shell.LanguageRow:
@@ -293,8 +339,8 @@ Item {
     }
 
     function toggles(row) {
-        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.WiredRow, Shell.WifiRow,
-            Shell.ReducedMotionRow].includes(row);
+        return [Shell.FillScreenRow, Shell.InterfaceSoundsRow, Shell.VibrationRow, Shell.AirplaneModeRow, Shell.BluetoothRow,
+            Shell.WiredRow, Shell.WifiRow, Shell.ReducedMotionRow].includes(row);
     }
 
     function isOn(row) {
@@ -305,6 +351,10 @@ Item {
             return shell.interfaceSounds;
         case Shell.VibrationRow:
             return shell.vibration;
+        case Shell.AirplaneModeRow:
+            return shell.airplaneMode;
+        case Shell.BluetoothRow:
+            return shell.bluetoothOn;
         case Shell.WiredRow:
             return shell.wiredOn;
         case Shell.WifiRow:
@@ -317,8 +367,8 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow,
-            Shell.FactoryResetRow].includes(row);
+        return [Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
+            Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -360,227 +410,227 @@ Item {
         color: Tokens.stroke
     }
 
-    Item {
-        id: content
-
-        anchors.left: parent.left
-        anchors.leftMargin: root.contentX
-        anchors.right: parent.right
-        anchors.rightMargin: root.metrics.marginX
-        height: parent.height
-        transform: Nudge {
-            id: contentNudge
-
-            metrics: root.metrics
+    Pages {
+        anchors.fill: parent
+        page: {
+            if (root.shell.zoneRegion >= 0)
+                return root.shell.zoneCity < 0 ? "regions" : "cities";
+            return [Shell.AtSections, Shell.AtRows].includes(root.shell.settingsPlace) ? "rows" : `place ${root.shell.settingsPlace}`;
         }
 
         Item {
-            anchors.fill: parent
-            opacity: root.inSections || root.inRows ? 1 : 0
-            visible: opacity > 0
+            id: content
 
-            CrossFade on opacity {}
+            anchors.left: parent.left
+            anchors.leftMargin: root.contentX
+            anchors.right: parent.right
+            anchors.rightMargin: root.metrics.marginX
+            height: parent.height
+            transform: Nudge {
+                id: contentNudge
 
-            RowList {
-                id: rows
-
-                // A header's own height, and the space under it.
-                readonly property real headerRoom: root.metrics.captionLine + root.metrics.space2
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-                // The first row is level with the first section, its header
-                // above.
-                y: root.metrics.contentTop - headerRoom
-                height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
                 metrics: root.metrics
-                shell: root.shell
-                focusIndex: root.shell.settingsFocus
+            }
 
-                Repeater {
-                    model: root.shell.settingsRows
+            Item {
+                anchors.fill: parent
+                visible: root.inSections || root.inRows
 
-                    delegate: MenuRow {
-                        id: row
+                RowList {
+                    id: rows
 
-                        required property int index
-                        required property int modelData
-                        readonly property string header: index === root.firstNetwork ? qsTr("Networks") : root.header(modelData)
-                        readonly property bool headed: header !== ""
-                        readonly property var network: root.networkAt(index)
-                        // Whether the search stands in the place of the networks.
-                        readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
+                    // A header's own height, and the space under it.
+                    readonly property real headerRoom: root.metrics.captionLine + root.metrics.space2
 
-                        gapAbove: index > 0 && headed ? root.metrics.space4 : 0
-                        headerHeight: (index === 0 || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
-                        y: rows.places[index]?.top ?? 0
-                        width: rows.width
-                        metrics: root.metrics
-                        icon: network ? root.signalIcon(network) : ""
-                        text: root.label(modelData, network)
-                        textElide: Text.ElideRight
-                        value: root.value(modelData, network)
-                        cycles: value !== "" && !toggles && !opensPage && !network
-                        aligned: network !== null
-                        mark: network?.secured ? "lock-simple" : ""
-                        held: root.isGreyed(modelData, network)
-                        toggles: root.toggles(modelData)
-                        on: root.isOn(modelData)
-                        opensPage: network ? network.known && !held : root.opensPage(modelData)
-                        focused: root.inRows && index === root.shell.settingsFocus && root.showsFocus
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    // The first row is level with the first section, its header
+                    // above.
+                    y: root.metrics.contentTop - headerRoom
+                    height: (description.text !== "" ? description.y - root.metrics.space4 : root.contentBottom) - y
+                    metrics: root.metrics
+                    focusIndex: root.shell.settingsFocus
 
-                        UiText {
-                            x: root.metrics.rowPadding
-                            y: -row.headerHeight
-                            metrics: root.metrics
-                            textStyle: UiText.Caption
-                            color: Tokens.textTertiary
-                            text: row.header
-                        }
+                    Repeater {
+                        model: root.shell.settingsRows
 
-                        Row {
-                            visible: row.searches
-                            x: root.metrics.rowPadding
-                            y: -height
-                            height: root.metrics.rowHeight
-                            spacing: root.metrics.iconGap
+                        delegate: MenuRow {
+                            id: row
 
-                            Spinner {
-                                visible: row.searches && root.shell.networkSearch === Shell.SearchingNetworks
-                                anchors.verticalCenter: parent.verticalCenter
-                                metrics: root.metrics
-                                size: root.metrics.iconRow
-                                color: Tokens.textTertiary
+                            required property int index
+                            required property int modelData
+                            readonly property string header: {
+                                if (index === root.firstNetwork)
+                                    return qsTr("Networks");
+                                if (index === root.firstDevice)
+                                    //: The header of the controllers and keyboards paired.
+                                    return qsTr("Paired devices");
+                                return root.header(modelData);
                             }
+                            readonly property bool headed: header !== ""
+                            readonly property var network: root.networkAt(index)
+                            readonly property var device: root.deviceAt(index)
+                            // Whether the search stands in the place of the networks.
+                            readonly property bool searches: index === root.firstNetwork && root.shell.networkSearch !== Shell.NoSearch
+
+                            gapAbove: index > 0 && headed ? root.metrics.space4 : 0
+                            headerHeight: (index === 0 || headed ? rows.headerRoom : 0) + (searches ? root.metrics.rowHeight : 0)
+                            y: rows.places[index]?.top ?? 0
+                            width: rows.width
+                            metrics: root.metrics
+                            icon: {
+                                if (device)
+                                    return Strings.deviceIcon(device);
+                                return network ? root.signalIcon(network) : "";
+                            }
+                            text: root.label(modelData, network, device)
+                            textElide: Text.ElideRight
+                            value: root.value(modelData, network, device)
+                            cycles: value !== "" && !toggles && !opensPage && !network
+                            aligned: network !== null
+                            mark: network?.secured ? "lock-simple" : ""
+                            held: root.isGreyed(modelData, network)
+                            toggles: root.toggles(modelData)
+                            on: root.isOn(modelData)
+                            opensPage: network ? network.known && !held : root.opensPage(modelData)
+                            focused: root.inRows && index === root.shell.settingsFocus && root.showsFocus
 
                             UiText {
-                                anchors.verticalCenter: parent.verticalCenter
+                                x: root.metrics.rowPadding
+                                y: -row.headerHeight
                                 metrics: root.metrics
+                                textStyle: UiText.Caption
                                 color: Tokens.textTertiary
-                                text: root.shell.networkSearch === Shell.SearchingNetworks ? qsTr("Searching…") : qsTr("No Wi-Fi network in range.")
+                                text: row.header
+                            }
+
+                            Row {
+                                visible: row.searches
+                                x: root.metrics.rowPadding
+                                y: -height
+                                height: root.metrics.rowHeight
+                                spacing: root.metrics.iconGap
+
+                                Spinner {
+                                    visible: row.searches && root.shell.networkSearch === Shell.SearchingNetworks
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    metrics: root.metrics
+                                    size: root.metrics.iconRow
+                                    color: Tokens.textTertiary
+                                }
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    metrics: root.metrics
+                                    color: Tokens.textTertiary
+                                    text: root.shell.networkSearch === Shell.SearchingNetworks ? qsTr("Searching…") : qsTr("No Wi-Fi network in range.")
+                                }
                             }
                         }
                     }
                 }
+
+                UiText {
+                    id: description
+
+                    x: root.metrics.rowPadding
+                    y: root.contentBottom - height
+                    width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+                    metrics: root.metrics
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
+                    visible: root.showsFocus
+                    text: root.description(root.focusedRow)
+                }
             }
 
-            UiText {
-                id: description
+            Loader {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                // Only the screen that shows builds the lists.
+                active: root.visible
 
-                x: root.metrics.rowPadding
-                y: root.contentBottom - height
-                width: Math.min(root.metrics.readingWidth, parent.width - 2 * x)
+                sourceComponent: TimeZonePages {
+                    shell: root.shell
+                    metrics: root.metrics
+                    showsFocus: root.showsFocus
+                }
+            }
+
+            NetworkPage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
                 metrics: root.metrics
-                color: Tokens.textSecondary
-                wrapMode: Text.Wrap
-                visible: root.showsFocus
-                text: root.description(root.focusedRow)
+                network: root.network
+                focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
+                visible: root.inNetwork
             }
-        }
 
-        UpdatePage {
-            y: root.metrics.contentTop
-            width: parent.width
-            shell: root.shell
-            metrics: root.metrics
-            showsFocus: root.showsFocus && root.onUpdatePage
-            opacity: root.onUpdatePage ? 1 : 0
-            visible: opacity > 0
+            DevicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                metrics: root.metrics
+                device: root.device
+                focused: root.inDevice && root.showsFocus
+                visible: root.inDevice
+            }
 
-            CrossFade on opacity {}
-        }
+            ChoicePage {
+                y: root.metrics.contentTop
+                width: parent.width
+                height: root.contentBottom - y
+                metrics: root.metrics
+                title: qsTr("Language")
+                rows: root.shell.languages.map((name, i) => ({
+                            text: name,
+                            checked: i === root.shell.languageIndex
+                        }))
+                focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
+                showsFocus: root.showsFocus
+                visible: root.inLanguages
+            }
 
-        Loader {
-            y: root.metrics.contentTop
-            width: parent.width
-            height: root.contentBottom - y
-            // Only the screen that shows builds the lists.
-            active: root.visible
+            Item {
+                y: root.metrics.contentTop
+                width: parent.width
+                visible: root.inClock
 
-            sourceComponent: TimeZonePages {
+                UiText {
+                    x: root.metrics.rowPadding
+                    metrics: root.metrics
+                    textStyle: UiText.Heading
+                    text: qsTr("Date and time")
+                }
+
+                Column {
+                    y: root.metrics.headingLine + root.metrics.space4
+                    width: parent.width
+
+                    DateRow {
+                        width: parent.width
+                        shell: root.shell
+                        metrics: root.metrics
+                        focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
+                    }
+
+                    TimeRow {
+                        width: parent.width
+                        shell: root.shell
+                        metrics: root.metrics
+                        focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
+                    }
+                }
+            }
+
+            AboutPage {
+                y: root.metrics.contentTop
+                width: parent.width
                 shell: root.shell
                 metrics: root.metrics
-                showsFocus: root.showsFocus
+                visible: root.shell.settingsPlace === Shell.AtAbout
             }
-        }
-
-        NetworkPage {
-            y: root.metrics.contentTop
-            width: parent.width
-            height: root.contentBottom - y
-            metrics: root.metrics
-            shown: root.inNetwork
-            network: root.network
-            focusIndex: root.inNetwork && root.showsFocus ? root.shell.settingsPageFocus : -1
-            opacity: root.inNetwork ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
-        }
-
-        ChoicePage {
-            y: root.metrics.contentTop
-            width: parent.width
-            height: root.contentBottom - y
-            shell: root.shell
-            metrics: root.metrics
-            title: qsTr("Language")
-            rows: root.shell.languages.map((name, i) => ({
-                        text: name,
-                        checked: i === root.shell.languageIndex
-                    }))
-            focusIndex: root.inLanguages ? root.shell.settingsPageFocus : -1
-            showsFocus: root.showsFocus
-            opacity: root.inLanguages ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
-        }
-
-        Item {
-            y: root.metrics.contentTop
-            width: parent.width
-            opacity: root.inClock ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
-
-            UiText {
-                x: root.metrics.rowPadding
-                metrics: root.metrics
-                textStyle: UiText.Heading
-                text: qsTr("Date and time")
-            }
-
-            Column {
-                y: root.metrics.headingLine + root.metrics.space4
-                width: parent.width
-
-                DateRow {
-                    width: parent.width
-                    shell: root.shell
-                    metrics: root.metrics
-                    focused: root.inClock && root.shell.settingsPageFocus === Shell.DateRow && root.showsFocus
-                }
-
-                TimeRow {
-                    width: parent.width
-                    shell: root.shell
-                    metrics: root.metrics
-                    focused: root.inClock && root.shell.settingsPageFocus === Shell.TimeRow && root.showsFocus
-                }
-            }
-        }
-
-        AboutPage {
-            y: root.metrics.contentTop
-            width: parent.width
-            shell: root.shell
-            metrics: root.metrics
-            opacity: root.shell.settingsPlace === Shell.AtAbout ? 1 : 0
-            visible: opacity > 0
-
-            CrossFade on opacity {}
         }
     }
 
