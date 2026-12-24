@@ -24,18 +24,22 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.GITLAB_NAMESPACE != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        repository: [hearth, hearth-boxes, hearth-cinema, hearth-recipes]
     steps:
       - name: Push main and the tags
         env:
-          SOURCE: ${{ github.server_url }}/${{ github.repository_owner }}/${{ matrix.repository }}
-          TARGET: https://gitlab.com/${{ vars.GITLAB_NAMESPACE }}/${{ matrix.repository }}.git
+          SOURCE: ${{ github.server_url }}/${{ github.repository_owner }}
+          TARGET: https://gitlab.com/${{ vars.GITLAB_NAMESPACE }}
           TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
         run: |
-          git clone --bare "$SOURCE" repository
-          git -C repository \
-            -c credential.helper='!printf "username=mirror\npassword=%s\n" "$TOKEN" #' \
-            push "$TARGET" refs/heads/main 'refs/tags/*'
+          failed=
+          for repository in hearth hearth-boxes hearth-cinema hearth-recipes; do
+            git clone --bare "$SOURCE/$repository" "$repository" &&
+              git -C "$repository" \
+                -c credential.helper='!printf "username=mirror\npassword=%s\n" "$TOKEN" #' \
+                push "$TARGET/$repository.git" refs/heads/main 'refs/tags/*' ||
+              failed="$failed $repository"
+          done
+          if [ -n "$failed" ]; then
+            echo "Not copied:$failed"
+            exit 1
+          fi
