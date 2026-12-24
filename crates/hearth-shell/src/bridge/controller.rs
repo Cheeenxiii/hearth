@@ -432,6 +432,8 @@ pub mod ffi {
         PlayStationPortable,
         Pc,
         Native,
+        /// One that Hearth does not know: an engine of the player's runs it.
+        Declared,
     }
 
     /// The rows of the power menu.

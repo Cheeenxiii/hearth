@@ -38,6 +38,7 @@ there, one per core, and the image installs each as
 | `install` | array of strings | Optional. Command line of the program that runs the installer of a game; see [Installing a game](#installing-a-game). |
 | `saves` | table of tables | How each system keeps its saves; see [Saves](#saves). |
 | `buttons` | table of tables | Where each system's buttons are; see [Buttons](#buttons). |
+| `control` | string | `game1` (default): the engine serves [`org.hearth.Game1`](dbus/org.hearth.Game1.xml). `none`: it is a program that knows nothing of Hearth; see [Programs that know nothing of Hearth](#programs-that-know-nothing-of-hearth). |
 
 | Placeholder | Value |
 |---|---|
@@ -213,8 +214,64 @@ cursor, layouts and touch shortcuts must be off, with `--option` and
 `--button <position>=none`.
 
 Unknown keys and placeholders are errors: the shell refuses the manifest and
-logs why. Every v1 engine implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
+logs why. Every engine Hearth ships implements [`org.hearth.Game1`](dbus/org.hearth.Game1.xml)
 and reads controllers as described in [engine input](engine-input.md).
+
+## Player engines
+
+In developer mode the player adds engines of their own
+([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md#player-engines),
+[ADR 0061](../docs/adr/0061-what-a-player-engine-may-declare.md)). Each has its
+files and its manifest, `engine.toml`, in `/var/lib/hearth/engines/<id>/`:
+
+```toml
+format = 1
+id = "example-runner"
+name = "Example Runner"
+control = "none"
+import_dir = "user"
+systems = ["x-example"]
+exec = ["{engine_dir}/bin/runner", "--data={engine_data}", "--saves", "{save_dir}", "{content}"]
+
+[system.x-example]
+name = "Example System"
+extensions = ["exa"]
+```
+
+It takes the keys above but `install` and `prepare`, and these, which a manifest
+of Hearth cannot have:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `format` | integer | `1`. A larger value needs a newer Hearth. |
+| `id` | string | The engine id, 1 to 32 lowercase letters, digits and `-`. It is the name of the engine's directory, and not the id of an engine of Hearth. |
+| `name` | string | The name shown in developer settings, at most 60 characters. |
+| `network` | boolean | `false` by default. An engine that has `true` is refused until Hearth can give a game a network. |
+| `import_dir` | string | Optional. Where the files that the player imports for the engine go, a plain relative path under `{engine_data}`. |
+| `system` | table of tables | The systems that Hearth does not know, one table for each `x-` system of `systems`. |
+
+A declared system has an id of at most 32 characters that starts with `x-`, a
+`name` of at most 60, and `extensions`: those of its games, 1 to 16 lowercase
+letters and digits each, none of which Hearth uses. `systems` may also list
+systems that Hearth knows, except `native`.
+
+`exec` takes the placeholders above and two more. They can be a part of an
+argument, and an argument never starts with `{player}`:
+
+| Placeholder | Value |
+|---|---|
+| `{engine_dir}` | Absolute path of the engine's own files, read-only. The program, first in `exec`, is one of them. |
+| `{engine_data}` | Absolute directory for what the engine keeps whatever the game, `/var/lib/hearth/engine-data/<id>/`. Hearth never reads it. |
+
+Two player engines that declare one system or one extension are both refused.
+A system that Hearth knows is run by Hearth's engine unless the player chooses
+another.
+
+An engine brings the libraries it needs: those of the image can change with any
+update, but for [those that recipes count on](recipe-offers.txt). It starts the
+game it is given without a menu of its own, and reads controllers as described
+in [engine input](engine-input.md): one that needs a keyboard or a mouse cannot
+be used on Hearth.
 
 ## System ids
 
@@ -452,6 +509,7 @@ The shell drives game units through the `hearth-games` library.
    - `Environment`: `WAYLAND_DISPLAY=<absolute path of the security context
      socket>`, `HEARTH_GAME=<game id>`, `HEARTH_PROFILE=<profile id>`,
      `HEARTH_ENGINE=<engine id>`;
+   - `LogExtraFields=HEARTH_ENGINE=<engine id>`, for its journal entries;
    - the sandbox below.
 3. The engine listens on `$RUNTIME_DIRECTORY/game.sock`, then sends `READY=1`
    through `NOTIFY_SOCKET`. The start job therefore completes once the control
@@ -486,6 +544,22 @@ connection that they open for that alone; each process of the game opens its own
 besides, so the end of one says nothing of the game, which is gone when its unit
 has ended.
 
+### Programs that know nothing of Hearth
+
+The unit of an engine whose manifest has `control = "none"` differs in this:
+
+- It runs `/usr/bin/catatonit -- <exec>`. `catatonit` is PID 1 in place of the
+  program: it passes SIGTERM on and reaps the processes that end.
+- It is of `Type=exec`: there is no control socket, no `NOTIFY_SOCKET` and no
+  sign that the game is ready, but its first window.
+- `HEARTH_CONTROL=none` is in its environment, so that a shell that starts
+  again knows how to treat it without the manifest.
+- A pause is the freeze alone, and nothing is known of the save. A change of
+  settings waits for the next start.
+- An end that the shell asked for is a normal one, whatever the status. Any
+  other is a crash unless the status is 0: the [exit statuses](#exit-statuses)
+  mean nothing.
+
 ## Sandbox
 
 A game unit reaches only what it needs: it cannot open the compositor's main
@@ -513,11 +587,12 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `/var` | empty (`TemporaryFileSystem=`) but for a private `/var/tmp` and the entries of this table that lie in it: the journal and the core dumps, which the player's user can read, are hidden |
 | Content file | read-only (`BindReadOnlyPaths=`) |
 | `{save_dir}` | read-write (`BindPaths=`) |
+| `{engine_dir}`, `{engine_data}` | of its own engine only, for a game of a player engine: read-only (`BindReadOnlyPaths=`) and read-write (`BindPaths=`) |
 | `/run/media`, the mounted USB drives | none, but for an app whose recipe has `drives`: read-only, in `/run/hearth/drives` (`BindReadOnlyPaths=`). A drive plugged in later comes there too, with the options of its mount, which are read-only |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
-| Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`). A game of `pc` or `native` may also create `AF_NETLINK` sockets, without which Proton and SDL see no controller, and `AF_INET` and `AF_INET6` ones, which reach only the local address of its own network: Windows programs talk to each other through it |
+| Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`). A game of `pc`, of `native` or of a player engine may also create `AF_NETLINK` sockets, without which Proton and SDL see no controller, and `AF_INET` and `AF_INET6` ones, which reach only the local address of its own network: Windows programs talk to each other through it |
 | Home directory | none (`ProtectHome=tmpfs`) |
 | Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 
@@ -535,6 +610,7 @@ gets its control socket reconnected; a frozen one is thawed for as long as it
 takes to reconnect and call `Pause`, then frozen again. A running unit whose
 engine reports `State` `paused`, left by a shell that ended between `Pause`
 and the freeze, is paused again and frozen; so is one whose engine does not
-answer `State` within 2 s. A unit that cannot be
+answer `State` within 2 s. A unit with `HEARTH_CONTROL=none` is left as it is
+found, running or frozen. A unit that cannot be
 recovered is stopped. Security context sockets of units that are gone are
 deleted. The compositor resends `game_mapped` and `foreground` on bind.

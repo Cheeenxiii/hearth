@@ -3106,6 +3106,7 @@ fn system(system: SystemId) -> ffi::System {
         SystemId::Psp => ffi::System::PlayStationPortable,
         SystemId::Pc => ffi::System::Pc,
         SystemId::Native => ffi::System::Native,
+        SystemId::Declared(_) => ffi::System::Declared,
     }
 }
 

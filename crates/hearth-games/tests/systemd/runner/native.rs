@@ -6,12 +6,12 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use hearth_games::{
-    App, Engine, Engines, Error, Exit, Game, GameId, Launch, PictureSettings, Preparation,
-    SystemId, Termination,
+    App, Engine, Engines, Error, Exit, Game, GameId, Launch, PausedSave, PictureSettings,
+    Preparation, SystemId, Termination,
 };
 
 use super::windows::{ENGINES_DIR, PLAY_LIMIT, START_LIMIT, wait_for};
-use super::{Outcome, Run, fail, program_settings, within};
+use super::{Outcome, Run, fail, finds_all, program_settings, within};
 
 /// What the image offers to programs.
 const OFFERS: &str = include_str!("../../../../../protocols/recipe-offers.txt");
@@ -40,7 +40,8 @@ impl Run {
                 let played = save_dir.join("program/played");
                 let paused = async {
                     wait_for(&played).await?;
-                    self.freeze_and_resume(&game, &played).await
+                    self.freeze_and_resume(&game, &played, PausedSave::Written)
+                        .await
                 }
                 .await;
                 self.record("native-pause", paused);
@@ -159,14 +160,4 @@ fn install(content_dir: &Path, program: &str) -> std::io::Result<()> {
     )?;
     fs::write(program_dir.join("program"), program)?;
     fs::set_permissions(program_dir.join("program"), Permissions::from_mode(0o755))
-}
-
-/// Fails with what the program found wrong, one fault a line.
-async fn finds_all(faults: &Path) -> Outcome {
-    wait_for(faults).await?;
-    let faults = fs::read_to_string(faults).map_err(fail)?;
-    match faults.trim() {
-        "" => Ok(()),
-        faults => Err(faults.replace('\n', "; ")),
-    }
 }

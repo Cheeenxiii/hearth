@@ -156,8 +156,8 @@ fn check_engine(name: &str, recipe: &Recipe, manifest: &str, multitaps: bool) ->
     let engine = Engine::parse(name, manifest)?;
     let mut expected: Vec<SystemId> = recipe.systems.clone();
     let mut actual: Vec<SystemId> = engine.systems().to_vec();
-    expected.sort_by_key(|system| system.as_str());
-    actual.sort_by_key(|system| system.as_str());
+    expected.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    actual.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     ensure!(
         expected == actual,
         "the manifest runs systems {actual:?}, the recipe {expected:?}"

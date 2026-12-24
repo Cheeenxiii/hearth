@@ -2,6 +2,7 @@
 
 mod installation;
 mod native;
+mod player;
 mod windows;
 
 use std::collections::HashMap;
@@ -29,7 +30,7 @@ use crate::engine::{CACHE_FILE, PAUSE_RECEIVED, REPORT, SETTINGS_RECEIVED, TRACK
 const ENGINE_ID: &str = "probe";
 
 /// The engines that `level2` runs games on.
-pub const ENGINE_IDS: [&str; 2] = [ENGINE_ID, "native"];
+pub const ENGINE_IDS: [&str; 3] = [ENGINE_ID, "native", player::ENGINE_ID];
 
 /// The profile every game starts for, also when another process starts it.
 const PROFILE: &str = "936da01f9abd4d9d80c702af85c822a8";
@@ -341,6 +342,7 @@ pub fn run(player_data: PathBuf, windows_game: Option<&Path>) -> anyhow::Result<
         run.cancelled_start().await;
         run.recovery().await;
         run.installations().await;
+        run.player_engines().await;
         run.native_programs(windows_game.is_some()).await;
         if let Some(program) = windows_game {
             run.windows_games(program).await;
@@ -1232,4 +1234,14 @@ async fn pause_engine(unit: &str) -> Outcome {
         .pause()
         .await
         .map_err(fail)
+}
+
+/// Fails with what the program found wrong, one fault a line.
+async fn finds_all(faults: &Path) -> Outcome {
+    windows::wait_for(faults).await?;
+    let faults = fs::read_to_string(faults).map_err(fail)?;
+    match faults.trim() {
+        "" => Ok(()),
+        faults => Err(faults.replace('\n', "; ")),
+    }
 }

@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use futures_util::future::{self, Either};
 
 use crate::games::{AbandonedUnit, Error, Games, Result, absolute_utf8};
-use crate::manifest::InstallerKind;
+use crate::manifest::{Control, InstallerKind};
 use crate::unit::{InstallationPlan, Termination, UnitName, address_families, installer_path};
 use crate::{Engine, Exit, SystemId};
 
@@ -258,7 +258,9 @@ impl Games {
         let properties = plan.properties();
         let mut abandoned = AbandonedUnit::new(self, unit);
         let run = async {
-            let handle = self.start_unit(unit, &properties, None).await?;
+            let handle = self
+                .start_unit(unit, &properties, Control::Game1, None)
+                .await?;
             let mut texts = pin!(handle.status_texts().await?);
             let mut ended = pin!(handle.ended());
             loop {

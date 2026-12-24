@@ -74,7 +74,9 @@ impl Run {
                     Err("no message came back through the local address".to_owned())
                 };
                 self.record("windows-loopback", loopback);
-                let paused = self.freeze_and_resume(&game, &files.data("played")).await;
+                let paused = self
+                    .freeze_and_resume(&game, &files.data("played"), PausedSave::Written)
+                    .await;
                 self.record("windows-pause", paused);
                 let stopped = self.stop_normally(&game).await;
                 self.record("windows-stop", stopped);
@@ -140,10 +142,15 @@ impl Run {
     }
 
     /// The freeze is the pause of a program: it plays no further, then goes on. It writes to
-    /// the file `played` as it plays.
-    pub(super) async fn freeze_and_resume(&self, game: &Game, played: &Path) -> Outcome {
+    /// the file `played` as it plays. The pause reports `save`.
+    pub(super) async fn freeze_and_resume(
+        &self,
+        game: &Game,
+        played: &Path,
+        save: PausedSave,
+    ) -> Outcome {
         let ticks = || Ok::<_, String>(fs::metadata(played).map_err(fail)?.len());
-        self.pause_with(game, PausedSave::Written).await?;
+        self.pause_with(game, save).await?;
         self.expect_state(game, GameState::Frozen).await?;
         let paused_at = ticks()?;
         async_io::Timer::after(Duration::from_secs(2)).await;

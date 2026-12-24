@@ -1,0 +1,10 @@
+format = 1
+id = "runner"
+name = "Runner of the checks"
+control = "none"
+systems = ["x-example"]
+exec = ["{engine_dir}/bin/run", "--data={engine_data}", "{save_dir}", "{content}"]
+
+[system.x-example]
+name = "Example System"
+extensions = ["exa"]
