@@ -1,6 +1,8 @@
-//! The `TextEntryView` QObject, implemented in `crate::text_view`.
+//! The `TextEntryView` QObject, implemented in `crate::text_entry::view`.
 
-use crate::text_view::TextEntryViewRust;
+#![allow(unsafe_code)]
+
+use crate::text_entry::view::TextEntryViewRust;
 
 #[cxx_qt::bridge]
 pub mod ffi {
@@ -28,19 +30,6 @@ pub mod ffi {
     // The enums are reached in QML as `TextEntryView.<value>`; value names
     // are unique across them.
 
-    /// What text entry asks for.
-    #[qenum(TextEntryView)]
-    enum Subject {
-        Name,
-        Password,
-        /// Of the network to join.
-        NetworkPassword,
-        /// The same, after a wrong one.
-        WrongPassword,
-        /// Of a network that does not show it.
-        NetworkName,
-    }
-
     /// The faces of the keyboard, whose values are indexes in `faces`.
     #[qenum(TextEntryView)]
     enum Face {
@@ -63,6 +52,15 @@ pub mod ffi {
         RevealKey,
     }
 
+    /// What a finger does.
+    #[qenum(TextEntryView)]
+    enum TouchPhase {
+        TouchDown,
+        TouchMoved,
+        TouchUp,
+        TouchCancelled,
+    }
+
     #[qenum(TextEntryView)]
     enum Shift {
         ShiftOff,
@@ -79,7 +77,6 @@ pub mod ffi {
         #[qml_element]
         #[qml_uncreatable]
         #[qproperty(bool, open, READ = open, NOTIFY = open_changed)]
-        #[qproperty(Subject, subject, READ = subject, NOTIFY = subject_changed)]
         #[qproperty(QList_QVariant, faces, READ = faces, NOTIFY = faces_changed)]
         #[qproperty(QList_QVariant, labels, READ = labels, NOTIFY = labels_changed)]
         #[qproperty(Face, face, READ = face, NOTIFY = face_changed)]
@@ -95,14 +92,13 @@ pub mod ffi {
         #[qproperty(i32, variants_chosen, READ = variants_chosen, NOTIFY = variants_chosen_changed)]
         #[qproperty(bool, ready, READ = ready, NOTIFY = ready_changed)]
         #[qproperty(bool, empty, READ = empty, NOTIFY = empty_changed)]
-        #[qproperty(i32, minimum, READ = minimum, NOTIFY = subject_changed)]
-        #[qproperty(bool, password, READ = password, NOTIFY = subject_changed)]
+        #[qproperty(i32, minimum, READ = minimum, NOTIFY = minimum_changed)]
+        #[qproperty(bool, password, READ = password, NOTIFY = password_changed)]
         #[qproperty(bool, revealed, READ = revealed, NOTIFY = revealed_changed)]
         #[qproperty(bool, touch, READ = touch, NOTIFY = touch_changed)]
         type TextEntryView = super::TextEntryViewRust;
 
         fn open(self: &TextEntryView) -> bool;
-        fn subject(self: &TextEntryView) -> Subject;
         /// The faces of the keyboard: small letters, capitals, symbols. They
         /// stay the same while text entry is open, so that a change of face
         /// costs no more than showing another. A face is a list of keys, each
@@ -148,7 +144,9 @@ pub mod ffi {
         #[qsignal]
         fn open_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
-        fn subject_changed(self: Pin<&mut TextEntryView>);
+        fn minimum_changed(self: Pin<&mut TextEntryView>);
+        #[qsignal]
+        fn password_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
         fn faces_changed(self: Pin<&mut TextEntryView>);
         #[qsignal]
@@ -182,4 +180,4 @@ pub mod ffi {
     }
 }
 
-pub use ffi::TextEntryView;
+pub use ffi::{TextEntryView, TouchPhase};

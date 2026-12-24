@@ -24,6 +24,7 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
+use hearth_design::text_entry::{self, Phase, TextEntryView};
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
@@ -50,7 +51,6 @@ use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
 use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
-use crate::state::text_entry::{self, Phase};
 use crate::state::{
     self, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
     ControllerEvent, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited, Effect,
@@ -58,10 +58,9 @@ use crate::state::{
     Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
     NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
     ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
-    SystemButton, UpdateStep, Warning,
+    SystemButton, TextSubject, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
-use crate::text_view::{self, TextEntryView};
 use crate::updates::{self, Failure};
 use hearth_system::service;
 
@@ -104,7 +103,7 @@ pub struct ShellControllerRust {
 impl ShellControllerRust {
     fn publish_text_entry(&mut self) {
         if let Some(view) = self.text_entry.as_mut() {
-            view.publish(self.shell.text_entry());
+            view.publish(self.shell.text_entry().map(|(_, entry)| entry));
         }
     }
 }
@@ -203,7 +202,11 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 103] = [
+        let changes: [(bool, Notify); 104] = [
+            (
+                before.text_subject != after.text_subject,
+                Self::text_subject_changed,
+            ),
             (
                 before.confirms_right != after.confirms_right,
                 Self::confirms_right_changed,
@@ -931,7 +934,7 @@ impl ShellController {
         let Some((_, entry)) = self.shell.text_entry() else {
             return;
         };
-        let index = text_view::char_index(&entry.text(), position);
+        let index = text_entry::char_index(&entry.text(), position);
         self.handle_now(Input::Typing(text_entry::Input::PlaceCaret(index)));
     }
 
@@ -1824,6 +1827,10 @@ impl ShellController {
         self.view.fill_screen
     }
 
+    pub(crate) fn text_subject(&self) -> ffi::TextSubject {
+        self.view.text_subject.unwrap_or(ffi::TextSubject::NameText)
+    }
+
     pub(crate) fn confirm_choice(&self) -> ffi::ConfirmChoice {
         self.view.confirm_choice
     }
@@ -2005,6 +2012,8 @@ struct View {
     surround: ffi::Surround,
     fill_screen: bool,
     confirm_choice: ffi::ConfirmChoice,
+    /// What text entry asks for; none while it is closed.
+    text_subject: Option<ffi::TextSubject>,
     buttons_in_games: ffi::ButtonLayout,
     interface_sounds: bool,
     keyboard_layout: &'static str,
@@ -2665,6 +2674,7 @@ impl View {
             surround: surround(preferences.picture.surround),
             fill_screen: preferences.picture.fill_screen,
             confirm_choice: confirm_choice(preferences.confirm_button),
+            text_subject: shell.text_entry().map(|(subject, _)| text_subject(subject)),
             buttons_in_games: button_layout(preferences.buttons_in_games),
             interface_sounds: preferences.interface_sounds,
             keyboard_layout: shell.arrangement().name(),
@@ -2685,11 +2695,13 @@ impl View {
     /// This view as it follows `before`: what a menu, an options panel, a
     /// dialog, a profile's page, the Import screen, the critical battery
     /// dialog, the no-controller layer or the level indicator shows stands from
-    /// its end until the next one, since it is still fading out.
+    /// its end until the next one, since it is still fading out; and so does what
+    /// text entry asks for.
     fn after(mut self, before: &Self) -> Self {
         if self.dialog_target < 0 {
             self.dialog_target = before.dialog_target;
         }
+        self.text_subject = self.text_subject.or(before.text_subject);
         self.profiles = self.profiles.after(&before.profiles);
         if self.screen != ffi::Screen::QuickAccess {
             self.menu_entries.clone_from(&before.menu_entries);
@@ -2991,6 +3003,16 @@ fn ffi_light(light: Light) -> ffi::DisplayLight {
         Light::Lit => ffi::DisplayLight::Lit,
         Light::Dimmed => ffi::DisplayLight::Dimmed,
         Light::Off => ffi::DisplayLight::Off,
+    }
+}
+
+fn text_subject(subject: TextSubject) -> ffi::TextSubject {
+    match subject {
+        TextSubject::Name => ffi::TextSubject::NameText,
+        TextSubject::Password => ffi::TextSubject::PasswordText,
+        TextSubject::NetworkPassword => ffi::TextSubject::NetworkPasswordText,
+        TextSubject::WrongPassword => ffi::TextSubject::WrongPasswordText,
+        TextSubject::NetworkName => ffi::TextSubject::NetworkNameText,
     }
 }
 

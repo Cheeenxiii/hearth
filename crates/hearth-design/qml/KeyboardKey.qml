@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // A key of the on-screen keyboard. Lit (pressed or focused) it inverts at
 // once, and fades back.

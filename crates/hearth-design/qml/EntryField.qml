@@ -1,6 +1,5 @@
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // The field of text entry: one line that scrolls to keep the caret in
 // sight. It holds no text of its own; a touch asks for the caret.

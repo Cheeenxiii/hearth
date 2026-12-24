@@ -57,5 +57,6 @@ opt-level = 3
 # The test of the navigation graph walks hundreds of thousands of states of the
 # shell.
 [profile.test.package]
+hearth-design.opt-level = 3
 hearth-library.opt-level = 3
 hearth-shell.opt-level = 3

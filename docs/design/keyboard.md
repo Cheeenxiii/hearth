@@ -1,6 +1,6 @@
 # On-screen keyboard
 
-One keyboard for touch and controller, drawn by the shell ([ADR 0035](../adr/0035-on-screen-keyboard.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. Later it also shows alone over a PC program ([Over a program](#over-a-program)).
+One keyboard for touch and controller, drawn by the shell ([ADR 0035](../adr/0035-on-screen-keyboard.md)) and, for their own fields, by the applications made with the interface library ([ADR 0042](../adr/0042-a-shared-interface-library.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. Later it also shows alone over a PC program ([Over a program](#over-a-program)).
 
 Three rules decide the rest:
 

@@ -33,6 +33,14 @@ impl Arrangement {
         }
     }
 
+    pub(super) fn next(self) -> Self {
+        match self {
+            Self::Qwerty => Self::Azerty,
+            Self::Azerty => Self::Qwertz,
+            Self::Qwertz => Self::Qwerty,
+        }
+    }
+
     /// What players call it, in every language.
     pub fn name(self) -> &'static str {
         match self {

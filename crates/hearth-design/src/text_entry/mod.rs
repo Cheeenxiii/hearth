@@ -16,14 +16,16 @@ mod keys;
 #[cfg(test)]
 mod tests;
 mod text;
+pub(crate) mod view;
 
 use std::fmt;
 
-use super::settings::cycle;
-use super::{Action, Direction, Repeat};
+use crate::navigation::{Direction, Repeat};
 use text::Text;
 
+pub use crate::text_entry_bridge::{TextEntryView, TouchPhase};
 pub use keys::{Arrangement, COLUMNS, Face, Key, Page, Placed, ROWS};
+pub use view::char_index;
 
 /// The last character typed in a password shows for this long.
 pub const PASSWORD_REVEAL_MS: u64 = 1000;
@@ -73,12 +75,29 @@ pub enum Charset {
     PrintableAscii,
 }
 
+/// A button of a controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Button {
+    Move(Direction),
+    Accept,
+    Back,
+    /// The left face button.
+    Context,
+    /// The top face button.
+    Action,
+    /// ≡.
+    Option,
+    L1,
+    R1,
+    L2,
+    R2,
+}
+
 /// Something that happened, in the order it happened.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Input {
-    /// A button of a controller, HOME excepted.
-    Pressed(Action),
-    Released(Action),
+    Pressed(Button),
+    Released(Button),
     /// A finger on the keyboard, whose sides are 0 and 1. Outside it, the
     /// nearest key counts.
     Touch {
@@ -165,7 +184,7 @@ impl fmt::Debug for Variants {
 
 impl Input {
     /// Whether the player acts, rather than lets go or time passes.
-    pub(super) fn is_press(self) -> bool {
+    pub fn is_press(self) -> bool {
         match self {
             Self::Pressed(_) | Self::PlaceCaret(_) | Self::Typed(_) | Self::Done | Self::Cancel => {
                 true
@@ -178,15 +197,15 @@ impl Input {
 }
 
 /// The key that a button presses, wherever the focus is.
-fn key_of(action: Action) -> Option<Key> {
-    match action {
-        Action::Context => Some(Key::Backspace),
-        Action::Action => Some(Key::Space),
-        Action::Option => Some(Key::Done),
-        Action::L1 => Some(Key::Left),
-        Action::R1 => Some(Key::Right),
-        Action::L2 => Some(Key::Shift),
-        Action::R2 => Some(Key::Page),
+fn key_of(button: Button) -> Option<Key> {
+    match button {
+        Button::Context => Some(Key::Backspace),
+        Button::Action => Some(Key::Space),
+        Button::Option => Some(Key::Done),
+        Button::L1 => Some(Key::Left),
+        Button::R1 => Some(Key::Right),
+        Button::L2 => Some(Key::Shift),
+        Button::R2 => Some(Key::Page),
         _ => None,
     }
 }
@@ -277,7 +296,7 @@ impl Variants {
 /// What holds a key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Source {
-    Button(Action),
+    Button(Button),
     Finger(i32),
     Hardware(Edit),
 }
@@ -502,7 +521,7 @@ impl TextEntry {
     /// When the main loop must send the next `Tick`, if ever.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         [
-            self.held.map(|held| held.repeat.next_ms),
+            self.held.map(|held| held.repeat.next_ms()),
             self.last_typed.map(|last| last.until_ms),
         ]
         .into_iter()
@@ -563,11 +582,11 @@ impl TextEntry {
         }
     }
 
-    fn press_button(&mut self, button: Action) -> Reply {
+    fn press_button(&mut self, button: Button) -> Reply {
         self.held = None;
         let focus_hidden = std::mem::replace(&mut self.touch_last, false);
         let source = Source::Button(button);
-        if let Some(direction) = button.direction() {
+        if let Button::Move(direction) = button {
             // A focus that did not show is shown before it moves.
             if (focus_hidden && self.open.is_none()) || self.step(direction) {
                 self.hold(source, Does::Move(direction));
@@ -577,11 +596,11 @@ impl TextEntry {
         }
         if self.open.is_some() {
             return match button {
-                Action::Accept => {
+                Button::Accept => {
                     self.take_variant();
                     Reply::Nothing
                 }
-                Action::Back => {
+                Button::Back => {
                     self.open = None;
                     Reply::Nothing
                 }
@@ -589,9 +608,9 @@ impl TextEntry {
             };
         }
         let key = match button {
-            Action::Back => return Reply::Cancelled,
-            Action::Accept if focus_hidden => return Reply::Nothing,
-            Action::Accept => self.focus().map(|index| self.keys[index]),
+            Button::Back => return Reply::Cancelled,
+            Button::Accept if focus_hidden => return Reply::Nothing,
+            Button::Accept => self.focus().map(|index| self.keys[index]),
             _ => self
                 .keys
                 .iter()
@@ -682,7 +701,7 @@ impl TextEntry {
                 Reply::Nothing
             }
             Key::Arrangement => {
-                cycle(&mut self.arrangement, &Arrangement::ALL, true);
+                self.arrangement = self.arrangement.next();
                 self.keys = keys::layout(self.arrangement, self.page, self.is_password());
                 Reply::Arranged(self.arrangement)
             }

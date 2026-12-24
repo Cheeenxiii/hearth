@@ -28,6 +28,5 @@ pub mod settings;
 pub mod sounds;
 pub mod state;
 pub mod supervisor;
-pub mod text_view;
 pub mod updates;
 pub mod upower;

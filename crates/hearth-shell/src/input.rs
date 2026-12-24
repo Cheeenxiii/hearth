@@ -5,7 +5,8 @@
 //! Keyboards that InputPlumber does not manage reach the focused shell
 //! window as ordinary key events and navigate the same way.
 
-use crate::state::text_entry::{self, Edit};
+use hearth_design::text_entry::{self, Edit};
+
 use crate::state::{Action, Input, Level, LevelKey};
 
 pub use crate::bridge::input::{DisplayInfo, GameButton, Key, ShellAction, SystemKey};

@@ -6,13 +6,13 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use hearth_design::text_entry::Arrangement;
 use hearth_games::{ButtonLayout, ButtonPlaces, GameId, Picture, PictureSettings, Surround};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::files;
-use crate::state::text_entry::Arrangement;
 use crate::state::{Key, Memory, Mode};
 
 /// Everything the console keeps for the player beside games and saves.

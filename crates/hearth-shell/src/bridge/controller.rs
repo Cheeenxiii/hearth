@@ -49,8 +49,14 @@ pub mod ffi {
     // SAFETY: the QObject of the text entry bridge, declared with its header.
     #[namespace = "hearth"]
     unsafe extern "C++" {
-        include!("hearth-shell/src/bridge/text_entry.cxxqt.h");
-        type TextEntryView = crate::bridge::text_entry::TextEntryView;
+        include!("hearth-design/src/text_entry_bridge.cxxqt.h");
+        type TextEntryView = hearth_design::text_entry::TextEntryView;
+    }
+
+    // SAFETY: an enum of the same bridge, which its header puts in no namespace.
+    unsafe extern "C++" {
+        include!("hearth-design/src/text_entry_bridge.cxxqt.h");
+        type TouchPhase = hearth_design::text_entry::TouchPhase;
     }
 
     // SAFETY: the factory is defined in cpp/shell_host.cpp with this
@@ -672,14 +678,18 @@ pub mod ffi {
         BrightnessLevel,
     }
 
-    /// What a finger does on the on-screen keyboard.
+    /// What text entry asks for.
     #[qenum]
     #[namespace = "hearth::Shell"]
-    enum TouchPhase {
-        TouchDown,
-        TouchMoved,
-        TouchUp,
-        TouchCancelled,
+    enum TextSubject {
+        NameText,
+        PasswordText,
+        /// The password of the network to join.
+        NetworkPasswordText,
+        /// The same, after a wrong one.
+        WrongPasswordText,
+        /// The name of a network that does not show it.
+        NetworkNameText,
     }
 
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
@@ -848,6 +858,7 @@ pub mod ffi {
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(TextSubject, text_subject, READ = text_subject, NOTIFY = text_subject_changed)]
         #[qproperty(ConfirmChoice, confirm_choice, READ = confirm_choice, NOTIFY = confirm_choice_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
@@ -1213,6 +1224,7 @@ pub mod ffi {
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
         /// Which button confirms, as the player chose it.
+        fn text_subject(self: &ShellController) -> TextSubject;
         fn confirm_choice(self: &ShellController) -> ConfirmChoice;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
@@ -1394,6 +1406,8 @@ pub mod ffi {
         fn button_labels_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn confirms_right_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn text_subject_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn confirm_choice_changed(self: Pin<&mut ShellController>);
         #[qsignal]

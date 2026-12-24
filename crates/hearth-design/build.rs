@@ -1,5 +1,5 @@
 //! Builds the `Hearth.Design` QML module, with the bridge of `Icons`,
-//! `Glyphs` and `Controller`, and exports it to the crates that depend on this one.
+//! `Glyphs`, `Controller` and `TextEntryView`, and exports it to the crates that depend on this one.
 //!
 //! Qt is found through qmake: `QMAKE`, or `qmake6` or `qmake` on `PATH`.
 
@@ -34,13 +34,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/DialogCard.qml")
         .qml_file("qml/DialogButtons.qml")
         .qml_file("qml/DialogLayer.qml")
-        .qml_file("qml/BootScene.qml");
+        .qml_file("qml/BootScene.qml")
+        .qml_file("qml/FocusRing.qml")
+        .qml_file("qml/Keyboard.qml")
+        .qml_file("qml/KeyboardKey.qml")
+        .qml_file("qml/KeyGlyph.qml")
+        .qml_file("qml/EntryField.qml");
     CxxQtBuilder::new_qml_module(module)
         // The crate has no C++ header. cxx-qt-build would watch the whole crate for
         // some, and writes `.qmlls.ini` there, so the second build would start over.
         .crate_include_root(None)
         .qt_module("Quick")
         .file("src/bridge.rs")
+        .file("src/text_entry_bridge.rs")
         .build()
         .export();
     println!("cargo:rerun-if-changed=qml");

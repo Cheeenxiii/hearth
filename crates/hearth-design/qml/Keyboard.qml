@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Hearth.Design
-import Hearth.Shell
 
 // The on-screen keyboard: twelve columns by five rows of equal shares, a
 // key covering one or more, the gap inside each share.
@@ -15,6 +14,12 @@ Item {
     required property int buttonLabels
     // Whether the keyboard shows its focus: no layer is over it.
     required property bool active
+
+    // What a key that is not a character reads, empty for one with an icon:
+    // word(kind, label, symbols).
+    required property var word
+    // Its spoken name: spokenName(kind, label, shift, symbols, revealed).
+    required property var spokenName
 
     // A finger at a point of the keyboard, whose sides are 0 and 1.
     signal touched(int finger, int phase, real x, real y)
@@ -94,14 +99,14 @@ Item {
                         kind: modelData.kind
                         character: label
                         icon: root.icon(kind)
-                        word: Strings.keyWord(kind, label, face.index === TextEntryView.SymbolsFace)
+                        word: root.word(kind, label, face.index === TextEntryView.SymbolsFace)
                         ready: kind === TextEntryView.DoneKey ? root.entry.ready : modelData.allowed
                         showsGlyph: !root.entry.touch
                         // A locked Shift stays down.
                         lit: face.shown && (index === root.focusedKey || root.entry.pressed.includes(index) || kind === TextEntryView.ShiftKey && root.entry.shift === TextEntryView.ShiftLock)
 
                         Accessible.role: Accessible.Button
-                        Accessible.name: kind === TextEntryView.CharacterKey ? character : Strings.keyName(kind, label, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
+                        Accessible.name: kind === TextEntryView.CharacterKey ? character : root.spokenName(kind, label, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
                         Accessible.ignored: !face.shown
                     }
                 }
@@ -181,9 +186,9 @@ Item {
         anchors.fill: parent
         anchors.margins: -slop
         mouseEnabled: false
-        onPressed: points => forward(points, Shell.TouchDown)
-        onUpdated: points => forward(points, Shell.TouchMoved)
-        onReleased: points => forward(points, Shell.TouchUp)
-        onCanceled: points => forward(points, Shell.TouchCancelled)
+        onPressed: points => forward(points, TextEntryView.TouchDown)
+        onUpdated: points => forward(points, TextEntryView.TouchMoved)
+        onReleased: points => forward(points, TextEntryView.TouchUp)
+        onCanceled: points => forward(points, TextEntryView.TouchCancelled)
     }
 }

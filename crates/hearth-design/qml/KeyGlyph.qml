@@ -1,5 +1,4 @@
 import Hearth.Design
-import Hearth.Shell
 
 // The controller button that presses a key of the on-screen keyboard; no
 // drawing for a key without a button.
