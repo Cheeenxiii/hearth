@@ -305,7 +305,7 @@ Hints: B Back.
 T6 Dialog over the panel or page that opened it. Milestone: Library and import.
 
 - Art, title "Remove <title>?", subtitle the size on the console.
-- Body: "The game will be deleted from the console. Its save is kept and comes back if you import the game again." With two profiles or more, the second sentence is "Every player's save is kept and comes back if you import the game again."
+- Body: "The game will be deleted from the console. Its save is kept and comes back if you add the game again." With two profiles or more, the second sentence is "Every player's save is kept and comes back if you add the game again." For an app: "The app will be deleted from the console. Its data is kept and comes back if you install the app again.", or "Every player's data is kept and comes back if you install the app again."
 - Buttons: Cancel (focused), Remove.
 - Remove deletes the game's files and its library entry, not its saves (kept by profile and game id), nor any profile's history of it. The dialog, the game details page and the game options panel close together; the tile disappears and focus follows [stable focus](navigation.md#navigation-stack) on the grid or row. Opened from Settings > Storage, only the dialog closes and the list follows stable focus. No notice on success; on failure: notice "<title> couldn't be removed", 6 s.
 - Not offered for a game whose [drive](#games-drives) is not connected, nor for a suspended or [closing](navigation.md#end-of-a-game) game: game options and game details have no Remove entry for it, and Settings > Storage greys its row ([Storage](#storage)).

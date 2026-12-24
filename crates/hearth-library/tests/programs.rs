@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use hearth_games::{GameId, Packed, SystemId, Unpacking};
 use hearth_library::{
@@ -694,6 +694,24 @@ fn an_update_cannot_make_a_game_an_app() -> TestResult {
     assert_eq!(place.refusal()?, None);
     place.write(&[quest()?], "type = \"app\"", &[])?;
     assert_eq!(place.refusal()?, Some(Reason::NotInstalled));
+    Ok(())
+}
+
+#[test]
+fn an_app_keeps_when_it_was_opened_and_no_play_time() -> TestResult {
+    for (kind, played) in [("game", 60), ("app", 0)] {
+        let place = Place::new()?;
+        place.write(&[quest()?], &format!("type = \"{kind}\""), &[])?;
+        let program = place.install(&[])?.map_err(|error| format!("{error:?}"))?;
+        let player = place.library.create_profile("cat")?.id;
+        let ended = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let minute = Duration::from_secs(60);
+        let library = &place.library;
+        let play = library.record_session(&player, &program.id, ended, minute)?;
+        let play = play.ok_or("not recorded")?;
+        assert_eq!(play.play_time, Duration::from_secs(played), "{kind}");
+        assert_eq!(play.last_played, Some(ended), "{kind}");
+    }
     Ok(())
 }
 

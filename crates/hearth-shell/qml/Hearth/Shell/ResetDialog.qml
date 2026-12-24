@@ -12,6 +12,13 @@ DialogTemplate {
     required property int focusIndex
     readonly property string loss: {
         const games = shell.libraryGames;
+        const apps = shell.libraryApps;
+        if (games > 0 && apps > 0)
+            //: %Ln counts the games and the apps on the console together.
+            return qsTr("%Ln games and apps, the settings and every profile with its saves and data will be erased. This can't be undone.", "", games + apps);
+        if (apps > 0)
+            //: %Ln is the number of apps on the console.
+            return qsTr("%Ln apps, the settings and every profile with its data will be erased. This can't be undone.", "", apps);
         if (games === 0)
             return qsTr("Profiles, saves and settings will be erased. This can't be undone.");
         //: %Ln is the number of games on the console.

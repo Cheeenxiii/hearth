@@ -188,12 +188,10 @@ const GAPS: [(&str, &str); 10] = [
     (IMPORT_STORAGE_FULL, "row:Manage storage"),
 ];
 /// Buttons of the implemented nodes that the shell does not take yet.
-const BUTTON_GAPS: [(&str, &str); 15] = [
+const BUTTON_GAPS: [(&str, &str); 13] = [
     (LANGUAGE, "L2"),
     (LANGUAGE, "R2"),
     (HOME_LIBRARY, "Y"),
-    (HOME_LIBRARY, "L1"),
-    (HOME_LIBRARY, "R1"),
     (HOME_LIBRARY, "L2"),
     (HOME_LIBRARY, "R2"),
     (IMPORT_DONE, "L2"),
@@ -3906,13 +3904,7 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
         }
         HomeView::Library => (
             HOME_LIBRARY,
-            shell
-                .library
-                .rows()
-                .iter()
-                .copied()
-                .map(Element::game)
-                .collect(),
+            shell.in_tab().into_iter().map(Element::game).collect(),
             shell.home.library_focus,
         ),
     }

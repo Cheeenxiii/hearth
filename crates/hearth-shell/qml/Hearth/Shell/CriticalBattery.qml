@@ -12,12 +12,13 @@ SystemDialog {
     required property bool here
     readonly property bool writes: shell.criticalRequest < 0
     readonly property bool sleeps: shell.criticalRequest === Shell.Sleep
+    readonly property bool overApp: shell.criticalOverGame && shell.titleIsApp(shell.suspendedGame)
     readonly property list<string> buttons: {
         if (writes)
             //: A button: closes the dialog of a battery almost empty.
             return [qsTr("OK")];
         //: A button: goes back to the game paused under the dialog.
-        const dismiss = shell.criticalOverGame ? qsTr("Keep playing") : Strings.cancel;
+        const dismiss = shell.criticalOverGame && !overApp ? qsTr("Keep playing") : Strings.cancel;
         return sleeps ? [qsTr("Sleep"), dismiss] : [dismiss, qsTr("Power off")];
     }
 
@@ -25,12 +26,18 @@ SystemDialog {
         if (writes)
             return qsTr("Connect the charger now.");
         const seconds = shell.criticalSeconds;
+        if (sleeps && overApp)
+            //: %1 is a number of seconds, which counts down from 60.
+            return qsTr("The app is paused. Connect the charger, or the console will sleep in %1 s.").arg(seconds);
         if (sleeps && shell.criticalOverGame)
             //: %1 is a number of seconds, which counts down from 60.
             return qsTr("The game is paused. Connect the charger, or the console will sleep in %1 s.").arg(seconds);
         if (sleeps)
             //: %1 is a number of seconds, which counts down from 60.
             return qsTr("Connect the charger, or the console will sleep in %1 s.").arg(seconds);
+        if (overApp)
+            //: %1 is a number of seconds, which counts down from 60.
+            return qsTr("The app is paused. Connect the charger, or the console will power off in %1 s.").arg(seconds);
         if (shell.criticalOverGame)
             //: %1 is a number of seconds, which counts down from 60.
             return qsTr("The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game's last save will be lost.").arg(seconds);

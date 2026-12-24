@@ -134,7 +134,7 @@ impl Library {
     }
 
     /// The row of the game at `index`.
-    pub fn row(&self, index: usize) -> Option<usize> {
+    fn row(&self, index: usize) -> Option<usize> {
         self.rows.iter().position(|&game| game == index)
     }
 
@@ -202,6 +202,15 @@ impl Library {
     /// Replaces the history of every game by that of another profile.
     pub fn set_history(&mut self, history: HashMap<GameId, Play>) {
         self.history = history;
+    }
+
+    /// The apps, the last opened first, then those the profile never opened.
+    /// Equal times keep the library's order.
+    pub fn apps_by_opening(&self) -> Vec<usize> {
+        let mut apps = self.rows.clone();
+        apps.retain(|&index| self.games[index].is_app());
+        apps.sort_by_key(|&index| Reverse(self.play(index).last_played));
+        apps
     }
 
     /// Every game, most recent activity first: its last play or the
@@ -394,10 +403,7 @@ pub(crate) mod tests {
         let new = titled(2, "metroid")?;
         assert_eq!(library.add(new.clone()), Some(1));
         assert_eq!(library.rows(), [0, 2, 1]);
-        assert_eq!(
-            (library.row(1), library.position(&new.id)),
-            (Some(2), Some(2))
-        );
+        assert_eq!(library.position(&new.id), Some(2));
         assert_eq!(library.add(new.clone()), None, "listed once");
         assert_eq!(library.len(), 3);
         let completed = Game {

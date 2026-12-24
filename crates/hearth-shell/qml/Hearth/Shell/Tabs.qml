@@ -15,6 +15,10 @@ Item {
     required property list<string> labels
     // The position of the active tab.
     required property int current
+    // Whether a finger opens a tab.
+    property bool takesTouch: false
+
+    signal tapped(int finger, int index)
 
     readonly property Item activeTab: tabs.count > 0 ? tabs.itemAt(current) : null
     readonly property real overflow: Math.max(0, row.width - viewport.width)
@@ -75,6 +79,12 @@ Item {
                         height: label.implicitHeight + 2 * root.metrics.tabPaddingY
                         radius: height / 2
                         color: active ? Tokens.bgElevated : "transparent"
+
+                        Tap {
+                            metrics: root.metrics
+                            enabled: root.takesTouch
+                            onTapped: point => root.tapped(point.id, tab.index)
+                        }
 
                         UiText {
                             id: label

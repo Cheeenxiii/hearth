@@ -3455,32 +3455,37 @@ mod tests {
 
     #[test]
     fn profiles_need_three_starts_of_the_game_and_its_save_after_each() {
-        let host = |pid, message| logged(GAME_UNIT, ENGINE_IDENTIFIER, pid, message);
-        let mut entries = after_boot(vec![]);
-        for pid in ["1200", "1300"] {
-            entries.extend([
-                launched(),
-                host(pid, ENGINE_STARTING),
-                host(pid, ENGINE_EXITING),
-            ]);
+        for (scenario, identifier, exiting) in [
+            (Scenario::Profiles, ENGINE_IDENTIFIER, ENGINE_EXITING),
+            (
+                Scenario::NativeGame,
+                NATIVE_ENGINE_IDENTIFIER,
+                PROGRAM_EXITING,
+            ),
+        ] {
+            let host = |pid, message| logged(GAME_UNIT, identifier, pid, message);
+            let mut entries = after_boot(vec![]);
+            for pid in ["1200", "1300"] {
+                entries.extend([launched(), host(pid, ENGINE_STARTING), host(pid, exiting)]);
+            }
+            entries.push(gamepad_done());
+            assert_eq!(verdict(scenario, &entries), Verdict::Pending);
+            entries.extend([launched(), host("1400", ENGINE_STARTING)]);
+            assert_eq!(verdict(scenario, &entries), Verdict::Passed);
+            let mut exited = entries.clone();
+            exited.push(host("1400", exiting));
+            assert!(matches!(
+                verdict(scenario, &exited),
+                Verdict::Failed(reason) if reason.contains("1400 exited during play")
+            ));
+            entries.extend([long_press(), host("1400", exiting)]);
+            assert_eq!(observe(&entries).play.check_power_off(3), None);
+            let unsaved = entries.iter().filter(|entry| {
+                entry.text("_PID") != Some("1200") || entry.text("MESSAGE") != Some(exiting)
+            });
+            let unsaved: Vec<Entry> = unsaved.cloned().collect();
+            assert!(observe(&unsaved).play.check_power_off(3).is_some());
         }
-        entries.push(gamepad_done());
-        assert_eq!(verdict(Scenario::Profiles, &entries), Verdict::Pending);
-        entries.extend([launched(), host("1400", ENGINE_STARTING)]);
-        assert_eq!(verdict(Scenario::Profiles, &entries), Verdict::Passed);
-        let mut exited = entries.clone();
-        exited.push(host("1400", ENGINE_EXITING));
-        assert!(matches!(
-            verdict(Scenario::Profiles, &exited),
-            Verdict::Failed(reason) if reason.contains("1400 exited during play")
-        ));
-        entries.extend([long_press(), host("1400", ENGINE_EXITING)]);
-        assert_eq!(observe(&entries).play.check_power_off(3), None);
-        let unsaved = entries.iter().filter(|entry| {
-            entry.text("_PID") != Some("1200") || entry.text("MESSAGE") != Some(ENGINE_EXITING)
-        });
-        let unsaved: Vec<Entry> = unsaved.cloned().collect();
-        assert!(observe(&unsaved).play.check_power_off(3).is_some());
     }
 
     #[test]
