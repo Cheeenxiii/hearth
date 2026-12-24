@@ -97,6 +97,52 @@ pub(crate) enum Arg {
     Surround,
     FillScreen,
     Vibration,
+    Installed,
+}
+
+/// One argument of the command line that installs a game.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum InstallArg {
+    Literal(String),
+    Installer,
+    InstallerKind,
+    StagingDir,
+}
+
+impl InstallArg {
+    fn parse(arg: String) -> Result<Self, ManifestError> {
+        Ok(match arg.as_str() {
+            "{installer}" => Self::Installer,
+            "{installer_kind}" => Self::InstallerKind,
+            "{staging_dir}" => Self::StagingDir,
+            _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
+            _ => Self::Literal(arg),
+        })
+    }
+}
+
+fn is_placeholder(arg: &str) -> bool {
+    arg.starts_with('{') && arg.ends_with('}')
+}
+
+/// The tool an installer was made with, which says how to have it install unattended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InstallerKind {
+    Nsis,
+    InnoSetup,
+    /// A package of Windows Installer.
+    Msi,
+}
+
+impl InstallerKind {
+    /// The value of the `{installer_kind}` placeholder.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Nsis => "nsis",
+            Self::InnoSetup => "inno",
+            Self::Msi => "msi",
+        }
+    }
 }
 
 impl Arg {
@@ -110,12 +156,24 @@ impl Arg {
             "{surround}" => Self::Surround,
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
-            _ if arg.starts_with('{') && arg.ends_with('}') => {
-                return Err(ManifestError::UnknownPlaceholder(arg));
-            }
+            "{installed}" => Self::Installed,
+            _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
             _ => Self::Literal(arg),
         })
     }
+}
+
+/// The values of the placeholders of `exec` for one game.
+pub(crate) struct Placeholders<'a> {
+    pub system: SystemId,
+    pub content: &'a str,
+    /// The directory of the game's files, or `content` for a game of one file.
+    pub files: &'a str,
+    /// Whether an installer wrote that directory.
+    pub installed: bool,
+    pub save_dir: &'a str,
+    pub picture: PictureSettings,
+    pub vibration: bool,
 }
 
 /// How the game's pixels are drawn.
@@ -205,6 +263,8 @@ pub struct Engine {
     program: String,
     /// `exec[1..]`.
     args: Vec<Arg>,
+    /// The program that installs games, by its absolute path, and its arguments.
+    install: Option<(String, Vec<InstallArg>)>,
 }
 
 impl Engine {
@@ -215,6 +275,7 @@ impl Engine {
         struct Raw {
             systems: Vec<String>,
             exec: Vec<String>,
+            install: Option<Vec<String>>,
             #[serde(default)]
             saves: HashMap<String, SystemSaves>,
             #[serde(default)]
@@ -259,19 +320,19 @@ impl Engine {
                 .map_err(|error| ManifestError::Buttons { system, error })?;
             buttons.insert(system, console);
         }
-        let mut exec = raw.exec.into_iter().map(Arg::parse);
-        let program = match exec.next().transpose()? {
-            None => return Err(ManifestError::EmptyExec),
-            Some(Arg::Literal(program)) if Path::new(&program).is_absolute() => program,
-            Some(_) => return Err(ManifestError::RelativeProgram),
-        };
+        let (program, args) = command_line(raw.exec, Arg::parse)?;
+        let install = raw
+            .install
+            .map(|install| command_line(install, InstallArg::parse))
+            .transpose()?;
         Ok(Self {
             id: id.to_owned(),
             systems,
             saves,
             buttons,
             program,
-            args: exec.collect::<Result<_, _>>()?,
+            args,
+            install,
         })
     }
 
@@ -314,35 +375,66 @@ impl Engine {
         })
     }
 
+    /// Whether the engine runs installers.
+    pub fn installs(&self) -> bool {
+        self.install.is_some()
+    }
+
     /// Absolute path of the engine's program.
     pub(crate) fn program(&self) -> &str {
         &self.program
     }
 
-    /// The command line for one game, program first, placeholders replaced. `files` is the
-    /// directory of the game's files, or `content` for a game of one file.
-    pub(crate) fn command(
+    /// The program that installs games and its command line for `installer`, program first,
+    /// placeholders replaced; `None` if the engine installs none.
+    pub(crate) fn install_command(
         &self,
-        system: SystemId,
-        content: &str,
-        files: &str,
-        save_dir: &str,
-        picture: PictureSettings,
-        vibration: bool,
-    ) -> Vec<String> {
+        kind: InstallerKind,
+        installer: &str,
+        staging_dir: &str,
+    ) -> Option<(&str, Vec<String>)> {
+        let (program, args) = self.install.as_ref()?;
+        let args = args.iter().map(|arg| match arg {
+            InstallArg::Literal(arg) => arg.clone(),
+            InstallArg::Installer => installer.to_owned(),
+            InstallArg::InstallerKind => kind.as_str().to_owned(),
+            InstallArg::StagingDir => staging_dir.to_owned(),
+        });
+        Some((
+            program,
+            std::iter::once(program.clone()).chain(args).collect(),
+        ))
+    }
+
+    /// The command line for one game, program first, placeholders replaced.
+    pub(crate) fn command(&self, values: &Placeholders<'_>) -> Vec<String> {
         let args = self.args.iter().map(|arg| match arg {
             Arg::Literal(arg) => arg.clone(),
-            Arg::Content => content.to_owned(),
-            Arg::ContentDir => files.to_owned(),
-            Arg::System => system.as_str().to_owned(),
-            Arg::SaveDir => save_dir.to_owned(),
-            Arg::Picture => picture.picture.as_str().to_owned(),
-            Arg::Surround => picture.surround.as_str().to_owned(),
-            Arg::FillScreen => picture.fill_screen.to_string(),
-            Arg::Vibration => vibration.to_string(),
+            Arg::Content => values.content.to_owned(),
+            Arg::ContentDir => values.files.to_owned(),
+            Arg::System => values.system.as_str().to_owned(),
+            Arg::SaveDir => values.save_dir.to_owned(),
+            Arg::Picture => values.picture.picture.as_str().to_owned(),
+            Arg::Surround => values.picture.surround.as_str().to_owned(),
+            Arg::FillScreen => values.picture.fill_screen.to_string(),
+            Arg::Vibration => values.vibration.to_string(),
+            Arg::Installed => values.installed.to_string(),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
+}
+
+/// The program of a command line and its arguments, parsed by `parse`.
+fn command_line<T>(
+    line: Vec<String>,
+    parse: impl Fn(String) -> Result<T, ManifestError>,
+) -> Result<(String, Vec<T>), ManifestError> {
+    let mut line = line.into_iter();
+    let program = line.next().ok_or(ManifestError::EmptyExec)?;
+    if !Path::new(&program).is_absolute() {
+        return Err(ManifestError::RelativeProgram);
+    }
+    Ok((program, line.map(parse).collect::<Result<_, _>>()?))
 }
 
 /// Engine ids name units' app id and the journal; keep them to a portable set.
@@ -378,9 +470,9 @@ pub enum ManifestError {
     },
     #[error("unknown placeholder {0}")]
     UnknownPlaceholder(String),
-    #[error("empty exec")]
+    #[error("a command line is empty")]
     EmptyExec,
-    #[error("the program, first in exec, is not an absolute path")]
+    #[error("the program, first in a command line, is not an absolute path")]
     RelativeProgram,
     #[error("system {system} is also claimed by engine {other}")]
     SystemClaimedTwice { system: SystemId, other: String },
@@ -555,14 +647,15 @@ exec = [
     fn the_engine_for_windows_games_gets_the_directory_of_the_game() -> TestResult {
         let engine = Engine::parse("proton", include_str!("../../../image/proton/engine.toml"))?;
         assert_eq!(engine.systems(), [SystemId::Pc]);
-        let command = engine.command(
-            SystemId::Pc,
-            "/games/a/bin/a.exe",
-            "/games/a",
-            "/saves/a",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Placeholders {
+            system: SystemId::Pc,
+            content: "/games/a/bin/a.exe",
+            files: "/games/a",
+            installed: true,
+            save_dir: "/saves/a",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(
             command,
             [
@@ -574,10 +667,32 @@ exec = [
                 "/saves/a",
                 "--content-dir",
                 "/games/a",
+                "--installed",
+                "true",
                 "--vibration",
                 "true",
                 "/games/a/bin/a.exe",
             ]
+        );
+        let install = engine.install_command(
+            InstallerKind::InnoSetup,
+            "/installer/setup.exe",
+            "/incoming/a",
+        );
+        let line = [
+            "/usr/bin/hearth-pc",
+            "install",
+            "--proton",
+            "/usr/lib/hearth/proton",
+            "--kind",
+            "inno",
+            "--staging-dir",
+            "/incoming/a",
+            "/installer/setup.exe",
+        ];
+        assert_eq!(
+            install,
+            Some(("/usr/bin/hearth-pc", line.map(str::to_owned).to_vec()))
         );
         Ok(())
     }
@@ -603,14 +718,15 @@ exec = [
                 resume_points: false,
             })
         );
-        let command = engine.command(
-            SystemId::Gba,
-            "/games/a.gba",
-            "/games/a.gba",
-            "/saves/a",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Placeholders {
+            system: SystemId::Gba,
+            content: "/games/a.gba",
+            files: "/games/a.gba",
+            installed: false,
+            save_dir: "/saves/a",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(
             command,
             [
@@ -638,14 +754,15 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             engine.systems(),
             [SystemId::Nes, SystemId::Snes, SystemId::N3ds]
         );
-        let command = engine.command(
-            SystemId::Nes,
-            "/g.nes",
-            "/g.nes",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Placeholders {
+            system: SystemId::Nes,
+            content: "/g.nes",
+            files: "/g.nes",
+            installed: false,
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(
             command,
             [
@@ -800,6 +917,28 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
     }
 
     #[test]
+    fn installs_only_with_a_command_of_its_own_placeholders() -> TestResult {
+        let engine = Engine::parse("e", EXAMPLE)?;
+        assert!(!engine.installs());
+        assert_eq!(engine.install_command(InstallerKind::Msi, "/i", "/s"), None);
+        let manifest = "systems = [\"pc\"]\nexec = [\"/bin/e\"]\ninstall = ";
+        for (install, error) in [
+            ("[]", ManifestError::EmptyExec),
+            ("[\"e\"]", ManifestError::RelativeProgram),
+            (
+                "[\"/bin/e\", \"{content}\"]",
+                ManifestError::UnknownPlaceholder("{content}".to_owned()),
+            ),
+        ] {
+            assert_eq!(
+                Engine::parse("e", &format!("{manifest}{install}\n")),
+                Err(error)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn refuses_an_unknown_placeholder() {
         let manifest = "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{foo}\"]\n";
         assert_eq!(
@@ -826,14 +965,15 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--x={content}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(
-            SystemId::Gba,
-            "/g.gba",
-            "/g.gba",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Placeholders {
+            system: SystemId::Gba,
+            content: "/g.gba",
+            files: "/g.gba",
+            installed: false,
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
     }
@@ -844,14 +984,15 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"nds\"]\nexec = [\"/bin/e\", \"{system}\", \"{save_dir}\", \"{content_dir}\", \"{content}\"]\n",
         )?;
-        let command = engine.command(
-            SystemId::Nds,
-            "/games/a/b c.nds",
-            "/games/a",
-            "/saves/x",
-            PictureSettings::default(),
-            true,
-        );
+        let command = engine.command(&Placeholders {
+            system: SystemId::Nds,
+            content: "/games/a/b c.nds",
+            files: "/games/a",
+            installed: false,
+            save_dir: "/saves/x",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(
             command,
             ["/bin/e", "nds", "/saves/x", "/games/a", "/games/a/b c.nds"]
@@ -865,21 +1006,30 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"{picture}\", \"{surround}\", \"{fill_screen}\"]\n",
         )?;
-        let defaults = engine.command(
-            SystemId::Gba,
-            "/g",
-            "/g",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let defaults = engine.command(&Placeholders {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            installed: false,
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
             picture: Picture::Soft,
             surround: Surround::Blurred,
             fill_screen: true,
         };
-        let command = engine.command(SystemId::Gba, "/g", "/g", "/s", chosen, true);
+        let command = engine.command(&Placeholders {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            installed: false,
+            save_dir: "/s",
+            picture: chosen,
+            vibration: true,
+        });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
         Ok(())
     }
@@ -890,23 +1040,25 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             "e",
             "systems = [\"gba\"]\nexec = [\"/bin/e\", \"--vibration\", \"{vibration}\"]\n",
         )?;
-        let on = engine.command(
-            SystemId::Gba,
-            "/g",
-            "/g",
-            "/s",
-            PictureSettings::default(),
-            true,
-        );
+        let on = engine.command(&Placeholders {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            installed: false,
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: true,
+        });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
-        let off = engine.command(
-            SystemId::Gba,
-            "/g",
-            "/g",
-            "/s",
-            PictureSettings::default(),
-            false,
-        );
+        let off = engine.command(&Placeholders {
+            system: SystemId::Gba,
+            content: "/g",
+            files: "/g",
+            installed: false,
+            save_dir: "/s",
+            picture: PictureSettings::default(),
+            vibration: false,
+        });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())
     }

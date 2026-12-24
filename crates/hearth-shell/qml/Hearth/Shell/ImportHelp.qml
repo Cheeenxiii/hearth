@@ -11,7 +11,7 @@ StageTemplate {
 
     title: qsTr("Prepare a USB drive")
     //: %1 is a list of file name extensions: ".sfc, .md".
-    body: qsTr("Hearth takes .hearth packages, whole folders of Windows games, and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.").arg(root.shell.gameExtensions)
+    body: qsTr("Hearth takes .hearth packages, whole folders or installers of Windows games, and game files: %1. To show a cover, put a PNG or JPEG image with the same name next to a game.").arg(root.shell.gameExtensions)
 
     Column {
         anchors.verticalCenter: parent.verticalCenter

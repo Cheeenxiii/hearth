@@ -4,6 +4,14 @@ exec = [
     "--proton", "/usr/lib/hearth/proton",
     "--save-dir", "{save_dir}",
     "--content-dir", "{content_dir}",
+    "--installed", "{installed}",
     "--vibration", "{vibration}",
     "{content}",
+]
+install = [
+    "/usr/bin/hearth-pc", "install",
+    "--proton", "/usr/lib/hearth/proton",
+    "--kind", "{installer_kind}",
+    "--staging-dir", "{staging_dir}",
+    "{installer}",
 ]

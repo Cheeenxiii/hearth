@@ -189,6 +189,7 @@ pub(crate) mod tests {
             title: format!("{index:04}"),
             content: PathBuf::from(format!("/library/games/{index:04}/game.gba")),
             content_dir: None,
+            installed: false,
             cover: None,
             size: 0,
             added: SystemTime::UNIX_EPOCH,
