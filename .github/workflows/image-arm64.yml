@@ -36,7 +36,7 @@ jobs:
       packages: read
     container:
       # The packages of the date in image/mkosi.conf.d/arm64.
-      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:793c6a7d088c97e5266e2bf5462d7db6d108f70ffb224841474a7efc4bc25f1a
+      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:4022acc4596905a8981da95f3e5bd54af3954075ad9a00fba151699f9aef373c
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
