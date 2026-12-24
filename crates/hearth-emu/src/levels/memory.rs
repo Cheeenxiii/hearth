@@ -4,6 +4,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,8 @@ pub struct Memory {
     machine: Machine,
     games: Games,
     game: String,
+    /// The write under way, which nothing waits for but the next one and the end.
+    writing: Option<JoinHandle<()>>,
 }
 
 impl Memory {
@@ -88,42 +91,57 @@ impl Memory {
             machine,
             games,
             game,
+            writing: None,
         }
     }
 
-    /// Starts the game at one of `scales`, as [`Games::start`] says.
+    /// Starts the game at one of `scales`, as [`Games::start`] says. The start is kept only
+    /// with [`Memory::keep`].
     pub fn start(&mut self, scales: &[Scale], reported: Scale) -> Play {
-        let play = self.games.start(&self.game, scales, reported);
-        self.write();
-        play
+        self.games.start(&self.game, scales, reported)
     }
 
-    /// Keeps what `play` showed so far.
+    /// Keeps what `play` showed so far. It is on the disk when this returns.
     pub fn keep(&mut self, play: &Play) {
-        self.games.keep(&self.game, play);
-        self.write();
+        self.keep_in_play(play);
+        self.settle();
     }
 
-    /// A failure is logged: the game does not depend on it.
-    fn write(&self) {
-        let Some(directory) = &self.directory else {
+    /// The same without the wait for the disk, which would hold the game back.
+    pub fn keep_in_play(&mut self, play: &Play) {
+        self.games.keep(&self.game, play);
+        self.settle();
+        let Some(directory) = self.directory.clone() else {
             return;
         };
-        let written = toml::to_string(&Written {
+        let name = self.machine.file_name();
+        let contents = toml::to_string(&Written {
             machine: &self.machine,
             games: &self.games,
-        })
-        .map_err(anyhow::Error::from)
-        .and_then(|contents| {
-            Ok(write_atomically(
-                directory,
-                &self.machine.file_name(),
-                &contents,
-            )?)
         });
-        if let Err(error) = written {
-            tracing::warn!("cannot remember the level of the game: {error:#}");
+        self.writing = Some(thread::spawn(move || {
+            let written = contents
+                .map_err(anyhow::Error::from)
+                .and_then(|contents| Ok(write_atomically(&directory, &name, &contents)?));
+            // The game does not depend on it.
+            if let Err(error) = written {
+                tracing::warn!("cannot remember the level of the game: {error:#}");
+            }
+        }));
+    }
+
+    fn settle(&mut self) {
+        if let Some(writing) = self.writing.take()
+            && writing.join().is_err()
+        {
+            tracing::error!("the thread that keeps the levels panicked");
         }
+    }
+}
+
+impl Drop for Memory {
+    fn drop(&mut self) {
+        self.settle();
     }
 }
 
@@ -164,6 +182,7 @@ mod tests {
         for _ in 0..20 {
             play.went(Stretch::GpuLate);
         }
+        play.ended();
         memory.keep(&play);
     }
 

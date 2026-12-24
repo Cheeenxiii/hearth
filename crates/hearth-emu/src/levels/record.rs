@@ -16,8 +16,8 @@ const LATE_PART: f64 = 0.25;
 /// Stretches, nearly all with time to spare, that give a level more.
 const SPARE: usize = 20;
 const SPARE_PART: f64 = 0.9;
-/// Stretches in time that make a good start, and for each one that is late for another reason
-/// than the GPU, such as a long load.
+/// Stretches in time that make a good start, and that each late one takes besides: a long
+/// load, or one scene.
 const GOOD: usize = 8;
 /// Good starts in a row before the next level is tried without the timings' word for it. Each
 /// failure of that level doubles them, up to a limit.
@@ -39,17 +39,26 @@ pub struct Game {
     stretches: Vec<Stretch>,
     /// Good starts in a row at that level.
     good_starts: u32,
-    /// The level was never played yet: a start that ends without a word, as when the driver
-    /// crashes, is a failure of it.
+    /// Nothing was measured at that level yet, nor did a game end in order: a start of which
+    /// no more is known, as when the driver crashes, is a failure of the level.
     untried: bool,
-    /// How often each level failed since it last was good.
-    failures: BTreeMap<String, u32>,
+    /// The levels that failed since they last were good.
+    failures: BTreeMap<String, Failures>,
     /// Which start of all games it was last played at.
     start: u64,
 }
 
+/// How often a level failed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Failures {
+    count: u32,
+    /// Once at least because the GPU did not keep up, which tells of other games too.
+    late: bool,
+}
+
 impl Game {
-    fn at(scale: Scale, failures: BTreeMap<String, u32>) -> Game {
+    fn at(scale: Scale, failures: BTreeMap<String, Failures>) -> Game {
         Game {
             scale,
             stretches: Vec::new(),
@@ -81,7 +90,8 @@ impl Game {
             return self.failed(below);
         }
         if let Some(above) = above {
-            let failures = self.failures.get(&above.to_string()).copied().unwrap_or(0);
+            let failures = self.failures.get(&above.to_string());
+            let failures = failures.map_or(0, |failures| failures.count);
             let foreseen = failures == 0 && self.has_time_to_spare();
             if foreseen || self.good_starts >= GOOD_STARTS << failures.min(FAILURES) {
                 return Game::at(above, self.failures);
@@ -90,10 +100,12 @@ impl Game {
         self
     }
 
-    /// The same game at the level `below`, since its own does not keep up.
+    /// The same game at the level `below`, since its own failed.
     fn failed(mut self, below: Scale) -> Game {
+        let late = !self.untried;
         let failures = self.failures.entry(self.scale.to_string()).or_default();
-        *failures = failures.saturating_add(1).min(FAILURES);
+        failures.count = failures.count.saturating_add(1).min(FAILURES);
+        failures.late |= late;
         Game {
             start: self.start,
             ..Game::at(below, self.failures)
@@ -117,11 +129,12 @@ impl Game {
             && self.part(Stretch::GpuLate).0 == 0
     }
 
-    /// Whether a level above its own failed: it would not have started higher.
+    /// Whether the GPU did not keep up at a level above its own.
     fn went_down(&self) -> bool {
         self.failures
-            .keys()
-            .filter_map(|scale| scale.parse::<Scale>().ok())
+            .iter()
+            .filter(|(_, failures)| failures.late)
+            .filter_map(|(scale, _)| scale.parse::<Scale>().ok())
             .any(|failed| failed > self.scale)
     }
 }
@@ -147,7 +160,6 @@ impl Games {
         Play {
             game: next,
             in_time: 0,
-            gpu_late: 0,
             late: 0,
         }
     }
@@ -184,10 +196,8 @@ impl Games {
 #[derive(Clone, Debug)]
 pub struct Play {
     game: Game,
-    /// Stretches in time since the start.
+    /// Stretches in time since the start, and late.
     in_time: usize,
-    /// Those late because of the GPU, and of something else.
-    gpu_late: usize,
     late: usize,
 }
 
@@ -196,16 +206,22 @@ impl Play {
         self.game.scale
     }
 
-    pub fn went(&mut self, stretch: Stretch) {
+    /// Adds a stretch of play. Returns whether it is the first at this level.
+    pub fn went(&mut self, stretch: Stretch) -> bool {
         let stretches = &mut self.game.stretches;
         stretches.push(stretch);
         let excess = stretches.len().saturating_sub(KEPT);
         stretches.drain(..excess);
         match stretch {
             Stretch::Spare | Stretch::Steady => self.in_time += 1,
-            Stretch::GpuLate => self.gpu_late += 1,
-            Stretch::Late => self.late += 1,
+            Stretch::GpuLate | Stretch::Late => self.late += 1,
         }
+        std::mem::take(&mut self.game.untried)
+    }
+
+    /// The game ends in order, however short it was.
+    pub fn ended(&mut self) {
+        self.game.untried = false;
     }
 
     /// The GPU does not keep up at this level: the next start would be at one below.
@@ -215,17 +231,16 @@ impl Play {
 
     /// Goes on at the level `below`.
     pub fn go_down(&mut self, below: Scale) {
+        self.game.untried = false;
         self.game = self.game.clone().failed(below);
         self.in_time = 0;
-        self.gpu_late = 0;
         self.late = 0;
     }
 
     /// The game as it would be remembered if it ended now.
     fn so_far(&self) -> Game {
         let mut game = self.game.clone();
-        game.untried = false;
-        if self.gpu_late > 0 || self.late * GOOD > self.in_time {
+        if self.late * GOOD > self.in_time {
             game.good_starts = 0;
         } else if self.in_time >= GOOD {
             game.good_starts = game.good_starts.saturating_add(1);
@@ -309,6 +324,7 @@ mod tests {
             for stretch in stretches {
                 play.went(*stretch);
             }
+            play.ended();
             self.games.keep(game, &play);
             play.scale()
         }
@@ -383,14 +399,16 @@ mod tests {
 
     /// Each start has a long load.
     #[test]
-    fn a_stretch_late_for_another_reason_does_not_hold_a_game_down() {
+    fn one_late_stretch_does_not_hold_a_game_down() {
         let mut start = [Stretch::Steady; GOOD + 1];
-        start[0] = Stretch::Late;
-        let mut played = Played::from(1);
-        for _ in 0..3 {
-            assert_eq!(played.play(GAME, &start), 1);
+        for late in [Stretch::Late, Stretch::GpuLate] {
+            start[0] = late;
+            let mut played = Played::from(1);
+            for _ in 0..3 {
+                assert_eq!(played.play(GAME, &start), 1);
+            }
+            assert_eq!(played.start(GAME).scale(), 2);
         }
-        assert_eq!(played.start(GAME).scale(), 2);
         let mut start = [Stretch::Spare; SPARE];
         start[0] = Stretch::Late;
         let mut played = Played::from(1);
@@ -408,6 +426,20 @@ mod tests {
         assert_eq!(played.games.start(GAME, &SCALES, 3).scale(), 2);
         // A crash at a level that was played says nothing of it.
         assert_eq!(played.start(GAME).scale(), 2);
+        // Nor of other games: this one may be damaged.
+        assert_eq!(played.start("/games/b.iso").scale(), 3);
+    }
+
+    #[test]
+    fn a_pause_does_not_tell_that_a_level_is_good() {
+        let mut played = Played::from(3);
+        let mut play = played.games.start(GAME, &SCALES, 3);
+        played.games.keep(GAME, &play);
+        assert_eq!(played.start(GAME).scale(), 2);
+        assert!(play.went(Stretch::Steady));
+        assert!(!play.went(Stretch::Steady));
+        played.games.keep(GAME, &play);
+        assert_eq!(played.start(GAME).scale(), 3);
     }
 
     /// A machine that draws level 1 in time and never level 2.

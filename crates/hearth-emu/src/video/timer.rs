@@ -73,21 +73,25 @@ impl Timer {
         }
         // SAFETY: guaranteed by the caller; a result is read only once it is available.
         unsafe {
-            // An event such as a reset or a change of clock makes the times taken across it
-            // wrong, whenever the GPU finishes them. Reading the flag clears it.
-            if gl.get_parameter_i32(GPU_DISJOINT) != 0 {
-                self.awaited.iter_mut().for_each(|(_, good)| *good = false);
-            }
+            let mut read = Vec::new();
             while let Some(&(query, good)) = self.awaited.front()
                 && gl.get_query_parameter_u32(query, glow::QUERY_RESULT_AVAILABLE) != 0
             {
                 if good {
                     let nanoseconds = gl.get_query_parameter_u64(query, glow::QUERY_RESULT);
-                    self.times.push_back(Duration::from_nanos(nanoseconds));
+                    read.push(Duration::from_nanos(nanoseconds));
                 }
                 self.awaited.pop_front();
                 self.free.push(query);
             }
+            // An event such as a reset or a change of clock makes the times taken across it
+            // wrong, whenever the GPU finishes them. Reading the flag clears it, so it comes
+            // after the results that it tells of.
+            if gl.get_parameter_i32(GPU_DISJOINT) != 0 {
+                self.awaited.iter_mut().for_each(|(_, good)| *good = false);
+                read.clear();
+            }
+            self.times.extend(read);
         }
     }
 }

@@ -27,9 +27,9 @@ const THREAD_BUSY: f64 = 0.9;
 /// The part of the frames that the GPU draws no slower than its usual slow one: a game that
 /// draws every other frame, or every third, is judged by those it draws.
 const USUAL: f64 = 0.75;
-/// Time without a frame after which the play before tells nothing of the play after: a
-/// display that changes, a file that is long to read.
-const HELD_BACK: Duration = Duration::from_secs(1);
+/// Time without a frame, nor any that the GPU was drawing, after which the play before tells
+/// nothing of the play after: a display that changes, a file that is long to read.
+const HELD_BACK: Duration = Duration::from_secs(2);
 /// The part of a frame that the next level may take, foreseen from the number of its pixels.
 const ROOM: f64 = 0.6;
 /// The part of the frames, the lightest ones, that must have that room.
@@ -67,6 +67,8 @@ pub struct Meter {
     since: Option<Instant>,
     /// When the game last ran frames, and how many of them the display shows in a second.
     latest: Option<Instant>,
+    /// The time that the GPU told of since.
+    drawn: Duration,
     rate: Option<f64>,
     stretch: Span,
     moment: Span,
@@ -81,6 +83,7 @@ impl Meter {
             left_out: START,
             since: None,
             latest: None,
+            drawn: Duration::ZERO,
             rate: None,
             stretch: Span::default(),
             moment: Span::default(),
@@ -113,6 +116,7 @@ impl Meter {
 
     /// The GPU took `time` for a frame.
     pub fn drew(&mut self, time: Duration) {
+        self.drawn += time;
         self.stretch.drawn.push(time);
         self.moment.drawn.push(time);
     }
@@ -120,6 +124,8 @@ impl Meter {
     /// The game ran `played` frames at `now` to show the last of them. In time, it shows `rate`
     /// of them a second. Returns what that showed, once enough was played.
     pub fn frames(&mut self, played: u64, rate: f64, now: Instant) -> Option<Seen> {
+        let drawn = std::mem::take(&mut self.drawn);
+        let same_rate = self.rate.replace(rate) == Some(rate);
         if !self.left_out.is_zero() {
             if now - *self.since.get_or_insert(now) >= self.left_out {
                 self.left_out = Duration::ZERO;
@@ -127,19 +133,16 @@ impl Meter {
             }
             return None;
         }
-        let held_back = now - self.latest.replace(now).unwrap_or(now) >= HELD_BACK;
-        if self.rate.replace(rate) != Some(rate) || held_back {
+        let since_latest = now - self.latest.replace(now).unwrap_or(now);
+        let held_back = since_latest.saturating_sub(drawn) >= HELD_BACK;
+        if !same_rate || held_back {
             self.measure_from(now);
             return None;
         }
         let elapsed = self.stretch.frames(played, now);
         if self.moment.frames(played, now) >= MOMENT {
             let moment = std::mem::replace(&mut self.moment, Span::since(now));
-            // What a GPU that cannot tell does in so short a time is not known.
-            if moment.missed(rate, now) >= BADLY_MISSED
-                && moment.is_timed()
-                && moment.is_gpu_late(self.period, now)
-            {
+            if moment.missed(rate, now) >= BADLY_MISSED && moment.is_beyond_the_gpu(self.period) {
                 return Some(Seen::BadlyLate);
             }
         }
@@ -214,18 +217,31 @@ impl Span {
         1.0 - self.shown as f64 / (self.lasted(now).as_secs_f64() * rate)
     }
 
-    /// Whether the GPU told of most frames. One whose clock counts nothing tells of none.
+    /// Whether the GPU told of most frames. One whose clock counts nothing for most of them
+    /// tells of none; a game may leave the GPU nothing to do every other frame.
     fn is_timed(&self) -> bool {
-        self.drawn.iter().any(|time| !time.is_zero()) && self.drawn.len() as u64 * 2 >= self.played
+        let counted = self.drawn.iter().filter(|time| !time.is_zero()).count();
+        self.drawn.len() as u64 * 2 >= self.played && counted as u64 * 4 >= self.played.max(1)
+    }
+
+    /// What the GPU takes for a frame on average, if it can tell.
+    fn mean_frame(&self) -> Option<Duration> {
+        let total: Duration = self.drawn.iter().sum();
+        self.is_timed()
+            .then(|| total.div_f64(self.drawn.len() as f64))
+    }
+
+    /// Whether the GPU takes longer for the frames than a game has that shows each for
+    /// `period`, whatever else is late.
+    fn is_beyond_the_gpu(&self, period: Duration) -> bool {
+        self.mean_frame().is_some_and(|mean| mean >= period)
     }
 
     /// Whether the GPU is what made the span late, for a game that shows each frame for
     /// `period`. One that tells no time is when no thread is busy.
     fn is_gpu_late(&self, period: Duration, now: Instant) -> bool {
-        if let Some(usual) = self.frame_slower_than(USUAL) {
-            let total: Duration = self.drawn.iter().sum();
-            let mean = total.as_secs_f64() / self.drawn.len() as f64;
-            return mean.max(usual.as_secs_f64()) >= period.as_secs_f64() * GPU_BUSY;
+        if let Some(usual) = self.frame_slower_than(USUAL).max(self.mean_frame()) {
+            return usual >= period.mul_f64(GPU_BUSY);
         }
         self.threads
             .as_ref()
@@ -392,15 +408,18 @@ mod tests {
     /// A game so slow that most of its frames are given up is judged as soon as another.
     #[test]
     fn a_stretch_lasts_as_long_for_the_slowest_game() {
-        let mut meter = Meter::new(PERIOD, 2, Some(3));
-        let start = Instant::now();
-        let stretches: Vec<Stretch> = (0..4 * 26)
-            .filter_map(|frame| {
-                meter.drew(Duration::from_millis(250));
-                stretch(meter.frames(1, 60.0, start + Duration::from_millis(250) * frame))
-            })
-            .collect();
-        assert_eq!(stretches, [Stretch::GpuLate]);
+        for frame in [Duration::from_millis(250), Duration::from_millis(1300)] {
+            let mut meter = Meter::new(PERIOD, 2, Some(3));
+            let start = Instant::now();
+            let frames = Duration::from_secs(29).div_duration_f64(frame) as u32;
+            let stretches: Vec<Stretch> = (0..frames)
+                .filter_map(|count| {
+                    meter.drew(frame);
+                    stretch(meter.frames(1, 60.0, start + frame * count))
+                })
+                .collect();
+            assert_eq!(stretches, [Stretch::GpuLate], "{frame:?}");
+        }
     }
 
     /// Plays twenty seconds of a game that shows `rate` frames a second, for which the GPU takes
@@ -417,11 +436,14 @@ mod tests {
 
     #[test]
     fn a_game_far_behind_for_the_gpu_is_found_at_once() {
+        assert!(is_badly_late(0.4, 2500.0));
         assert!(is_badly_late(4.0, 250.0));
         assert!(is_badly_late(30.0, 30.0));
         assert!(!is_badly_late(45.0, 22.0));
         assert!(!is_badly_late(30.0, 5.0));
         assert!(!is_badly_late(60.0, 15.0));
+        // Something else holds it at half its speed: the GPU would draw it all.
+        assert!(!is_badly_late(30.0, 13.0));
         // Its clock counts nothing.
         assert!(!is_badly_late(4.0, 0.0));
     }
@@ -453,7 +475,7 @@ mod tests {
         let stretches = (0..60 * 60)
             .filter(|frame| {
                 if frame % (12 * 60) == 0 {
-                    held += Duration::from_millis(1500);
+                    held += Duration::from_millis(2500);
                 }
                 meter
                     .frames(1, 60.0, start + held + PERIOD * *frame)

@@ -558,12 +558,15 @@ impl App {
             tracing::error!("cannot write the save before the core unloads: {error:#}");
         }
         drop(console);
+        match adjustment {
+            // The level may be why.
+            Some(mut adjustment) if exit == Some(Exit::Gpu) => adjustment.keep(),
+            Some(adjustment) => adjustment.end(),
+            None => {}
+        }
         // Tries a failed commit again, so its result is that of every save.
         saves.sync()?;
         drop(host);
-        if let Some(mut adjustment) = adjustment {
-            adjustment.keep();
-        }
         Ok(exit)
     }
 

@@ -210,7 +210,7 @@ static const char heavy_fragment_shader[] =
     "out vec4 color;\n"
     "void main() {\n"
     "    vec2 p = gl_FragCoord.xy / 1000.0;\n"
-    "    for (int i = 0; i < 20000; i++) p = fract(p.yx * 1.7 + p * 0.3);\n"
+    "    for (int i = 0; i < 10000; i++) p = fract(p.yx * 1.7 + p * 0.3);\n"
     "    color = vec4(p, 0.0, 1.0);\n"
     "}\n";
 

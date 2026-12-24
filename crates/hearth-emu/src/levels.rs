@@ -195,8 +195,10 @@ impl<'a> Start<'a> {
             .find(|level| level.scale == scale)
     }
 
-    /// Follows the game, which shows each frame for `period`.
-    pub fn follow(self, period: Duration) -> Adjustment {
+    /// Follows the game, which shows each frame for `period`. It is remembered as started from
+    /// here on, so nothing but its level can fail between this and its first frame.
+    pub fn follow(mut self, period: Duration) -> Adjustment {
+        self.memory.keep(&self.play);
         let scale = self.play.scale();
         let next = self
             .levels
@@ -244,7 +246,9 @@ impl Adjustment {
         match self.meter.frames(played, rate, now)? {
             Seen::Stretch(stretch) => {
                 tracing::debug!(?stretch, "play measured");
-                self.play.went(stretch);
+                if self.play.went(stretch) {
+                    self.memory.keep_in_play(&self.play);
+                }
                 None
             }
             Seen::BadlyLate => self.go_down(),
@@ -262,7 +266,7 @@ impl Adjustment {
         let level = self.lighter.pop()?;
         self.meter.changed(level.scale, self.play.scale());
         self.play.go_down(level.scale);
-        self.keep();
+        self.memory.keep_in_play(&self.play);
         tracing::info!(scale = level.scale, "level lowered in play");
         Some(level.option)
     }
@@ -270,6 +274,12 @@ impl Adjustment {
     /// Keeps what was measured so far for the next start.
     pub fn keep(&mut self) {
         self.memory.keep(&self.play);
+    }
+
+    /// The game ends in order.
+    pub fn end(mut self) {
+        self.play.ended();
+        self.keep();
     }
 }
 
@@ -426,7 +436,7 @@ mod tests {
         pause: Option<u32>,
     ) -> Result<Vec<OptionOverride>, String> {
         let levels = levels(1..=3)?;
-        let mut adjustment = started(cache, &levels).follow(Duration::from_micros(16_667));
+        let mut adjustment = started(cache, &levels, 3).follow(Duration::from_micros(16_667));
         let start = Instant::now();
         let mut options = Vec::new();
         for frame in 0..40 * shown {
@@ -440,7 +450,7 @@ mod tests {
         Ok(options)
     }
 
-    fn started<'a>(cache: &std::path::Path, levels: &'a [Level]) -> Start<'a> {
+    fn started<'a>(cache: &std::path::Path, levels: &'a [Level], reported: Scale) -> Start<'a> {
         let machine = Machine {
             system: "psp".to_owned(),
             gpu: "a GPU".to_owned(),
@@ -448,7 +458,7 @@ mod tests {
             pictures: vec![FULL_HD],
         };
         let memory = Memory::open(Some(cache), machine, "/games/a.iso".to_owned());
-        Start::new(memory, levels.iter().collect(), 3)
+        Start::new(memory, levels.iter().collect(), reported)
     }
 
     /// It falls to the lightest, a level at a time, and stays there.
@@ -457,10 +467,46 @@ mod tests {
         let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
         let options = changed(cache.path(), (20, 50), None)?;
         assert_eq!(options, ["size=2".parse()?, "size=1".parse()?]);
-        // Known at once, whatever becomes of the game.
+        // Known at once, although the game did not end in order.
         let levels = levels(1..=3)?;
-        let next = started(cache.path(), &levels);
+        let next = started(cache.path(), &levels, 3);
         assert_eq!(next.level().map(|level| level.scale), Some(1));
+        Ok(())
+    }
+
+    /// Five minutes of it, on a GPU that takes 2 milliseconds for a frame.
+    #[test]
+    fn a_game_with_time_to_spare_starts_a_level_higher() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let levels = levels(1..=3)?;
+        let level = || {
+            started(cache.path(), &levels, 1)
+                .level()
+                .map(|level| level.scale)
+        };
+        assert_eq!(level(), Some(1));
+        let mut adjustment =
+            started(cache.path(), &levels, 1).follow(Duration::from_micros(16_667));
+        let start = Instant::now();
+        for frame in 0..60 * 315 {
+            adjustment.drew(Duration::from_millis(2));
+            let now = start + Duration::from_secs(1) * frame / 60;
+            assert_eq!(adjustment.frames(1, 60.0, now), None);
+        }
+        adjustment.end();
+        assert_eq!(level(), Some(2));
+        Ok(())
+    }
+
+    /// A damaged file ends the game before it is followed.
+    #[test]
+    fn a_game_that_never_ran_is_not_remembered() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let levels = levels(1..=3)?;
+        for _ in 0..3 {
+            let start = started(cache.path(), &levels, 3);
+            assert_eq!(start.level().map(|level| level.scale), Some(3));
+        }
         Ok(())
     }
 
@@ -475,7 +521,8 @@ mod tests {
     fn a_game_that_would_start_lower_goes_down_as_it_comes_back() -> Result<(), String> {
         let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
         let levels = levels(1..=3)?;
-        let mut adjustment = started(cache.path(), &levels).follow(Duration::from_micros(16_667));
+        let mut adjustment =
+            started(cache.path(), &levels, 3).follow(Duration::from_micros(16_667));
         // Not far enough behind to go down at once.
         let start = Instant::now();
         for frame in 0..45 * 150 {
