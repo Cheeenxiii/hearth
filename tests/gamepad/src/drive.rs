@@ -28,6 +28,7 @@ const WINDOWS_GAME_CLOSED: Event = Event {
     fields: &[("F_EXIT", "Ended")],
     ..WINDOWS_ENGINE.event("exiting")
 };
+const ENVIRONMENT_PREPARED: Event = WINDOWS_ENGINE.event("preparing the environment");
 const DISC_CHANGED: Event = GAME_HOST.event("disc changed");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
@@ -307,6 +308,16 @@ impl Driver {
         self.journal
             .wait(&[GAME_LAUNCHED, INPUT_TO_GAME], WINDOWS_START_TIMEOUT)?;
         println!("Windows game launched");
+        Ok(())
+    }
+
+    /// As `launch_first_game`, for a Windows game, whose environment is there from an earlier
+    /// start.
+    pub fn launch_windows_game_again(&mut self) -> Result<()> {
+        self.engine = WINDOWS_ENGINE;
+        self.controller.press(Press::A)?;
+        self.wait_without(&[GAME_LAUNCHED, INPUT_TO_GAME], &[ENVIRONMENT_PREPARED])?;
+        println!("Windows game launched again");
         Ok(())
     }
 

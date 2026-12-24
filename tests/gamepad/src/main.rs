@@ -182,7 +182,7 @@ fn main() -> Result<()> {
             let recording = read(&recording)?;
             if Driver::is_set_up() {
                 let mut driver = Driver::start(handheld)?;
-                driver.launch_first_windows_game()?;
+                driver.launch_windows_game_again()?;
                 driver.replay(&recording)?;
             } else {
                 let mut driver = Driver::start_with_drive(handheld)?;

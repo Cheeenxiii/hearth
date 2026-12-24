@@ -1113,13 +1113,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let play = &observations.play;
-            // The gamepad's drive ends the first boot, once the game was closed.
             if scenario == Scenario::WindowsGame {
                 match observations.boot_ids.len() {
-                    0 | 1 if play.game_unit_failed => {
-                        return Verdict::Failed("a game unit failed".to_owned());
-                    }
-                    0 | 1 => return Verdict::Pending,
+                    0 | 1 => return closed_before_restart(machine, observations, &complete),
                     2 => {}
                     boots => {
                         return Verdict::Failed(format!(
@@ -1416,6 +1412,26 @@ fn session(
         Verdict::Pending
     } else {
         Verdict::Passed
+    }
+}
+
+/// Judges the boot in which the gamepad's drive closes the game, then restarts the guest: it
+/// never passes, since the next boot decides.
+fn closed_before_restart(
+    machine: Machine<'_>,
+    observations: &Observations,
+    complete: &[u32],
+) -> Verdict {
+    let play = &observations.play;
+    if play.game_unit_failed {
+        return Verdict::Failed("a game unit failed".to_owned());
+    }
+    if play.games_launched > 1 || play.engines.len() > 1 {
+        return Verdict::Failed("the game was launched more than once".to_owned());
+    }
+    match session(machine, observations, complete, 1) {
+        Verdict::Passed => Verdict::Pending,
+        other => other,
     }
 }
 
@@ -3200,6 +3216,18 @@ mod tests {
             gamepad_done(),
         ]));
         assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Pending);
+        for (extra, reason) in [
+            (shell_failed(), "failed or restarted"),
+            (core_dump(COMPOSITOR_EXE, P1), "dumped core"),
+            (launched(), "launched more than once"),
+        ] {
+            let mut entries = entries.clone();
+            entries.push(extra);
+            assert!(matches!(
+                verdict(Scenario::WindowsGame, &entries),
+                Verdict::Failed(failure) if failure.contains(reason)
+            ));
+        }
         entries.push(starts("b"));
         entries.extend(after_boot(vec![
             launched(),

@@ -172,19 +172,21 @@ mod tests {
     }
 
     #[test]
-    fn a_save_must_show_one_start_the_time_played_and_the_presses() {
-        let check = |boots, seconds, presses| {
+    fn a_save_must_show_the_starts_the_time_played_and_the_presses() {
+        let check = |starts, [boots, seconds, presses]: [u32; 3]| {
             Save {
                 boots,
                 seconds,
                 presses,
             }
-            .check(1, 600)
+            .check(starts, 600)
         };
-        assert!(check(1, 597, 930).is_ok());
-        assert!(check(2, 597, 930).is_err());
-        assert!(check(1, 300, 930).is_err());
-        assert!(check(1, 597, 600).is_err());
+        assert!(check(1, [1, 597, 930]).is_ok());
+        assert!(check(1, [2, 597, 930]).is_err());
+        assert!(check(1, [1, 300, 930]).is_err());
+        assert!(check(1, [1, 597, 600]).is_err());
+        assert!(check(2, [2, 597, 930]).is_ok());
+        assert!(check(2, [1, 597, 930]).is_err());
     }
 
     #[test]
