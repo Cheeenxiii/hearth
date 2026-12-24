@@ -31,7 +31,7 @@ By hand, before the image was in the repository; no scenario repeats the return 
 
 - **The return to the previous version works through U-Boot.** A kernel image with three attempts that restarts at once was started three times, renamed each time, then the previous one started. The same with the usual UEFI firmware. U-Boot can rename a file since 2025, which the counting needs.
 - **The variables that systemd-boot leaves for the system are there**, among them the disk that was booted and the file whose attempts are counted.
-- **The image starts through both**, without Hearth's programs in it: slots and state partition made at the first boot, `/usr` checked by dm-verity, up to the session.
+- **The image starts through both**, without Hearth's programs in it: slots and state partition made at the first boot, `/usr` checked by dm-verity, up to the session. With them, `image-arm64` shows the first screen, through the usual firmware only.
 - **U-Boot refuses a boot partition with sectors of 4096 bytes**, which systemd-repart makes by default in an image file, on a disk with sectors of 512. The boot partition of the image has sectors of 512 (`FileSystemSectorSize=`), on both processors, as an installed disk already does.
 
 ## Alternatives rejected
