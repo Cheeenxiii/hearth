@@ -1,6 +1,6 @@
 # 0018: Game library: one database, games by id, titles from an open catalog, packages for art
 
-Status: accepted (2026-12-21), amended (2026-12-22), amended by [0021](0021-game-visuals.md), [0029](0029-player-profiles.md) and [0031](0031-games-of-several-files.md) (games of several files, and what opening the library clears)
+Status: accepted (2026-12-21), amended (2026-12-22), amended by [0021](0021-game-visuals.md), [0029](0029-player-profiles.md) and [0031](0031-games-of-several-files.md) (games of several files, and what opening the library clears), and by [0055](0055-updates-and-add-ons-of-imported-games.md) (a `.cia` that adds to a game)
 
 ## Context
 From M3 the shell lists the games on the console, imports them from a USB drive mounted read-only by udisks2, and shows a title and, when one exists, a cover for each ([content.md](../design/content.md#import), [experience.md](../design/experience.md#home)). Hearth ships no art ([assets.md](../design/assets.md)), and a game must never show its file name or anything that reveals emulation ([experience.md](../design/experience.md#principles)). The library must survive a power cut during an import, and a rollback to the previous version must still read it ([lifecycle.md](../design/lifecycle.md#update)).
