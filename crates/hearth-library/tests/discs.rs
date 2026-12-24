@@ -9,7 +9,7 @@ use std::path::Path;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use hearth_games::SystemId;
-use hearth_library::{DriveContents, Interrupt, Library, Reason};
+use hearth_library::{DriveContents, Interrupt, Library, Place, Reason};
 use sha1::{Digest as _, Sha1};
 
 mod image;
@@ -77,7 +77,7 @@ fn found(
     let contents = library
         .scan(&[drive], systems, &Interrupt::new(), |_| {})?
         .ok_or("interrupted")?;
-    let report = library.import(&contents.games, &Interrupt::new(), |_| {});
+    let report = library.import(&contents.games, Place::Console, &Interrupt::new(), |_| {});
     assert_eq!(report.not_imported.len(), 0);
     let games = library.games()?.iter().map(|game| game.system).collect();
     Ok((contents, games))
@@ -311,7 +311,7 @@ fn discs_survive_a_lost_database() -> TestResult {
     let contents = library
         .scan(&[drive], BOTH, &Interrupt::new(), |_| {})?
         .ok_or("interrupted")?;
-    library.import(&contents.games, &Interrupt::new(), |_| {});
+    library.import(&contents.games, Place::Console, &Interrupt::new(), |_| {});
     // Those added within one second have no order of their own.
     let games = |library: &Library| -> hearth_library::Result<Vec<_>> {
         let mut games = library.games()?;
@@ -322,7 +322,7 @@ fn discs_survive_a_lost_database() -> TestResult {
     assert_eq!(imported.len(), files.len());
     let mut dates = Vec::new();
     for game in &imported {
-        dates.push(fs::metadata(&game.content)?.modified()?);
+        dates.push(fs::metadata(&game.reachable_files()?.content)?.modified()?);
     }
     dates.dedup();
     assert_eq!(dates.len(), 1, "each file has the date of the import");

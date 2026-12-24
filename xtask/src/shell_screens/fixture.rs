@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use hearth_games::SystemId;
-use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library};
+use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library, Place};
 
 use crate::cover;
 
@@ -109,7 +109,7 @@ pub fn create(data: &Path, catalog: &Path, games: usize) -> Result<()> {
         candidates.len(),
         titles.len()
     );
-    let report = library.import(&candidates, &interrupt, |_| {});
+    let report = library.import(&candidates, Place::Console, &interrupt, |_| {});
     ensure!(
         report.end == ImportEnd::Completed && report.imported.len() == titles.len(),
         "imported {} of {} games",

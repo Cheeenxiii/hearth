@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use hearth_games::{ENGINES_DIR, Engines, SystemId};
-use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library};
+use hearth_library::{DISC_READER, ImportEnd, Interrupt, Library, Place};
 
 #[derive(Parser)]
 struct Args {
@@ -44,7 +44,7 @@ fn main() -> Result<()> {
         )?
         .context("the scan was interrupted")?;
     let candidates: Vec<_> = contents.new_games().cloned().collect();
-    let report = library.import(&candidates, &interrupt, |_| {});
+    let report = library.import(&candidates, Place::Console, &interrupt, |_| {});
     if report.end != ImportEnd::Completed || !report.not_imported.is_empty() {
         bail!("import incomplete: {report:?}");
     }
