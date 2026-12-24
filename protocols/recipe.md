@@ -93,6 +93,9 @@ SIGKILL after 3 seconds.
 
 ## What a program finds
 
+Its processor is x86-64: the image for 64-bit ARM has no engine for recipes
+([ADR 0050](../docs/adr/0050-an-image-for-64-bit-arm.md)).
+
 The image offers a program the files that
 [recipe-offers.txt](recipe-offers.txt) names, and no other that it can count on:
 

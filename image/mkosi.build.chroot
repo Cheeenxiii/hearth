@@ -25,7 +25,10 @@ for binary in hearth-compositor hearth-disc hearth-emu hearth-machine hearth-nat
     install -D --mode=0755 "$BUILDDIR/target/release/$binary" "$DESTDIR/usr/bin/$binary"
 done
 
-install -D --mode=0644 image/native/engine.toml "$DESTDIR/usr/share/hearth/engines/native.toml"
+# Recipes hold programs for x86-64 only.
+if [ "$ARCHITECTURE" = x86-64 ]; then
+    install -D --mode=0644 image/native/engine.toml "$DESTDIR/usr/share/hearth/engines/native.toml"
+fi
 
 "$SRCDIR/image/third-party.sh"
 

@@ -10,9 +10,8 @@ use memchr::memmem;
 
 use crate::spawn_error;
 
-/// GPT types of the EFI system partition and of the x86-64 system partition (`usr-x86-64`).
+/// GPT type of the EFI system partition.
 pub const BOOT_PARTITION: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
-pub const SYSTEM_PARTITION: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
 
 /// How much of an image is searched at a time.
 const SEARCH_CHUNK: u64 = 4 << 20;
@@ -113,15 +112,13 @@ mod tests {
 
     #[test]
     fn finds_a_partition_by_its_type() {
+        const OTHER: &str = "8484680C-9521-48C6-9C11-B0720656F69E";
         let table = br#"{"partitiontable": {"label": "gpt", "sectorsize": 512, "partitions": [
             {"start": 2048, "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"},
             {"start": 2361344, "type": "8484680C-9521-48C6-9C11-B0720656F69E"}
         ]}}"#;
         assert_eq!(offset_in_table(table, BOOT_PARTITION), Some(2048 * 512));
-        assert_eq!(
-            offset_in_table(table, SYSTEM_PARTITION),
-            Some(2_361_344 * 512)
-        );
-        assert_eq!(offset_in_table(b"{}", SYSTEM_PARTITION), None);
+        assert_eq!(offset_in_table(table, OTHER), Some(2_361_344 * 512));
+        assert_eq!(offset_in_table(b"{}", OTHER), None);
     }
 }
