@@ -97,7 +97,8 @@ sizes it can draw, and `hearth-emu` picks one for the machine
 
 - `"--level", "<scale>:<key>=<value>"`, once for each size: the option that makes
   the core draw `<scale>` times the console's pixels in both directions. `exec` sets
-  no value for that option otherwise.
+  no value for that option otherwise. The core must take a lighter one in play, at its
+  next picture.
 - `"--pixel-power", "<number>"`: the power that a pixel of the game's picture takes, in
   thousands of operations a second. One number per system, measured on a real GPU
   or, until then, estimated.
@@ -111,7 +112,9 @@ richer than the smallest that covers the picture on every screen; when the power
 is unknown or no level fits, at the lightest. The log line `level chosen` tells which.
 
 As the game is played, `hearth-emu` measures how many of its frames were shown and
-the time that the GPU took for each, and picks the level of the next start from them. It
+the time that the GPU took for each, and picks the level of the next start from them. A
+game goes down in play when it comes back from a pause, or at once when it is far behind
+because of the GPU; the log line is then `level lowered in play`. `hearth-emu`
 keeps them per game, `HEARTH_GAME`, in the directory `levels` of `$CACHE_DIRECTORY`, in a
 file for each system, GPU, driver, build of the core and size of the picture.
 

@@ -10,13 +10,13 @@ use std::time::Duration;
 use anyhow::{Context as _, ensure};
 use rustix::process::Signal;
 
-use crate::support::harness::{Game, Session};
+use crate::support::harness::{Game, Session, wait_until};
 use crate::test_core::{GPU_CONTENT, HEAVY_GPU_CONTENT, TestGames as _};
-use crate::{SERIAL, shows_the_game};
+use crate::{SERIAL, frame_count, shows_the_game};
 
 /// The part of a start that is left out, a stretch of play, and what a busy machine adds.
 const ONE_STRETCH: Duration = Duration::from_secs(10 + 15 + 2);
-/// The stretches that a level more takes, which are more than a level less does.
+/// The stretches that a level more takes.
 const ENOUGH: usize = 20;
 
 /// The scale that the game host chose, and the one that the driver's report gives.
@@ -34,19 +34,16 @@ fn scales(game: &Game) -> anyhow::Result<(u32, u32)> {
     Ok((field("scale=")?, field("reported=")?))
 }
 
-/// Plays `content` for one stretch, on a GPU for which the first start is at the scale
-/// `first`, then has the engine remember [`ENOUGH`] stretches like it. Returns the scale of
-/// the next start.
-fn next_scale(content: &[u8], gpu_power: &str, first: u32) -> anyhow::Result<u32> {
-    let session = Session::start()?;
+/// Plays `content` for one stretch, on a GPU of which nothing is known, then has the engine
+/// remember [`ENOUGH`] stretches like it. Returns the scale of the next start.
+fn next_scale(session: &Session, content: &[u8]) -> anyhow::Result<u32> {
     let cache = tempfile::tempdir()?;
-    let mut game = session.launch_at_a_level(content, gpu_power, cache.path())?;
+    let mut game = session.launch_at_a_level(content, "unknown", cache.path())?;
     game.connect()?;
-    ensure!(scales(&game)? == (first, first), "log:\n{}", game.log());
+    ensure!(scales(&game)? == (1, 1), "log:\n{}", game.log());
     session.capture_until(shows_the_game)?;
     thread::sleep(ONE_STRETCH);
-    game.signal(Signal::TERM)?;
-    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    close(&mut game)?;
 
     let remembered = only_file(&cache.path().join("levels"))?;
     let text = fs::read_to_string(&remembered)?;
@@ -62,12 +59,16 @@ fn next_scale(content: &[u8], gpu_power: &str, first: u32) -> anyhow::Result<u32
     *stretches = measured.repeat(ENOUGH).into();
     fs::write(&remembered, table.to_string())?;
 
-    let game = session.launch_at_a_level(content, gpu_power, cache.path())?;
+    let game = session.launch_at_a_level(content, "unknown", cache.path())?;
     game.connect()?;
     session.capture_until(shows_the_game)?;
-    let (scale, reported) = scales(&game)?;
-    ensure!(reported == first, "log:\n{}", game.log());
-    Ok(scale)
+    Ok(scales(&game)?.0)
+}
+
+fn close(game: &mut Game) -> anyhow::Result<()> {
+    game.signal(Signal::TERM)?;
+    ensure!(game.exit_code()? == 0, "log:\n{}", game.log());
+    Ok(())
 }
 
 fn only_file(directory: &Path) -> anyhow::Result<PathBuf> {
@@ -76,18 +77,34 @@ fn only_file(directory: &Path) -> anyhow::Result<PathBuf> {
     Ok(files[0].path())
 }
 
+/// It is so late that it does not wait for the next start, which remembers.
 #[test]
-fn a_game_far_too_heavy_goes_down_a_level_at_its_next_start() -> anyhow::Result<()> {
+fn a_game_far_too_heavy_goes_down_a_level_in_play() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let scale = next_scale(HEAVY_GPU_CONTENT, "100", 2)?;
-    ensure!(scale == 1, "it starts at {scale}");
+    let session = Session::start()?;
+    let cache = tempfile::tempdir()?;
+    let mut game = session.launch_at_a_level(HEAVY_GPU_CONTENT, "100", cache.path())?;
+    game.connect()?;
+    ensure!(scales(&game)? == (2, 2), "log:\n{}", game.log());
+    wait_until(
+        || game.log().contains("level lowered in play scale=1"),
+        "a lighter level",
+    )
+    .with_context(|| game.log())?;
+    let shown = frame_count(&session.capture()?);
+    session.capture_until(|frame| shows_the_game(frame) && frame_count(frame) > shown)?;
+    close(&mut game)?;
+
+    let game = session.launch_at_a_level(HEAVY_GPU_CONTENT, "100", cache.path())?;
+    game.connect()?;
+    ensure!(scales(&game)? == (1, 2), "log:\n{}", game.log());
     Ok(())
 }
 
 #[test]
 fn a_light_game_goes_up_a_level_at_its_next_start() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let scale = next_scale(GPU_CONTENT, "unknown", 1)?;
+    let scale = next_scale(&Session::start()?, GPU_CONTENT)?;
     ensure!(scale == 2, "it starts at {scale}");
     Ok(())
 }

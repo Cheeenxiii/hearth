@@ -640,8 +640,8 @@ impl App {
         self.state = State::Running;
         self.running_since = Some(Instant::now());
         self.pacing.restart();
-        if let Some(adjustment) = &mut self.adjustment {
-            adjustment.resumed();
+        if let Some(option) = self.adjustment.as_mut().and_then(Adjustment::resumed) {
+            self.console.core.change_option(option);
         }
         self.host.gamepads.set_rumble_held(false);
         if let Err(error) = self.host.audio.resume() {
@@ -675,7 +675,9 @@ impl App {
             while let Some(time) = self.console.core.drawing_time() {
                 adjustment.drew(time);
             }
-            adjustment.frames(due, self.pacing.shown_rate(), now);
+            if let Some(option) = adjustment.frames(due, self.pacing.shown_rate(), now) {
+                self.console.core.change_option(option);
+            }
         }
         for _ in 0..due {
             self.host.move_stylus(self.pacing.frame_period());

@@ -16,7 +16,7 @@ use crate::libretro::OptionOverride;
 use crate::video::layout::{self, Rect};
 
 pub use self::memory::{Machine, Memory, core_build};
-use self::meter::Meter;
+use self::meter::{Meter, Seen};
 use self::record::Play;
 
 /// How many times the console's pixels a level draws, in both directions.
@@ -159,41 +159,63 @@ pub fn reported(
 }
 
 /// The level that a game starts with.
-pub struct Start {
+pub struct Start<'a> {
     memory: Memory,
     play: Play,
-    next: Option<Scale>,
+    /// From the lightest.
+    levels: Vec<&'a Level>,
 }
 
-impl Start {
+impl<'a> Start<'a> {
     /// Starts the game of `memory` at one of `levels`, from the lightest, which is `reported`
     /// when nothing is remembered.
-    pub fn new(memory: Memory, levels: &[&Level], reported: Scale) -> Start {
+    pub fn new(memory: Memory, levels: Vec<&'a Level>, reported: Scale) -> Start<'a> {
         let scales: Vec<Scale> = levels.iter().map(|level| level.scale).collect();
-        let play = memory.start(&scales, reported);
-        let next = scales.into_iter().find(|&scale| scale > play.scale());
-        Start { memory, play, next }
+        Start {
+            play: memory.start(&scales, reported),
+            memory,
+            levels,
+        }
     }
 
-    pub fn scale(&self) -> Scale {
-        self.play.scale()
+    pub fn level(&self) -> Option<&'a Level> {
+        let scale = self.play.scale();
+        self.levels
+            .iter()
+            .copied()
+            .find(|level| level.scale == scale)
     }
 
     /// Follows the game, which shows each frame for `period`.
     pub fn follow(self, period: Duration) -> Adjustment {
+        let scale = self.play.scale();
+        let next = self
+            .levels
+            .iter()
+            .map(|level| level.scale)
+            .find(|&s| s > scale);
         Adjustment {
-            meter: Meter::new(period, self.play.scale(), self.next),
+            meter: Meter::new(period, scale, next),
+            lighter: self
+                .levels
+                .into_iter()
+                .filter(|level| level.scale < scale)
+                .cloned()
+                .collect(),
             memory: self.memory,
             play: self.play,
         }
     }
 }
 
-/// Measures the game as it is played, for the level of its next start.
+/// Measures the game as it is played, for the level of its next start. It goes on at a lighter
+/// one when that is needed.
 pub struct Adjustment {
     memory: Memory,
     play: Play,
     meter: Meter,
+    /// The levels below the one the game is drawn at, from the lightest.
+    lighter: Vec<Level>,
 }
 
 impl Adjustment {
@@ -207,17 +229,32 @@ impl Adjustment {
     }
 
     /// The game ran `played` frames at `now` to show the last of them. In time, it shows
-    /// `rate` of them a second.
-    pub fn frames(&mut self, played: u64, rate: f64, now: Instant) {
-        if let Some(stretch) = self.meter.frames(played, rate, now) {
-            tracing::info!(?stretch, "play measured");
-            self.play.went(stretch);
+    /// `rate` of them a second. Returns the option to change when the game is so late that its
+    /// picture has to become lighter in sight of the player.
+    pub fn frames(&mut self, played: u64, rate: f64, now: Instant) -> Option<OptionOverride> {
+        match self.meter.frames(played, rate, now)? {
+            Seen::Stretch(stretch) => {
+                tracing::debug!(?stretch, "play measured");
+                self.play.went(stretch);
+                None
+            }
+            Seen::BadlyLate => self.go_down(),
         }
     }
 
-    /// The game comes back from a pause.
-    pub fn resumed(&mut self) {
+    /// The game comes back from a pause, which hides a change: returns the option to change
+    /// if its next start would be at a lighter level.
+    pub fn resumed(&mut self) -> Option<OptionOverride> {
         self.meter.resumed();
+        self.play.is_late().then(|| self.go_down()).flatten()
+    }
+
+    fn go_down(&mut self) -> Option<OptionOverride> {
+        let level = self.lighter.pop()?;
+        self.meter.changed(level.scale, self.play.scale());
+        self.play.go_down(level.scale);
+        tracing::info!(scale = level.scale, "level lowered in play");
+        Some(level.option)
     }
 
     /// Keeps what was measured so far for the next start.

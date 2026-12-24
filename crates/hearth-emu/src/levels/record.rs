@@ -73,9 +73,7 @@ impl Game {
         if let Some(below) = below
             && self.is_late()
         {
-            let failures = self.failures.entry(self.scale.to_string()).or_default();
-            *failures = (*failures + 1).min(FAILURES);
-            return Game::at(below, self.failures);
+            return self.failed(below);
         }
         if let Some(above) = above {
             let failures = self.failures.get(&above.to_string()).copied().unwrap_or(0);
@@ -85,6 +83,16 @@ impl Game {
             }
         }
         self
+    }
+
+    /// The same game at the level `below`, since its own does not keep up.
+    fn failed(mut self, below: Scale) -> Game {
+        let failures = self.failures.entry(self.scale.to_string()).or_default();
+        *failures = (*failures + 1).min(FAILURES);
+        Game {
+            start: self.start,
+            ..Game::at(below, self.failures)
+        }
     }
 
     fn part(&self, stretch: Stretch) -> (usize, f64) {
@@ -180,6 +188,18 @@ impl Play {
         } else {
             self.in_time += 1;
         }
+    }
+
+    /// The GPU does not keep up at this level: the next start would be at one below.
+    pub fn is_late(&self) -> bool {
+        self.game.is_late()
+    }
+
+    /// Goes on at the level `below`.
+    pub fn go_down(&mut self, below: Scale) {
+        self.game = self.game.clone().failed(below);
+        self.in_time = 0;
+        self.late = false;
     }
 
     /// The game as it would be remembered if it ended now.
@@ -397,6 +417,22 @@ mod tests {
             for _ in 0..=2 + count {
                 played.play(game, &[Stretch::Spare; SPARE]);
             }
+        }
+        assert_eq!(played.start(GAME).scale(), 3);
+    }
+
+    #[test]
+    fn a_level_left_in_play_has_failed() {
+        let mut played = Played::from(3);
+        let mut play = played.start(GAME);
+        play.go_down(2);
+        for _ in 0..GOOD {
+            play.went(Stretch::Steady);
+        }
+        played.games.keep(GAME, &play);
+        // One of the six good starts that the next try takes was made.
+        for _ in 0..5 {
+            assert_eq!(played.play(GAME, &[Stretch::Spare; SPARE]), 2);
         }
         assert_eq!(played.start(GAME).scale(), 3);
     }

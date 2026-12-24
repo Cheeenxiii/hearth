@@ -67,6 +67,7 @@
 #define RETRO_ENVIRONMENT_SET_HW_RENDER 14
 #define RETRO_ENVIRONMENT_GET_VARIABLE 15
 #define RETRO_ENVIRONMENT_SET_VARIABLES 16
+#define RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE 17
 #define RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE 23
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY 31
 #define RETRO_ENVIRONMENT_SET_CONTROLLER_INFO 35
@@ -289,6 +290,13 @@ static void write_body(const char *path)
     }
 }
 
+static void read_scale(void)
+{
+    struct retro_variable option = {SCALE_OPTION, NULL};
+    if (environment(RETRO_ENVIRONMENT_GET_VARIABLE, &option) && option.value)
+        scale = (unsigned)(option.value[0] - '0');
+}
+
 static bool set_lid(bool open)
 {
     if (!open && disc == DISCS - 1)
@@ -496,9 +504,7 @@ bool retro_load_game(const struct retro_game_info *game)
     uses_gpu = ends_with(game, GPU_SUFFIX);
     draws_too_large = ends_with(game, LARGE_GPU_SUFFIX);
     if (uses_gpu) {
-        struct retro_variable option = {SCALE_OPTION, NULL};
-        if (environment(RETRO_ENVIRONMENT_GET_VARIABLE, &option) && option.value)
-            scale = (unsigned)(option.value[0] - '0');
+        read_scale();
         is_heavy = ends_with(game, HEAVY_GPU_SUFFIX);
         hardware = (struct retro_hw_render_callback){
             .context_type = RETRO_HW_CONTEXT_OPENGLES3,
@@ -556,6 +562,9 @@ void retro_unload_game(void)
 void retro_run(void)
 {
     input_poll();
+    bool changed = false;
+    if (environment(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed)
+        read_scale();
     while (hangs && frames == HANG_FRAME)
         pause();
     if (frames == 0) {

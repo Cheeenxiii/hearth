@@ -251,7 +251,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let mut options = cli.options.clone();
     let start =
         choose_level(cli, split.as_ref(), &toplevels, &gpu, picture).status(STATUS_FAILURE)?;
-    if let Some((level, _)) = &start {
+    if let Some(level) = start.as_ref().and_then(Start::level) {
         options.push(level.option.clone());
     }
     let mut library = CoreLibrary::open(
@@ -383,7 +383,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         timing,
         publisher,
     );
-    if let Some((_, start)) = start {
+    if let Some(start) = start {
         app.measure(start.follow(frame_period(timing.fps)));
     }
     app.start_hardware().status(Exit::Gpu.status())?;
@@ -464,7 +464,7 @@ fn choose_level<'a>(
     toplevels: &wayland::Toplevels,
     gpu: &Gpu,
     picture: PictureSettings,
-) -> anyhow::Result<Option<(&'a Level, Start)>> {
+) -> anyhow::Result<Option<Start<'a>>> {
     let Some(pixel_power) = cli.pixel_power else {
         return Ok(None);
     };
@@ -496,18 +496,14 @@ fn choose_level<'a>(
     // Without a game unit, the file is the game.
     let game = std::env::var("HEARTH_GAME").unwrap_or_else(|_| cli.content.display().to_string());
     let memory = Levels::open(cache_directory().as_deref(), machine, game);
-    let start = Start::new(memory, &levels, reported);
-    let level = levels
-        .into_iter()
-        .find(|level| level.scale == start.scale())
-        .context("the level chosen is not one of the engine's")?;
+    let start = Start::new(memory, levels, reported);
     tracing::info!(
-        scale = level.scale,
+        scale = start.level().map(|level| level.scale),
         reported,
         gpu_power = cli.gpu_power.0,
         "level chosen"
     );
-    Ok(Some((level, start)))
+    Ok(Some(start))
 }
 
 /// Gives the core the media of the last commit. A medium of another size

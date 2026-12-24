@@ -834,6 +834,13 @@ fn azahar_draws_at_the_scale_of_each_level() -> anyhow::Result<()> {
     Machine::check_levels(CORE, FILE_NAME, &cxi(), picture)
 }
 
+#[test]
+fn azahar_goes_down_a_level_in_play() -> anyhow::Result<()> {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let picture = (UPPER.0, UPPER.1 + LOWER.1);
+    Machine::check_levels_go_down(CORE, FILE_NAME, &cxi(), picture)
+}
+
 /// Exiting is how a game goes back to the console's menu.
 #[test]
 fn a_3ds_game_that_exits_ends() -> anyhow::Result<()> {
