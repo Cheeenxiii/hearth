@@ -39,6 +39,12 @@
   Audio: the engine plays one PipeWire stream with media.role=Game and
   application.id=<engine id>. Volume belongs to the shell, which sets it on
   the default sink.
+
+  Windows games (hearth-pc, docs/adr/0037-the-engine-for-windows-games.md):
+  nothing makes a Windows program pause, so Pause() only makes durable what
+  the game has written, and the freeze is what stops the game and its sound.
+  Each Windows program opens its own audio streams. The three picture
+  properties can be written and change nothing.
 -->
 <node>
   <interface name="org.hearth.Game1">

@@ -115,6 +115,9 @@ pub const PAYLOAD_MOUNT_TAG: &str = "hearth-payload";
 /// built from the same Arch snapshot as the image.
 pub const GAMES_CHECK_BINARY: &str = "hearth-games-systemd";
 
+/// The Windows test game, which it expects there too.
+const WINDOWS_GAME: &str = "hearth-test.exe";
+
 /// Files the controller scenario expects in the payload: the virtual gamepad, built from
 /// the same Arch snapshot as the image, and the recording it replays.
 const GAMEPAD_BINARY: &str = "hearth-test-gamepad";
@@ -151,7 +154,7 @@ pub const PLAY_SECONDS: u32 = 600;
 /// payload.
 pub fn payload_files(scenario: Scenario) -> &'static [&'static str] {
     match scenario {
-        Scenario::Games => &[GAMES_CHECK_BINARY],
+        Scenario::Games => &[GAMES_CHECK_BINARY, WINDOWS_GAME],
         Scenario::Controller => &[GAMEPAD_BINARY, GAMEPAD_RECORDING],
         Scenario::Update
         | Scenario::Rollback
@@ -674,7 +677,7 @@ Requisite=hearth-compositor.service
 [Service]
 Type=oneshot
 SyslogIdentifier={GAMES_CHECK_IDENTIFIER}
-ExecStart={GAMES_CHECK_PATH} run /var/lib/hearth
+ExecStart={GAMES_CHECK_PATH} run --windows-game /run/payload/{WINDOWS_GAME} /var/lib/hearth
 "
     )
 }

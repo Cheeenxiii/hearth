@@ -166,7 +166,7 @@ jobs:
       - uses: ./.github/actions/arch-snapshot
         with:
           packages: >-
-            rustup gcc arm-none-eabi-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
+            rustup gcc arm-none-eabi-gcc mingw-w64-gcc jq mkosi systemd-ukify dosfstools mtools e2fsprogs erofs-utils cpio kmod zstd
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
             qemu-img edk2-ovmf virt-firmware hostapd iw busybox bluez-utils
 
@@ -191,6 +191,15 @@ jobs:
             out/mkosi/build/inputplumber
           key: image-third-party-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/third-party.sh', 'image/inputplumber/**', 'rust-toolchain.toml', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
           restore-keys: image-third-party-${{ env.snapshot }}-
+
+      # Its publisher promises neither how long it keeps a version nor its address.
+      - name: Restore Proton
+        id: proton
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &proton out/mkosi/build/proton
+          key: image-proton-${{ hashFiles('image/proton/install.sh', 'image/proton/licenses.sh') }}
+          restore-keys: image-proton-
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -224,6 +233,13 @@ jobs:
           path: *third-party
           key: ${{ steps.third-party.outputs.cache-primary-key }}
 
+      - name: Save Proton
+        if: ${{ github.ref == 'refs/heads/main' && steps.proton.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *proton
+          key: ${{ steps.proton.outputs.cache-primary-key }}
+
       - name: Build the game unit checks
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
         shell: bash
@@ -231,6 +247,8 @@ jobs:
           executable=$(cargo test --package hearth-games --test systemd --locked --no-run --message-format=json \
             | jq --raw-output 'select(.profile.test and .target.name == "systemd") | .executable')
           install -D --mode=0755 "$executable" out/payload/hearth-games-systemd
+          cargo --locked xtask test-windows-game
+          install -D --mode=0644 out/windows/hearth-test.exe out/payload/hearth-test.exe
 
       - name: Build the virtual gamepad
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
@@ -364,7 +382,7 @@ jobs:
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     container: *arch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -423,7 +441,7 @@ jobs:
 
       - name: Game units
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario games --label games --payload out/payload --timeout 600
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

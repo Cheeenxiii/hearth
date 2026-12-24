@@ -1,6 +1,8 @@
 # Engines and game units
 
-An engine is a program that runs a game; in v1 the only one is `hearth-emu`.
+An engine is a program that runs a game: `hearth-emu` for the consoles,
+`hearth-pc` for Windows games
+([ADR 0037](../docs/adr/0037-the-engine-for-windows-games.md)).
 Each engine is described by `/usr/share/hearth/engines/<id>.toml`, where the
 file stem is the engine id. The shell never names an engine in code.
 
@@ -24,7 +26,8 @@ This is the manifest of mGBA, `cores/mgba/engine.toml` in the repository
 without its `[saves]` and `[buttons]` tables; the manifests of the cores Hearth ships are
 there, one per core, and the image installs each as
 `/usr/share/hearth/engines/<core>.toml`
-([ADR 0022](../docs/adr/0022-libretro-cores.md)).
+([ADR 0022](../docs/adr/0022-libretro-cores.md)). That of Windows games is
+`image/proton/engine.toml`.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -36,6 +39,7 @@ there, one per core, and the image installs each as
 | Placeholder | Value |
 |---|---|
 | `{content}` | Absolute path of the game file; for a game of several files, of the one to open, in the directory that holds them all. |
+| `{content_dir}` | Absolute path of the directory that holds the files of the game, which is all that the game sees of the console's games; `{content}` for a game of one file. |
 | `{system}` | System id, from the table below. |
 | `{save_dir}` | Absolute directory for the playing profile's saves of the game, created by the library; its content belongs to the engine. |
 | `{picture}` | The shell's setting "Picture": `sharp`, `soft` or `original`. |
@@ -196,6 +200,7 @@ and reads controllers as described in [engine input](engine-input.md).
 | `nds` | Nintendo DS | 2 | M6 |
 | `3ds` | Nintendo 3DS | 2 | M6 |
 | `psp` | PlayStation Portable | 1 | M6 |
+| `pc` | PC (Windows) | 1 | M4 |
 
 ## Buttons
 
@@ -269,6 +274,12 @@ per game and a `core/` directory for files a core writes itself
 memory is durable within 5 seconds of the game writing it; a file the core
 writes is durable once the core closes it. Both are durable before
 `Pause()` returns.
+
+`pc` has no table: a Windows game writes files of its own, whenever it wants.
+`hearth-pc` keeps in the save directory what the game changed in its own
+directory and in its Windows environment. What the game has written is durable
+within 5 seconds, and before `Pause()` returns, but nothing tells whether the
+game had finished writing it.
 
 ## Game ids
 
@@ -355,7 +366,9 @@ game that waits for it.
 
 The engine opens exactly one Wayland connection and never reconnects. On
 disconnect (for example when the compositor restarts), it writes its save and
-exits with status 6.
+exits with status 6. `hearth-pc` does the same with a connection that it opens
+for that alone; each Windows program of the game opens its own besides, so the
+end of one says nothing of the game, which is gone when its unit has ended.
 
 ## Sandbox
 
@@ -387,7 +400,7 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
 | `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
-| Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`) |
+| Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`). A game of `pc` may also create `AF_NETLINK` sockets, without which Proton sees no controller, and `AF_INET` and `AF_INET6` ones, which reach only the local address of its own network: Windows programs talk to each other through it |
 | Home directory | none (`ProtectHome=tmpfs`) |
 | Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 

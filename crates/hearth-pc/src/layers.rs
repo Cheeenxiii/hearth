@@ -12,11 +12,11 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
-use std::os::fd::AsRawFd as _;
+use std::os::fd::{AsFd, AsRawFd as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use rustix::fs::{CWD, FlockOperation, flock, syncfs};
+use rustix::fs::{CWD, FlockOperation, Mode, OFlags, flock, fsync, open, syncfs};
 use rustix::mount::{
     FsMountFlags, FsOpenFlags, MountAttrFlags, MoveMountFlags, UnmountFlags, fsconfig_create,
     fsconfig_set_flag, fsconfig_set_string, fsmount, fsopen, move_mount, unmount,
@@ -126,9 +126,16 @@ impl Saves {
         Ok(saves)
     }
 
-    /// Returns once everything the game has written is on the storage.
+    /// Returns once everything the game has written is on the storage. Only
+    /// the player's files are waited for: the file system also holds what
+    /// Proton copies to the cache at every start, and what the rest of the
+    /// console writes.
     pub fn sync(&self) -> anyhow::Result<()> {
-        sync_file_system(&self.directory.0).context("cannot sync the player's files")
+        for layer in PLAYER_LAYERS {
+            sync_tree(&self.directory.path().join(layer))
+                .context("cannot sync the player's files")?;
+        }
+        sync(&self.directory.0).context("cannot sync the player's directory")
     }
 
     /// Deletes the work directories. The kernel leaves in them a directory
@@ -270,6 +277,48 @@ fn lock(directory: &File, operation: FlockOperation) -> anyhow::Result<()> {
     flock(directory, operation)
         .map_err(io::Error::from)
         .context("cannot lock a directory of the cache")
+}
+
+/// Writes the files and directories under `directory`, which the game may be
+/// changing, to the storage. Goes on after one that fails, and returns the
+/// first error.
+fn sync_tree(directory: &Path) -> io::Result<()> {
+    let entries = match fs::read_dir(directory) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    let mut result = Ok(());
+    for entry in entries {
+        let entry = entry?;
+        let kind = match entry.file_type() {
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            kind => kind?,
+        };
+        let synced = if kind.is_dir() {
+            sync_tree(&entry.path())
+        } else if kind.is_file() {
+            sync_path(&entry.path())
+        } else {
+            Ok(())
+        };
+        result = result.and(synced);
+    }
+    result.and(sync_path(directory))
+}
+
+/// Writes the file or directory at `path` to the storage, unless the game has
+/// just deleted or replaced it.
+fn sync_path(path: &Path) -> io::Result<()> {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    match open(path, flags, Mode::empty()) {
+        Ok(file) => sync(&file),
+        Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn sync(file: &impl AsFd) -> io::Result<()> {
+    fsync(file).map_err(io::Error::from)
 }
 
 /// Writes everything pending on the file system of `file` to the storage.
