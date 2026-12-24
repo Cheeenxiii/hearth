@@ -38,7 +38,8 @@ pub mod ffi {
     }
 
     /// The labels printed on the face buttons of a controller; `Position` when
-    /// they are unknown. The shell asserts that the values match those of
+    /// they are unknown, and `Remote` for the remote of a television, which
+    /// the hints draw no button of. The shell asserts that the others match
     /// `hearth_shell_v1.button_labels`.
     #[qenum]
     #[namespace = "hearth::Controller"]
@@ -47,6 +48,7 @@ pub mod ffi {
         Xbox,
         PlayStation,
         Nintendo,
+        Remote,
     }
 
     /// The direction of a move that reached an edge; `InPlace` for a press

@@ -8,8 +8,10 @@ import Hearth.Design
 // R1, L2, R2, L3 and R3 name the others.
 QtObject {
     // The glyph of a Controller.ControllerButton on a controller with these
-    // Controller.ButtonLabels; empty for another value.
+    // Controller.ButtonLabels; empty for another value, and on a remote.
     function glyph(place, buttonLabels) {
+        if (buttonLabels === Controller.Remote)
+            return "";
         const pick = (ofXbox, ofNintendo, ofPlayStation, other) => {
             switch (buttonLabels) {
             case Controller.Xbox:
