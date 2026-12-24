@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use hearth_machine::{Machine, OpenGlEs};
+use hearth_machine_report::{Machine, OpenGlEs};
 use serde::Deserialize;
 
 /// The table `[requires]` of a manifest.

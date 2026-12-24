@@ -95,7 +95,7 @@ Item {
             shell: root.shell
             metrics: root.metrics
             game: root.game
-            captions: root.title.runs === false ? [qsTr("Can't run on this console")] : root.title.lastPlayed === undefined ? [qsTr("Never played")] : [
+            captions: root.title.runs === false && root.game !== root.shell.suspendedGame ? [qsTr("Can't run on this console")] : root.title.lastPlayed === undefined ? [qsTr("Never played")] : [
                 //: %1 is the total time a game has been played, such as "12 h 40 min".
                 qsTr("Played %1").arg(Strings.duration(root.title.playSeconds)),
                 //: %1 is a day, such as "Today" or "18 July 2026".

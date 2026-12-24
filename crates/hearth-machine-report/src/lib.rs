@@ -1,6 +1,7 @@
 //! What the drivers of the machine say it can run
 //! ([ADR 0048](../../../docs/adr/0048-what-a-machine-can-run.md)): the report that the
-//! program `hearth-machine` writes for the shell.
+//! program `hearth-machine` writes for the shell. It is a crate of its own, so that who reads
+//! the report does not link the drivers.
 
 mod opengl_es;
 

@@ -13,8 +13,8 @@ pub fn extensions(path: &Path) -> anyhow::Result<BTreeSet<String>> {
     of(&text).with_context(|| format!("no extensions in {}", path.display()))
 }
 
-/// The line has another name on ARM. Processors that differ are not all of the same speed, but
-/// the kernel lets a program use only what all of them have.
+/// The line has another name on ARM. The first processor tells for all: the kernel lets a
+/// program use only what each of them has.
 fn of(text: &str) -> Option<BTreeSet<String>> {
     let (_, extensions) = text
         .lines()

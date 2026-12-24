@@ -41,7 +41,7 @@ use hearth_games::{
     DiscDrive, Engines, Exit, Game, GameId, GameSettings, Games, Launch, PausedSave, ProfileId,
     Recovered, SaveError, SystemId,
 };
-use hearth_machine::Machine;
+use hearth_machine_report::Machine;
 use tracing::{error, info, warn};
 
 use crate::first_boot::{self, Step};

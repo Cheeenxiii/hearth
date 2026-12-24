@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Context as _;
 use async_io::Async;
 use hearth_games::Engines;
-use hearth_machine::Machine;
+use hearth_machine_report::Machine;
 use inotify::{Inotify, WatchMask};
 use tracing::{error, info};
 

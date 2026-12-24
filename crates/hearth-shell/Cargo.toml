@@ -20,7 +20,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hearth-design = { path = "../hearth-design" }
 hearth-games = { path = "../hearth-games" }
 hearth-library = { path = "../hearth-library" }
-hearth-machine = { path = "../hearth-machine" }
+hearth-machine-report = { path = "../hearth-machine-report" }
 hearth-system = { path = "../hearth-system" }
 hearth-wireless = { path = "../hearth-wireless" }
 inotify = { version = "0.11", default-features = false }

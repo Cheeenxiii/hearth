@@ -9,12 +9,10 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+hearth-machine-report = { path = "../hearth-machine-report" }
 hearth-system = { path = "../hearth-system" }
 khronos-egl = { version = "6", features = ["static"] }
 rustix = { version = "1", features = ["fs"] }
-serde.workspace = true
-thiserror.workspace = true
-toml.workspace = true
 tracing.workspace = true
 wayland-backend = "0.3"
 wayland-client = { version = "0.31", features = ["system"] }

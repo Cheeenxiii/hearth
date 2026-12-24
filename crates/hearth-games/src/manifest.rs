@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use hearth_machine::Machine;
+use hearth_machine_report::Machine;
 use serde::{Deserialize, Serialize};
 
 use crate::buttons::{ButtonsError, ConsoleButtons};

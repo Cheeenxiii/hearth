@@ -1392,7 +1392,7 @@ dependencies = [
  "blocking",
  "clap",
  "futures-util",
- "hearth-machine",
+ "hearth-machine-report",
  "hearth-test-save",
  "rustix 1.1.6",
  "sd-notify",
@@ -1446,17 +1446,25 @@ name = "hearth-machine"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "hearth-machine-report",
  "hearth-system",
  "khronos-egl",
  "rustix 1.1.6",
- "serde",
  "tempfile",
- "thiserror 2.0.21",
- "toml",
  "tracing",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+]
+
+[[package]]
+name = "hearth-machine-report"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -1544,7 +1552,7 @@ dependencies = [
  "hearth-design",
  "hearth-games",
  "hearth-library",
- "hearth-machine",
+ "hearth-machine-report",
  "hearth-qt-build",
  "hearth-system",
  "hearth-test-inputplumber",

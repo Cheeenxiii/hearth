@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
-use hearth_machine::Machine;
+use hearth_machine_report::Machine;
 use hearth_system::journal;
 use wayland_client::Connection;
 
@@ -30,17 +30,18 @@ fn main() -> ExitCode {
 
 fn run() -> anyhow::Result<()> {
     Machine::forget().context("cannot remove the last report")?;
-    let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
-    let device = compositor::main_device(&connection)?;
-    let power = Gpu::of_device(Path::new("/sys"), device).and_then(|gpu| gpu.power());
     let mut machine = Machine {
-        gpu_power: known("the power of the GPU", power),
-        opengl_es: None,
         processor: known(
             "the processor",
             processor::extensions(Path::new("/proc/cpuinfo")),
         ),
+        ..Machine::default()
     };
+    machine.write().context("cannot write the report")?;
+    let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
+    let device = compositor::main_device(&connection)?;
+    let power = Gpu::of_device(Path::new("/sys"), device).and_then(|gpu| gpu.power());
+    machine.gpu_power = known("the power of the GPU", power);
     // What the kernel says is kept if the driver, loaded from here on, crashes.
     machine.write().context("cannot write the report")?;
     machine.opengl_es = known("OpenGL ES", opengl_es::latest(&connection));
