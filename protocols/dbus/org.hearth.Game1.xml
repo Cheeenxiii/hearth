@@ -21,6 +21,7 @@
             stays paused. If the writes have not returned within 2 s, the
             shell makes them again on resume, before Resume(), as it does
             for a game that a previous shell started.
+    disc:   write Disc, from the menu over the running game.
     home:   pause first, then hearth_shell_v1.show_home. A game is never
             hidden while running.
     stop:   ThawUnit if frozen; StopUnit. On SIGTERM the engine writes its
@@ -148,15 +149,17 @@
 
     <!--
       The disc in the drive of the game's console, or going in, from 1; 0
-      without a drive. A write changes the disc as a player does: the lid
-      opens, stays open for 3 seconds of the game's time, and closes on the
-      disc written. The write returns once the choice is recorded, and the lid
+      without a drive. A game starts with the one it ended with, if the
+      engine can. A write changes the disc as a player does: the lid opens,
+      stays open for 3 seconds of the game's time, and closes on the disc
+      written. The write returns once the choice is recorded, and the lid
       opens with the next frame: that of a paused game once it resumes. A
       write before the lid opens replaces the last one, and the disc in the
       drive cancels it; one while it is open starts the 3 seconds again. Any
       other number than 1 to Discs is refused with InvalidArgs; the current
-      value changes and announces nothing, but for DiscError (see there). Announced with
-      PropertiesChanged like Vibration, and when a change fails.
+      value changes and announces nothing, but for DiscError (see there).
+      Announced with PropertiesChanged like Vibration, and when a change
+      fails.
     -->
     <property name="Disc" type="u" access="readwrite"/>
 
@@ -164,8 +167,8 @@
       The last change failed, for instance because the disc could not be read:
       the one before it is back in the drive, and Disc says so. When that one
       cannot be read either, the lid stays open until the next write of Disc,
-      which may be the same value. The game goes on. False again at the next write of Disc. Changes are announced with
-      PropertiesChanged.
+      which may be the same value. The game goes on. False again at the next
+      write of Disc. Changes are announced with PropertiesChanged.
     -->
     <property name="DiscError" type="b" access="read"/>
   </interface>

@@ -14,13 +14,13 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 90] = [
+const QML_FILES: [&str; 94] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
     "qml/Hearth/Shell/InstallerView.qml",
     "qml/Hearth/Shell/InstallDialog.qml",
-    "qml/Hearth/Shell/HomeMenu.qml",
+    "qml/Hearth/Shell/QuickAccess.qml",
     "qml/Hearth/Shell/GameOptions.qml",
     "qml/Hearth/Shell/GameDetails.qml",
     "qml/Hearth/Shell/PanelGameHeader.qml",
@@ -41,7 +41,6 @@ const QML_FILES: [&str; 90] = [
     "qml/Hearth/Shell/ImportChoice.qml",
     "qml/Hearth/Shell/ImportHelp.qml",
     "qml/Hearth/Shell/StopImportDialog.qml",
-    "qml/Hearth/Shell/UpdatePage.qml",
     "qml/Hearth/Shell/UpdateStage.qml",
     "qml/Hearth/Shell/ProfilesView.qml",
     "qml/Hearth/Shell/ProfileTiles.qml",
@@ -62,6 +61,11 @@ const QML_FILES: [&str; 90] = [
     "qml/Hearth/Shell/JoinFailedDialog.qml",
     "qml/Hearth/Shell/ForgetNetworkDialog.qml",
     "qml/Hearth/Shell/NetworkPage.qml",
+    "qml/Hearth/Shell/DevicePage.qml",
+    "qml/Hearth/Shell/ForgetDeviceDialog.qml",
+    "qml/Hearth/Shell/PairingStage.qml",
+    "qml/Hearth/Shell/CompareCodeDialog.qml",
+    "qml/Hearth/Shell/TypeCodeDialog.qml",
     "qml/Hearth/Shell/CriticalBattery.qml",
     "qml/Hearth/Shell/PowerMenu.qml",
     "qml/Hearth/Shell/TextEntryScreen.qml",
@@ -90,6 +94,7 @@ const QML_FILES: [&str; 90] = [
     "qml/Hearth/Shell/BatteryLevel.qml",
     "qml/Hearth/Shell/Clock.qml",
     "qml/Hearth/Shell/ControllerStatus.qml",
+    "qml/Hearth/Shell/DiscMenu.qml",
     "qml/Hearth/Shell/DisplayModeIcon.qml",
     "qml/Hearth/Shell/PlayerDot.qml",
     "qml/Hearth/Shell/ToneIcon.qml",
@@ -104,7 +109,6 @@ const QML_FILES: [&str; 90] = [
     "qml/Hearth/Shell/EditedRow.qml",
     "qml/Hearth/Shell/Toggle.qml",
     "qml/Hearth/Shell/ButtonStack.qml",
-    "qml/Hearth/Shell/Spinner.qml",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

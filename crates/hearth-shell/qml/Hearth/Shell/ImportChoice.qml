@@ -159,7 +159,6 @@ Item {
                     radius: root.metrics.radiusSmall
                     metrics: root.metrics
                     name: row.text
-                    hue: -1
                     cover: row.scan > 0 && root.shell.foundHasCover(row.game) ? `image://drive/${row.scan}/${row.game}` : ""
                     // A cover on a drive is read to fill this size, not to fit in it.
                     coverSize: width

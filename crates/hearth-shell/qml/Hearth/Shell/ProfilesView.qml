@@ -80,10 +80,7 @@ Item {
         showsFocus: root.showsFocus
         addTile: root.shell.addProfileTile
         spinnerIndex: root.shell.profileSpinner
-        opacity: root.shell.profilesPlace === Shell.AtProfiles ? 1 : 0
-        visible: opacity > 0
-
-        CrossFade on opacity {}
+        visible: root.shell.profilesPlace === Shell.AtProfiles
     }
 
     ProfilePage {
@@ -91,10 +88,7 @@ Item {
         shell: root.shell
         metrics: root.metrics
         showsFocus: root.showsFocus
-        opacity: root.shell.profilesPlace === Shell.AtProfilePage ? 1 : 0
-        visible: opacity > 0
-
-        CrossFade on opacity {}
+        visible: root.shell.profilesPlace === Shell.AtProfilePage
     }
 
     AvatarGrid {
@@ -102,10 +96,7 @@ Item {
         shell: root.shell
         metrics: root.metrics
         showsFocus: root.showsFocus
-        opacity: root.inPictures ? 1 : 0
-        visible: opacity > 0
-
-        CrossFade on opacity {}
+        visible: root.inPictures
     }
 
     Connections {

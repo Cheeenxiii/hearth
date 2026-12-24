@@ -27,7 +27,7 @@ Working rules for agents and humans.
 - No test hooks in product binaries. The harness acts from outside: signals, systemd, virtual devices.
 - No line-count budgets. Structure prevents giant files, not a cap.
 - No copied status files: progress lives in the forge's issues and milestones.
-- A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in `crates/hearth-shell/translations/`.
+- A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in the `translations/` of its crate.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
 - One milestone is current at a time, in the [order of the plan](ARCHITECTURE.md#milestones). An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts only when its milestone is the current one. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
 - Few agents in parallel, never two on the same component.
@@ -69,6 +69,8 @@ cargo xtask installer             # the installation medium, from the built imag
 1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
 2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
 3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
+
+Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from. After a merge that changes the Rust toolchain or the Arch snapshot, run both by hand on `main`, or every run compiles everything until the night.
 
 Two PRs that pass alone may not compile together, so merge only on a result newer than the last merge into `main`. One of these is enough:
 

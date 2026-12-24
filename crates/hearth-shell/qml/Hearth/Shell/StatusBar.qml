@@ -29,13 +29,10 @@ Item {
     }
 
     StatusGroup {
-        opacity: root.showsTime ? 1 : 0
-        visible: opacity > 0 && root.shell.notices.length === 0 && !root.shell.indicatorShown
+        visible: root.showsTime && root.shell.notices.length === 0 && !root.shell.indicatorShown
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         shell: root.shell
         metrics: root.metrics
-
-        CrossFade on opacity {}
     }
 }

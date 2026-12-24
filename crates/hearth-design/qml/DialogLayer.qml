@@ -9,6 +9,8 @@ Item {
     required property Metrics metrics
     // The Controller.ButtonLabels of the hints.
     required property int buttonLabels
+    // As HintBar.confirmsRight.
+    property bool confirmsRight: false
     required property bool shown
     // Whether the dialog is the topmost layer, which has the focus.
     required property bool active
@@ -35,11 +37,16 @@ Item {
     enabled: shown
     opacity: shown ? 1 : 0
     visible: opacity > 0
+    // It leaves as it was, whatever its focus and its content have become.
+    layer.enabled: visible
+    layer.live: shown
 
     Behavior on opacity {
+        id: fade
+
         NumberAnimation {
-            duration: Tokens.durationBase
-            easing.type: root.shown ? Tokens.easingEnter : Tokens.easingExit
+            duration: fade.targetValue > 0 ? Tokens.durationBase : Tokens.durationLeave
+            easing.type: fade.targetValue > 0 ? Tokens.easingEnter : Tokens.easingExit
         }
     }
 
@@ -52,13 +59,7 @@ Item {
         id: card
 
         anchors.centerIn: parent
-        // Kept while the dialog fades out after its panel has closed.
-        Binding on anchors.horizontalCenterOffset {
-            when: root.shown
-            value: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
-            restoreMode: Binding.RestoreNone
-        }
-
+        anchors.horizontalCenterOffset: root.fitsBesidePanel ? (root.panelAtLeft ? 1 : -1) * root.panelWidth / 2 : 0
         width: root.cardWidth
         metrics: root.metrics
         shown: root.shown
@@ -75,6 +76,7 @@ Item {
         anchors.rightMargin: root.metrics.marginX
         metrics: root.metrics
         buttonLabels: root.buttonLabels
+        confirmsRight: root.confirmsRight
         hints: root.hints
     }
 }

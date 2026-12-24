@@ -126,14 +126,19 @@ impl Controller {
         self.press_for(press, PRESS_TIME)
     }
 
+    /// Presses `press` and keeps it so, or lets go of it.
+    pub fn set(&mut self, press: Press, pressed: bool) -> Result<()> {
+        self.pad.apply(&press.event(pressed));
+        self.send()
+    }
+
     pub fn hold(&mut self, press: Press) -> Result<()> {
         self.press_for(press, HOLD_TIME)
     }
 
     fn press_for(&mut self, press: Press, length: Duration) -> Result<()> {
         for (pressed, pause) in [(true, length), (false, PRESS_TIME)] {
-            self.pad.apply(&press.event(pressed));
-            self.send()?;
+            self.set(press, pressed)?;
             thread::sleep(pause);
         }
         Ok(())

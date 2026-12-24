@@ -16,9 +16,9 @@ use std::{env, process};
 use futures_util::future::{self, Either};
 use futures_util::{Stream, StreamExt};
 use hearth_games::{
-    Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState, Games, Launch,
-    PausedSave, Picture, PictureSettings, ProfileId, Recovered, SaveError, Surround, SystemId,
-    Termination, UnitName,
+    DiscDrive, Engine, Error, Exit, Game, GameEvent, GameId, GameSettings, GameState, Games,
+    Launch, PausedSave, Picture, PictureSettings, ProfileId, Recovered, SaveError, Surround,
+    SystemId, Termination, UnitName,
 };
 use zbus::{Connection, proxy};
 
@@ -309,6 +309,7 @@ pub fn run(player_data: PathBuf, windows_game: Option<&Path>) -> anyhow::Result<
         let mut run = Run::new(player_data, root.path().to_owned(), Some(root), true).await?;
         run.cooperative().await;
         run.configured().await;
+        run.disc_changed().await;
         run.uncooperative().await;
         run.stubborn().await;
         run.killed().await;
@@ -752,6 +753,37 @@ impl Run {
         }
         .await;
         self.record("configure", configured);
+        self.clean_up();
+    }
+
+    /// A paused game takes another disc, tells so, and stays frozen.
+    async fn disc_changed(&mut self) {
+        let changed = async {
+            let game = self.start(&[]).await.map_err(fail)?;
+            self.pause_with(&game, PausedSave::Written).await?;
+            let mut drive = pin!(game.disc_drive().await);
+            if !game.change_disc(2).await.map_err(fail)? {
+                return Err("the engine did not take the disc".to_owned());
+            }
+            let expected = DiscDrive {
+                discs: 2,
+                disc: 2,
+                failed: false,
+            };
+            let told = async {
+                while let Some(state) = drive.next().await {
+                    if state.map_err(fail)? == expected {
+                        return Ok(());
+                    }
+                }
+                Err("the engine closed the connection".to_owned())
+            };
+            within(Duration::from_secs(5), told).await??;
+            self.expect_state(&game, GameState::Frozen).await?;
+            self.stop_normally(&game).await
+        }
+        .await;
+        self.record("change-disc", changed);
         self.clean_up();
     }
 

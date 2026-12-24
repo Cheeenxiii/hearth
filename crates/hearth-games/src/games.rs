@@ -18,7 +18,7 @@ use futures_util::{FutureExt, Stream, StreamExt};
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath};
 
-use crate::control::{Game1Proxy, SaveError};
+use crate::control::{DiscDrive, Game1Proxy, SaveError};
 use crate::security_context::{SecurityContext, SecurityContextError};
 use crate::systemd::{ManagerProxy, ServiceProxy, UnitProxy};
 use crate::unit::{
@@ -779,13 +779,15 @@ pub struct Game(Arc<GameInner>);
 struct GameInner {
     unit: UnitHandle,
     identity: Identity,
-    /// Cached from the moment it connects: its property streams feed [`Game::events`] and
-    /// [`Game::save_errors`], also while the engine is frozen and cannot be asked.
+    /// Cached from the moment it connects: its property streams feed [`Game::events`],
+    /// [`Game::save_errors`] and [`Game::disc_drive`], also while the engine is frozen and
+    /// cannot be asked.
     watch: Game1Proxy<'static>,
     /// Uncached: `SaveError` is read as the engine holds it when `Pause` returns, which a
     /// cache, updated from signals on another task, does not guarantee.
     control: Game1Proxy<'static>,
-    /// Pause, resume, configure and stop each read the freezer state, then act on it.
+    /// Pause, resume, configure, change of disc and stop each read the freezer state, then act
+    /// on it.
     operation: async_lock::Mutex<()>,
 }
 
@@ -909,17 +911,31 @@ impl Game {
     /// A frozen unit is thawed for that time: a paused engine stays paused, and draws the
     /// picture the game comes back with. [`Error::Ended`] if the game ended instead.
     pub async fn configure(&self, settings: GameSettings) -> Result<bool> {
+        self.thawed(self.write(settings)).await
+    }
+
+    /// Asks the engine within 2 s for `disc`, from 1, in the drive of the game's console, and
+    /// returns whether it took the request; [`Game::disc_drive`] tells what comes of it. A
+    /// paused game changes it once resumed. [`Error::Ended`] if the game ended instead.
+    pub async fn change_disc(&self, disc: u32) -> Result<bool> {
+        let write = self.0.control.set_disc(disc);
+        let write = self.0.unit.obeyed("Setting the disc", write);
+        Ok(self.thawed(write).await?.is_some())
+    }
+
+    /// What `request` answers, a frozen unit being thawed for that time.
+    async fn thawed<T>(&self, request: impl Future<Output = Result<T>>) -> Result<T> {
         let _operation = self.0.operation.lock().await;
         let unit = &self.0.unit;
         let frozen = unit.frozen().await?;
         if frozen {
             unit.thaw().await?;
         }
-        let taken = self.write(settings).await?;
+        let answer = request.await?;
         if frozen {
             unit.freeze().await?;
         }
-        Ok(taken)
+        Ok(answer)
     }
 
     /// Writes the settings to the engine's properties; returns whether it took them all.
@@ -972,6 +988,24 @@ impl Game {
     ) -> impl Stream<Item = zbus::Result<Option<SaveError>>> + Send + use<> {
         let changes = self.0.watch.receive_save_error_changed().await;
         changes.then(|change| async move { Ok(SaveError::from_property(&change.get().await?)) })
+    }
+
+    /// The disc drive of the game's console, as it stands when the stream starts, then at each
+    /// change; nothing from an engine that has none.
+    pub async fn disc_drive(&self) -> impl Stream<Item = zbus::Result<DiscDrive>> + Send + use<> {
+        let watch = self.0.watch.clone();
+        let disc = watch.receive_disc_changed().await.map(drop);
+        let error = watch.receive_disc_error_changed().await.map(drop);
+        stream::select(disc, error).then(move |()| {
+            let watch = watch.clone();
+            async move {
+                Ok(DiscDrive {
+                    discs: watch.discs().await?,
+                    disc: watch.disc().await?,
+                    failed: watch.disc_error().await?,
+                })
+            }
+        })
     }
 
     /// The current state first, then changes of state, play time and save errors, then the

@@ -38,6 +38,8 @@ pub const MARGIN_X: f64 = 64.0;
 const MARGIN_TOP: f64 = 40.0;
 /// `marginBottom`.
 const MARGIN_BOTTOM: f64 = 36.0;
+/// `glyphSize`, the height of the line of the hints.
+const GLYPH_SIZE: f64 = 48.0;
 /// `statusBarHeight`.
 const STATUS_BAR_HEIGHT: f64 = 52.0;
 /// `homeTile`.
@@ -51,8 +53,8 @@ const SYSTEM_ROW_BOTTOM: f64 = 146.0;
 /// `systemButton`, `systemButtonGap`.
 const SYSTEM_BUTTON: f64 = 96.0;
 const SYSTEM_BUTTON_GAP: f64 = 40.0;
-/// The buttons of the system row: Import, then Settings.
-const SYSTEM_BUTTONS: usize = 2;
+/// The buttons of the system row: Import, Settings, then Power.
+const SYSTEM_BUTTONS: usize = 3;
 /// `focusGap`, `focusRingWidth`.
 const FOCUS_GAP: f64 = 4.0;
 const FOCUS_RING_WIDTH: f64 = 5.0;
@@ -60,12 +62,12 @@ const FOCUS_RING_WIDTH: f64 = 5.0;
 const TILE_FOCUS_SCALE: f64 = 1.04;
 /// `buttonFocusScale`.
 const BUTTON_FOCUS_SCALE: f64 = 1.08;
-/// `focusFrameWidth`, the frame of the focused entry of the HOME menu.
+/// `focusFrameWidth`, the frame of the focused entry of quick access.
 const FOCUS_FRAME_WIDTH: f64 = 4.0;
 /// `libraryTile`, the least width of a tile of the library, and
-/// `libraryGapX`.
+/// `libraryGap`.
 const LIBRARY_TILE: f64 = 228.0;
-const LIBRARY_GAP_X: f64 = 32.0;
+const LIBRARY_GAP: f64 = 32.0;
 /// Slots of the recent row: experience.md, "Home".
 pub const ROW_SLOTS: usize = 12;
 /// `space2`: the gaps between the controllers icon and the player dots, which
@@ -76,7 +78,7 @@ const SPACE3: f64 = 16.0;
 /// `space4`: from a system button to the label under it, and from the edges
 /// of the Library tile to its icon (design-system.md, "Components").
 const SPACE4: f64 = 24.0;
-/// `space5`: around the game in the header of the HOME menu.
+/// `space5`: around the game in the header of quick access.
 const SPACE5: f64 = 32.0;
 /// `space6`: from the status bar to the library grid, `LibraryView.qml`'s
 /// gap until the T2 header of templates.md, "Templates", is built.
@@ -93,26 +95,27 @@ const ICON_SIZE: f64 = 48.0;
 const PLAYER_DOT: f64 = 40.0;
 /// `radiusLarge`, the corner of a tile.
 const RADIUS_LARGE: f64 = 22.0;
-/// `overlayPanelWidth`, the panel of the HOME menu and of the options of a
+/// `overlayPanelWidth`, the panel of quick access and of the options of a
 /// game.
 const OVERLAY_PANEL_WIDTH: f64 = 640.0;
 /// `panelPaddingX`, `panelPaddingY`.
 const PANEL_PADDING_X: f64 = 32.0;
 const PANEL_PADDING_Y: f64 = 40.0;
-/// The lines of caption type under the game's title in the HOME menu.
+/// The lines of caption type under the game's title in quick access.
 const CAPTION_LINE: f64 = 32.0;
 /// `companionArt`.
 const COMPANION_ART: f64 = 420.0;
 /// `burnInShift`.
 const BURN_IN_SHIFT: f64 = 24.0;
-/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of the
-/// HOME menu, a section or a row of Settings.
+/// `rowHeight`, `rowPadding`, `iconRow`, `radiusMedium`: an entry of quick
+/// access, a section or a row of Settings.
 const ROW_HEIGHT: f64 = 80.0;
 const ROW_PADDING: f64 = 28.0;
 const ICON_ROW: f64 = 44.0;
 const RADIUS_MEDIUM: f64 = 16.0;
 /// `dialogWidth`.
 const DIALOG_WIDTH: f64 = 800.0;
+const BOOT_MESSAGE_WIDTH: f64 = 960.0;
 /// `choiceWidth`, the card of a list to choose from.
 const CHOICE_WIDTH: f64 = 640.0;
 /// `panelArt`.
@@ -145,9 +148,14 @@ pub const REGION_SECTION: usize = 3;
 pub const NETWORK_SECTION: usize = 3;
 /// The rows of Language and region.
 const REGION_ROWS: usize = 5;
-/// The rows of Display on a console without a second display: Interface
-/// size, Screen off after, Picture, Around the picture and Fill the screen.
-pub const DISPLAY_ROWS: usize = 5;
+/// The rows of Display on a console that cannot sleep, without a second
+/// display: Interface size, Reduced motion, Screen off after, Picture, Fill
+/// the screen and Around the picture.
+const DISPLAY_ROWS: usize = 6;
+/// The place of Screen off after among them.
+pub const SCREEN_OFF_ROW: usize = 2;
+/// The place of Fill the screen, the last row while it is on.
+pub const FILL_ROW: usize = 4;
 /// What the largest interface size multiplies every size by.
 const LARGER: f64 = 1.3;
 
@@ -158,7 +166,7 @@ const LEVEL_INDICATOR_WIDTH: f64 = 480.0;
 const SLIDER_TRACK: f64 = 8.0;
 const SLIDER_VALUE_WIDTH: f64 = 112.0;
 
-/// The groups of the HOME menu over a game, on a console that cannot sleep:
+/// The groups of quick access over a game, on a console that cannot sleep:
 /// Volume, then Close game, then Power.
 const MENU_GROUPS: [usize; 3] = [1, 1, 1];
 /// The place of Close game among the entries.
@@ -416,6 +424,35 @@ impl Home {
             && !frame.draws_in(0.0, bottom, self.width, self.height)
             && !frame.draws_in(0.0, top, left, bottom)
             && !frame.draws_in(right, top, self.width, bottom)
+    }
+
+    /// Whether the failure screen shows with its row `focused`, of two: a frame
+    /// around the row, whose label starts inside it, and the other row under
+    /// or above it.
+    pub fn shows_failure(&self, frame: &Frame, focused: usize) -> bool {
+        let middle = self.width / 2.0;
+        let half = (self.px(BOOT_MESSAGE_WIDTH) / 2.0).min(middle - self.px(MARGIN_X));
+        let edges: Vec<f64> = (0..self.height as usize)
+            .map(|y| y as f64)
+            .filter(|&y| frame.is(middle, y, FOCUS_RING) == Some(true))
+            .collect();
+        let (Some(&top), Some(&bottom)) = (edges.first(), edges.last()) else {
+            return false;
+        };
+        let labelled = |top: f64| {
+            let (left, inset) = (middle - half, self.px(ROW_PADDING));
+            frame.lines_in(
+                left + inset,
+                top + INSET,
+                middle - INSET,
+                top + self.px(ROW_HEIGHT) - 2.0 * INSET,
+                BG_BASE,
+            ) > 0
+        };
+        let below = labelled(bottom);
+        self.shows_hint(frame)
+            && bottom - top < self.px(2.0 * ROW_HEIGHT)
+            && below == (focused == 0)
     }
 
     /// The y of the middle of the recent row.
@@ -798,13 +835,14 @@ impl Home {
     }
 
     /// The top of each row of Display on a console without a second display:
-    /// Interface size level with the first section, Screen off after, then the
-    /// header of "Game picture" and its rows.
+    /// Interface size level with the first section, Reduced motion, Screen off
+    /// after, then the header of "Game picture" and its rows.
     fn display_tops(&self) -> [f64; DISPLAY_ROWS] {
-        let picture = CONTENT_TOP + 2.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
+        let picture = CONTENT_TOP + 3.0 * ROW_HEIGHT + SPACE4 + CAPTION_LINE + SPACE2;
         [
             CONTENT_TOP,
             CONTENT_TOP + ROW_HEIGHT,
+            CONTENT_TOP + 2.0 * ROW_HEIGHT,
             picture,
             picture + ROW_HEIGHT,
             picture + 2.0 * ROW_HEIGHT,
@@ -935,14 +973,6 @@ impl Home {
             && !frame.draws_in(left, name, label - INSET, row + self.px(ROW_HEIGHT))
     }
 
-    /// Whether the System update page shows the row of an update, focused:
-    /// the first one, on a system without a version of its own.
-    pub fn shows_update(&self, frame: &Frame) -> bool {
-        let (_, left) = self.settings_lefts();
-        let row = self.px(CONTENT_TOP + HEADING_LINE + SPACE4);
-        self.framed(frame, left, row) == Some(true)
-    }
-
     /// Whether a stage shows: text on its left, and neither the sections of
     /// Settings nor a scrim.
     pub fn shows_stage(&self, frame: &Frame) -> bool {
@@ -950,6 +980,16 @@ impl Home {
         let (top, bottom) = (self.px(CONTENT_TOP), self.px(CONTENT_BOTTOM));
         !self.shows_settings(frame)
             && frame.lines_in(self.px(MARGIN_X), top, controls - INSET, bottom, BG_BASE) >= 2
+    }
+
+    /// The stage that pairs a controller, once it lists `devices`: between its
+    /// header and the state of the search.
+    pub fn shows_found_devices(&self, frame: &Frame, devices: usize) -> bool {
+        let controls = self.width / 2.0 + self.px(STAGE_CONTROL_OFFSET);
+        let right = self.width - self.px(MARGIN_X);
+        let (top, bottom) = (self.px(CONTENT_TOP), self.px(CONTENT_BOTTOM));
+        self.shows_stage(frame)
+            && frame.lines_in(controls, top, right, bottom, BG_BASE) == devices + 2
     }
 
     /// A stage of two buttons: the title in the left column, the buttons
@@ -980,9 +1020,6 @@ impl Home {
                 failures.push(format!("button {button} of the stage has no label"));
             }
         }
-        failures.extend(
-            self.check_controllers_at(frame, self.px(MARGIN_TOP + STATUS_BAR_HEIGHT / 2.0)),
-        );
         failures
     }
 
@@ -1060,15 +1097,7 @@ impl Home {
     /// The controllers stand at the bottom left: the controller icon, then
     /// one player dot for each stand-in controller, and no more.
     pub fn check_controllers(&self, frame: &Frame) -> Vec<String> {
-        self.check_controllers_at(
-            frame,
-            self.height - self.px(MARGIN_BOTTOM + ICON_SIZE / 2.0),
-        )
-    }
-
-    /// The controllers at the left margin, the middle of their height at
-    /// `middle`.
-    fn check_controllers_at(&self, frame: &Frame, middle: f64) -> Vec<String> {
+        let middle = self.height - self.px(MARGIN_BOTTOM + ICON_SIZE / 2.0);
         let left = self.px(MARGIN_X);
         let half = self.px(ICON_SIZE / 2.0);
         let mut failures = Vec::new();
@@ -1408,12 +1437,12 @@ impl Home {
         }
     }
 
-    /// The HOME menu shows the time where home does.
+    /// Quick access shows the time where home does.
     pub fn check_menu_time(&self, frame: &Frame) -> Vec<String> {
         if self.draws_time(frame, BG_RAISED) {
             Vec::new()
         } else {
-            vec!["no time in the HOME menu".to_owned()]
+            vec!["no time in quick access".to_owned()]
         }
     }
 
@@ -1424,16 +1453,34 @@ impl Home {
         frame.is_background(self.px(MARGIN_X + RADIUS_LARGE), top) == Some(false)
     }
 
+    /// The title of the library's focused game, at the left of the line of
+    /// the hints.
+    pub fn check_library_title(&self, frame: &Frame) -> Vec<String> {
+        let left = self.px(MARGIN_X);
+        let bottom = self.height - self.px(MARGIN_BOTTOM);
+        if frame.differs_in(
+            left,
+            bottom - self.px(GLYPH_SIZE),
+            left + self.px(LIBRARY_TILE),
+            bottom,
+            BG_BASE,
+        ) {
+            Vec::new()
+        } else {
+            vec!["no title for the library's focused game".to_owned()]
+        }
+    }
+
     /// The columns of the library.
     pub fn library_columns(&self) -> usize {
-        let room = self.width / self.unit - 2.0 * MARGIN_X + LIBRARY_GAP_X;
-        (room / (LIBRARY_TILE + LIBRARY_GAP_X)).floor().max(1.0) as usize
+        let room = self.width / self.unit - 2.0 * MARGIN_X + LIBRARY_GAP;
+        (room / (LIBRARY_TILE + LIBRARY_GAP)).floor().max(1.0) as usize
     }
 
     /// The left edge of the last tile of the library's first row, and the
     /// middle of that row.
     fn library_row_end(&self) -> (f64, f64, f64) {
-        let gap = self.px(LIBRARY_GAP_X);
+        let gap = self.px(LIBRARY_GAP);
         let columns = self.library_columns() as f64;
         let right = self.width - self.px(MARGIN_X);
         let tile = (right - self.px(MARGIN_X) - (columns - 1.0) * gap) / columns;
@@ -1553,35 +1600,35 @@ impl Home {
         failures
     }
 
-    /// The HOME menu's panel above its header, where every screen under it
+    /// The quick access panel above its header, where every screen under it
     /// has its background.
     fn panel_colour(&self, frame: &Frame) -> Option<[u8; 3]> {
         let x = self.width - self.px(OVERLAY_PANEL_WIDTH / 2.0);
         frame.colour(x, self.px(MARGIN_TOP) / 2.0)
     }
 
-    /// Whether the HOME menu shows, with no dialog over it.
+    /// Whether quick access shows, with no dialog over it.
     pub fn shows_menu(&self, frame: &Frame) -> bool {
         self.panel_colour(frame) == Some(BG_RAISED)
     }
 
-    /// Whether the HOME menu shows over a game, at rest on `focused`.
+    /// Whether quick access shows over a game, at rest on `focused`.
     pub fn shows_menu_entry(&self, frame: &Frame, focused: usize) -> bool {
         let tops = self.menu_tops();
         self.shows_menu(frame)
             && self
-                .check_entries(frame, "the HOME menu", self.menu_left(), &tops, focused)
+                .check_entries(frame, "quick access", self.menu_left(), &tops, focused)
                 .is_empty()
     }
 
-    /// Whether the game goes on under the HOME menu since `earlier`: something
+    /// Whether the game goes on under quick access since `earlier`: something
     /// moved left of the panel.
     pub fn shows_menu_over_running_game(&self, frame: &Frame, earlier: &Frame) -> bool {
         let right = self.width - self.px(OVERLAY_PANEL_WIDTH);
         self.shows_menu(frame) && frame.moved_in(earlier, 0.0, 0.0, right, self.height)
     }
 
-    /// Whether a dialog shows over the HOME menu over a game: its scrim dims
+    /// Whether a dialog shows over quick access over a game: its scrim dims
     /// the panel, and no entry shows focus.
     pub fn shows_menu_dialog(&self, frame: &Frame) -> bool {
         self.panel_colour(frame) == Some(under_scrim(BG_RAISED)) && self.menu_unfocused(frame)
@@ -1772,12 +1819,12 @@ impl Home {
         .collect()
     }
 
-    /// The left edge of the HOME menu's entries.
+    /// The left edge of the quick access entries.
     fn menu_left(&self) -> f64 {
         self.width - self.px(OVERLAY_PANEL_WIDTH - PANEL_PADDING_X)
     }
 
-    /// The top of each entry of the HOME menu over a game whose title is on
+    /// The top of each entry of quick access over a game whose title is on
     /// one line: they follow the status bar's line and the game, the groups
     /// `space4` apart.
     fn menu_tops(&self) -> Vec<f64> {
@@ -1871,7 +1918,7 @@ impl Home {
         failures
     }
 
-    /// The HOME menu under a dialog, whose scrim dims it evenly: no entry is
+    /// Quick access under a dialog, whose scrim dims it evenly: no entry is
     /// filled or framed.
     fn menu_unfocused(&self, frame: &Frame) -> bool {
         let panel = self.panel_colour(frame);

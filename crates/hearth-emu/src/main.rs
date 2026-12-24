@@ -36,7 +36,7 @@ use hearth_engine::unit::{
 };
 use hearth_engine::{Picture, PictureSettings, Surround};
 
-use crate::app::{App, Exit, Host};
+use crate::app::{App, Console, Exit, Host};
 use crate::audio::Audio;
 use crate::input::{Button, Gamepads, Layout, Position, Side};
 use crate::libretro::{Controller, Core, CoreLibrary, Environment, Memory, OptionOverride};
@@ -209,7 +209,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         None => create_system_directory().context("cannot create the system directory"),
     }
     .status(STATUS_FAILURE)?;
-    let library = CoreLibrary::open(
+    let mut library = CoreLibrary::open(
         &cli.core,
         Environment::new(save_directory, system_directory, cli.options.clone()),
     )
@@ -225,6 +225,18 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
                 .status(STATUS_CONTENT)?,
         )
     };
+    let set = discs::Set::read(&cli.content)
+        .with_context(|| format!("cannot read {}", cli.content.display()))
+        .status(STATUS_CONTENT)?;
+    // The disc that the player left in the drive.
+    if let Some((disc, path)) = saves
+        .loaded()
+        .get(Medium::Disc)
+        .and_then(|path| set.find(path))
+        && !library.start_with_disc(disc, &cli.content.with_file_name(path))
+    {
+        tracing::warn!(disc, "the core starts with the first disc");
+    }
     let mut core: Core = library.load(&cli.content, data).status(STATUS_CONTENT)?;
     core.connect(&cli.controllers);
     if let Some(path) = &cli.multitaps {
@@ -262,10 +274,9 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     }
 
     restore(&mut core, saves.loaded());
-    let saves = saves.start(
-        app::media(&core),
-        Box::new(SettleOrDeadline::new(timing.fps)),
-    );
+    let frame_format = core.frame_format();
+    let console = Console::new(core, set);
+    let saves = saves.start(console.media(), Box::new(SettleOrDeadline::new(timing.fps)));
 
     let picture = PictureSettings {
         picture: cli.picture,
@@ -273,7 +284,7 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         fill_screen: cli.fill_screen,
     };
     let presentation = Presentation {
-        format: core.frame_format(),
+        format: frame_format,
         geometry,
         split,
         settings: picture,
@@ -311,7 +322,6 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         events,
         screens,
     } = display;
-    let discs = discs::status(&mut core);
     let (requests, receiver) = calloop::channel::channel();
     let socket = control_socket_path().status(STATUS_FAILURE)?;
     let initial = Status {
@@ -320,12 +330,12 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
         save_error: saves.error(),
         picture,
         vibration: cli.vibration,
-        discs,
+        discs: console.discs(),
     };
     let (control, publisher) =
         Control::listen(&socket, initial, requests).status(STATUS_FAILURE)?;
     let mut app = App::new(
-        core,
+        console,
         Host::new(screens, audio, gamepads, touch_screen),
         saves,
         wayland::Wayland::new(connection.clone(), queue, events, handle.clone()),

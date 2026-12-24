@@ -21,6 +21,9 @@ pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 /// User unit of the shell.
 pub const SHELL_UNIT: &str = "hearth-shell.service";
 
+/// User unit of the recovery client, which takes the shell's place once it has failed for good.
+pub const RECOVERY_UNIT: &str = "hearth-recovery.service";
+
 /// System unit that runs the player's session.
 const SESSION_UNIT: &str = "hearth-session.service";
 
@@ -57,6 +60,13 @@ pub const FAILURE_UNIT: &str = "hearth-vm-failure.service";
 pub const VERSION_UNIT: &str = "hearth-vm-version.service";
 pub const VERSION_IDENTIFIER: &str = "hearth-vm-version";
 
+/// System unit that shows a sentence once no session can run.
+const LAST_RESORT_UNIT: &str = "hearth-last-resort.service";
+
+/// Restarts of the session that systemd schedules before that; its start limit refuses the
+/// last one.
+const SESSION_RESTARTS: u32 = 3;
+
 /// System unit that waits for the first screen of a version on trial, and restarts the
 /// machine when the shell fails.
 const CONFIRM_UNIT: &str = "hearth-confirm-boot.service";
@@ -87,6 +97,9 @@ const RESTARTED_BOOTS: usize = 2;
 /// `SYSLOG_IDENTIFIER` it logs under.
 pub const GAMEPAD_UNIT: &str = "hearth-vm-gamepad.service";
 const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
+/// What it logs to ask the harness for a television unplugged, or plugged in.
+const UNPLUG_TELEVISION: &str = "unplug the television";
+const PLUG_TELEVISION: &str = "plug the television in";
 
 /// `SYSLOG_IDENTIFIER`s of the shell and of the game host, and what they log as a game
 /// starts, comes back to the front, and as the game host writes its save on its way out.
@@ -119,17 +132,33 @@ const POWER_KEY_LONG_PRESS_MESSAGE_ID: &str = "3e0117101eb243c1b9a50db3494ab10b"
 pub const ROUND_TRIPS: u32 = 50;
 
 /// Names of the pictures the virtual gamepad asks for in the round trips scenario: the game
-/// first, then the HOME menu over it, then home.
+/// first, then quick access over it, then home.
 pub const GAME_PICTURE: &str = "game";
-const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "home-menu", "home"];
+const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "quick-access", "home"];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
 const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
+/// The pictures it asks for in the two screens scenario, with a button held: before the
+/// television is unplugged, while it is, and once it is plugged in again.
+pub const PANEL_ALONE_PICTURE: &str = "panel-alone";
+const TWO_SCREENS_PICTURES: [&str; 3] = ["both-outputs", PANEL_ALONE_PICTURE, "both-outputs-again"];
+/// The pictures it asks for in the two discs scenario: the games to choose from, the game with
+/// its first disc, the choice of the disc over it, then the game with the second.
+pub const FIRST_DISC_PICTURE: &str = "first-disc";
+pub const SECOND_DISC_PICTURE: &str = "second-disc";
+const TWO_DISCS_PICTURES: [&str; 4] = [
+    "import",
+    FIRST_DISC_PICTURE,
+    "disc-menu",
+    SECOND_DISC_PICTURE,
+];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
 const CONTROLLER_CONNECTED: &str = "controller connected";
 const INTERCEPT_MODE_REFUSED: &str = "cannot set the intercept mode";
+/// What the compositor logs when a display goes.
+const DISPLAY_DISCONNECTED: &str = "display disconnected";
 /// What the compositor logs when it learns of a keyboard.
 const KEYBOARD_CONNECTED: &str = "keyboard connected";
 /// What the compositor logs when it learns a controller's button labels, the journal field
@@ -206,6 +235,14 @@ pub enum Scenario {
     /// update is being written; the same version then boots as in `boot`, without the
     /// player's data, and the player goes through the first boot again.
     FactoryReset,
+    /// The shell cannot draw, and reaches its start limit. With a gamepad, the player has the
+    /// recovery client erase everything; the same version then boots as in `boot`, without
+    /// the player's data, with a shell that starts, and the player goes through the first boot.
+    Recovery,
+    /// Neither the shell nor the recovery client can draw, so each session ends in failure.
+    /// After the last one, every output shows the sentence that tells it, and the power key
+    /// still powers off.
+    NoSession,
     /// The compositor boots as in `boot`, a USB gamepad is plugged in, and InputPlumber
     /// hands it to the compositor, which sets its intercept mode. Whether the replayed
     /// events reach a reader is left to the scenarios that run a game or the shell.
@@ -216,7 +253,8 @@ pub enum Scenario {
     Services,
     /// The compositor boots as in `boot` on a machine without a keyboard. The shell misses a
     /// controller, pairs a Bluetooth gamepad over a simulated radio and is driven by it at its
-    /// first press; over another one, the player's session joins and forgets Wi-Fi networks.
+    /// first press; over another one, the player's session joins and forgets Wi-Fi networks. That
+    /// session also turns off and on a cable that is plugged in from the start.
     Wireless,
     /// The compositor boots as in `boot`, and every `hearth-games` check passes against it:
     /// game units start, pause, stop, recover and stay in their sandbox on the real image.
@@ -226,6 +264,11 @@ pub enum Scenario {
     /// and the game writes its save as the console powers off. The sound card must have
     /// played the game's sound.
     Play,
+    /// As `play`, but the game has two screens, and the player first has the console use both
+    /// the television and its own panel, from the menu. After ten minutes on both, the
+    /// television is unplugged during play, then plugged in again: the same game carries on,
+    /// on the panel alone, then on both.
+    TwoScreens,
     /// As `play`, but instead of playing, the player goes from the game to home and back
     /// fifty times, then plays on; the same game process carries on throughout. The first
     /// trip goes through the menu that a hold of HOME opens, the others are a press of HOME
@@ -238,6 +281,10 @@ pub enum Scenario {
     /// those of a USB drive; then the first one starts, is played and writes its save as in
     /// `play`.
     Import,
+    /// As `import`, with a PlayStation game of two discs, which shows the one it reads: from
+    /// quick access, the player changes to the second, and the same game carries on with it.
+    /// The game has no sound and keeps no save.
+    TwoDiscs,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
     InputPlumberKilled,
@@ -256,11 +303,24 @@ impl Scenario {
         matches!(
             self,
             Self::Play
+                | Self::TwoScreens
                 | Self::RoundTrips
                 | Self::ShellKilled
                 | Self::Import
+                | Self::TwoDiscs
                 | Self::InputPlumberKilled
         )
+    }
+
+    /// Whether the game it plays is given a recording, and keeps in its save and in its sound
+    /// what it saw of it.
+    pub fn plays_recording(self) -> bool {
+        self.plays() && self != Self::TwoDiscs
+    }
+
+    /// Whether the player imports the games of a USB drive.
+    pub fn imports(self) -> bool {
+        matches!(self, Self::Import | Self::TwoDiscs)
     }
 
     /// Names of the pictures taken during the scenario that show each another screen.
@@ -268,6 +328,8 @@ impl Scenario {
         match self {
             Self::RoundTrips => &ROUND_TRIP_PICTURES,
             Self::Import => &IMPORT_PICTURES,
+            Self::TwoScreens => &TWO_SCREENS_PICTURES,
+            Self::TwoDiscs => &TWO_DISCS_PICTURES,
             _ => &[],
         }
     }
@@ -285,15 +347,20 @@ impl Scenario {
         )
     }
 
+    /// Whether the television is unplugged, then plugged in again.
+    pub fn unplugs_television(self) -> bool {
+        self == Self::TwoScreens
+    }
+
     /// Whether a USB drive is plugged in.
     pub fn uses_usb_drive(self) -> bool {
-        self.updates() || matches!(self, Self::Services | Self::Install | Self::Import)
+        self.updates() || self.imports() || matches!(self, Self::Services | Self::Install)
     }
 
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || self == Self::Install
+            || matches!(self, Self::Install | Self::Recovery)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
 
@@ -333,6 +400,8 @@ pub struct CompositorRun {
     pub first_frames: Vec<FirstFrame>,
     /// The connector of the primary output, once the process logged it.
     pub primary: Option<String>,
+    /// A display of the machine went.
+    pub display_gone: bool,
 }
 
 /// A compositor core dump reported by systemd-coredump.
@@ -362,6 +431,8 @@ pub struct Observations {
     pub compositor_unit: UnitEvents,
     /// What the user manager reported of the shell unit.
     pub shell_unit: UnitEvents,
+    /// The user manager began to start the recovery client.
+    pub recovery_started: bool,
     /// Times the system manager restarted the whole session.
     pub session_restarts: u32,
     /// What the system manager reported in each boot, in order of first entry.
@@ -551,6 +622,8 @@ pub struct Boot {
     pub medium_refused: Option<bool>,
     /// The system was installed on the internal disk.
     pub installed: bool,
+    /// The sentence shows that no session can run.
+    pub last_resort: bool,
 }
 
 /// How the trial of an update ended.
@@ -665,6 +738,8 @@ impl Observations {
             self.run(pid).first_frames.push(frame);
         } else if let Some((pid, connector)) = primary_output(entry) {
             self.run(pid).primary = Some(connector);
+        } else if let Some(pid) = display_disconnected(entry) {
+            self.run(pid).display_gone = true;
         } else if let Some(core_dump) = compositor_core_dump(entry) {
             self.core_dumps.push(core_dump);
         } else if session_restarted(entry) {
@@ -686,6 +761,7 @@ impl Observations {
                         data: None,
                         medium_refused: None,
                         installed: false,
+                        last_resort: false,
                     });
                     self.boots.len() - 1
                 }
@@ -705,6 +781,7 @@ impl Observations {
                     boot.medium_refused.get_or_insert(refused);
                 }
                 SystemEvent::Installed => boot.installed = true,
+                SystemEvent::LastResort => boot.last_resort = true,
             }
         } else if let Some(message) = compositor_message(entry) {
             if message == CONTROLLER_CONNECTED {
@@ -743,6 +820,8 @@ impl Observations {
             self.games
                 .error
                 .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
+        } else if entry.text("USER_UNIT") == Some(RECOVERY_UNIT) {
+            self.recovery_started = true;
         } else if !self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
             self.shell_unit.record(SHELL_UNIT, entry);
         }
@@ -757,6 +836,7 @@ impl Observations {
                     pid,
                     first_frames: Vec::new(),
                     primary: None,
+                    display_gone: false,
                 });
                 self.runs.len() - 1
             }
@@ -767,7 +847,8 @@ impl Observations {
     /// Processes that showed every output, in order of first appearance.
     ///
     /// Fails if a process showed a first frame on an unknown output or at the wrong size,
-    /// or showed every output with another primary than the VM's displays call for.
+    /// or showed every output with another primary than the VM's displays call for. One that
+    /// lost a display is complete once the primary is back.
     fn complete_runs(&self, outputs: &[Output]) -> Result<Vec<u32>, String> {
         let mut complete = Vec::new();
         for run in &self.runs {
@@ -861,14 +942,17 @@ fn boot_and_unit(
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, round trips, shell killed, import and InputPlumber killed pass once the session is
-///   up, one game was launched in one game host process, the gamepad's drive is done and the
-///   game was resumed as often as the scenario goes home; the shell starts twice in shell
-///   killed. They fail if the drive or a game unit fails, or the game host exits during
-///   play.
+/// - Play, two screens, round trips, shell killed, import, two discs and InputPlumber killed
+///   pass once the session is up, one game was launched in one game host process, the
+///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the
+///   shell starts twice in shell killed, and the television is the primary output again in two
+///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
+/// - No session passes once the sentence shows, after the restarts that the session is
+///   allowed.
 ///
-/// All fail on a first frame on an output the VM does not have or at the wrong size, and
-/// if the session as a whole restarts.
+/// All fail on a first frame on an output the VM does not have or at the wrong size, if the
+/// session as a whole restarts, but in no session, and, but for two screens, if the
+/// compositor loses a display.
 /// A passing verdict holds only for the entries seen so far: the caller keeps watching
 /// for a while and decides again.
 pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observations) -> Verdict {
@@ -876,8 +960,11 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         Ok(complete) => complete,
         Err(reason) => return Verdict::Failed(reason),
     };
-    if observations.session_restarts > 0 {
+    if scenario != Scenario::NoSession && observations.session_restarts > 0 {
         return Verdict::Failed("the whole session restarted".to_owned());
+    }
+    if !scenario.unplugs_television() && observations.runs.iter().any(|run| run.display_gone) {
+        return Verdict::Failed("the compositor lost a display".to_owned());
     }
     match scenario {
         Scenario::Games => match session(machine, observations, &complete, 0) {
@@ -963,7 +1050,14 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Boot => session(machine, observations, &complete, 1),
-        Scenario::FactoryReset => {
+        Scenario::NoSession => match observations.boots.as_slice() {
+            [.., boot] if boot.last_resort => match observations.session_restarts {
+                SESSION_RESTARTS => Verdict::Passed,
+                restarts => Verdict::Failed(format!("the session restarted {}", times(restarts))),
+            },
+            _ => Verdict::Pending,
+        },
+        Scenario::FactoryReset | Scenario::Recovery => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
@@ -987,9 +1081,11 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
             }
         }
         Scenario::Play
+        | Scenario::TwoScreens
         | Scenario::RoundTrips
         | Scenario::ShellKilled
         | Scenario::Import
+        | Scenario::TwoDiscs
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
@@ -1079,6 +1175,9 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 if events.starts > starts {
                     return Verdict::Failed(format!("{unit} started more than {}", times(starts)));
                 }
+            }
+            if observations.recovery_started {
+                return Verdict::Failed(RECOVERY_STARTED.to_owned());
             }
             if observations.runs.len() > 2 {
                 return Verdict::Failed("the compositor started more than twice".to_owned());
@@ -1210,7 +1309,7 @@ fn interrupted(observations: &Observations) -> Verdict {
     Verdict::Passed
 }
 
-/// Decides the boots of the factory reset scenario: the installed version twice, without the
+/// Decides the boots of the scenarios that erase everything: the installed version twice, without the
 /// player's data each time.
 fn reset(observations: &Observations) -> Verdict {
     match observations.boots.as_slice() {
@@ -1265,6 +1364,9 @@ fn session(
             });
         }
     }
+    if observations.recovery_started {
+        return Verdict::Failed(RECOVERY_STARTED.to_owned());
+    }
     if observations.runs.len() > 1 {
         return Verdict::Failed("the compositor started more than once".to_owned());
     }
@@ -1278,6 +1380,8 @@ fn session(
         Verdict::Passed
     }
 }
+
+const RECOVERY_STARTED: &str = "hearth-recovery.service started for a shell that restarts";
 
 fn times(count: u32) -> String {
     match count {
@@ -1321,6 +1425,9 @@ fn check_run(outputs: &[Output], run: &CompositorRun) -> Result<bool, String> {
     let complete = shown == outputs.len();
     let primary = expected_primary(outputs).map(|output| &output.connector);
     if complete && run.primary.as_ref() != primary {
+        if run.display_gone {
+            return Ok(false);
+        }
         return Err(format!(
             "the primary output is {:?}, expected {primary:?}",
             run.primary
@@ -1353,6 +1460,14 @@ fn primary_output(entry: &Entry) -> Option<(u32, String)> {
     let connector = compositor_message(entry)?.strip_prefix(PRIMARY_OUTPUT_PREFIX)?;
     let pid = entry.text("_PID")?.parse().ok()?;
     Some((pid, connector.to_owned()))
+}
+
+/// The compositor process of an entry of the compositor unit about a display that went.
+fn display_disconnected(entry: &Entry) -> Option<u32> {
+    if compositor_message(entry)? != DISPLAY_DISCONNECTED {
+        return None;
+    }
+    entry.text("_PID")?.parse().ok()
 }
 
 /// Parses a size in pixels written as plain decimal digits.
@@ -1391,12 +1506,14 @@ enum SystemEvent<'a> {
     Data(PlayerData),
     MediumRefused(bool),
     Installed,
+    LastResort,
 }
 
 /// The boot id and event of an entry in which the kernel reports a block that dm-verity
-/// refused, the version unit logs the version, the shell tells how a trial ended, the data unit reports on the data, the unit of the
-/// installation medium ended, or the system manager reports that the injected unit failed, that emergency or rescue mode
-/// started, or that a trial ended or its attempt failed.
+/// refused, the version unit logs the version, the shell tells how a trial ended, the data
+/// unit reports on the data, the unit of the installation medium ended, or the system manager
+/// reports that the injected unit failed, that emergency or rescue mode started, that the
+/// system was installed, that a trial ended or its attempt failed, or that no session can run.
 fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
     if entry.text("_SYSTEMD_UNIT") == Some(VERSION_UNIT)
         && entry.text("SYSLOG_IDENTIFIER") == Some(VERSION_IDENTIFIER)
@@ -1442,6 +1559,7 @@ fn system_event(entry: &Entry) -> Option<(&str, SystemEvent<'_>)> {
         RESCUE_UNIT if started => SystemEvent::RescueMode,
         INSTALLER_UNIT if started => SystemEvent::Installed,
         BLESS_UNIT if started => SystemEvent::Confirmed,
+        LAST_RESORT_UNIT if started => SystemEvent::LastResort,
         CONFIRM_UNIT if failed => SystemEvent::Refused,
         _ => return None,
     };
@@ -1488,18 +1606,45 @@ pub fn connects_keyboard(entry: &Entry) -> bool {
         && entry.text("MESSAGE") == Some(KEYBOARD_CONNECTED)
 }
 
-/// Name of the screen the virtual gamepad asks a picture of, if `entry` asks for one with
-/// `capture <name>`. It holds the screen until the harness has taken the picture.
-pub fn capture_request(entry: &Entry) -> Option<&str> {
+/// What the virtual gamepad asks of the harness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request<'a> {
+    /// `capture <name>`: a picture of the screen, named so. The gamepad holds the screen until
+    /// the harness has taken the picture.
+    Capture(&'a str),
+    /// `unplug the television`
+    UnplugTelevision,
+    /// `plug the television in`
+    PlugTelevision,
+}
+
+impl fmt::Display for Request<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Capture(name) => write!(f, "take the picture {name}"),
+            Self::UnplugTelevision => f.write_str(UNPLUG_TELEVISION),
+            Self::PlugTelevision => f.write_str(PLUG_TELEVISION),
+        }
+    }
+}
+
+/// The request in `entry`, if the virtual gamepad makes one.
+pub fn request(entry: &Entry) -> Option<Request<'_>> {
     if entry.text("_SYSTEMD_UNIT")? != GAMEPAD_UNIT
         || entry.text("SYSLOG_IDENTIFIER")? != GAMEPAD_IDENTIFIER
     {
         return None;
     }
-    let name = entry.text("MESSAGE")?.strip_prefix("capture ")?;
-    name.bytes()
-        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
-        .then_some(name)
+    match entry.text("MESSAGE")? {
+        UNPLUG_TELEVISION => Some(Request::UnplugTelevision),
+        PLUG_TELEVISION => Some(Request::PlugTelevision),
+        message => {
+            let name = message.strip_prefix("capture ")?;
+            name.bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                .then_some(Request::Capture(name))
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -2269,8 +2414,8 @@ mod tests {
     }
 
     #[test]
-    fn captures_are_requested_by_the_gamepad_only() {
-        let request = |unit, message| {
+    fn only_the_gamepad_makes_requests() {
+        let logged = |unit, message| {
             entry(&[
                 ("_SYSTEMD_UNIT", unit),
                 ("SYSLOG_IDENTIFIER", GAMEPAD_IDENTIFIER),
@@ -2278,12 +2423,26 @@ mod tests {
             ])
         };
         for (unit, message, expected) in [
-            (GAMEPAD_UNIT, "capture home-menu", Some("home-menu")),
+            (
+                GAMEPAD_UNIT,
+                "capture quick-access",
+                Some(Request::Capture("quick-access")),
+            ),
             (GAMEPAD_UNIT, "capture ../home", None),
+            (
+                GAMEPAD_UNIT,
+                "unplug the television",
+                Some(Request::UnplugTelevision),
+            ),
+            (
+                GAMEPAD_UNIT,
+                "plug the television in",
+                Some(Request::PlugTelevision),
+            ),
             (GAMEPAD_UNIT, "done", None),
-            ("other.service", "capture home-menu", None),
+            ("other.service", "capture quick-access", None),
         ] {
-            assert_eq!(capture_request(&request(unit, message)), expected);
+            assert_eq!(request(&logged(unit, message)), expected);
         }
     }
 
@@ -2539,6 +2698,22 @@ mod tests {
     }
 
     #[test]
+    fn no_session_is_told_after_the_last_restart() {
+        let restart = || system_unit("1", "a", SESSION_UNIT, UNIT_RESTART_MESSAGE_ID);
+        let told = || system_unit("1", "a", LAST_RESORT_UNIT, UNIT_STARTED_MESSAGE_ID);
+        let decide = |entries: &[Entry]| {
+            evaluate(Scenario::NoSession, machine(&outputs()), &observe(entries))
+        };
+        let restarts = [restart(), restart(), restart()];
+        assert_eq!(decide(&restarts), Verdict::Pending);
+        assert_eq!(
+            decide(&[&restarts[..], &[told()]].concat()),
+            Verdict::Passed
+        );
+        assert!(matches!(decide(&[restart(), told()]), Verdict::Failed(_)));
+    }
+
+    #[test]
     fn boot_failure_passes_once_two_boots_failed_and_entered_emergency_mode() {
         let failure = |entries: &[Entry]| {
             evaluate(
@@ -2777,6 +2952,7 @@ mod tests {
             data,
             medium_refused: None,
             installed: false,
+            last_resort: false,
         };
         let (written, intact) = (Some(PlayerData::Written), Some(PlayerData::Intact));
         let first = boot("a", "1", written, false);
@@ -3026,6 +3202,14 @@ mod tests {
             ),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")
         ));
+        let recovery = unit_event(RECOVERY_UNIT, UNIT_STARTED_MESSAGE_ID, "done");
+        assert_eq!(
+            verdict(
+                Scenario::ShellKilled,
+                &killed(vec![shell_started(), recovery])
+            ),
+            Verdict::Failed(RECOVERY_STARTED.to_owned())
+        );
         assert!(matches!(
             verdict(Scenario::Play, &played(vec![shell_failed()])),
             Verdict::Failed(reason) if reason.contains("hearth-shell.service failed or restarted")

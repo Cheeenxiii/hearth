@@ -4,7 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The HOME menu, a panel from the right over any screen, and what opens over
+// Quick access, a panel from the right over any screen, and what opens over
 // it, or over the game without it. The compositor dims what is under the
 // window, which is transparent elsewhere.
 Item {
@@ -18,12 +18,12 @@ Item {
     // Whether the panel shows. It stays until the window goes, whatever then
     // comes to the front.
     property bool panelOpen: false
-    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !criticalBattery.visible && !powerMenu.visible
+    readonly property bool gone: !mapped && panel.opacity === 0 && !confirmDialog.visible && !discMenu.visible && !criticalBattery.visible && !powerMenu.visible
     // How dark the compositor makes the outputs under the window.
     readonly property real dim: Tokens.scrimLight.a
     // Whether no layer is over the menu, so that it shows its focus.
-    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.powerFocus < 0 && shell.criticalFocus < 0
-    readonly property bool takesFocus: shell.screen === Shell.HomeMenu && showsFocus
+    readonly property bool showsFocus: shell.menuDialog === Shell.NoDialog && shell.discFocus < 0 && shell.powerFocus < 0 && shell.criticalFocus < 0
+    readonly property bool takesFocus: shell.screen === Shell.QuickAccess && showsFocus
     readonly property int focusedEntry: shell.menuFocus >= 0 ? shell.menuEntries[shell.menuFocus] : -1
     readonly property int game: shell.suspendedGame
 
@@ -31,6 +31,8 @@ Item {
 
     function icon(entry) {
         switch (entry) {
+        case Shell.ChangeDisc:
+            return "disc";
         case Shell.CloseGame:
             return "x";
         case Shell.VolumeRow:
@@ -39,6 +41,8 @@ Item {
             return "monitor";
         case Shell.BrightnessRow:
             return "sun";
+        case Shell.AirplaneEntry:
+            return "airplane";
         case Shell.SleepEntry:
             return "moon";
         case Shell.PowerEntry:
@@ -50,11 +54,16 @@ Item {
 
     function label(entry) {
         switch (entry) {
+        case Shell.ChangeDisc:
+            //: Opens the list of the discs of a game that comes on several.
+            return qsTr("Change disc");
         case Shell.CloseGame:
             return qsTr("Close game");
         case Shell.ScreenRow:
             //: Which screens are on.
             return qsTr("Screen");
+        case Shell.AirplaneEntry:
+            return Strings.airplaneMode;
         case Shell.SleepEntry:
             //: Puts the console to sleep.
             return qsTr("Sleep");
@@ -74,13 +83,14 @@ Item {
         return entry === Shell.VolumeRow ? shell.volume : shell.brightness;
     }
 
-    // The levels and the screen, then the game, then the ways to stop the
+    // The controls of the console, then the game, then the ways to stop the
     // console.
     function group(entry) {
         switch (entry) {
         case Shell.VolumeRow:
         case Shell.ScreenRow:
         case Shell.BrightnessRow:
+        case Shell.AirplaneEntry:
             return 0;
         case Shell.SleepEntry:
         case Shell.PowerEntry:
@@ -110,7 +120,7 @@ Item {
         return [back,
             {
                 button: HintBar.Accept,
-                label: qsTr("Choose")
+                label: focusedEntry === Shell.AirplaneEntry ? Strings.switches(shell.airplaneMode) : qsTr("Choose")
             }
         ];
     }
@@ -125,7 +135,7 @@ Item {
         target: root
         property: "panelOpen"
         value: root.mapped
-        when: !root.mapped || root.shell.screen === Shell.HomeMenu
+        when: !root.mapped || root.shell.screen === Shell.QuickAccess
         restoreMode: Binding.RestoreNone
     }
 
@@ -143,7 +153,7 @@ Item {
         height: parent.height
         anchors.right: parent.right
         anchors.rightMargin: root.panelOpen || Motion.reduced ? 0 : -metrics.panelSlide
-        enabled: root.shell.screen === Shell.HomeMenu
+        enabled: root.shell.screen === Shell.QuickAccess
         opacity: root.panelOpen ? 1 : 0
         color: Tokens.bgOverlay
 
@@ -180,7 +190,8 @@ Item {
             anchors.leftMargin: metrics.panelPaddingX
             anchors.rightMargin: metrics.panelPaddingX
             anchors.top: header.bottom
-            anchors.bottom: bottomRow.top
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: metrics.marginBottom + metrics.glyphSize
             metrics: metrics
             focusIndex: root.shell.menuFocus
             // The last entry stays clear of the hints.
@@ -219,6 +230,8 @@ Item {
                         icon: root.icon(entry.modelData)
                         value: entry.modelData === Shell.ScreenRow ? Strings.displayMode(root.shell.screenChoice) : ""
                         valueMaxWidth: metrics.panelValueMaxWidth
+                        toggles: entry.modelData === Shell.AirplaneEntry
+                        on: root.shell.airplaneMode
                         held: root.shell.requestPending
                         focused: entry.focused
                     }
@@ -298,28 +311,13 @@ Item {
             }
         }
 
-        Item {
-            id: bottomRow
-
-            anchors.left: parent.left
-            anchors.leftMargin: metrics.panelPaddingX
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: metrics.marginBottom
-            height: metrics.glyphSize
-
-            DisplayModeIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                metrics: metrics
-                mode: root.shell.displayMode
-            }
-        }
-
         HintBar {
             visible: root.takesFocus
             anchors.right: parent.right
             anchors.rightMargin: metrics.panelPaddingX
             metrics: metrics
             buttonLabels: root.shell.buttonLabels
+            confirmsRight: root.shell.confirmsRight
             hints: root.hints()
         }
     }
@@ -333,7 +331,15 @@ Item {
         panelWidth: metrics.overlayPanelWidth
         dialog: root.shell.menuDialog
         focusIndex: root.shell.menuDialogFocus
-        active: root.shell.screen === Shell.HomeMenu && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+        active: root.shell.screen === Shell.QuickAccess && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    DiscMenu {
+        id: discMenu
+
+        shell: root.shell
+        metrics: metrics
+        panelWidth: metrics.overlayPanelWidth
     }
 
     CriticalBattery {
@@ -342,7 +348,7 @@ Item {
         shell: root.shell
         metrics: metrics
         panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
-        here: (root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame) && !root.shell.noControllerOpen
+        here: (root.shell.screen === Shell.QuickAccess || root.shell.layersOverGame) && !root.shell.noControllerOpen
     }
 
     PowerMenu {
@@ -351,7 +357,7 @@ Item {
         shell: root.shell
         metrics: metrics
         panelWidth: root.panelOpen ? metrics.overlayPanelWidth : 0
-        here: root.shell.screen === Shell.HomeMenu || root.shell.layersOverGame
+        here: root.shell.screen === Shell.QuickAccess || root.shell.layersOverGame
     }
 
     Connections {
@@ -366,7 +372,7 @@ Item {
     // The level keys act on the rows, whichever has the focus.
     Connections {
         target: root.shell
-        enabled: root.shell.screen === Shell.HomeMenu
+        enabled: root.shell.screen === Shell.QuickAccess
 
         function onLevelBoundaryReached(direction) {
             nudge.play(direction);

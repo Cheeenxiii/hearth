@@ -10,6 +10,10 @@ set -eu
 # build and of mkosi.extra, so without the entries of Hearth and InputPlumber.
 systemd-hwdb --usr --strict update
 
+# NetworkManager refuses a profile that others than root can read, and Git keeps
+# no such mode.
+chmod 0600 /usr/lib/NetworkManager/system-connections/*.nmconnection
+
 factory=/usr/share/factory/etc
 mkdir -p "$factory"
 cp --archive /etc/. "$factory/"

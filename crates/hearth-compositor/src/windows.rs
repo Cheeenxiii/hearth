@@ -24,7 +24,10 @@ use smithay::wayland::security_context::SecurityContext;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
 use crate::game_protocol;
-use crate::input::{ControllerFocus, InputSource, ShellInput, UiAction, monotonic_ms};
+use crate::input::{
+    ButtonLabels, ConfirmChoice, ConfirmPlace, ControllerFocus, InputSource, ShellInput, UiAction,
+    monotonic_ms,
+};
 use crate::layout::{self, Entry, Fit, Layer, Placement, Role};
 use crate::popups::Popup;
 use crate::retained::ToplevelId;
@@ -866,8 +869,9 @@ impl Hearth {
     /// press did. Controllers holding the same action count as one: the shell
     /// sees the first press and the last release. `source` is the controller
     /// the input comes from, when it comes from one: before an input that
-    /// reaches it, the shell is told of that controller's labels, and of the
-    /// controller itself if it is not the one before.
+    /// reaches it, the shell is told of that controller's labels, of the
+    /// button that confirms on it, and of the controller itself, each if it is
+    /// not the one before.
     pub fn shell_input(&mut self, input: ShellInput, source: Option<InputSource>) {
         if !self.shell_bound() {
             return;
@@ -908,13 +912,41 @@ impl Hearth {
         }
         let mut controller = None;
         if let Some(source) = source {
-            if source.labels != self.button_labels {
-                self.button_labels = source.labels;
-                shell_protocol::send_button_labels(self);
-            }
+            self.set_button_labels(source.labels);
             controller = self.controller_used(&source.device);
         }
         shell_protocol::send_input(self, input, controller);
+    }
+
+    /// The hints are now for a controller with `labels`.
+    pub fn set_button_labels(&mut self, labels: ButtonLabels) {
+        if labels == self.button_labels {
+            return;
+        }
+        let confirm = self.confirm_place();
+        self.button_labels = labels;
+        self.send_confirm_place_after(confirm);
+        shell_protocol::send_button_labels(self);
+    }
+
+    /// The button that confirms on the controller the hints are for.
+    pub fn confirm_place(&self) -> ConfirmPlace {
+        self.confirm.place(self.button_labels)
+    }
+
+    pub fn set_confirm(&mut self, choice: ConfirmChoice) {
+        let before = self.confirm_place();
+        self.confirm = choice;
+        self.inputplumber.set_confirm(choice);
+        self.send_confirm_place_after(before);
+    }
+
+    /// Tells the shell which button confirms, unless it is still the one at
+    /// `before`.
+    fn send_confirm_place_after(&self, before: ConfirmPlace) {
+        if self.confirm_place() != before {
+            shell_protocol::send_confirm_button(self);
+        }
     }
 
     /// Releases every action the shell holds pressed, as focus leaves it. A

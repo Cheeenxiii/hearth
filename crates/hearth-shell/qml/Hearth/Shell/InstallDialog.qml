@@ -9,15 +9,7 @@ DialogTemplate {
 
     // The model and the size of the disk.
     required property string disk
-    // Kept while the dialog fades out.
-    property string asked
     readonly property string action: qsTr("Erase and install")
-
-    Binding on asked {
-        when: root.shown
-        value: root.disk
-        restoreMode: Binding.RestoreNone
-    }
 
     shown: shell.homeDialog === Shell.InstallDialog
     hints: {
@@ -40,7 +32,7 @@ DialogTemplate {
         textStyle: UiText.Title
         wrapMode: Text.Wrap
         //: %1 is an internal drive of the console: its name and its size.
-        text: qsTr("Erase %1?").arg(root.asked)
+        text: qsTr("Erase %1?").arg(root.disk)
     }
 
     UiText {
@@ -48,7 +40,7 @@ DialogTemplate {
         metrics: root.metrics
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        text: qsTr("Everything on it will be deleted. This can't be undone.")
+        text: qsTr("Everything on it will be erased. This can't be undone.")
     }
 
     DialogButtons {

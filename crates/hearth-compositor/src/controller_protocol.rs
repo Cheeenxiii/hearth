@@ -66,6 +66,9 @@ impl Hearth {
             Event::Controllers { removed, added } => {
                 let deltas = self.controllers.update(&removed, added);
                 self.apply(deltas);
+                if let Some(labels) = self.controllers.expected_labels() {
+                    self.set_button_labels(labels);
+                }
             }
             Event::Input(event) => self.shell_input(event.input, event.source),
             Event::Raw {

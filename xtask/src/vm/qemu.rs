@@ -129,6 +129,8 @@ pub struct Config<'a> {
     pub usb_drive: Option<&'a Path>,
     /// Socket of an emulated Bluetooth adapter, plugged into the second serial port.
     pub bluetooth: Option<&'a Path>,
+    /// Whether a cable leads to a network, which goes no further than its own addresses.
+    pub cable: bool,
     /// Whether the machine has a keyboard, on its PS/2 port.
     pub keyboard: bool,
     pub dmi: Option<&'a Dmi>,
@@ -136,6 +138,8 @@ pub struct Config<'a> {
     pub outputs: &'a [Output],
     pub credentials: &'a [Credential],
     pub kernel_cmdline: &'a str,
+    /// Index of the output that is unplugged and plugged in again.
+    pub television: Option<usize>,
     /// Whether the outputs are filmed, on a QMP socket of their own.
     pub films: bool,
     /// Whether the guest may restart; otherwise a restart ends QEMU.
@@ -219,7 +223,20 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     push("-vga", "none".to_owned());
     push("-device", gpu_device(config.outputs));
     push("-display", "none".to_owned());
+    if let Some(head) = config.television {
+        push(
+            "-vnc",
+            format!(
+                "unix:{},display={GPU_ID},head={head}",
+                escape(&results.television_socket().display().to_string())
+            ),
+        );
+    }
     push("-nic", "none".to_owned());
+    if config.cable {
+        push("-netdev", "user,id=cable,restrict=on".to_owned());
+        push("-device", "virtio-net-pci,netdev=cable,romfile=".to_owned());
+    }
     push(
         "-audiodev",
         format!(
@@ -407,12 +424,14 @@ mod tests {
             payload: Some(Path::new("/out/payload")),
             usb_drive: None,
             bluetooth: None,
+            cable: false,
             keyboard: true,
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
             credentials: &credentials,
             kernel_cmdline: "console=ttyS0 video=Virtual-1:panel_orientation=right_side_up",
+            television: Some(1),
             films: true,
             restarts: false,
         });
@@ -469,6 +488,10 @@ mod tests {
             ]
         );
         assert_eq!(
+            option_values(&args, "-vnc"),
+            ["unix:/out/vm/boot/television.sock,display=gpu0,head=1"]
+        );
+        assert_eq!(
             option_values(&args, "-virtfs"),
             [
                 "local,path=/out/vm/boot/guest,mount_tag=hearth-results,\
@@ -503,12 +526,14 @@ mod tests {
             payload: None,
             usb_drive: None,
             bluetooth: None,
+            cable: false,
             keyboard: true,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],
             credentials: &[],
             kernel_cmdline: "",
+            television: None,
             films: false,
             restarts: true,
         });

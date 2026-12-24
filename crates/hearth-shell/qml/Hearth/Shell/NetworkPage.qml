@@ -7,26 +7,11 @@ Item {
     id: root
 
     required property Metrics metrics
-    required property bool shown
     // One of the shell's `networks`.
     required property var network
     // The place of the focused row; -1 for none.
     required property int focusIndex
-    property string name: ""
-    property bool connected: false
-
-    // Kept while the page fades out after the focus has left its network.
-    Binding on name {
-        when: root.shown
-        value: root.network?.name ?? ""
-        restoreMode: Binding.RestoreNone
-    }
-
-    Binding on connected {
-        when: root.shown
-        value: root.network?.standing === Shell.ConnectedNetwork
-        restoreMode: Binding.RestoreNone
-    }
+    readonly property bool connected: network?.standing === Shell.ConnectedNetwork
 
     UiText {
         x: root.metrics.rowPadding
@@ -34,7 +19,7 @@ Item {
         metrics: root.metrics
         textStyle: UiText.Heading
         elide: Text.ElideRight
-        text: root.name
+        text: root.network?.name ?? ""
     }
 
     Column {

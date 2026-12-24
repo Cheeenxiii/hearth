@@ -15,6 +15,9 @@ on:
         description: Power cuts during updates
         type: number
         default: 100
+  # The night's run also saves the caches that the day's runs use.
+  schedule:
+    - cron: "17 3 * * *"
 
 concurrency:
   group: image-${{ github.event_name }}-${{ github.ref }}
@@ -49,13 +52,13 @@ jobs:
         uses: ./.github/actions/changes
         with:
           related: |-
-            ^\.github/actions/(arch-snapshot|changes)/
+            ^\.github/actions/(arch-snapshot|changes|rust-cache)/
             ^\.github/workflows/image\.yml$
             ^Cargo\.toml$
             ^cores/
             ^crates/hearth-compositor/src/backend/drm/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
-            ^crates/hearth-system/src/
+            ^crates/hearth-(recovery|system)/src/
             ^image/
             ^rust-toolchain\.toml$
             ^tests/
@@ -76,19 +79,20 @@ jobs:
         include:
           - output: handheld
             size: 1280x800
+            save-cache: true
           - output: TV
             size: 1920x1080
           - output: ultrawide
             size: 2560x1080
           - output: "4:3"
             size: 1024x768
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
           packages: libwayland-egl1 dbus-user-session fontconfig
+          cache: captures
+          save-cache: ${{ matrix.save-cache || false }}
       - name: Install the interface typeface
         run: |
           image/fetch-typeface.sh ~/.local/share/fonts
@@ -164,31 +168,47 @@ jobs:
             qemu-system-x86 qemu-system-x86-firmware qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu
             qemu-img edk2-ovmf virt-firmware hostapd iw busybox bluez-utils
 
-      # Caches are saved on main only, where every branch finds them: those of
-      # the branches would evict them.
-      - name: Restore mkosi caches
-        id: cache
+      # Saved on main only, where every branch finds them, once their content changes.
+      - name: Restore the packages of the image
+        id: packages
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: &mkosi-caches |
+          path: &packages |
             out/mkosi/packages
             out/mkosi/databases
-            out/mkosi/build
-          key: mkosi-${{ env.snapshot }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/third-party.sh', 'image/inputplumber/**', 'image/proton/**', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
-          restore-keys: mkosi-${{ env.snapshot }}-
+          key: image-packages-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/mkosi.initrd.conf/**', 'image/mkosi.profiles/**') }}
+          restore-keys: image-packages-${{ env.snapshot }}-
 
-      # Cargo rebuilds what is newer than its output. A cache that main saved
-      # after this job's checkout would pass for a build of these sources.
-      - name: Date the sources after the restored build
-        run: find . \( -path ./.git -o -path ./out \) -prune -o -type f -exec touch {} +
+      # Most of the time of a build from nothing, in little space.
+      - name: Restore the built third-party software
+        id: third-party
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &third-party |
+            out/mkosi/build/cores/built
+            out/mkosi/build/inputplumber
+          key: image-third-party-${{ env.snapshot }}-${{ hashFiles('image/mkosi.conf', 'image/third-party.sh', 'image/inputplumber/**', 'rust-toolchain.toml', 'cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/*.rs', 'xtask/src/licenses/*.rs') }}
+          restore-keys: image-third-party-${{ env.snapshot }}-
+
+      # Its publisher promises neither how long it keeps a version nor its address.
+      - name: Restore Proton
+        id: proton
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &proton out/mkosi/build/proton
+          key: image-proton-${{ hashFiles('image/proton/install.sh', 'image/proton/licenses.sh') }}
+          restore-keys: image-proton-
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/rust-cache
         with:
-          key: ${{ env.snapshot }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          name: image-${{ env.snapshot }}
+          save: true
+          workspaces: |
+            . -> target
+            . -> out/mkosi/build/target
 
       - name: Build image
         # The container's overlay root cannot host mkosi's overlay mounts.
@@ -197,12 +217,26 @@ jobs:
       - name: Build an update
         run: cargo --locked xtask update 999.0.0 --workspace-dir "$RUNNER_TEMP/mkosi"
 
-      - name: Save mkosi caches
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+      - name: Save the packages of the image
+        if: ${{ github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: *mkosi-caches
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          path: *packages
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      - name: Save the built third-party software
+        if: ${{ github.ref == 'refs/heads/main' && steps.third-party.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *third-party
+          key: ${{ steps.third-party.outputs.cache-primary-key }}
+
+      - name: Save Proton
+        if: ${{ github.ref == 'refs/heads/main' && steps.proton.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *proton
+          key: ${{ steps.proton.outputs.cache-primary-key }}
 
       - name: Build the game unit checks
         # Built against the image's Arch snapshot, so it runs on the image's libraries.
@@ -230,6 +264,10 @@ jobs:
           install -D --mode=0644 tests/gamepad/recordings/play.rec out/payload/play.rec
           cargo --locked xtask test-rom
           install -D --mode=0644 out/roms/hearth-test.gba out/payload/games/hearth-test.gba
+          install -D --mode=0644 out/roms/two-screens.nds out/payload/two-screens/hearth-test.nds
+          for disc in 1 2; do
+            install -D --mode=0644 "out/roms/two-discs (Disc $disc).chd" "out/payload/two-discs/hearth-test (Disc $disc).chd"
+          done
 
       - name: Build the payload of the wireless scenario
         if: ${{ github.event_name != 'pull_request' }}
@@ -383,9 +421,21 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario controller --label controller --payload out/payload
 
-      - name: A Bluetooth gamepad is paired and Wi-Fi networks are joined
+      - name: A Bluetooth gamepad is paired, a cable connects and Wi-Fi networks are joined
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 300
+        run: target/debug/xtask vm --twin tv-1080p --scenario wireless --label wireless --payload out/payload --timeout 360
+
+      - name: The failure screen erases a console whose shell cannot start
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario recovery --label recovery --payload out/payload --timeout 600
+
+      - name: A PlayStation game of two discs is imported, then played with one and the other
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario two-discs --label two-discs --payload out/payload --timeout 600
+
+      - name: A sentence tells that no session can run
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: target/debug/xtask vm --twin steam-deck-docked --scenario no-session --label no-session --timeout 300
 
       - name: Game units
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -435,11 +485,20 @@ jobs:
           retention-days: 14
 
   play:
-    name: "VM: ten minutes of play"
+    name: "VM: ten minutes of play (${{ matrix.scenario }})"
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: play
+            twin: steam-deck-lcd
+          # On a television and the console's own panel at once.
+          - scenario: two-screens
+            twin: steam-deck-docked
     container: *arch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -448,14 +507,13 @@ jobs:
         uses: ./.github/actions/vm-setup
 
       - name: Ten minutes of play with a gamepad, then power off
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: target/debug/xtask vm --twin steam-deck-lcd --scenario play --label play --payload out/payload --timeout 900
+        run: target/debug/xtask vm --twin ${{ matrix.twin }} --scenario ${{ matrix.scenario }} --label ${{ matrix.scenario }} --payload out/payload --timeout 900
 
       - name: Upload VM results
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: vm-results-play
+          name: vm-results-${{ matrix.scenario }}
           path: *results
           retention-days: 14
 

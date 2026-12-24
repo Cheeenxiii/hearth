@@ -30,6 +30,7 @@ pub(super) struct Scene {
     profiles: ProfilesScene,
     who_plays: Option<(usize, usize)>,
     menu_entry: Option<MenuEntry>,
+    disc_menu: Option<usize>,
     power_menu: Option<PowerRequest>,
     critical_dialog: Option<CriticalDialog>,
     screen_choice: Option<Mode>,
@@ -58,8 +59,8 @@ struct ProfilesScene {
 }
 
 impl Scene {
-    fn home_menu(&self) -> bool {
-        matches!(self.screen, Screen::HomeMenu { .. })
+    fn quick_access(&self) -> bool {
+        matches!(self.screen, Screen::QuickAccess { .. })
     }
 
     fn options(&self) -> bool {
@@ -76,16 +77,17 @@ impl Scene {
         matches!(
             self.screen,
             Screen::Launching(_)
-                | Screen::HomeMenu {
+                | Screen::QuickAccess {
                     over: MenuOver::Launching(_),
                     ..
                 }
         )
     }
 
-    /// Whether the HOME menu or the options of a game closed since.
+    /// Whether quick access or the options of a game closed since.
     fn closed_a_panel(&self, after: &Self) -> bool {
-        self.home_menu() && !after.home_menu() || self.options() && after.screen == Screen::HOME
+        self.quick_access() && !after.quick_access()
+            || self.options() && after.screen == Screen::HOME
     }
 
     /// Whether another element has the focus, on another screen or not.
@@ -101,6 +103,7 @@ impl Scene {
             || self.profiles != before.profiles
             || self.who_plays != before.who_plays
             || self.menu_entry != before.menu_entry
+            || self.disc_menu != before.disc_menu
             || self.power_menu != before.power_menu
             || self.typing != before.typing
             || self.critical_dialog != before.critical_dialog
@@ -146,7 +149,8 @@ impl Shell {
             },
             who_plays: self.who_plays(),
             menu_entry: self.menu_entry(),
-            power_menu: self.power_menu,
+            disc_menu: self.disc_menu,
+            power_menu: self.power_menu(),
             critical_dialog: self.critical_dialog,
             screen_choice: self.displays.mode(),
             typing: self.is_typing(),
@@ -198,7 +202,7 @@ impl Shell {
     }
 
     /// The sound of HOME or `quick`, from what it did since `before`: it goes
-    /// home, or opens or closes the HOME menu.
+    /// home, or opens or closes quick access.
     pub(super) fn home_answer(&self, before: &Scene, effects: &[Effect]) -> Option<Sound> {
         let after = self.scene();
         Self::layer_answer(before, &after, effects).or_else(|| {
@@ -225,7 +229,7 @@ impl Shell {
         {
             return Some(Sound::Boundary);
         }
-        (after.home_menu() && !before.home_menu()
+        (after.quick_access() && !before.quick_access()
             || after.power_menu.is_some() && before.power_menu.is_none())
         .then_some(Sound::PanelOpen)
     }
