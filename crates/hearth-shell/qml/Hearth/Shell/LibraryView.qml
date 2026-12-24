@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 
-import QtQml.Models
 import QtQuick
 import Hearth.Design
 import Hearth.Shell
@@ -132,12 +131,9 @@ Item {
             const top = Math.floor(root.shell.libraryFocus / root.columns) * root.cellHeight;
             root.shell.touchScrolled(Shell.LibraryGrid, top >= scroll && top + root.tile + 2 * root.ringRoom <= scroll + height);
         }
-        model: SortFilterProxyModel {
-            model: root.shell
-            filters: ValueFilter {
-                roleName: "app"
-                value: root.shell.libraryTab === Shell.AppsTab
-            }
+        model: LibraryTab {
+            sourceModel: root.shell
+            apps: root.shell.libraryTab === Shell.AppsTab
         }
         cellWidth: root.cellWidth
         cellHeight: root.cellHeight
