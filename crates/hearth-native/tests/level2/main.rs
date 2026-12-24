@@ -158,7 +158,9 @@ fn a_stop_is_passed_on_to_every_process() -> TestResult {
     let mut console = Console::new()?;
     let script = format!(
         r#"
-        (trap 'echo ended > ~/ended; exit' TERM; while :; do sleep 0.02; done) &
+        (trap 'echo ended > ~/ended; exit' TERM; echo > ~/trapped
+        while :; do sleep 0.02; done) &
+        while [ ! -e ~/trapped ]; do sleep 0.02; done
         {FOREVER}
     "#
     );
