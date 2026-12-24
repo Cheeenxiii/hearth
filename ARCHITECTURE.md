@@ -56,6 +56,7 @@ Text is always a client's surface ([0015](docs/adr/0015-text-is-a-client-surface
   - `game resumed`, field `game`, when the suspended game resumes in front, back from home (once the compositor reports it in front), after a sleep, or found paused in front by a restarted shell;
   - `first boot step`, field `completed`, when a step of the first boot is done, once it is recorded;
   - `USB drive read`, field `games`, when the scan of a drive ends, with the number of its games that are not on the console;
+  - `a game was not imported`, from the library, field `reason`, a warning, when a game is refused or cannot be copied, not when the import is interrupted or the console's storage fails;
   - `import finished`, from the library, fields `end`, `imported`, `already` and `failed`, when an import ends, whatever ended it.
 
   `game` is the game id, 64 hexadecimal digits. A game adopted after a shell restart logs neither game line, unless it was still launching: it logs `game launched` once its first toplevel maps. `cargo xtask shell-screens` checks that `READY=1` is sent once and that `ready` and `home shown` are logged once each by the time home shows, and none of them on the boot scene.

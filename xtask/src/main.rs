@@ -2,6 +2,7 @@
 
 mod boot_key;
 mod cores;
+mod cover;
 mod disk;
 mod image;
 mod installer;
