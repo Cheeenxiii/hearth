@@ -34,6 +34,8 @@ WindowContent {
             return "factory reset";
         case Shell.AtPairing:
             return "pairing";
+        case Shell.AtPlayerOrder:
+            return "player order";
         default:
             return "settings";
         }
@@ -47,7 +49,8 @@ WindowContent {
     readonly property bool resetOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtFactoryReset
     readonly property bool updateOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtUpdateStage
     readonly property bool pairingOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtPairing
-    readonly property bool stageOpen: resetOpen || updateOpen || pairingOpen
+    readonly property bool playerOrderOpen: shell.settingsOpen && shell.settingsPlace === Shell.AtPlayerOrder
+    readonly property bool stageOpen: resetOpen || updateOpen || pairingOpen || playerOrderOpen
     readonly property bool settingsOpen: shell.settingsOpen && !stageOpen
     readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
@@ -171,6 +174,17 @@ WindowContent {
                 active: root.takesFocus && root.pairingOpen
                 showsFocus: root.showsFocus
                 visible: root.pairingOpen
+            }
+
+            PlayerOrderStage {
+                id: playerOrderStage
+
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                active: root.takesFocus && root.playerOrderOpen
+                glyph: hintBar.glyph(HintBar.Accept)
+                visible: root.playerOrderOpen
             }
 
             FirstBootView {
@@ -337,6 +351,8 @@ WindowContent {
                         ];
                     if (root.pairingOpen)
                         return pairingStage.hints;
+                    if (root.playerOrderOpen)
+                        return playerOrderStage.hints;
                     if (root.stageOpen)
                         return root.updateOpen ? updateStage.hints : resetStage.hints;
                     if (root.settingsOpen)

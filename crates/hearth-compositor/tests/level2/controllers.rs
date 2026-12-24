@@ -9,18 +9,25 @@ use anyhow::ensure;
 use tempfile::TempDir;
 
 use crate::client::{
-    Action, Axis, Button, Client, ConnectionType, ControllerEvent, InputEvent, ShellEvent,
+    Action, Axis, Button, ButtonLabels, Client, ConfirmPlace, ConnectionType, ControllerEvent,
+    InputEvent, ShellEvent,
 };
-use crate::debug_report::{capabilities, report};
+use crate::debug_report::report;
 use crate::harness::Compositor;
 use crate::protocols::hearth_shell::hearth_controller_v1;
 use crate::scenario::{GAME_ENGINE, connect_game, show_home, start_shell};
-use hearth_test_inputplumber::{FakeInputPlumber, SystemBus};
+use hearth_test_inputplumber::{FakeInputPlumber, SystemBus, capabilities};
 
 /// `InterceptMode` while the shell has focus, and for the controller whose
 /// raw input is read.
 const SHELL_MODE: u32 = 3;
 const TESTED_MODE: u32 = 1;
+
+/// What a stream carries that is granted and ends before its controller moves.
+const CUT_SHORT: [InputEvent; 2] = [
+    InputEvent::ConfirmButton(ConfirmPlace::Bottom),
+    InputEvent::Ended,
+];
 
 /// How often a controller sends its report again until the shell receives
 /// it: the fake may announce a target's capabilities, and send the report,
@@ -225,11 +232,13 @@ fn bind_lists_the_controllers_in_player_order_and_ends_with_done() -> anyhow::Re
             controller(0, name(0)),
             controller(0, ControllerEvent::Connection(ConnectionType::Unknown)),
             controller(0, ControllerEvent::Device(String::new())),
+            controller(0, ControllerEvent::ButtonLabels(ButtonLabels::Position)),
             controller(0, ControllerEvent::Player(1)),
             controller(1, ControllerEvent::Created),
             controller(1, name(1)),
             controller(1, ControllerEvent::Connection(ConnectionType::Unknown)),
             controller(1, ControllerEvent::Device(String::new())),
+            controller(1, ControllerEvent::ButtonLabels(ButtonLabels::Position)),
             controller(1, ControllerEvent::Player(2)),
             ShellEvent::ControllersDone,
         ]
@@ -270,6 +279,7 @@ fn a_controller_connecting_and_going_at_home_is_reported_with_the_renumbering() 
             controller(1, ControllerEvent::Name("Fake controller 1".to_owned())),
             controller(1, ControllerEvent::Connection(ConnectionType::Unknown)),
             controller(1, ControllerEvent::Device(String::new())),
+            controller(1, ControllerEvent::ButtonLabels(ButtonLabels::Position)),
             controller(1, ControllerEvent::Player(2)),
             ShellEvent::ControllersDone,
         ]
@@ -580,6 +590,10 @@ fn start_input_reads_one_controller_and_leaves_the_others_navigating() -> anyhow
             .iter()
             .all(|event| state.input_events.contains(event))
     })?;
+    assert_eq!(
+        shell.state.input_events.first(),
+        Some(&InputEvent::ConfirmButton(ConfirmPlace::Bottom))
+    );
     rig.plumber.emit_report(1, &report(&[], &[]))?;
     let released = [
         InputEvent::Axis {
@@ -661,9 +675,7 @@ fn the_stream_ends_when_a_game_connects() -> anyhow::Result<()> {
     rig.plumber.wait_debug_target(0)?;
 
     let _game = connect_game(&mut shell, "game-a")?;
-    shell.wait_for("the stream to end", |state| {
-        state.input_events == [InputEvent::Ended]
-    })?;
+    shell.wait_for("the stream to end", |state| state.input_events == CUT_SHORT)?;
     rig.plumber.wait_mode(0, SHELL_MODE)?;
     rig.plumber.wait_no_debug_targets()
 }
@@ -677,9 +689,7 @@ fn the_stream_ends_when_its_controller_goes() -> anyhow::Result<()> {
     rig.plumber.wait_debug_target(1)?;
 
     rig.plumber.remove_device(1)?;
-    shell.wait_for("the stream to end", |state| {
-        state.input_events == [InputEvent::Ended]
-    })?;
+    shell.wait_for("the stream to end", |state| state.input_events == CUT_SHORT)?;
     wait_players(&mut shell, &[(0, 1)])?;
     rig.plumber.wait_no_debug_targets()?;
     assert_eq!(rig.plumber.mode(0), SHELL_MODE);
@@ -714,9 +724,7 @@ fn the_stream_ends_when_inputplumber_restarts() -> anyhow::Result<()> {
     rig.plumber.wait_debug_target(0)?;
 
     rig.plumber.restart()?;
-    shell.wait_for("the stream to end", |state| {
-        state.input_events == [InputEvent::Ended]
-    })?;
+    shell.wait_for("the stream to end", |state| state.input_events == CUT_SHORT)?;
     wait_players(&mut shell, &[(1, 1)])?;
     let events = &shell.state.shell_events;
     let at = |wanted: &ShellEvent| events.iter().position(|event| event == wanted);
@@ -1048,9 +1056,7 @@ fn the_stream_ends_when_its_device_is_announced_again() -> anyhow::Result<()> {
     rig.plumber.wait_mode(0, TESTED_MODE)?;
 
     rig.plumber.reannounce_device(0)?;
-    shell.wait_for("the stream to end", |state| {
-        state.input_events == [InputEvent::Ended]
-    })?;
+    shell.wait_for("the stream to end", |state| state.input_events == CUT_SHORT)?;
     rig.plumber.wait_no_debug_targets()?;
     rig.plumber.wait_mode(0, SHELL_MODE)
 }
@@ -1209,9 +1215,7 @@ fn a_debug_target_created_after_the_stream_gave_up_is_stopped() -> anyhow::Resul
     let mut shell = rig.shell()?;
     rig.plumber.hold_creation_replies();
     shell.start_input(0)?;
-    shell.wait_for("the stream to end", |state| {
-        state.input_events == [InputEvent::Ended]
-    })?;
+    shell.wait_for("the stream to end", |state| state.input_events == CUT_SHORT)?;
 
     rig.plumber.release_creation_replies();
     rig.plumber.wait_no_debug_targets()

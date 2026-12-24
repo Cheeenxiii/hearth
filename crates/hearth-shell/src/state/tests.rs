@@ -11862,7 +11862,7 @@ fn a_paired_device_is_forgotten_from_its_page() -> TestResult {
     assert_eq!(console.shell.paired_devices().count(), 2);
     console.focus_setting(SettingsRow::Device(1));
     console.press(Action::Accept);
-    assert_eq!(console.place().1, Place::Device);
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Forget));
     console.press(Action::Accept);
     assert_eq!(console.settings_dialog(), Some(Confirm::ForgetDevice));
     console.press(Action::Right);
@@ -11904,6 +11904,253 @@ fn a_paired_controller_shows_its_player_number() -> TestResult {
     console.connect(1, Some(GAMEPAD));
     assert_eq!(console.shell.player_of(&trusted(GAMEPAD)), Some(1));
     assert_eq!(console.shell.player_of(&trusted("another")), None);
+    Ok(())
+}
+
+impl Console {
+    /// Controllers 1 and up to `count` are connected by cable, as players in
+    /// the order of their ids, with the rows of Controllers open.
+    fn with_players(count: u32) -> Result<Self, InvalidGameId> {
+        let mut console = Self::new(1)?;
+        for id in 1..=count {
+            console.controller(ControllerEvent::Connected { id });
+            console.controller(ControllerEvent::Player { id, number: id });
+        }
+        console.input(Input::Controller(ControllerEvent::Done));
+        console.open_settings();
+        console.open_section(Section::Controllers);
+        Ok(console)
+    }
+
+    fn accept_on(&mut self, controller: u32) -> Vec<Effect> {
+        let action = Action::Accept;
+        let mut effects = self.input(Input::PressedOn { controller, action });
+        effects.extend(self.input(Input::Released(action)));
+        effects
+    }
+
+    /// Opens the test of the controller of the focused row.
+    fn open_test(&mut self) -> Vec<Effect> {
+        self.press(Action::Accept);
+        assert_eq!(self.place().1, Place::Controller(ControllerRow::Test));
+        let effects = self.press(Action::Accept);
+        assert_eq!(self.place().1, Place::ControllerTest);
+        effects
+    }
+
+    fn test_button(&mut self, button: TestButton, pressed: bool) -> Vec<Effect> {
+        self.input(Input::Test(TestEvent::Button { button, pressed }))
+    }
+
+    fn ordered(&self) -> Vec<u32> {
+        let taken = self.shell.new_order();
+        taken.map(|controller| controller.id).collect()
+    }
+}
+
+#[test]
+fn a_controller_is_listed_once_and_keeps_the_focus_when_it_is_paired() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    console.connect(1, Some("b"));
+    console.press(Action::Up);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Controller(0))
+    );
+    console.press(Action::Accept);
+    assert_eq!(console.shell.controller_rows(), [ControllerRow::Test]);
+    console.bluetooth(bluetooth::Event::Paired(vec![trusted("a"), trusted("b")]));
+    assert_eq!(console.shell.unpaired_controllers().count(), 0);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::Device(1)));
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
+    assert_eq!(
+        console.shell.controller_rows(),
+        [ControllerRow::Test, ControllerRow::Forget]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_paired_controller_that_disconnects_leaves_its_page_open_to_forget_it() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![trusted("a")]));
+    console.connect(1, Some("a"));
+    console.focus_setting(SettingsRow::Device(0));
+    assert_eq!(console.open_test(), [Effect::StartTest(1)]);
+    assert_eq!(console.disconnect(1), [Effect::StopTest]);
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Forget));
+    assert_eq!(console.shell.controller_rows(), [ControllerRow::Forget]);
+    Ok(())
+}
+
+#[test]
+fn the_page_of_a_controller_closes_when_it_goes() -> TestResult {
+    let mut console = Console::with_players(2)?;
+    console.press(Action::Down);
+    assert_eq!(console.open_test(), [Effect::StartTest(2)]);
+    console.disconnect(1);
+    assert_eq!(console.place().1, Place::ControllerTest);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Controller(0))
+    );
+    assert_eq!(console.disconnect(2), [Effect::StopTest]);
+    assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn the_test_shows_what_the_controller_reports() -> TestResult {
+    let mut console = Console::with_players(1)?;
+    assert_eq!(console.open_test(), [Effect::StartTest(1)]);
+    for button in [TestButton::South, TestButton::DpadUp, TestButton::L3] {
+        assert_eq!(console.test_button(button, true), []);
+    }
+    console.test_button(TestButton::L3, false);
+    console.input(Input::Test(TestEvent::Axis {
+        axis: TestAxis::L2,
+        value: 40,
+    }));
+    let test = console.shell.controller_test();
+    let holds = |button| test.is_some_and(|test| test.holds(button));
+    assert!(holds(TestButton::South) && holds(TestButton::DpadUp));
+    assert!(!holds(TestButton::L3));
+    assert_eq!(test.map(|test| test.axis(TestAxis::L2)), Some(40));
+    assert_eq!(console.place().1, Place::ControllerTest);
+    Ok(())
+}
+
+#[test]
+fn the_button_that_goes_back_on_the_controller_leaves_its_test() -> TestResult {
+    for (right, confirms, back) in [
+        (false, TestButton::South, TestButton::East),
+        (true, TestButton::East, TestButton::South),
+    ] {
+        let mut console = Console::with_players(1)?;
+        console.open_test();
+        console.input(Input::Test(TestEvent::ConfirmsRight(right)));
+        assert_eq!(console.test_button(confirms, true), []);
+        assert_eq!(console.place().1, Place::ControllerTest);
+        assert_eq!(console.test_button(back, true), [Effect::StopTest]);
+        assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_test_stops_under_the_menu_and_starts_again() -> TestResult {
+    let mut console = Console::with_players(1)?;
+    console.open_test();
+    console.test_button(TestButton::North, true);
+    let effects = console.press(Action::Quick);
+    assert!(effects.contains(&Effect::StopTest), "{effects:?}");
+    let effects = console.press(Action::Back);
+    assert!(effects.contains(&Effect::StartTest(1)), "{effects:?}");
+    let test = console.shell.controller_test();
+    assert!(test.is_some_and(|test| !test.holds(TestButton::North)));
+    Ok(())
+}
+
+#[test]
+fn a_test_that_the_compositor_ends_says_so() -> TestResult {
+    let mut console = Console::with_players(1)?;
+    console.open_test();
+    console.input(Input::Test(TestEvent::Ended));
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
+    let notices = console.notice_kinds();
+    assert!(notices.contains(&(&NoticeKind::TestFailed, Subject::Console)));
+    console.press(Action::Accept);
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
+    Ok(())
+}
+
+#[test]
+fn a_stick_that_trembles_at_rest_lets_the_screen_go_dark() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut console = left_alone()?;
+    console.connect(1, None);
+    console.open_settings();
+    console.open_section(Section::Controllers);
+    console.open_test();
+    let lit = |console: &mut Console, value| {
+        console.input(Input::Test(TestEvent::Axis {
+            axis: TestAxis::LeftX,
+            value,
+        }));
+        !console.shell.idle.is_idle()
+    };
+    while lit(&mut console, 3) {
+        let deadline = console.shell.next_deadline_ms();
+        console.now = deadline.ok_or("the screen goes dark in the end")?;
+        console.input(Input::Tick);
+    }
+    assert!(lit(&mut console, -100));
+    Ok(())
+}
+
+#[test]
+fn buttons_are_not_tested_over_an_open_game() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.connect(1, None);
+    console.suspend(0, UNIT);
+    console.open_settings();
+    console.open_section(Section::Controllers);
+    console.press(Action::Accept);
+    assert_eq!(console.shell.test_blocked_by(), Some((0, false)));
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Test));
+    let notices = console.notice_kinds();
+    assert!(notices.contains(&(&NoticeKind::CloseToTest, Subject::Game(0))));
+    Ok(())
+}
+
+#[test]
+fn a_on_each_controller_puts_the_players_in_order() -> TestResult {
+    let mut console = Console::with_players(3)?;
+    console.focus_setting(SettingsRow::PlayerOrder);
+    console.accept_on(1);
+    assert_eq!(console.place().1, Place::PlayerOrder);
+    assert_eq!((console.shell.order_len(), console.ordered()), (3, vec![]));
+    // A keyboard is no player.
+    console.press(Action::Accept);
+    let mut press = |controller| {
+        let action = Action::Accept;
+        let effects = console.input(Input::PressedOn { controller, action });
+        let sound = console.shell.sound();
+        console.input(Input::Released(action));
+        (effects, sound, console.ordered())
+    };
+    assert_eq!(press(3), (vec![], Some(Sound::Accept), vec![3]));
+    assert_eq!(press(3), (vec![], None, vec![3]));
+    assert_eq!(press(1), (vec![], Some(Sound::Accept), vec![3, 1]));
+    let order = Effect::SetPlayerOrder(vec![3, 1, 2]);
+    assert_eq!(press(2), (vec![order], Some(Sound::Accept), vec![]));
+    assert_eq!(console.place().1, Place::Rows);
+    // The one of a player who had not seen the end.
+    console.accept_on(1);
+    assert_eq!(console.place().1, Place::Rows);
+    assert_eq!(console.shell.settings_row(), Some(SettingsRow::PlayerOrder));
+    Ok(())
+}
+
+#[test]
+fn an_order_left_before_its_end_changes_nothing() -> TestResult {
+    let mut console = Console::with_players(2)?;
+    console.focus_setting(SettingsRow::PlayerOrder);
+    console.accept_on(1);
+    console.accept_on(2);
+    assert_eq!(console.press(Action::Back), []);
+    assert_eq!(console.place().1, Place::Rows);
+    console.accept_on(1);
+    assert_eq!((console.shell.order_len(), console.ordered()), (2, vec![]));
+    console.disconnect(2);
+    assert_eq!(console.place().1, Place::Rows);
+    assert!(
+        !console
+            .shell
+            .settings_rows()
+            .contains(&SettingsRow::PlayerOrder)
+    );
     Ok(())
 }
 

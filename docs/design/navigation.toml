@@ -1303,11 +1303,6 @@ target = "Button layout"
 hint = "Choose"
 [[node.action]]
 button = "A"
-on = "row:Change player order"
-target = "Change player order"
-hint = "Choose"
-[[node.action]]
-button = "A"
 on = "row:Pair headphones"
 target = "Pairing"
 hint = "Choose"
@@ -1426,8 +1421,14 @@ hint = "Adjust"
 [[node.action]]
 button = "A"
 on = "row:controller"
-when = "controllers-paired"
+when = "controllers-listed"
 target = "Controller page"
+hint = "Choose"
+[[node.action]]
+button = "A"
+on = "row:Change player order"
+when = "several-controllers"
+target = "Change player order"
 hint = "Choose"
 [[node.action]]
 button = "A"
@@ -1511,24 +1512,25 @@ menu = "open"
 [[node.action]]
 button = "A"
 on = "row:Test buttons"
-when = "not game-open, not game-closing"
+when = "controller-connected, not game-open, not game-closing"
 target = "Controller test"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:Test buttons"
-when = "not game-open, game-closing"
+when = "controller-connected, not game-open, game-closing"
 effect = "greyed: notice <title> is closing"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:Test buttons"
-when = "game-open"
+when = "controller-connected, game-open"
 effect = "greyed: notice Close <title> to test buttons"
 hint = "Choose"
 [[node.action]]
 button = "A"
 on = "row:Forget this device"
+when = "device-paired"
 target = "Forget device"
 hint = "Choose"
 [[node.action]]
@@ -1549,6 +1551,11 @@ home = "clear"
 menu = "open"
 home_reason = "B may be the broken button on this page, so HOME is hinted as the second way out."
 menu_hint = "Hold for menu"
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
+hint = ""
 
 [[node]]
 id = "Headphones page"
@@ -1793,6 +1800,11 @@ hint = "Assign"
 button = "event:all-assigned"
 target = "pop"
 effect = "the new order applies; the Change player order row is focused"
+hint = ""
+[[node.action]]
+button = "event:opener-gone"
+target = "pop"
+effect = "the page closes with the layers it opened; stable focus under it"
 hint = ""
 
 [[node]]

@@ -670,6 +670,14 @@
       <arg name="syspath" type="string"/>
     </event>
 
+    <event name="button_labels">
+      <description summary="the labels printed on this controller's face buttons">
+        Sent once, before the first controllers_done, whichever controller
+        hearth_shell_v1.button_labels follows.
+      </description>
+      <arg name="labels" type="uint" enum="hearth_shell_v1.button_labels"/>
+    </event>
+
     <event name="player">
       <description summary="the controller's player number">
         Sent before the first controllers_done and whenever the number
@@ -703,7 +711,8 @@
         Creates the stream of this controller's raw input, for the test
         page. While the stream exists, this controller sends no action
         other than guide and quick, and its input reaches no game; other
-        controllers are unchanged. The stream is granted only while no game
+        controllers are unchanged. The first event of the stream is
+        confirm_button. The stream is granted only while no game
         is connected, because the controller's input also reaches its
         virtual gamepad meanwhile; otherwise ended is sent at once. One
         stream exists at a time: a second one is the input_active error.
@@ -732,9 +741,20 @@
       </description>
     </request>
 
+    <event name="confirm_button">
+      <description summary="which face button confirms on this controller">
+        Sent once, before every other event of a stream that is granted.
+        South and east produce no accept and no back while the stream
+        exists: the one of them that goes back on this controller is the
+        one the shell leaves the test page on. A set_confirm_button sent
+        meanwhile applies to the next stream.
+      </description>
+      <arg name="place" type="uint" enum="hearth_shell_v1.confirm_place"/>
+    </event>
+
     <enum name="button">
-      <entry name="south" value="0" summary="the button that produces accept"/>
-      <entry name="east" value="1" summary="the button that produces back"/>
+      <entry name="south" value="0"/>
+      <entry name="east" value="1"/>
       <entry name="north" value="2"/>
       <entry name="west" value="3"/>
       <entry name="l1" value="4"/>
@@ -779,7 +799,8 @@
         controller is removed or announced again by InputPlumber, or
         InputPlumber goes away, when the compositor cannot create or attach
         the debug target that carries the controller's input or cannot read
-        its capabilities, and when the shell object is destroyed. No other
+        its capabilities, and when the shell object is destroyed. When the
+        controller is removed, its removed event comes first. No other
         event follows; the shell destroys the object.
       </description>
     </event>

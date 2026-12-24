@@ -64,6 +64,7 @@
 //! of a profile does not. The target reports changes only, so it does not report
 //! the release that follows again.
 
+mod debug_report;
 mod upower;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -82,6 +83,7 @@ use zbus::fdo::{self, ObjectManager};
 use zbus::object_server::ObjectServer;
 use zbus::zvariant::{ObjectPath, Value};
 
+pub use crate::debug_report::{GamepadAxis, GamepadButton, capabilities, report};
 pub use crate::upower::{DisplayDevice, FakeUPower};
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";

@@ -144,6 +144,12 @@ pub enum NoticeKind {
     DeviceConnecting,
     /// Another one is.
     WaitForDevice,
+    /// The buttons of a controller are tested with no game open.
+    CloseToTest,
+    /// Nor while one is closing.
+    GameClosing,
+    /// The console cannot read the buttons of a controller.
+    TestFailed,
     /// BlueZ could not remove a pairing.
     DeviceNotForgotten,
     /// In percent, as for the next two.
@@ -199,6 +205,8 @@ impl NoticeKind {
             | Self::BluetoothNeeded
             | Self::DeviceConnecting
             | Self::WaitForDevice
+            | Self::CloseToTest
+            | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => Class::Info,
             Self::DriveUnreadable
@@ -228,6 +236,7 @@ impl NoticeKind {
             | Self::SwitchFailed
             | Self::UpdateStopped
             | Self::DeviceNotForgotten
+            | Self::TestFailed
             | Self::ProfileNotAdded
             | Self::ProfileNotChanged
             | Self::ProfileNotRemoved => Class::Failure,
@@ -263,6 +272,8 @@ impl NoticeKind {
             | Self::ControllerDisconnected
             | Self::DeviceConnecting
             | Self::WaitForDevice
+            | Self::CloseToTest
+            | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => INFO_MS,
             _ => FAILURE_MS,
