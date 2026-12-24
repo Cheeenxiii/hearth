@@ -51,4 +51,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0045](0045-one-kernel-with-a-tracked-series.md) | One kernel for every machine, Arch's with a short tracked series of patches | accepted |
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted |
-| [0048](0048-what-a-machine-can-run.md) | What a machine can run is read or measured, never guessed | accepted |
+| [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
