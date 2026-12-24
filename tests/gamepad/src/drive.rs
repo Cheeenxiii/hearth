@@ -583,7 +583,7 @@ impl Driver {
 
     /// From home: Settings, its last section, the last row of it.
     fn open_system_settings(&mut self) -> Result<()> {
-        // Settings is under the recent row, right of Import.
+        // Settings is under the recent row, right of Add.
         self.press_all(&[Press::Down, Press::Right, Press::A])?;
         self.press_all(&[Press::Down; LIST_END])?;
         self.controller.press(Press::Right)?;

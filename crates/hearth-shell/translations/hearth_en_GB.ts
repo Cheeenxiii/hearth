@@ -2,6 +2,16 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_GB" sourcelanguage="en">
 <context>
+    <name>AddView</name>
+    <message numerus="yes">
+        <source>%Ln new games</source>
+        <translation>
+            <numerusform>%Ln new game</numerusform>
+            <numerusform>%Ln new games</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>FirstBootView</name>
     <message numerus="yes">
         <source>Import %Ln games</source>

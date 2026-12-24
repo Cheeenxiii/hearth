@@ -20,7 +20,7 @@ pub enum HomeView {
 pub enum SystemButton {
     Profile,
     #[default]
-    Import,
+    Add,
     Settings,
     /// Opens the power menu.
     Power,
@@ -28,7 +28,7 @@ pub enum SystemButton {
 
 impl SystemButton {
     /// The system row.
-    const ROW: [Self; 3] = [Self::Import, Self::Settings, Self::Power];
+    const ROW: [Self; 3] = [Self::Add, Self::Settings, Self::Power];
 }
 
 /// An element of the recent row.
@@ -267,7 +267,7 @@ mod tests {
             ..Home::default()
         };
         assert!(home.move_recent(Direction::Down, ROW_SLOTS));
-        assert_eq!(home.system_focus, Some(SystemButton::Import));
+        assert_eq!(home.system_focus, Some(SystemButton::Add));
         for direction in [Direction::Down, Direction::Left] {
             assert!(!home.move_recent(direction, ROW_SLOTS));
         }
@@ -301,7 +301,7 @@ mod tests {
         assert!(home.move_recent(Direction::Down, ROW_SLOTS));
         assert_eq!((home.system_focus, home.recent_focus), (None, 3));
         assert!(home.move_recent(Direction::Down, ROW_SLOTS));
-        assert_eq!(home.system_focus, Some(SystemButton::Import));
+        assert_eq!(home.system_focus, Some(SystemButton::Add));
     }
 
     #[test]
