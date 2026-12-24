@@ -2179,6 +2179,10 @@
         <translation>PlayStation Portable</translation>
     </message>
     <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
         <source>Matching labels</source>
         <translation>Lettres de la manette</translation>
     </message>

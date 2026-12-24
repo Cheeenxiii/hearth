@@ -110,6 +110,8 @@ QtObject {
             return qsTr("Nintendo 3DS");
         case Shell.PlayStationPortable:
             return qsTr("PlayStation Portable");
+        case Shell.Pc:
+            return qsTr("PC");
         default:
             return "";
         }

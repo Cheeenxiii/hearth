@@ -220,8 +220,9 @@ impl Games {
         };
         let properties = UnitPlan {
             unit: &unit,
+            system,
             program: engine.program(),
-            command: engine.command(system, content, save_dir, picture, vibration),
+            command: engine.command(system, content, files, save_dir, picture, vibration),
             game,
             profile,
             engine: engine.id(),

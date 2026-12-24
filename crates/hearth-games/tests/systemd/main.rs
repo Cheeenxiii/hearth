@@ -37,6 +37,10 @@ enum Mode {
     Run {
         /// As for `level2`.
         player_data: PathBuf,
+        /// Also runs this Windows program, the test game of `tests/windows/`, on the engine
+        /// of the image.
+        #[arg(long)]
+        windows_game: Option<PathBuf>,
     },
     /// Starts one probe game and exits without stopping it, as a crashing shell would.
     StartAndLeave {
@@ -57,7 +61,10 @@ enum Mode {
 fn main() -> ExitCode {
     let outcome = match Cli::parse().command {
         Mode::Level2 { player_data } => level2(&player_data),
-        Mode::Run { player_data } => runner::run(player_data),
+        Mode::Run {
+            player_data,
+            windows_game,
+        } => runner::run(player_data, windows_game.as_deref()),
         Mode::StartAndLeave {
             player_data,
             root,

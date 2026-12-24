@@ -1,0 +1,9 @@
+systems = ["pc"]
+exec = [
+    "/usr/bin/hearth-pc", "run",
+    "--proton", "/usr/lib/hearth/proton",
+    "--save-dir", "{save_dir}",
+    "--content-dir", "{content_dir}",
+    "--vibration", "{vibration}",
+    "{content}",
+]
