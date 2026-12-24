@@ -308,7 +308,7 @@ impl Console {
     /// lit.
     fn capture(&self, screen: &str, (row, column): (u8, u8)) -> Result<()> {
         let ready = |frame: &Frame| {
-            let (x, y) = self.point(Home::new(frame).px(1.0), (row, column));
+            let (x, y) = cell_centre(self.size, (row, column));
             // Beside the character.
             let beside = Home::new(frame).px(40.0);
             frame.colour(x - beside, y) == Some(FOCUS_FILL)
@@ -330,25 +330,12 @@ impl Console {
 
     fn touch(&self, phase: &str, cell: (u8, u8)) -> Result<()> {
         let (width, height) = self.size;
-        let (x, y) = self.point(f64::from(height) / 1080.0, cell);
+        let (x, y) = cell_centre(self.size, cell);
         let place = match phase {
             "up" => String::new(),
             _ => format!(" {} {}", x / f64::from(width), y / f64::from(height)),
         };
         command(&self.control, &format!("touch {OUTPUT} {phase} 1{place}"))
-    }
-
-    /// The middle of a cell on the output.
-    fn point(&self, unit: f64, (row, column): (u8, u8)) -> (f64, f64) {
-        let (output_width, output_height) = (f64::from(self.size.0), f64::from(self.size.1));
-        let width = (KEYBOARD_WIDTH * unit).min(output_width - 2.0 * MARGIN_X * unit);
-        let height = KEYBOARD_HEIGHT * unit;
-        let left = (output_width - width) / 2.0;
-        let top = output_height - KEYBOARD_BOTTOM * unit - height;
-        (
-            left + width * (f64::from(column) + 0.5) / COLUMNS,
-            top + height * (f64::from(row) + 0.5) / ROWS,
-        )
     }
 
     fn expect(&self, answer: &str) -> Result<()> {
@@ -363,6 +350,20 @@ impl Console {
         );
         Ok(())
     }
+}
+
+/// The middle of a cell of the keyboard, by row and column, on an output of `size`.
+pub(crate) fn cell_centre(size: (u32, u32), (row, column): (u8, u8)) -> (f64, f64) {
+    let (output_width, output_height) = (f64::from(size.0), f64::from(size.1));
+    let unit = output_height / 1080.0;
+    let width = (KEYBOARD_WIDTH * unit).min(output_width - 2.0 * MARGIN_X * unit);
+    let height = KEYBOARD_HEIGHT * unit;
+    let left = (output_width - width) / 2.0;
+    let top = output_height - KEYBOARD_BOTTOM * unit - height;
+    (
+        left + width * (f64::from(column) + 0.5) / COLUMNS,
+        top + height * (f64::from(row) + 0.5) / ROWS,
+    )
 }
 
 /// What a player types with.
