@@ -1,6 +1,6 @@
 # 0053: Catalogues are open to every player, player engines stay in developer mode
 
-Status: accepted (2026-12-24). Amends [0041](0041-recipes.md), which kept every recipe in developer mode, , [0020](0020-offline-first-and-player-engines.md), under which unreviewed code runs only there, and [0047](0047-a-phone-as-second-screen.md), whose page acts on the game in front only. Extends [0051](0051-one-place-to-add-games-and-apps.md), whose page holds the catalogues. Nothing of it is built: it is part of M8.
+Status: accepted (2026-12-24). Amends [0041](0041-recipes.md), which kept every recipe in developer mode, [0020](0020-offline-first-and-player-engines.md), under which unreviewed code runs only there, and [0047](0047-a-phone-as-second-screen.md), whose page acts on the game in front only. Extends [0051](0051-one-place-to-add-games-and-apps.md), whose page holds the catalogues. Nothing of it is built: it is part of M8.
 
 ## Context
 0041 calls a source what the player reads as a catalogue: a list of recipes that someone publishes and the player adds. It put all of them in developer mode and left opening them to every player as a decision of its own.
