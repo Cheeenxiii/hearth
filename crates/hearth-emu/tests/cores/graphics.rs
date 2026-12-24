@@ -26,8 +26,7 @@ impl Graphics {
         };
         let context = Headless::new()?;
         let (geometry, _) = core.av_info();
-        let core_context =
-            CoreContext::new(version, (geometry.max_width, geometry.max_height), false)?;
+        let core_context = CoreContext::new(version, (geometry.max_width, geometry.max_height))?;
         core.start_hardware(Box::new(core_context), player)?;
         Ok(Some(Graphics { context }))
     }
