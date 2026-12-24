@@ -121,18 +121,27 @@ impl Shown {
 /// The levels whose picture shows, from the lightest: none is richer than the smallest that
 /// covers the picture on every screen.
 pub fn that_show<'a>(
-    levels: &'a [Level],
+    mut levels: Vec<&'a Level>,
     shown: &[Shown],
     settings: PictureSettings,
 ) -> Vec<&'a Level> {
     let covering = shown.iter().map(|shown| shown.covering(settings)).max();
-    let mut levels: Vec<&Level> = levels.iter().collect();
     levels.sort_unstable_by_key(|level| level.scale);
     let enough = levels
         .iter()
         .position(|level| covering.is_none_or(|covering| level.scale >= covering));
     levels.truncate(enough.map_or(levels.len(), |enough| enough + 1));
     levels
+}
+
+/// Those of `levels` whose picture the GPU can draw, no side longer than `largest`. A core
+/// draws the `screens` of its console in one picture, one above the other.
+pub fn that_fit<'a>(levels: &'a [Level], screens: &[Size], largest: u32) -> Vec<&'a Level> {
+    let width = screens.iter().map(|screen| screen.width).max();
+    let height = screens.iter().map(|screen| screen.height).sum();
+    let side = width.unwrap_or(0).max(height);
+    let fits = |level: &&Level| level.scale.checked_mul(side).is_some_and(|s| s <= largest);
+    levels.iter().filter(fits).collect()
 }
 
 /// The scale at which a game starts when nothing was measured of it: the richest of `levels`,
@@ -169,7 +178,7 @@ pub struct Start<'a> {
 impl<'a> Start<'a> {
     /// Starts the game of `memory` at one of `levels`, from the lightest, which is `reported`
     /// when nothing is remembered.
-    pub fn new(memory: Memory, levels: Vec<&'a Level>, reported: Scale) -> Start<'a> {
+    pub fn new(mut memory: Memory, levels: Vec<&'a Level>, reported: Scale) -> Start<'a> {
         let scales: Vec<Scale> = levels.iter().map(|level| level.scale).collect();
         Start {
             play: memory.start(&scales, reported),
@@ -253,6 +262,7 @@ impl Adjustment {
         let level = self.lighter.pop()?;
         self.meter.changed(level.scale, self.play.scale());
         self.play.go_down(level.scale);
+        self.keep();
         tracing::info!(scale = level.scale, "level lowered in play");
         Some(level.option)
     }
@@ -304,7 +314,12 @@ mod tests {
 
     /// The scale a game starts at when nothing is remembered.
     fn first(levels: &[Level], pixel: u32, gpu: Option<u32>, shown: &[Shown]) -> Option<Scale> {
-        reported(&that_show(levels, shown, FIT), pixel, GpuPower(gpu), shown)
+        reported(
+            &that_show(levels.iter().collect(), shown, FIT),
+            pixel,
+            GpuPower(gpu),
+            shown,
+        )
     }
 
     fn psp(gpu: Option<u32>, window: (u32, u32)) -> Result<Option<u32>, String> {
@@ -389,6 +404,87 @@ mod tests {
         // 172800 pixels at four times the need of 260 thousand each take 180 billion.
         assert_eq!(on(4 * 180, [FULL_HD, HANDHELD]), Some(2));
         assert_eq!(on(4 * 179, [FULL_HD, HANDHELD]), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn a_level_whose_picture_the_gpu_cannot_draw_is_left_out() -> Result<(), String> {
+        let levels = levels(1..=10)?;
+        assert_eq!(that_fit(&levels, &N3DS, 16_384).len(), 10);
+        // Two screens of 240 lines.
+        assert_eq!(that_fit(&levels, &N3DS, 4096).len(), 8);
+        assert_eq!(that_fit(&levels, &[PSP], 4096).len(), 8);
+        Ok(())
+    }
+
+    /// Starts a game at the richest of three levels, on a GPU whose picture takes `drawn`
+    /// milliseconds, and gives the options changed over 40 seconds of play, where it shows
+    /// `shown` pictures a second, with a pause at `pause`.
+    fn changed(
+        cache: &std::path::Path,
+        (shown, drawn): (u32, u64),
+        pause: Option<u32>,
+    ) -> Result<Vec<OptionOverride>, String> {
+        let levels = levels(1..=3)?;
+        let mut adjustment = started(cache, &levels).follow(Duration::from_micros(16_667));
+        let start = Instant::now();
+        let mut options = Vec::new();
+        for frame in 0..40 * shown {
+            if pause == Some(frame) {
+                options.extend(adjustment.resumed());
+            }
+            adjustment.drew(Duration::from_millis(drawn));
+            let now = start + Duration::from_secs(1) * frame / shown;
+            options.extend(adjustment.frames(1, 60.0, now));
+        }
+        Ok(options)
+    }
+
+    fn started<'a>(cache: &std::path::Path, levels: &'a [Level]) -> Start<'a> {
+        let machine = Machine {
+            system: "psp".to_owned(),
+            gpu: "a GPU".to_owned(),
+            core: "a build".to_owned(),
+            pictures: vec![FULL_HD],
+        };
+        let memory = Memory::open(Some(cache), machine, "/games/a.iso".to_owned());
+        Start::new(memory, levels.iter().collect(), 3)
+    }
+
+    /// It falls to the lightest, a level at a time, and stays there.
+    #[test]
+    fn a_game_far_behind_goes_down_to_the_lightest_level() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let options = changed(cache.path(), (20, 50), None)?;
+        assert_eq!(options, ["size=2".parse()?, "size=1".parse()?]);
+        // Known at once, whatever becomes of the game.
+        let levels = levels(1..=3)?;
+        let next = started(cache.path(), &levels);
+        assert_eq!(next.level().map(|level| level.scale), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_in_time_keeps_its_level_when_it_comes_back() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        assert_eq!(changed(cache.path(), (60, 10), Some(1500))?, []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_that_would_start_lower_goes_down_as_it_comes_back() -> Result<(), String> {
+        let cache = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let levels = levels(1..=3)?;
+        let mut adjustment = started(cache.path(), &levels).follow(Duration::from_micros(16_667));
+        // Not far enough behind to go down at once.
+        let start = Instant::now();
+        for frame in 0..45 * 150 {
+            adjustment.drew(Duration::from_millis(20));
+            let now = start + Duration::from_secs(1) * frame / 45;
+            assert_eq!(adjustment.frames(1, 60.0, now), None);
+        }
+        assert_eq!(adjustment.resumed(), Some("size=2".parse()?));
+        assert_eq!(adjustment.resumed(), None);
         Ok(())
     }
 

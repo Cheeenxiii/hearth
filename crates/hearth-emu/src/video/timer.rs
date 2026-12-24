@@ -24,8 +24,8 @@ pub fn is_supported(gl: &glow::Context) -> bool {
 pub struct Timer {
     /// The query of the frame being drawn.
     running: Option<glow::Query>,
-    /// Those of the frames drawn since, oldest first.
-    awaited: VecDeque<glow::Query>,
+    /// Those of the frames drawn since, oldest first, and whether their times are good.
+    awaited: VecDeque<(glow::Query, bool)>,
     free: Vec<glow::Query>,
     times: VecDeque<Duration>,
 }
@@ -56,7 +56,7 @@ impl Timer {
         if let Some(query) = self.running.take() {
             // SAFETY: guaranteed by the caller.
             unsafe { gl.end_query(glow::TIME_ELAPSED) };
-            self.awaited.push_back(query);
+            self.awaited.push_back((query, true));
         }
     }
 
@@ -68,23 +68,24 @@ impl Timer {
     /// # Safety
     /// As for [`Timer::begin`].
     unsafe fn collect(&mut self, gl: &glow::Context) {
+        if self.awaited.is_empty() {
+            return;
+        }
         // SAFETY: guaranteed by the caller; a result is read only once it is available.
         unsafe {
-            let finished = self
-                .awaited
-                .iter()
-                .take_while(|&&query| {
-                    gl.get_query_parameter_u32(query, glow::QUERY_RESULT_AVAILABLE) != 0
-                })
-                .count();
             // An event such as a reset or a change of clock makes the times taken across it
-            // wrong. Reading the flag clears it.
-            let disjoint = finished > 0 && gl.get_parameter_i32(GPU_DISJOINT) != 0;
-            for query in self.awaited.drain(..finished) {
-                if !disjoint {
+            // wrong, whenever the GPU finishes them. Reading the flag clears it.
+            if gl.get_parameter_i32(GPU_DISJOINT) != 0 {
+                self.awaited.iter_mut().for_each(|(_, good)| *good = false);
+            }
+            while let Some(&(query, good)) = self.awaited.front()
+                && gl.get_query_parameter_u32(query, glow::QUERY_RESULT_AVAILABLE) != 0
+            {
+                if good {
                     let nanoseconds = gl.get_query_parameter_u64(query, glow::QUERY_RESULT);
                     self.times.push_back(Duration::from_nanos(nanoseconds));
                 }
+                self.awaited.pop_front();
                 self.free.push(query);
             }
         }

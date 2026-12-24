@@ -34,8 +34,9 @@ fn scales(game: &Game) -> anyhow::Result<(u32, u32)> {
     Ok((field("scale=")?, field("reported=")?))
 }
 
-/// Plays `content` for one stretch, on a GPU of which nothing is known, then has the engine
-/// remember [`ENOUGH`] stretches like it. Returns the scale of the next start.
+/// Plays `content` on a GPU of which nothing is known until a stretch is remembered, then has
+/// the engine remember [`ENOUGH`] stretches with time to spare: whether this machine has it is
+/// not what is tested. Returns the scale of the next start.
 fn next_scale(session: &Session, content: &[u8]) -> anyhow::Result<u32> {
     let cache = tempfile::tempdir()?;
     let mut game = session.launch_at_a_level(content, "unknown", cache.path())?;
@@ -54,9 +55,14 @@ fn next_scale(session: &Session, content: &[u8]) -> anyhow::Result<u32> {
         .and_then(|games| games.iter_mut().next())
         .and_then(|(_, game)| game.get_mut("stretches"))
         .with_context(|| format!("no stretches of play:\n{text}"))?;
-    let measured = stretches.as_str().unwrap_or_default().to_owned();
-    ensure!(measured.len() == 1, "{measured:?}; log:\n{}", game.log());
-    *stretches = measured.repeat(ENOUGH).into();
+    ensure!(
+        stretches
+            .as_str()
+            .is_some_and(|measured| !measured.is_empty()),
+        "nothing was measured:\n{text}\n{}",
+        game.log()
+    );
+    *stretches = "+".repeat(ENOUGH).into();
     fs::write(&remembered, table.to_string())?;
 
     let game = session.launch_at_a_level(content, "unknown", cache.path())?;
@@ -102,7 +108,7 @@ fn a_game_far_too_heavy_goes_down_a_level_in_play() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_light_game_goes_up_a_level_at_its_next_start() -> anyhow::Result<()> {
+fn a_game_with_time_to_spare_goes_up_a_level_at_its_next_start() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let scale = next_scale(&Session::start()?, GPU_CONTENT)?;
     ensure!(scale == 2, "it starts at {scale}");

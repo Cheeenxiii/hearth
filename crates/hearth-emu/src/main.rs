@@ -49,7 +49,7 @@ use crate::multitap::Multitaps;
 use crate::save::{Medium, SaveDirectory, SettleOrDeadline, Snapshot};
 use crate::touch::{Stylus, TouchScreen};
 use crate::video::layout::Rect;
-use crate::video::{Cache, Game, Gpu, Kind, Presentation, SCREENS, Split, frame_period};
+use crate::video::{Cache, Description, Game, Kind, Presentation, SCREENS, Split, frame_period};
 
 /// How long the service manager waits for a sign of life before it kills the
 /// game: a crashed game can keep its core in a frame for ever. It is asked for
@@ -247,10 +247,11 @@ fn run(cli: &Cli) -> Result<Exit, Failure> {
     let toplevels =
         wayland::Toplevels::connect(&engine, split.is_some()).status(Exit::WaylandLost.status())?;
     let gpu = toplevels.gpu().status(Exit::Gpu.status())?;
+    let description = gpu.description().status(Exit::Gpu.status())?;
     tracing::info!(screens = cli.screens.len().max(1), "windows configured");
     let mut options = cli.options.clone();
-    let start =
-        choose_level(cli, split.as_ref(), &toplevels, &gpu, picture).status(STATUS_FAILURE)?;
+    let start = choose_level(cli, split.as_ref(), &toplevels, description, picture)
+        .status(STATUS_FAILURE)?;
     if let Some(level) = start.as_ref().and_then(Start::level) {
         options.push(level.option.clone());
     }
@@ -462,7 +463,7 @@ fn choose_level<'a>(
     cli: &'a Cli,
     split: Option<&Split>,
     toplevels: &wayland::Toplevels,
-    gpu: &Gpu,
+    gpu: Description,
     picture: PictureSettings,
 ) -> anyhow::Result<Option<Start<'a>>> {
     let Some(pixel_power) = cli.pixel_power else {
@@ -475,17 +476,18 @@ fn choose_level<'a>(
             .collect(),
         None => vec![cli.console_size.context("levels without --console-size")?],
     };
+    let levels = levels::that_fit(&cli.levels, &screens, gpu.largest_picture);
     let shown: Vec<Shown> = screens
         .into_iter()
         .zip(toplevels.sizes())
         .map(|(screen, window)| Shown { screen, window })
         .collect();
-    let levels = levels::that_show(&cli.levels, &shown, picture);
+    let levels = levels::that_show(levels, &shown, picture);
     let reported = levels::reported(&levels, pixel_power, cli.gpu_power, &shown)
         .context("--pixel-power without --level")?;
     let machine = Machine {
         system: cli.system.clone(),
-        gpu: gpu.description()?,
+        gpu: gpu.name,
         core: levels::core_build(&cli.core)?,
         pictures: shown
             .iter()

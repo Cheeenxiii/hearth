@@ -17,7 +17,7 @@ mod screens;
 mod split;
 mod timer;
 
-pub use self::egl::Gpu;
+pub use self::egl::{Description, Gpu};
 pub use self::hardware::CoreContext;
 pub use self::original::Cache;
 pub use self::rendering::{Game, Kind, frame_period};

@@ -22,6 +22,14 @@ const PLATFORM_WAYLAND: egl::Enum = 0x31D8;
 
 type Instance = egl::Instance<egl::Static>;
 
+/// What the driver says of the GPU.
+pub struct Description {
+    /// The GPU and its driver, in their own words.
+    pub name: String,
+    /// The longest side of a picture that it draws, in pixels.
+    pub largest_picture: u32,
+}
+
 /// The OpenGL ES 3 context the host draws with, on every [`Surface`].
 pub struct Gpu {
     egl: Instance,
@@ -83,9 +91,8 @@ impl Gpu {
         })
     }
 
-    /// The GPU and its driver, in their own words. The context is current without a
-    /// surface afterwards.
-    pub fn description(&self) -> anyhow::Result<String> {
+    /// Asks the driver about the GPU. The context is current without a surface afterwards.
+    pub fn description(&self) -> anyhow::Result<Description> {
         self.egl
             .make_current(self.display, None, None, Some(self.context))
             .context("cannot make the OpenGL ES context current")?;
@@ -93,7 +100,12 @@ impl Gpu {
         // only now.
         let gl = unsafe { functions(&self.egl) };
         let (renderer, version) = gpu_strings(&gl);
-        Ok(format!("{renderer}, {version}"))
+        // SAFETY: the context is current.
+        let largest = unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) };
+        Ok(Description {
+            name: format!("{renderer}, {version}"),
+            largest_picture: u32::try_from(largest)?,
+        })
     }
 
     /// Whether the context is current and draws to `surface`.

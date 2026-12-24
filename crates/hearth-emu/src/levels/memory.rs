@@ -92,13 +92,20 @@ impl Memory {
     }
 
     /// Starts the game at one of `scales`, as [`Games::start`] says.
-    pub fn start(&self, scales: &[Scale], reported: Scale) -> Play {
-        self.games.start(&self.game, scales, reported)
+    pub fn start(&mut self, scales: &[Scale], reported: Scale) -> Play {
+        let play = self.games.start(&self.game, scales, reported);
+        self.write();
+        play
     }
 
-    /// Keeps what `play` showed so far. A failure is logged: the game does not depend on it.
+    /// Keeps what `play` showed so far.
     pub fn keep(&mut self, play: &Play) {
         self.games.keep(&self.game, play);
+        self.write();
+    }
+
+    /// A failure is logged: the game does not depend on it.
+    fn write(&self) {
         let Some(directory) = &self.directory else {
             return;
         };
