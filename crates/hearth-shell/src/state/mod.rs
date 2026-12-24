@@ -2284,14 +2284,12 @@ impl Shell {
         let menu_was_open = self.menu_open();
         let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
+        let (screen, view) = (std::mem::discriminant(&self.screen), self.home.view);
         let sleep_offered = self.sleep_offered();
         let on_panel = self.displays.picture_on_panel();
         let power_menu_was_in_front = self.power_menu_in_front();
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
-        if self.layers() != layers {
-            self.touch.disarm();
-        }
         effects.extend(self.follow_controllers());
         effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
@@ -2359,8 +2357,14 @@ impl Shell {
                 options.settle(conditions);
             }
         }
-        if self.layers() != layers {
+        let other_layers = self.layers() != layers;
+        if other_layers {
             self.held = None;
+        }
+        // What a finger was doing concerned what was in front.
+        if other_layers || std::mem::discriminant(&self.screen) != screen || self.home.view != view
+        {
+            self.touch.interrupt();
         }
         // A mode that the Screen row shows applies at once when focus leaves
         // the row.

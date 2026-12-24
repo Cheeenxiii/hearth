@@ -38,8 +38,12 @@ pub enum Touch {
         finger: i32,
         element: Element,
     },
-    /// It tapped the hint of B, or the no-controller layer.
+    /// It tapped the hint of B.
     Back {
+        finger: i32,
+    },
+    /// It tapped the no-controller layer.
+    Dismissed {
         finger: i32,
     },
     /// It scrolls the row or the grid, or that one stopped.
@@ -54,7 +58,7 @@ pub(super) struct Touched {
     /// Whether the primary output has a touch screen.
     pub(super) screen: bool,
     /// The finger that acts: the first one down, unless it woke the console,
-    /// until a press.
+    /// until a press or a change of what is in front.
     finger: Option<i32>,
     /// A choice that closes a game: tapped once, it acts at the next tap.
     armed: Option<Accepts>,
@@ -66,16 +70,11 @@ pub(super) struct Touched {
 }
 
 impl Touched {
-    /// Something else than a finger acts.
+    /// Something else than a finger acts, or what it was on is gone.
     pub(super) fn interrupt(&mut self) {
         self.finger = None;
         self.armed = None;
         self.focus_hidden = None;
-    }
-
-    /// The layers changed: a choice must be tapped twice again.
-    pub(super) fn disarm(&mut self) {
-        self.armed = None;
     }
 }
 
@@ -137,6 +136,9 @@ impl Shell {
                 if !self.is_typing() {
                     let woke = self.swallowed() || self.idle.activity(self.now_ms);
                     self.touch.finger = (!woke).then_some(finger);
+                    if woke {
+                        self.touch.armed = None;
+                    }
                 }
                 Vec::new()
             }
@@ -146,14 +148,16 @@ impl Shell {
                 }
                 Vec::new()
             }
-            Touch::Tapped { finger, .. } | Touch::Back { finger }
+            Touch::Tapped { finger, .. } | Touch::Back { finger } | Touch::Dismissed { finger }
                 if self.touch.finger != Some(finger) =>
             {
                 Vec::new()
             }
             Touch::Tapped { element, .. } => self.tapped(element),
-            Touch::Back { .. } if self.no_controller_in_front() => self.dismiss_no_controller(),
-            Touch::Back { .. } if self.answers_back_by_touch() => {
+            Touch::Dismissed { .. } => self.dismiss_no_controller(),
+            Touch::Back { .. }
+                if !self.no_controller_in_front() && self.answers_back_by_touch() =>
+            {
                 self.touch.armed = None;
                 self.act(Act::Back, false)
             }
@@ -220,7 +224,7 @@ impl Shell {
     }
 
     fn dismiss_no_controller(&mut self) -> Vec<Effect> {
-        if !self.touch_dismisses() {
+        if !self.no_controller_in_front() || !self.touch_dismisses() {
             return Vec::new();
         }
         self.touch.misses_controller = false;

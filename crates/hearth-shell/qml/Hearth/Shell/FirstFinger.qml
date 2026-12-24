@@ -20,6 +20,15 @@ Item {
     anchors.fill: parent
     z: 1
 
+    Connections {
+        target: root.shell
+
+        function onTouchActsChanged() {
+            if (!root.shell.touchActs)
+                Motion.touched = false;
+        }
+    }
+
     PointHandler {
         acceptedDevices: PointerDevice.TouchScreen
         onActiveChanged: {

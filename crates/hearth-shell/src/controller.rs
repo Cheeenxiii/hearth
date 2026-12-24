@@ -1014,6 +1014,10 @@ impl ShellController {
         self.handle_now(Input::Touch(Touch::Back { finger }));
     }
 
+    pub(crate) fn touch_dismissed(self: Pin<&mut Self>, finger: i32) {
+        self.handle_now(Input::Touch(Touch::Dismissed { finger }));
+    }
+
     pub(crate) fn touch_scrolled(self: Pin<&mut Self>, list: ffi::TouchedList, shows_focus: bool) {
         if let Some(list) = touched_list(list) {
             self.handle_now(Input::Touch(Touch::Scrolled { list, shows_focus }));

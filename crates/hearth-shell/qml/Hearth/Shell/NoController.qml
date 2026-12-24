@@ -66,7 +66,7 @@ Item {
         longPressThreshold: 0
         acceptedDevices: PointerDevice.TouchScreen
         enabled: root.shell.touchDismisses
-        onTapped: point => root.shell.touchBack(point.id)
+        onTapped: point => root.shell.touchDismissed(point.id)
     }
 
     DialogCard {

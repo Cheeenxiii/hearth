@@ -38,7 +38,8 @@ const MOVES: u32 = 8;
 type Place = (f64, f64);
 
 /// Captures home, the row scrolled to its end, the library, what a game asks
-/// for, "Who's playing?" and buttons that take over from the finger; returns what the checks found.
+/// for, "Who's playing?" and buttons that take over from the finger; returns
+/// what the checks found.
 pub fn capture_all(
     session: &Session,
     data: &Path,
@@ -98,8 +99,20 @@ pub fn capture_all(
         &|frame| layout.check_library_unfocused(frame).is_empty(),
         "the grid to scroll",
     )?;
-    finger.tap(layout.hint(&scrolled, 1).context("no hint of back")?)?;
+    let back = layout.hint(&scrolled, 1).context("no hint of back")?;
+    finger.tap(back)?;
     captures.take("home-again", STILL, &shows_home, "home after the library")?;
+    finger.tap(layout.last_tile(TILES))?;
+    let focus_back =
+        |frame: &Frame| shows_library(frame) && !layout.check_library_unfocused(frame).is_empty();
+    captures.take(
+        "library-again",
+        STILL,
+        &focus_back,
+        "the library on its focus",
+    )?;
+    finger.tap(back)?;
+    captures.take("home-after", STILL, &shows_home, "home again")?;
 
     for _ in 0..DRAGS {
         if captures

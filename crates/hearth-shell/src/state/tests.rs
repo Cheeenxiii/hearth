@@ -12737,6 +12737,10 @@ impl Console {
         self.touch(Touch::Back { finger: FINGER })
     }
 
+    fn tap_no_controller(&mut self) -> Vec<Effect> {
+        self.touch(Touch::Dismissed { finger: FINGER })
+    }
+
     /// A console with a touch screen, and nothing else to drive it.
     fn by_touch_alone(len: usize) -> Result<Self, InvalidGameId> {
         let mut console = Self::new(len)?;
@@ -12957,7 +12961,7 @@ fn what_needs_a_controller_says_so() -> TestResult {
         assert_eq!(console.tap(list, index), [LISTEN, Effect::MapNoController]);
         assert!(console.shell.touch_dismisses());
         assert_eq!(
-            console.tap_back(),
+            console.tap_no_controller(),
             [STOP_LISTENING, Effect::UnmapNoController]
         );
         assert_eq!(console.screen(), &Screen::HOME);
@@ -12977,7 +12981,7 @@ fn the_last_controller_gone_from_home_is_missed_until_a_tap() -> TestResult {
     console.connect(1, None);
     assert!(console.disconnect(1).contains(&Effect::MapNoController));
     assert_eq!(
-        console.tap_back(),
+        console.tap_no_controller(),
         [STOP_LISTENING, Effect::UnmapNoController]
     );
 
@@ -12985,7 +12989,7 @@ fn the_last_controller_gone_from_home_is_missed_until_a_tap() -> TestResult {
     console.connect(1, None);
     console.press(Action::Option);
     assert!(console.disconnect(1).contains(&Effect::MapNoController));
-    console.tap_back();
+    console.tap_no_controller();
     assert_eq!(console.screen(), &Screen::HOME);
     assert_eq!(console.prompt(), None);
     Ok(())
@@ -13003,7 +13007,7 @@ fn a_touch_screen_does_not_replace_a_controller_in_a_game_nor_in_settings() -> T
         console.input(Input::TouchScreen(true));
         assert!(console.unplug_keyboard().contains(&Effect::MapNoController));
         assert!(!console.shell.touch_dismisses());
-        console.tap_back();
+        console.tap_no_controller();
         assert!(console.prompt().is_some());
         assert_eq!(console.screen(), &screen);
     }
@@ -13068,14 +13072,14 @@ fn a_choice_that_closes_a_game_is_armed_only_while_its_layer_shows() -> TestResu
     console.tap_back();
     open_menu(&mut console);
     assert_eq!(console.tap(List::PowerRows, 2), []);
-    // Closed by something else than a finger or a button.
-    console.input(Input::GoingToSleep);
-    console.input(Input::Woke);
-    console.wait(60_000);
-    if console.shell.idle.is_idle() {
-        console.press(Action::Back);
-    }
-    open_menu(&mut console);
+    // The no-controller layer comes and goes over the menu.
+    console.connect(1, None);
+    console.unplug_keyboard();
+    console.disconnect(1);
+    assert!(console.prompt().is_some());
+    console.connect(1, None);
+    assert_eq!(console.prompt(), None);
+    console.wait(ACCEPT_SWALLOW_MS);
     assert_eq!(console.tap(List::PowerRows, 2), []);
     assert_eq!(
         console.tap(List::PowerRows, 2),
@@ -13141,7 +13145,37 @@ fn a_touch_screen_that_goes_takes_its_finger_along() -> TestResult {
     assert!(!console.shell.touch_acts());
     assert!(console.prompt().is_some());
     assert!(!console.shell.touch_dismisses());
-    console.tap_back();
+    console.tap_no_controller();
     assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_tap_on_the_no_controller_layer_never_reaches_under_it() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.tap(List::RecentRow, ROW_SLOTS);
+    console.tap(List::Library, 3);
+    assert!(console.prompt().is_some());
+    console.tap_no_controller();
+    assert_eq!(console.prompt(), None);
+    console.tap_no_controller();
+    assert_eq!(console.shell.home().view, HomeView::Library);
+
+    console.tap(List::Library, 3);
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.connect(1, None);
+    console.input(Input::Touch(Touch::Dismissed { finger: FINGER }));
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_finger_down_as_another_layer_comes_does_nothing_in_it() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    assert!(!console.shell.touch_acts());
     Ok(())
 }

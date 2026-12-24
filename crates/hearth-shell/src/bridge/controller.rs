@@ -1791,9 +1791,12 @@ pub mod ffi {
             list: TouchedList,
             index: i32,
         );
-        /// It tapped the hint of B, or the no-controller layer.
+        /// It tapped the hint of B.
         #[qinvokable]
         fn touch_back(self: Pin<&mut ShellController>, finger: i32);
+        /// It tapped the no-controller layer.
+        #[qinvokable]
+        fn touch_dismissed(self: Pin<&mut ShellController>, finger: i32);
         /// It scrolls the row or the grid of home, or that one stopped.
         #[qinvokable]
         fn touch_scrolled(self: Pin<&mut ShellController>, list: TouchedList, shows_focus: bool);
