@@ -4,6 +4,7 @@ revision = 1
 type = "game"
 title = "Test program"
 version = "1"
+network = true
 licence = "GPL-3.0-or-later"
 sources = "https://github.com/hearth-console/hearth"
 build = "official"

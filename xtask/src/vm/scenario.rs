@@ -326,7 +326,8 @@ pub enum Scenario {
     Profiles,
     /// As `profiles`, on a console without games: with the gamepad, the player first installs a
     /// native game from the recipe of a USB drive, which asks for a file that the drive has and
-    /// prepares it. No player may find the save of the other.
+    /// prepares it. No player may find the save of the other. The game reaches the network that
+    /// a cable brings, and no loopback address of the console, on which only the resolver listens.
     NativeGame,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
@@ -364,6 +365,11 @@ impl Scenario {
             Self::Profiles | Self::NativeGame => 3,
             _ => 1,
         }
+    }
+
+    /// Whether a cable leads to a network.
+    pub fn has_a_cable(self) -> bool {
+        matches!(self, Self::Wireless | Self::NativeGame)
     }
 
     /// Whether a finger touches the screen.
