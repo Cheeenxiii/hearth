@@ -9,7 +9,7 @@ Working rules for agents and humans.
 3. **Isolation.** Compositor, shell and game run in separate units; any one can crash without taking down the others.
 4. **No in-house root code.** Privileged work goes through udisks2, logind, systemd-sysupdate, template units and polkit, over D-Bus.
 5. **Hardware knowledge lives in standard places**: kernel, udev hwdb, InputPlumber profiles, `modprobe.d`. No code names a machine.
-6. **Vertical slice before breadth.** No feature until the previous one passes its scenario. No code unconnected to the product.
+6. **Vertical slice before breadth.** A feature is finished only when it passes its scenario; independent ones advance side by side. No code unconnected to the product.
 7. **One owner per piece of state**: one current-screen type, one settings struct, one database, one description of paths. Any duplicate is a defect.
 8. **GPU end to end.** No CPU image copy between core or UI and screen.
 9. **Justified boundaries.** Add a process for crash isolation, a crate for a dependency boundary. Never to divide work.
@@ -29,8 +29,8 @@ Working rules for agents and humans.
 - No copied status files: progress lives in the forge's issues and milestones.
 - A string of the interface is a whole sentence or label, never assembled from pieces, with a `//:` comment for translators when it has values or its English is ambiguous ([ADR 0030](docs/adr/0030-interface-translations.md)). A new or changed one comes with its translations: `cargo xtask translations update`, then fill in the `translations/` of its crate.
 - A structural decision gets a short ADR in `docs/adr/`. A decision that is replaced is marked superseded, not deleted.
-- One milestone is current at a time, in the [order of the plan](ARCHITECTURE.md#milestones). An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts only when its milestone is the current one. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
-- Few agents in parallel, never two on the same component.
+- Work follows the [order of the plan](ARCHITECTURE.md#milestones), and never comes down to a single part under way. The current milestone comes first. As soon as it has no other independent part to start, those of the next milestones start, several at a time, in that order, except where a decision record sets a later start. A part is independent when it needs nothing unmerged and does not rewrite what an open pull request changes. An idea without a place in the plan is an issue labelled `idea`; one that is refused is closed with the reason. A new idea is studied, with a throwaway prototype if it needs one, and given a place in the plan; its code starts in its turn, by the same rule. Repairs, of `main`, of CI or of what is delivered, belong to no milestone and do not wait.
+- Several agents in parallel, never two on the same component.
 - `hearth-old` (the earlier project, not public) is a read-only reference: copy file by file when a milestone needs it; none of its decisions are binding.
 - Anything unverified is marked "unverified".
 

@@ -136,7 +136,7 @@ A rented machine is a server with a Mesa-supported GPU that runs the level 2 bin
 
 ## Milestones
 
-**Order after M0 and M1, which are closed: M2, M3, M6, M4, M5, M7, M24, M8, which is the beta, then M25, M9, M14, M10, M11, M18, M19, M13, M15, M21, M22, M23, M20, M12, M16, M17.** The numbers are names. The first milestone of this order still open is the current one, and what it lacks is on [its page](https://github.com/hearth-console/hearth/milestones). New work starts in the current milestone only ([working rules](AGENTS.md#conventions)).
+**Order after M0 and M1, which are closed: M2, M3, M6, M4, M5, M7, M24, M8, which is the beta, then M25, M9, M14, M10, M11, M18, M19, M13, M15, M21, M22, M23, M20, M12, M16, M17.** The numbers are names. The first milestone of this order still open is the current one, and what it lacks is on [its page](https://github.com/hearth-console/hearth/milestones). Its work comes first; as soon as it has no other independent part to start, those of the next ones start, several at a time, in this order ([working rules](AGENTS.md#conventions)).
 
 From M1, each closes with a scenario passing in CI on the real image, driven by a controller alone unless it tests another input. What fixes a data format (profiles, games of several files) is settled before the first release.
 
