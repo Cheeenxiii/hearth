@@ -241,7 +241,7 @@ impl SettingsRow {
         Self::FactoryReset,
     ];
 
-    pub(super) fn section(self) -> Section {
+    fn section(self) -> Section {
         match self {
             Self::InterfaceSize
             | Self::ReducedMotion

@@ -284,7 +284,7 @@ M7. Owner of every value: NetworkManager ([technical-needs.md](technical-needs.m
 | Row | Control and values | Default | Description |
 |---|---|---|---|
 | Airplane mode † | Toggle, see [Airplane mode](#airplane-mode) | Off | "Turns off Wi-Fi, and Bluetooth unless your controller needs it." While it leaves Bluetooth on: "Bluetooth stays on for your controller." (hidden without a radio) |
-| Bluetooth † | Toggle | — | "Wireless controllers use Bluetooth." (shown in airplane mode, with a Bluetooth adapter; outside of it, Bluetooth is always on) |
+| Bluetooth † | Toggle | — | "Wireless controllers and headphones use Bluetooth." (shown in airplane mode, with a Bluetooth adapter; outside of it, Bluetooth is always on) |
 | Wired connection † | Toggle | On | "Connects when a network cable is plugged in." While connected: "Connected by cable." (hidden without a network port) |
 | Wi-Fi † | Toggle | Off | "The console works without a network." (hidden without a Wi-Fi adapter) |
 | *Networks* (section) † | One row per network, see [The network list](#the-network-list) | — | shown while Wi-Fi is on |

@@ -277,7 +277,7 @@ Item {
                 return qsTr("Bluetooth stays on for your controller.");
             return qsTr("Turns off Wi-Fi, and Bluetooth unless your controller needs it.");
         case Shell.BluetoothRow:
-            return qsTr("Wireless controllers use Bluetooth.");
+            return qsTr("Wireless controllers and headphones use Bluetooth.");
         case Shell.WiredRow:
             return shell.wiredConnected ? qsTr("Connected by cable.") : qsTr("Connects when a network cable is plugged in.");
         case Shell.WifiRow:

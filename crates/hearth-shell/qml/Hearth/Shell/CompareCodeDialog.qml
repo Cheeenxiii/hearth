@@ -16,7 +16,7 @@ QuestionDialog {
         metrics: root.metrics
         textStyle: UiText.Title
         wrapMode: Text.Wrap
-        //: %1 is the name of a controller or a keyboard.
+        //: %1 is the name of a Bluetooth device.
         text: qsTr("Pair with %1?").arg(root.shell.codedDevice)
     }
 
@@ -25,7 +25,7 @@ QuestionDialog {
         metrics: root.metrics
         color: Tokens.textSecondary
         wrapMode: Text.Wrap
-        //: %1 is the name of a controller or a keyboard, %2 a code of six digits.
+        //: %1 is the name of a Bluetooth device, %2 a code of six digits.
         text: qsTr("Check that %1 shows %2.").arg(root.shell.codedDevice).arg(root.shell.pairingCode)
     }
 }

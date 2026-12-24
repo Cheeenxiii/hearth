@@ -141,12 +141,12 @@
     </message>
     <message>
         <source>Pair with %1?</source>
-        <extracomment>%1 is the name of a controller or a keyboard.</extracomment>
+        <extracomment>%1 is the name of a Bluetooth device.</extracomment>
         <translation>Associer %1&#xa0;?</translation>
     </message>
     <message>
         <source>Check that %1 shows %2.</source>
-        <extracomment>%1 is the name of a controller or a keyboard, %2 a code of six digits.</extracomment>
+        <extracomment>%1 is the name of a Bluetooth device, %2 a code of six digits.</extracomment>
         <translation>Vérifiez que %1 affiche %2.</translation>
     </message>
 </context>
@@ -449,12 +449,12 @@
     <name>ForgetDeviceDialog</name>
     <message>
         <source>Forget</source>
-        <extracomment>Makes the console forget a controller or a keyboard.</extracomment>
+        <extracomment>Makes the console forget a paired Bluetooth device.</extracomment>
         <translation>Oublier</translation>
     </message>
     <message>
         <source>Forget %1?</source>
-        <extracomment>%1 is the name of a controller or a keyboard.</extracomment>
+        <extracomment>%1 is the name of a Bluetooth device.</extracomment>
         <translation>Oublier %1&#xa0;?</translation>
     </message>
     <message>
@@ -1703,8 +1703,8 @@
         <translation>Le Bluetooth reste activé pour votre manette.</translation>
     </message>
     <message>
-        <source>Wireless controllers use Bluetooth.</source>
-        <translation>Les manettes sans fil utilisent le Bluetooth.</translation>
+        <source>Wireless controllers and headphones use Bluetooth.</source>
+        <translation>Les manettes et les casques sans fil utilisent le Bluetooth.</translation>
     </message>
     <message>
         <source>Not connected</source>
@@ -1771,7 +1771,7 @@
     </message>
     <message>
         <source>Connects wireless headphones or a speaker by Bluetooth.</source>
-        <translation>Connecte un casque ou une enceinte sans fil par Bluetooth.</translation>
+        <translation>Connecte un casque ou une enceinte sans fil en Bluetooth.</translation>
     </message>
     <message>
         <source>Headphones</source>

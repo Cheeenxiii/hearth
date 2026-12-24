@@ -12049,6 +12049,27 @@ fn each_section_follows_its_own_device() -> TestResult {
     assert_eq!(console.place().1, Place::Controller(ControllerRow::Forget));
     paired(&mut console, vec![headphones("a")]);
     assert_eq!(console.place(), (Section::Sound, Place::Rows));
+
+    // The section behind keeps its row too.
+    paired(&mut console, vec![trusted("pad"), headphones("b")]);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Headphones(0))
+    );
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Right);
+    paired(
+        &mut console,
+        vec![trusted("pad"), headphones("a"), headphones("b")],
+    );
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Headphones(1))
+    );
     Ok(())
 }
 

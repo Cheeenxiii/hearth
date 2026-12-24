@@ -651,7 +651,7 @@ pub enum Confirm {
     Joining,
     /// Try again a join that failed.
     JoinFailed,
-    /// Forget the controller or the keyboard of the page open.
+    /// Forget the paired device of the page open.
     ForgetDevice,
     /// Pair the device that shows the same code.
     CompareCode,
