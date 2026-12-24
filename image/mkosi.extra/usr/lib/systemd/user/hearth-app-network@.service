@@ -1,0 +1,10 @@
+[Unit]
+Description=Hearth: the network of a program
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/bin/hearth-app-network
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes

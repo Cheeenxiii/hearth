@@ -141,6 +141,7 @@ impl Run {
             gpu_power: None,
             vulkan: None,
             program: &program_settings(),
+            network: false,
             app: on_image.then_some(App { drives: true }),
         };
         let start = self.games.start(launch, future::pending());

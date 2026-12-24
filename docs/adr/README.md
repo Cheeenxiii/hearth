@@ -23,7 +23,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0017](0017-shell-restart-and-output-power.md) | Retained frames across shell restarts, output power from the shell | accepted, amended by 0026 |
 | [0018](0018-game-library.md) | Game library: one database, games by id, titles from an open catalog, packages for art | accepted, amended by 0021, 0029, 0031 and 0055 |
 | [0019](0019-usr-image-and-state-partition.md) | The image carries /usr; state lives on a root partition created at first boot | accepted, amended, also by 0027 |
-| [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted, amended by 0041, 0047, 0051, 0053 and 0056 |
+| [0020](0020-offline-first-and-player-engines.md) | Offline first, online as a bonus; player engines in developer mode | accepted, amended by 0041, 0047, 0051, 0053, 0056 and 0059 |
 | [0021](0021-game-visuals.md) | Game visuals: the package's cover, then an image beside the game, then a plain tile | accepted |
 | [0022](0022-libretro-cores.md) | One libretro core per system, built by Hearth from pinned sources | accepted, amended, also by 0039 and 0048 |
 | [0023](0023-controllers-in-the-shell-protocol.md) | Controllers, player order and raw input in the shell protocol | accepted, amended by 0047, extended by 0058 |
@@ -44,7 +44,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0038](0038-home-goes-home.md) | HOME goes home, holding it opens quick access over a game that goes on | accepted, amended by 0041 |
 | [0039](0039-licence-notices-from-the-build.md) | The build writes the licence notices of the image | accepted |
 | [0040](0040-cores-that-draw-with-the-gpu.md) | Cores that draw with the GPU get an OpenGL ES context of their own | accepted, amended by 0043 |
-| [0041](0041-recipes.md) | Recipes: native games, apps and player engines | accepted, amended, also by 0044, 0046, 0051, 0052, 0053 and 0062, extended by 0058 |
+| [0041](0041-recipes.md) | Recipes: native games, apps and player engines | accepted, amended, also by 0044, 0046, 0051, 0052, 0053, 0059 and 0062, extended by 0058 |
 | [0042](0042-a-shared-interface-library.md) | Hearth's interface library is shared from its repository | accepted, amended |
 | [0043](0043-cores-that-draw-with-vulkan.md) | Cores may draw with Vulkan, and the host copies their picture into its own texture | accepted |
 | [0044](0044-confirm-follows-the-controller.md) | Confirm is the button the controller's maker uses, unless the player keeps the bottom one | accepted |
@@ -61,4 +61,5 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0055](0055-updates-and-add-ons-of-imported-games.md) | Updates and add-ons of imported games: a new state of the game beside the previous one | accepted |
 | [0056](0056-a-pointer-moved-by-the-controller.md) | A pointer moved by the controller, for installers that ask | accepted, not built |
 | [0058](0058-home-by-touch.md) | An app opened by touch, and a built-in keyboard that turns off when it is folded back | accepted |
+| [0059](0059-the-network-of-a-program.md) | The network of a program is its own, joined to the console's by pasta | accepted |
 | [0062](0062-music-behind-a-game.md) | Music goes on behind a game, from an app without a window | accepted, not built |

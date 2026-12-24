@@ -1,0 +1,17 @@
+[package]
+name = "hearth-app-network"
+description = "Gives the network of one program its way out, with pasta."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+hearth-engine = { path = "../hearth-engine" }
+rustix = { version = "1", features = ["net", "process"] }
+tracing.workspace = true
+
+[lints]
+workspace = true

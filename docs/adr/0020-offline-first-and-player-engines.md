@@ -1,6 +1,6 @@
 # 0020: Offline first, online as a bonus; player engines in developer mode
 
-Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner), by [0047](0047-a-phone-as-second-screen.md) (one service listens once the player added a device as second screen), by [0051](0051-one-place-to-add-games-and-apps.md) (a transfer may say that it waits for the network), by [0053](0053-catalogues-for-every-player.md) (catalogues, with their games and apps, outside developer mode) and by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks may show its window)
+Status: accepted (2026-12-21), amended by [0041](0041-recipes.md) (recipes, for engines, native games and apps, sources the player adds, and a catalogue by the project owner), by [0047](0047-a-phone-as-second-screen.md) (one service listens once the player added a device as second screen), by [0051](0051-one-place-to-add-games-and-apps.md) (a transfer may say that it waits for the network), by [0053](0053-catalogues-for-every-player.md) (catalogues, with their games and apps, outside developer mode), by [0056](0056-a-pointer-moved-by-the-controller.md) (an installer that asks may show its window) and by [0059](0059-the-network-of-a-program.md) (how an engine has a network)
 
 ## Context
 Hearth has been described as an offline console:
@@ -54,7 +54,7 @@ A store or an installer that cannot be used with a controller alone is not integ
   - an engine that runs those games.
 
   Epic goes through Legendary. Steam goes through Valve's official client: Hearth downloads its installer from Valve when the player turns Steam on, and the client then updates itself in its own state directory. The client is never in the image, so Hearth redistributes nothing of Valve's. Because the client both signs in and runs games, it serves as Steam's store service and its engine; Steam's ADR decides how its units divide the two. Unverified until a store's ADR: that each store's terms allow this, that each store can be signed in with a controller alone, and that the Steam client runs sandboxed (32-bit libraries, its own updates). PC stores stay out of scope before beta.
-- **Games have no network unless their engine declares it.** An engine manifest may set `network = true`.
+- **Games have no network unless their engine declares it.** An engine manifest may set `network = true`. [0059](0059-the-network-of-a-program.md) replaces how it works: the game keeps a network of its own, which is joined to the console's.
   - **What its game units gain.** They keep every restriction of the sandbox except the following:
     - `PrivateNetwork=` is lifted.
     - The allowed address families are `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`. Name lookups with `AI_ADDRCONFIG` read interfaces over netlink.

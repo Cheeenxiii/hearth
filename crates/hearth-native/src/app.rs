@@ -26,7 +26,7 @@ use rustix::process::{self, WaitOptions, waitpid};
 use crate::compositor::Compositor;
 use crate::layers::{Installed, PLAYER_LAYERS, SETUP};
 use crate::link::{self, Link, Said};
-use crate::{Run, program};
+use crate::{Run, network, program};
 
 /// Time an app has to be ready for a pause, within the 2 s that the shell gives
 /// `Pause()`.
@@ -50,6 +50,13 @@ struct App {
 }
 
 pub fn run(run: &Run) -> Result<Exit, Failure> {
+    let recipe = program::read_recipe(&run.recipe).status(Exit::CONTENT)?;
+    // Kept until the engine ends.
+    let _network = recipe.network.then(network::join).and_then(|joined| {
+        joined
+            .inspect_err(|error| tracing::error!("no network: {error:#}"))
+            .ok()
+    });
     // While the process has a single thread.
     namespace::enter().status(Exit::FAILURE)?;
     let mut event_loop: EventLoop<'static, App> = EventLoop::try_new().status(Exit::FAILURE)?;
@@ -58,7 +65,6 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     let signals =
         Signals::new(&[Signal::SIGTERM, Signal::SIGINT, Signal::SIGCHLD]).status(Exit::FAILURE)?;
 
-    let recipe = program::read_recipe(&run.recipe).status(Exit::CONTENT)?;
     tracing::info!(id = recipe.id, revision = recipe.revision, "starting");
     let compositor = Compositor::connect().status(Exit::WaylandLost.status())?;
     let saves = Saves::open(&run.save_dir, PLAYER_LAYERS).status(Exit::SaveFailed.status())?;

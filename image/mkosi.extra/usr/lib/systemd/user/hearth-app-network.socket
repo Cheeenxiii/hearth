@@ -1,0 +1,7 @@
+[Unit]
+Description=Hearth: the network of programs that have one
+
+[Socket]
+ListenStream=%t/hearth-app-network
+SocketMode=0600
+Accept=yes
