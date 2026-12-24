@@ -50,6 +50,7 @@ hearth-test-pipewire = { path = "../hearth-test-pipewire" }
 hearth-test-sysupdate = { path = "../hearth-test-sysupdate" }
 hearth-test-timedated = { path = "../hearth-test-timedated" }
 hearth-test-udisks = { path = "../hearth-test-udisks" }
+xkbcommon = "0.8"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[test]]

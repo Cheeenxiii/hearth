@@ -59,6 +59,31 @@ SPDX-FileCopyrightText = ["2015 Martin Gräßlin", "2022 Simon Ser"]
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = "crates/hearth-shell/protocols/input-method-unstable-v2.xml"
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2008-2011 Kristian Høgsberg",
+    "2010-2011 Intel Corporation",
+    "2012-2013 Collabora, Ltd.",
+    "2012, 2013 Intel Corporation",
+    "2015, 2016 Jan Arne Petersen",
+    "2017, 2018 Red Hat, Inc.",
+    "2018 Purism SPC",
+]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/hearth-shell/protocols/virtual-keyboard-unstable-v1.xml"
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2008-2011 Kristian Høgsberg",
+    "2010-2013 Intel Corporation",
+    "2012-2013 Collabora, Ltd.",
+    "2018 Purism SPC",
+]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = "crates/hearth-shell/assets/vector-gamepads/**"
 precedence = "override"
 SPDX-FileCopyrightText = "TheHoodieGuy02 (https://opengameart.org/users/thehoodieguy02)"

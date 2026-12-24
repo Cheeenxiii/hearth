@@ -1,7 +1,8 @@
 # Phosphor
 
 `airplane-fill.svg`, `arrow-clockwise-bold.svg`, `arrow-fat-line-up-fill.svg`,
-`arrow-fat-up-bold.svg`, `arrow-fat-up-fill.svg`, `backspace-fill.svg`,
+`arrow-fat-up-bold.svg`, `arrow-fat-up-fill.svg`, `arrows-down-up-bold.svg`,
+`backspace-fill.svg`,
 `battery-charging-fill.svg`, `battery-empty-fill.svg`, `battery-full-fill.svg`,
 `battery-high-fill.svg`, `battery-low-fill.svg`, `battery-medium-fill.svg`,
 `caret-left-bold.svg`, `caret-left-fill.svg`, `caret-right-bold.svg`,

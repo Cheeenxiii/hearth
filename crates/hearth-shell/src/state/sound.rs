@@ -262,7 +262,9 @@ impl Shell {
             Reply::Boundary(_) => Some(Sound::Boundary),
             Reply::Done(_) => Some(Sound::Accept),
             Reply::Cancelled => Some(Sound::Back),
-            Reply::Nothing | Reply::Arranged(_) => input.is_press().then_some(Sound::Move),
+            Reply::Nothing | Reply::Arranged(_) | Reply::SideChanged => {
+                input.is_press().then_some(Sound::Move)
+            }
         }
     }
 

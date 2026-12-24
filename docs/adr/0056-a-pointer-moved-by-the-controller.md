@@ -57,7 +57,7 @@ Proposed, for after the beta. The same pointer can serve a game that is played w
 
 ## Consequences
 - Principle 5 of [experience.md](../design/experience.md#principles), no cursor and no window, has this one exception.
-- **The keyboard over a program has to be built first.** 0035 planned it with the engine for Windows games, which came without it.
+- The keyboard over a program, which 0035 planned with the engine for Windows games, had to be built first. It is.
 - An installer that takes long, then asks, is run twice.
 - A program made with another tool than the three of 0054 is still not offered. This makes it possible, since the player could answer it, but nothing yet tells such an installer from any other program.
 - The installers come in "Developer mode and polish", whose list of transfers they need, before the beta. In its scenario, an installer of the tests that refuses to go on without a click and a typed word is installed with a controller alone, and no capture before or after shows a pointer.
