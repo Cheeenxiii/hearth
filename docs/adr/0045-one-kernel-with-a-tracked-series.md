@@ -24,7 +24,7 @@ About twenty of them touch something a player would notice on a Deck. They are o
 - **Fixes in drivers that other machines share**: Wi-Fi, Bluetooth, graphics, sound.
 - **Workarounds**: a fixed delay of two seconds before a docked screen starts, a second detection of the screen after sleep whose author does not know why it works, a clock switched off and on against a hiss.
 
-One fault shows that waiting for upstream is not enough: on the Deck LCD, a 5 GHz connection can stop carrying data and not recover ([#224](https://github.com/Cheeenxiii/hearth/issues/224)). A first, partial fix was posted in October 2026. It is not in 7.3.9.
+One fault shows that waiting for upstream is not enough: on the Deck LCD, a 5 GHz connection can stop carrying data and not recover ([#224](https://github.com/hearth-console/hearth/issues/224)). A first, partial fix was posted in October 2026. It is not in 7.3.9.
 
 ## Decision
 **Hearth builds one kernel, for every machine: the package of Arch's snapshot, its configuration, and a short series of patches kept in this repository.**
@@ -38,7 +38,7 @@ One fault shows that waiting for upstream is not enough: on the Deck LCD, a 5 GH
 - **A security update waits at most one day for a patch.** The build stops on one that no longer applies. If it is not adapted within a day of the new snapshot, the change that updates the kernel takes it out, reopens its issue, and the release notes say what the player loses.
 - **At most 20 patches.** Beyond, this record is made again.
 
-**The first series has eight patches**: fan and charge limit (3), Wi-Fi of the Deck LCD (2) and OLED (2), and [Realtek's own recovery](https://patch.msgid.link/20261204072858.56688-2-pkshih@realtek.com) for the adapters of many laptops (1). The [issue of the kernel](https://github.com/Cheeenxiii/hearth/issues/233) lists them, with the candidates and what each still lacks. Two need work of ours: the charge limit becomes the standard `charge_control_end_threshold`, and the check that completes the Wi-Fi fix, a debugging aid in Valve's kernel, is rewritten to be always on.
+**The first series has eight patches**: fan and charge limit (3), Wi-Fi of the Deck LCD (2) and OLED (2), and [Realtek's own recovery](https://patch.msgid.link/20261204072858.56688-2-pkshih@realtek.com) for the adapters of many laptops (1). The [issue of the kernel](https://github.com/hearth-console/hearth/issues/233) lists them, with the candidates and what each still lacks. Two need work of ours: the charge limit becomes the standard `charge_control_end_threshold`, and the check that completes the Wi-Fi fix, a debugging aid in Valve's kernel, is rewritten to be always on.
 
 Memory of heavy games, variable refresh rate over HDMI and colour conversion in the display engine stay out. They are large series, only partly posted upstream, and arrive with a later kernel if they are merged.
 
@@ -55,7 +55,7 @@ Memory of heavy games, variable refresh rate over HDMI and colour conversion in 
 | Other machines | Untouched | They get the fixes of shared drivers, and the mistakes | Untouched, but builds and updates are larger |
 | Work | Low, then high as copied drivers add up | A build of one to two hours on four cores at each new kernel (estimate), and patches to follow | Twice B's |
 
-A is right for a lone driver. For fixes, it is a patched kernel that does not say so. C protects the others from our patches, but the image is no longer one, and what serves only the Deck is already a driver that others never load. The Wi-Fi fault of laptops ([#232](https://github.com/Cheeenxiii/hearth/issues/232)) shows that the need is not the Deck's alone.
+A is right for a lone driver. For fixes, it is a patched kernel that does not say so. C protects the others from our patches, but the image is no longer one, and what serves only the Deck is already a driver that others never load. The Wi-Fi fault of laptops ([#232](https://github.com/hearth-console/hearth/issues/232)) shows that the need is not the Deck's alone.
 
 ## Tried
 On 2026-12-23, 18 commits of Valve's tree, six of the first series among them, were applied to 7.3.9 without a conflict. Realtek's patch applies too. With Arch's configuration, but Ubuntu's compiler and no debug information, the drivers they change compile; `amdgpu`, the largest, takes under four minutes on four cores. The whole kernel was not built to the end, so its time is an estimate. The two patches to rework were not written, and nothing was run on a machine.
