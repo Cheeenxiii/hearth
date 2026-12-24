@@ -46,7 +46,7 @@ use crate::importer::{self, Found, Report};
 use crate::input::{self, DisplayInfo, GameButton, ShellAction, SystemKey};
 use crate::installer_view::InstallerView;
 use crate::language::Language;
-use crate::library::{Library, key_hue};
+use crate::library::Library;
 use crate::logind::PowerCommand;
 use crate::network_view::NetworkView;
 use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
@@ -68,7 +68,7 @@ pub use crate::bridge::controller::ShellController;
 use crate::bridge::controller::ffi;
 
 /// Roles of the title list model, from `Qt::UserRole`.
-const ROLES: [&str; 6] = ["game", "name", "hue", "cover", "playSeconds", "lastPlayed"];
+const ROLES: [&str; 5] = ["game", "name", "cover", "playSeconds", "lastPlayed"];
 
 /// What runs the effects outside the interface.
 pub struct Services {
@@ -794,12 +794,6 @@ impl ShellController {
     pub(crate) fn title_name(&self, game: i32) -> QString {
         self.title(game)
             .map(|title| QString::from(title.title.as_str()))
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn title_hue(&self, game: i32) -> i32 {
-        self.title(game)
-            .map(|title| i32::from(key_hue(&title.id)))
             .unwrap_or_default()
     }
 
@@ -1897,10 +1891,9 @@ impl ShellController {
         match role - ItemDataRole::UserRole.repr {
             0 => QVariant::from(&game),
             1 => QVariant::from(&QString::from(title.title.as_str())),
-            2 => QVariant::from(&i32::from(key_hue(&title.id))),
-            3 => QVariant::from(&cover_url(title)),
-            4 => QVariant::from(&self.play(game).play_time.as_secs()),
-            5 => self
+            2 => QVariant::from(&cover_url(title)),
+            3 => QVariant::from(&self.play(game).play_time.as_secs()),
+            4 => self
                 .play(game)
                 .last_played
                 .map(|played| QVariant::from(&unix_ms(played)))

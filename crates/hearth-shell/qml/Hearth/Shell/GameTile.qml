@@ -3,15 +3,13 @@ import QtQuick.Shapes
 import Hearth.Design
 
 // A game's tile: its cover, cropped square to fill it, or without one a
-// flat tile in the game's key colour with its title. A launch that takes
-// long shows a spinner over a scrim.
+// plain tile with its title. A launch that takes long shows a spinner over a
+// scrim.
 Rectangle {
     id: root
 
     required property Metrics metrics
     required property string name
-    // Negative for a game without a key colour yet, whose tile is neutral.
-    required property int hue
     // Empty for a game without a cover.
     property url cover
     // The longest side a larger cover is read at. The same for every tile of
@@ -35,7 +33,7 @@ Rectangle {
     }
 
     radius: metrics.radiusLarge
-    color: hue < 0 ? Tokens.stroke : Qt.hsla(hue / 360, Tokens.keySaturation, Tokens.keyLightness, 1)
+    color: Tokens.stroke
 
     Image {
         id: art

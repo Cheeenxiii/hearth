@@ -172,13 +172,6 @@ impl Library {
     }
 }
 
-/// The hue, in degrees, of a game's key colour: its tile while it has no
-/// art. Stable for a game, whatever its title.
-pub fn key_hue(id: &GameId) -> u16 {
-    let [high, low, ..] = *id.as_bytes();
-    u16::from_be_bytes([high, low]) % 360
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;
@@ -380,14 +373,6 @@ pub(crate) mod tests {
                 "titles that differ only in case go by id, however listed"
             );
         }
-        Ok(())
-    }
-
-    #[test]
-    fn the_key_hue_comes_from_the_game_id() -> Result<(), InvalidGameId> {
-        assert_eq!(key_hue(&"0".repeat(64).parse()?), 0);
-        let id = format!("0169{}", "f".repeat(60));
-        assert_eq!(key_hue(&id.parse()?), 0x0169 % 360);
         Ok(())
     }
 }

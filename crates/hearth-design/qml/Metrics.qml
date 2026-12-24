@@ -47,8 +47,7 @@ QtObject {
     readonly property real homeRowGap: 74 * unit
     readonly property real systemRowBottom: 146 * unit
     readonly property real libraryTile: 228 * unit
-    readonly property real libraryGapX: 32 * unit
-    readonly property real libraryGapY: 92 * unit
+    readonly property real libraryGap: 32 * unit
     readonly property real systemButton: 96 * unit
     readonly property real systemButtonGap: 40 * unit
     readonly property real systemButtonIcon: 52 * unit
@@ -150,11 +149,11 @@ QtObject {
     }
 
     function libraryColumns(width: real): int {
-        return gridColumns(width, libraryTile, libraryGapX);
+        return gridColumns(width, libraryTile, libraryGap);
     }
 
     function libraryTileWidth(width: real): real {
-        return gridTileWidth(width, libraryTile, libraryGapX);
+        return gridTileWidth(width, libraryTile, libraryGap);
     }
 
     function avatarColumns(width: real): int {

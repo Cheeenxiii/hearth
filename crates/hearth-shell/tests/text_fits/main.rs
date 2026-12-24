@@ -229,6 +229,17 @@ fn home(check: &mut Check, scale: UiScale) -> Result<()> {
     check.home(&mut console, "RecentView", "home on the Library tile");
     console.press(Action::Accept);
     check.home(&mut console, "LibraryView", "library");
+    // The last game has the longest name.
+    console.presses(&[Action::Down; ROW_SLOTS]);
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    check.home(&mut console, "LibraryView", "library on a long name");
+    // Its hints are longer once it is paused. Home shows then.
+    console.suspend();
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    console.press(Action::Accept);
+    console.presses(&[Action::Down; ROW_SLOTS]);
+    console.presses(&[Action::Right; ROW_SLOTS]);
+    check.home(&mut console, "LibraryView", "library on a paused game");
 
     let mut console = Console::new(3, scale)?;
     console.press(Action::Accept);

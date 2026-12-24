@@ -1568,9 +1568,6 @@ pub mod ffi {
         /// The title of the game of this index.
         #[qinvokable]
         fn title_name(self: &ShellController, game: i32) -> QString;
-        /// The hue, in degrees, of the key colour of the game of this index.
-        #[qinvokable]
-        fn title_hue(self: &ShellController, game: i32) -> i32;
         /// The cover of the game of this index, a local file; empty for a
         /// game without one.
         #[qinvokable]

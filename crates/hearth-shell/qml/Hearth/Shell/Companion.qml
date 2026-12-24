@@ -131,7 +131,6 @@ WindowContent {
 
             required property int game
             required property string name
-            required property int hue
             required property url cover
             required property real playSeconds
             // Milliseconds since the Unix epoch, undefined for a game never
@@ -154,7 +153,6 @@ WindowContent {
                     height: metrics.companionArt
                     metrics: metrics
                     name: entry.name
-                    hue: entry.hue
                     cover: entry.cover
                     coverSize: 2 * width
                     showsTitle: false
