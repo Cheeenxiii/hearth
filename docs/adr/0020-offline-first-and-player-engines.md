@@ -54,21 +54,10 @@ A store or an installer that cannot be used with a controller alone is not integ
   - an engine that runs those games.
 
   Epic goes through Legendary. Steam goes through Valve's official client: Hearth downloads its installer from Valve when the player turns Steam on, and the client then updates itself in its own state directory. The client is never in the image, so Hearth redistributes nothing of Valve's. Because the client both signs in and runs games, it serves as Steam's store service and its engine; Steam's ADR decides how its units divide the two. Unverified until a store's ADR: that each store's terms allow this, that each store can be signed in with a controller alone, and that the Steam client runs sandboxed (32-bit libraries, its own updates). PC stores stay out of scope before beta.
-- **Games have no network unless their engine declares it.** An engine manifest may set `network = true`. [0059](0059-the-network-of-a-program.md) replaces how it works: the game keeps a network of its own, which is joined to the console's.
-  - **What its game units gain.** They keep every restriction of the sandbox except the following:
-    - `PrivateNetwork=` is lifted.
-    - The allowed address families are `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`. Name lookups with `AI_ADDRCONFIG` read interfaces over netlink.
-    - `IPAddressDeny=localhost link-local multicast` with `IPAddressAllow=127.0.0.53` keeps the console's own loopback services out of reach, except the resolver stub.
-    - `/run/systemd/resolve/stub-resolv.conf` is bound back read-only, since `/run` is otherwise empty.
-  - **What remains reachable.** The local network, including the console's own addresses on it, and abstract-namespace UNIX sockets of the host, which `PrivateNetwork=` hid.
-  - **The rule that protects the console.** On the production image, no Hearth service and no store service listens on a TCP or UDP socket or on an abstract UNIX socket; they use UNIX sockets with file system paths only. The address filter is a second line of defence.
-  - **Unverified until a level 3 scenario:**
-    - that a user manager can apply the eBPF address filter (systemd does not say, and a filter it cannot apply has no effect);
-    - that the image's `/etc/resolv.conf` points to the stub file;
-    - that lookups work with the resolver's Varlink socket hidden;
-    - that the image keeps the listening rule above.
-
-    The first engine that declares `network` does not ship until these hold, or until that engine's ADR accepts what they leave open.
+- **Games have no network unless their engine declares it.** An engine manifest may set `network = true`. The game keeps a network of its own, which is joined to the console's ([0059](0059-the-network-of-a-program.md)).
+  - **What the game reaches**: the internet and the home network, including what the console offers there. It does not reach the console's loopback addresses, nor its abstract UNIX sockets.
+  - **The rule that protects the console.** On the production image, no Hearth service and no store service listens on a TCP or UDP socket or on an abstract UNIX socket; they use UNIX sockets with file system paths only. What 0059 hides is a second line of defence.
+  - **Unverified until a level 3 scenario:** that names are resolved from the sandbox, and that the image keeps the listening rule above. The first engine that declares `network` does not ship until these hold.
   - **Who declares it.** Emulation engines never do. Whether a game reaches the network is a property of its engine, shown in developer settings for player engines. It is never a per-game toggle the player must manage.
 
 ### Player engines
