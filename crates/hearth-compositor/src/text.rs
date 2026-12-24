@@ -56,13 +56,16 @@ impl GlobalDispatch<ZwpTextInputManagerV3, ()> for State {
     }
 }
 
-/// Whether every enumeration of `request` has a value the protocol knows.
-/// Smithay panics on another, which any program can send.
+/// Whether every enumeration of `request` has a value the protocol knows, and
+/// its rectangle a size. Smithay panics on others, which any program can send.
 fn is_known(request: &zwp_text_input_v3::Request) -> bool {
     match request {
         zwp_text_input_v3::Request::SetTextChangeCause { cause } => cause.into_result().is_ok(),
         zwp_text_input_v3::Request::SetContentType { hint, purpose } => {
             hint.into_result().is_ok() && purpose.into_result().is_ok()
+        }
+        zwp_text_input_v3::Request::SetCursorRectangle { width, height, .. } => {
+            *width >= 0 && *height >= 0
         }
         _ => true,
     }

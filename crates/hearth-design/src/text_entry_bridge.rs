@@ -51,6 +51,8 @@ pub mod ffi {
         LeftKey,
         RightKey,
         DoneKey,
+        EnterKey,
+        SideKey,
         RevealKey,
     }
 

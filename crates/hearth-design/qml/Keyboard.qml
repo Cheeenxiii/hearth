@@ -55,6 +55,8 @@ Item {
             return "caret-left-fill";
         case TextEntryView.RightKey:
             return "caret-right-fill";
+        case TextEntryView.SideKey:
+            return "arrows-down-up";
         case TextEntryView.RevealKey:
             return entry.revealed ? "eye-slash" : "eye";
         default:
