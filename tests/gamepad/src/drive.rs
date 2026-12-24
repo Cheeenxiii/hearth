@@ -466,6 +466,19 @@ impl Driver {
         Ok(())
     }
 
+    /// From the program, types the letter that has the focus, G, and Enter with the on-screen
+    /// keyboard of quick access, and closes the keyboard.
+    pub fn type_into_the_program(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // Over Close game, Sleep and Power, the last three entries.
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::Up, Press::Up, Press::Up, Press::A])?;
+        self.capture("program-keyboard")?;
+        self.press_all(&[Press::A, Press::Menu, Press::B])?;
+        self.wait(&[INPUT_TO_GAME])
+    }
+
     /// From a game on the television, chooses Both in the menu's Screen row, which is under
     /// the volume, and goes back to the game, which applies the choice.
     pub fn use_both_displays(&mut self) -> Result<()> {

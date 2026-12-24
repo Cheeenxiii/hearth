@@ -14,7 +14,7 @@ evdev = "0.13"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rustix = { version = "1", features = ["fs"] }
 wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 
 [lints]
 workspace = true
