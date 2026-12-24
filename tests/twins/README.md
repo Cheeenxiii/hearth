@@ -1,7 +1,8 @@
 # Hardware twins
 
 A twin describes everything the guest software sees of one machine: its
-identity (DMI, CPU), its screens and how many controllers it has of its own.
+identity (DMI, CPU), its screens, whether its panel is a touch screen and how
+many controllers it has of its own.
 Twins are test data, not product code: `cargo xtask vm --twin <name>`
 boots the image in QEMU as that machine.
 
@@ -17,6 +18,8 @@ Each `<name>.toml` file holds:
   Every scenario that reaches the session waits for the compositor to report
   them. The Steam Deck's gamepad is not emulated: InputPlumber creates the
   controller from the other device its definition names, the keyboard.
+- `touch_screen` (optional, default false): whether the built-in panel is a
+  touch screen.
 - `[dmi]` (optional): `sys_vendor`, `product_name`, `product_version`,
   `board_vendor` and `board_name`, exposed as SMBIOS system and baseboard
   information. DMI identifies the machine to userspace

@@ -155,6 +155,11 @@ pub fn connector_name(index: usize) -> String {
     format!("Virtual-{}", index + 1)
 }
 
+/// The panel of the machine itself.
+pub fn built_in(outputs: &[Output]) -> Option<&Output> {
+    outputs.iter().find(|output| output.built_in)
+}
+
 /// The external output of a machine that also has a built-in panel, with its index.
 pub fn television(outputs: &[Output]) -> Option<(usize, &Output)> {
     if !outputs.iter().any(|output| output.built_in) {

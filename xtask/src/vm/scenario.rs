@@ -101,6 +101,9 @@ const GAMEPAD_IDENTIFIER: &str = "hearth-test-gamepad";
 /// What it logs to ask the harness for a television unplugged, or plugged in.
 const UNPLUG_TELEVISION: &str = "unplug the television";
 const PLUG_TELEVISION: &str = "plug the television in";
+/// Start of what it logs to ask for a finger on a key of the on-screen keyboard; the row and
+/// the column of the key follow.
+const TOUCH_PREFIX: &str = "touch ";
 
 /// `SYSLOG_IDENTIFIER`s of the shell and of the game host, and what they log as a game
 /// starts, comes back to the front, and as the game host writes its save on its way out.
@@ -155,6 +158,9 @@ const TWO_DISCS_PICTURES: [&str; 4] = [
     "disc-menu",
     SECOND_DISC_PICTURE,
 ];
+
+/// The pictures it asks for in the profiles scenario that show each another screen.
+const PROFILES_PICTURES: [&str; 3] = ["profile-pictures", "name-by-touch", "who-plays-first"];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
@@ -291,6 +297,11 @@ pub enum Scenario {
     /// quick access, the player changes to the second, and the same game carries on with it.
     /// The game has no sound and keeps no save.
     TwoDiscs,
+    /// With a gamepad, the player gives the profile of the console a name, then adds another
+    /// one, whose name a finger types on the touch screen. The first plays the game of the
+    /// library, then the second, then the first again, until the power key is held. Each profile
+    /// must have its own save, play time and last play date of the game.
+    Profiles,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on and goes to home and back.
     InputPlumberKilled,
@@ -315,8 +326,22 @@ impl Scenario {
                 | Self::Import
                 | Self::WindowsGame
                 | Self::TwoDiscs
+                | Self::Profiles
                 | Self::InputPlumberKilled
         )
+    }
+
+    /// Times the game is started; every start but the last ends as the player closes the game.
+    pub fn game_starts(self) -> usize {
+        match self {
+            Self::Profiles => 3,
+            _ => 1,
+        }
+    }
+
+    /// Whether a finger touches the screen.
+    pub fn touches(self) -> bool {
+        self == Self::Profiles
     }
 
     /// Whether the game it plays is given a recording, and keeps in its save and in its sound
@@ -337,6 +362,7 @@ impl Scenario {
             Self::Import => &IMPORT_PICTURES,
             Self::TwoScreens => &TWO_SCREENS_PICTURES,
             Self::TwoDiscs => &TWO_DISCS_PICTURES,
+            Self::Profiles => &PROFILES_PICTURES,
             _ => &[],
         }
     }
@@ -489,7 +515,7 @@ pub enum FirstController {
 /// What the shell, the game host and logind reported of play.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Play {
-    pub games_launched: u32,
+    pub games_launched: usize,
     pub games_resumed: u32,
     /// Game host processes that started, in order.
     pub engines: Vec<u32>,
@@ -542,38 +568,42 @@ impl Play {
         true
     }
 
-    /// Fails on what must not happen during play: a failed game unit, a game host that
-    /// exited, or more than one game host.
-    fn failure(&self) -> Option<String> {
+    /// Fails on what must not happen during play, in which the game is started `starts` times:
+    /// a failed game unit, a last game host that exited, or more game hosts than starts.
+    fn failure(&self, starts: usize) -> Option<String> {
         if self.game_unit_failed {
             return Some("a game unit failed".to_owned());
         }
-        if let Some(pid) = self.exits_in_play.first() {
+        if let Some(pid) = self.exits_in_play.get(starts - 1) {
             return Some(format!("game host {pid} exited during play"));
         }
-        (self.engines.len() > 1).then(|| {
+        (self.engines.len() > starts).then(|| {
             format!(
-                "{} game host processes started, expected one",
+                "{} game host processes started, expected {starts}",
                 self.engines.len()
             )
         })
     }
 
-    /// Checks, once the guest powered off, that the one game host wrote its save and
-    /// exited after the power key was held.
-    pub fn check_power_off(&self) -> Option<String> {
-        if let Some(failure) = self.failure() {
+    /// Checks, once the guest powered off, that each of `starts` game hosts wrote its save and
+    /// exited, the last one after the power key was held.
+    pub fn check_power_off(&self, starts: usize) -> Option<String> {
+        if let Some(failure) = self.failure(starts) {
             return Some(failure);
         }
         if !self.power_off {
             return Some("logind did not report the power key's long press".to_owned());
         }
         match (self.engines.as_slice(), self.exits_at_power_off.as_slice()) {
-            ([engine], [exited]) if engine == exited => None,
+            ([closed @ .., engine], [exited])
+                if engine == exited && closed == self.exits_in_play =>
+            {
+                None
+            }
             _ => Some(format!(
-                "the game host did not write its save as the console powered off: \
-                 started {:?}, exited {:?}",
-                self.engines, self.exits_at_power_off
+                "a game host did not write its save: started {:?}, exited {:?}, then {:?} as the \
+                 console powered off",
+                self.engines, self.exits_in_play, self.exits_at_power_off
             )),
         }
     }
@@ -964,6 +994,8 @@ fn boot_and_unit(
 ///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the
 ///   shell starts twice in shell killed, and the television is the primary output again in two
 ///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
+///   Profiles passes the same way, with three starts of the game and an exit after each of the
+///   first two.
 /// - No session passes once the sentence shows, after the restarts that the session is
 ///   allowed.
 ///
@@ -1104,16 +1136,21 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::Import
         | Scenario::WindowsGame
         | Scenario::TwoDiscs
+        | Scenario::Profiles
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let play = &observations.play;
-            if let Some(failure) = play.failure() {
+            let starts = scenario.game_starts();
+            if let Some(failure) = play.failure(starts) {
                 return Verdict::Failed(failure);
             }
-            if play.games_launched > 1 {
-                return Verdict::Failed("the game was launched more than once".to_owned());
+            if play.games_launched > starts {
+                return Verdict::Failed(format!(
+                    "the game was launched more than {}",
+                    times(starts as u32)
+                ));
             }
             let shell_starts = if scenario == Scenario::ShellKilled {
                 2
@@ -1130,8 +1167,8 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                         _ => 0,
                     };
                     if observations.gamepad.done
-                        && play.games_launched == 1
-                        && play.engines.len() == 1
+                        && play.games_launched == starts
+                        && play.engines.len() == starts
                         && play.games_resumed >= resumed
                     {
                         Verdict::Passed
@@ -1636,6 +1673,9 @@ pub enum Request<'a> {
     UnplugTelevision,
     /// `plug the television in`
     PlugTelevision,
+    /// `touch <row> <column>`: a finger on that key of the on-screen keyboard. The gamepad waits
+    /// until the finger has left it.
+    Touch { row: u8, column: u8 },
 }
 
 impl fmt::Display for Request<'_> {
@@ -1644,6 +1684,7 @@ impl fmt::Display for Request<'_> {
             Self::Capture(name) => write!(f, "take the picture {name}"),
             Self::UnplugTelevision => f.write_str(UNPLUG_TELEVISION),
             Self::PlugTelevision => f.write_str(PLUG_TELEVISION),
+            Self::Touch { row, column } => write!(f, "{TOUCH_PREFIX}{row} {column}"),
         }
     }
 }
@@ -1658,6 +1699,13 @@ pub fn request(entry: &Entry) -> Option<Request<'_>> {
     match entry.text("MESSAGE")? {
         UNPLUG_TELEVISION => Some(Request::UnplugTelevision),
         PLUG_TELEVISION => Some(Request::PlugTelevision),
+        message if let Some(key) = message.strip_prefix(TOUCH_PREFIX) => {
+            let (row, column) = key.split_once(' ')?;
+            Some(Request::Touch {
+                row: row.parse().ok()?,
+                column: column.parse().ok()?,
+            })
+        }
         message => {
             let name = message.strip_prefix("capture ")?;
             name.bytes()
@@ -2459,6 +2507,12 @@ mod tests {
                 "plug the television in",
                 Some(Request::PlugTelevision),
             ),
+            (
+                GAMEPAD_UNIT,
+                "touch 3 10",
+                Some(Request::Touch { row: 3, column: 10 }),
+            ),
+            (GAMEPAD_UNIT, "touch 3", None),
             (GAMEPAD_UNIT, "done", None),
             ("other.service", "capture quick-access", None),
         ] {
@@ -3155,7 +3209,7 @@ mod tests {
             long_press(),
             engine(ENGINE_EXITING),
         ]));
-        assert_eq!(at_power_off.play.check_power_off(), None);
+        assert_eq!(at_power_off.play.check_power_off(1), None);
         assert_eq!(
             verdict(
                 Scenario::Play,
@@ -3164,9 +3218,9 @@ mod tests {
             Verdict::Passed
         );
         let never_exited = observe(&played(vec![gamepad_done(), long_press()]));
-        assert!(never_exited.play.check_power_off().is_some());
+        assert!(never_exited.play.check_power_off(1).is_some());
         let no_long_press = observe(&played(vec![gamepad_done()]));
-        assert!(no_long_press.play.check_power_off().is_some());
+        assert!(no_long_press.play.check_power_off(1).is_some());
     }
 
     #[test]
@@ -3177,7 +3231,37 @@ mod tests {
         entries.push(resumed());
         assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Passed);
         entries.extend([long_press(), engine(WINDOWS_ENGINE_EXITING)]);
-        assert_eq!(observe(&entries).play.check_power_off(), None);
+        assert_eq!(observe(&entries).play.check_power_off(1), None);
+    }
+
+    #[test]
+    fn profiles_need_three_starts_of_the_game_and_its_save_after_each() {
+        let host = |pid, message| logged(GAME_UNIT, ENGINE_IDENTIFIER, pid, message);
+        let mut entries = after_boot(vec![]);
+        for pid in ["1200", "1300"] {
+            entries.extend([
+                launched(),
+                host(pid, ENGINE_STARTING),
+                host(pid, ENGINE_EXITING),
+            ]);
+        }
+        entries.push(gamepad_done());
+        assert_eq!(verdict(Scenario::Profiles, &entries), Verdict::Pending);
+        entries.extend([launched(), host("1400", ENGINE_STARTING)]);
+        assert_eq!(verdict(Scenario::Profiles, &entries), Verdict::Passed);
+        let mut exited = entries.clone();
+        exited.push(host("1400", ENGINE_EXITING));
+        assert!(matches!(
+            verdict(Scenario::Profiles, &exited),
+            Verdict::Failed(reason) if reason.contains("1400 exited during play")
+        ));
+        entries.extend([long_press(), host("1400", ENGINE_EXITING)]);
+        assert_eq!(observe(&entries).play.check_power_off(3), None);
+        let unsaved = entries.iter().filter(|entry| {
+            entry.text("_PID") != Some("1200") || entry.text("MESSAGE") != Some(ENGINE_EXITING)
+        });
+        let unsaved: Vec<Entry> = unsaved.cloned().collect();
+        assert!(observe(&unsaved).play.check_power_off(3).is_some());
     }
 
     #[test]

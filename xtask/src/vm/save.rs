@@ -21,16 +21,16 @@ const SECONDS: usize = 8;
 const PRESSES: usize = 12;
 
 /// Length of `tests/gamepad/recordings/play.rec`, and the buttons it presses.
-const RECORDING_SECONDS: u32 = 27;
+pub const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
 
 /// Ticks of `tests/windows/game.c`, which adds a byte to `played` at each.
 const TICKS_PER_SECOND: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
-struct Save {
+pub struct Save {
     boots: u32,
-    seconds: u32,
+    pub seconds: u32,
     presses: u32,
 }
 
@@ -51,9 +51,9 @@ impl Save {
         })
     }
 
-    fn read(saves: &Path) -> Result<Self> {
-        let game = one_game(saves)?;
-        hearth_test_save::saved_ram(&game)
+    /// Reads the save that the test ROM left in `game`, its save directory.
+    pub fn read(game: &Path) -> Result<Self> {
+        hearth_test_save::saved_ram(game)
             .as_deref()
             .and_then(Self::parse)
             .with_context(|| format!("{} holds no save of the test ROM", game.display()))
@@ -79,12 +79,12 @@ impl Save {
         })
     }
 
-    /// Checks that the game started once and was played with the recording for `played`
-    /// seconds. It must have run for nine tenths of them and seen nine tenths of the
+    /// Checks that the game started `starts` times and was played with the recording for
+    /// `played` seconds. It must have run for nine tenths of them and seen nine tenths of the
     /// presses, which leaves room for a slow virtual machine.
-    fn check(&self, played: u32) -> Result<()> {
-        if self.boots != 1 {
-            bail!("the game started {} times, expected once", self.boots);
+    pub fn check(&self, starts: u32, played: u32) -> Result<()> {
+        if self.boots != starts {
+            bail!("the save tells of {} starts, expected {starts}", self.boots);
         }
         if self.seconds < played * 9 / 10 {
             bail!("the game ran for {}s of {played}s of play", self.seconds);
@@ -140,9 +140,9 @@ fn played(scenario: Scenario) -> u32 {
 pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
     let save = match scenario {
         Scenario::WindowsGame => Save::read_windows(saves)?,
-        _ => Save::read(saves)?,
+        _ => Save::read(&one_game(saves)?)?,
     };
-    save.check(played(scenario))?;
+    save.check(1, played(scenario))?;
     Ok(save.seconds)
 }
 
@@ -150,6 +150,7 @@ pub fn check(scenario: Scenario, saves: &Path) -> Result<u32> {
 mod tests {
     use super::*;
 
+    /// What the test ROM keeps in its save memory.
     fn ram(numbers: [u32; 3]) -> Vec<u8> {
         let mut ram = SIGNATURE.to_vec();
         ram.extend(numbers.iter().flat_map(|number| number.to_le_bytes()));
@@ -172,19 +173,21 @@ mod tests {
     }
 
     #[test]
-    fn a_save_must_show_one_start_the_time_played_and_the_presses() {
-        let check = |boots, seconds, presses| {
+    fn a_save_must_show_the_starts_the_time_played_and_the_presses() {
+        let check = |starts, [boots, seconds, presses]: [u32; 3]| {
             Save {
                 boots,
                 seconds,
                 presses,
             }
-            .check(600)
+            .check(starts, 600)
         };
-        assert!(check(1, 597, 930).is_ok());
-        assert!(check(2, 597, 930).is_err());
-        assert!(check(1, 300, 930).is_err());
-        assert!(check(1, 597, 600).is_err());
+        assert!(check(1, [1, 597, 930]).is_ok());
+        assert!(check(1, [2, 597, 930]).is_err());
+        assert!(check(1, [1, 300, 930]).is_err());
+        assert!(check(1, [1, 597, 600]).is_err());
+        assert!(check(2, [2, 597, 930]).is_ok());
+        assert!(check(2, [1, 597, 930]).is_err());
     }
 
     #[test]
@@ -207,7 +210,8 @@ mod tests {
     #[test]
     fn exactly_one_game_must_have_a_save() -> Result<()> {
         let saves = tempfile::tempdir()?;
-        let error = |dir: &Path| Save::read(dir).err().map(|error| error.to_string());
+        let read = |saves: &Path| one_game(saves).and_then(|game| Save::read(&game));
+        let error = |saves: &Path| read(saves).err().map(|error| error.to_string());
         let none = Some("0 games have saves, expected one".to_owned());
         assert_eq!(error(saves.path()), none);
         fs::create_dir(saves.path().join(".removed"))?;
@@ -225,7 +229,7 @@ mod tests {
             error(saves.path()).as_deref(),
             Some("2 games have saves, expected one")
         );
-        assert!(Save::read(&saves.path().join("missing")).is_err());
+        assert!(read(&saves.path().join("missing")).is_err());
         Ok(())
     }
 }

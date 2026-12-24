@@ -21,7 +21,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
-use crate::controller::Controller;
+use crate::controller::{Controller, Press};
 use crate::drive::{Driver, INPUT_PLUMBER, systemctl};
 use crate::recording::Recording;
 
@@ -94,6 +94,9 @@ enum Mode {
     /// Erases everything from the failure screen, then goes through the first boot of the
     /// console made new again.
     Recover,
+    /// Names the player of the console with the gamepad and a second one by touch. The first
+    /// plays the first game, then the second, then the first again.
+    Profiles { recording: PathBuf },
     /// Starts the first game, kills InputPlumber during play, plays on once it is
     /// back, and goes to home and back.
     KillInputPlumber { recording: PathBuf },
@@ -198,6 +201,20 @@ fn main() -> Result<()> {
             let mut driver = Driver::start_with_update(handheld)?;
             driver.apply_update()?;
             driver.restart_updated(pictured)?;
+        }
+        Mode::Profiles { recording } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.name_the_first_player()?;
+            driver.add_a_player_by_touch()?;
+            driver.launch_as_current_player("who-plays-first")?;
+            driver.replay(&recording)?;
+            driver.change_player(Press::Right)?;
+            driver.launch_as_current_player("who-plays-second")?;
+            driver.replay(&recording)?;
+            driver.change_player(Press::Left)?;
+            driver.launch_as_current_player("who-plays-again")?;
+            driver.replay(&recording)?;
         }
         Mode::KillInputPlumber { recording } => {
             let recording = read(&recording)?;
