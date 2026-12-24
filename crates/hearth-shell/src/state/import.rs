@@ -603,7 +603,7 @@ impl Shell {
     /// or home, under quick access if it is open.
     fn leave_import(&mut self) {
         let (screen, under_menu) = if self.add.is_some() {
-            (Screen::Add, MenuOver::Add)
+            (Screen::Add { dialog: None }, MenuOver::Add { dialog: None })
         } else {
             (Screen::HOME, MenuOver::HOME)
         };
@@ -886,10 +886,11 @@ impl Shell {
     /// in a notice when its screen is closed. The drives are read again: what
     /// they hold may be on the console now.
     fn import_ended(&mut self, report: ImportReport) -> Vec<Effect> {
+        let listed = self.listed();
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
-        self.close_transfers();
+        self.follow_list(&listed);
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let imported = report.imported.clone();

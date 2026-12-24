@@ -10,8 +10,10 @@ mod app;
 mod child;
 mod crash;
 mod environment;
+mod installation;
 mod layers;
 mod namespace;
+mod progress;
 mod proton;
 
 use std::fs::File;
@@ -24,6 +26,7 @@ use clap::{ArgAction, Args, Parser, Subcommand};
 use hearth_engine::unit::init_logging;
 
 use crate::app::{Exit, Failure, StatusContext as _};
+use crate::installation::InstallerKind;
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -36,6 +39,9 @@ struct Cli {
 enum Command {
     /// Run a game, as the main process of its unit.
     Run(Run),
+    /// Run the installer of a game to its end, without a display, and keep
+    /// what it writes.
+    Install(Install),
     /// Report the crash of a Windows program to the engine that runs it.
     /// Windows' postmortem debugger, started by Wine in the game's unit.
     ReportCrash {
@@ -59,12 +65,37 @@ pub struct Run {
     #[arg(long, value_name = "DIR")]
     content_dir: PathBuf,
 
+    /// Whether that directory is what an installer wrote, rather than the
+    /// game's own.
+    #[arg(long, action = ArgAction::Set, default_value_t = false, value_name = "BOOL")]
+    installed: bool,
+
     /// Let the game make controllers vibrate.
     #[arg(long, action = ArgAction::Set, default_value_t = true, value_name = "BOOL")]
     vibration: bool,
 
     /// The Windows program to start, in the directory of the game's files.
     content: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct Install {
+    /// Directory of Proton, which holds its script `proton`.
+    #[arg(long, value_name = "DIR")]
+    proton: PathBuf,
+
+    /// What the installer was made with.
+    #[arg(long, value_enum)]
+    kind: InstallerKind,
+
+    /// Directory in which `setup` is created, with everything the installer
+    /// writes.
+    #[arg(long, value_name = "DIR")]
+    staging_dir: PathBuf,
+
+    /// The installer, in a directory that holds its other files and nothing
+    /// else.
+    installer: PathBuf,
 }
 
 fn main() -> ExitCode {
@@ -74,6 +105,7 @@ fn main() -> ExitCode {
             .status(Exit::CONTENT)
             .and_then(|()| app::run(&run))
             .map(Exit::status),
+        Command::Install(install) => installation::run(&install),
         Command::ReportCrash { .. } => crash::report().status(Exit::FAILURE).map(|()| 0),
     };
     match outcome {

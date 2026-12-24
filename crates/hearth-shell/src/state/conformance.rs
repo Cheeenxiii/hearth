@@ -1705,6 +1705,7 @@ const INSTALLER_DONE: &str = "Installer: Done";
 const INSTALLER_FAILED: &str = "Installer: Failed";
 const ADD: &str = "Add";
 const TRANSFERS: &str = "Transfers";
+const REMOVE_TRANSFER: &str = "Remove transfer";
 const IMPORT_READING: &str = "Import: Reading";
 const IMPORT_CHOOSE: &str = "Import: Choose";
 const IMPORT_COPY: &str = "Import: Copy";
@@ -2245,6 +2246,7 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
+            Confirm::RemoveTransfer => (REMOVE_TRANSFER, "Remove"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
             Confirm::Erase => (CONFIRM_RESET, "Erase"),
@@ -2368,7 +2370,7 @@ fn view(shell: &Shell) -> View {
         Screen::Settings { dialog: None } => settings_view(shell),
         Screen::FirstBoot => first_boot_view(shell),
         Screen::Installer { dialog: None } => installer_view(shell),
-        Screen::Add => add_view(shell),
+        Screen::Add { .. } => add_view(shell),
         Screen::Import { dialog: None } => import_view(shell.import()),
         Screen::Profiles { dialog: None } => profiles_view(shell),
         Screen::Launching(Launch { game, spinner, .. }) => {
@@ -4423,6 +4425,7 @@ impl State {
             chosen_zone,
             chosen_language,
             add,
+            transfers,
             import,
             profiles,
             who_plays,
@@ -4637,6 +4640,7 @@ impl State {
         (pending.map(|pending| pending.asked), release_due).hash(&mut hasher);
         (displays.mode(), displays.mode_in_effect()).hash(&mut hasher);
         add.hash(&mut hasher);
+        transfers.hash(&mut hasher);
         // The world tells the rest of the import.
         let read = self.read_drive().and_then(|drive| self.place(drive));
         (import.step(), read).hash(&mut hasher);

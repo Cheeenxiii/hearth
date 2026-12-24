@@ -91,6 +91,8 @@ QtObject {
             return qsTr("Needs a newer Hearth");
         case Shell.EncryptedGame:
             return qsTr("Encrypted game");
+        case Shell.NotInstalled:
+            return qsTr("Couldn't be installed");
         case Shell.UnreadableFile:
             return qsTr("Couldn't be read");
         case Shell.NoSpace:

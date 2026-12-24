@@ -23,7 +23,7 @@ impl Phase {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Entry {
     pub transfer: Transfer,
     pub phase: Phase,
@@ -46,7 +46,7 @@ pub enum Event {
 }
 
 /// What the list asks of an origin or of the library.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Order {
     /// Starts a transfer, or goes on with it.
     Start(TransferId),
@@ -58,7 +58,7 @@ pub enum Order {
     Remove(TransferId),
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Transfers {
     /// In the order they were asked.
     entries: Vec<Entry>,
@@ -211,6 +211,10 @@ impl Transfers {
         })
     }
 
+    pub fn get(&self, id: TransferId) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.transfer.id == id)
+    }
+
     fn entry(&mut self, id: TransferId) -> Option<&mut Entry> {
         self.entries
             .iter_mut()
@@ -261,7 +265,7 @@ fn waiting(transfer: Transfer) -> Entry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::Path;
 
     use hearth_library::{DISC_READER, Library, TransferRequest};
@@ -271,7 +275,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     /// Transfers through these carriers, as the library gives them.
-    fn asked(carriers: &[Carrier]) -> Result<Vec<Transfer>, Box<dyn std::error::Error>> {
+    pub(crate) fn asked(carriers: &[Carrier]) -> Result<Vec<Transfer>, Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let library = Library::open(
             &dir.path().join("library"),

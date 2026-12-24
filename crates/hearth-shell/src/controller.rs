@@ -683,6 +683,7 @@ impl ShellController {
                 return;
             }
             Effect::StopImport => return self.ask_importer(importer::Command::Stop),
+            Effect::Transfer(order) => return error!(?order, "nothing carries a transfer"),
             Effect::ReadFreeSpace => {
                 return self.ask_importer(importer::Command::ReadFreeSpace);
             }
@@ -2655,6 +2656,7 @@ impl View {
             Screen::Home { dialog, .. }
             | Screen::Settings { dialog }
             | Screen::Installer { dialog }
+            | Screen::Add { dialog }
             | Screen::Import { dialog }
             | Screen::Profiles { dialog } => (dialog, None),
             Screen::QuickAccess {
@@ -2662,17 +2664,17 @@ impl View {
                     MenuOver::Home { dialog: under, .. }
                     | MenuOver::Settings { dialog: under }
                     | MenuOver::Installer { dialog: under }
+                    | MenuOver::Add { dialog: under }
                     | MenuOver::Import { dialog: under }
                     | MenuOver::Profiles { dialog: under },
                 dialog,
             } => (under, dialog),
             Screen::QuickAccess {
-                over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Add | MenuOver::Launching(_),
+                over: MenuOver::Game | MenuOver::FirstBoot | MenuOver::Launching(_),
                 dialog,
             } => (None, dialog),
             Screen::Starting
             | Screen::FirstBoot
-            | Screen::Add
             | Screen::Launching(_)
             | Screen::Playing
             | Screen::ShuttingDown => (None, None),
@@ -2702,7 +2704,7 @@ impl View {
                 Screen::Settings { .. } => ffi::Screen::SettingsScreen,
                 Screen::FirstBoot => ffi::Screen::FirstBoot,
                 Screen::Installer { .. } => ffi::Screen::InstallerScreen,
-                Screen::Add => ffi::Screen::AddScreen,
+                Screen::Add { .. } => ffi::Screen::AddScreen,
                 Screen::Import { .. } => ffi::Screen::ImportScreen,
                 Screen::Profiles { .. } => ffi::Screen::ProfilesScreen,
                 Screen::Launching(_) => ffi::Screen::Launching,
@@ -3001,6 +3003,7 @@ fn dialog_kind(dialog: Option<Dialog>) -> ffi::Dialog {
         Some(Confirm::Switch { .. }) => ffi::Dialog::SwitchDialog,
         Some(Confirm::Close) => ffi::Dialog::CloseDialog,
         Some(Confirm::StopImport) => ffi::Dialog::StopImportDialog,
+        Some(Confirm::RemoveTransfer) => ffi::Dialog::RemoveTransferDialog,
         Some(Confirm::SwitchProfile { .. }) => ffi::Dialog::SwitchProfileDialog,
         Some(Confirm::RemoveProfile) => ffi::Dialog::RemoveProfileDialog,
         Some(Confirm::Erase) => ffi::Dialog::EraseDialog,
@@ -3452,6 +3455,7 @@ fn import_failure(reason: Reason) -> ffi::ImportFailure {
         Reason::NeedsNewerHearth => ffi::ImportFailure::NeedsNewerHearth,
         Reason::NotRecognised => ffi::ImportFailure::NotRecognised,
         Reason::Encrypted => ffi::ImportFailure::EncryptedGame,
+        Reason::NotInstalled => ffi::ImportFailure::NotInstalled,
         Reason::Unreadable => ffi::ImportFailure::UnreadableFile,
         Reason::NotEnoughSpace => ffi::ImportFailure::NoSpace,
         Reason::NotCopied => ffi::ImportFailure::NotCopied,

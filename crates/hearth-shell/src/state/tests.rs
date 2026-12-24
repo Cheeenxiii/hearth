@@ -4533,7 +4533,7 @@ impl Console {
         self.press(Action::Down);
         self.settle();
         assert_eq!(self.press(Action::Accept), []);
-        assert_eq!(*self.screen(), Screen::Add);
+        assert_eq!(*self.screen(), Screen::Add { dialog: None });
         while self.shell.add_focus() != Some(AddRow::UsbDrive) {
             self.press(Action::Down);
         }
@@ -4553,7 +4553,7 @@ impl Console {
     /// From Import back home, past the page "Add".
     fn leave_import(&mut self) {
         self.press(Action::Back);
-        assert_eq!(*self.screen(), Screen::Add);
+        assert_eq!(*self.screen(), Screen::Add { dialog: None });
         self.press(Action::Back);
         assert_eq!(*self.screen(), home());
     }
@@ -4690,7 +4690,7 @@ fn a_drive_that_goes_closes_the_screen_that_reads_it() -> ImportResult {
     console.open_import();
     console.drives(&[1]);
     console.drives(&[]);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.kinds(), [NoticeKind::DriveRemoved]);
     console.press(Action::Back);
     assert_eq!(*console.screen(), home());
@@ -4710,7 +4710,7 @@ fn the_transfers_show_while_games_are_copied() -> ImportResult {
     console.copy(&games);
 
     console.press(Action::Back);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
     console.press(Action::Up);
     assert_eq!(console.shell.add_focus(), Some(AddRow::Transfers));
@@ -4722,7 +4722,7 @@ fn the_transfers_show_while_games_are_copied() -> ImportResult {
     assert!(console.shell.transfers_open(), "back to the list");
 
     console.import(Report::Finished(report_of(ImportEnd::Completed, 2)?));
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert!(!console.shell.transfers_open(), "nothing is left to list");
     assert_eq!(console.shell.add_rows(), [AddRow::UsbDrive]);
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
@@ -4752,6 +4752,88 @@ fn the_new_games_are_counted_once_no_drive_is_being_read() -> ImportResult {
     Ok(())
 }
 
+/// The list of transfers of a console that downloads, with `count` in it.
+fn downloads(
+    count: usize,
+) -> Result<(Console, Vec<hearth_library::TransferId>), Box<dyn std::error::Error>> {
+    let transfers = transfers::tests::asked(&vec![hearth_library::Carrier::Network; count])?;
+    let ids = transfers.iter().map(|transfer| transfer.id).collect();
+    let mut console = Console::new(3)?;
+    console.input(Input::Transfers(transfers));
+    for action in [Action::Down, Action::Accept, Action::Accept] {
+        console.press(action);
+    }
+    assert!(console.shell.transfers_open());
+    Ok((console, ids))
+}
+
+#[test]
+fn a_transfer_is_paused_and_resumed_from_its_options() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    let options = |console: &Console| console.shell.transfer_options().map(|(_, focus)| focus);
+    console.press(Action::Accept);
+    assert_eq!(options(&console), Some(TransferAction::Pause));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Order::Interrupt(ids[0]), Order::Record(ids[0])].map(Effect::Transfer)
+    );
+    assert_eq!(options(&console), None);
+    console.press(Action::Accept);
+    assert_eq!(options(&console), Some(TransferAction::GoOn));
+    assert_eq!(
+        console.press(Action::Accept),
+        [Order::Record(ids[0]), Order::Start(ids[0])].map(Effect::Transfer)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_transfer_with_something_received_is_removed_once_confirmed() -> ImportResult {
+    let (mut console, ids) = downloads(2)?;
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Transfer(Order::Remove(ids[1]))],
+        "nothing of the second was received"
+    );
+    assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(ids[0])));
+
+    console.input(Input::Transfer(
+        ids[0],
+        Event::Progress(hearth_library::TransferProgress {
+            received: 1,
+            to_write: 9,
+        }),
+    ));
+    for action in [Action::Accept, Action::Down, Action::Accept] {
+        assert_eq!(console.press(action), []);
+    }
+    let asks = Some(Dialog::new(Confirm::RemoveTransfer));
+    assert_eq!(*console.screen(), Screen::Add { dialog: asks });
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Transfer(Order::Remove(ids[0]))]
+    );
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
+    assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
+    Ok(())
+}
+
+#[test]
+fn what_is_open_over_a_transfer_closes_when_it_ends() -> ImportResult {
+    let (mut console, ids) = downloads(2)?;
+    console.press(Action::Accept);
+    console.input(Input::Transfer(ids[0], Event::Installing));
+    let options = console.shell.transfer_options().map(|(_, focus)| focus);
+    assert_eq!(options, Some(TransferAction::Remove), "it cannot pause");
+    console.input(Input::Transfer(ids[0], Event::Done));
+    assert_eq!(console.shell.transfer_options(), None);
+    assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(ids[1])));
+    Ok(())
+}
+
 #[test]
 fn an_import_opened_from_the_transfers_shows_its_end_over_the_page() -> ImportResult {
     let games = found(&[Finding::new("One")])?;
@@ -4767,7 +4849,7 @@ fn an_import_opened_from_the_transfers_shows_its_end_over_the_page() -> ImportRe
     assert_eq!(console.step(), Some(ImportStep::Done));
     console.settle();
     console.press(Action::Accept);
-    assert_eq!(*console.screen(), Screen::Add);
+    assert_eq!(*console.screen(), Screen::Add { dialog: None });
     assert_eq!(console.shell.add_focus(), Some(AddRow::UsbDrive));
     Ok(())
 }

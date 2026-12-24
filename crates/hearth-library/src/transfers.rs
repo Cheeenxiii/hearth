@@ -114,7 +114,7 @@ impl Hold {
 }
 
 /// How far a transfer is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TransferProgress {
     /// Bytes received.
     pub received: u64,
@@ -123,7 +123,7 @@ pub struct TransferProgress {
 }
 
 /// An entry of the list.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Transfer {
     pub id: TransferId,
     pub title: String,

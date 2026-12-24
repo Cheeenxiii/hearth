@@ -74,7 +74,7 @@ enum Mode {
     /// Imports the games of the USB drive into the empty console, starts the first one and
     /// plays it.
     Import { recording: PathBuf },
-    /// Imports the Windows game of the USB drive into the empty console, starts it, plays it,
+    /// Installs the Windows game of the USB drive on the empty console, starts it, plays it,
     /// goes to home and back, with pictures, plays on, closes it and restarts the console; then
     /// starts it again from home and plays it.
     WindowsGame { recording: PathBuf },

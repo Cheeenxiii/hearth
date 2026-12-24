@@ -166,6 +166,8 @@ const FIRST_BOOT_RECORD: &str = "/var/lib/hearth/first-boot.toml";
 const BOOT_TIMEOUT: Duration = Duration::from_secs(180);
 /// Waits for a step the shell or the game host takes on a press.
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
+/// Waits until the games of a drive are imported, the installer of one run to its end.
+const IMPORT_TIMEOUT: Duration = Duration::from_secs(300);
 /// Waits until the first Windows game of a console is in front.
 const WINDOWS_START_TIMEOUT: Duration = Duration::from_secs(300);
 /// Waits until an update is written to the disk.
@@ -326,7 +328,8 @@ impl Driver {
         self.capture("import")?;
         // Every new game is chosen, and the button that imports them has the focus.
         self.controller.press(Press::A)?;
-        self.wait(&[IMPORT_FINISHED])?;
+        println!("waiting for: {}", IMPORT_FINISHED.message);
+        self.journal.wait(&[IMPORT_FINISHED], IMPORT_TIMEOUT)?;
         self.capture("import-done")?;
         // OK.
         self.controller.press(Press::A)?;

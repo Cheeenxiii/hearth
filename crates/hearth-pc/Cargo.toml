@@ -14,7 +14,7 @@ clap.workspace = true
 hearth-engine = { path = "../hearth-engine" }
 inotify = { version = "0.11", default-features = false }
 libc = "0.2"
-rustix = { version = "1", features = ["fs", "mount", "process", "thread"] }
+rustix = { version = "1", features = ["fs", "mount", "param", "process", "thread"] }
 tracing.workspace = true
 
 [dev-dependencies]
