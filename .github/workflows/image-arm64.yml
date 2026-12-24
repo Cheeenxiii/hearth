@@ -51,7 +51,7 @@ jobs:
         # The container's overlay root cannot host mkosi's overlay mounts.
         run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
       - name: The console starts on a 1080p TV
-        run: target/debug/xtask vm --twin tv-1080p
+        run: target/debug/xtask vm --twin tv-1080p --cpus 4
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

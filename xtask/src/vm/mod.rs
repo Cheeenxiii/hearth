@@ -581,7 +581,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let mut journal_files =
         JournalFiles::create(&results.journal_export(), &results.journal_text())?;
 
-    let credentials = guest::credentials(args.scenario, machine, journal.port());
+    let credentials =
+        guest::credentials(args.scenario, machine, journal.port(), accel == Accel::Tcg);
     let gamepad = match &payload {
         Some(payload) if args.scenario == Scenario::Wireless => {
             Some(BluetoothGamepad::start(payload, results)?)
