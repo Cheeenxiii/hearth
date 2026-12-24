@@ -28,7 +28,7 @@ use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};
 use crate::importer::{Found, Report};
 use crate::library::Library;
-use crate::library::tests::{added, game, library, library_with_buttons, played};
+use crate::library::tests::{added, game, library, library_of_apps, library_with_buttons, played};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::recipes::{self, Find};
@@ -15580,5 +15580,210 @@ fn a_finger_down_as_another_layer_comes_does_nothing_in_it() -> TestResult {
     console.input(battery(5, Charge::Discharging, Warning::Critical));
     assert!(console.shell.critical_dialog_in_front());
     assert!(!console.shell.touch_acts());
+    Ok(())
+}
+
+/// Over an app that asks for the keyboard, or not.
+fn at_an_app(on_request: bool) -> Result<Console, InvalidGameId> {
+    let shell = ready(Shell::new(attended()), library_of_apps(20)?, players(1));
+    let mut console = Console::with(shell);
+    assert_eq!(console.input(Input::AsksForKeyboard(on_request)), []);
+    console.play(0, UNIT);
+    Ok(console)
+}
+
+impl Console {
+    fn types(&self) -> bool {
+        self.shell.program_keyboard().is_some()
+    }
+
+    fn open_program_keyboard(&mut self) {
+        self.press(Action::Quick);
+        let effects = self.choose(MenuEntry::Keyboard);
+        assert!(effects.contains(&Effect::MapKeyboard), "{effects:?}");
+        assert_eq!(*self.screen(), Screen::Playing);
+    }
+}
+
+#[test]
+fn the_keyboard_over_a_program_types_into_it_until_b() -> TestResult {
+    let mut console = at_an_app(false)?;
+    assert_eq!(console.input(Input::ProgramField(true)), []);
+    assert!(!console.types(), "only the player opens it");
+    console.open_program_keyboard();
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::Type(vec![Typed::Char('g')])]
+    );
+    assert_eq!(
+        console.press(Action::Option),
+        [Effect::Type(vec![Typed::Enter])]
+    );
+    assert_eq!(
+        console.press(Action::Action),
+        [Effect::Type(vec![Typed::Char(' ')])]
+    );
+    console.input(Input::ProgramField(false));
+    assert!(console.types(), "the player opened it");
+
+    console.press(Action::Quick);
+    assert!(!console.shell.menu_entries().contains(&MenuEntry::Keyboard));
+    assert!(console.types(), "quick access shows over it");
+    console.press(Action::Back);
+    assert_eq!(console.press(Action::Back), [Effect::UnmapKeyboard]);
+    assert_eq!(*console.screen(), Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn a_held_key_over_a_program_stops_under_another_layer() -> TestResult {
+    let mut console = at_an_app(false)?;
+    console.open_program_keyboard();
+    let backspace = Typed::Edit(Edit::Backspace);
+    let pressed = console.input(Input::Pressed(Action::Context));
+    assert_eq!(pressed, [Effect::Type(vec![backspace])]);
+    assert!(console.wait(1_000).contains(&Effect::Type(vec![backspace])));
+    console.press(Action::Quick);
+    let effects = console.wait(5_000);
+    let typed = |effect: &Effect| matches!(effect, Effect::Type(_));
+    assert!(!effects.iter().any(typed), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn an_app_that_asks_opens_the_keyboard_and_closes_it() -> TestResult {
+    let mut console = at_an_app(true)?;
+    assert_eq!(
+        console.input(Input::ProgramField(true)),
+        [Effect::MapKeyboard]
+    );
+    assert_eq!(
+        console.input(Input::ProgramField(false)),
+        [Effect::UnmapKeyboard]
+    );
+
+    // Closed by the player, it stays so until the app asks again.
+    console.input(Input::ProgramField(true));
+    console.press(Action::Back);
+    assert!(!console.types());
+    console.wait(5_000);
+    assert_eq!(
+        console.input(Input::ProgramField(true)),
+        [Effect::MapKeyboard]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_field_that_only_has_the_focus_back_opens_nothing() -> TestResult {
+    let mut console = at_an_app(true)?;
+    console.input(Input::ProgramField(true));
+    console.press(Action::Back);
+
+    console.press(Action::Quick);
+    // The focus leaves the app, whose fields are as they were, then comes back.
+    console.input(Input::ProgramField(false));
+    console.press(Action::Back);
+    console.input(Input::ProgramField(false));
+    console.input(Input::ProgramField(true));
+    assert!(!console.types());
+
+    // What the player then chooses does.
+    console.input(Input::ProgramField(false));
+    console.input(Input::ProgramField(true));
+    assert!(console.types());
+    Ok(())
+}
+
+#[test]
+fn an_app_that_asks_keeps_the_keyboard_opened_from_quick_access() -> TestResult {
+    for has_field in [false, true] {
+        let mut console = at_an_app(true)?;
+        if has_field {
+            console.input(Input::ProgramField(true));
+            console.press(Action::Back);
+        }
+        console.press(Action::Quick);
+        console.input(Input::ProgramField(false));
+        console.choose(MenuEntry::Keyboard);
+        console.input(Input::ProgramField(false));
+        assert!(console.types());
+        if has_field {
+            console.input(Input::ProgramField(true));
+            assert!(console.types());
+            console.input(Input::ProgramField(false));
+            assert!(!console.types());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_app_closes_the_keyboard_while_the_picture_is_dimmed() -> TestResult {
+    let mut console = at_an_app(true)?;
+    console.input(Input::ProgramField(true));
+    console.input(Input::InputIdle(true));
+    console.wait(2 * MINUTE_MS - DIM_LEAD_MS);
+    console.input(Input::ProgramField(false));
+    assert!(!console.types());
+    Ok(())
+}
+
+#[test]
+fn the_keyboard_over_a_program_goes_with_it() -> TestResult {
+    let mut console = at_an_app(false)?;
+    console.open_program_keyboard();
+    let effects = console.press(Action::Guide);
+    assert!(effects.contains(&Effect::UnmapKeyboard), "{effects:?}");
+    assert!(!console.types());
+
+    console.press(Action::Accept);
+    assert_eq!(*console.screen(), Screen::Playing);
+    assert!(!console.types());
+    console.open_program_keyboard();
+    assert!(
+        console
+            .exit(Exit::Normal, UNIT)
+            .contains(&Effect::UnmapKeyboard)
+    );
+    assert!(!console.types());
+    Ok(())
+}
+
+#[test]
+fn only_a_program_is_offered_the_keyboard() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.play(0, UNIT);
+    console.press(Action::Quick);
+    assert!(!console.shell.menu_entries().contains(&MenuEntry::Keyboard));
+    Ok(())
+}
+
+#[test]
+fn the_keyboard_moves_to_the_other_side_and_stays_there() -> TestResult {
+    let mut console = at_an_app(false)?;
+    console.open_program_keyboard();
+    let side = |shell: &Shell| {
+        let entry = shell.program_keyboard()?;
+        entry
+            .keys()
+            .iter()
+            .position(|placed| placed.key == text_entry::Key::Side)
+    };
+    for _ in 0..40 {
+        let at_side = console.shell.program_keyboard().and_then(TextEntry::focus);
+        if at_side == side(&console.shell) {
+            break;
+        }
+        let row = console.press(Action::Down);
+        if row.contains(&Effect::Boundary(Some(Direction::Down))) {
+            console.press(Action::Right);
+        }
+    }
+    console.press(Action::Accept);
+    assert!(console.shell.program_keyboard_at_top());
+    console.press(Action::Back);
+    console.open_program_keyboard();
+    assert!(console.shell.program_keyboard_at_top());
     Ok(())
 }

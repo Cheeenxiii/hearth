@@ -1,6 +1,6 @@
 # On-screen keyboard
 
-One keyboard for touch and controller, drawn by the shell ([ADR 0035](../adr/0035-on-screen-keyboard.md)) and, for their own fields, by the applications made with the interface library ([ADR 0042](../adr/0042-a-shared-interface-library.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. Later it also shows alone over a PC program ([Over a program](#over-a-program)).
+One keyboard for touch and controller, drawn by the shell ([ADR 0035](../adr/0035-on-screen-keyboard.md)) and, for their own fields, by the applications made with the interface library ([ADR 0042](../adr/0042-a-shared-interface-library.md)). It shows on one screen, text entry, which any screen opens to ask for a line of text. It also shows alone over a program ([Over a program](#over-a-program)).
 
 Three rules decide the rest:
 
@@ -136,4 +136,11 @@ What a real touch panel, controller and display add is [unproven](../../ARCHITEC
 
 ## Over a program
 
-Not built yet ([ADR 0035](../adr/0035-on-screen-keyboard.md)): it comes with the [installers that ask questions](../adr/0056-a-pointer-moved-by-the-controller.md). The player opens the keyboard from quick access, over the program, which goes on running. It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that an Enter key takes the place of Done, ≡ presses it, and B closes the keyboard.
+The player opens the keyboard from quick access (Keyboard) over a PC game, or a game or an app from a recipe, which goes on running ([ADR 0035](../adr/0035-on-screen-keyboard.md)). It has no field of its own: the text shows in the program. The keys, buttons and touch are those above, except that:
+
+- An **Enter** key takes the place of Done, and ≡ presses it. The keyboard stays open.
+- A key with two arrows, in the place of the eye of a password, moves the keyboard to the **other side** of the screen, off a field that it hides. It opens at the bottom first, then where it was last, until the program ends.
+- **B** closes it, with the hint "Close"; for a finger, a Close button stands under the keys while touch was the last to act. A finger beside the panel touches the program.
+- Quick access, sleep and system events behave as over a program without a keyboard, and the keyboard is there on return. HOME closes it, since it leaves the program, as does the end of the program.
+
+An app whose recipe has `keyboard = "on-request"` opens it itself when the player chooses a field, and closes it when there is none any more. Once the player has closed it, it stays closed until the app asks again; a field that is there when the focus comes back, as after quick access, does not count ([ADR 0041](../adr/0041-recipes.md#what-an-app-can-be-told)).

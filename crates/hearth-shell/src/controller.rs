@@ -25,7 +25,7 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
-use hearth_design::text_entry::{self, HardwareKey, TextEntryView};
+use hearth_design::text_entry::{self, HardwareKey, TextEntryView, Typed};
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, GameId, Picture,
     Position, SaveError, SeenButtons, Surround, SystemId,
@@ -52,6 +52,7 @@ use crate::hid::Link;
 use crate::importer::{self, Found};
 use crate::input::{self, DisplayInfo, GameButton, RawAxis, RawButton, ShellAction, SystemKey};
 use crate::installer_view::InstallerView;
+use crate::keymap;
 use crate::language::Language;
 use crate::library::Library;
 use crate::logind::PowerCommand;
@@ -116,12 +117,16 @@ pub struct ShellControllerRust {
     /// Where the files of the pictures of profiles are.
     avatars: PathBuf,
     text_entry: UniquePtr<TextEntryView>,
+    program_keyboard: UniquePtr<TextEntryView>,
 }
 
 impl ShellControllerRust {
     fn publish_text_entry(&mut self) {
         if let Some(view) = self.text_entry.as_mut() {
             view.publish(self.shell.text_entry().map(|(_, entry)| entry));
+        }
+        if let Some(view) = self.program_keyboard.as_mut() {
+            view.publish(self.shell.program_keyboard());
         }
     }
 }
@@ -157,6 +162,7 @@ impl ShellController {
                 services,
                 about: About::read(),
                 text_entry: TextEntryView::create(),
+                program_keyboard: TextEntryView::create(),
                 avatars,
             }),
         })
@@ -653,6 +659,10 @@ impl ShellController {
                 before.keyboard_layout != after.keyboard_layout,
                 Self::keyboard_layout_changed,
             ),
+            (
+                before.program_keyboard_at_top != after.program_keyboard_at_top,
+                Self::program_keyboard_at_top_changed,
+            ),
             (before.vibration != after.vibration, Self::vibration_changed),
             (
                 before.reduced_motion != after.reduced_motion,
@@ -837,6 +847,9 @@ impl ShellController {
             Effect::UnmapNoController => return self.no_controller_requested(false),
             Effect::MapMenu => return self.menu_requested(true),
             Effect::UnmapMenu => return self.menu_requested(false),
+            Effect::MapKeyboard => return self.keyboard_requested(true),
+            Effect::UnmapKeyboard => return self.keyboard_requested(false),
+            Effect::Type(typed) => return self.send_typed(&typed),
             Effect::MapNotices => return self.notices_requested(true),
             Effect::UnmapNotices => return self.notices_requested(false),
             Effect::TitleChanged { game } => return self.title_changed(game),
@@ -1166,6 +1179,29 @@ impl ShellController {
 
     pub(crate) fn input_idle(self: Pin<&mut Self>, idle: bool) {
         self.handle_now(Input::InputIdle(idle));
+    }
+
+    pub(crate) fn program_field(self: Pin<&mut Self>, enabled: bool) {
+        self.handle_now(Input::ProgramField(enabled));
+    }
+
+    pub(crate) fn keymap(&self) -> QString {
+        QString::from(keymap::keymap().as_str())
+    }
+
+    /// The characters and the keys that the player typed over a program.
+    fn send_typed(mut self: Pin<&mut Self>, typed: &[Typed]) {
+        for &typed in typed {
+            let Some(key) = keymap::key_of(typed) else {
+                error!("the keymap lacks a character of the keyboard");
+                continue;
+            };
+            let character = match typed {
+                Typed::Char(c) => QString::from(c.to_string().as_str()),
+                Typed::Edit(_) | Typed::Enter => QString::default(),
+            };
+            self.as_mut().typed(&character, key.code, key.shift);
+        }
     }
 
     pub(crate) fn app_plays(self: Pin<&mut Self>, plays: bool) {
@@ -2331,6 +2367,14 @@ impl ShellController {
             .unwrap_or_default()
     }
 
+    pub(crate) fn program_keyboard(&self) -> *mut TextEntryView {
+        self.program_keyboard.as_mut_ptr()
+    }
+
+    pub(crate) fn program_keyboard_at_top(&self) -> bool {
+        self.view.program_keyboard_at_top
+    }
+
     pub(crate) fn text_entry(&self) -> *mut TextEntryView {
         self.text_entry.as_mut_ptr()
     }
@@ -2478,6 +2522,7 @@ struct View {
     buttons_in_games: ffi::ButtonLayout,
     interface_sounds: bool,
     keyboard_layout: &'static str,
+    program_keyboard_at_top: bool,
     vibration: bool,
     reduced_motion: bool,
     look_for_updates: bool,
@@ -3661,6 +3706,7 @@ impl View {
             buttons_in_games: button_layout(preferences.buttons_in_games),
             interface_sounds: preferences.interface_sounds,
             keyboard_layout: shell.arrangement().name(),
+            program_keyboard_at_top: shell.program_keyboard_at_top(),
             vibration: preferences.vibration,
             reduced_motion: preferences.reduced_motion,
             look_for_updates: preferences.look_for_updates,
@@ -3842,6 +3888,7 @@ fn menu_entry(entry: MenuEntry) -> ffi::MenuEntry {
         MenuEntry::Screen => ffi::MenuEntry::ScreenRow,
         MenuEntry::Brightness => ffi::MenuEntry::BrightnessRow,
         MenuEntry::AirplaneMode => ffi::MenuEntry::AirplaneEntry,
+        MenuEntry::Keyboard => ffi::MenuEntry::KeyboardEntry,
         MenuEntry::ChangeDisc => ffi::MenuEntry::ChangeDisc,
         MenuEntry::CloseGame => ffi::MenuEntry::CloseGame,
         MenuEntry::Sleep => ffi::MenuEntry::SleepEntry,

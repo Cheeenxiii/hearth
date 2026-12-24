@@ -363,6 +363,8 @@ fn key_kind(key: Key) -> ffi::KeyKind {
         Key::Left => ffi::KeyKind::LeftKey,
         Key::Right => ffi::KeyKind::RightKey,
         Key::Done => ffi::KeyKind::DoneKey,
+        Key::Enter => ffi::KeyKind::EnterKey,
+        Key::Side => ffi::KeyKind::SideKey,
         Key::Reveal => ffi::KeyKind::RevealKey,
     }
 }
