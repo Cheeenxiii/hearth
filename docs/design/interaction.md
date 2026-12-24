@@ -70,19 +70,20 @@ To build ([ADR 0058](../adr/0058-home-by-touch.md)); text entry has its own rule
 |---|---|---|
 | Home, the library | Tap a tile | The focus moves to it, then it does what A does on it. Without a controller or a keyboard, a tile that would start or resume a game, or an app that is not used by touch, shows the [no-controller state](feedback.md#no-controller) instead |
 | | Drag the row or the grid | It scrolls, and the focus stays where it is |
+| The library | Tap a tab | It opens, as with L1 and R1 |
 | Home | Tap a round button | With a controller or a keyboard connected, as A. Without, the no-controller state |
-| The no-controller state over home or the library | Tap anywhere | It closes |
+| The no-controller state over home, the library or an app used by touch | Tap anywhere | It closes, with the layers under it that a finger does not use |
 | The library, a launch that can be cancelled | Tap the hint of B | Back, Cancel |
-| "Who's playing?", the dialog that closes the open game to start another, the power menu, the critical battery dialog | Tap a profile, a row or a button | The focus moves to it, then it does what A does on it. Nothing while a game is in front |
+| "Who's playing?", the dialog that closes the open game to start another, the power menu, the critical battery dialog | Tap a profile, a row or a button | The focus moves to it, then it does what A does on it. With a controller or a keyboard connected, a choice that closes a game only takes the focus, and a second tap chooses it. Nothing while a game is in front |
 
 - **When a tap acts.** On the lift of a finger that has not left the element nor moved further than `touchSlop`; one that did scrolls or does nothing. The element is drawn pressed as soon as the finger lands. A second finger does nothing until the first one lifts.
 - **Focus.** It stays drawn, and a controller answers after a touch as before it. If a finger scrolled the focus out of view, a direction scrolls back to it and moves it, and A only scrolls back to it.
-- **Sizes.** What a finger takes is at least `touchTarget` high and wide, also where the drawing is smaller, and two of them never overlap.
+- **Sizes.** What a finger takes is at least `touchTarget` high and wide, also where the drawing is smaller, and two of them never overlap. That is the height of a row and of a button, less than a [key](keyboard.md#sizes) has, because they are much wider.
 - **Sound.** A tap sounds as A does; the move of the focus that comes with it is silent.
 
 ## Built-in keyboard
 
-To build ([ADR 0058](../adr/0058-home-by-touch.md)). While the machine says that its keyboard is folded back, the keyboard is off: a key that was held is released, and no key acts, in Hearth or in a program. It comes back as the machine is opened. It stays on in the first boot and the installer, while there is neither a controller nor a touch screen on the primary output, and with "Turn off the keyboard when folded" off, in Settings > Controllers. Nothing announces the change: what the player did with the machine says it.
+To build ([ADR 0058](../adr/0058-home-by-touch.md)). While the machine says that its keyboard is folded back, no key types, in Hearth or in a program, and a key that was held is released. The power, volume and brightness keys still act. The keyboard comes back as the machine is opened. It stays on in the first boot, the installer and the failure screen, while there is neither a controller nor a touch screen on the primary output, and with "Turn off the keyboard when folded" off, in Settings > Controllers. Nothing announces the change: what the player did with the machine says it.
 
 ## Navigation repeat
 

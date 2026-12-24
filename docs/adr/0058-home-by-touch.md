@@ -14,24 +14,31 @@ What there is:
 **A finger opens a game or an app from home, and leaves an app with the app's own button.** It does nothing else in the interface. The controller stays the way to use Hearth, and no gesture of the system exists: over a game or an app, every touch belongs to the program, and none can take the player out of it.
 
 ### In the shell
-- **What a finger reaches**: the tiles of the recent row and of the library, scrolling both, going back from the library, and the layers that can stand in the way: "Who's playing?", the dialog that closes the open game, "Cancel" on a launch, the power menu and the critical battery dialog. Over a game in front, none of them answers a finger: a brush of the screen must not be what turns the console off.
+- **What a finger reaches**: the tiles of the recent row and of the library, scrolling both, the tabs of the library, where apps have their own, going back from it, and the layers that can stand in the way: "Who's playing?", the dialog that closes the open game, "Cancel" on a launch, the power menu and the critical battery dialog. Over a game in front, none of them answers a finger: a brush of the screen must not be what turns the console off.
 - **A tap is the focus, then A**, through the same code, so a finger can do nothing that a controller cannot. The view tells which element was tapped, as a list and a place in it. The state refuses one that is not in the layer in front. A tap acts when the finger lifts, as until then it may be a scroll.
 - **What asks for a controller says so.** The buttons of home (Profiles, Add, Settings, Power) open screens that a finger does not use, and a game is played with a controller. With a controller or a keyboard connected, a tap on them acts as A does. Without one, it shows the no-controller state, which says what to connect and pairs a controller; the game is not started. A tap closes the state again.
-- **A stray touch costs nothing.** The focus stays drawn and keeps its place while a finger scrolls, and the controller answers as before after a touch. The first direction or A scrolls back to a focus that a finger left out of view, and only then does A do nothing else.
+- **A stray touch leaves the controller as it was.** The focus stays drawn and keeps its place while a finger scrolls. If it is out of view, a direction scrolls back to it and moves it, and A only scrolls back to it.
+- **A stray touch loses no progress.** With a controller or a keyboard connected, a tap on a choice that closes a game, in the dialog that closes the open one or in the power menu, only moves the focus to it: A, or a second tap on it, chooses.
 - A finger is activity: it keeps the console awake, and the touch that lights the screen does nothing else.
 
 ### Leaving an app
 - **The app has its own way out.** Its recipe says that it can be used by touch alone with `touch = true`, a key for apps only, false by default. That promises a button that quits, reachable by finger from anywhere in it. The program ends with the status 0 and home shows, as when any program ends (0041). The compositor and the shell need nothing for it.
 - **An app without the key is treated as a game**: it asks for a controller before it starts.
-- **When that button does not answer**, the power key held for 3 s opens the power menu, as everywhere, and a finger can use it. Over an app with the key, the menu has one more entry, "Home", which does what HOME does. A physical key comes first, so no touch alone gets there. Over a game the menu is as it was.
+- **When that button does not answer**, the power key held for 3 s opens the power menu, as everywhere but during a write, and a finger can use it. Over an app with the key, the menu has one more entry, "Home", which does what HOME does. A physical key comes first, so no touch alone gets there. Over a game the menu is as it was.
 
 ### Who drives the interface
-**A touch screen on the primary output counts, like a keyboard, where a finger is enough**: on home and the library, during a launch, and in an app with `touch = true`. The no-controller state then does not show by itself, with one exception: a last controller that disconnects on home or in the library still shows it, and a tap closes it. Everywhere else, in a game, an app without the key, Settings, the first boot and the installer, it shows as before, and a touch does nothing to it.
+**A touch screen on the primary output counts, like a keyboard, where a finger is enough**: on home and the library, during a launch, and in an app with `touch = true`, as long as the layer in front answers a finger. There:
+- The no-controller state does not show by itself, except when the last controller disconnects on home or in the library, with the screen lit and outside the time that controllers have to come back (0023). Missed then, it does not show later.
+- The loss of a controller in an app with the key is a notice. The app is not paused and no dialog opens: controllers turn themselves off while someone reads.
+
+Everywhere else, in a game, an app without the key, Settings, the first boot and the installer, the state shows as before. So it does over a layer that ignores a finger, such as quick access or the options of a game. Where touch counts under that layer, a tap closes the state and the layer together; elsewhere a touch does nothing to the state.
 
 ### The built-in keyboard
-- **The compositor turns it off while the machine says it is folded back**, and it alone decides. libinput would turn some keyboards off by itself, over the setting below, so the image tells it not to, with its own [device quirk](https://wayland.freedesktop.org/libinput/doc/latest/device-quirks.html) for that, `ModelTabletModeNoSuspend`. A built-in keyboard is one whose bus says so, by the rule that already tells a handheld's own controls (0023). Off, it is gone for the shell and its keys are released. A keyboard that the player plugs in or pairs is never touched, nor are the volume and power keys that are a device of their own.
-- **A setting keeps it on**: "Turn off the keyboard when folded", on by default, in Settings > Controllers, on a machine that reports a posture and has such a keyboard. It is for a machine that reports it wrongly. The shell keeps it and sends it, like the confirm button ([0044](0044-confirm-follows-the-controller.md)).
-- **It never takes away the last way in.** The shell asks for the keyboard to stay on in the first boot and the installer, and while there is neither a controller nor a touch screen on the primary output.
+- **Folded back, it types nothing.** The compositor drops its keys, in Hearth and in programs, releases those that are held, and tells the shell that the keyboard is gone. The power, volume and brightness keys still act, whatever device they are on: on some machines the buttons on the side are wired as part of the keyboard.
+- **A built-in keyboard is one that no connector leads to**, by the rule that already tells a handheld's own controls (0023). The rule gains the devices of the virtual bus that have a real driver, as the keyboard of a ChromeOS embedded controller, which programs cannot create. A keyboard whose place is unknown stays on, as does one that the player plugs in or pairs.
+- **Only while the shell allows it.** The compositor never turns the keyboard off by itself: a request of the shell protocol allows it, and the permission ends with the client. The shell gives it once the first boot is over, with the setting on, and while a controller or a touch screen on the primary output is there. The installer and the failure screen never give it, so the last way in stays.
+- **The setting**: "Turn off the keyboard when folded", on by default, in Settings > Controllers, on a machine that reports a posture and has such a keyboard. It is for a machine that reports it wrongly.
+- **libinput is told to leave it alone.** It would turn some keyboards off by itself, over all of the above and with their side buttons. The image has its [device quirk](https://wayland.freedesktop.org/libinput/doc/latest/device-quirks.html) against that, `ModelTabletModeNoSuspend`, for every built-in keyboard.
 
 ## Alternatives rejected
 - **Every screen by touch, and buttons on the screen in games.** Written first, then given up by the project owner: Hearth is used with a controller, and reading is what asks for a finger.
@@ -43,8 +50,9 @@ What there is:
 - **Turning the keyboard off by hand.** Turned back on from Settings, which a finger does not use, it could lock the player out. A machine that does not report its posture keeps its keyboard on.
 
 ## Consequences
-- `hearth-shell-v1` gains two events, the touch screen of the primary output and the built-in keyboard that can fold, and one request, the setting.
+- `hearth-shell-v1` gains two events, the touch screen of the primary output and the built-in keyboard that can fold, and one request, the permission to turn that keyboard off.
 - The recipe format gains `touch`, and its number grows, as with any new key (0041). An app of the catalogue that sets it is tried by finger alone, its way out included.
+- libinput may change its quirks at any version, and one it cannot read turns off all of them. The build of the image checks that the version it ships still reads ours.
 - The picture does not turn when the machine is held upright.
 - On a machine that wrongly says it is folded, the keyboard goes off after the first boot. A controller or another keyboard is then needed to reach the setting.
 - Unproven until real hardware, in the list of [ARCHITECTURE.md](../../ARCHITECTURE.md#unproven-until-real-hardware): which machines report the posture, and whether rightly.
