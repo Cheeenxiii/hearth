@@ -73,6 +73,7 @@ pub struct Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copying {
     drive: DriveId,
+    label: Option<String>,
     found: Arc<Found>,
     /// Positions among the games found.
     games: Vec<usize>,
@@ -106,6 +107,11 @@ impl Copying {
 
     pub fn drive(&self) -> DriveId {
         self.drive
+    }
+
+    /// The label of the drive.
+    pub fn label(&self) -> Option<&str> {
+        self.label.as_deref()
     }
 
     /// What the scan that the games were chosen from found.
@@ -401,6 +407,15 @@ impl Import {
         self.drives.iter().map(Source::new_games).sum()
     }
 
+    /// The same, once no drive is being read; none when no drive could be read,
+    /// nor while an import takes some of them.
+    pub fn counted_new_games(&self) -> Option<usize> {
+        let scans = || self.drives.iter().map(|source| &source.scan);
+        let known = scans().any(|scan| matches!(scan, Scan::Ended(_)))
+            && !scans().any(|scan| matches!(scan, Scan::Running { .. }));
+        (known && self.copying.is_none()).then(|| self.new_games())
+    }
+
     /// The files examined so far on the drive being read.
     pub fn files_checked(&self) -> u64 {
         match self.read().map(|source| &source.scan) {
@@ -589,17 +604,17 @@ impl Shell {
         vec![Effect::ReadFreeSpace]
     }
 
-    /// The Import screen gives way to home, under quick access if it is
-    /// open.
+    /// The Import screen gives way to the one that opened it, the page "Add"
+    /// or home, under quick access if it is open.
     fn leave_import(&mut self) {
+        let (screen, under_menu) = if self.add.is_some() {
+            (Screen::Add, MenuOver::Add)
+        } else {
+            (Screen::HOME, MenuOver::HOME)
+        };
         match &mut self.screen {
-            Screen::QuickAccess { over, .. } => {
-                *over = MenuOver::Home {
-                    options: None,
-                    dialog: None,
-                }
-            }
-            screen => *screen = Screen::HOME,
+            Screen::QuickAccess { over, .. } => *over = under_menu,
+            current => *current = screen,
         }
         self.import.close();
     }
@@ -661,6 +676,7 @@ impl Shell {
         };
         self.import.copying = Some(Copying {
             drive: *id,
+            label: self.import.drive().and_then(|drive| drive.label.clone()),
             found: Arc::clone(found),
             games: choice.included.iter().copied().collect(),
             index: 0,
@@ -881,6 +897,7 @@ impl Shell {
         let Some(copying) = self.import.copying.take() else {
             return Vec::new();
         };
+        self.close_transfers();
         let refused = copying.found.contents.refused.len();
         let last_drive = self.import.drives().map(|drive| drive.id).max();
         let imported = report.imported.clone();

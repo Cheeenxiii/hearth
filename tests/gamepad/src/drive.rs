@@ -20,18 +20,20 @@ const GAME_RESUMED: Event = shell("game resumed");
 const SHELL_READY: Event = shell("ready");
 const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
+const DAMAGED_GAME_REFUSED: Event = Event {
+    fields: &[("REASON", "Damaged")],
+    ..shell("a game was not imported")
+};
+const TWO_OF_THREE_IMPORTED: Event = Event {
+    fields: &[("IMPORTED", "2"), ("FAILED", "1")],
+    ..IMPORT_FINISHED
+};
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
 const UPDATE_READY: Event = shell("the update is ready");
 const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
-const GAME_HOST: Engine = Engine("hearth-emu");
-const WINDOWS_ENGINE: Engine = Engine("hearth-pc");
-const WINDOWS_GAME_CLOSED: Event = Event {
-    fields: &[("F_EXIT", "Ended")],
-    ..WINDOWS_ENGINE.event("exiting")
-};
-const ENVIRONMENT_PREPARED: Event = WINDOWS_ENGINE.event("preparing the environment");
-const DISC_CHANGED: Event = GAME_HOST.event("disc changed");
+const ENVIRONMENT_PREPARED: Event = Engine::Windows.event("preparing the environment");
+const DISC_CHANGED: Event = Engine::GameHost.event("disc changed");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
     identifier: "hearth-vm-write-update",
@@ -75,6 +77,7 @@ const FAILURE_SHOWN: Event = Event {
     fields: &[],
 };
 
+/// The shell names its fields without the `F_` that the other programs put before theirs.
 const fn shell(message: &'static str) -> Event {
     Event {
         identifier: "hearth-shell",
@@ -90,14 +93,20 @@ const fn first_boot_step(fields: &'static [(&'static str, &'static str)]) -> Eve
     }
 }
 
-/// What runs the game, by the name it logs under.
+/// What runs the game.
 #[derive(Clone, Copy)]
-struct Engine(&'static str);
+enum Engine {
+    GameHost,
+    Windows,
+}
 
 impl Engine {
     const fn event(self, message: &'static str) -> Event {
         Event {
-            identifier: self.0,
+            identifier: match self {
+                Self::GameHost => "hearth-emu",
+                Self::Windows => "hearth-pc",
+            },
             message,
             fields: &[],
         }
@@ -109,6 +118,20 @@ impl Engine {
 
     const fn resumed(self) -> Event {
         self.event("resumed")
+    }
+
+    /// The game ended as the player asked, its save written.
+    const fn closed(self) -> Event {
+        match self {
+            Self::GameHost => Event {
+                fields: &[("F_EXIT", "Stopped")],
+                ..self.event("save written; exiting")
+            },
+            Self::Windows => Event {
+                fields: &[("F_EXIT", "Ended")],
+                ..self.event("exiting")
+            },
+        }
     }
 }
 
@@ -252,7 +275,7 @@ impl Driver {
         let mut driver = Self {
             controller: Controller::connect()?,
             journal,
-            engine: GAME_HOST,
+            engine: Engine::GameHost,
         };
         driver.wait(&[GAMEPAD_REGISTERED, INPUT_TO_SHELL])?;
         if handheld {
@@ -319,7 +342,7 @@ impl Driver {
     /// As `launch_first_game`, for a Windows game, the first of the console: the environment
     /// it needs is prepared first.
     pub fn launch_first_windows_game(&mut self) -> Result<()> {
-        self.engine = WINDOWS_ENGINE;
+        self.engine = Engine::Windows;
         self.controller.press(Press::A)?;
         self.journal
             .wait(&[GAME_LAUNCHED, INPUT_TO_GAME], WINDOWS_START_TIMEOUT)?;
@@ -330,7 +353,7 @@ impl Driver {
     /// As `launch_first_game`, for a Windows game, whose environment is there from an earlier
     /// start.
     pub fn launch_windows_game_again(&mut self) -> Result<()> {
-        self.engine = WINDOWS_ENGINE;
+        self.engine = Engine::Windows;
         self.controller.press(Press::A)?;
         self.wait_without(&[GAME_LAUNCHED, INPUT_TO_GAME], &[ENVIRONMENT_PREPARED])?;
         println!("Windows game launched again");
@@ -341,11 +364,22 @@ impl Driver {
     /// one of them, with a picture of each screen on the way, and goes to home, where the
     /// first of them has the focus.
     pub fn import_games(&mut self) -> Result<()> {
+        self.import(&[IMPORT_FINISHED])
+    }
+
+    /// As `import_games`, with two games on the drive and a package that proves damaged once it is
+    /// copied, which the console refuses.
+    pub fn import_beside_a_damaged_game(&mut self) -> Result<()> {
+        self.import(&[DAMAGED_GAME_REFUSED, TWO_OF_THREE_IMPORTED])
+    }
+
+    fn import(&mut self, finished: &[Event]) -> Result<()> {
         self.capture("import")?;
         // Every new game is chosen, and the button that imports them has the focus.
         self.controller.press(Press::A)?;
-        println!("waiting for: {}", IMPORT_FINISHED.message);
-        self.journal.wait(&[IMPORT_FINISHED], IMPORT_TIMEOUT)?;
+        let messages: Vec<&str> = finished.iter().map(|event| event.message).collect();
+        println!("waiting for: {}", messages.join(", "));
+        self.journal.wait(finished, IMPORT_TIMEOUT)?;
         self.capture("import-done")?;
         // OK.
         self.controller.press(Press::A)?;
@@ -392,16 +426,16 @@ impl Driver {
         self.wait_for_the_game()
     }
 
-    /// From the Windows game to home, with Close game of quick access, whose dialog has the
-    /// focus on Cancel.
-    pub fn close_windows_game(&mut self) -> Result<()> {
+    /// From the game to home, with Close game of quick access, whose dialog has the focus on
+    /// Cancel.
+    pub fn close_game(&mut self) -> Result<()> {
         self.controller.hold(Press::Home)?;
         self.wait(&[INPUT_TO_SHELL])?;
         // Over Sleep and Power, the last two entries.
         self.press_all(&[Press::Down; LIST_END])?;
         self.press_all(&[Press::Up, Press::Up, Press::A, Press::Right, Press::A])?;
-        self.wait(&[WINDOWS_GAME_CLOSED, HOME_SHOWN])?;
-        println!("Windows game closed");
+        self.wait(&[self.engine.closed(), HOME_SHOWN])?;
+        println!("game closed");
         Ok(())
     }
 
@@ -549,7 +583,7 @@ impl Driver {
 
     /// From home: Settings, its last section, the last row of it.
     fn open_system_settings(&mut self) -> Result<()> {
-        // Settings is under the recent row, right of Import.
+        // Settings is under the recent row, right of Add.
         self.press_all(&[Press::Down, Press::Right, Press::A])?;
         self.press_all(&[Press::Down; LIST_END])?;
         self.controller.press(Press::Right)?;

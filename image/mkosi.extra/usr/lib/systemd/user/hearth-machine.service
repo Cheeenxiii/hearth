@@ -1,0 +1,13 @@
+[Unit]
+Description=Hearth report on the machine
+# It asks about the GPU that the compositor names, each time the compositor
+# starts: the GPU stays the same until then (ADR 0048).
+After=hearth-compositor.service
+PartOf=hearth-session.target
+
+[Service]
+Slice=session.slice
+Type=oneshot
+# A driver that hangs holds up nobody: the shell reads what is there.
+TimeoutStartSec=30
+ExecStart=/usr/bin/hearth-machine

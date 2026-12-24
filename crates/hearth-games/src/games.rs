@@ -107,6 +107,8 @@ pub struct Launch<'a> {
     pub picture: PictureSettings,
     /// Whether the game may make controllers vibrate.
     pub vibration: bool,
+    /// The raw power of the GPU in billions of operations a second, if known.
+    pub gpu_power: Option<u32>,
 }
 
 /// A game unit found by [`Games::recover`].
@@ -194,6 +196,7 @@ impl Games {
             save_dir,
             picture,
             vibration,
+            gpu_power,
         } = launch;
         if !engine.systems().contains(&system) {
             return Err(Error::UnsupportedSystem {
@@ -241,6 +244,7 @@ impl Games {
                 save_dir,
                 picture,
                 vibration,
+                gpu_power,
             }),
             game,
             profile,

@@ -186,9 +186,12 @@ impl Library {
             );
             kept += kept_here;
             copied = start.saturating_add(candidate.size());
-            let not_imported = |reason| NotImported {
-                file: candidate.file_name(),
-                reason,
+            let not_imported = |reason| {
+                warn!(?reason, "a game was not imported");
+                NotImported {
+                    file: candidate.file_name(),
+                    reason,
+                }
             };
             // A read error does not tell a damaged file from a drive that went: the shell
             // has the time to report the removal, once for files that fail in a row.

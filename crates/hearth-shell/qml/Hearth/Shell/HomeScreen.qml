@@ -3,7 +3,7 @@ import Hearth.Design
 import Hearth.Shell
 
 // What the primary output shows: the recent row, the library, Settings, the
-// installer, the first boot, Import, Profiles or a page of the options of a
+// installer, the first boot, Add, Import, Profiles or a page of the options of a
 // game, and the panel and dialogs over them. A launch stays on home: the
 // chosen tile keeps its place.
 WindowContent {
@@ -21,6 +21,8 @@ WindowContent {
             return `first boot, ${firstBoot.page}`;
         if (shell.installerOpen)
             return `installer, step ${shell.installerStep}`;
+        if (shell.addOpen)
+            return shell.transfersOpen ? "transfers" : "add";
         if (shell.importOpen)
             return `import, step ${shell.importStep}`;
         if (shell.profilesOpen)
@@ -40,8 +42,8 @@ WindowContent {
             return "settings";
         }
     }
-    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
-    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
+    readonly property bool takesFocus: [Shell.Home, Shell.SettingsScreen, Shell.InstallerScreen, Shell.FirstBoot, Shell.AddScreen, Shell.ImportScreen, Shell.ProfilesScreen].includes(shell.screen) && showsFocus
+    readonly property bool recentOpen: !shell.libraryOpen && !shell.settingsOpen && !setupOpen && !shell.addOpen && !shell.importOpen && !shell.profilesOpen && !gamePageOpen
     readonly property bool libraryOpen: shell.libraryOpen && !gamePageOpen
     // Whether a page of the options panel is open over home.
     readonly property bool gamePageOpen: shell.detailsOpen || shell.buttonsOpen
@@ -210,6 +212,17 @@ WindowContent {
                 visible: root.shell.installerOpen
             }
 
+            AddView {
+                id: addView
+
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                active: root.takesFocus && root.shell.addOpen
+                showsFocus: root.showsFocus
+                visible: root.shell.addOpen
+            }
+
             ImportView {
                 id: importView
 
@@ -266,7 +279,7 @@ WindowContent {
                 }
 
                 UiText {
-                    visible: !root.recentOpen && !root.stageOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
+                    visible: !root.recentOpen && !root.stageOpen && !root.shell.addOpen && !root.shell.importOpen && (!root.setupOpen || firstBoot.picturesOpen)
                     metrics: metrics
                     textStyle: UiText.Title
                     text: {
@@ -357,6 +370,8 @@ WindowContent {
                         return root.updateOpen ? updateStage.hints : resetStage.hints;
                     if (root.settingsOpen)
                         return settings.hints;
+                    if (root.shell.addOpen)
+                        return addView.hints;
                     if (root.shell.importOpen)
                         return importView.hints;
                     if (root.shell.profilesOpen)
