@@ -56,9 +56,9 @@ use crate::state::{
     ControllerEvent, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited, Effect,
     GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level,
     Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
-    NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
-    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
-    SystemButton, TextSubject, UpdateStep, Warning,
+    NoticeTone, OnlineSearch, Origin, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
+    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step,
+    Stop, Subject, SystemButton, TextSubject, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
@@ -681,6 +681,9 @@ impl ShellController {
             Effect::HistoryChanged => return self.history_changed(),
             Effect::LookForUpdate { drive, mounts } => {
                 return self.ask_updates(updates::Command::Look { drive, mounts });
+            }
+            Effect::LookForUpdateOnline => {
+                return self.ask_updates(updates::Command::LookOnline);
             }
             Effect::ApplyUpdate(update) => {
                 return self.ask_updates(updates::Command::Apply(update));
@@ -1764,6 +1767,14 @@ impl ShellController {
         self.view.update.damaged
     }
 
+    pub(crate) fn update_online(&self) -> bool {
+        self.view.update.online
+    }
+
+    pub(crate) fn update_search(&self) -> ffi::UpdateSearch {
+        self.view.update.search
+    }
+
     pub(crate) fn update_end(&self) -> ffi::UpdateEnd {
         self.view.update.end
     }
@@ -2355,6 +2366,8 @@ struct UpdateView {
     end: ffi::UpdateEnd,
     needs_charger: bool,
     damaged: bool,
+    online: bool,
+    search: ffi::UpdateSearch,
 }
 
 impl UpdateView {
@@ -2375,12 +2388,20 @@ impl UpdateView {
                 Progress::Ready { .. } => ffi::UpdateEnd::ReadyToRestart,
                 Progress::Stopped { stop, .. } => match stop {
                     Stop::DriveRemoved => ffi::UpdateEnd::UpdateDriveRemoved,
+                    Stop::NotDownloaded => ffi::UpdateEnd::UpdateNotDownloaded,
                     Stop::Failed(Failure::Damaged) => ffi::UpdateEnd::UpdateFilesDamaged,
                     Stop::Failed(Failure::NotWritten) => ffi::UpdateEnd::UpdateNotWritten,
                 },
             },
             needs_charger: shell.update_needs_charger(),
             damaged: update.damaged(),
+            online: shell.update_origin() == Some(Origin::Online),
+            search: match shell.online_search() {
+                None => ffi::UpdateSearch::NoUpdateSearch,
+                Some(OnlineSearch::Searching) => ffi::UpdateSearch::SearchingUpdate,
+                Some(OnlineSearch::UpToDate) => ffi::UpdateSearch::NoNewerUpdate,
+                Some(OnlineSearch::Unanswered) => ffi::UpdateSearch::UpdateSearchFailed,
+            },
         }
     }
 }

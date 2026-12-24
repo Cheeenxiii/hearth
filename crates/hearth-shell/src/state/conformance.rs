@@ -62,7 +62,7 @@ use crate::library::tests::{library, library_with_buttons};
 use crate::profiles::Player;
 use crate::profiles::tests::{players, profile};
 use crate::settings::{ScreenOff, SleepAfter, SleepAfterOnTv, UiScale};
-use crate::updates::{self, Failure, Update};
+use crate::updates::{self, Failure};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
@@ -243,8 +243,8 @@ struct Plan {
     /// Whether the only controller goes and comes back, and gamepads are
     /// paired meanwhile.
     controllers: bool,
-    /// Whether the console has a port for a cable and a Wi-Fi adapter, with
-    /// networks in range.
+    /// Whether the console has a port for a cable, which has an update to offer
+    /// if the drives do, or else a Wi-Fi adapter too, with networks in range.
     networks: bool,
     /// Whether the console has a Bluetooth adapter, with devices to pair, and a
     /// battery.
@@ -282,7 +282,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 39] = [
+const PLANS: [Plan; 40] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -674,6 +674,45 @@ const PLANS: [Plan; 39] = [
         timers: ATTENDED,
         controllers: false,
         networks: false,
+        bluetooth: false,
+        discs: false,
+    },
+    // Over an update online, beside those of the drives.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            Start {
+                path: &UPDATE_WITH_PORT,
+                node: UPDATE_NONE,
+                game_open: false,
+            },
+            Start {
+                path: &UPDATE_ONLINE,
+                node: UPDATE_FOUND,
+                game_open: false,
+            },
+            Start {
+                path: &UPDATE_DOWNLOADS,
+                node: UPDATE_APPLYING,
+                game_open: false,
+            },
+        ],
+        depth: 4,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: true,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: true,
+        timers: ATTENDED,
+        controllers: false,
+        networks: true,
         bluetooth: false,
         discs: false,
     },
@@ -1480,6 +1519,23 @@ const UPDATE_OFFERED: [Symbol; UPDATE_AWAITED.len() + 1] = then(UPDATE_AWAITED, 
 const UPDATE_APPLIES: [Symbol; UPDATE_OFFERED.len() + 1] = then(UPDATE_OFFERED, [Symbol::A]);
 const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
+/// The stage of the update on a console with a port for a cable, which has one
+/// more section.
+const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 7] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::A,
+    ],
+);
+const UPDATE_ONLINE: [Symbol; UPDATE_WITH_PORT.len() + 2] =
+    then(UPDATE_WITH_PORT, [Symbol::Cable, Symbol::OnlineAnswer]);
+const UPDATE_DOWNLOADS: [Symbol; UPDATE_ONLINE.len() + 1] = then(UPDATE_ONLINE, [Symbol::A]);
 const UPDATE_SUSPENDED: [Symbol; SUSPENDED.len() + UPDATE_APPLIES.len()] =
     then(SUSPENDED, UPDATE_APPLIES);
 /// The most drives connected at once.
@@ -2967,6 +3023,8 @@ struct Expect<'a> {
     drives: usize,
     /// Whether the drive that a removal takes is the one the node reads.
     read_drive: bool,
+    /// Whether the update offered comes from the network.
+    read_network: bool,
     /// Whether a drive holds games.
     drive_with_games: bool,
     copying: bool,
@@ -3115,6 +3173,7 @@ impl Expect<'_> {
             "drive-mounted" => self.drives > 0,
             "several-drives" => self.drives.max(self.disks) > 1,
             "read-drive" => self.read_drive,
+            "read-network" => self.read_network,
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
             "no-games" => self.games == 0,
@@ -3813,8 +3872,10 @@ struct World {
     battery_answered: bool,
     /// Whether each drive holds an update.
     updates: bool,
-    /// The drive an update is applied from.
-    updating: Option<DriveId>,
+    /// Whether an update is looked for online.
+    looks_online: bool,
+    /// Where the update applied comes from.
+    updating: Option<Origin>,
     update_ready: bool,
     /// What the shell asked of the system last, until it answers.
     request: Option<Asked>,
@@ -3968,7 +4029,13 @@ impl World {
                     };
                     self.configured = Some((*serial, configuration));
                 }
-                Effect::ApplyUpdate(update) => self.updating = Some(update.drive),
+                Effect::LookForUpdateOnline => self.looks_online = true,
+                Effect::ApplyUpdate(update) => {
+                    self.updating = Some(match update.source {
+                        updates::Source::Drive { drive, .. } => Origin::Drive(drive),
+                        updates::Source::Online => Origin::Online,
+                    });
+                }
                 Effect::ReadTimeZones => self.question = Some(Question::TimeZones),
                 Effect::ReadClock => self.question = Some(Question::Clock),
                 Effect::SetClock(ClockCommand::SetTimeZone(id)) => {
@@ -4051,6 +4118,10 @@ enum Symbol {
     StorageFull,
     UpdateReady,
     UpdateStopped,
+    /// A cable connects the console to a network, or no longer does.
+    Cable,
+    /// The look for an update online finds one.
+    OnlineAnswer,
     Installed,
     InstallFailed,
     /// The only controller goes.
@@ -4097,7 +4168,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 56] = [
+const SYMBOLS: [Symbol; 58] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -4139,6 +4210,8 @@ const SYMBOLS: [Symbol; 56] = [
     Symbol::StorageFull,
     Symbol::UpdateReady,
     Symbol::UpdateStopped,
+    Symbol::Cable,
+    Symbol::OnlineAnswer,
     Symbol::Installed,
     Symbol::InstallFailed,
     Symbol::ControllerGone,
@@ -4220,7 +4293,10 @@ impl State {
     fn world_key(&self) -> World {
         let mut world = self.world.clone();
         world.copying = world.copying.and_then(|drive| self.place(drive));
-        world.updating = world.updating.and_then(|drive| self.place(drive));
+        world.updating = world.updating.and_then(|origin| match origin {
+            Origin::Drive(drive) => self.place(drive).map(Origin::Drive),
+            Origin::Online => Some(origin),
+        });
         let removed = self.on_stack(IMPORT_DRIVE_REMOVED);
         for (id, drive) in (0..).map(DriveId).zip(world.drives.iter_mut().flatten()) {
             drive.id = id;
@@ -4517,6 +4593,7 @@ impl State {
             read_drive: self
                 .first_drive()
                 .is_some_and(|drive| Some(drive) == self.read_drive()),
+            read_network: self.offered() == Some(Origin::Online),
             drive_with_games: self
                 .world
                 .drives
@@ -4605,19 +4682,28 @@ impl State {
         Some(self.world.drives.as_ref()?.first()?.id)
     }
 
+    /// Where the update that the stage offers comes from.
+    fn offered(&self) -> Option<Origin> {
+        match self.shell.settings_screen().place() {
+            Place::UpdateStage {
+                step: UpdateStep::Found(origin),
+                ..
+            } if self.on_stack(UPDATE_FOUND) => Some(origin),
+            _ => None,
+        }
+    }
+
     /// The drive that the state of the update or of the import reads, or
     /// copied from.
     fn read_drive(&self) -> Option<DriveId> {
-        if self.on_stack(UPDATE_FOUND)
-            && let Place::UpdateStage {
-                step: UpdateStep::Found(drive),
-                ..
-            } = self.shell.settings_screen().place()
-        {
-            return Some(drive);
-        }
-        if self.on_stack(UPDATE_APPLYING) {
-            return self.world.updating;
+        let applied = self
+            .world
+            .updating
+            .filter(|_| self.on_stack(UPDATE_APPLYING));
+        match self.offered().or(applied) {
+            Some(Origin::Drive(drive)) => return Some(drive),
+            Some(Origin::Online) => return None,
+            None => {}
         }
         if self.on_stack(IMPORT_STORAGE_FULL) {
             return self.shell.import().outcome().map(|ended| ended.drive());
@@ -4672,11 +4758,11 @@ impl State {
             } else if let Effect::LookForUpdate { drive, .. } = effect
                 && self.world.updates
             {
-                self.handle(Input::Update(updates::Report::Found(Update {
+                self.handle(Input::Update(updates::Report::Found {
                     drive: *drive,
                     version: UPDATE.into(),
-                    source: PathBuf::new(),
-                })));
+                    directory: PathBuf::new(),
+                }));
             }
         }
         if let Some(foreground) = self.world.requested.take() {
@@ -5376,6 +5462,8 @@ impl State {
             | Symbol::StorageFull
             | Symbol::UpdateReady
             | Symbol::UpdateStopped
+            | Symbol::Cable
+            | Symbol::OnlineAnswer
             | Symbol::Installed
             | Symbol::InstallFailed
                 if asleep || self.shell.screen == Screen::ShuttingDown =>
@@ -5423,7 +5511,7 @@ impl State {
                 if copied {
                     self.copy_ends(ImportEnd::Interrupted(Interruption::DriveRemoved));
                 }
-                if self.world.updating == Some(gone) {
+                if self.world.updating == Some(Origin::Drive(gone)) {
                     self.update_ends(updates::Report::Stopped(Failure::NotWritten));
                 }
                 return Some(if copied && !self.on_stack(IMPORT_COPY) {
@@ -5445,6 +5533,36 @@ impl State {
                 self.world.updating?;
                 self.update_ends(updates::Report::Stopped(Failure::Damaged));
                 return Some(Happening::Event(&["update-stopped"]));
+            }
+            Symbol::Cable if !self.world.updates => return None,
+            Symbol::Cable => {
+                let wired = self.world.network.as_mut()?.wired.as_mut()?;
+                let connects = wired.link != WiredLink::Connected;
+                wired.link = if connects {
+                    WiredLink::Connected
+                } else {
+                    WiredLink::Unplugged
+                };
+                let offers = self.offered() == Some(Origin::Online);
+                self.report_networks();
+                return Some(if offers && !connects {
+                    Happening::Event(&["network-lost"])
+                } else {
+                    Happening::Unseen
+                });
+            }
+            Symbol::OnlineAnswer => {
+                if !std::mem::take(&mut self.world.looks_online) {
+                    return None;
+                }
+                let newer = updates::Online::Newer(UPDATE.into());
+                self.handle(Input::Update(updates::Report::Online(newer)));
+                self.end_spinner();
+                return Some(if self.offered() == Some(Origin::Online) {
+                    Happening::Event(&["update-found"])
+                } else {
+                    Happening::Unseen
+                });
             }
             Symbol::Installed | Symbol::InstallFailed => {
                 if !self.shell.installing() {
@@ -5946,6 +6064,10 @@ fn walk(
         shell.handle(0, Input::Keyboard(KEYBOARD));
     }
     let network = plan.networks.then(networks).transpose()?;
+    let network = network.map(|state| wireless::State {
+        wifi: state.wifi.filter(|_| !plan.updates),
+        ..state
+    });
     if let Some(state) = &network {
         shell.handle(
             0,
@@ -5986,6 +6108,7 @@ fn walk(
             options: plan.options,
             battery_critical: plan.battery.then_some(false),
             updates: plan.updates,
+            looks_online: false,
             controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
             network,
             bluetooth: plan.bluetooth.then(|| Radio {

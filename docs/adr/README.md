@@ -31,7 +31,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0025](0025-navigation-graph-tooling.md) | Navigation graph tooling: Python for the generator and the static checker | accepted |
 | [0026](0026-display-switching-without-dialogs.md) | Display switching without dialogs | accepted, amended by 0047 |
 | [0027](0027-verified-system-in-two-slots.md) | The system is a verified image in one of two fixed slots | accepted |
-| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted |
+| [0028](0028-updates-and-installation-by-systemd.md) | systemd-sysupdate and systemd-repart write the disk, the shell drives them | accepted, extended by 0049 |
 | [0029](0029-player-profiles.md) | Player profiles: saves in a directory per profile, play history in the library database | accepted, amended by 0041 and 0046 |
 | [0030](0030-interface-translations.md) | Interface translations with Qt Linguist, following the system locale | accepted |
 | [0031](0031-games-of-several-files.md) | Games of several files: a directory per game, one id over its data, copies that resume | accepted, amended by 0041 |
@@ -52,3 +52,4 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 | [0046](0046-saves-and-profiles-across-consoles.md) | Saves and profiles that another console recognises | accepted |
 | [0047](0047-a-phone-as-second-screen.md) | A phone, a tablet or a laptop as the second screen | accepted |
 | [0048](0048-what-a-machine-can-run.md) | What a machine can run is read from its drivers, then measured in play | accepted |
+| [0049](0049-updates-over-the-network.md) | Updates over the network come from the latest release, by the path of the USB drive | accepted |

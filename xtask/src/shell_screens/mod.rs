@@ -61,7 +61,7 @@ use anyhow::{Context, Result, bail};
 
 use hearth_test_inputplumber::{DisplayDevice, FakeInputPlumber, FakeUPower, SystemBus};
 use hearth_test_localed::FakeLocaled;
-use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Updates, Writing};
+use hearth_test_sysupdate::{DAMAGED, FakeSysupdate, Network, Updates, Writing};
 use hearth_test_timedated::FakeTimedated;
 use hearth_test_udisks::{FakeDrive, FakeUdisks};
 
@@ -223,6 +223,7 @@ pub fn run(args: &Args) -> Result<()> {
         bus.address(),
         Updates {
             newer: Some(NEXT_VERSION),
+            online: Network::Holds(NEXT_VERSION),
             writing: Writing::Waits(42),
             ..Updates::default()
         },

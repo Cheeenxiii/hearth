@@ -3056,7 +3056,7 @@ menu = "open"
 [[node.action]]
 button = "event:update-found"
 target = "Update (found)"
-effect = "a drive that is connected holds an update"
+effect = "a drive that is connected, or the network, has an update"
 hint = ""
 
 [[node]]
@@ -3099,6 +3099,17 @@ when = "read-drive, other-update"
 target = "Update (found)"
 effect = "the update of another drive"
 hint = ""
+[[node.action]]
+button = "event:network-lost"
+when = "read-network, not update-found"
+target = "Update (none)"
+hint = ""
+[[node.action]]
+button = "event:network-lost"
+when = "read-network, update-found"
+target = "Update (found)"
+effect = "the update of a drive"
+hint = ""
 
 [[node]]
 id = "Update (applying)"
@@ -3118,7 +3129,7 @@ hint = ""
 [[node.action]]
 button = "event:update-stopped"
 target = "Update (stopped)"
-effect = "a verification or write error"
+effect = "a verification or write error, or a download cut short"
 hint = ""
 [[node.action]]
 button = "event:drive-removed"

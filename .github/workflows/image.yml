@@ -340,6 +340,10 @@ jobs:
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         run: target/debug/xtask vm --twin tv-1080p --scenario update --label update --update out/update --payload out/payload --timeout 300
 
+      - name: Update downloaded from the latest release
+        if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
+        run: target/debug/xtask vm --twin tv-1080p --scenario online-update --label online-update --update out/update --payload out/payload --timeout 300
+
       - name: Upload VM results
         if: ${{ !cancelled() && steps.payload.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

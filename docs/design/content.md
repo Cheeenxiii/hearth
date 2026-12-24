@@ -319,7 +319,7 @@ Each page in this section returns to its row with B. A list page (language, time
 | Row | Control | Description | Milestone | Owner |
 |---|---|---|---|---|
 | *Software* (section) | | | | |
-| System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update from a USB drive." | M2 | systemd-sysupdate |
+| System update `caret-right` | Opens [the stage of the update](lifecycle.md#update), on the step it is at | "Update online or from a USB drive." | M2, online M7 | systemd-sysupdate |
 | About `caret-right` | [About](#about) | — | M1 | — |
 | Factory reset `caret-right` | Page, [lifecycle.md](lifecycle.md#factory-reset) | "Erases games, profiles, saves and settings." | M2 | `/var` reset |
 

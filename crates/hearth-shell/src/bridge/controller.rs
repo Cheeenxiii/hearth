@@ -582,6 +582,16 @@ pub mod ffi {
         UpdateStageStopped,
     }
 
+    /// What the look for an update online came to.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum UpdateSearch {
+        NoUpdateSearch,
+        SearchingUpdate,
+        NoNewerUpdate,
+        UpdateSearchFailed,
+    }
+
     /// How the last update ended.
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -589,6 +599,7 @@ pub mod ffi {
         NoEnd,
         ReadyToRestart,
         UpdateDriveRemoved,
+        UpdateNotDownloaded,
         UpdateFilesDamaged,
         UpdateNotWritten,
     }
@@ -812,6 +823,8 @@ pub mod ffi {
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
         #[qproperty(bool, update_needs_charger, READ = update_needs_charger, NOTIFY = update_changed)]
         #[qproperty(bool, update_damaged, READ = update_damaged, NOTIFY = update_changed)]
+        #[qproperty(bool, update_online, READ = update_online, NOTIFY = update_changed)]
+        #[qproperty(UpdateSearch, update_search, READ = update_search, NOTIFY = update_changed)]
         #[qproperty(UpdateEnd, update_end, READ = update_end, NOTIFY = update_changed)]
         #[qproperty(SettingsSection, settings_section, READ = settings_section, NOTIFY = settings_section_changed)]
         #[qproperty(QList_i32, settings_rows, READ = settings_rows, NOTIFY = settings_rows_changed)]
@@ -1200,6 +1213,9 @@ pub mod ffi {
         fn update_needs_charger(self: &ShellController) -> bool;
         /// Whether the only update there is, on a drive, is damaged.
         fn update_damaged(self: &ShellController) -> bool;
+        /// Whether the update offered or being applied comes from the network.
+        fn update_online(self: &ShellController) -> bool;
+        fn update_search(self: &ShellController) -> UpdateSearch;
         fn update_end(self: &ShellController) -> UpdateEnd;
         /// The section whose rows show.
         fn settings_section(self: &ShellController) -> SettingsSection;

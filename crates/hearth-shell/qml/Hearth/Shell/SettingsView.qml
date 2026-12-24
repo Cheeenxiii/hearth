@@ -267,7 +267,7 @@ Item {
         case Shell.ReducedMotionRow:
             return qsTr("Replaces movement with short fades.");
         case Shell.SystemUpdateRow:
-            return qsTr("Update from a USB drive.");
+            return qsTr("Update online or from a USB drive.");
         case Shell.FactoryResetRow:
             return qsTr("Erases games, profiles, saves and settings.");
         default:

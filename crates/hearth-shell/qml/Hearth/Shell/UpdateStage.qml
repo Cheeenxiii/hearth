@@ -12,6 +12,20 @@ StageTemplate {
     readonly property int step: shell.updateStep
     readonly property string version: shell.updateVersion
     readonly property int end: shell.updateEnd
+    readonly property string search: {
+        if (step !== Shell.UpdateStageWaiting)
+            return "";
+        switch (shell.updateSearch) {
+        case Shell.SearchingUpdate:
+            return qsTr("Looking for an update online…");
+        case Shell.NoNewerUpdate:
+            return qsTr("This console is up to date.");
+        case Shell.UpdateSearchFailed:
+            return qsTr("The console couldn't look for an update online. Try again later.");
+        default:
+            return "";
+        }
+    }
     readonly property var labels: {
         switch (step) {
         case Shell.UpdateStageFound:
@@ -48,7 +62,14 @@ StageTemplate {
         case Shell.UpdateStageWaiting:
             return "usb";
         case Shell.UpdateStageStopped:
-            return end === Shell.UpdateNotWritten ? "hard-drive" : "usb";
+            switch (end) {
+            case Shell.UpdateNotDownloaded:
+                return "network";
+            case Shell.UpdateNotWritten:
+                return "hard-drive";
+            default:
+                return "usb";
+            }
         default:
             return "";
         }
@@ -75,13 +96,20 @@ StageTemplate {
             //: %1 is the version of the system of the console.
             return qsTr("Plug in a USB drive that holds an update. This console has version %1.").arg(shell.consoleVersion);
         case Shell.UpdateStageApplying:
-            return qsTr("Keep the USB drive connected until the update is ready.");
+            return shell.updateOnline ? qsTr("Keep the console connected to the network until the update is ready.") : qsTr("Keep the USB drive connected until the update is ready.");
         case Shell.UpdateStageReady:
             //: %1 is the version of the system that the update brings.
             return qsTr("Restart to finish. The console restarts with version %1.").arg(version);
         case Shell.UpdateStageStopped:
             return Strings.updateEnd(end);
         default:
+            if (shell.updateOnline) {
+                if (shell.consoleVersion === "")
+                    //: %1 is the version of the system that the update brings.
+                    return qsTr("Version %1 is available online. Games, saves and settings are kept.").arg(version);
+                //: %1 is the version of the system that the update brings, %2 that of the console.
+                return qsTr("Version %1 is available online. This console has version %2. Games, saves and settings are kept.").arg(version).arg(shell.consoleVersion);
+            }
             if (shell.consoleVersion === "")
                 //: %1 is the version of the system that the update brings.
                 return qsTr("Version %1 is on the USB drive. Games, saves and settings are kept.").arg(version);
@@ -100,6 +128,31 @@ StageTemplate {
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         spacing: root.metrics.space3
+
+        Row {
+            width: parent.width
+            visible: root.search !== ""
+            spacing: root.metrics.iconGap
+
+            Spinner {
+                id: spinner
+
+                visible: root.shell.updateSearch === Shell.SearchingUpdate
+                metrics: root.metrics
+                size: root.metrics.iconRow
+                color: Tokens.textTertiary
+            }
+
+            UiText {
+                // Its first line is level with the spinner.
+                topPadding: (spinner.height - root.metrics.bodyLine) / 2
+                width: parent.width - (spinner.visible ? spinner.width + parent.spacing : 0)
+                metrics: root.metrics
+                color: Tokens.textSecondary
+                wrapMode: Text.Wrap
+                text: root.search
+            }
+        }
 
         ProgressBar {
             width: parent.width

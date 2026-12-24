@@ -812,7 +812,7 @@ def update_state(name, fresh, *actions, **kw):
 
 UPDATE_FLOW = [
     update_state("none", "none",
-                 event("update-found", "Update (found)", effect="a drive that is connected holds an update")),
+                 event("update-found", "Update (found)", effect="a drive that is connected, or the network, has an update")),
     update_state("found", "primary-action",
                  accept("button:Update", "Update", "Update (applying)", when="not battery-low"),
                  accept("button:Update", "Update", when="battery-low",
@@ -821,10 +821,13 @@ UPDATE_FLOW = [
                  event("drive-removed", "Update (none)", when="read-drive, not other-update"),
                  event("drive-removed", "Update (found)", when="read-drive, other-update",
                        effect="the update of another drive"),
+                 event("network-lost", "Update (none)", when="read-network, not update-found"),
+                 event("network-lost", "Update (found)", when="read-network, update-found",
+                       effect="the update of a drive"),
                  back_hint="Later"),
     update_state("applying", "none",
                  event("update-ready", "Update (ready)"),
-                 event("update-stopped", "Update (stopped)", effect="a verification or write error"),
+                 event("update-stopped", "Update (stopped)", effect="a verification or write error, or a download cut short"),
                  event("drive-removed", "Update (stopped)", when="read-drive")),
     update_state("ready", "primary-action",
                  *held(request("button:Restart", "Restart", "restart", "not write-in-progress")),

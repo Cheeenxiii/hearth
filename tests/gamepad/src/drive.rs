@@ -19,6 +19,7 @@ const SHELL_READY: Event = shell("ready");
 const DRIVE_READ: Event = shell("USB drive read");
 const IMPORT_FINISHED: Event = shell("import finished");
 const UPDATE_FOUND: Event = shell("an update is on the USB drive");
+const UPDATE_ONLINE: Event = shell("an update is online");
 const UPDATE_READY: Event = shell("the update is ready");
 const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
@@ -417,9 +418,27 @@ impl Driver {
 
     /// From home, applies the update on the USB drive from Settings.
     pub fn apply_update(&mut self) -> Result<()> {
+        self.open_update()?;
+        self.accept_update()
+    }
+
+    /// From home, has Settings look for an update online, and applies it.
+    pub fn apply_update_online(&mut self) -> Result<()> {
+        self.open_update()?;
+        self.wait(&[UPDATE_ONLINE])?;
+        self.capture("update-online")?;
+        self.accept_update()
+    }
+
+    /// From home: System update in Settings, over Factory reset and About.
+    fn open_update(&mut self) -> Result<()> {
         self.open_system_settings()?;
-        // Over Factory reset and About: System update, then Update on its stage.
-        self.press_all(&[Press::Up, Press::Up, Press::A, Press::A])?;
+        self.press_all(&[Press::Up, Press::Up, Press::A])
+    }
+
+    /// Update on its stage, until it is ready.
+    fn accept_update(&mut self) -> Result<()> {
+        self.controller.press(Press::A)?;
         println!("waiting for: {}", UPDATE_READY.message);
         self.journal.wait(&[UPDATE_READY], UPDATE_TIMEOUT)
     }

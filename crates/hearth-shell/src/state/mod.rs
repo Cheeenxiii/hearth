@@ -107,7 +107,7 @@ pub use notices::{
 pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
 pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
-pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
+pub use update::{OnlineSearch, Origin, Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -532,6 +532,9 @@ pub enum Effect {
         drive: DriveId,
         mounts: Vec<PathBuf>,
     },
+    /// Looks for an update of the system on the network; `Input::Update`
+    /// answers.
+    LookForUpdateOnline,
     ApplyUpdate(Update),
     Bluetooth(bluetooth::Command),
     Network(wireless::Command),
@@ -2165,6 +2168,7 @@ impl Shell {
             self.networks
                 .next_deadline_ms(self.now_ms)
                 .filter(|_| self.sleep != Sleep::Asleep),
+            self.update.next_deadline_ms(),
             self.pairing_deadline_ms(),
             self.saves
                 .due_ms()
@@ -2250,6 +2254,7 @@ impl Shell {
             effects.extend(self.answer_text(None));
         }
         effects.extend(self.follow_networks());
+        effects.extend(self.follow_update_online());
         effects.extend(self.follow_devices());
         effects.extend(self.follow_radios());
         effects.extend(self.let_go());

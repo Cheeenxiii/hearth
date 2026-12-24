@@ -185,20 +185,23 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 ## Update
 
-System update from a USB drive (M2), the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Updates over the network join it in M7 and are not specified yet. systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
+System update from a USB drive (M2), the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Beside it, once the console is connected, the stage also looks for the latest release online (M7, [ADR 0049](../adr/0049-updates-over-the-network.md)). systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
 
-**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The row opens the stage on the step the update is at: Applying while one is applied, Ready once it waits for the restart, Stopped until the player has seen why the last one ended, Found when a USB drive mounted by udisks2 holds an update newer than the running version, otherwise Waiting. With several such drives, Found offers the update of the one connected last. Inserting the drive never opens the stage: it shows only a notice, but the stage in Waiting goes to Found ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
+**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The row opens the stage on the step the update is at: Applying while one is applied, Ready once it waits for the restart, Stopped until the player has seen why the last one ended, Found when a USB drive mounted by udisks2 holds an update newer than the running version, otherwise Waiting. With several such drives, Found offers the update of the one connected last. While the stage is in Waiting and the console is connected, by cable or Wi-Fi, it looks online: each time it opens, and when the console connects under it. It never looks by itself otherwise, nor a second time after an answer, and says nothing of a network that the console does not have. Inserting the drive never opens the stage: it shows only a notice, but the stage in Waiting goes to Found ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
 
 **Template.** T4 Stage for every state, on the primary output. No step indicator.
 
 | State | Title | Body | Control group | Hints |
 |---|---|---|---|---|
-| Waiting | "System update", `usb` icon | "Plug in a USB drive that holds an update. This console has version <current>." When the only update there is, on a drive, is damaged: "The update on this USB drive is damaged. This console is unchanged." | None | B Back |
+| Waiting | "System update", `usb` icon | "Plug in a USB drive that holds an update. This console has version <current>." When the only update there is, on a drive, is damaged: "The update on this USB drive is damaged. This console is unchanged." | None, or what the look online came to, in `textSecondary`: `Spinner` for at least 500 ms and "Looking for an update online…"; "This console is up to date."; "The console couldn't look for an update online. Try again later." | B Back |
+| Found, online | "System update" | "Version <new> is available online. This console has version <current>. Games, saves and settings are kept." | as Found | B Later, A Update |
 | Found | "System update" | "Version <new> is on the USB drive. This console has version <current>. Games, saves and settings are kept." | Buttons "Update" (focused) and "Later" | B Later, A Update |
 | Found, battery low (under 30 % and not charging) | "System update" | as Found | "Update" greyed in `textDisabled`, still focusable, with the line "Connect the charger to update." in `textSecondary` beneath it; A on it shows the notice "Connect the charger to update"; it stays focused ([Unavailable elements](navigation.md#within-a-screen)) | B Later, A Update |
 | Applying | "Updating" | "Keep the USB drive connected until the update is ready." | Progress bar with the percentage beneath, in tabular figures | B Back |
+| Applying, online | "Updating" | "Keep the console connected to the network until the update is ready." | as Applying | B Back |
 | Ready | "Update ready" | "Restart to finish. The console restarts with version <new>." With a game open, a second paragraph: "Restarting closes <title>. Progress since the game's last save will be lost." | Buttons "Restart" (focused) and "Later" | B Later, A Restart |
 | Stopped, drive removed | `usb`, "Update stopped" | "The USB drive was removed. This console is unchanged." | Button "OK" (focused) | B OK |
+| Stopped, online | `network`, "Update stopped" | "The update couldn't be downloaded. This console is unchanged." | Button "OK" (focused) | B OK |
 | Stopped, damaged update | `usb`, "Update stopped" | "The update on this USB drive is damaged. This console is unchanged." | Button "OK" (focused) | B OK |
 | Stopped, write failure | `hard-drive`, "Update stopped" | "The update couldn't be written. This console is unchanged." | Button "OK" (focused) | B OK |
 
@@ -208,12 +211,13 @@ System update from a USB drive (M2), the reference path, which never needs a net
 |---|---|---|---|
 | Found | Update | Applying | record version <new> in `/var/lib/hearth/update.toml`; start the sysupdate job for the drive's version; take the sleep block inhibitor |
 | Found | Later, B | the screen that opened the update | |
-| Waiting | a drive holds an update | Found | |
+| Waiting | a drive holds an update, or the look online finds one | Found | |
+| Found, online | the console is no longer connected | Waiting, or Found with the update of a drive | as for a drive removed |
 | Found | drive removed | Waiting, or Found with the update of another drive | an A pressed within 500 ms does nothing: it was meant for the update that went |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update opens Applying again |
 | Applying | job done | Ready, replacing Applying, while Applying is on the stack; otherwise the notice "The system update is ready: restart to finish" (Info class, 6 s) | the record of version <new> says that it is ready; release the inhibitor |
-| Applying | drive removed, verification or write error | Stopped, replacing Applying, while Applying is on the stack. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and Settings > System > System update opens Stopped, until the player closes it or a drive brings another update, damaged or not; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
+| Applying | drive removed, connection lost, verification or write error | Stopped, replacing Applying, while Applying is on the stack. Otherwise the notice "The system update stopped, and this console is unchanged" (Failure class, 6 s) and Settings > System > System update opens Stopped, until the player closes it or a drive brings another update, damaged or not; Stopped never opens over a game or another screen | the inactive slot is left unused; release the inhibitor |
 | Ready | Restart | [Power off and restart](#power-off-and-restart) | request logind `Reboot`; [greyed](navigation.md#within-a-screen) during a write ([Power off and restart](#power-off-and-restart)) |
 | Ready | Later, B | the screen that opened the update | the new version starts at the next restart or power on; Settings > System > System update opens Ready again (with its warning about an open game) |
 | Stopped | OK, B | the screen that opened the update | |

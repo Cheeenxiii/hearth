@@ -11,8 +11,8 @@ use serde_json::json;
 use super::ResultsDir;
 use super::guest::{Credential, PAYLOAD_MOUNT_TAG, RESULTS_MOUNT_TAG};
 use super::output::Output;
-use super::sound;
 use super::twin::Dmi;
+use super::{release, sound};
 use crate::run_command;
 
 pub const QEMU: &str = "qemu-system-x86_64";
@@ -131,6 +131,9 @@ pub struct Config<'a> {
     pub bluetooth: Option<&'a Path>,
     /// Whether a cable leads to a network, which goes no further than its own addresses.
     pub cable: bool,
+    /// What answers on that network in place of the server of the releases: a command, run
+    /// for each connection.
+    pub release: Option<&'a str>,
     /// Whether the machine has a keyboard, on its PS/2 port.
     pub keyboard: bool,
     pub dmi: Option<&'a Dmi>,
@@ -234,7 +237,11 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
     }
     push("-nic", "none".to_owned());
     if config.cable {
-        push("-netdev", "user,id=cable,restrict=on".to_owned());
+        let server = config.release.map_or_else(String::new, |command| {
+            let address = release::ADDRESS;
+            format!(",guestfwd=tcp:{address}:443-cmd:{}", escape(command))
+        });
+        push("-netdev", format!("user,id=cable,restrict=on{server}"));
         push("-device", "virtio-net-pci,netdev=cable,romfile=".to_owned());
     }
     push(
@@ -425,6 +432,7 @@ mod tests {
             usb_drive: None,
             bluetooth: None,
             cable: false,
+            release: None,
             keyboard: true,
             dmi: Some(&dmi),
             guest_cid: 1234,
@@ -526,7 +534,8 @@ mod tests {
             payload: None,
             usb_drive: None,
             bluetooth: None,
-            cable: false,
+            cable: true,
+            release: Some("serve '/a,b'"),
             keyboard: true,
             dmi: None,
             guest_cid: 3,
@@ -544,10 +553,15 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "-no-reboot"));
         assert_eq!(option_values(&args, "-d"), ["cpu_reset"]);
         assert_eq!(
+            option_values(&args, "-netdev"),
+            ["user,id=cable,restrict=on,guestfwd=tcp:10.0.2.100:443-cmd:serve '/a,,b'"]
+        );
+        assert_eq!(
             option_values(&args, "-device"),
             [
                 "virtio-blk-pci,drive=disk0,bootindex=0",
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":1,"outputs":[{"name":"hearth-1","xres":1280,"yres":800}]}"#,
+                "virtio-net-pci,netdev=cable,romfile=",
                 "qemu-xhci,id=usb",
                 "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=3",
