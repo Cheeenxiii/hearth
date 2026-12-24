@@ -820,6 +820,7 @@ pub mod ffi {
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(bool, no_controller_open, READ = no_controller_open, NOTIFY = no_controller_open_changed)]
         #[qproperty(bool, touch_dismisses, READ = touch_dismisses, NOTIFY = touch_dismisses_changed)]
+        #[qproperty(bool, touch_acts, READ = touch_acts, NOTIFY = touch_acts_changed)]
         #[qproperty(bool, focus_hidden, READ = focus_hidden, NOTIFY = focus_hidden_changed)]
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
@@ -1110,6 +1111,9 @@ pub mod ffi {
         fn no_controller_open(self: &ShellController) -> bool;
         /// Whether a tap closes that layer.
         fn touch_dismisses(self: &ShellController) -> bool;
+        /// Whether the last finger down may act, and scroll: not one that woke
+        /// the console, nor after a press.
+        fn touch_acts(self: &ShellController) -> bool;
         /// Whether a finger scrolled the focus of home out of view, until a
         /// press.
         fn focus_hidden(self: &ShellController) -> bool;
@@ -1521,6 +1525,8 @@ pub mod ffi {
         #[qsignal]
         fn touch_dismisses_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn touch_acts_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn focus_hidden_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn controller_prompt_changed(self: Pin<&mut ShellController>);
@@ -1788,9 +1794,9 @@ pub mod ffi {
         /// It tapped the hint of B, or the no-controller layer.
         #[qinvokable]
         fn touch_back(self: Pin<&mut ShellController>, finger: i32);
-        /// The row or the grid of home stopped where the finger scrolled it.
+        /// It scrolls the row or the grid of home, or that one stopped.
         #[qinvokable]
-        fn touch_scrolled(self: Pin<&mut ShellController>, shows_focus: bool);
+        fn touch_scrolled(self: Pin<&mut ShellController>, list: TouchedList, shows_focus: bool);
         /// The locale of the interface's language, such as "en_GB".
         fn locale(self: &ShellController) -> QString;
         /// The translation into it, which lives as long as the process.

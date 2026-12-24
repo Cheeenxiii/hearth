@@ -71,10 +71,6 @@ WindowContent {
 
     ready: recent.ready
 
-    FirstFinger {
-        shell: root.shell
-    }
-
     Metrics {
         id: metrics
 
@@ -125,6 +121,7 @@ WindowContent {
                 metrics: metrics
                 active: root.takesFocus && root.recentOpen && root.shell.systemFocus !== Shell.ProfileButton
                 takesTouch: root.takesFocus && root.recentOpen
+                finger: root.finger
                 showsFocus: root.showsFocus
                 visible: root.recentOpen
             }
@@ -135,6 +132,7 @@ WindowContent {
                 metrics: metrics
                 hintsLeft: hintBar.x
                 active: root.takesFocus && root.libraryOpen
+                finger: root.finger
                 showsFocus: root.showsFocus
                 visible: root.libraryOpen
             }

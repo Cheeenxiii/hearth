@@ -2289,6 +2289,9 @@ impl Shell {
         let power_menu_was_in_front = self.power_menu_in_front();
         let mut effects = self.dispatch(input);
         self.settle_critical_dialog();
+        if self.layers() != layers {
+            self.touch.disarm();
+        }
         effects.extend(self.follow_controllers());
         effects.extend(self.pause_under_layers());
         effects.extend(self.resume_if_due());
@@ -2488,6 +2491,7 @@ impl Shell {
         if !changes.disconnected.is_empty()
             && self.no_controller.is_alone()
             && !self.idle.is_idle()
+            && matches!(self.screen, Screen::Home { .. })
             && self.touch_is_enough()
         {
             self.touch.misses_controller = true;
@@ -3090,8 +3094,11 @@ impl Shell {
         if self.idle.activity(self.now_ms) {
             return Vec::new();
         }
+        let focus_was_hidden = self.focus_hidden();
+        self.touch.interrupt();
         match action {
             Action::Accept if self.accept_comes_too_soon() => return Vec::new(),
+            Action::Accept | Action::Option if focus_was_hidden => return Vec::new(),
             Action::Guide => {
                 self.guide_pressed_ms = Some(self.now_ms);
                 return Vec::new();
@@ -3107,7 +3114,6 @@ impl Shell {
             self.held = Some(Held::new(direction, self.now_ms));
         }
         match action.act() {
-            Some(act) if self.only_shows_focus(act) => Vec::new(),
             Some(act) => self.act(act, false),
             None => match action {
                 Action::Option => {
@@ -3654,6 +3660,7 @@ impl Shell {
         self.held_level_key = None;
         self.guide_pressed_ms = None;
         self.power_pressed_ms = None;
+        self.touch.interrupt();
     }
 
     /// logind is about to restart or power off, whatever asked for it. A game

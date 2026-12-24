@@ -223,7 +223,12 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 110] = [
+        let changes: [(bool, Notify); 111] = [
+            // First, which stops a scroll before the row follows its focus.
+            (
+                before.touch_acts != after.touch_acts,
+                Self::touch_acts_changed,
+            ),
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -999,17 +1004,7 @@ impl ShellController {
         list: ffi::TouchedList,
         index: i32,
     ) {
-        let list = match list {
-            ffi::TouchedList::CriticalButtons => List::CriticalButtons,
-            ffi::TouchedList::PowerRows => List::PowerRows,
-            ffi::TouchedList::DialogButtons => List::DialogButtons,
-            ffi::TouchedList::WhoPlaysProfiles => List::WhoPlays,
-            ffi::TouchedList::RecentRow => List::RecentRow,
-            ffi::TouchedList::HomeButtons => List::HomeButtons,
-            ffi::TouchedList::LibraryGrid => List::Library,
-            _ => return,
-        };
-        if let Ok(index) = usize::try_from(index) {
+        if let (Some(list), Ok(index)) = (touched_list(list), usize::try_from(index)) {
             let element = Element { list, index };
             self.handle_now(Input::Touch(Touch::Tapped { finger, element }));
         }
@@ -1019,8 +1014,10 @@ impl ShellController {
         self.handle_now(Input::Touch(Touch::Back { finger }));
     }
 
-    pub(crate) fn touch_scrolled(self: Pin<&mut Self>, shows_focus: bool) {
-        self.handle_now(Input::Touch(Touch::Scrolled { shows_focus }));
+    pub(crate) fn touch_scrolled(self: Pin<&mut Self>, list: ffi::TouchedList, shows_focus: bool) {
+        if let Some(list) = touched_list(list) {
+            self.handle_now(Input::Touch(Touch::Scrolled { list, shows_focus }));
+        }
     }
 
     fn press(self: Pin<&mut Self>, action: state::Action, pressed: bool, time: u32) {
@@ -1207,6 +1204,10 @@ impl ShellController {
 
     pub(crate) fn touch_dismisses(&self) -> bool {
         self.view.touch_dismisses
+    }
+
+    pub(crate) fn touch_acts(&self) -> bool {
+        self.view.touch_acts
     }
 
     pub(crate) fn focus_hidden(&self) -> bool {
@@ -2145,6 +2146,7 @@ struct View {
     players: Vec<i32>,
     no_controller_open: bool,
     touch_dismisses: bool,
+    touch_acts: bool,
     focus_hidden: bool,
     controller_prompt: ffi::ControllerPrompt,
     /// The name of the controller it is about, if one.
@@ -2889,6 +2891,7 @@ impl View {
                 .collect(),
             no_controller_open: prompt.is_some(),
             touch_dismisses: shell.touch_dismisses(),
+            touch_acts: shell.touch_acts(),
             focus_hidden: shell.focus_hidden(),
             controller_prompt: match prompt {
                 Some(Prompt::Searching) => ffi::ControllerPrompt::SearchingController,
@@ -3607,6 +3610,20 @@ pub(crate) fn index(value: usize) -> i32 {
 
 pub fn optional_index(value: Option<usize>) -> i32 {
     value.map_or(-1, index)
+}
+
+/// `None` for a value that C++ made up.
+fn touched_list(list: ffi::TouchedList) -> Option<List> {
+    Some(match list {
+        ffi::TouchedList::CriticalButtons => List::CriticalButtons,
+        ffi::TouchedList::PowerRows => List::PowerRows,
+        ffi::TouchedList::DialogButtons => List::DialogButtons,
+        ffi::TouchedList::WhoPlaysProfiles => List::WhoPlays,
+        ffi::TouchedList::RecentRow => List::RecentRow,
+        ffi::TouchedList::HomeButtons => List::HomeButtons,
+        ffi::TouchedList::LibraryGrid => List::Library,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

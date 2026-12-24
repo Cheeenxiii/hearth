@@ -17,7 +17,7 @@ Scale {
     // Whether a finger is on it.
     property bool touched: false
     readonly property real rest: launched ? Tokens.launchScale : focused ? focusScale : 1
-    property real level: Motion.reduced ? 1 : pressed || touched ? rest * pressScale : rest
+    property real level: Motion.reduced ? 1 : pressed || touched && Motion.touched ? rest * pressScale : rest
 
     origin.x: target.width / 2
     origin.y: target.height / 2

@@ -14,7 +14,7 @@ use hearth_test_inputplumber::FakeInputPlumber;
 use super::layout::{Frame, Home, ROW_SLOTS};
 use super::{
     CONTROLLER, Captures, Console, ENGLISH, OUTPUT, PRESS, SHELL_MODE, STILL, Session, command,
-    first_boot, fixture, qml_warnings, read_log,
+    first_boot, fixture, press, qml_warnings, read_log,
 };
 
 /// The largest interface, for a library that scrolls at each size.
@@ -27,6 +27,10 @@ const TILES: usize = ROW_SLOTS + 1;
 const DRAGS: usize = 12;
 /// Longer than a console waits for its controllers before it misses them.
 const GRACE: Duration = Duration::from_secs(6);
+/// Longer than Qt takes for a tap by default.
+const LONG_PRESS: Duration = Duration::from_millis(1200);
+/// Long enough for a drag to lose its speed.
+const REST: Duration = Duration::from_millis(200);
 /// The moves of a drag.
 const MOVES: u32 = 8;
 
@@ -34,7 +38,7 @@ const MOVES: u32 = 8;
 type Place = (f64, f64);
 
 /// Captures home, the row scrolled to its end, the library, what a game asks
-/// for and "Who's playing?"; returns what the checks found.
+/// for, "Who's playing?" and buttons that take over from the finger; returns what the checks found.
 pub fn capture_all(
     session: &Session,
     data: &Path,
@@ -113,7 +117,14 @@ pub fn capture_all(
             "the row to scroll",
         )?;
     }
-    finger.tap(layout.first_tile())?;
+    ensure!(
+        captures
+            .last
+            .as_ref()
+            .is_some_and(|row| layout.shows_row_start(row)),
+        "the row did not come back to its start"
+    );
+    finger.press(layout.first_tile())?;
     captures.take(
         "game-without-controller",
         STILL,
@@ -136,6 +147,19 @@ pub fn capture_all(
     finger.tap(layout.hint(&who_plays, 1).context("no hint of back")?)?;
     captures.take("home-last", STILL, &shows_home, "home after Who's playing?")?;
 
+    // A button takes over from a finger still down, then from the row that
+    // goes on after one.
+    finger.move_down(right, left)?;
+    press(&plumber, "ui_right")?;
+    finger.up()?;
+    let taken = captures.take("home-taken-over", STILL, &shows_home, "the focus")?;
+    failures.extend(layout.check_focus_at_margin(&taken));
+    finger.move_down(right, left)?;
+    finger.up()?;
+    press(&plumber, "ui_left")?;
+    let taken = captures.take("home-taken-again", STILL, &shows_home, "the focus")?;
+    failures.extend(layout.check_row(&taken, 0, TILES));
+
     if let Some(status) = shell.0.try_wait()? {
         bail!("the shell exited with {status}; see its log");
     }
@@ -156,16 +180,29 @@ impl Finger<'_> {
         self.up()
     }
 
+    /// A tap of a finger that stays a while.
+    fn press(&self, place: Place) -> Result<()> {
+        self.at("down", place)?;
+        thread::sleep(LONG_PRESS);
+        self.up()
+    }
+
     /// Moves from one place to another, and rests there before it lifts, so
     /// that nothing goes on by itself.
     fn drag(&self, from: Place, to: Place) -> Result<()> {
+        self.move_down(from, to)?;
+        thread::sleep(REST);
+        self.up()
+    }
+
+    fn move_down(&self, from: Place, to: Place) -> Result<()> {
         self.at("down", from)?;
         for step in 1..=MOVES {
             let part = f64::from(step) / f64::from(MOVES);
             let along = |from: f64, to: f64| from + (to - from) * part;
             self.at("motion", (along(from.0, to.0), along(from.1, to.1)))?;
         }
-        self.up()
+        Ok(())
     }
 
     fn at(&self, phase: &str, (x, y): Place) -> Result<()> {

@@ -12907,12 +12907,27 @@ fn the_touch_that_lights_the_screen_does_nothing_else() -> TestResult {
 fn accept_first_shows_a_focus_scrolled_away() -> TestResult {
     let mut console = Console::new(20)?;
     console.input(Input::TouchScreen(true));
-    let away = Touch::Scrolled { shows_focus: false };
+    let away = Touch::Scrolled {
+        list: List::RecentRow,
+        shows_focus: false,
+    };
     console.touch(away);
     assert!(console.shell.focus_hidden());
     assert_eq!(console.press(Action::Accept), []);
     assert!(!console.shell.focus_hidden());
     assert_eq!(console.screen(), &Screen::HOME);
+
+    console.touch(away);
+    assert_eq!(console.press(Action::Option), []);
+    assert_eq!(
+        console.screen(),
+        &Screen::HOME,
+        "no options of a hidden game"
+    );
+
+    console.touch(away);
+    console.press(Action::Guide);
+    assert!(!console.shell.focus_hidden());
 
     console.touch(away);
     console.press(Action::Right);
@@ -12992,5 +13007,141 @@ fn a_touch_screen_does_not_replace_a_controller_in_a_game_nor_in_settings() -> T
         assert!(console.prompt().is_some());
         assert_eq!(console.screen(), &screen);
     }
+    Ok(())
+}
+
+#[test]
+fn a_scroll_of_the_library_does_not_hide_the_focus_of_the_row() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.tap(List::RecentRow, ROW_SLOTS);
+    let away = Touch::Scrolled {
+        list: List::Library,
+        shows_focus: false,
+    };
+    console.touch(away);
+    assert!(console.shell.focus_hidden());
+    console.tap_back();
+    assert!(!console.shell.focus_hidden());
+    console.touch(away);
+    assert!(!console.shell.focus_hidden(), "the grid stops late");
+    console.press(Action::Accept);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    Ok(())
+}
+
+#[test]
+fn a_press_takes_over_from_the_finger() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.settle();
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    assert!(console.shell.touch_acts());
+    console.press(Action::Right);
+    assert!(!console.shell.touch_acts());
+    let element = Element {
+        list: List::RecentRow,
+        index: 3,
+    };
+    let tapped = Touch::Tapped {
+        finger: FINGER,
+        element,
+    };
+    assert_eq!(console.input(Input::Touch(tapped)), []);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    Ok(())
+}
+
+#[test]
+fn a_choice_that_closes_a_game_is_armed_only_while_its_layer_shows() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.input(Input::TouchScreen(true));
+    console.suspend(0, UNIT);
+    let open_menu = |console: &mut Console| {
+        console.input(Input::PowerKey { pressed: true });
+        console.wait(POWER_HOLD_MS);
+        console.input(Input::PowerKey { pressed: false });
+        assert!(console.shell.power_menu().is_some());
+    };
+    open_menu(&mut console);
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    console.tap_back();
+    open_menu(&mut console);
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    // Closed by something else than a finger or a button.
+    console.input(Input::GoingToSleep);
+    console.input(Input::Woke);
+    console.wait(60_000);
+    if console.shell.idle.is_idle() {
+        console.press(Action::Back);
+    }
+    open_menu(&mut console);
+    assert_eq!(console.tap(List::PowerRows, 2), []);
+    assert_eq!(
+        console.tap(List::PowerRows, 2),
+        [Effect::Request(PowerRequest::PowerOff)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_finger_down_as_the_console_sleeps_or_stops_does_nothing() -> TestResult {
+    for ends in [Input::GoingToSleep, Input::ShuttingDown] {
+        let mut console = Console::new(20)?;
+        console.input(Input::TouchScreen(true));
+        console.settle();
+        console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+        console.input(ends);
+        let screen = *console.screen();
+        let element = Element {
+            list: List::RecentRow,
+            index: 1,
+        };
+        let tapped = Touch::Tapped {
+            finger: FINGER,
+            element,
+        };
+        assert_eq!(console.input(Input::Touch(tapped)), []);
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_controller_gone_during_a_launch_is_not_missed() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.connect(1, None);
+    assert!(!console.tap(List::RecentRow, 1).is_empty());
+    assert!(matches!(console.screen(), Screen::Launching(_)));
+    assert!(!console.disconnect(1).contains(&Effect::MapNoController));
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_answers_a_finger_over_a_missing_controller() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.tap(List::HomeButtons, 2);
+    console.input(Input::TouchScreen(true));
+    console.unplug_keyboard();
+    assert!(console.prompt().is_some());
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.tap_back();
+    assert!(!console.shell.critical_dialog_in_front());
+    assert!(console.prompt().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_touch_screen_that_goes_takes_its_finger_along() -> TestResult {
+    let mut console = Console::by_touch_alone(20)?;
+    console.input(Input::Touch(Touch::Landed { finger: FINGER }));
+    console.input(Input::TouchScreen(false));
+    assert!(!console.shell.touch_acts());
+    assert!(console.prompt().is_some());
+    assert!(!console.shell.touch_dismisses());
+    console.tap_back();
+    assert!(console.prompt().is_some());
     Ok(())
 }

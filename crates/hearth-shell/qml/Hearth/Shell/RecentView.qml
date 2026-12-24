@@ -17,6 +17,7 @@ Item {
     // Whether the view has the focus, and its edges answer.
     property bool active: false
     property bool takesTouch: false
+    required property FirstFinger finger
 
     // Whether a button has the focus, of the system row or the profile button,
     // rather than the recent row.
@@ -56,6 +57,11 @@ Item {
     }
 
     // The finger moves the row from where it is.
+    function followFinger() {
+        keepScroll();
+        shell.touchScrolled(Shell.RecentRow, false);
+    }
+
     function keepScroll() {
         scrolled = true;
         scroll = row.contentX;
@@ -67,7 +73,8 @@ Item {
         keepScroll();
         first = Math.max(0, Math.min(Math.round(scroll / step), tiles - fit));
         scroll = restScroll;
-        shell.touchScrolled(inSystemRow || focusIndex >= first && focusIndex < first + fit);
+        if (shell.touchActs)
+            shell.touchScrolled(Shell.RecentRow, inSystemRow || focusIndex >= first && focusIndex < first + fit);
     }
 
     onRestScrollChanged: scroll = restScroll
@@ -86,8 +93,10 @@ Item {
     Connections {
         target: root.shell
 
+        // A press shows the focus again; a scroll that ends stays there.
         function onFocusHiddenChanged() {
-            root.followFocus();
+            if (!root.shell.touchActs)
+                root.followFocus();
         }
     }
 
@@ -99,10 +108,12 @@ Item {
         height: root.metrics.homeTile
         contentX: root.scroll
         contentWidth: width + Math.max(0, root.tiles - root.fit) * root.step
-        interactive: root.takesTouch
+        interactive: root.takesTouch && root.finger.scrolls(row)
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
-        onMovementStarted: root.keepScroll()
+        onInteractiveChanged: if (!interactive)
+            cancelFlick()
+        onMovementStarted: root.followFinger()
         onMovementEnded: root.settle()
         transform: Nudge {
             id: rowNudge

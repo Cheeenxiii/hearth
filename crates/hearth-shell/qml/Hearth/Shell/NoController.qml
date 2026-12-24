@@ -62,6 +62,8 @@ Item {
     }
 
     TapHandler {
+        // However long it stays.
+        longPressThreshold: 0
         acceptedDevices: PointerDevice.TouchScreen
         enabled: root.shell.touchDismisses
         onTapped: point => root.shell.touchBack(point.id)

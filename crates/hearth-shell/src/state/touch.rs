@@ -42,8 +42,9 @@ pub enum Touch {
     Back {
         finger: i32,
     },
-    /// The row or the grid stopped under it.
+    /// It scrolls the row or the grid, or that one stopped.
     Scrolled {
+        list: List,
         shows_focus: bool,
     },
 }
@@ -52,21 +53,48 @@ pub enum Touch {
 pub(super) struct Touched {
     /// Whether the primary output has a touch screen.
     pub(super) screen: bool,
-    /// The finger that acts: the first one down, unless it woke the console.
+    /// The finger that acts: the first one down, unless it woke the console,
+    /// until a press.
     finger: Option<i32>,
     /// A choice that closes a game: tapped once, it acts at the next tap.
-    armed: Option<Element>,
-    /// Whether a finger scrolled the focus out of view.
-    pub(super) focus_hidden: bool,
+    armed: Option<Accepts>,
+    /// The list whose focus a finger scrolled out of view.
+    focus_hidden: Option<List>,
     /// Whether the no-controller state shows where a finger would do: it
     /// tapped what needs a controller, or the last one is gone.
     pub(super) misses_controller: bool,
 }
 
+impl Touched {
+    /// Something else than a finger acts.
+    pub(super) fn interrupt(&mut self) {
+        self.finger = None;
+        self.armed = None;
+        self.focus_hidden = None;
+    }
+
+    /// The layers changed: a choice must be tapped twice again.
+    pub(super) fn disarm(&mut self) {
+        self.armed = None;
+    }
+}
+
 impl Shell {
     /// Whether a finger scrolled the focus out of view, until a press.
     pub fn focus_hidden(&self) -> bool {
-        self.touch.focus_hidden
+        self.touch.focus_hidden == Some(self.scrolled_list())
+    }
+
+    /// Whether the last finger down may act, and scroll.
+    pub fn touch_acts(&self) -> bool {
+        self.touch.finger.is_some()
+    }
+
+    fn scrolled_list(&self) -> List {
+        match self.home.view {
+            HomeView::Recent => List::RecentRow,
+            HomeView::Library => List::Library,
+        }
     }
 
     /// Whether a finger can do without a controller: on home, but for the
@@ -83,6 +111,7 @@ impl Shell {
     /// that no finger uses.
     pub fn touch_dismisses(&self) -> bool {
         self.touch.screen
+            && !self.critical_dialog_in_front()
             && matches!(
                 self.screen,
                 Screen::Home { .. }
@@ -111,8 +140,10 @@ impl Shell {
                 }
                 Vec::new()
             }
-            Touch::Scrolled { shows_focus } => {
-                self.touch.focus_hidden = !shows_focus;
+            Touch::Scrolled { list, shows_focus } => {
+                if self.touch_acts() && list == self.scrolled_list() {
+                    self.touch.focus_hidden = (!shows_focus).then_some(list);
+                }
                 Vec::new()
             }
             Touch::Tapped { finger, .. } | Touch::Back { finger }
@@ -121,7 +152,7 @@ impl Shell {
                 Vec::new()
             }
             Touch::Tapped { element, .. } => self.tapped(element),
-            Touch::Back { .. } if self.no_controller.is_open() => self.dismiss_no_controller(),
+            Touch::Back { .. } if self.no_controller_in_front() => self.dismiss_no_controller(),
             Touch::Back { .. } if self.answers_back_by_touch() => {
                 self.touch.armed = None;
                 self.act(Act::Back, false)
@@ -132,14 +163,15 @@ impl Shell {
 
     fn tapped(&mut self, element: Element) -> Vec<Effect> {
         let armed = self.touch.armed.take();
-        if self.no_controller.is_open() || self.accept_comes_too_soon() || !self.focus_on(element) {
+        if self.no_controller_in_front() || !self.focus_on(element) || self.accept_comes_too_soon()
+        {
             return Vec::new();
         }
-        self.touch.focus_hidden = false;
+        self.touch.focus_hidden = None;
         let accepts = self.accepts();
         if self.no_controller.is_driven() {
-            if self.closes_a_game(accepts) && armed != Some(element) {
-                self.touch.armed = Some(element);
+            if self.closes_a_game(accepts) && armed != Some(accepts) {
+                self.touch.armed = Some(accepts);
                 self.sound = self.move_sound(false);
                 return Vec::new();
             }
@@ -148,6 +180,11 @@ impl Shell {
             return Vec::new();
         }
         self.act(Act::Accept, false)
+    }
+
+    /// The critical battery dialog shows over the no-controller layer.
+    fn no_controller_in_front(&self) -> bool {
+        self.no_controller.is_open() && !self.critical_dialog_in_front()
     }
 
     /// Whether A ends the open game, and what it has not saved.
@@ -248,13 +285,6 @@ impl Shell {
                 }
                 _ => false,
             }
-    }
-
-    /// Whether a press only brings back in view the focus that a finger
-    /// scrolled away. A direction also moves it.
-    pub(super) fn only_shows_focus(&mut self, act: Act) -> bool {
-        self.touch.armed = None;
-        act != Act::Back && std::mem::take(&mut self.touch.focus_hidden) && act == Act::Accept
     }
 }
 

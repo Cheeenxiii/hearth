@@ -699,6 +699,17 @@ impl Home {
         )
     }
 
+    /// Whether the focused tile is the one at the left margin, wherever the
+    /// recent row is scrolled.
+    pub fn check_focus_at_margin(&self, frame: &Frame) -> Vec<String> {
+        let grown = self.grown(HOME_TILE, TILE_FOCUS_SCALE);
+        if self.ringed(frame, self.px(MARGIN_X), self.row_middle(), grown) == Some(true) {
+            Vec::new()
+        } else {
+            vec!["the tile at the margin has no focus ring".to_owned()]
+        }
+    }
+
     /// Whether the recent row is without its focus, scrolled out of view.
     pub fn check_no_focus(&self, frame: &Frame) -> Vec<String> {
         let y = self.row_middle();

@@ -17,6 +17,7 @@ Item {
     required property real hintsLeft
     // Whether the grid has the focus, and its edges answer.
     property bool active: false
+    required property FirstFinger finger
 
     readonly property int columns: metrics.libraryColumns(width)
     readonly property real tile: metrics.libraryTileWidth(width)
@@ -59,8 +60,10 @@ Item {
             root.followFocus();
         }
 
+        // A press shows the focus again; a scroll that ends stays there.
         function onFocusHiddenChanged() {
-            root.followFocus();
+            if (!root.shell.touchActs)
+                root.followFocus();
         }
     }
 
@@ -87,13 +90,20 @@ Item {
         topMargin: root.ringRoom
         bottomMargin: root.ringRoom - root.metrics.libraryGap
         clip: true
-        interactive: root.active
+        interactive: root.active && root.finger.scrolls(grid)
         boundsBehavior: Flickable.StopAtBounds
-        onMovementStarted: keepScroll()
+        onInteractiveChanged: if (!interactive)
+            cancelFlick()
+        onMovementStarted: {
+            keepScroll();
+            root.shell.touchScrolled(Shell.LibraryGrid, false);
+        }
         onMovementEnded: {
             keepScroll();
+            if (!root.shell.touchActs)
+                return;
             const top = Math.floor(root.shell.libraryFocus / root.columns) * root.cellHeight;
-            root.shell.touchScrolled(top >= scroll && top + root.tile + 2 * root.ringRoom <= scroll + height);
+            root.shell.touchScrolled(Shell.LibraryGrid, top >= scroll && top + root.tile + 2 * root.ringRoom <= scroll + height);
         }
         model: root.shell
         cellWidth: root.cellWidth
