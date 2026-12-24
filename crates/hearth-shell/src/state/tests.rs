@@ -4302,7 +4302,7 @@ fn the_option_button_opens_the_options_of_a_focused_game_alone() -> TestResult {
     assert_eq!(console.shell.options(), Some(Options::new(0)));
     assert_eq!(
         console.shell.option_entries(),
-        [GameOption::Play, GameOption::Details]
+        [GameOption::Play, GameOption::Details, GameOption::Remove]
     );
     console.press(Action::Option);
     assert_eq!(console.screen(), &home(), "the button closes the panel too");
@@ -4338,12 +4338,7 @@ fn the_details_of_a_game_lead_back_to_its_options() -> TestResult {
     });
     assert_eq!(console.shell.options(), details);
     console.press(Action::Option);
-    console.press(Action::Accept);
-    assert_eq!(
-        console.shell.options(),
-        details,
-        "nothing takes focus there"
-    );
+    assert_eq!(console.shell.options(), details);
 
     console.press(Action::Quick);
     assert_eq!(console.shell.options(), details, "under quick access");
@@ -4444,7 +4439,7 @@ fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
     console.end(Exit::Normal);
     assert_eq!(
         console.shell.option_entries(),
-        [GameOption::Play, GameOption::Details]
+        [GameOption::Play, GameOption::Details, GameOption::Remove]
     );
     assert_eq!(
         console.shell.options().map(|options| options.focus),
@@ -4456,6 +4451,122 @@ fn the_options_stay_when_their_game_ends_by_itself() -> TestResult {
         Some(None),
         "a press meant for Close game does nothing"
     );
+    Ok(())
+}
+
+/// The dialog over home.
+fn home_dialog(console: &Console) -> Option<Dialog> {
+    match console.screen() {
+        Screen::Home { dialog, .. } => *dialog,
+        _ => None,
+    }
+}
+
+/// Asks to remove the focused game, and confirms.
+fn remove_focused(console: &mut Console) -> Vec<Effect> {
+    console.press(Action::Option);
+    console.presses(Action::Down, 2);
+    assert_eq!(
+        console.shell.options().map(|options| options.focus),
+        Some(GameOption::Remove)
+    );
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    console.press(Action::Accept)
+}
+
+#[test]
+fn a_game_leaves_the_console_only_once_confirmed() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    let details = *console.screen();
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(
+        home_dialog(&console),
+        Some(Dialog::new(Confirm::RemoveGame { game: 0 })),
+        "on Cancel"
+    );
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(*console.screen(), details);
+    assert_eq!(console.shell.library().len(), 20);
+
+    console.press(Action::Accept);
+    console.press(Action::Right);
+    assert_eq!(
+        console.press(Action::Accept),
+        [Effect::RemoveGame(game(0)?.id)]
+    );
+    assert_eq!(console.screen(), &home(), "its details close with it");
+    assert_eq!(console.shell.library().position(&game(0)?.id), None);
+    assert!(!console.recent().contains(&0));
+    Ok(())
+}
+
+#[test]
+fn a_removed_game_leaves_the_focus_to_the_next_one_or_the_one_before() -> TestResult {
+    let mut console = Console::new(3)?;
+    let recent = console.recent();
+    console.press(Action::Right);
+    remove_focused(&mut console);
+    assert_eq!(console.recent(), [recent[0], recent[2]]);
+    assert_eq!(console.shell.home().recent_focus, 1);
+    remove_focused(&mut console);
+    assert_eq!(console.recent(), [recent[0]]);
+    assert_eq!(console.shell.home().recent_focus, 0);
+    remove_focused(&mut console);
+    assert!(console.shell.library().is_empty());
+    assert_eq!(console.shell.home().recent_focus, 0);
+
+    let mut console = Console::new(20)?;
+    console.focus_in_library(7);
+    remove_focused(&mut console);
+    assert_eq!(console.shell.home().view, HomeView::Library);
+    assert_eq!(console.shell.home().library_focus, 7);
+    assert_eq!(console.shell.library().rows()[7], 8);
+    console.focus_in_library(18);
+    remove_focused(&mut console);
+    assert_eq!(console.shell.home().library_focus, 17);
+    Ok(())
+}
+
+#[test]
+fn the_library_closes_once_the_recent_row_holds_every_game() -> TestResult {
+    let mut console = Console::new(ROW_SLOTS + 1)?;
+    console.focus_in_library(3);
+    remove_focused(&mut console);
+    assert_eq!(console.shell.home().view, HomeView::Recent);
+    assert!(!console.shell.recent().library_tile());
+    assert!(console.shell.home().recent_focus < ROW_SLOTS);
+    Ok(())
+}
+
+#[test]
+fn a_game_that_has_a_unit_cannot_be_removed() -> TestResult {
+    let mut console = Console::new(20)?;
+    console.suspend(0, UNIT);
+    assert!(!console.shell.is_removable(0));
+    console.press(Action::Option);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    console.press(Action::Accept);
+    assert_eq!(home_dialog(&console), None, "its details offer nothing");
+    console.press(Action::Guide);
+
+    console.press(Action::Right);
+    console.press(Action::Option);
+    console.presses(Action::Down, 2);
+    console.press(Action::Accept);
+    let asks = home_dialog(&console);
+    assert!(asks.is_some(), "another game can go");
+    console.end(Exit::Normal);
+    assert_eq!(
+        home_dialog(&console),
+        asks,
+        "it is not about the one that ended"
+    );
+    assert!(console.shell.is_removable(0));
     Ok(())
 }
 
@@ -4763,6 +4874,68 @@ fn games_come_to_home_one_by_one_while_the_copy_goes_on_behind_it() -> ImportRes
         console.shell.menu_entries(),
         [MenuEntry::Volume, MenuEntry::Sleep, MenuEntry::Power]
     );
+    Ok(())
+}
+
+#[test]
+fn a_drive_still_plugged_in_offers_a_removed_game_again() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.drives(&[1]);
+    console.scanned(1, Some(&three_games()?));
+    let removed = console.recent()[0];
+    let id = game(removed)?.id;
+    assert_eq!(remove_focused(&mut console), [Effect::RemoveGame(id)]);
+    assert_eq!(
+        console.import(Report::Removed {
+            game: id,
+            removed: true,
+        }),
+        [Effect::ScanDrive {
+            drive: DriveId(1),
+            scan: ScanId(2),
+            mounts: usb(1).mounts,
+        }]
+    );
+    console.import(Report::Imported(game(removed)?));
+    assert_eq!(
+        console.shell.library().position(&id),
+        Some(removed),
+        "the game keeps its index"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_could_not_be_removed_shows_again() -> ImportResult {
+    let mut console = Console::new(3)?;
+    let kept = console.recent()[0];
+    let id = game(kept)?.id;
+    remove_focused(&mut console);
+    console.import(Report::Removed {
+        game: id,
+        removed: false,
+    });
+    assert_eq!(console.shell.library().position(&id), Some(kept));
+    assert_eq!(console.notices(), [(NoticeKind::NotRemoved, kept)]);
+    Ok(())
+}
+
+#[test]
+fn a_game_removed_during_a_copy_leaves_the_drives_to_its_end() -> ImportResult {
+    let mut console = Console::new(3)?;
+    console.copy(&three_games()?);
+    console.press(Action::Guide);
+    console.settle();
+    let id = game(console.recent()[0])?.id;
+    assert_eq!(remove_focused(&mut console), [Effect::RemoveGame(id)]);
+    let removed = Report::Removed {
+        game: id,
+        removed: true,
+    };
+    assert_eq!(console.import(removed), []);
+    let effects = console.import(Report::Finished(report_of(ImportEnd::Completed, 0)?));
+    let scans = |effect: &&Effect| matches!(effect, Effect::ScanDrive { .. });
+    assert_eq!(effects.iter().filter(scans).count(), 1);
     Ok(())
 }
 

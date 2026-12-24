@@ -798,6 +798,23 @@ fn options(check: &mut Check, scale: UiScale) -> Result<()> {
         "GameOptions",
         "options of a game never played",
     );
+    console.presses(&[Action::Down, Action::Accept]);
+    check.home(
+        &mut console,
+        "GameDetails",
+        "details of a game that can be removed",
+    );
+    console.press(Action::Accept);
+    check.home(&mut console, "RemoveGameDialog", "removing a game");
+
+    let mut console = Console::with_profiles(3, 2, scale)?;
+    console.presses(&[Action::Option, Action::Down, Action::Down, Action::Down]);
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "RemoveGameDialog",
+        "removing a game of several players",
+    );
     Ok(())
 }
 

@@ -861,6 +861,7 @@ impl Shell {
                 }
             }
             Report::Imported(game) => return self.add_game(game),
+            Report::Removed { game, removed } => return self.game_removed(game, removed),
             Report::Finished(report) => return self.import_ended(report),
         }
         Vec::new()
@@ -907,6 +908,26 @@ impl Shell {
             };
             self.notify(kind, Subject::Import);
         }
+        self.scan_drives_again()
+    }
+
+    /// The game is gone from the console's storage: a drive that holds it offers
+    /// it again. Or it could not be removed, and shows again.
+    fn game_removed(&mut self, id: GameId, removed: bool) -> Vec<Effect> {
+        if !removed && let Some(game) = self.library.removed(&id).cloned() {
+            self.add_game(game);
+            if let Some(game) = self.library.position(&id) {
+                self.notify(NoticeKind::NotRemoved, Subject::Game(game));
+            }
+        }
+        // The end of an import has the drives read again.
+        if self.import.copying.is_some() {
+            return Vec::new();
+        }
+        self.scan_drives_again()
+    }
+
+    fn scan_drives_again(&mut self) -> Vec<Effect> {
         let mut effects = Vec::new();
         let mut drives = std::mem::take(&mut self.import.drives);
         for source in &mut drives {

@@ -1,5 +1,6 @@
-//! Reads the USB drives for games and copies the chosen ones into the
-//! library, off the UI thread, and reports as it goes.
+//! Reads the USB drives for games, copies the chosen ones into the library
+//! and deletes those that the player removes, off the UI thread, and reports
+//! as it goes.
 //!
 //! Each connected drive is scanned on a thread of its own, once it is
 //! mounted, and again when the state asks. One import runs at a time; its
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hearth_games::SystemId;
+use hearth_games::{GameId, SystemId};
 use hearth_library::{
     DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
 };
@@ -50,6 +51,8 @@ pub enum Command {
     },
     /// Stops the import.
     Stop,
+    /// Removes a game that has no unit from the console.
+    Remove(GameId),
     ReadFreeSpace,
 }
 
@@ -84,6 +87,11 @@ pub enum Report {
     /// A game is in the library.
     Imported(Game),
     Finished(ImportReport),
+    /// The game asked for left the console, or could not.
+    Removed {
+        game: GameId,
+        removed: bool,
+    },
 }
 
 /// The games the last scan of each connected drive found, for the thread
@@ -207,6 +215,22 @@ where
                 if let Some((_, import)) = &self.import {
                     import.stop();
                 }
+            }
+            Command::Remove(game) => {
+                let (library, report) = (Arc::clone(&self.library), self.report.clone());
+                blocking::unblock(move || {
+                    let removed = library.remove(&game);
+                    match &removed {
+                        Ok(_) => info!(%game, "game removed"),
+                        Err(error) => error!(%game, %error, "cannot remove the game"),
+                    }
+                    report_free_space(&library, &report);
+                    report(Input::Import(Report::Removed {
+                        game,
+                        removed: removed.is_ok(),
+                    }));
+                })
+                .detach();
             }
             Command::ReadFreeSpace => {
                 let (library, report) = (Arc::clone(&self.library), self.report.clone());
@@ -451,7 +475,10 @@ pub(crate) mod tests {
             importer.execute(command(&all));
             loop {
                 let report = reports.recv_timeout(Duration::from_secs(10))?;
-                let ended = matches!(report, Report::Scanned { .. } | Report::Finished(_));
+                let ended = matches!(
+                    report,
+                    Report::Scanned { .. } | Report::Finished(_) | Report::Removed { .. }
+                );
                 if !matches!(report, Report::Checked { .. } | Report::Progress { .. }) {
                     all.push(report);
                 }
@@ -519,6 +546,35 @@ pub(crate) mod tests {
         assert_eq!(game.title, "Second");
         assert_eq!(finished.imported, [game.id]);
         assert!(finds.lock().contains_key(&DRIVE));
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_removed_leaves_the_library() -> Result<(), Error> {
+        let dir = tempfile::tempdir()?;
+        let library = Library::open(
+            dir.path(),
+            &dir.path().join("catalog"),
+            Path::new(hearth_library::DISC_READER),
+        )?;
+        let drive = [dir.path().join("drive")];
+        fs::create_dir(&drive[0])?;
+        fs::write(drive[0].join("Game.gba"), "game")?;
+        let scanned = library.scan(&drive, &[SystemId::Gba], &Interrupt::new(), |_| {})?;
+        let games = scanned.ok_or("the scan was interrupted")?.games;
+        let imported = library.import(&games, &Interrupt::new(), |_| {}).imported;
+        let [game] = imported[..] else {
+            return Err(format!("{imported:?}").into());
+        };
+        let library = Arc::new(library);
+        let remove = Box::new(move |_: &[Report]| Command::Remove(game))
+            as Box<dyn FnOnce(&[Report]) -> Command>;
+        let reports = run(&library, &Finds::default(), [remove])?;
+        assert!(matches!(
+            reports[..],
+            [Report::FreeSpace(_), Report::Removed { game: id, removed: true }] if id == game
+        ));
+        assert!(library.games()?.is_empty());
         Ok(())
     }
 

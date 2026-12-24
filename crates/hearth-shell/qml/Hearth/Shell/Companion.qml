@@ -16,7 +16,7 @@ WindowContent {
         if (playing || shell.firstBootOpen || shell.installerOpen || shell.settingsOpen || shell.importOpen || shell.profilesOpen || shell.systemFocus !== Shell.NoButton)
             return -1;
         if (shell.libraryOpen)
-            return shell.gameAtRow(shell.libraryFocus);
+            return shell.libraryGame;
         return shell.recentFocus < shell.recentGames.length ? shell.recentGames[shell.recentFocus] : -1;
     }
 
