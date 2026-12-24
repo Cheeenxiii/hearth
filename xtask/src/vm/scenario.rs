@@ -284,10 +284,10 @@ pub enum Scenario {
     /// those of a USB drive; then the first one starts, is played and writes its save as in
     /// `play`.
     Import,
-    /// As `import`, but the game is a Windows one, in a folder of several files, which draws
-    /// with Direct3D: it is played, left for home, played on and closed from quick access.
-    /// After a restart of the console, it finds its save, is played again, and ends as the
-    /// console powers off.
+    /// As `import`, but the drive holds the installer of a Windows game of several files, which
+    /// draws with Direct3D: it is installed, played, left for home, played on and closed from
+    /// quick access. After a restart of the console, it finds its save, is played again, and
+    /// ends as the console powers off.
     WindowsGame,
     /// As `import`, with a PlayStation game of two discs, which shows the one it reads: from
     /// quick access, the player changes to the second, and the same game carries on with it.

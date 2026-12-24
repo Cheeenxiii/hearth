@@ -490,6 +490,7 @@ pub mod ffi {
         NeedsNewerHearth,
         NotRecognised,
         EncryptedGame,
+        NotInstalled,
         UnreadableFile,
         NoSpace,
         NotCopied,

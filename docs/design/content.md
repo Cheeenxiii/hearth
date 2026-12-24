@@ -182,6 +182,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 - **Titles** of raw files are cleaned file names (experience.md rule) until the library knows better; a `.hearth` package gives its own title and art. Other games take as cover a PNG or JPEG image with the same name next to them, and otherwise get the plain tile ([ADR 0021](../adr/0021-game-visuals.md)).
 - **Already on the console**: before copying, a candidate whose name and size match a game imported earlier is marked "Already on the console" (unverified heuristic, [ADR 0018](../adr/0018-game-library.md)); during the copy the game id (SHA-256) decides. A game found identical after copying is discarded and counted in "Already on the console", not as a failure. Two identical files on one drive are listed once.
 - **Copy**: one game at a time, written to a temporary file, verified, then moved into the library; the game appears in the library and on home as soon as it is moved, with its art. A game never appears half-copied.
+- **Installers**: the installer of a Windows game is a game like any other in the list, by the name of its file without the words that say it installs, and its size is that of its files. It is run, unattended and without a window, where another game would be copied, with the same progress bar, and the game takes the name its installer gives it ([ADR 0054](../adr/0054-installers-of-windows-games.md)).
 - **Reasons** for "Not imported", the only place where a file name is shown (exception to [review-checklist](review-checklist.md) item 27: the player must find the file on the drive):
 
 | Cause | Reason text |
@@ -190,6 +191,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 | Package made by a newer Hearth | "Needs a newer Hearth" |
 | Not recognised as a game | "Not a recognised game" |
 | Nintendo 3DS game its console's keys still protect | "Encrypted game" |
+| Installer of a Windows game that fails, asks for something or leaves no game | "Couldn't be installed" |
 | Read error on the drive | "Couldn't be read" |
 | Storage filled during the copy | "Not enough space" |
 | The console's storage cannot be written | "Couldn't be copied" |
@@ -205,7 +207,7 @@ The states "No drive", "Unreadable drive" and "Nothing found" are empty states: 
 
 ### Import help
 
-T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from Settings > Games and from first boot. The only screen that names file types. Body "Hearth takes .hearth packages, whole folders of Windows games, and game files: <extension list>. To show a cover, put a PNG or JPEG image with the same name next to a game." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with each milestone that adds a system; it is in the body, the shorter column, to leave it room at every screen and interface size. Control group: three numbered rows of body text.
+T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here, from Settings > Games and from first boot. The only screen that names file types. Body "Hearth takes .hearth packages, whole folders or installers of Windows games, and game files: <extension list>. To show a cover, put a PNG or JPEG image with the same name next to a game." The extension list is generated from the systems the console supports ([technical-needs.md](technical-needs.md#supported-file-types)), so it grows with each milestone that adds a system; it is in the body, the shorter column, to leave it room at every screen and interface size. Control group: three numbered rows of body text.
 
 1. "On a computer, format the drive as exFAT or FAT32." (unverified: the list depends on the filesystems the image's udisks2 and kernel mount; NTFS and ext4 likely.)
 2. "Copy your games anywhere on the drive."

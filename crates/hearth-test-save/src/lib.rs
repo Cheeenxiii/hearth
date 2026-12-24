@@ -10,6 +10,11 @@ pub fn windows_picture(save_dir: &Path) -> PathBuf {
     save_dir.join("game/picture")
 }
 
+/// The same, once `tests/windows/game.wxs` installed the program.
+pub fn installed_windows_picture(save_dir: &Path) -> PathBuf {
+    save_dir.join("environment/drive_c/Program Files/Hearth Test/picture")
+}
+
 /// The file `name` of those `tests/windows/game.c` writes in the directory
 /// Windows gives programs for their data.
 pub fn windows_data(save_dir: &Path, name: &str) -> PathBuf {

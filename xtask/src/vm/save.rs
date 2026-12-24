@@ -73,7 +73,7 @@ impl Save {
             }
         };
         Ok(Self {
-            boots: length(hearth_test_save::windows_picture(&game))?,
+            boots: length(hearth_test_save::installed_windows_picture(&game))?,
             seconds: length(hearth_test_save::windows_data(&game, "played"))? / TICKS_PER_SECOND,
             presses: length(hearth_test_save::windows_data(&game, "presses"))?,
         })

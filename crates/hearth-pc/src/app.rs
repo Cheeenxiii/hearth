@@ -24,7 +24,7 @@ use rustix::process::{WaitOptions, waitpid};
 use crate::child::spawn;
 use crate::crash::Reports;
 use crate::environment::{Environment, Preparation};
-use crate::layers::{Layers, Saves, Scratch};
+use crate::layers::{Content, Layers, Saves, Scratch};
 use crate::proton::{Proton, Server, ServerWatch};
 use crate::{Run, namespace};
 
@@ -107,6 +107,7 @@ struct Game {
     environment: Environment,
     program: PathBuf,
     content_dir: PathBuf,
+    installed: bool,
     cache: PathBuf,
     saves: Saves,
     scratch: Scratch,
@@ -254,6 +255,7 @@ impl Game {
             environment,
             program: run.content.clone(),
             content_dir: run.content_dir.clone(),
+            installed: run.installed,
             cache,
             saves,
             scratch,
@@ -271,9 +273,14 @@ impl Game {
 
     /// Mounts the layers and starts the game's program, in its own directory.
     fn start(&self) -> Result<(Stage, Child, Layers), Failure> {
+        let content = if self.installed {
+            Content::Setup(&self.content_dir)
+        } else {
+            Content::Files(&self.content_dir)
+        };
         let layers = Layers::mount(
             &self.environment,
-            &self.content_dir,
+            content,
             &self.saves,
             &self.scratch,
             &self.cache,
@@ -287,11 +294,12 @@ impl Game {
         })?;
         let start = || {
             let watch = ServerWatch::new(layers.data())?;
-            let directory = self.program.parent().unwrap_or(&self.content_dir);
+            let program = content.seen(&self.program);
+            let directory = program.parent().context("the program has no directory")?;
             let child = spawn(
                 self.proton
                     .run(layers.data())
-                    .arg(&self.program)
+                    .arg(&program)
                     .current_dir(directory),
             )?;
             anyhow::Ok((Stage::Playing(watch), child))
@@ -494,7 +502,9 @@ impl App {
     fn finish(mut self) -> Result<Exit, Failure> {
         self.sync();
         if let Some(layers) = self.layers.take()
-            && let Err(error) = layers.unmount(&self.game.saves)
+            && let Err(error) = layers
+                .unmount()
+                .and_then(|()| self.game.saves.remove_work())
         {
             tracing::warn!("{error:#}");
         }

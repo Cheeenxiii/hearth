@@ -65,6 +65,11 @@ pub fn extend_start(more: Duration) {
     notify(NotifyState::ExtendTimeoutUsec(microseconds));
 }
 
+/// Tells the service manager how far an installation is, in thousandths.
+pub fn notify_progress(thousandths: u32) {
+    notify(NotifyState::Status(&thousandths.to_string()));
+}
+
 /// Tells the service manager that the engine is ending and may still write a save.
 pub fn notify_stopping() {
     notify(NotifyState::Stopping);
