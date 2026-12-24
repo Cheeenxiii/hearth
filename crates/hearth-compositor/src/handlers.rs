@@ -6,7 +6,8 @@
 //! touch screen. The seat never has a pointer, so no client can show a
 //! cursor. The shell also sees `wp_security_context_manager_v1`, through
 //! which it connects games. Games do not see `xdg-output`: it would tell the
-//! real size of an output to one that is shown a smaller one.
+//! real size of an output to one that is shown a smaller one. The protocols
+//! for text are in `text`.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;

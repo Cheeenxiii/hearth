@@ -31,6 +31,7 @@ pub enum ShellRole {
     Home,
     Overlay,
     Notice,
+    Keyboard,
 }
 
 /// Per-surface storage of the role; it lasts as long as the surface.
@@ -139,6 +140,7 @@ impl Dispatch<HearthShellV1, ()> for State {
                     WEnum::Value(hearth_shell_v1::Role::Home) => ShellRole::Home,
                     WEnum::Value(hearth_shell_v1::Role::Overlay) => ShellRole::Overlay,
                     WEnum::Value(hearth_shell_v1::Role::Notice) => ShellRole::Notice,
+                    WEnum::Value(hearth_shell_v1::Role::Keyboard) => ShellRole::Keyboard,
                     WEnum::Unknown(_) => {
                         shell.post_error(hearth_shell_v1::Error::Role, "unknown role");
                         return;
