@@ -85,7 +85,7 @@ A PR that changes the boot, the partitions, updates or a scenario, or that fixes
 
 `ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
 
-`image-arm64` builds the ARM image and starts it every night, and for each ready PR that changes what is specific to ARM. No merge waits for it: what breaks it is repaired by a PR of its own. A package added to `image/mkosi.conf` needs a new container of packages, which `arm64-packages` publishes by hand ([0050](docs/adr/0050-an-image-for-64-bit-arm.md#consequences)).
+`image-arm64` builds the ARM image and starts it every night, and for each ready PR that changes what is specific to ARM. No merge waits for it: a failed night opens an issue, which a PR of its own repairs. A package added to `image/mkosi.conf` needs a new container of packages, which `arm64-packages` publishes by hand ([0050](docs/adr/0050-an-image-for-64-bit-arm.md#consequences)).
 
 Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, the Arch snapshot or a libretro core, run both by hand on `main`, or every run compiles everything until the night.
 

@@ -31,8 +31,11 @@ jobs:
             exit 1
           fi
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          if docker manifest inspect "$container:$date" > /dev/null; then
+          if answer=$(docker manifest inspect "$container:$date" 2>&1); then
             echo "::error::$container:$date is already published"
+            exit 1
+          elif ! grep --quiet "manifest unknown" <<<"$answer"; then
+            echo "::error::$answer"
             exit 1
           fi
           echo "date=$date" >> "$GITHUB_ENV"

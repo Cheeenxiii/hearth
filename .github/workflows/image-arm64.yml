@@ -65,3 +65,25 @@ jobs:
             out/vm/*/guest/
           if-no-files-found: ignore
           retention-days: 14
+
+  report:
+    name: Report a failed night
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: The ARM image fails on main
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue, unless one is open
+        run: |
+          open=$(gh api --method GET "repos/$GH_REPO/issues" -f state=open -f creator='github-actions[bot]' \
+            --jq 'any(.[]; .title == env.TITLE)')
+          if [ "$open" = false ]; then
+            gh issue create --title "$TITLE" --body "$RUN fails at $GITHUB_SHA. It holds no merge."
+          fi
