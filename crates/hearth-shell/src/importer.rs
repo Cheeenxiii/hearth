@@ -8,7 +8,7 @@
 //! slowed. A drive that goes interrupts what reads it.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
@@ -168,6 +168,8 @@ pub struct Importer<R, A> {
     /// What ends the last scan of each connected drive.
     scans: BTreeMap<DriveId, Arc<Interrupt>>,
     import: Option<(DriveId, Arc<Interrupt>)>,
+    /// Where the caches of the engines are.
+    engines_cache: PathBuf,
     report: R,
     /// Keeps the console awake until what it returns is dropped.
     stay_awake: A,
@@ -182,6 +184,7 @@ where
         library: Arc<Library>,
         systems: Vec<SystemId>,
         finds: Finds,
+        engines_cache: PathBuf,
         report: R,
         stay_awake: A,
     ) -> Self {
@@ -191,12 +194,13 @@ where
             finds,
             scans: BTreeMap::new(),
             import: None,
+            engines_cache,
             report,
             stay_awake,
         }
     }
 
-    /// Deletes what a crash left of an import, and serves commands until the
+    /// Deletes what a crash left of an import or of a removal, and serves commands until the
     /// channel closes.
     pub async fn serve(mut self, commands: async_channel::Receiver<Command>) {
         self.clear_leftovers();
@@ -207,10 +211,12 @@ where
 
     fn clear_leftovers(&self) {
         let (library, report) = (Arc::clone(&self.library), self.report.clone());
+        let engines_cache = self.engines_cache.clone();
         blocking::unblock(move || {
             if let Err(error) = library.clear_leftovers() {
                 error!(%error, "cannot delete what a crash left in the library");
             }
+            clear_caches(&library, &engines_cache);
             report_free_space(&library, &report);
         })
         .detach();
@@ -244,6 +250,7 @@ where
             }
             Command::Remove(id) => {
                 let (library, report) = (Arc::clone(&self.library), self.report.clone());
+                let engines_cache = self.engines_cache.clone();
                 blocking::unblock(move || {
                     let removed = library.remove(&id, |removed| {
                         let kept = match removed {
@@ -259,6 +266,7 @@ where
                         Ok(_) => info!(game = %id, "game removed"),
                         Err(error) => error!(game = %id, %error, "cannot remove the game"),
                     }
+                    clear_caches(&library, &engines_cache);
                     report_free_space(&library, &report);
                 })
                 .detach();
@@ -382,6 +390,14 @@ where
     }
 }
 
+/// Deletes what the engines keep for games and players that are gone. What stays, after a
+/// failure, goes the next time.
+pub(crate) fn clear_caches(library: &Library, engines_cache: &Path) {
+    if let Err(error) = library.clear_caches(engines_cache) {
+        error!(%error, "cannot clear the caches of the engines");
+    }
+}
+
 fn report_free_space(library: &Library, report: &impl Fn(Input)) {
     match library.free_space() {
         Ok(bytes) => report(Input::Import(Report::FreeSpace(bytes))),
@@ -499,6 +515,7 @@ pub(crate) mod tests {
             Arc::clone(library),
             vec![SystemId::Gba],
             finds.clone(),
+            PathBuf::new(),
             report,
             stay_awake,
         );

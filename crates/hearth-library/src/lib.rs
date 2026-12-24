@@ -13,6 +13,7 @@
 //!
 //! The API is blocking: the shell calls it from worker threads.
 
+mod caches;
 mod catalog;
 mod chd;
 mod cover;

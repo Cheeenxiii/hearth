@@ -8,7 +8,8 @@ Rectangle {
     id: root
 
     required property Metrics metrics
-    property int count: 0
+    property int games: 0
+    property int apps: 0
     property bool focused: false
 
     radius: metrics.radiusLarge
@@ -30,8 +31,10 @@ Rectangle {
         anchors.margins: root.metrics.space4
         metrics: root.metrics
         textStyle: UiText.Heading
+        wrapMode: Text.WordWrap
+        maximumLineCount: 2
         elide: Text.ElideRight
-        text: Strings.gameCount(root.count)
+        text: Strings.titleCount(root.games, root.apps)
     }
 
     FocusRing {

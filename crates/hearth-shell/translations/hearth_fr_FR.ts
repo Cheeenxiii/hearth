@@ -167,6 +167,14 @@
         <translation>Jamais joué</translation>
     </message>
     <message>
+        <source>Never opened</source>
+        <translation>Jamais ouverte</translation>
+    </message>
+    <message>
+        <source>Last opened</source>
+        <translation>Dernière ouverture</translation>
+    </message>
+    <message>
         <source>Play time</source>
         <translation>Temps de jeu</translation>
     </message>
@@ -206,9 +214,19 @@
         <translation>Fermer et lancer</translation>
     </message>
     <message>
+        <source>Close app</source>
+        <extracomment>A button: closes the open app.</extracomment>
+        <translation>Fermer l’appli</translation>
+    </message>
+    <message>
         <source>Close %1?</source>
         <extracomment>%1 is the title of the open game.</extracomment>
         <translation>Fermer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>To open %1</source>
+        <extracomment>Why the open game or app must close: %1 is the title of the app to open.</extracomment>
+        <translation>Pour ouvrir %1</translation>
     </message>
     <message>
         <source>To play %1</source>
@@ -219,6 +237,11 @@
         <source>Close and switch</source>
         <extracomment>A button: closes the open game, for another profile to play.</extracomment>
         <translation>Fermer et changer</translation>
+    </message>
+    <message>
+        <source>Close and open</source>
+        <extracomment>A button: closes the open game or app, to open another app.</extracomment>
+        <translation>Fermer et ouvrir</translation>
     </message>
     <message>
         <source>To switch to %1</source>
@@ -283,6 +306,11 @@
         <translation>Branchez le chargeur maintenant.</translation>
     </message>
     <message>
+        <source>The app is paused. Connect the charger, or the console will sleep in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>L’appli est en pause. Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
         <source>The game is paused. Connect the charger, or the console will sleep in %1 s.</source>
         <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
         <translation>Le jeu est en pause. Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
@@ -291,6 +319,11 @@
         <source>Connect the charger, or the console will sleep in %1 s.</source>
         <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
         <translation>Branchez le chargeur, sinon la console se mettra en veille dans %1&#xa0;s.</translation>
+    </message>
+    <message>
+        <source>The app is paused. Connect the charger, or the console will power off in %1 s.</source>
+        <extracomment>%1 is a number of seconds, which counts down from 60.</extracomment>
+        <translation>L’appli est en pause. Branchez le chargeur, sinon la console s’éteindra dans %1&#xa0;s.</translation>
     </message>
     <message>
         <source>The game is paused. Connect the charger, or the console will power off in %1 s. Progress since the game&apos;s last save will be lost.</source>
@@ -638,23 +671,31 @@
         <translation>Dernière partie</translation>
     </message>
     <message>
+        <source>Last opened</source>
+        <translation>Dernière ouverture</translation>
+    </message>
+    <message>
         <source>%1, %2</source>
         <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;, and %2 a time, such as &quot;20:15&quot;.</extracomment>
         <translation>%1, %2</translation>
     </message>
     <message>
         <source>Added</source>
-        <extracomment>Above the day a game was added to the console.</extracomment>
+        <extracomment>Above the day a game or an app was added to the console.</extracomment>
         <translation>Date d’ajout</translation>
     </message>
     <message>
         <source>Size</source>
-        <extracomment>Above the space a game takes on the console.</extracomment>
+        <extracomment>Above the space a game or an app takes on the console.</extracomment>
         <translation>Taille</translation>
     </message>
     <message>
         <source>Runs slower than it should on this console</source>
         <translation>Tourne plus lentement que prévu sur cette console</translation>
+    </message>
+    <message>
+        <source>Remove app</source>
+        <translation>Supprimer l’appli</translation>
     </message>
     <message>
         <source>Back</source>
@@ -676,8 +717,20 @@
         <translation>Détails du jeu</translation>
     </message>
     <message>
+        <source>App details</source>
+        <translation>Détails de l’appli</translation>
+    </message>
+    <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fermer l’appli</translation>
+    </message>
+    <message>
+        <source>Remove app</source>
+        <translation>Supprimer l’appli</translation>
     </message>
     <message>
         <source>Resume</source>
@@ -688,8 +741,21 @@
         <translation>Jouer</translation>
     </message>
     <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
         <source>Never played</source>
         <translation>Jamais joué</translation>
+    </message>
+    <message>
+        <source>Never opened</source>
+        <translation>Jamais ouverte</translation>
+    </message>
+    <message>
+        <source>Last opened: %1</source>
+        <extracomment>%1 is a day, such as &quot;Today&quot; or &quot;18 July 2026&quot;.</extracomment>
+        <translation>Dernière ouverture&#xa0;: %1</translation>
     </message>
     <message>
         <source>Played %1</source>
@@ -731,6 +797,10 @@
     <message>
         <source>Play</source>
         <translation>Jouer</translation>
+    </message>
+    <message>
+        <source>App details</source>
+        <translation>Détails de l’appli</translation>
     </message>
     <message>
         <source>Library</source>
@@ -1193,15 +1263,26 @@
     </message>
 </context>
 <context>
+    <name>LibraryView</name>
+    <message>
+        <source>Apps</source>
+        <translation>Applis</translation>
+    </message>
+    <message>
+        <source>Games</source>
+        <translation>Jeux</translation>
+    </message>
+</context>
+<context>
     <name>LostControllers</name>
     <message>
         <source>Continue without them</source>
-        <extracomment>A button: goes back to the game without the controllers that went.</extracomment>
+        <extracomment>A button: goes back to the game or the app without the controllers that went.</extracomment>
         <translation>Continuer sans elles</translation>
     </message>
     <message>
         <source>Continue without it</source>
-        <extracomment>A button: goes back to the game without the controller that went.</extracomment>
+        <extracomment>A button: goes back to the game or the app without the controller that went.</extracomment>
         <translation>Continuer sans elle</translation>
     </message>
     <message>
@@ -1217,6 +1298,15 @@
     <message>
         <source>The game is paused. Turn them back on or reconnect them to continue with them.</source>
         <translation>Le jeu est en pause. Rallumez-les ou reconnectez-les pour continuer avec elles.</translation>
+    </message>
+    <message>
+        <source>The app is paused. Turn them back on or reconnect them to continue with them.</source>
+        <translation>L’appli est en pause. Rallumez-les ou reconnectez-les pour continuer avec elles.</translation>
+    </message>
+    <message>
+        <source>The app is paused. Turn controller %L1 back on or reconnect it to continue with it.</source>
+        <extracomment>%L1 is the number of a player, from 1.</extracomment>
+        <translation>L’appli est en pause. Rallumez la manette %L1 ou reconnectez-la pour continuer avec elle.</translation>
     </message>
     <message>
         <source>The game is paused. Turn controller %L1 back on or reconnect it to continue with it.</source>
@@ -1424,7 +1514,7 @@
     </message>
     <message>
         <source>Restarting or powering off closes %1.</source>
-        <extracomment>%1 is the title of the open game.</extracomment>
+        <extracomment>%1 is the title of the open game or app.</extracomment>
         <translation>Redémarrer ou éteindre la console ferme %1.</translation>
     </message>
 </context>
@@ -1497,6 +1587,10 @@
     <message>
         <source>Close game</source>
         <translation>Fermer le jeu</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fermer l’appli</translation>
     </message>
     <message>
         <source>Screen</source>
@@ -1667,21 +1761,29 @@ Leaves out a file that a program can do without.</extracomment>
     <name>RemoveGameDialog</name>
     <message>
         <source>Remove</source>
-        <extracomment>A button: removes the game from the console.</extracomment>
+        <extracomment>A button: removes the game or the app from the console.</extracomment>
         <translation>Supprimer</translation>
     </message>
     <message>
         <source>Remove %1?</source>
-        <extracomment>%1 is the title of a game.</extracomment>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
         <translation>Supprimer %1&#xa0;?</translation>
     </message>
     <message>
-        <source>The game will be deleted from the console. Every player&apos;s save is kept and comes back if you import the game again.</source>
-        <translation>Le jeu sera supprimé de la console. La sauvegarde de chaque joueur est conservée et revient si vous importez à nouveau le jeu.</translation>
+        <source>The app will be deleted from the console. Every player&apos;s data is kept and comes back if you install the app again.</source>
+        <translation>L’appli sera supprimée de la console. Les données de chaque joueur sont conservées et reviennent si vous réinstallez l’appli.</translation>
     </message>
     <message>
-        <source>The game will be deleted from the console. Its save is kept and comes back if you import the game again.</source>
-        <translation>Le jeu sera supprimé de la console. Sa sauvegarde est conservée et revient si vous importez à nouveau le jeu.</translation>
+        <source>The app will be deleted from the console. Its data is kept and comes back if you install the app again.</source>
+        <translation>L’appli sera supprimée de la console. Ses données sont conservées et reviennent si vous réinstallez l’appli.</translation>
+    </message>
+    <message>
+        <source>The game will be deleted from the console. Every player&apos;s save is kept and comes back if you add the game again.</source>
+        <translation>Le jeu sera supprimé de la console. La sauvegarde de chaque joueur est conservée et revient si vous ajoutez à nouveau le jeu.</translation>
+    </message>
+    <message>
+        <source>The game will be deleted from the console. Its save is kept and comes back if you add the game again.</source>
+        <translation>Le jeu sera supprimé de la console. Sa sauvegarde est conservée et revient si vous ajoutez à nouveau le jeu.</translation>
     </message>
 </context>
 <context>
@@ -1765,6 +1867,22 @@ Leaves out a file that a program can do without.</extracomment>
 </context>
 <context>
     <name>ResetDialog</name>
+    <message numerus="yes">
+        <source>%Ln games and apps, the settings and every profile with its saves and data will be erased. This can&apos;t be undone.</source>
+        <extracomment>%Ln counts the games and the apps on the console together.</extracomment>
+        <translation>
+            <numerusform>%Ln jeu ou appli, les réglages et tous les profils avec leurs sauvegardes et leurs données seront effacés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln jeux et applis, les réglages et tous les profils avec leurs sauvegardes et leurs données seront effacés. Cette action est irréversible.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln apps, the settings and every profile with its data will be erased. This can&apos;t be undone.</source>
+        <extracomment>%Ln is the number of apps on the console.</extracomment>
+        <translation>
+            <numerusform>%Ln appli, les réglages et tous les profils avec leurs données seront effacés. Cette action est irréversible.</numerusform>
+            <numerusform>%Ln applis, les réglages et tous les profils avec leurs données seront effacés. Cette action est irréversible.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Cancel</source>
         <translation>Annuler</translation>
@@ -2247,6 +2365,21 @@ Leaves out a file that a program can do without.</extracomment>
         <translation>%1&#xa0;min</translation>
     </message>
     <message numerus="yes">
+        <source>%Ln apps</source>
+        <translation>
+            <numerusform>%Ln&#xa0;appli</numerusform>
+            <numerusform>%Ln&#xa0;applis</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln games and apps</source>
+        <extracomment>%Ln counts the games and the apps on the console together.</extracomment>
+        <translation>
+            <numerusform>%Ln&#xa0;jeu ou appli</numerusform>
+            <numerusform>%Ln&#xa0;jeux et applis</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%Ln to install</source>
         <extracomment>Games and apps on a USB drive that the console can install.</extracomment>
         <translation>
@@ -2268,6 +2401,16 @@ Leaves out a file that a program can do without.</extracomment>
         <source>Both</source>
         <extracomment>The screens in use: the external display and the console&apos;s own.</extracomment>
         <translation>Les deux</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t save its data because storage is full. Its latest changes will be lost.</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 n’a pas pu enregistrer ses données, car le stockage est plein. Ses derniers changements seront perdus.</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t save its data. Its latest changes will be lost.</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 n’a pas pu enregistrer ses données. Ses derniers changements seront perdus.</translation>
     </message>
     <message>
         <source>USB drive connected · %1</source>
@@ -2326,14 +2469,44 @@ Leaves out a file that a program can do without.</extracomment>
         <translation>%1 s’est arrêté de façon inattendue, votre dernière sauvegarde est intacte</translation>
     </message>
     <message>
+        <source>%1 was closed when the display restarted</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 a été fermé au redémarrage de l’affichage</translation>
+    </message>
+    <message>
         <source>%1 was closed when the display restarted, and its save was kept</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>%1 a été fermé au redémarrage de l’affichage, sa sauvegarde est conservée</translation>
     </message>
     <message>
+        <source>%1 was closed because its data couldn&apos;t be saved, perhaps because storage is full</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 a été fermé, car ses données n’ont pas pu être enregistrées, peut-être parce que le stockage est plein</translation>
+    </message>
+    <message>
         <source>%1 was closed because its progress couldn&apos;t be saved, perhaps because storage is full</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>%1 a été fermé car sa progression n’a pas pu être sauvegardée, peut-être parce que le stockage est plein</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t save the data of %1: storage is full, so keep the app open and free some space</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>Impossible d’enregistrer les données de %1&#xa0;: le stockage est plein, gardez l’appli ouverte et libérez de l’espace</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t save its data</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 n’a pas pu enregistrer ses données</translation>
+    </message>
+    <message>
+        <source>%1 closed without saving its latest data</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 s’est fermé sans enregistrer ses dernières données</translation>
+    </message>
+    <message>
+        <source>%1 stopped unexpectedly, and its latest data couldn&apos;t be saved</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>%1 s’est arrêté de façon inattendue et ses dernières données n’ont pas pu être enregistrées</translation>
     </message>
     <message>
         <source>%1 can&apos;t be read and may be damaged</source>
@@ -2452,7 +2625,7 @@ Leaves out a file that a program can do without.</extracomment>
     </message>
     <message>
         <source>%1 stopped unexpectedly</source>
-        <extracomment>%1 is the title of a game.</extracomment>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
         <translation>%1 s’est arrêté de façon inattendue</translation>
     </message>
     <message>
@@ -3291,6 +3464,11 @@ Leaves out a file that a program can do without.</extracomment>
         <translation>La version %1 est sur la clé USB. Cette console a la version %2. Les jeux, les sauvegardes et les réglages sont conservés.</translation>
     </message>
     <message>
+        <source>Restarting closes %1.</source>
+        <extracomment>%1 is the title of an app.</extracomment>
+        <translation>Le redémarrage ferme %1.</translation>
+    </message>
+    <message>
         <source>Restarting closes %1. Progress since the game&apos;s last save will be lost.</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>Redémarrer la console ferme %1. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
@@ -3349,6 +3527,11 @@ Leaves out a file that a program can do without.</extracomment>
     <message>
         <source>Who&apos;s playing?</source>
         <translation>Qui joue&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Who&apos;s watching?</source>
+        <extracomment>Before an app opens, such as one for films.</extracomment>
+        <translation>Qui regarde&#xa0;?</translation>
     </message>
 </context>
 <context>

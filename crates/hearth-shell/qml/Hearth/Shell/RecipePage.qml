@@ -19,7 +19,7 @@ Item {
 
     readonly property var recipe: shell.recipe
     readonly property bool choosing: shell.importStep === Shell.ImportRecipeFile
-    readonly property string refusal: (recipe.refusal ?? -1) < 0 ? "" : Strings.notice(recipe.refusal, recipe.refusalName, 0, 0)
+    readonly property string refusal: (recipe.refusal ?? -1) < 0 ? "" : Strings.notice(recipe.refusal, recipe.refusalName, recipe.app, 0, 0)
     //: A button: installs a newer version of a program, in place of the one on the console.
     readonly property string install: recipe.updates ? qsTr("Update") : qsTr("Install")
     readonly property string acceptHint: choosing || shell.recipeFocus > 0 ? qsTr("Choose") : install
