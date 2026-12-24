@@ -371,26 +371,31 @@ impl Hearth {
     }
 
     /// Whether toplevel `index` covers `position` of its `place`: a dialog
-    /// where its picture or something it shows beyond it is, any other
-    /// all of it, as a game is on black.
+    /// where its picture or something it shows beyond it is, the keyboard
+    /// where it takes input, any other all of it, as a game is on black.
     fn covers(
         &self,
         index: usize,
         place: Rectangle<i32, Logical>,
         position: Point<f64, Logical>,
     ) -> bool {
+        let toplevel = &self.toplevels[index];
+        let takes_input = || {
+            self.root_position(index, position)
+                .is_some_and(|position| toplevel.surface_under(position).is_some())
+        };
+        if self.role(toplevel) == Role::Keyboard {
+            return takes_input();
+        }
         if self.dialog_of(index).is_none() {
             return place.to_f64().contains(position);
         }
-        let toplevel = &self.toplevels[index];
         let fit = self.fit(index, place);
         let size = toplevel.window.geometry().size.to_f64().upscale(fit.scale);
         Rectangle::new(fit.origin, size.to_i32_round())
             .to_f64()
             .contains(position)
-            || self
-                .root_position(index, position)
-                .is_some_and(|position| toplevel.surface_under(position).is_some())
+            || takes_input()
     }
 
     /// Starts the fade-in of the toplevel just mapped, the last one, when it
@@ -688,6 +693,7 @@ impl Hearth {
                     .map_or(Role::StrayHome, |output| Role::Home { output }),
                 Some(ShellRole::Overlay) => Role::Overlay,
                 Some(ShellRole::Notice) => Role::Notice,
+                Some(ShellRole::Keyboard) => Role::Keyboard,
                 None => Role::Hidden,
             },
             ClientKind::Game { instance_id, .. } => Role::Game {
@@ -906,11 +912,14 @@ impl Hearth {
             .and_then(|i| self.toplevels.get(i))
             .and_then(|t| t.surface().cloned());
 
-        let controller_focus = if overlay_mapped || foreground == Foreground::Home || withheld {
-            ControllerFocus::Shell
-        } else {
-            ControllerFocus::Game
-        };
+        let keyboard_shown =
+            layout::shown_keyboard(&entries, &foreground, self.shell_bound()).is_some();
+        let controller_focus =
+            if overlay_mapped || keyboard_shown || foreground == Foreground::Home || withheld {
+                ControllerFocus::Shell
+            } else {
+                ControllerFocus::Game
+            };
         if self.controller_focus != controller_focus {
             self.controller_focus = controller_focus;
             self.inputplumber.set_focus(controller_focus);

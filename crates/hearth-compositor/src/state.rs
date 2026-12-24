@@ -48,7 +48,7 @@ use crate::scene::CompositorImage;
 use crate::service::Service;
 use crate::stage::Stage;
 use crate::windows::{ClientKind, Game, Toplevel};
-use crate::{display_source, game_protocol, shell_protocol};
+use crate::{display_source, game_protocol, shell_protocol, text};
 
 /// Name of the Wayland socket in `$XDG_RUNTIME_DIR`. It is part of the
 /// session's contract: client units set `WAYLAND_DISPLAY` to it.
@@ -248,6 +248,7 @@ impl Hearth {
                 .get_data::<ClientState>()
                 .is_some_and(|data| data.kind == ClientKind::Shell)
         });
+        text::create_globals(&display_handle);
         shell_protocol::create_global(&display_handle);
         game_protocol::create_global(&display_handle);
         let activity = Activity::new(&display_handle, &loop_handle);
