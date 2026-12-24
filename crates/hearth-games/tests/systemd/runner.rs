@@ -849,6 +849,7 @@ impl Run {
             let settings = GameSettings {
                 picture: PictureSettings::default(),
                 vibration: true,
+                controller: ControllerHints::default(),
             };
             if game.configure(settings).await.map_err(fail)? {
                 return Err("an engine that does not answer took the settings".to_owned());
