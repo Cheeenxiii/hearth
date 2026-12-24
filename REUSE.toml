@@ -77,6 +77,19 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2016 Sebastian Lackner", "2016 Aric Stewart for CodeWeavers", "2019 Zebediah Figura", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
+# Changes to U-Boot, which take the licence of the file they change.
+[[annotations]]
+path = "image/arm64/chromebook/patches/0001-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2025 Vitalii Skorkin", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["image/arm64/chromebook/patches/0002-*", "image/arm64/chromebook/patches/0003-*"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2017-2021 The Linux Foundation", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-only"
+
 # Changes to SameBoy, whose licence they take.
 [[annotations]]
 path = ["cores/sameboy/patches/**"]

@@ -14,6 +14,7 @@ use super::scenario::{
     MEDIUM_UNIT, Machine, RECOVERY_UNIT, ROUND_TRIPS, SERVICES_UNIT, SHELL_UNIT, Scenario,
     VERSION_IDENTIFIER, VERSION_UNIT, WIRELESS_UNIT,
 };
+use crate::arch::Arch;
 
 /// 9p mount tag of the results share exported by QEMU.
 pub const RESULTS_MOUNT_TAG: &str = "hearth-results";
@@ -494,6 +495,7 @@ fn installed_unit() -> String {
     };
     let language_chosen = holds_line("completed = \"language\"", FIRST_BOOT_RECORD);
     let in_french = holds_line("LANG=fr_FR.UTF-8", "/etc/locale.conf");
+    let [[verity, system], _] = Arch::HOST.slots();
     format!(
         "\
 [Unit]
@@ -505,7 +507,7 @@ Type=oneshot
 ExecStart=/usr/bin/test -O {FIRST_BOOT_RECORD}
 ExecStart={language_chosen}
 ExecStart={in_french}
-ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda2 -a -e /sys/block/dm-0/slaves/vda3
+ExecStart=/usr/bin/test -e /sys/block/dm-0/slaves/vda{verity} -a -e /sys/block/dm-0/slaves/vda{system}
 "
     )
 }
@@ -617,6 +619,8 @@ const WRITE_UPDATE_UNIT: &str = "hearth-vm-write-update.service";
 /// User unit of the factory reset scenario, which the gamepad's drive starts: starts the
 /// update that the shell found on the USB drive, and says once it writes to the free slot.
 fn write_update_unit() -> String {
+    // The system partition that is not running on a disk that was never updated.
+    let [_, [_, free_slot]] = Arch::HOST.slots();
     format!(
         "\
 [Unit]
@@ -626,13 +630,10 @@ Description=Write the update on the USB drive (VM factory reset scenario)
 Type=oneshot
 TimeoutStartSec=90
 SyslogIdentifier=hearth-vm-write-update
-ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE {FREE_SLOT}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE {FREE_SLOT})\" != \"$$free\" ]; do sleep 0.1; done; echo update being written; wait'
+ExecStart=/usr/bin/sh -c 'free=$$(lsblk -no PARTTYPE /dev/vda{free_slot}); test -n \"$$free\" || exit 1; updatectl --no-ask-password update & until [ \"$$(lsblk -no PARTTYPE /dev/vda{free_slot})\" != \"$$free\" ]; do sleep 0.1; done; echo update being written; wait'
 "
     )
 }
-
-/// The system partition that is not running on a disk that was never updated.
-const FREE_SLOT: &str = "/dev/vda5";
 
 /// User unit of the scenarios that follow the player's data: writes a file among it if there
 /// is none, and checks it otherwise, before the shell shows the home from which the gamepad
