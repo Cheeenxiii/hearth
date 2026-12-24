@@ -21,6 +21,8 @@ pub(super) struct Scene {
     screen: Screen,
     home: Home,
     settings: SettingsScreen,
+    /// How many players took their number in a new order.
+    ordered: usize,
     first_boot: Option<FirstBoot>,
     installer: Option<Installer>,
     /// The focused region, and city once one is open.
@@ -95,6 +97,7 @@ impl Scene {
         self.screen != before.screen
             || self.home != before.home
             || self.settings != before.settings
+            || self.ordered != before.ordered
             || self.first_boot != before.first_boot
             || self.installer != before.installer
             || self.zones != before.zones
@@ -127,6 +130,7 @@ impl Shell {
             screen: self.screen,
             home: self.home.clone(),
             settings: self.settings_screen.clone(),
+            ordered: self.new_order.len(),
             first_boot: self.first_boot.clone(),
             installer: self.installer.clone(),
             zones: self

@@ -6,6 +6,7 @@ pub mod backlight;
 pub mod bridge;
 pub mod clock;
 pub mod controller;
+mod controllers_view;
 mod devices_view;
 mod drawing;
 pub mod drives;

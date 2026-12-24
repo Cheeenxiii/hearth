@@ -35,6 +35,11 @@ pub mod ffi {
         R3Button,
         SelectButton,
         StartButton,
+        DpadUpButton,
+        DpadDownButton,
+        DpadLeftButton,
+        DpadRightButton,
+        HomeButton,
     }
 
     /// The labels printed on the face buttons of a controller; `Position` when

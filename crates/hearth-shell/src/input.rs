@@ -7,9 +7,11 @@
 
 use hearth_design::text_entry::HardwareKey;
 
-use crate::state::{Action, Input, Level, LevelKey};
+use crate::state::{Action, Input, Level, LevelKey, TestAxis, TestButton, TestEvent};
 
-pub use crate::bridge::input::{DisplayInfo, GameButton, ShellAction, SystemKey};
+pub use crate::bridge::input::{
+    DisplayInfo, GameButton, RawAxis, RawButton, ShellAction, SystemKey,
+};
 
 /// The shell's action for a compositor action; `None` for the one the shell
 /// does not use yet, and for values the protocol does not define.
@@ -46,6 +48,45 @@ pub fn from_key(key: HardwareKey) -> Option<Action> {
         HardwareKey::Right => Some(Action::Right),
         _ => None,
     }
+}
+
+/// The event for a button of the controller tested; `None` for values the
+/// protocol does not define.
+pub fn from_raw_button(button: RawButton, pressed: bool) -> Option<TestEvent> {
+    let button = match button {
+        RawButton::South => TestButton::South,
+        RawButton::East => TestButton::East,
+        RawButton::North => TestButton::North,
+        RawButton::West => TestButton::West,
+        RawButton::L1 => TestButton::L1,
+        RawButton::R1 => TestButton::R1,
+        RawButton::L3 => TestButton::L3,
+        RawButton::R3 => TestButton::R3,
+        RawButton::Select => TestButton::Select,
+        RawButton::Start => TestButton::Start,
+        RawButton::DpadUp => TestButton::DpadUp,
+        RawButton::DpadDown => TestButton::DpadDown,
+        RawButton::DpadLeft => TestButton::DpadLeft,
+        RawButton::DpadRight => TestButton::DpadRight,
+        _ => return None,
+    };
+    Some(TestEvent::Button { button, pressed })
+}
+
+/// The event for an axis of the controller tested, whose `value` is from -1 to
+/// 1; `None` for values the protocol does not define.
+pub fn from_raw_axis(axis: RawAxis, value: f64) -> Option<TestEvent> {
+    let axis = match axis {
+        RawAxis::LeftX => TestAxis::LeftX,
+        RawAxis::LeftY => TestAxis::LeftY,
+        RawAxis::RightX => TestAxis::RightX,
+        RawAxis::RightY => TestAxis::RightY,
+        RawAxis::L2 => TestAxis::L2,
+        RawAxis::R2 => TestAxis::R2,
+        _ => return None,
+    };
+    let value = (value * 100.0).round().clamp(-100.0, 100.0) as i8;
+    Some(TestEvent::Axis { axis, value })
 }
 
 /// The input for a system key; `None` for values the protocol does not

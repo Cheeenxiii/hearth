@@ -72,9 +72,10 @@ pub enum GameButton {
 }
 
 /// The marks on the face buttons of the player's controller.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
 pub enum ButtonMarks {
     /// Not known.
+    #[default]
     Unknown,
     Xbox,
     PlayStation,
