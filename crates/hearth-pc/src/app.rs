@@ -153,7 +153,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     let reports = Reports::listen().status(Exit::FAILURE)?;
     let reported = reports.socket().status(Exit::FAILURE)?;
     let game = Game::new(run)?;
-    let mut display = compositor
+    let display = compositor
         .display()
         .map(|display| game.choose_display(run, display))
         .transpose()
@@ -166,7 +166,7 @@ pub fn run(run: &Run) -> Result<Exit, Failure> {
     let (requests, receiver) = calloop::channel::channel();
     let handle = event_loop.handle();
     let (stage, child, layers) = if game.environment.is_prepared() {
-        let (stage, child, layers) = game.start(display.as_mut())?;
+        let (stage, child, layers) = game.start()?;
         (stage, child, Some(layers))
     } else {
         let (stage, child) = game.prepare().status(Exit::FAILURE)?;
@@ -318,7 +318,7 @@ impl Game {
     }
 
     /// Mounts the layers and starts the game's program, in its own directory.
-    fn start(&self, display: Option<&mut Display>) -> Result<(Stage, Child, Layers), Failure> {
+    fn start(&self) -> Result<(Stage, Child, Layers), Failure> {
         let content = if self.installed {
             Content::Setup(&self.content_dir)
         } else {
@@ -342,9 +342,6 @@ impl Game {
             let watch = ServerWatch::new(layers.data())?;
             let program = content.seen(&self.program);
             let directory = program.parent().context("the program has no directory")?;
-            if let Some(display) = display {
-                display.starting();
-            }
             let child = spawn(
                 self.proton
                     .run(layers.data())
@@ -363,6 +360,9 @@ impl App {
     fn started(&mut self) -> anyhow::Result<()> {
         let path = control_socket_path()?;
         self.control = Some(Control::listen(&path, self.status, self.requests.clone())?);
+        if let Some(display) = &mut self.display {
+            display.started();
+        }
         self.running_since = Some(Instant::now());
         notify_ready();
         tracing::info!("game started");
@@ -413,7 +413,7 @@ impl App {
                     .install(preparation)
                     .status(Exit::FAILURE)?;
                 tracing::info!("environment prepared");
-                let (stage, child, layers) = self.game.start(self.display.as_mut())?;
+                let (stage, child, layers) = self.game.start()?;
                 self.layers = Some(layers);
                 self.child = child;
                 self.stage = stage;

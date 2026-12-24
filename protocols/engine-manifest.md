@@ -127,8 +127,9 @@ driver, build of the core and size of the picture.
 
 `hearth-pc` picks the size of the display that a Windows game is offered in the
 same way: 720, 1080, 1440 or 2160 lines, or the real display. It takes
-`"--gpu", "{gpu}"`, which tells one machine from another, `--gpu-power`, `--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`,
-Proton draws Direct3D with OpenGL. The log line is `size of display chosen`.
+`"--gpu", "{gpu}"`, under which it keeps its measurements, `--gpu-power`,
+`--pixel-power`, and `"--vulkan", "{vulkan}"`: with `false`, Proton draws Direct3D with OpenGL.
+The log line is `size of display chosen`.
 
 The place of the game's buttons on the player's controller is fixed too. A core puts
 them on libretro's RetroPad, and `hearth-emu` presses the RetroPad button of

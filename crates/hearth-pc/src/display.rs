@@ -72,6 +72,8 @@ pub struct Display {
     memory: Memory,
     play: Play,
     meter: Meter,
+    /// The game runs, or has run.
+    started: bool,
 }
 
 /// What the choice of a size depends on.
@@ -128,6 +130,7 @@ impl Display {
                 console_busy: false,
                 latest: None,
             },
+            started: false,
         }
     }
 
@@ -136,14 +139,16 @@ impl Display {
         Some(self.play.scale()).filter(|&height| height != self.real.1)
     }
 
-    /// The game is about to run. Until its end is known, this start counts against the size.
-    pub fn starting(&mut self) {
+    /// The game starts. Until its end is known, this start counts against the size.
+    pub fn started(&mut self) {
+        self.started = true;
         self.memory.keep(&self.play);
         self.meter.from = Instant::now() + START;
     }
 
     /// `frames` pictures of the game were shown up to `now`, on the display `real`, and its
-    /// programs had used the GPU as `usage` says. Returns whether the console keeps up with the game, if that can be told.
+    /// programs had used the GPU as `usage` says. Returns whether the console keeps up with the
+    /// game, if that can be told.
     pub fn measured(
         &mut self,
         real: Size,
@@ -179,10 +184,12 @@ impl Display {
         self.meter.from = self.meter.from.max(now + RETURN);
     }
 
-    /// The game ends in order.
+    /// The game ends in order, or never started.
     pub fn end(mut self) {
-        self.play.ended();
-        self.memory.keep(&self.play);
+        if self.started {
+            self.play.ended();
+            self.memory.keep(&self.play);
+        }
     }
 }
 
@@ -216,8 +223,9 @@ impl Meter {
     }
 }
 
-/// How play went with `rate` new pictures a second and that `work` of the GPU. Nothing is said of a game that is late without working the GPU: it loads, limits
-/// itself or waits for the processor, and no size helps.
+/// How play went with `rate` new pictures a second and that `work` of the GPU. Nothing is said
+/// of a game that is late without working the GPU: it loads, limits itself or waits for the
+/// processor, and no size helps.
 fn judge(rate: f64, work: Work, growth: Option<f64>) -> Option<Stretch> {
     let late = rate < LATE;
     match work {
@@ -342,7 +350,7 @@ mod tests {
     fn play(cache: &Path, rate: u32) -> u32 {
         let begun = Instant::now();
         let mut display = Display::choose(&console(cache), Path::new("/games/quest/quest.exe"));
-        display.starting();
+        display.started();
         for stretch in 1..=40 {
             let now = begun + STRETCH * stretch;
             display.measured(ULTRA_HD, stretch * 15 * rate, uncounted(), now);
@@ -356,10 +364,10 @@ mod tests {
     fn only_a_start_that_reached_the_game_counts_against_the_size() -> anyhow::Result<()> {
         let cache = tempfile::tempdir()?;
         let choose = || Display::choose(&console(cache.path()), Path::new("/games/quest.exe"));
-        drop(choose());
+        choose().end();
         let mut display = choose();
         assert_eq!(display.offered(), Some(1080));
-        display.starting();
+        display.started();
         drop(display);
         assert_eq!(choose().offered(), Some(720));
         Ok(())

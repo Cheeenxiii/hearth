@@ -64,14 +64,14 @@
 
     <request name="set_display_height">
       <description summary="offer the game smaller displays">
-        From now on, the game is shown outputs of at most this many lines, with
-        the shape of the real ones: the current mode of the wl_output its
+        From now on, the game is shown outputs of at most this many lines,
+        with the shape of the real ones: the current mode of the wl_output its
         clients bind, and the size that their fullscreen toplevels are
         configured with. A wl_output bound before keeps the mode it told, so
-        the engine makes the offer before it starts the game. A fullscreen picture of that size fills the real
-        display. An output with no more lines is shown as it is. The offer
-        lasts until the last client of the game disconnects, so the engine
-        keeps its own connection open.
+        the engine makes the offer before it starts the game. A fullscreen
+        picture of that size fills the real display. An output with no more
+        lines is shown as it is. The offer lasts until the last client of the
+        game disconnects, so the engine keeps its own connection open.
       </description>
       <arg name="height" type="uint" summary="lines, not 0"/>
     </request>

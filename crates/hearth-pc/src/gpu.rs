@@ -85,7 +85,10 @@ impl Usage {
         for (key, value) in told.lines().filter_map(|line| line.split_once(':')) {
             let value = value.trim();
             let number = || value.split_whitespace().next()?.parse().ok();
-            if key == "drm-pdev" {
+            if key == "drm-driver" && value == "amdgpu" {
+                // It leaves out the engines that have done nothing.
+                engines.entry("gfx".to_owned()).or_default().time = Some(0);
+            } else if key == "drm-pdev" {
                 client.device = value.to_owned();
             } else if key == "drm-client-id" {
                 client.id = value.to_owned();
@@ -221,6 +224,9 @@ mod tests {
         let nouveau = "drm-driver:\tnouveau\ndrm-client-id:\t1\ndrm-pdev:\t0000:01:00.0\n";
         let work = usage(&[nouveau]).work_since(&usage(&[nouveau]), SECOND);
         assert_eq!(work, Some(Work::Uncounted));
+        let idle = "drm-driver:\tamdgpu\ndrm-client-id:\t1\ndrm-pdev:\t0000:04:00.0\n";
+        let work = usage(&[idle]).work_since(&usage(&[idle]), SECOND);
+        assert_eq!(work, Some(Work::Busy(0.0)));
         let work = Usage::default().work_since(&Usage::default(), SECOND);
         assert_eq!(work, Some(Work::None));
     }

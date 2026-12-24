@@ -21,63 +21,76 @@ const VERSIONS: [(OpenGlEs, egl::Int); 4] = [
     (OpenGlEs { major: 2, minor: 0 }, egl::OPENGL_ES2_BIT),
 ];
 
-pub struct Driver {
-    /// The latest version of which it makes a context, as an engine asks for one.
+/// The driver, with a context of the latest version of which it makes one, as an engine asks.
+pub struct Driver<'a> {
     pub latest: OpenGlEs,
-    /// What it calls the GPU and itself.
-    pub gpu: anyhow::Result<String>,
-}
-
-pub fn driver(connection: &Connection) -> anyhow::Result<Driver> {
-    let egl = egl::Instance::new(egl::Static);
-    let native_display = connection.backend().display_ptr().cast::<c_void>();
-    // SAFETY: the pointer is the live `wl_display` of `connection`, which outlives the use of
-    // EGL below, and the platform matches it.
-    let display =
-        unsafe { egl.get_platform_display(PLATFORM_WAYLAND, native_display, &[egl::ATTRIB_NONE]) }
-            .context("no EGL display for the Wayland connection")?;
-    egl.initialize(display).context("cannot initialize EGL")?;
-    egl.bind_api(egl::OPENGL_ES_API)
-        .context("EGL has no OpenGL ES")?;
-    let latest = VERSIONS
-        .into_iter()
-        .find_map(|(version, renders)| {
-            let context = context(&egl, display, version, renders).transpose()?;
-            Some(context.map(|context| (version, context)))
-        })
-        .context("the driver makes no context of OpenGL ES")?;
-    let driver = latest.map(|(latest, context)| Driver {
-        latest,
-        gpu: name(&egl, display, context),
-    });
-    egl.terminate(display).context("cannot leave EGL")?;
-    driver
-}
-
-/// What the driver of `context` calls the GPU and itself.
-fn name(
-    egl: &egl::Instance<egl::Static>,
+    egl: egl::Instance<egl::Static>,
     display: egl::Display,
     context: egl::Context,
-) -> anyhow::Result<String> {
-    egl.make_current(display, None, None, Some(context))
-        .context("cannot make the OpenGL ES context current")?;
-    let function = |name: &str| {
-        egl.get_proc_address(name)
-            .map_or(std::ptr::null(), |function| function as *const c_void)
-    };
-    // SAFETY: the context is current on this thread, and the functions, which are its own, are
-    // called below only, while it still is.
-    let (gpu, version) = unsafe {
-        let gl = glow::Context::from_loader_function(function);
-        (
-            gl.get_parameter_string(glow::RENDERER),
-            gl.get_parameter_string(glow::VERSION),
-        )
-    };
-    egl.make_current(display, None, None, None)
-        .context("cannot release the OpenGL ES context")?;
-    Ok(format!("{gpu}, {version}"))
+    /// What `display` is on.
+    _connection: &'a Connection,
+}
+
+impl Driver<'_> {
+    pub fn of(connection: &Connection) -> anyhow::Result<Driver<'_>> {
+        let egl = egl::Instance::new(egl::Static);
+        let native_display = connection.backend().display_ptr().cast::<c_void>();
+        // SAFETY: the pointer is the live `wl_display` of `connection`, which the
+        // driver returned borrows, and the platform matches it.
+        let display = unsafe {
+            egl.get_platform_display(PLATFORM_WAYLAND, native_display, &[egl::ATTRIB_NONE])
+        }
+        .context("no EGL display for the Wayland connection")?;
+        egl.initialize(display).context("cannot initialize EGL")?;
+        egl.bind_api(egl::OPENGL_ES_API)
+            .context("EGL has no OpenGL ES")?;
+        let (latest, context) = VERSIONS
+            .into_iter()
+            .find_map(|(version, renders)| {
+                let context = context(&egl, display, version, renders).transpose()?;
+                Some(context.map(|context| (version, context)))
+            })
+            .context("the driver makes no context of OpenGL ES")??;
+        Ok(Driver {
+            latest,
+            egl,
+            display,
+            context,
+            _connection: connection,
+        })
+    }
+
+    /// What it calls the GPU and itself.
+    pub fn name(&self) -> anyhow::Result<String> {
+        self.egl
+            .make_current(self.display, None, None, Some(self.context))
+            .context("cannot make the OpenGL ES context current")?;
+        let function = |name: &str| {
+            self.egl
+                .get_proc_address(name)
+                .map_or(std::ptr::null(), |function| function as *const c_void)
+        };
+        // SAFETY: the context is current on this thread, and its functions are called here only.
+        let (gpu, version) = unsafe {
+            let gl = glow::Context::from_loader_function(function);
+            (
+                gl.get_parameter_string(glow::RENDERER),
+                gl.get_parameter_string(glow::VERSION),
+            )
+        };
+        self.egl
+            .make_current(self.display, None, None, None)
+            .context("cannot release the OpenGL ES context")?;
+        Ok(format!("{gpu}, {version}"))
+    }
+}
+
+impl Drop for Driver<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.egl.terminate(self.display) {
+            tracing::warn!("cannot leave EGL: {error}");
+        }
+    }
 }
 
 /// A context of `version`, if the driver makes one. An error that does not say that the
