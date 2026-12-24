@@ -318,10 +318,8 @@ QtObject {
 
     // What a key of the on-screen keyboard reads when it is not a character.
     // Empty for a key that shows an icon.
-    function keyWord(kind, label, symbols) {
+    function keyWord(kind, symbols) {
         switch (kind) {
-        case TextEntryView.ArrangementKey:
-            return label;
         case TextEntryView.PageKey:
             //: On the key of the on-screen keyboard that shows the letters again.
             return symbols ? qsTr("abc") : "#+=";
@@ -365,7 +363,7 @@ QtObject {
         case TextEntryView.RevealKey:
             return revealed ? qsTr("Hide password") : qsTr("Show password");
         default:
-            return keyWord(kind, label, symbols);
+            return keyWord(kind, symbols);
         }
     }
 

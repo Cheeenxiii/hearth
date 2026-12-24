@@ -58,6 +58,8 @@ pub enum Kind {
     Text,
     /// Taken as typed, and hidden.
     Password,
+    /// Taken as typed: a web address. It holds no space, whose key types ":".
+    Address,
 }
 
 /// The most a text holds.
@@ -75,6 +77,8 @@ pub enum Charset {
     /// of the text.
     Any,
     PrintableAscii,
+    /// Printable ASCII but the space.
+    VisibleAscii,
 }
 
 /// A button of a controller.
@@ -199,9 +203,10 @@ impl Input {
 }
 
 /// The key that a button presses, wherever the focus is.
-fn key_of(button: Button) -> Option<Key> {
+fn key_of(button: Button, kind: Kind) -> Option<Key> {
     match button {
         Button::Context => Some(Key::Backspace),
+        Button::Action if kind == Kind::Address => Some(Key::Colon),
         Button::Action => Some(Key::Space),
         Button::Option => Some(Key::Done),
         Button::L1 => Some(Key::Left),
@@ -380,7 +385,7 @@ impl TextEntry {
             text: Text::new(&request.text, request.max, request.charset),
             arrangement,
             page,
-            keys: keys::layout(arrangement, page, request.kind == Kind::Password),
+            keys: keys::layout(arrangement, page, request.kind),
             shift: Shift::Off,
             starts_with_capital: request.kind == Kind::Name,
             focus: keys::START,
@@ -419,7 +424,7 @@ impl TextEntry {
 
     /// The keys of a face, [`TextEntry::keys`] when it shows.
     pub(crate) fn keys_of(&self, face: Face) -> Vec<Placed> {
-        keys::layout(self.arrangement, face.page(), self.is_password())
+        keys::layout(self.arrangement, face.page(), self.kind)
     }
 
     /// The focused key, as an index in [`TextEntry::keys`]; none while touch
@@ -486,6 +491,10 @@ impl TextEntry {
     /// The least number of characters Done waits for.
     pub fn min_chars(&self) -> usize {
         self.min_chars
+    }
+
+    pub(crate) fn kind(&self) -> Kind {
+        self.kind
     }
 
     pub fn is_password(&self) -> bool {
@@ -613,7 +622,7 @@ impl TextEntry {
                 .keys
                 .iter()
                 .copied()
-                .find(|placed| Some(placed.key) == key_of(button)),
+                .find(|placed| Some(placed.key) == key_of(button, self.kind)),
         };
         // The symbols have no Shift.
         key.map_or(Reply::Boundary(None), |key| self.press_key(source, key))
@@ -686,6 +695,7 @@ impl TextEntry {
                 field_reply(typed)
             }
             Key::Space => field_reply(self.insert(' ')),
+            Key::Colon => field_reply(self.insert(':')),
             Key::Backspace => self.press_edit(source, Edit::Backspace),
             Key::Left => self.press_edit(source, Edit::Left),
             Key::Right => self.press_edit(source, Edit::Right),
@@ -695,12 +705,12 @@ impl TextEntry {
             }
             Key::Page => {
                 self.page = self.page.other();
-                self.keys = keys::layout(self.arrangement, self.page, self.is_password());
+                self.keys = keys::layout(self.arrangement, self.page, self.kind);
                 Reply::Nothing
             }
             Key::Arrangement => {
                 self.arrangement = self.arrangement.next();
-                self.keys = keys::layout(self.arrangement, self.page, self.is_password());
+                self.keys = keys::layout(self.arrangement, self.page, self.kind);
                 Reply::Arranged(self.arrangement)
             }
             Key::Reveal => {
@@ -739,11 +749,13 @@ impl TextEntry {
         }
     }
 
-    fn given_back(&self) -> String {
+    /// The text as Done gives it back. A program that cancels may keep it for
+    /// the next time.
+    pub fn given_back(&self) -> String {
         let text: String = self.text.chars().iter().collect();
         match self.kind {
             Kind::Name => text.trim().to_owned(),
-            Kind::Text | Kind::Password => text,
+            Kind::Text | Kind::Password | Kind::Address => text,
         }
     }
 

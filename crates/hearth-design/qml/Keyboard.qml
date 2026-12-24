@@ -15,8 +15,8 @@ Item {
     // Whether the keyboard shows its focus: no layer is over it.
     required property bool active
 
-    // What a key that is not a character reads, empty for one with an icon:
-    // word(kind, label, symbols).
+    // What a key without a label reads, empty for one with an icon:
+    // word(kind, symbols).
     required property var word
     // Its spoken name: spokenName(kind, label, shift, symbols, revealed).
     required property var spokenName
@@ -99,14 +99,14 @@ Item {
                         kind: modelData.kind
                         character: label
                         icon: root.icon(kind)
-                        word: root.word(kind, label, face.index === TextEntryView.SymbolsFace)
+                        word: label !== "" ? label : root.word(kind, face.index === TextEntryView.SymbolsFace)
                         ready: kind === TextEntryView.DoneKey ? root.entry.ready : modelData.allowed
                         showsGlyph: !root.entry.touch
                         // A locked Shift stays down.
                         lit: face.shown && (index === root.focusedKey || root.entry.pressed.includes(index) || kind === TextEntryView.ShiftKey && root.entry.shift === TextEntryView.ShiftLock)
 
                         Accessible.role: Accessible.Button
-                        Accessible.name: kind === TextEntryView.CharacterKey ? character : root.spokenName(kind, label, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
+                        Accessible.name: kind === TextEntryView.CharacterKey || kind === TextEntryView.ColonKey ? label : root.spokenName(kind, label, root.entry.shift, face.index === TextEntryView.SymbolsFace, root.entry.revealed)
                         Accessible.ignored: !face.shown
                     }
                 }

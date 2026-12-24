@@ -17,9 +17,9 @@ Template T8 ([templates.md](templates.md#templates)). A screen opens it with a r
 | Title | What is asked: "Name", "Password". In the status bar's title place |
 | Message | Optional, one line above the field: "Wrong password". Built with the first screen that needs it |
 | Starting text | The caret starts at its end |
-| Kind | Name: the first letter is a capital, spaces at both ends are dropped. Text: taken as typed. Password: as typed, and hidden |
+| Kind | Name: the first letter is a capital, spaces at both ends are dropped. Text: taken as typed. Password: as typed, and hidden. Address: as typed, on a keyboard without a space |
 | Length | The least, in characters, and the most, in characters or in bytes of UTF-8 |
-| Characters | Any, or printable ASCII only |
+| Characters | Any, printable ASCII only, or the same without the space |
 
 - **Done** gives the text back and closes the screen. While the text is too short, Done is greyed and the line under the field says why: "At least 8 characters"; "Enter a name" for an empty name.
 - **B** closes the screen, asks nothing and gives nothing back: the text that was there before stays. For a finger, a Cancel button stands at the left of the field while touch was the last to act.
@@ -39,7 +39,7 @@ Twelve columns and five rows. A wide key covers several columns.
 | 4 | Shift (2), z x c v b n m , . ! |
 | 5 | Symbols (2), Arrangement (2), Space (4), Left, Right, Done (2) |
 
-A password takes the last column of Space for the eye.
+A password takes the last column of Space for the eye. A web address holds no space: its key types ":" instead, and so does Y.
 
 The symbols page replaces rows 2 to 4, and its key then reads "abc":
 
@@ -83,7 +83,7 @@ Together the pages hold every printable ASCII character.
 | D-pad, stick | Moves the focus to the next key, with the navigation repeat; nothing wraps. Up and down keep to the column the move started from, across wide keys |
 | A | Presses the focused key; held on a letter, opens its variants |
 | X (`context`) | Backspace |
-| Y (`action`) | Space |
+| Y (`action`) | Space, or ":" in an address |
 | L1, R1 | Caret left, right |
 | L2 | Shift |
 | R2 | Symbols, letters |

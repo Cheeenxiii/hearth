@@ -137,13 +137,12 @@ fn edge(direction: Direction) -> Reply {
 #[test]
 fn the_keys_cover_the_grid_without_hole_or_overlap() {
     for arrangement in Arrangement::ALL {
-        for (page, eye) in [
-            (Page::Letters, false),
-            (Page::Letters, true),
-            (Page::Symbols, false),
-            (Page::Symbols, true),
-        ] {
-            let mut keys = layout(arrangement, page, eye).into_iter().peekable();
+        let kinds = [Kind::Text, Kind::Password, Kind::Address];
+        for (page, kind) in [Page::Letters, Page::Symbols]
+            .iter()
+            .flat_map(|&page| kinds.map(|kind| (page, kind)))
+        {
+            let mut keys = layout(arrangement, page, kind).into_iter().peekable();
             for row in 0..ROWS {
                 let mut column = 0;
                 while let Some(placed) = keys.next_if(|placed| placed.row == row) {
@@ -160,7 +159,7 @@ fn the_keys_cover_the_grid_without_hole_or_overlap() {
 #[test]
 fn the_pages_together_hold_every_printable_ascii_character() {
     let letters = |arrangement| -> BTreeSet<_> {
-        let keys = layout(arrangement, Page::Letters, false).into_iter();
+        let keys = layout(arrangement, Page::Letters, Kind::Text).into_iter();
         keys.filter_map(|placed| match placed.key {
             Key::Char(c) if c.is_ascii() => Some(c),
             _ => None,
@@ -172,7 +171,7 @@ fn the_pages_together_hold_every_printable_ascii_character() {
         assert_eq!(letters(arrangement), letters(Arrangement::Qwerty));
         let mut typed: BTreeSet<char> = [' '].into();
         for page in [Page::Letters, Page::Symbols] {
-            for placed in layout(arrangement, page, false) {
+            for placed in layout(arrangement, page, Kind::Text) {
                 if let Key::Char(c) = placed.key {
                     typed.extend([c, keys::capital(c)]);
                 }
@@ -206,7 +205,7 @@ fn a_key_changes_the_arrangement_and_keeps_the_text() {
         entry.handle(0, Input::Released(Button::Accept));
         assert_eq!(reply, Reply::Arranged(arrangement));
         assert_eq!(entry.arrangement(), arrangement);
-        assert_eq!(entry.keys(), layout(arrangement, Page::Letters, false));
+        assert_eq!(entry.keys(), layout(arrangement, Page::Letters, Kind::Text));
         assert_eq!(entry.focused(), Some(Key::Arrangement));
     }
     assert_eq!(entry.text(), "a");
@@ -256,7 +255,7 @@ fn the_arrangement_changes_from_the_symbols_too() {
     entry.tap(200, Key::Page);
     assert_eq!(
         entry.keys(),
-        layout(Arrangement::Azerty, Page::Letters, false)
+        layout(Arrangement::Azerty, Page::Letters, Kind::Text)
     );
 }
 
@@ -272,8 +271,8 @@ fn the_arrangement_is_that_of_the_locale() {
 
 #[test]
 fn a_password_takes_the_last_column_of_space_for_the_eye() {
-    let bottom = |eye| {
-        layout(Arrangement::Qwerty, Page::Letters, eye)
+    let bottom = |kind| {
+        layout(Arrangement::Qwerty, Page::Letters, kind)
             .into_iter()
             .filter(|placed| placed.row == 4)
             .map(|placed| (placed.key, placed.columns))
@@ -287,8 +286,24 @@ fn a_password_takes_the_last_column_of_space_for_the_eye() {
         (Key::Space, 3),
         (Key::Reveal, 1),
     ];
-    assert_eq!(bottom(false), [&plain[..], &end].concat());
-    assert_eq!(bottom(true), [&eye[..], &end].concat());
+    assert_eq!(bottom(Kind::Text), [&plain[..], &end].concat());
+    assert_eq!(bottom(Kind::Password), [&eye[..], &end].concat());
+}
+
+#[test]
+fn an_address_has_a_colon_in_place_of_the_space() {
+    let mut entry = entry_of(Request {
+        kind: Kind::Address,
+        charset: Charset::VisibleAscii,
+        ..TEXT
+    });
+    assert!(entry.keys().iter().all(|placed| placed.key != Key::Space));
+    entry.write(0, "tv");
+    assert_eq!(entry.click(0, Button::Action), Reply::Nothing);
+    entry.tap(0, Key::Colon);
+    assert_eq!(entry.handle(0, Input::Typed(' ')), Reply::Boundary(None));
+    assert_eq!(entry.given_back(), "tv::");
+    assert_eq!(entry.handle(0, Input::Done), Reply::Done("tv::".to_owned()));
 }
 
 #[test]
@@ -850,7 +865,7 @@ fn run(entry: &mut TextEntry, until_ms: u64) -> Vec<u64> {
 fn backspace_and_the_caret_repeat_on_the_curve_however_pressed() {
     let long = "x".repeat(32);
     let finger = |key| {
-        let keys = layout(Arrangement::Qwerty, Page::Letters, false);
+        let keys = layout(Arrangement::Qwerty, Page::Letters, Kind::Text);
         let placed = keys.into_iter().find(|placed| placed.key == key);
         let placed = placed.unwrap_or_else(|| panic!("no {key:?}"));
         Input::Touch {

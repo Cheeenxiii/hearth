@@ -10,7 +10,7 @@ use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 
-use super::{Arrangement, Charset, DOT, Face, Key, Phase, Placed, Shift, TextEntry};
+use super::{Arrangement, Charset, DOT, Face, Key, Kind, Phase, Placed, Shift, TextEntry};
 use crate::text_entry_bridge::{TextEntryView, ffi};
 
 /// What the properties show, as last published.
@@ -21,10 +21,10 @@ pub struct TextEntryViewRust {
     password: bool,
     /// The keys of each of [`Face::ALL`], and what they were made for.
     faces: Rc<[Vec<KeyView>]>,
-    faces_for: Option<(bool, Charset)>,
+    faces_for: Option<(Kind, Charset)>,
     /// What the keys of `faces` read, and what the labels were made for.
     labels: Rc<[Vec<String>]>,
-    labels_for: Option<(bool, Arrangement)>,
+    labels_for: Option<(Kind, Arrangement)>,
     face: ffi::Face,
     shift: ffi::Shift,
     focus: i32,
@@ -86,13 +86,13 @@ impl TextEntryViewRust {
     fn of(entry: &TextEntry, before: &Self) -> Self {
         let text = entry.text();
         let variants = entry.variants();
-        let faces_for = Some((entry.is_password(), entry.charset()));
+        let faces_for = Some((entry.kind(), entry.charset()));
         let faces = if before.faces_for == faces_for {
             Rc::clone(&before.faces)
         } else {
             Rc::new(Face::ALL.map(|face| key_views(entry, face)))
         };
-        let labels_for = Some((entry.is_password(), entry.arrangement()));
+        let labels_for = Some((entry.kind(), entry.arrangement()));
         let labels = if before.labels_for == labels_for {
             Rc::clone(&before.labels)
         } else {
@@ -321,14 +321,15 @@ fn key_views(entry: &TextEntry, face: Face) -> Vec<KeyView> {
         .collect()
 }
 
-/// What the keys of a face read, for those of a character and of the
-/// arrangement.
+/// What the keys of a face read, for those whose text is the same in every
+/// language.
 fn key_labels(entry: &TextEntry, face: Face) -> Vec<String> {
     entry
         .keys_of(face)
         .into_iter()
         .map(|placed| match placed.key {
             Key::Char(c) => face.label(c).to_string(),
+            Key::Colon => ":".to_owned(),
             Key::Arrangement => entry.arrangement().name().to_owned(),
             _ => String::new(),
         })
@@ -358,6 +359,7 @@ fn key_kind(key: Key) -> ffi::KeyKind {
         Key::Page => ffi::KeyKind::PageKey,
         Key::Arrangement => ffi::KeyKind::ArrangementKey,
         Key::Space => ffi::KeyKind::SpaceKey,
+        Key::Colon => ffi::KeyKind::ColonKey,
         Key::Left => ffi::KeyKind::LeftKey,
         Key::Right => ffi::KeyKind::RightKey,
         Key::Done => ffi::KeyKind::DoneKey,
@@ -393,7 +395,7 @@ fn index(value: usize) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text_entry::{Input, Kind, Limit, Request};
+    use crate::text_entry::{Input, Limit, Request};
 
     #[test]
     fn a_closed_password_leaves_only_its_length() {

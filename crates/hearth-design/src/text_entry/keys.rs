@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Kind;
+
 /// The grid of the keyboard, which the keys cover without a hole.
 pub(crate) const COLUMNS: u8 = 12;
 pub(crate) const ROWS: u8 = 5;
@@ -70,6 +72,8 @@ pub enum Key {
     /// Goes to the next arrangement of the letters.
     Arrangement,
     Space,
+    /// In place of Space in an address.
+    Colon,
     Left,
     Right,
     Done,
@@ -138,8 +142,8 @@ impl Page {
     }
 }
 
-/// The keys of a page, row by row from the left. A password has the eye.
-pub(super) fn layout(arrangement: Arrangement, page: Page, eye: bool) -> Vec<Placed> {
+/// The keys of a page, row by row from the left, for a kind of text.
+pub(super) fn layout(arrangement: Arrangement, page: Page, kind: Kind) -> Vec<Placed> {
     let mut top = chars(DIGITS);
     top.push((Key::Backspace, 2));
     let [second, third, fourth] = match page {
@@ -150,10 +154,10 @@ pub(super) fn layout(arrangement: Arrangement, page: Page, eye: bool) -> Vec<Pla
         Page::Symbols => SYMBOLS.map(chars),
     };
     let mut bottom = vec![(Key::Page, 2), (Key::Arrangement, 2)];
-    if eye {
-        bottom.extend([(Key::Space, 3), (Key::Reveal, 1)]);
-    } else {
-        bottom.push((Key::Space, 4));
+    match kind {
+        Kind::Password => bottom.extend([(Key::Space, 3), (Key::Reveal, 1)]),
+        Kind::Address => bottom.push((Key::Colon, 4)),
+        Kind::Name | Kind::Text => bottom.push((Key::Space, 4)),
     }
     bottom.extend([(Key::Left, 1), (Key::Right, 1), (Key::Done, 2)]);
 

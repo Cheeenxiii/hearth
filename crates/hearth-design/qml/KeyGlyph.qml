@@ -10,6 +10,7 @@ ControllerGlyph {
         case TextEntryView.BackspaceKey:
             return Controller.LeftButton;
         case TextEntryView.SpaceKey:
+        case TextEntryView.ColonKey:
             return Controller.TopButton;
         case TextEntryView.LeftKey:
             return Controller.L1Button;

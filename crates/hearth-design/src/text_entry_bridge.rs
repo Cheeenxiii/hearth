@@ -47,6 +47,7 @@ pub mod ffi {
         PageKey,
         ArrangementKey,
         SpaceKey,
+        ColonKey,
         LeftKey,
         RightKey,
         DoneKey,
