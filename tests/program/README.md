@@ -16,6 +16,6 @@ without it. It then shows a white window and plays until it is stopped. The
   controller goes down, as `/dev/input` reports it.
 
 It plays a tone of 440 Hz as long as it runs, for the harness to hear. It ends
-at once if PipeWire shows it anything but the outputs and what plays on them, or
-lets it change them. Of the
+if PipeWire shows it anything but the outputs and what a stream needs, lets it
+change them, or lets it be an output itself. Of the
 image, it uses only what [recipes can count on](../../protocols/recipe-offers.txt).
