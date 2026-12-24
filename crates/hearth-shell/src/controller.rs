@@ -58,8 +58,8 @@ use crate::state::{
     Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
     KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
     Notice, NoticeKind, NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
-    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step,
-    Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
+    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side,
+    SoundOutput, Step, Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
@@ -2485,7 +2485,11 @@ struct NoticeView {
 impl NoticeView {
     fn of(notice: &Notice, library: &Library) -> Self {
         let name = match (&notice.kind, notice.subject) {
-            (NoticeKind::NowShowing(DisplayName::Display(name)), _) => name.clone(),
+            (
+                NoticeKind::NowShowing(DisplayName::Display(name))
+                | NoticeKind::SoundOn(SoundOutput::Display(Some(name)) | SoundOutput::Device(name)),
+                _,
+            ) => name.clone(),
             (
                 NoticeKind::BatteryLow(percent)
                 | NoticeKind::BatteryAlmostEmpty(percent)
@@ -2525,8 +2529,9 @@ impl NoticeView {
                 Subject::Battery => -5,
                 Subject::Installation => -6,
                 Subject::Profiles => -7,
-                Subject::Drive(DriveId(drive)) => drive_subject(drive, -8),
-                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::Sound => -8,
+                Subject::Drive(DriveId(drive)) => drive_subject(drive, -9),
+                Subject::UpdateOn(DriveId(drive)) => drive_subject(drive, -10),
                 // From the other end of the range than the drives.
                 Subject::Controller(number) => i32::MIN.saturating_add_unsigned(number),
             },
@@ -3265,6 +3270,12 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::NowShowing(DisplayName::ThisScreen) => ffi::NoticeKind::NowOnThisScreen,
         NoticeKind::NowShowing(DisplayName::External) => ffi::NoticeKind::NowOnExternalScreen,
         NoticeKind::NowShowing(DisplayName::Display(_)) => ffi::NoticeKind::NowOnDisplay,
+        NoticeKind::SoundOn(SoundOutput::Speakers) => ffi::NoticeKind::SoundOnSpeakers,
+        NoticeKind::SoundOn(SoundOutput::Headphones) => ffi::NoticeKind::SoundOnHeadphones,
+        NoticeKind::SoundOn(SoundOutput::Display(None)) => ffi::NoticeKind::SoundOnTv,
+        NoticeKind::SoundOn(SoundOutput::Display(Some(_)) | SoundOutput::Device(_)) => {
+            ffi::NoticeKind::SoundOnDevice
+        }
         NoticeKind::ClockFailed => ffi::NoticeKind::ClockFailed,
         NoticeKind::LanguageFailed => ffi::NoticeKind::LanguageFailed,
         NoticeKind::SwitchFailed => ffi::NoticeKind::SwitchFailed,

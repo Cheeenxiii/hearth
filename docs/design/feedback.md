@@ -80,16 +80,16 @@ State: implemented in the shell, for the volume, mute and brightness keys. Unver
 | Sound | `move` at the new level, the `mute` key that unmutes included, outside a game only; none while muted. |
 | Strings | Value: the number. Muted: "Muted". |
 
-Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
+Audio output changed (headphones plugged, Bluetooth audio connected, TV audio appeared), source PipeWire default sink change: info notice, icon `speaker-high`, 3 s, shown during play, once the output has held for 1 s: the sound server passes by others on its way to it. None for the output of the start. When a display change moves the audio output as well, only the [display notice](#displays) shows: it implies that the audio moved, and the audio notice is not shown for a move to or from a display within 5 s. A change made with the Screen row or in Screen arrangement shows neither notice: the player made it and sees it.
 
 | Output kind | String |
 |---|---|
 | Built-in speakers | "Sound: console speakers" |
-| Headphone jack | "Sound: headphones" |
+| Headphone jack, USB headset | "Sound: headphones" |
 | Display audio | "Sound: <name>" (the display's name, else "Sound: TV") |
-| Bluetooth | "Sound: <name>" |
+| Bluetooth, and any other | "Sound: <name>" |
 
-Telling the kinds apart from PipeWire node properties (`device.form-factor`, port type) is unverified.
+The kind is the `port.type` of the active route of the sink's card, but for a Bluetooth device; the names are the card's description and, for a display, the `device.product.name` of the route. Unverified on real cards.
 
 ### Brightness
 

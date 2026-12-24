@@ -188,11 +188,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     profiles,
                     current: player,
                 });
-                let volume_report = report.clone();
-                let audio =
-                    audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
+                let sound_report = report.clone();
+                let audio = audio::follow(volumes, move |event| {
+                    sound_report(match event {
+                        audio::Event::Volume(volume) => Input::Volume(volume),
+                        audio::Event::Output(output) => Input::SoundOutput(output),
+                    });
+                });
                 if let Err(error) = audio {
-                    error!(%error, "cannot follow the volume");
+                    error!(%error, "cannot follow the sound output");
                 }
                 let update_report = report.clone();
                 if let Err(error) = updates::start(update_files, update_commands, move |update| {

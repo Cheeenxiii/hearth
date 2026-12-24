@@ -1,11 +1,12 @@
-//! The volume of the output in use, through PipeWire
+//! The output in use and its volume, through PipeWire
 //! (`docs/design/feedback.md`, "Volume").
 //!
 //! WirePlumber keeps the level of each output and names the default sink in
 //! the `default` metadata. The level of a sink that belongs to a sound card is
 //! its device's `Route` parameter, which WirePlumber stores for that output;
 //! that of any other sink is the node's own `Props`. The shell reports the
-//! level in effect, whoever changed it, and changes it in the same place.
+//! level in effect, whoever changed it, and changes it in the same place. The
+//! route also tells what the sound comes out of, and the card its name.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,7 +30,7 @@ use spa::pod::{Object, Pod, Property, Value, ValueArray};
 use spa::utils::dict::DictRef;
 use tracing::{debug, error, warn};
 
-use crate::state::Volume;
+use crate::state::{SoundOutput, Volume};
 
 /// Between two attempts to reach a sound server that is gone.
 const RECONNECT_AFTER: Duration = Duration::from_secs(1);
@@ -46,12 +47,21 @@ pub fn channel() -> (VolumeSender, Volumes) {
     pw::channel::channel()
 }
 
-/// Follows the volume of the output in use, on a thread of its own, for as
-/// long as the process lives: `report` gets it at each change, or none while
-/// there is no output. Gives that output each of `volumes`.
+/// What changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The volume of the output in use; none without one.
+    Volume(Option<Volume>),
+    /// The output in use, once what it is is known.
+    Output(SoundOutput),
+}
+
+/// Follows the output in use and its volume, on a thread of its own, for as
+/// long as the process lives: `report` gets each change. Gives that output each
+/// of `volumes`.
 pub fn follow(
     mut volumes: Volumes,
-    report: impl Fn(Option<Volume>) + Send + 'static,
+    report: impl Fn(Event) + Send + 'static,
 ) -> std::io::Result<()> {
     thread::Builder::new().name("audio".into()).spawn(move || {
         let mixer = Mixer::shared(report);
@@ -160,14 +170,27 @@ struct Bound<P, L> {
 struct Sink {
     node: Bound<Node, NodeListener>,
     name: String,
-    /// The card it belongs to and its position there, `card.profile.device`.
-    card: Option<(u32, i32)>,
+    place: Place,
     level: Option<Level>,
+}
+
+/// Where a sink is, which its properties tell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Place {
+    /// They have not come yet.
+    #[default]
+    Unknown,
+    /// On a card, at this position of it: `card.profile.device`.
+    Card(u32, i32),
+    /// On none. Its description names it.
+    Alone(String),
 }
 
 /// A sound card, with its active routes.
 struct Card {
     device: Bound<Device, DeviceListener>,
+    description: String,
+    bluetooth: bool,
     routes: Routes,
 }
 
@@ -195,20 +218,34 @@ impl Routes {
     }
 
     fn at(&self, position: i32) -> Option<Route> {
-        self.by_position.get(&position).map(|(_, route)| *route)
+        self.by_position
+            .get(&position)
+            .map(|(_, route)| route.clone())
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Route {
     index: i32,
     level: Level,
+    port: Port,
+}
+
+/// What a route of a card leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Port {
+    Speakers,
+    Headphones,
+    /// A display, by its name if it tells it.
+    Display(Option<String>),
+    Other,
 }
 
 /// The sinks of the sound server, and which one is in use.
 struct Mixer {
-    report: Box<dyn Fn(Option<Volume>)>,
-    reported: Option<Volume>,
+    report: Box<dyn Fn(Event)>,
+    volume: Option<Volume>,
+    output: Option<SoundOutput>,
     metadata: Option<(u32, Bound<Metadata, MetadataListener>)>,
     default_sink: Option<String>,
     sinks: HashMap<u32, Sink>,
@@ -216,10 +253,11 @@ struct Mixer {
 }
 
 impl Mixer {
-    fn shared(report: impl Fn(Option<Volume>) + 'static) -> Rc<RefCell<Self>> {
+    fn shared(report: impl Fn(Event) + 'static) -> Rc<RefCell<Self>> {
         Rc::new(RefCell::new(Self {
             report: Box::new(report),
-            reported: None,
+            volume: None,
+            output: None,
             metadata: None,
             default_sink: None,
             sinks: HashMap::new(),
@@ -227,7 +265,8 @@ impl Mixer {
         }))
     }
 
-    /// Applies `change`, then reports the volume if it is another.
+    /// Applies `change`, then reports the output and the volume if they are
+    /// others.
     fn update(mixer: &Weak<RefCell<Self>>, change: impl FnOnce(&mut Self)) {
         let Some(mixer) = mixer.upgrade() else {
             return;
@@ -235,9 +274,15 @@ impl Mixer {
         let mut mixer = mixer.borrow_mut();
         change(&mut mixer);
         let volume = mixer.level().map(|level| level.volume);
-        if volume != mixer.reported {
-            mixer.reported = volume;
-            (mixer.report)(volume);
+        if volume != mixer.volume {
+            mixer.volume = volume;
+            (mixer.report)(Event::Volume(volume));
+        }
+        if let Some(output) = mixer.output()
+            && mixer.output.as_ref() != Some(&output)
+        {
+            mixer.output = Some(output.clone());
+            (mixer.report)(Event::Output(output));
         }
     }
 
@@ -272,7 +317,7 @@ impl Mixer {
                 let sink = Sink {
                     node,
                     name: name.to_owned(),
-                    card: None,
+                    place: Place::Unknown,
                     level: None,
                 };
                 Self::update(mixer, |mixer| {
@@ -286,8 +331,11 @@ impl Mixer {
                     proxy: device,
                 };
                 device.proxy.subscribe_params(&[ParamType::Route]);
+                let description = props.get(*pw::keys::DEVICE_DESCRIPTION);
                 let card = Card {
                     device,
+                    description: description.unwrap_or_default().to_owned(),
+                    bluetooth: props.get(*pw::keys::DEVICE_API) == Some("bluez5"),
                     routes: Routes::default(),
                 };
                 Self::update(mixer, |mixer| {
@@ -315,12 +363,12 @@ impl Mixer {
     }
 
     fn follow_node(mixer: &Weak<RefCell<Self>>, id: u32, node: &Node) -> NodeListener {
-        let of_card = Weak::clone(mixer);
+        let of_place = Weak::clone(mixer);
         let of_level = Weak::clone(mixer);
         node.add_listener_local()
             .info(move |info| {
-                if let Some(card) = info.props().map(card_of) {
-                    Self::update_sink(&of_card, id, |sink| sink.card = card);
+                if let Some(place) = info.props().map(place_of) {
+                    Self::update_sink(&of_place, id, |sink| sink.place = place);
                 }
             })
             .param(move |_, kind, _, _, pod| {
@@ -381,9 +429,27 @@ impl Mixer {
 
     /// The card and the route that hold the level of `sink`, if it has any.
     fn route(&self, sink: &Sink) -> Option<(&Card, i32, Route)> {
-        let (card, position) = sink.card?;
+        let Place::Card(card, position) = sink.place else {
+            return None;
+        };
         let card = self.cards.get(&card)?;
         Some((card, position, card.routes.at(position)?))
+    }
+
+    fn output(&self) -> Option<SoundOutput> {
+        let sink = self.sink()?;
+        if let Place::Alone(description) = &sink.place {
+            return Some(SoundOutput::Device(description.clone()));
+        }
+        let (card, _, route) = self.route(sink)?;
+        Some(match route.port {
+            // Its port says headphones, which are not those of the jack.
+            _ if card.bluetooth => SoundOutput::Device(card.description.clone()),
+            Port::Speakers => SoundOutput::Speakers,
+            Port::Headphones => SoundOutput::Headphones,
+            Port::Display(name) => SoundOutput::Display(name),
+            Port::Other => SoundOutput::Device(card.description.clone()),
+        })
     }
 
     fn level(&self) -> Option<Level> {
@@ -421,11 +487,18 @@ impl Mixer {
     }
 }
 
-/// The card a sink belongs to and its position there.
-fn card_of(props: &DictRef) -> Option<(u32, i32)> {
-    let card = props.get(*pw::keys::DEVICE_ID)?.parse().ok()?;
-    let position = props.get("card.profile.device")?.parse().ok()?;
-    Some((card, position))
+fn place_of(props: &DictRef) -> Place {
+    let number = |key| props.get(key)?.parse::<i32>().ok();
+    let card = props
+        .get(*pw::keys::DEVICE_ID)
+        .and_then(|id| id.parse().ok());
+    match (card, number("card.profile.device")) {
+        (Some(card), Some(position)) => Place::Card(card, position),
+        _ => {
+            let description = props.get(*pw::keys::NODE_DESCRIPTION);
+            Place::Alone(description.unwrap_or_default().to_owned())
+        }
+    }
 }
 
 /// The `node.name` in the value of [`DEFAULT_SINK`].
@@ -486,8 +559,29 @@ fn route_of(route: &Object) -> Option<(i32, Route)> {
         Route {
             index: int(spa::sys::SPA_PARAM_ROUTE_index)?,
             level: level_of(props)?,
+            port: port_of(route),
         },
     ))
+}
+
+/// What the information of a `Route` object says that it leads to: a count,
+/// then keys and values in turn.
+fn port_of(route: &Object) -> Port {
+    let Some(Value::Struct(info)) = value(route, spa::sys::SPA_PARAM_ROUTE_info) else {
+        return Port::Other;
+    };
+    let about = |key: &str| {
+        info.get(1..)?.chunks_exact(2).find_map(|pair| match pair {
+            [Value::String(name), Value::String(value)] if name == key => Some(value.as_str()),
+            _ => None,
+        })
+    };
+    match about("port.type") {
+        Some("speaker") => Port::Speakers,
+        Some("headphones" | "headset") => Port::Headphones,
+        Some("hdmi") => Port::Display(about("device.product.name").map(str::to_owned)),
+        _ => Port::Other,
+    }
 }
 
 /// The `Props` object of `level`, for the parameter `param`.
@@ -570,8 +664,9 @@ mod tests {
                 },
                 channels: 2,
             },
+            port: Port::Other,
         };
-        let read = bytes(route_object(1, route))
+        let read = bytes(route_object(1, route.clone()))
             .ok()
             .as_deref()
             .and_then(Pod::from_bytes)
@@ -579,6 +674,32 @@ mod tests {
             .as_ref()
             .and_then(route_of);
         assert_eq!(read, Some((1, route)));
+    }
+
+    #[test]
+    fn a_route_tells_what_it_leads_to() {
+        let port = |about: &[(&str, &str)]| {
+            let mut info = vec![Value::Int(about.len() as i32)];
+            for (key, value) in about {
+                info.extend([key, value].map(|text| Value::String((*text).to_owned())));
+            }
+            port_of(&Object {
+                type_: spa::sys::SPA_TYPE_OBJECT_ParamRoute,
+                id: ParamType::Route.as_raw(),
+                properties: vec![Property::new(
+                    spa::sys::SPA_PARAM_ROUTE_info,
+                    Value::Struct(info),
+                )],
+            })
+        };
+        assert_eq!(port(&[("port.type", "speaker")]), Port::Speakers);
+        let jack = [("route.hidden", "false"), ("port.type", "headphones")];
+        assert_eq!(port(&jack), Port::Headphones);
+        assert_eq!(port(&[("port.type", "hdmi")]), Port::Display(None));
+        let tv = [("port.type", "hdmi"), ("device.product.name", "TV")];
+        assert_eq!(port(&tv), Port::Display(Some("TV".to_owned())));
+        assert_eq!(port(&[("port.type", "line")]), Port::Other);
+        assert_eq!(port(&[]), Port::Other);
     }
 
     #[test]
@@ -598,6 +719,7 @@ mod tests {
                 volume: heard(50),
                 channels: 2,
             },
+            port: Port::Other,
         };
         let mut routes = Routes::default();
         for (place, position) in [(0, 10), (1, 11), (3, 13)] {
@@ -624,9 +746,11 @@ mod tests {
         let (volume, volumes) = channel();
         let (report, reports) = mpsc::channel();
         let served = thread::spawn(move || {
-            let mixer = Mixer::shared(move |volume| {
-                // The test may have ended.
-                let _ = report.send(volume);
+            let mixer = Mixer::shared(move |event| {
+                if let Event::Volume(volume) = event {
+                    // The test may have ended.
+                    let _ = report.send(volume);
+                }
             });
             serve(socket.to_str(), volumes, &mixer).1
         });
@@ -657,10 +781,14 @@ mod tests {
         let sockets = [&first_dir, &second_dir].map(|dir| dir.path().join("pipewire-0"));
         let (volume, mut volumes) = channel();
         let (report, reports) = mpsc::channel();
+        let (output_report, outputs) = mpsc::channel();
         thread::spawn(move || {
-            let mixer = Mixer::shared(move |volume| {
+            let mixer = Mixer::shared(move |event| {
                 // The test may have ended.
-                let _ = report.send(volume);
+                let _ = match event {
+                    Event::Volume(volume) => report.send(volume).is_ok(),
+                    Event::Output(output) => output_report.send(output).is_ok(),
+                };
             });
             for socket in sockets {
                 (volumes, _) = serve(socket.to_str(), volumes, &mixer);
@@ -675,14 +803,19 @@ mod tests {
         ask(heard(40))?;
         assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(40)));
 
+        let output = |name: &str| SoundOutput::Device(name.to_owned());
+        assert_eq!(outputs.recv_timeout(TIMEOUT)?, output("Hearth test sink"));
+
         // None is reported until the level of the new output is known.
         first.add_sink(OTHER_SINK)?;
         while reports.recv_timeout(TIMEOUT)? != Some(heard(100)) {}
+        assert_eq!(outputs.recv_timeout(TIMEOUT)?, output(OTHER_SINK));
         ask(heard(60))?;
         assert_eq!(reports.recv_timeout(TIMEOUT)?, Some(heard(60)));
 
         first.remove_sink(OTHER_SINK)?;
         while reports.recv_timeout(TIMEOUT)? != Some(heard(40)) {}
+        assert_eq!(outputs.recv_timeout(TIMEOUT)?, output("Hearth test sink"));
 
         drop(first);
         assert_eq!(reports.recv_timeout(TIMEOUT)?, None);

@@ -4596,6 +4596,7 @@ impl State {
             resume_due,
             now_ms: _,
             // Leads nowhere.
+            sound_output: _,
             sound: _,
             move_sound_ms: _,
             element_pressed: _,

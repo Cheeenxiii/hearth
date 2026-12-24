@@ -2579,6 +2579,23 @@
         <source>Pair headphones</source>
         <translation>Associer un casque</translation>
     </message>
+    <message>
+        <source>Sound: console speakers</source>
+        <translation>Son&#xa0;: haut-parleurs de la console</translation>
+    </message>
+    <message>
+        <source>Sound: headphones</source>
+        <translation>Son&#xa0;: casque</translation>
+    </message>
+    <message>
+        <source>Sound: TV</source>
+        <translation>Son&#xa0;: téléviseur</translation>
+    </message>
+    <message>
+        <source>Sound: %1</source>
+        <extracomment>%1 is the name of the headphones, the speaker or the TV that the sound comes out of.</extracomment>
+        <translation>Son&#xa0;: %1</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>

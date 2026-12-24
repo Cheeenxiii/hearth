@@ -36,6 +36,7 @@ pub const GAME: &str = "The Extraordinary Voyage of the Lantern Bearers: Return 
 pub const OTHER_GAME: &str =
     "Rowan Court and the Seventeen Clockmakers of the Old Harbour District";
 pub const CONTROLLER: &str = "Sony Interactive Entertainment DualSense Edge Wireless Controller";
+pub const HEADPHONES: &str = "Bang & Olufsen Beoplay H100 Wireless Noise Cancelling Headphones";
 pub const DISPLAY: &str = "Goldstar Company Ltd OLED65C3PLA Television in the Living Room";
 pub const DRIVE: &str = "HOLIDAY BACKUP DRIVE OF THE WHOLE FAMILY 2027";
 pub const ARCHIVE: &str = "every game of the attic, sorted and checked twice.hearth";

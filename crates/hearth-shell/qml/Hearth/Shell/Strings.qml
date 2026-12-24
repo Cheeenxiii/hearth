@@ -599,6 +599,16 @@ QtObject {
         case Shell.NowOnDisplay:
             //: %1 is the name of a display, such as "Samsung S90".
             return qsTr("Now showing on %1").arg(name);
+        case Shell.SoundOnSpeakers:
+            return qsTr("Sound: console speakers");
+        case Shell.SoundOnHeadphones:
+            return qsTr("Sound: headphones");
+        case Shell.SoundOnTv:
+            return qsTr("Sound: TV");
+        case Shell.SoundOnDevice:
+            //: %1 is the name of the headphones, the speaker or the TV that
+            //: the sound comes out of.
+            return qsTr("Sound: %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
         case Shell.ProfileNotAdded:

@@ -42,6 +42,7 @@ mod player_order;
 mod profiles;
 mod settings;
 mod sound;
+mod sound_output;
 #[cfg(test)]
 pub(crate) mod tests;
 mod update;
@@ -85,6 +86,7 @@ use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
+use sound_output::OutputChange;
 
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
@@ -112,6 +114,7 @@ pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
+pub use sound_output::{SETTLE_MS, SoundOutput};
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -353,6 +356,8 @@ pub enum Input {
     ShutdownCancelled,
     /// The volume of the output in use changed; none without an output.
     Volume(Option<Volume>),
+    /// The sound comes out of this output now.
+    SoundOutput(SoundOutput),
     /// The brightness of the console's panel changed, in percent; none
     /// without a backlight.
     Brightness(Option<u8>),
@@ -1249,6 +1254,7 @@ pub struct Shell {
     first_screen: FirstScreen,
     sleep_available: bool,
     volume: Option<Volume>,
+    sound_output: OutputChange,
     brightness: Option<u8>,
     battery: BatteryStatus,
     indicator: Option<Indicator>,
@@ -1350,6 +1356,7 @@ impl Shell {
             first_screen: FirstScreen::Loading,
             sleep_available: false,
             volume: None,
+            sound_output: OutputChange::default(),
             brightness: None,
             battery: BatteryStatus::default(),
             indicator: None,
@@ -2206,6 +2213,9 @@ impl Shell {
             spinner,
             self.profiles.next_deadline_ms(),
             self.displays.next_deadline_ms(),
+            self.sound_output
+                .next_deadline_ms()
+                .filter(|_| self.sleep != Sleep::Asleep),
             self.notices.next_expiry_ms(),
             self.asked_text
                 .as_ref()
@@ -2762,6 +2772,10 @@ impl Shell {
                 self.volume = volume;
                 Vec::new()
             }
+            Input::SoundOutput(output) => {
+                self.sound_output.output(output, self.now_ms);
+                Vec::new()
+            }
             Input::Brightness(brightness) => {
                 self.brightness = brightness;
                 Vec::new()
@@ -2977,12 +2991,16 @@ impl Shell {
                     serial,
                     enabled,
                     primary,
-                } => effects.push(Effect::ConfigureDisplays {
-                    serial,
-                    enabled,
-                    primary,
-                }),
+                } => {
+                    self.sound_output.displays_changed(self.now_ms);
+                    effects.push(Effect::ConfigureDisplays {
+                        serial,
+                        enabled,
+                        primary,
+                    });
+                }
                 DisplayEffect::Moved(name) => {
+                    self.sound_output.displays_changed(self.now_ms);
                     self.notify(NoticeKind::NowShowing(name), Subject::Displays);
                 }
                 DisplayEffect::Returned => self.notices.remove(Subject::Displays),
@@ -3693,6 +3711,11 @@ impl Shell {
         }
         if self.screen.shows_the_game() && self.sleep != Sleep::Asleep {
             self.tell_save_error();
+        }
+        if self.sleep != Sleep::Asleep
+            && let Some(output) = self.sound_output.tick(now_ms)
+        {
+            self.notify(NoticeKind::SoundOn(output), Subject::Sound);
         }
         let mut effects = self.closing_deadlines();
         if let Some(dialog) = self.critical_dialog

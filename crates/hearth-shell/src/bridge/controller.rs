@@ -546,6 +546,14 @@ pub mod ffi {
         NowOnExternalScreen,
         /// It moved to the display named.
         NowOnDisplay,
+        /// The sound moved to the console's speakers.
+        SoundOnSpeakers,
+        /// It moved to those plugged in.
+        SoundOnHeadphones,
+        /// It moved to a display that does not say its name.
+        SoundOnTv,
+        /// It moved to the device or the display named.
+        SoundOnDevice,
         SwitchFailed,
         ClockFailed,
         LanguageFailed,

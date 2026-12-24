@@ -34,7 +34,7 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, Warning,
+    PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -42,8 +42,8 @@ use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
-    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, NETWORK, OTHER_GAME, PROFILE, found,
-    network, wifi,
+    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, HEADPHONES, NETWORK, OTHER_GAME, PROFILE,
+    found, network, wifi,
 };
 
 const CHECK: &str = include_str!("check.qml");
@@ -60,8 +60,8 @@ const SIZES: [&str; 5] = [
 /// The model of a disk, in place of a name.
 const DISK: &str = "Western Digital WD_BLACK SN850X NVMe Solid State Drive";
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 9] = [
-    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
+const NAMES: [&str; 10] = [
+    GAME, OTHER_GAME, CONTROLLER, HEADPHONES, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
@@ -1310,6 +1310,13 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down; 6]);
     console.press(Action::Accept);
     notice(&mut console, "notice of Bluetooth off");
+    let mut console = Console::new(1, scale)?;
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.input(Input::SoundOutput(SoundOutput::Device(
+        HEADPHONES.to_owned(),
+    )));
+    console.input(Input::Tick);
+    notice(&mut console, "notice of a sound output with a long name");
     let mut console = Console::new(1, scale)?;
     console.suspend();
     console.open_controllers();

@@ -251,6 +251,7 @@ impl Console {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
                 Subject::Console
                 | Subject::Displays
+                | Subject::Sound
                 | Subject::Import
                 | Subject::Profiles
                 | Subject::Drive(_)
@@ -11933,6 +11934,22 @@ fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
     assert_eq!(
         console.press(Action::Right),
         [Effect::Boundary(Some(Direction::Right))]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_new_sound_output_is_told() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.wait(SETTLE_MS);
+    assert_eq!(console.notice_kinds(), []);
+    let headphones = SoundOutput::Device("WH-1000XM5".to_owned());
+    console.input(Input::SoundOutput(headphones.clone()));
+    console.wait(SETTLE_MS);
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::SoundOn(headphones), Subject::Sound)]
     );
     Ok(())
 }
