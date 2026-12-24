@@ -1,0 +1,19 @@
+From: The Hearth Authors
+Subject: [PATCH] arm64: dts: qcom: sc7180-trogdor: keep the USB hub on
+
+Every USB port is behind this hub. Linux switches off an unused supply
+30 seconds after its start, and only CONFIG_USB_ONBOARD_DEV, which the
+kernel of Arch Linux ARM does not have, makes the hub use it.
+---
+diff --git a/dts/upstream/src/arm64/qcom/sc7180-trogdor.dtsi b/dts/upstream/src/arm64/qcom/sc7180-trogdor.dtsi
+index 0e0bc8543..87e696e88 100644
+--- a/dts/upstream/src/arm64/qcom/sc7180-trogdor.dtsi
++++ b/dts/upstream/src/arm64/qcom/sc7180-trogdor.dtsi
+@@ -310,6 +310,7 @@
+ 		pinctrl-0 = <&en_pp3300_hub>;
+ 
+ 		/* The BIOS leaves this regulator on */
++		regulator-always-on;
+ 		regulator-boot-on;
+ 
+ 		vin-supply = <&pp3300_a>;

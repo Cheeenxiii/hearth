@@ -85,10 +85,16 @@ SPDX-FileCopyrightText = ["2025 Vitalii Skorkin", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "BSD-3-Clause"
 
 [[annotations]]
-path = ["image/arm64/chromebook/patches/0002-*", "image/arm64/chromebook/patches/0003-*"]
+path = "image/arm64/chromebook/patches/0002-*"
 precedence = "override"
-SPDX-FileCopyrightText = ["2017-2021 The Linux Foundation", "2026 The Hearth Authors"]
+SPDX-FileCopyrightText = ["2018 The Linux Foundation", "2025 Qualcomm Innovation Center, Inc.", "2026 The Hearth Authors"]
 SPDX-License-Identifier = "GPL-2.0-only"
+
+[[annotations]]
+path = "image/arm64/chromebook/patches/0003-*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2019 Google LLC", "2026 The Hearth Authors"]
+SPDX-License-Identifier = "GPL-2.0-or-later OR MIT"
 
 # Changes to SameBoy, whose licence they take.
 [[annotations]]

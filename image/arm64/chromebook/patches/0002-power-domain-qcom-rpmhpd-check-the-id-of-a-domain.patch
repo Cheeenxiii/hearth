@@ -1,0 +1,28 @@
+From: The Hearth Authors
+Subject: [PATCH] power: domain: qcom-rpmhpd: check the id of a domain
+
+The chips without a table of domains, such as the SC7180, have an empty
+one, which was read past its end each time a device asked for its domain.
+---
+diff --git a/drivers/power/domain/qcom-rpmhpd.c b/drivers/power/domain/qcom-rpmhpd.c
+index f51bc9a4b..aa8b51694 100644
+--- a/drivers/power/domain/qcom-rpmhpd.c
++++ b/drivers/power/domain/qcom-rpmhpd.c
+@@ -133,7 +133,7 @@ static int rpmhpd_power_on(struct power_domain *pd)
+ 		return -EINVAL;
+ 
+ 	rpmhpds = desc->rpmhpds;
+-	curr_rpmhpd = rpmhpds[pd->id];
++	curr_rpmhpd = pd->id < desc->num_pds ? rpmhpds[pd->id] : NULL;
+ 
+ 	/* Do nothing for undefined power domains */
+ 	if (!curr_rpmhpd) {
+@@ -165,7 +165,7 @@ static int rpmhpd_power_off(struct power_domain *pd)
+ 		return -EINVAL;
+ 
+ 	rpmhpds = desc->rpmhpds;
+-	curr_rpmhpd = rpmhpds[pd->id];
++	curr_rpmhpd = pd->id < desc->num_pds ? rpmhpds[pd->id] : NULL;
+ 
+ 	/* Do nothing for undefined power domains */
+ 	if (!curr_rpmhpd) {
