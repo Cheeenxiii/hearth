@@ -18,8 +18,8 @@ inputs:
 runs:
   using: composite
   steps:
-    # With Qt, the build takes lld if it is installed, or else gold, which is no longer
-    # maintained and crashes on some of the programs for ARM.
+    # What is built with Qt is linked with lld if it is installed. Without it, that is with
+    # gold on Ubuntu 24.04, which crashes on some of the programs for ARM.
     - name: Install system libraries
       uses: ./.github/actions/packages
       with:
