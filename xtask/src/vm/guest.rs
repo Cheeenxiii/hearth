@@ -420,11 +420,62 @@ ExecStartPre=/usr/bin/modprobe --all usbip-vudc vhci-hcd libcomposite usb_f_fs
     )
 }
 
+/// System unit of the services scenario: a sound card with speakers and a headphone jack, before
+/// the session starts. It is the kernel's loopback card, with the controls that tell the sound
+/// server of both.
+const SOUND_CARD_SERVICE: &str = "hearth-vm-sound-card.service";
+
+/// The controls, as `alsactl` saves them, and where the guest finds them.
+const SOUND_CARD_CONTROLS: &str = include_str!("../../../tests/sound-card/headphones.state");
+const SOUND_CARD_CONTROLS_PATH: &str = "/run/hearth-vm-sound-card.state";
+
+fn sound_card_unit() -> String {
+    format!(
+        "\
+[Unit]
+Description=Sound card with a headphone jack (VM services scenario)
+ConditionPathExists=!/etc/initrd-release
+Before=hearth-session.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/modprobe snd-aloop
+ExecStart=/usr/bin/alsactl --no-ucm --no-init-fallback --file {SOUND_CARD_CONTROLS_PATH} restore Loopback
+"
+    )
+}
+
+/// Commands of a user unit that wait for the sound card to play through its speakers, then for
+/// headphones to take the sound once plugged in, and give it back once unplugged. The image has
+/// no grep.
+fn use_headphones() -> String {
+    let wait_for = |route: &str| {
+        format!(
+            "ExecStart=/usr/bin/timeout 30 sh -c 'until case $$(pw-cli enum-params alsa_card.platform-snd_aloop.0 Route) in *analog-output-{route}*) ;; *) false ;; esac; do sleep 0.2; done'\n"
+        )
+    };
+    let jack = |plugged: &str| {
+        format!(
+            "ExecStart=/usr/bin/amixer --quiet --card Loopback cset \"iface=CARD,name='Headphone Jack'\" {plugged}\n"
+        )
+    };
+    [
+        wait_for("speaker"),
+        jack("on"),
+        wait_for("headphones"),
+        jack("off"),
+        wait_for("speaker"),
+    ]
+    .concat()
+}
+
 /// User unit of the services scenario: does, as the shell will, what the player's session
 /// may do without a prompt, and checks that a USB drive cannot be mounted writable. The
 /// shell mounts the drive as soon as it sees it: the unit checks that mount, then ends it,
-/// once the shell no longer reads the drive, to ask for its own. systemd would expand `$`,
-/// so the shell's own are written `$$`.
+/// once the shell no longer reads the drive, to ask for its own. Last, headphones are plugged
+/// in and out.
+///
+/// systemd would expand `$`, so the shell's own are written `$$`.
 fn services_unit() -> String {
     let drive = format!("/dev/disk/by-label/{USB_DRIVE_LABEL}");
     let device_unit = format!("dev-disk-by\\x2dlabel-{USB_DRIVE_LABEL}.device");
@@ -432,6 +483,7 @@ fn services_unit() -> String {
         "/usr/bin/findmnt --source LABEL={USB_DRIVE_LABEL} --options ro,+nosuid,+nodev,+noexec"
     );
     let wait_for_the_mount = wait_for_the_mount();
+    let use_headphones = use_headphones();
     format!(
         "\
 [Unit]
@@ -449,7 +501,7 @@ ExecStart=/usr/bin/timeout 30 sh -c 'until udisksctl unmount --no-user-interacti
 ExecStart=/usr/bin/sh -c 'if out=$$(udisksctl mount --no-user-interaction --block-device {drive} --options rw 2>&1); then exit 1; fi; case $$out in *\"not allowed\"*) ;; *) echo \"$$out\" >&2; exit 1;; esac'
 ExecStart=/usr/bin/udisksctl mount --no-user-interaction --block-device {drive}
 ExecStart={read_only}
-"
+{use_headphones}"
     )
 }
 
@@ -838,10 +890,17 @@ pub fn credentials(scenario: Scenario, machine: Machine<'_>, journal_port: u32) 
     credentials.extend(panel_rules(machine.outputs));
     match scenario {
         Scenario::Boot | Scenario::Rescue | Scenario::DamagedSystem | Scenario::AlteredKernel => {}
-        Scenario::Services => credentials.push(Credential::new(
-            "tmpfiles.extra",
-            session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
-        )),
+        Scenario::Services => credentials.extend([
+            Credential::new(
+                format!("systemd.extra-unit.{SOUND_CARD_SERVICE}"),
+                sound_card_unit(),
+            ),
+            Credential::new(
+                "tmpfiles.extra",
+                file(SOUND_CARD_CONTROLS_PATH, SOUND_CARD_CONTROLS)
+                    + &session_unit_tmpfiles(SERVICES_UNIT, &services_unit()),
+            ),
+        ]),
         Scenario::Update | Scenario::Rollback => {
             credentials.extend([
                 Credential::new("systemd.extra-unit.run-payload.mount", PAYLOAD_MOUNT_UNIT),
@@ -1111,6 +1170,9 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
                 " systemd.wants={PAYLOAD_SERVICE} systemd.wants={VULKAN_SERVICE}"
             );
         }
+        Scenario::Services => {
+            let _ = write!(cmdline, " systemd.wants={SOUND_CARD_SERVICE}");
+        }
         Scenario::Controller | Scenario::Install | Scenario::TwoDiscs => {
             let _ = write!(cmdline, " systemd.wants={GAMEPAD_UNIT}");
         }
@@ -1148,8 +1210,7 @@ pub fn kernel_cmdline(serial_port: &str, scenario: Scenario, outputs: &[Output])
         | Scenario::Hang
         | Scenario::DamagedSystem
         | Scenario::AlteredKernel
-        | Scenario::NoSession
-        | Scenario::Services => {}
+        | Scenario::NoSession => {}
     }
     if outputs.iter().any(|output| output.built_in) {
         let _ = write!(cmdline, " systemd.wants={UDEV_CREDENTIALS_SERVICE}");
@@ -1238,6 +1299,10 @@ mod tests {
             kernel_cmdline("ttyS0", Scenario::Games, &outputs[1..]).ends_with(
                 " systemd.wants=hearth-vm-payload.service systemd.wants=hearth-vm-vulkan.service"
             )
+        );
+        assert!(
+            kernel_cmdline("ttyS0", Scenario::Services, &outputs[1..])
+                .ends_with(" systemd.wants=hearth-vm-sound-card.service")
         );
     }
 
