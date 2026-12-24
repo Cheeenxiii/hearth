@@ -1,6 +1,6 @@
 //! Players' controllers that go during a game: the dialog about them over the
 //! game, and the game again once one takes the place of the last of them. In
-//! French after the first capture, whose strings are longer.
+//! French, whose strings are longer.
 
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use hearth_test_inputplumber::FakeInputPlumber;
 
 use super::layout::Home;
 use super::{
-    CONTROLLER, Captures, Console, ENGLISH, FRENCH, GAME_MODE, MOVING, SHELL_MODE, STILL, Session,
+    CONTROLLER, Captures, Console, FRENCH, GAME_MODE, MOVING, SHELL_MODE, STILL, Session,
     first_boot, fixture, press, qml_warnings, read_log,
 };
 
@@ -22,7 +22,7 @@ pub fn capture_all(
     engines: &Path,
 ) -> Result<Vec<String>> {
     first_boot::complete(data)?;
-    session.localed.set_locale(ENGLISH)?;
+    session.localed.set_locale(FRENCH)?;
     let mut plumber = FakeInputPlumber::start(session.bus)?;
     plumber.add_device()?;
     let others = [plumber.add_device()?, plumber.add_device()?];
@@ -78,7 +78,6 @@ pub fn capture_all(
     plumber.remove_device(others[1])?;
     plumber.wait_mode(CONTROLLER, SHELL_MODE)?;
     dialog("one")?;
-    session.localed.set_locale(FRENCH)?;
     plumber.remove_device(others[0])?;
     dialog("two")?;
     for _ in others {
