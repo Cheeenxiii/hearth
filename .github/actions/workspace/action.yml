@@ -18,6 +18,8 @@ inputs:
 runs:
   using: composite
   steps:
+    # What is built with Qt is linked with lld if it is installed. Without it, that is with
+    # gold on Ubuntu 24.04, which crashes on some of the programs for ARM.
     - name: Install system libraries
       uses: ./.github/actions/packages
       with:
@@ -27,7 +29,7 @@ runs:
           libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libicu-dev
           libegl-mesa0 libgl1-mesa-dri
           pipewire pipewire-bin wireplumber dbus dbus-daemon
-          ${{ inputs.qt == 'true' && 'libgl1-mesa-dev' || '' }} ${{ inputs.packages }}
+          ${{ inputs.qt == 'true' && 'libgl1-mesa-dev lld' || '' }} ${{ inputs.packages }}
 
     # Qt 6.8 LTS for hearth-shell (ADR 0010). The Linux desktop base
     # package carries QtWaylandClient, its private headers and
