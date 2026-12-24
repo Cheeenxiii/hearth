@@ -45,6 +45,11 @@ impl Memory {
                 game: 320,
                 ..one_screen
             },
+            // Proton, and the files it copies to prepare the first start.
+            Scenario::WindowsGame => Self {
+                game: 960,
+                ..one_screen
+            },
             _ => one_screen,
         }
     }
