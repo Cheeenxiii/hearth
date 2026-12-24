@@ -1,6 +1,6 @@
 # 0036: NetworkManager for a network that stays optional
 
-Status: accepted (2026-12-22), amended (2026-12-23: a plugged cable connects by itself), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
+Status: accepted (2026-12-22), amended (2026-12-23: a plugged cable connects by itself), also by [0052](0052-hearths-own-apps.md) (the search for updates of apps), makes the choice that [0020](0020-offline-first-and-player-engines.md) left to the first online feature.
 
 ## Context
 Milestone 7 brings Wi-Fi to Settings. Record 0020 sets the frame: the network is off until the player sets it up, nothing depends on it, waits for it or speaks of its absence, and the shell drives the stack over D-Bus with polkit, without privileged code of Hearth's ([0008](0008-no-in-house-privileged-code.md)). It named two candidates: NetworkManager, and iwd with systemd-networkd.
