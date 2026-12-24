@@ -22,6 +22,9 @@
 //!   before the object leaves the bus, as the object goes with the target's
 //!   task;
 //! - D-Bus targets emitting `InputEvent`;
+//! - on a composite device that can vibrate, `org.shadowblip.Output.ForceFeedback`,
+//!   which InputPlumber adds apart from the device: its writable `Enabled` and
+//!   `Stop`, which does nothing while `Enabled` is false;
 //! - the manager's `GamepadOrder`. The manager keeps an internal list: it
 //!   appends a device when a gamepad target is attached to a device the list
 //!   lacks, and removes it when the device goes, and each change sets the
@@ -290,6 +293,12 @@ pub struct ProfileLoad {
     pub mode: u32,
 }
 
+/// The motors of a device, which a game turned on.
+struct Motors {
+    enabled: bool,
+    turning: bool,
+}
+
 /// A debug target the manager created.
 struct DebugTarget {
     /// Tells it from the targets that had the same path before it.
@@ -326,6 +335,10 @@ struct State {
     profile_loads: BTreeMap<u32, Vec<ProfileLoad>>,
     /// The targets of every device.
     targets: BTreeMap<u32, Targets>,
+    /// The motors of the devices that can vibrate.
+    motors: BTreeMap<u32, Motors>,
+    /// How many of the next writes of `Enabled` fail.
+    failing_vibration_writes: u32,
     /// The manager's own list: the devices that had a gamepad target
     /// attached, in the order they were attached.
     internal_order: Vec<String>,
@@ -504,6 +517,44 @@ impl DBusDevice {
     #[zbus(property)]
     fn name(&self) -> String {
         format!("DBus target {}", self.index)
+    }
+}
+
+struct ForceFeedback {
+    index: u32,
+    shared: Shared,
+}
+
+#[zbus::interface(name = "org.shadowblip.Output.ForceFeedback")]
+impl ForceFeedback {
+    #[zbus(property)]
+    fn enabled(&self) -> bool {
+        self.shared
+            .lock()
+            .motors
+            .get(&self.index)
+            .is_none_or(|motors| motors.enabled)
+    }
+
+    #[zbus(property)]
+    fn set_enabled(&self, enabled: bool) -> zbus::Result<()> {
+        let mut state = self.shared.lock();
+        if state.failing_vibration_writes > 0 {
+            state.failing_vibration_writes -= 1;
+            return Err(zbus::Error::Failure("not authorized".to_owned()));
+        }
+        if let Some(motors) = state.motors.get_mut(&self.index) {
+            motors.enabled = enabled;
+        }
+        Ok(())
+    }
+
+    fn stop(&self) {
+        if let Some(motors) = self.shared.lock().motors.get_mut(&self.index)
+            && motors.enabled
+        {
+            motors.turning = false;
+        }
     }
 }
 
@@ -1119,6 +1170,57 @@ impl FakeInputPlumber {
         announce_gamepad_order(self.connection()?, order)
     }
 
+    /// Gives the controller motors, as InputPlumber finds them apart from the
+    /// device; they are turning.
+    pub fn add_motors(&self, index: u32) -> anyhow::Result<()> {
+        self.shared.lock().motors.insert(
+            index,
+            Motors {
+                enabled: true,
+                turning: true,
+            },
+        );
+        serve_motors(self.connection()?, index, &self.shared)
+    }
+
+    /// A game turns the motors of the controller on, if games may use them.
+    pub fn turn_motors_on(&self, index: u32) {
+        if let Some(motors) = self.shared.lock().motors.get_mut(&index) {
+            motors.turning |= motors.enabled;
+        }
+    }
+
+    /// Makes the next write that lets games use the motors, or not, fail.
+    pub fn fail_vibration_write(&self) {
+        self.shared.lock().failing_vibration_writes = 1;
+    }
+
+    /// Waits until games may make the controller vibrate, or may not.
+    pub fn wait_vibration(&self, index: u32, enabled: bool) -> anyhow::Result<()> {
+        self.wait_until(
+            |state| {
+                state
+                    .motors
+                    .get(&index)
+                    .is_some_and(|motors| motors.enabled == enabled)
+            },
+            &format!("the vibration of controller {index} to be {enabled}"),
+        )
+    }
+
+    /// Waits until the motors of the controller are off.
+    pub fn wait_motors_off(&self, index: u32) -> anyhow::Result<()> {
+        self.wait_until(
+            |state| {
+                state
+                    .motors
+                    .get(&index)
+                    .is_some_and(|motors| !motors.turning)
+            },
+            &format!("the motors of controller {index} to stop"),
+        )
+    }
+
     /// A client other than the compositor writes `GamepadOrder`.
     pub fn write_order(&self, order: &[u32]) -> anyhow::Result<()> {
         let order: Vec<String> = order.iter().map(|&index| composite_path(index)).collect();
@@ -1540,13 +1642,17 @@ impl FakeInputPlumber {
     }
 
     /// Drops the connection: the controllers go back to mode `0` and to
-    /// their first profile, and no debug target survives.
+    /// their first profile, games may use their motors, and no debug target
+    /// survives.
     fn stop(&mut self) {
         self.connection = None;
         {
             let mut state = self.shared.lock();
             for mode in state.modes.values_mut() {
                 mode.reset();
+            }
+            for motors in state.motors.values_mut() {
+                motors.enabled = true;
             }
             state.profiles.clear();
             state.debug_targets.clear();
@@ -1572,6 +1678,20 @@ fn serve_device(connection: &Connection, index: u32, shared: &Shared) -> anyhow:
     server.at(
         composite_path(index),
         CompositeDevice {
+            index,
+            shared: shared.clone(),
+        },
+    )?;
+    if shared.lock().motors.contains_key(&index) {
+        serve_motors(connection, index, shared)?;
+    }
+    Ok(())
+}
+
+fn serve_motors(connection: &Connection, index: u32, shared: &Shared) -> anyhow::Result<()> {
+    connection.object_server().at(
+        composite_path(index),
+        ForceFeedback {
             index,
             shared: shared.clone(),
         },

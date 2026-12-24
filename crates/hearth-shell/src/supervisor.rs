@@ -2,24 +2,24 @@
 //! and shutdown, and stores the settings, one at a time, and reports their
 //! outcome as [`Input`]s.
 //!
-//! The supervisor runs on its own thread with its own executor, so a slow
-//! D-Bus call never blocks the UI thread. Commands arrive in the order the
-//! state machine issued them, so the inhibitor goes after the pause or the
-//! stop issued before. A start is answered by `GameStarted` or
-//! `GameStartFailed`; a stop that comes before its answer cancels it, and it
-//! is then answered once the unit has ended. A pause is answered by the length
-//! of its session; a stop by the game's exit, or by `GameStopFailed`. A kill
-//! is answered by the game's exit alone. A pause, a resume or a change of the
-//! settings or of the disc is answered by `GameEffectFailed` when it fails, or
-//! by the game's exit if the game ended instead; a disc that the engine does not
-//! take, by `DiscNotTaken`. A stop that finds no game is not answered: the game
-//! already ended by itself, and that exit was reported. A game whose end can no
-//! longer be watched is stopped, or killed if it cannot be, then reported as
-//! `GameLost`. While a game is open, `SaveError` reports whether its saves reach
-//! the storage, and `Discs` which of its discs is in the drive, at first and at
-//! each change. Each time a game stops running, paused or ended, its play time
-//! is recorded and `Played` reports the profile's new history of it, before the
-//! end if it ended.
+//! The supervisor runs on its own thread with its own executor, so a slow D-Bus
+//! call never blocks the UI thread. Commands arrive in the order the state
+//! machine issued them, so the inhibitor goes after the pause or the stop
+//! issued before. A start is answered by `GameStarted` or `GameStartFailed`; a
+//! stop that comes before its answer cancels it, and it is then answered once
+//! the unit has ended. A pause is answered by the length of its session; a stop
+//! by the game's exit, or by `GameStopFailed`. A kill is answered by the game's
+//! exit alone. A pause, a resume or a change of the settings or of the disc is
+//! answered by `GameEffectFailed` when it fails, or by the game's exit if the
+//! game ended instead; a disc that the engine does not take, by `DiscNotTaken`.
+//! Each time it has frozen a game, it reports `GameFrozen`. A stop that finds
+//! no game is not answered: the game already ended by itself, and that exit was
+//! reported. A game whose end can no longer be watched is stopped, or killed if
+//! it cannot be, then reported as `GameLost`. While a game is open, `SaveError`
+//! reports whether its saves reach the storage, and `Discs` which of its discs
+//! is in the drive, at first and at each change. Each time a game stops
+//! running, paused or ended, its play time is recorded and `Played` reports the
+//! profile's new history of it, before the end if it ended.
 //!
 //! A change of the profiles is answered by its
 //! [`profiles::Report`](crate::profiles::Report). It keeps its turn among the
@@ -154,6 +154,10 @@ impl Session {
         }
     }
 
+    fn is_paused(&self) -> bool {
+        self.running_since.is_none()
+    }
+
     fn resumed(&mut self) {
         self.running_since.get_or_insert_with(Instant::now);
     }
@@ -232,6 +236,7 @@ impl<R: Fn(Input)> Supervisor<R> {
                         }
                         Recovered::Paused(game, save) => {
                             log_paused_save(&game, save);
+                            (self.report)(Input::GameFrozen);
                             adopted =
                                 adopted.or(self.recover_game(game, true, games, player).await);
                         }
@@ -484,6 +489,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         match game.configure(game_settings(&self.settings)).await {
             Ok(taken) => {
                 self.settings_owed = !taken;
+                self.report_refrozen();
                 false
             }
             Err(error) => self.out_of_control(error).await,
@@ -498,12 +504,20 @@ impl<R: Fn(Input)> Supervisor<R> {
         let disc = u32::try_from(place + 1).unwrap_or(u32::MAX);
         match game.change_disc(disc).await {
             Ok(taken) => {
+                self.report_refrozen();
                 if !taken {
                     (self.report)(Input::DiscNotTaken);
                 }
                 false
             }
             Err(error) => self.out_of_control(error).await,
+        }
+    }
+
+    /// Reports that a paused game is frozen again, after a request thawed it.
+    fn report_refrozen(&self) {
+        if self.session.as_ref().is_some_and(Session::is_paused) {
+            (self.report)(Input::GameFrozen);
         }
     }
 
@@ -650,6 +664,7 @@ impl<R: Fn(Input)> Supervisor<R> {
         match game.pause().await {
             Ok(save) => {
                 log_paused_save(game, save);
+                (self.report)(Input::GameFrozen);
                 self.record_play().await;
                 false
             }

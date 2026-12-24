@@ -69,7 +69,9 @@ the log line `original screen settled`.
 `{vibration}` is the setting "Vibration" (default on): whether the game may
 make controllers vibrate. `hearth-emu` takes it as `--vibration`, as in
 `"--vibration", "{vibration}"` (default `true`), and the property `Vibration`
-changes it in a running engine.
+changes it in a running engine. The compositor applies the setting to every
+engine, whether it takes the placeholder or not
+([ADR 0037](../docs/adr/0037-the-engine-for-windows-games.md)).
 
 A core's own options are fixed by the manifest, never by the player: `exec`
 carries `"--option", "<key>=<value>"` for each option of the core whose value
