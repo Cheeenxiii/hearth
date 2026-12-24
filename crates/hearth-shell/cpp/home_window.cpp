@@ -1,5 +1,7 @@
 #include "hearth-shell/home_window.h"
 
+#include <QtGui/QGuiApplication>
+#include <QtGui/QStyleHints>
 #include <QtQuick/QQuickItem>
 
 #include <utility>
@@ -30,6 +32,8 @@ void HomeWindow::follow()
     // since the compositor asks for none of a window it does not show.
     connect(rootObject(), SIGNAL(revealedChanged()), this, SLOT(revealedChanged()));
     connect(rootObject(), SIGNAL(coveredChanged()), this, SLOT(coveredChanged()));
+    connect(rootObject(), SIGNAL(touchSlopChanged()), this, SLOT(touchSlopChanged()));
+    touchSlopChanged();
 }
 
 void HomeWindow::open()
@@ -70,6 +74,14 @@ void HomeWindow::coveredChanged()
 {
     if (rootObject()->property("covered").toBool()) {
         afterNextFrame([this] { Q_EMIT covered(); });
+    }
+}
+
+void HomeWindow::touchSlopChanged()
+{
+    // Qt has one distance for every window; that of the primary output holds.
+    if (const int slop = rootObject()->property("touchSlop").toInt(); slop > 0) {
+        QGuiApplication::styleHints()->setStartDragDistance(slop);
     }
 }
 

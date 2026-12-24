@@ -57,6 +57,16 @@ Item {
         uiScale: root.shell.uiScale
     }
 
+    FirstFinger {
+        shell: root.shell
+    }
+
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        enabled: root.shell.touchDismisses
+        onTapped: point => root.shell.touchBack(point.id)
+    }
+
     DialogCard {
         anchors.centerIn: parent
         opacity: root.mapped ? 1 : 0
@@ -101,6 +111,16 @@ Item {
                 color: Tokens.textTertiary
                 text: qsTr("Searching…")
             }
+        }
+
+        UiText {
+            visible: root.shell.touchDismisses
+            width: parent.width
+            metrics: metrics
+            color: Tokens.textTertiary
+            wrapMode: Text.Wrap
+            //: Closes the message of a missing controller.
+            text: qsTr("Tap to close.")
         }
 
         Behavior on opacity {

@@ -40,6 +40,7 @@ DialogTemplate {
 
     shown: here && shell.criticalFocus >= 0
     active: shown && shell.criticalInFront
+    takesTouch: !shell.layersOverGame && !shell.criticalOverGame
     hints: {
         if (shell.requestPending)
             return [];
@@ -92,5 +93,7 @@ DialogTemplate {
         labels: root.buttons
         focusIndex: root.active ? root.shell.criticalFocus : -1
         held: root.shell.requestPending
+        takesTouch: root.takesTouch && root.active
+        onTapped: (index, finger) => root.shell.touchTapped(finger, Shell.CriticalButtons, index)
     }
 }

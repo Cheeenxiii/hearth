@@ -133,6 +133,20 @@ pub mod ffi {
         ProfileButton,
     }
 
+    /// A list of elements that a finger can tap.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TouchedList {
+        CriticalButtons,
+        PowerRows,
+        DialogButtons,
+        WhoPlaysProfiles,
+        RecentRow,
+        /// The round buttons: the profile's, then those of the system row.
+        HomeButtons,
+        LibraryGrid,
+    }
+
     /// Where the focus is on the Profiles screen: on the row of profiles, on
     /// the page of one, or on the pictures, to change its own or to add a
     /// profile.
@@ -805,6 +819,8 @@ pub mod ffi {
         #[qproperty(bool, indicator_shown, READ = indicator_shown, NOTIFY = indicator_shown_changed)]
         #[qproperty(QList_i32, players, READ = players, NOTIFY = players_changed)]
         #[qproperty(bool, no_controller_open, READ = no_controller_open, NOTIFY = no_controller_open_changed)]
+        #[qproperty(bool, touch_dismisses, READ = touch_dismisses, NOTIFY = touch_dismisses_changed)]
+        #[qproperty(bool, focus_hidden, READ = focus_hidden, NOTIFY = focus_hidden_changed)]
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
@@ -1092,6 +1108,11 @@ pub mod ffi {
         /// Whether the no-controller layer is open, in whose window the critical
         /// battery dialog then shows.
         fn no_controller_open(self: &ShellController) -> bool;
+        /// Whether a tap closes that layer.
+        fn touch_dismisses(self: &ShellController) -> bool;
+        /// Whether a finger scrolled the focus of home out of view, until a
+        /// press.
+        fn focus_hidden(self: &ShellController) -> bool;
         fn controller_prompt(self: &ShellController) -> ControllerPrompt;
         /// The name of the controller that the prompt is about; empty without
         /// one.
@@ -1498,6 +1519,10 @@ pub mod ffi {
         #[qsignal]
         fn no_controller_open_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn touch_dismisses_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn focus_hidden_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn controller_prompt_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn prompted_controller_changed(self: Pin<&mut ShellController>);
@@ -1748,6 +1773,24 @@ pub mod ffi {
         /// A finger on the Cancel button of text entry.
         #[qinvokable]
         fn cancel_text(self: Pin<&mut ShellController>);
+        /// The first finger down on home, or on a layer over it, landed;
+        /// `finger` is the id of its point.
+        #[qinvokable]
+        fn touch_landed(self: Pin<&mut ShellController>, finger: i32);
+        /// It tapped the element at `index` of `list`.
+        #[qinvokable]
+        fn touch_tapped(
+            self: Pin<&mut ShellController>,
+            finger: i32,
+            list: TouchedList,
+            index: i32,
+        );
+        /// It tapped the hint of B, or the no-controller layer.
+        #[qinvokable]
+        fn touch_back(self: Pin<&mut ShellController>, finger: i32);
+        /// The row or the grid of home stopped where the finger scrolled it.
+        #[qinvokable]
+        fn touch_scrolled(self: Pin<&mut ShellController>, shows_focus: bool);
         /// The locale of the interface's language, such as "en_GB".
         fn locale(self: &ShellController) -> QString;
         /// The translation into it, which lives as long as the process.
@@ -1813,6 +1856,8 @@ pub mod ffi {
         fn keyboard_connected(self: Pin<&mut ShellController>, id: u32, syspath: &QString);
         /// `hearth_shell_v1.keyboard_removed`.
         fn keyboard_removed(self: Pin<&mut ShellController>, id: u32);
+        /// `hearth_shell_v1.primary_touch`.
+        fn primary_touch(self: Pin<&mut ShellController>, present: bool);
         /// `hearth_shell_v1.display`, with the events of its object.
         fn display_connected(self: Pin<&mut ShellController>, display: &DisplayInfo);
         /// `hearth_display_v1.removed`.

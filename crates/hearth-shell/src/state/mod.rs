@@ -45,6 +45,7 @@ mod settings;
 mod sound;
 #[cfg(test)]
 pub(crate) mod tests;
+mod touch;
 mod update;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,6 +88,7 @@ use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
+use touch::Touched;
 
 pub use add::AddRow;
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
@@ -115,6 +117,7 @@ pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
+pub use touch::{Element, List, Touch};
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -239,6 +242,10 @@ pub enum Input {
     Released(Action),
     /// A finger, or a key of a hardware keyboard, on text entry.
     Typing(text_entry::Input),
+    /// A finger on home, or on a layer over it.
+    Touch(Touch),
+    /// `hearth_shell_v1.primary_touch`.
+    TouchScreen(bool),
     /// `hearth_shell_v1.system_key` for the power key. After 5 s, logind
     /// powers off without the shell.
     PowerKey {
@@ -1288,6 +1295,7 @@ pub struct Shell {
     controllers: Controllers,
     controller_batteries: Vec<ControllerBattery>,
     no_controller: NoController,
+    touch: Touched,
     displays: Displays,
     held: Option<Held<Direction>>,
     /// The level key that repeats; it does so whatever has the focus.
@@ -1377,6 +1385,7 @@ impl Shell {
             controllers: Controllers::default(),
             controller_batteries: Vec::new(),
             no_controller: NoController::default(),
+            touch: Touched::default(),
             displays: Displays::new(settings.displays),
             held: None,
             held_level_key: None,
@@ -2435,11 +2444,20 @@ impl Shell {
     }
 
     /// Pairs any gamepad found while nothing drives the interface, under a
-    /// layer that takes every input. The layer does not light a screen that
+    /// layer that takes every input; where a finger is enough, only once a
+    /// controller is missed. The layer does not light a screen that
     /// idle has dimmed: a controller that turns itself off is not a player. It
     /// waits for the critical battery dialog to close, which is more urgent.
     fn follow_controllers(&mut self) -> Vec<Effect> {
-        let listening = self.no_controller.is_alone()
+        if self.no_controller.is_driven() {
+            self.touch.misses_controller = false;
+        }
+        let missed = if self.touch_is_enough() {
+            self.touch.misses_controller && !self.no_controller.is_driven()
+        } else {
+            self.no_controller.is_alone()
+        };
+        let listening = missed
             && !self.recovering
             && self.sleep != Sleep::Asleep
             && !self.screen.is_boot_scene();
@@ -2466,6 +2484,13 @@ impl Shell {
             .controllers_changed(self.controllers.as_slice(), self.now_ms);
         if self.no_controller.in_grace() || self.sleep == Sleep::Asleep {
             return;
+        }
+        if !changes.disconnected.is_empty()
+            && self.no_controller.is_alone()
+            && !self.idle.is_idle()
+            && self.touch_is_enough()
+        {
+            self.touch.misses_controller = true;
         }
         for number in changes.disconnected {
             self.controller_notice(NoticeKind::ControllerDisconnected, number);
@@ -2611,6 +2636,11 @@ impl Shell {
             }
             Input::Released(action) => self.released(action),
             Input::Typing(input) => self.typed(input),
+            Input::Touch(touch) => self.touched(touch),
+            Input::TouchScreen(present) => {
+                self.touch_screen_changed(present);
+                Vec::new()
+            }
             Input::PowerKey { pressed } => self.power_key(pressed),
             Input::LevelKey { key, pressed } => self.level_key(key, pressed),
             Input::Tick => self.tick(),
@@ -3061,14 +3091,7 @@ impl Shell {
             return Vec::new();
         }
         match action {
-            Action::Accept
-                if self
-                    .accept_from_ms
-                    .take()
-                    .is_some_and(|from| self.now_ms < from) =>
-            {
-                return Vec::new();
-            }
+            Action::Accept if self.accept_comes_too_soon() => return Vec::new(),
             Action::Guide => {
                 self.guide_pressed_ms = Some(self.now_ms);
                 return Vec::new();
@@ -3084,6 +3107,7 @@ impl Shell {
             self.held = Some(Held::new(direction, self.now_ms));
         }
         match action.act() {
+            Some(act) if self.only_shows_focus(act) => Vec::new(),
             Some(act) => self.act(act, false),
             None => match action {
                 Action::Option => {
@@ -3296,6 +3320,13 @@ impl Shell {
     /// The game focused in the library.
     fn focused_in_library(&self) -> Option<usize> {
         self.library.rows().get(self.home.library_focus).copied()
+    }
+
+    /// Whether A comes just after what it does has changed.
+    fn accept_comes_too_soon(&mut self) -> bool {
+        self.accept_from_ms
+            .take()
+            .is_some_and(|from| self.now_ms < from)
     }
 
     fn swallow_accept(&mut self) {

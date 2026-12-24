@@ -34,6 +34,8 @@ Item {
     // The focused row stays fully visible, with part of the next row
     // showing below it when there is one.
     function followFocus() {
+        if (shell.focusHidden)
+            return;
         const top = Math.floor(shell.libraryFocus / columns) * cellHeight;
         const bottom = top + tile + 2 * ringRoom;
         const peek = metrics.libraryGap + tile / 2;
@@ -56,12 +58,25 @@ Item {
         function onLibraryFocusChanged() {
             root.followFocus();
         }
+
+        function onFocusHiddenChanged() {
+            root.followFocus();
+        }
     }
 
     GridView {
         id: grid
 
         property real scroll: 0
+        readonly property real shownScroll: contentY + topMargin
+        property bool scrolled: false
+
+        // The finger moves the grid from where it is, and leaves it there.
+        function keepScroll() {
+            scrolled = true;
+            scroll = shownScroll;
+            scrolled = false;
+        }
 
         y: root.metrics.marginTop + root.metrics.statusBarHeight + root.metrics.space6 - root.ringRoom
         height: root.metrics.contentBottom - y
@@ -70,8 +85,16 @@ Item {
         width: root.columns * root.cellWidth + 2 * root.ringRoom
         leftMargin: root.ringRoom
         topMargin: root.ringRoom
+        bottomMargin: root.ringRoom - root.metrics.libraryGap
         clip: true
-        interactive: false
+        interactive: root.active
+        boundsBehavior: Flickable.StopAtBounds
+        onMovementStarted: keepScroll()
+        onMovementEnded: {
+            keepScroll();
+            const top = Math.floor(root.shell.libraryFocus / root.columns) * root.cellHeight;
+            root.shell.touchScrolled(top >= scroll && top + root.tile + 2 * root.ringRoom <= scroll + height);
+        }
         model: root.shell
         cellWidth: root.cellWidth
         cellHeight: root.cellHeight
@@ -85,7 +108,7 @@ Item {
         }
 
         Behavior on scroll {
-            enabled: !Motion.reduced
+            enabled: !Motion.reduced && !grid.scrolled
 
             SpringAnimation {
                 spring: Tokens.scrollSpring
@@ -126,9 +149,19 @@ Item {
                 paused: cell.game === root.shell.suspendedGame && !cell.launched
                 spinner: cell.game === root.shell.spinnerGame
                 focused: root.showsFocus && cell.index === root.shell.libraryFocus
+
+                Tap {
+                    id: tap
+
+                    metrics: root.metrics
+                    enabled: root.active
+                    onTapped: point => root.shell.touchTapped(point.id, Shell.LibraryGrid, cell.index)
+                }
+
                 transform: Lift {
                     target: tile
                     focused: tile.focused
+                    touched: tap.pressed
                     launched: cell.launched
                     focusScale: Tokens.tileFocusScale
                 }
@@ -149,7 +182,7 @@ Item {
         anchors.bottom: grid.bottom
         width: parent.width
         height: root.metrics.hintFade
-        visible: grid.scroll < root.lastScroll - 1
+        visible: grid.shownScroll < root.lastScroll - 1
         gradient: Gradient {
             GradientStop {
                 position: 0
@@ -169,7 +202,7 @@ Item {
         metrics: root.metrics
         total: root.gridLength
         shown: grid.height
-        from: grid.scroll
+        from: grid.shownScroll
     }
 
     UiText {

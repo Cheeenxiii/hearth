@@ -93,6 +93,9 @@ pub enum ShellEvent {
     KeyboardRemoved {
         id: u32,
     },
+    PrimaryTouch {
+        present: bool,
+    },
 }
 
 /// What a controller object has been told.
@@ -1807,6 +1810,9 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
                 ShellEvent::Keyboard { id, syspath }
             }
             hearth_shell_v1::Event::KeyboardRemoved { id } => ShellEvent::KeyboardRemoved { id },
+            hearth_shell_v1::Event::PrimaryTouch { present } => ShellEvent::PrimaryTouch {
+                present: present != 0,
+            },
             _ => return,
         };
         state.shell_events.push(event);

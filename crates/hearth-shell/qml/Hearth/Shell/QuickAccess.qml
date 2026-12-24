@@ -139,6 +139,10 @@ Item {
         restoreMode: Binding.RestoreNone
     }
 
+    FirstFinger {
+        shell: root.shell
+    }
+
     Metrics {
         id: metrics
 
@@ -306,8 +310,7 @@ Item {
                     //: %1 is the total time a game has been played, such as "12 h 40 min".
                     qsTr("Played %1").arg(Strings.duration(root.shell.playedSeconds)),
                     //: %1 is how long a game has been played since it started, such as "47 min".
-                    qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))
-                ]
+                    qsTr("Session %1").arg(Strings.duration(root.shell.sessionSeconds))]
             }
         }
 

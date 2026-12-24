@@ -71,6 +71,10 @@ WindowContent {
 
     ready: recent.ready
 
+    FirstFinger {
+        shell: root.shell
+    }
+
     Metrics {
         id: metrics
 
@@ -120,6 +124,7 @@ WindowContent {
                 shell: root.shell
                 metrics: metrics
                 active: root.takesFocus && root.recentOpen && root.shell.systemFocus !== Shell.ProfileButton
+                takesTouch: root.takesFocus && root.recentOpen
                 showsFocus: root.showsFocus
                 visible: root.recentOpen
             }
@@ -333,6 +338,8 @@ WindowContent {
                 metrics: metrics
                 buttonLabels: root.shell.buttonLabels
                 confirmsRight: root.shell.confirmsRight
+                takesTouch: root.libraryOpen || root.shell.launchCancellable
+                onBackTapped: finger => root.shell.touchBack(finger)
                 hints: {
                     const open = {
                         button: HintBar.Accept,
@@ -417,6 +424,7 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         kind: Shell.SwitchDialog
+        takesTouch: true
         dialog: root.shell.homeDialog
         focusIndex: root.shell.homeDialogFocus
         active: root.shell.screen === Shell.Home && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
