@@ -116,8 +116,7 @@ StageTemplate {
             font.features: {
                 "tnum": 1
             }
-            //: %L1 is how much of the update is written, from 0 to 100.
-            text: qsTr("%L1 %").arg(Math.max(0, root.shell.updatePercent))
+            text: Strings.percent(Math.max(0, root.shell.updatePercent))
         }
 
         ButtonStack {

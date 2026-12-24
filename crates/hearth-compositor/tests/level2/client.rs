@@ -103,6 +103,7 @@ pub enum ControllerEvent {
     Name(String),
     Connection(ConnectionType),
     Device(String),
+    ButtonLabels(ButtonLabels),
     Player(u32),
     Active,
     Removed,
@@ -122,6 +123,7 @@ pub struct DisplayInfo {
 /// What a raw input stream has been told, in arrival order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
+    ConfirmButton(ConfirmPlace),
     Button { button: Button, pressed: bool },
     Axis { axis: Axis, value: f64 },
     Ended,
@@ -1870,6 +1872,9 @@ impl Dispatch<hearth_controller_v1::HearthControllerV1, ()> for ClientState {
                 connection: WEnum::Value(connection),
             } => ControllerEvent::Connection(connection),
             hearth_controller_v1::Event::Device { syspath } => ControllerEvent::Device(syspath),
+            hearth_controller_v1::Event::ButtonLabels {
+                labels: WEnum::Value(labels),
+            } => ControllerEvent::ButtonLabels(labels),
             hearth_controller_v1::Event::Player { number } => ControllerEvent::Player(number),
             hearth_controller_v1::Event::Active => ControllerEvent::Active,
             hearth_controller_v1::Event::Removed => ControllerEvent::Removed,
@@ -1891,6 +1896,9 @@ impl Dispatch<hearth_controller_input_v1::HearthControllerInputV1, ()> for Clien
         _: &QueueHandle<Self>,
     ) {
         let event = match event {
+            hearth_controller_input_v1::Event::ConfirmButton {
+                place: WEnum::Value(place),
+            } => InputEvent::ConfirmButton(place),
             hearth_controller_input_v1::Event::Button {
                 button: WEnum::Value(button),
                 state: WEnum::Value(pressed),

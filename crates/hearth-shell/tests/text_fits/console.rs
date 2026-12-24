@@ -23,8 +23,8 @@ use hearth_shell::library::Library;
 use hearth_shell::settings::{Settings, UiScale};
 use hearth_shell::sounds;
 use hearth_shell::state::{
-    Action, Configuration, Connection, ControllerEvent, Display, DisplayEvent, Identity, Input,
-    ScanId, Shell, Volume,
+    Action, Configuration, Connection, ControllerBattery, ControllerEvent, Display, DisplayEvent,
+    Identity, Input, ScanId, Shell, Volume,
 };
 use hearth_wireless::bluetooth::{self, Device};
 use hearth_wireless::network::{
@@ -165,6 +165,11 @@ const AVATARS: &str = concat!(
     "/../hearth-design/assets/avatars"
 );
 
+/// The device in sysfs of the controller `id`.
+fn device(id: u32) -> PathBuf {
+    PathBuf::from(format!("/sys/devices/{id}"))
+}
+
 pub struct Console {
     pub controller: UniquePtr<ShellController>,
     now: u64,
@@ -234,6 +239,10 @@ impl Console {
                     name: CONTROLLER.to_owned(),
                 },
                 ControllerEvent::Connection { id, connection },
+                ControllerEvent::Device {
+                    id,
+                    syspath: device(id),
+                },
                 ControllerEvent::Player { id, number: id },
                 ControllerEvent::Active { id },
                 ControllerEvent::Done,
@@ -241,6 +250,12 @@ impl Console {
                 shell.handle(0, Input::Controller(event));
             }
         }
+        let batteries = [1, 2].map(|id| ControllerBattery {
+            syspath: device(id).join("power_supply/battery"),
+            serial: String::new(),
+            percent: 100,
+        });
+        shell.handle(0, Input::ControllerBatteries(batteries.to_vec()));
         let profiles = (0..profiles).map(profile).collect::<Result<Vec<_>, _>>()?;
         shell.handle(
             0,
@@ -396,13 +411,25 @@ impl Console {
         }
     }
 
-    /// Opens the rows of Settings > Controllers, on Pair a controller.
-    pub fn open_pairing_row(&mut self) {
+    /// Opens the rows of Settings > Controllers, on the first controller.
+    pub fn open_controllers(&mut self) {
         self.presses(&[Action::Down, Action::Right, Action::Accept]);
         self.presses(&[Action::Down; 2]);
         self.press(Action::Right);
-        // Past Confirm button, Buttons in games and Vibration.
-        self.presses(&[Action::Down; 3]);
+    }
+
+    /// Opens the rows of Settings > Controllers, on Change player order.
+    pub fn open_order_row(&mut self) {
+        self.open_controllers();
+        // Past the two controllers, Confirm button, Buttons in games and
+        // Vibration.
+        self.presses(&[Action::Down; 5]);
+    }
+
+    /// Opens the rows of Settings > Controllers, on Pair a controller.
+    pub fn open_pairing_row(&mut self) {
+        self.open_order_row();
+        self.press(Action::Down);
     }
 
     pub fn plug(&mut self, drives: u32) {

@@ -184,6 +184,33 @@
     </message>
 </context>
 <context>
+    <name>ControllerPage</name>
+    <message>
+        <source>Forget this device</source>
+        <translation>Oublier cet appareil</translation>
+    </message>
+</context>
+<context>
+    <name>ControllerTestPage</name>
+    <message>
+        <source>Left stick</source>
+        <translation>Stick gauche</translation>
+    </message>
+    <message>
+        <source>Right stick</source>
+        <translation>Stick droit</translation>
+    </message>
+    <message>
+        <source>X %L1 · Y %L2</source>
+        <extracomment>Where a stick of the controller is: %1 across and %2 up, from -100 to 100.</extracomment>
+        <translation>X %L1 · Y %L2</translation>
+    </message>
+    <message>
+        <source>Press the buttons and move the sticks.</source>
+        <translation>Appuyez sur les boutons et bougez les sticks.</translation>
+    </message>
+</context>
+<context>
     <name>CriticalBattery</name>
     <message>
         <source>OK</source>
@@ -237,13 +264,6 @@
     <message>
         <source>Date</source>
         <translation>Date</translation>
-    </message>
-</context>
-<context>
-    <name>DevicePage</name>
-    <message>
-        <source>Forget this device</source>
-        <translation>Oublier cet appareil</translation>
     </message>
 </context>
 <context>
@@ -364,11 +384,6 @@
         <source>Press this button to check that it responds.</source>
         <extracomment>A picture of the button shows under the text.</extracomment>
         <translation>Appuyez sur ce bouton pour vérifier qu’elle répond.</translation>
-    </message>
-    <message>
-        <source>Controller %L1</source>
-        <extracomment>%1 is the number of a player, from 1.</extracomment>
-        <translation>Manette %L1</translation>
     </message>
     <message>
         <source>Responds</source>
@@ -1005,11 +1020,6 @@
         <translation>Laissez la clé USB branchée et la console allumée.</translation>
     </message>
     <message>
-        <source>%L1 %</source>
-        <extracomment>%L1 is how much of the system is written, from 0 to 100.</extracomment>
-        <translation>%L1&#xa0;%</translation>
-    </message>
-    <message>
         <source>Installation complete</source>
         <translation>Installation terminée</translation>
     </message>
@@ -1189,6 +1199,28 @@
     <message>
         <source>Controllers found</source>
         <translation>Manettes trouvées</translation>
+    </message>
+</context>
+<context>
+    <name>PlayerOrderStage</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Assign</source>
+        <extracomment>What a button does: its controller becomes that of the next player.</extracomment>
+        <translation>Attribuer</translation>
+    </message>
+    <message>
+        <source>Press this button on the controller for player %L1.</source>
+        <extracomment>A picture of the button shows under the text. %1 is the number of a player, from 1.</extracomment>
+        <translation>Appuyez sur ce bouton de la manette du joueur %L1.</translation>
+    </message>
+    <message>
+        <source>Player %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Joueur %L1</translation>
     </message>
 </context>
 <context>
@@ -1667,11 +1699,6 @@
         <translation>Les manettes sans fil utilisent le Bluetooth.</translation>
     </message>
     <message>
-        <source>Controller %L1</source>
-        <extracomment>%1 is the number of a player, from 1.</extracomment>
-        <translation>Manette %L1</translation>
-    </message>
-    <message>
         <source>Not connected</source>
         <translation>Non connecté</translation>
     </message>
@@ -1705,6 +1732,30 @@
     <message>
         <source>A Nintendo controller confirms with A, on the right. Bottom button confirms at the same place on every controller.</source>
         <translation>Une manette Nintendo valide avec A, à droite. «&#xa0;Bouton du bas&#xa0;» valide au même endroit sur toutes les manettes.</translation>
+    </message>
+    <message>
+        <source>Hold for menu</source>
+        <extracomment>What a button does when it is held: it opens the menu.</extracomment>
+        <translation>Maintenir pour le menu</translation>
+    </message>
+    <message>
+        <source>Test its buttons.</source>
+        <translation>Tester ses boutons.</translation>
+    </message>
+    <message>
+        <source>Choose which controller is player 1, 2 and so on.</source>
+        <translation>Choisir quelle manette est celle du joueur 1, du joueur 2, etc.</translation>
+    </message>
+    <message>
+        <source>All controllers</source>
+        <extracomment>The header of what applies to every controller.</extracomment>
+        <translation>Toutes les manettes</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <comment>controllers</comment>
+        <extracomment>The header of the controllers connected to the console.</extracomment>
+        <translation>Connectées</translation>
     </message>
 </context>
 <context>
@@ -2463,6 +2514,38 @@
         <source>Follow the controller</source>
         <translation>Suivre la manette</translation>
     </message>
+    <message>
+        <source>Test buttons</source>
+        <translation>Tester les boutons</translation>
+    </message>
+    <message>
+        <source>Change player order</source>
+        <translation>Ordre des joueurs</translation>
+    </message>
+    <message>
+        <source>Controller %L1</source>
+        <extracomment>%1 is the number of a player, from 1.</extracomment>
+        <translation>Manette %L1</translation>
+    </message>
+    <message>
+        <source>%L1 %</source>
+        <extracomment>%1 is a percentage.</extracomment>
+        <translation>%L1&#xa0;%</translation>
+    </message>
+    <message>
+        <source>Close %1 to test buttons</source>
+        <extracomment>Why the buttons of a controller can&apos;t be tested: %1 is the title of the open game.</extracomment>
+        <translation>Fermez %1 pour tester les boutons</translation>
+    </message>
+    <message>
+        <source>%1 is closing</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>%1 est en cours de fermeture</translation>
+    </message>
+    <message>
+        <source>The controller&apos;s buttons can&apos;t be tested right now</source>
+        <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -2556,11 +2639,6 @@
         <source>Restarting closes %1. Progress since the game&apos;s last save will be lost.</source>
         <extracomment>%1 is the title of a game.</extracomment>
         <translation>Redémarrer la console ferme %1. La progression depuis la dernière sauvegarde faite dans le jeu sera perdue.</translation>
-    </message>
-    <message>
-        <source>%L1 %</source>
-        <extracomment>%L1 is how much of the update is written, from 0 to 100.</extracomment>
-        <translation>%L1&#xa0;%</translation>
     </message>
     <message>
         <source>Connect the charger to update.</source>

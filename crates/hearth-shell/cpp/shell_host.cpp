@@ -36,6 +36,7 @@ Q_LOGGING_CATEGORY(lcHost, "hearth.shell")
 
 using Protocol = QtWayland::hearth_shell_v1;
 using ControllerProtocol = QtWayland::hearth_controller_v1;
+using InputProtocol = QtWayland::hearth_controller_input_v1;
 
 static_assert(static_cast<std::uint32_t>(ShellAction::Accept) == Protocol::action_accept);
 static_assert(static_cast<std::uint32_t>(ShellAction::Back) == Protocol::action_back);
@@ -82,6 +83,26 @@ static_assert(static_cast<std::uint32_t>(GameButton::R3) == Protocol::game_butto
 static_assert(static_cast<std::uint32_t>(GameButton::Select) == Protocol::game_button_select);
 static_assert(static_cast<std::uint32_t>(GameButton::Start) == Protocol::game_button_start);
 static_assert(static_cast<std::uint32_t>(GameButton::Nothing) == Protocol::game_button_none);
+static_assert(static_cast<std::uint32_t>(RawButton::South) == InputProtocol::button_south);
+static_assert(static_cast<std::uint32_t>(RawButton::East) == InputProtocol::button_east);
+static_assert(static_cast<std::uint32_t>(RawButton::North) == InputProtocol::button_north);
+static_assert(static_cast<std::uint32_t>(RawButton::West) == InputProtocol::button_west);
+static_assert(static_cast<std::uint32_t>(RawButton::L1) == InputProtocol::button_l1);
+static_assert(static_cast<std::uint32_t>(RawButton::R1) == InputProtocol::button_r1);
+static_assert(static_cast<std::uint32_t>(RawButton::L3) == InputProtocol::button_l3);
+static_assert(static_cast<std::uint32_t>(RawButton::R3) == InputProtocol::button_r3);
+static_assert(static_cast<std::uint32_t>(RawButton::Select) == InputProtocol::button_select);
+static_assert(static_cast<std::uint32_t>(RawButton::Start) == InputProtocol::button_start);
+static_assert(static_cast<std::uint32_t>(RawButton::DpadUp) == InputProtocol::button_dpad_up);
+static_assert(static_cast<std::uint32_t>(RawButton::DpadDown) == InputProtocol::button_dpad_down);
+static_assert(static_cast<std::uint32_t>(RawButton::DpadLeft) == InputProtocol::button_dpad_left);
+static_assert(static_cast<std::uint32_t>(RawButton::DpadRight) == InputProtocol::button_dpad_right);
+static_assert(static_cast<std::uint32_t>(RawAxis::LeftX) == InputProtocol::axis_left_x);
+static_assert(static_cast<std::uint32_t>(RawAxis::LeftY) == InputProtocol::axis_left_y);
+static_assert(static_cast<std::uint32_t>(RawAxis::RightX) == InputProtocol::axis_right_x);
+static_assert(static_cast<std::uint32_t>(RawAxis::RightY) == InputProtocol::axis_right_y);
+static_assert(static_cast<std::uint32_t>(RawAxis::L2) == InputProtocol::axis_l2);
+static_assert(static_cast<std::uint32_t>(RawAxis::R2) == InputProtocol::axis_r2);
 
 } // namespace
 
@@ -108,6 +129,7 @@ protected:
     void hearth_controller_v1_name(const QString &name) override;
     void hearth_controller_v1_connection(std::uint32_t connection) override;
     void hearth_controller_v1_device(const QString &syspath) override;
+    void hearth_controller_v1_button_labels(std::uint32_t labels) override;
     void hearth_controller_v1_active() override;
     void hearth_controller_v1_player(std::uint32_t number) override;
     void hearth_controller_v1_removed() override;
@@ -116,6 +138,46 @@ private:
     ShellProtocol &m_protocol;
     ShellController &m_controller;
     std::uint32_t m_id;
+};
+
+// The raw input of the controller tested, whose events go to the controller.
+// The shell answers `ended` with testOver, which destroys the object.
+class TestStream : public QtWayland::hearth_controller_input_v1
+{
+public:
+    TestStream(ShellController &controller, ::hearth_controller_input_v1 *object)
+        : QtWayland::hearth_controller_input_v1(object)
+        , m_controller(controller)
+    {
+    }
+
+    ~TestStream() override { destroy(); }
+
+    TestStream(const TestStream &) = delete;
+    TestStream &operator=(const TestStream &) = delete;
+
+protected:
+    void hearth_controller_input_v1_confirm_button(std::uint32_t place) override
+    {
+        m_controller.testConfirmsRight(place == Protocol::confirm_place_right);
+    }
+
+    void hearth_controller_input_v1_button(std::uint32_t button, std::uint32_t state,
+                                           std::uint32_t) override
+    {
+        m_controller.testButton(static_cast<RawButton>(button), state == Protocol::state_pressed);
+    }
+
+    void hearth_controller_input_v1_axis(std::uint32_t axis, wl_fixed_t value,
+                                         std::uint32_t) override
+    {
+        m_controller.testAxis(static_cast<RawAxis>(axis), wl_fixed_to_double(value));
+    }
+
+    void hearth_controller_input_v1_ended() override { m_controller.testEnded(); }
+
+private:
+    ShellController &m_controller;
 };
 
 // One hearth_display_v1. The controller hears of it once its events are in,
@@ -207,6 +269,21 @@ public:
     {
         set_confirm_button(static_cast<std::uint32_t>(choice));
     }
+
+    void setPlayerOrder(const QList<std::uint32_t> &controllers)
+    {
+        set_player_order(words(controllers));
+    }
+
+    void startTest(std::uint32_t controller)
+    {
+        const auto found = m_controllers.find(controller);
+        if (found != m_controllers.end()) {
+            m_test = std::make_unique<TestStream>(m_host.m_controller, found->second->start_input());
+        }
+    }
+
+    void stopTest() { m_test.reset(); }
 
     // The connector of a display, by which Qt names its screen; empty once it
     // is gone.
@@ -361,6 +438,7 @@ private:
     ShellHost &m_host;
     // Destroyed before the shell object, which the base class destroys.
     std::map<std::uint32_t, std::unique_ptr<ControllerProxy>> m_controllers;
+    std::unique_ptr<TestStream> m_test;
     std::map<std::uint32_t, std::unique_ptr<DisplayProxy>> m_displays;
     // Those the controller has not heard of, in connection order.
     QList<std::uint32_t> m_newDisplays;
@@ -379,6 +457,11 @@ void ControllerProxy::hearth_controller_v1_connection(std::uint32_t connection)
 void ControllerProxy::hearth_controller_v1_device(const QString &syspath)
 {
     m_controller.controllerDevice(m_id, syspath);
+}
+
+void ControllerProxy::hearth_controller_v1_button_labels(std::uint32_t labels)
+{
+    m_controller.controllerLabels(m_id, static_cast<Controller::ButtonLabels>(labels));
 }
 
 void ControllerProxy::hearth_controller_v1_active()
@@ -490,6 +573,14 @@ bool ShellHost::bind()
             [this] { m_protocol->set_vibration(m_controller.vibration()); }, Qt::QueuedConnection);
     connect(&m_controller, &ShellController::vibrationStopRequested, this,
             [this] { m_protocol->stop_vibration(); }, Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::playerOrderRequested, this,
+            [this](const QList<std::uint32_t> &controllers) { m_protocol->setPlayerOrder(controllers); },
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::testRequested, this,
+            [this](std::uint32_t controller) { m_protocol->startTest(controller); },
+            Qt::QueuedConnection);
+    connect(&m_controller, &ShellController::testOver, this, [this] { m_protocol->stopTest(); },
+            Qt::QueuedConnection);
     connect(&m_controller, &ShellController::confirmChoiceChanged, this,
             [this] { m_protocol->setConfirmButton(m_controller.confirmChoice()); },
             Qt::QueuedConnection);

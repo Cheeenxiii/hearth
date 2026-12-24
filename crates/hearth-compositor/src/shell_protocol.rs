@@ -558,14 +558,14 @@ fn labels_of(labels: WEnum<hearth_shell_v1::ButtonLabels>) -> Option<ButtonLabel
     })
 }
 
-fn protocol_place(place: ConfirmPlace) -> hearth_shell_v1::ConfirmPlace {
+pub fn protocol_place(place: ConfirmPlace) -> hearth_shell_v1::ConfirmPlace {
     match place {
         ConfirmPlace::Bottom => hearth_shell_v1::ConfirmPlace::Bottom,
         ConfirmPlace::Right => hearth_shell_v1::ConfirmPlace::Right,
     }
 }
 
-fn protocol_labels(labels: ButtonLabels) -> hearth_shell_v1::ButtonLabels {
+pub fn protocol_labels(labels: ButtonLabels) -> hearth_shell_v1::ButtonLabels {
     match labels {
         ButtonLabels::Position => hearth_shell_v1::ButtonLabels::Position,
         ButtonLabels::Xbox => hearth_shell_v1::ButtonLabels::Xbox,

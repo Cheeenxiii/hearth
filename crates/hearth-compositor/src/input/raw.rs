@@ -516,8 +516,6 @@ mod tests {
 
     #[test]
     fn a_zeroed_stick_reads_fully_left_and_up() {
-        // InputPlumber starts from a zeroed report, so sticks it has not heard
-        // from yet read as the minimum.
         let mut decoder = decoder(&gamepad_capabilities());
 
         assert_eq!(
