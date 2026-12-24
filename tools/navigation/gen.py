@@ -292,13 +292,14 @@ OTHER_GAME_SUSPENDED = "not game-suspended, other-game-suspended"
 def play(on, hint, **kw):
     """Play on a game that is not the suspended one: with two profiles or more it asks who plays first, and that
     dialog leads on as Play does here with one. `kw` is what starting the launch adds."""
-    return [accept(on, hint, "Launching", when=NO_GAME_SUSPENDED + ", not several-profiles", **kw),
-            accept(on, hint, "Confirm (switch)", when=OTHER_GAME_SUSPENDED + ", not several-profiles"),
-            accept(on, hint, WHO, when="not game-suspended, several-profiles")]
+    return [accept(on, hint, "Launching", when=NO_GAME_SUSPENDED + ", not several-profiles, game-runs", **kw),
+            accept(on, hint, "Confirm (switch)", when=OTHER_GAME_SUSPENDED + ", not several-profiles, game-runs"),
+            accept(on, hint, WHO, when="not game-suspended, several-profiles, game-runs")]
 
 
 GAME_ACTIONS = [
     *play("game", "Play"),
+    accept("game", "Play", when="not game-suspended, not game-runs", effect="notice This console can't run this game"),
     accept("game", "Resume", PLAYING, when="game-suspended", clears_stack=True),
     press("option", "Options", "Game options", on="game"),
 ]
