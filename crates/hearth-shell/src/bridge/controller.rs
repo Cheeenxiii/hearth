@@ -1752,9 +1752,10 @@ pub mod ffi {
         /// Whether a game found on the drive is on the console already.
         #[qinvokable]
         fn found_on_console(self: &ShellController, found: i32) -> bool;
-        /// Whether the drive holds a cover for a game found on it.
+        /// The address of the cover of a game found on the drive; empty
+        /// without one.
         #[qinvokable]
-        fn found_has_cover(self: &ShellController, found: i32) -> bool;
+        fn found_cover(self: &ShellController, found: i32) -> QString;
         /// The name of a file that was not imported.
         #[qinvokable]
         fn failure_name(self: &ShellController, failure: i32) -> QString;

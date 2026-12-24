@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
 
 use hearth_games::SystemId;
 use hearth_library::{
@@ -21,9 +20,7 @@ use tracing::{error, info, warn};
 use crate::drives::DriveId;
 use crate::io_priority;
 use crate::state::{Input, ScanId};
-
-/// Between two reports of how far a scan or an import is.
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+use crate::throttle::{PROGRESS_INTERVAL, Throttle};
 
 /// What a scan found on a drive.
 #[derive(Debug, PartialEq, Eq)]
@@ -107,22 +104,6 @@ impl Finds {
             .find(|found| found.scan == scan)
             .cloned()?;
         found.contents.games.get(index)?.read_cover()
-    }
-}
-
-/// Reports at most once per [`PROGRESS_INTERVAL`].
-#[derive(Default)]
-struct Throttle(Option<Instant>);
-
-impl Throttle {
-    fn ready(&mut self) -> bool {
-        let ready = self
-            .0
-            .is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL);
-        if ready {
-            self.0 = Some(Instant::now());
-        }
-        ready
     }
 }
 
@@ -229,7 +210,7 @@ where
         let spawned = thread::Builder::new()
             .name("drive scan".into())
             .spawn(move || {
-                let mut throttle = Throttle::default();
+                let mut throttle = Throttle::new(PROGRESS_INTERVAL);
                 let scanned = library.scan(&mounts, &systems, &interrupt, |files| {
                     if throttle.ready() {
                         report(Input::Import(Report::Checked { drive, scan, files }));
@@ -290,7 +271,7 @@ where
                 .into_iter()
                 .filter_map(|game| found.contents.games.get(game).cloned())
                 .collect();
-            let mut throttle = Throttle::default();
+            let mut throttle = Throttle::new(PROGRESS_INTERVAL);
             let finished = library.import(&candidates, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
@@ -340,6 +321,7 @@ pub(crate) mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
+    use std::time::Duration;
 
     use hearth_library::ImportEnd;
 

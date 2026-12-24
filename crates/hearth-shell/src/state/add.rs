@@ -3,7 +3,7 @@
 
 use hearth_library::{Hold, Transfer, TransferId};
 
-use super::transfers::{Entry, Event, Order, Phase, Rate, Transfers};
+use super::transfers::{Entry, Event, Order, Phase, Rate, Run, RunId, Stopped, Transfers};
 use super::{
     Accepts, Act, Confirm, Dialog, Direction, Effect, MenuOver, NoticeKind, Screen, Shell, Subject,
     step_in,
@@ -114,10 +114,12 @@ impl Shell {
     }
 
     pub(super) fn open_add(&mut self) {
-        self.add = self
-            .add_rows()
-            .first()
-            .map(|&focus| Add { focus, list: None });
+        let from_drive = self.import.copying().is_none() && self.import.new_games() > 0;
+        let focus = match self.add_rows() {
+            [first, ..] if !from_drive => *first,
+            _ => AddRow::UsbDrive,
+        };
+        self.add = Some(Add { focus, list: None });
         self.screen = Screen::Add { dialog: None };
     }
 
@@ -229,25 +231,44 @@ impl Shell {
     }
 
     pub(super) fn keep_transfers(&mut self, kept: Vec<Transfer>) -> Vec<Effect> {
-        self.change_transfers(|transfers| {
-            let (list, orders) = Transfers::new(kept);
-            *transfers = list;
-            orders
-        })
+        self.change_transfers(|transfers| transfers.keep(kept))
     }
 
     pub(super) fn add_transfer(&mut self, transfer: Transfer) -> Vec<Effect> {
         self.change_transfers(|transfers| transfers.add(transfer))
     }
 
-    pub(super) fn transfer_reported(&mut self, id: TransferId, event: Event) -> Vec<Effect> {
+    /// An import that copies has the turn of the transfers from a drive.
+    pub(super) fn set_drive_taken(&mut self, taken: bool) -> Vec<Effect> {
+        self.change_transfers(|transfers| transfers.set_drive_taken(taken))
+    }
+
+    pub(super) fn transfer_origin_back(&mut self, id: TransferId) -> Vec<Effect> {
+        self.change_transfers(|transfers| transfers.origin_back(id))
+    }
+
+    /// The run of a transfer that has its turn.
+    pub fn transfer_run(&self, id: TransferId) -> Option<RunId> {
+        self.transfer_runs.get(&id).map(|run| run.id)
+    }
+
+    pub(super) fn transfer_reported(
+        &mut self,
+        id: TransferId,
+        run: RunId,
+        event: Event,
+    ) -> Vec<Effect> {
+        // Another run took the place of the one that tells it.
+        if event != Event::Done && self.transfer_run(id) != Some(run) {
+            return Vec::new();
+        }
         let notice = self.transfers.get(id).and_then(|entry| {
             let title = entry.transfer.title.clone();
             match event {
                 Event::Done => Some(NoticeKind::TransferAdded(title)),
-                Event::Needs(_) => Some(NoticeKind::TransferNeedsPlayer(title)),
-                Event::Failed(_) => Some(NoticeKind::TransferFailed(title)),
-                _ => None,
+                Event::Stopped(Stopped::Needs(_)) => Some(NoticeKind::TransferNeedsPlayer(title)),
+                Event::Stopped(Stopped::Failed(_)) => Some(NoticeKind::TransferFailed(title)),
+                Event::Step(_) | Event::Stopped(Stopped::Carrier(_) | Stopped::OriginGone) => None,
             }
         });
         let effects = self.change_transfers(|transfers| transfers.event(id, event));
@@ -264,11 +285,11 @@ impl Shell {
     /// The seconds that a transfer still takes; none until its rate is steady.
     pub fn transfer_remaining(&self, id: TransferId) -> Option<u64> {
         let entry = self.transfers.get(id)?;
-        let rate = self
-            .transfer_rates
+        let run = self
+            .transfer_runs
             .get(&id)
             .filter(|_| entry.phase == Phase::Copying)?;
-        rate.remaining_seconds(
+        run.rate.remaining_seconds(
             self.now_ms,
             entry.transfer.progress.received,
             entry.transfer.size,
@@ -286,15 +307,25 @@ impl Shell {
         for order in &orders {
             match *order {
                 Order::Start(id) => {
-                    let entry = self.transfers.get(id);
-                    let from = entry.map_or(0, |entry| entry.transfer.progress.received);
-                    let since_ms = self.now_ms;
-                    self.transfer_rates.insert(id, Rate { since_ms, from });
+                    let resumed = self
+                        .transfers
+                        .get(id)
+                        .filter(|entry| entry.transfer.resumable);
+                    let rate = Rate {
+                        since_ms: self.now_ms,
+                        from: resumed.map_or(0, |entry| entry.transfer.progress.received),
+                    };
+                    let run = Run {
+                        id: self.next_run,
+                        rate,
+                    };
+                    self.next_run = self.next_run.next();
+                    self.transfer_runs.insert(id, run);
                 }
-                Order::Remove(id) => {
-                    self.transfer_rates.remove(&id);
+                Order::Interrupt(id) | Order::Remove(id) => {
+                    self.transfer_runs.remove(&id);
                 }
-                Order::Interrupt(_) | Order::Record(_) => {}
+                Order::Record(_) => {}
             }
         }
         orders.into_iter().map(Effect::Transfer).collect()

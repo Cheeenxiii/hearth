@@ -680,7 +680,7 @@ def import_state(name, *actions, step=None, fresh="primary-action", **kw):
 
 
 IMPORT = [
-    screen("Add", "T4", "content.md#add", ret="opener",
+    screen("Add", "T4", "content.md#add", "usb-drive-if-new-games", "opener",
            actions=[accept("row:Transfers", "Choose", "Transfers", when="transfers-listed"),
                     *import_entry("row:USB drive", "Choose")]),
     screen("Transfers", "T4", "content.md#transfers", ret="stable-id",

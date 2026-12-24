@@ -31,6 +31,7 @@ pub mod settings;
 pub mod sounds;
 pub mod state;
 pub mod supervisor;
+mod throttle;
 pub mod transfers;
 pub mod updates;
 pub mod upower;

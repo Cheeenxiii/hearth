@@ -749,11 +749,18 @@ impl ShellController {
 
     fn carry(&self, order: TransferOrder) {
         let command = match order {
-            TransferOrder::Start(id) => transfers::Command::Start(id),
+            TransferOrder::Start(id) => match self.shell.transfer_run(id) {
+                Some(run) => transfers::Command::Start(id, run),
+                None => return,
+            },
             TransferOrder::Interrupt(id) => transfers::Command::Interrupt(id),
             TransferOrder::Remove(id) => transfers::Command::Remove(id),
             TransferOrder::Record(id) => match self.shell.transfers().get(id) {
-                Some(entry) => transfers::Command::Record(entry.transfer.clone()),
+                Some(entry) => transfers::Command::Record {
+                    id,
+                    carrier: entry.transfer.carrier,
+                    hold: entry.transfer.hold,
+                },
                 // It was removed since.
                 None => return,
             },
@@ -1819,8 +1826,13 @@ impl ShellController {
             .is_some_and(Candidate::already_on_console)
     }
 
-    pub(crate) fn found_has_cover(&self, found: i32) -> bool {
-        self.found_game(found).is_some_and(Candidate::has_cover)
+    pub(crate) fn found_cover(&self, found: i32) -> QString {
+        let scan = self.view.import.found.as_ref().map(|found| found.scan);
+        self.found_game(found)
+            .filter(|game| game.has_cover())
+            .and(usize::try_from(found).ok().zip(scan))
+            .map(|(position, scan)| QString::from(covers::of_find(scan, position).as_str()))
+            .unwrap_or_default()
     }
 
     fn failure(&self, failure: i32) -> Option<&NotImported> {
@@ -2452,6 +2464,9 @@ fn transfer_state(entry: &Entry) -> ffi::TransferState {
             TransferFailure::CannotPrepare => ffi::TransferState::TransferNotPrepared,
         },
         (None, Phase::Waiting) => ffi::TransferState::TransferWaiting,
+        (None, Phase::WaitingForOrigin) if entry.transfer.carrier == Carrier::Drive => {
+            ffi::TransferState::TransferNeedsDrive
+        }
         (None, Phase::WaitingForOrigin) => ffi::TransferState::TransferWaitingForNetwork,
         (None, Phase::Copying) => ffi::TransferState::TransferCopying,
         (None, Phase::Installing) => ffi::TransferState::TransferInstalling,
@@ -3687,8 +3702,8 @@ pub(crate) fn count(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-/// A number of its own for one of the two subjects about each drive, `first`
-/// for drive 0.
+/// A number of its own for one of the kinds of subjects that are counted,
+/// drives and transfers; `first` is that of the number 0.
 fn numbered_subject(number: impl TryInto<i32>, first: i32) -> i32 {
     number.try_into().map_or(i32::MIN, |number| {
         first.saturating_sub(number.saturating_mul(3))

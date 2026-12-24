@@ -23,7 +23,8 @@ const SCHEMA: i64 = 4;
 ///
 /// `setups` lists the games whose files an installer wrote.
 ///
-/// `transfers` never gives an id twice, since partial files are named after it.
+/// `transfers` never gives an id twice, since partial files are named after it, unless a repair
+/// lost the last rows.
 ///
 /// `plays` declares no reference, so that a history outlives a damaged row of its profile or
 /// game, which the library writes anew. The index of removed profiles is there for

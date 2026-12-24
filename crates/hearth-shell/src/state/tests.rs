@@ -4753,6 +4753,14 @@ fn the_new_games_are_counted_once_no_drive_is_being_read() -> ImportResult {
     Ok(())
 }
 
+impl Console {
+    /// The last run of a transfer tells `event`.
+    fn transfer(&mut self, id: hearth_library::TransferId, event: Event) -> Vec<Effect> {
+        let run = self.shell.transfer_run(id).unwrap_or(RunId::FIRST);
+        self.input(Input::Transfer(id, run, event))
+    }
+}
+
 /// The list of transfers of a console that downloads, with `count` in it.
 fn downloads(
     count: usize,
@@ -4800,13 +4808,13 @@ fn a_transfer_with_something_received_is_removed_once_confirmed() -> ImportResul
     );
     assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(ids[0])));
 
-    console.input(Input::Transfer(
+    console.transfer(
         ids[0],
-        Event::Progress(hearth_library::TransferProgress {
+        Event::Step(TransferStep::Progress(hearth_library::TransferProgress {
             received: 1,
             to_write: 9,
-        }),
-    ));
+        })),
+    );
     for action in [Action::Accept, Action::Down, Action::Accept] {
         assert_eq!(console.press(action), []);
     }
@@ -4822,6 +4830,63 @@ fn a_transfer_with_something_received_is_removed_once_confirmed() -> ImportResul
     Ok(())
 }
 
+#[test]
+fn what_crossed_an_interruption_does_not_count() -> ImportResult {
+    let (mut console, ids) = downloads(1)?;
+    let before = console.shell.transfer_run(ids[0]).ok_or("it runs")?;
+    let failed = Event::Stopped(TransferStopped::Failed(
+        hearth_library::TransferFailure::DamagedFile,
+    ));
+    // Paused, then resumed.
+    for _ in 0..4 {
+        console.press(Action::Accept);
+    }
+    assert_ne!(console.shell.transfer_run(ids[0]), Some(before));
+    console.input(Input::Transfer(ids[0], before, failed));
+    let hold = |console: &Console| {
+        let entry = console.shell.transfers().get(ids[0]);
+        entry.and_then(|entry| entry.transfer.hold)
+    };
+    assert_eq!(hold(&console), None);
+    console.transfer(ids[0], failed);
+    assert!(hold(&console).is_some());
+    Ok(())
+}
+
+#[test]
+fn a_transfer_from_a_drive_waits_for_the_import() -> ImportResult {
+    let games = found(&[Finding::new("One")])?;
+    let transfers = transfers::tests::asked(&[hearth_library::Carrier::Drive])?;
+    let id = transfers[0].id;
+    let mut console = Console::new(3)?;
+    console.copy(&games);
+    assert_eq!(console.input(Input::Transfers(transfers)), []);
+    let report = report_of(ImportEnd::Completed, 1)?;
+    let ended = console.import(Report::Finished(report));
+    assert!(ended.contains(&Effect::Transfer(Order::Start(id))));
+    Ok(())
+}
+
+#[test]
+fn the_page_add_starts_on_a_drive_with_new_games() -> ImportResult {
+    let games = found(&[Finding::new("One")])?;
+    let mut console = Console::new(3)?;
+    let transfers = transfers::tests::asked(&[hearth_library::Carrier::Network])?;
+    console.input(Input::Transfers(transfers));
+    let open = |console: &mut Console| {
+        console.press(Action::Down);
+        console.press(Action::Accept);
+        let focus = console.shell.add_focus();
+        console.press(Action::Back);
+        focus
+    };
+    assert_eq!(open(&mut console), Some(AddRow::Transfers));
+    console.drives(&[1]);
+    console.scanned(1, Some(&games));
+    assert_eq!(open(&mut console), Some(AddRow::UsbDrive));
+    Ok(())
+}
+
 /// Leaves the list and the page "Add" for home.
 fn leave_transfers(console: &mut Console) {
     console.press(Action::Back);
@@ -4832,22 +4897,24 @@ fn leave_transfers(console: &mut Console) {
 #[test]
 fn a_notice_tells_what_becomes_of_a_transfer_while_the_list_is_closed() -> ImportResult {
     let (mut console, ids) = downloads(3)?;
-    console.input(Input::Transfer(ids[0], Event::Done));
+    console.transfer(ids[0], Event::Done);
     assert!(kinds(&console).is_empty());
 
     leave_transfers(&mut console);
-    console.input(Input::Transfer(ids[1], Event::Installing));
+    console.transfer(ids[1], Event::Step(TransferStep::Installing));
     assert!(kinds(&console).is_empty());
-    console.input(Input::Transfer(ids[1], Event::Done));
-    let failed = Event::Failed(hearth_library::TransferFailure::DamagedFile);
-    console.input(Input::Transfer(ids[2], failed));
+    console.transfer(ids[1], Event::Done);
+    let failed = Event::Stopped(TransferStopped::Failed(
+        hearth_library::TransferFailure::DamagedFile,
+    ));
+    console.transfer(ids[2], failed);
     let title = "A game".to_owned();
     let told = [
         NoticeKind::TransferFailed(title.clone()),
         NoticeKind::TransferAdded(title),
     ];
     assert_eq!(kinds(&console), told.each_ref());
-    console.input(Input::Transfer(ids[2], failed));
+    console.transfer(ids[2], failed);
     assert_eq!(
         kinds(&console),
         told.each_ref(),
@@ -4871,13 +4938,13 @@ fn the_options_of_a_transfer_close_when_the_console_sleeps() -> ImportResult {
 fn the_time_left_of_a_transfer_counts_from_its_last_start() -> ImportResult {
     let (mut console, ids) = downloads(1)?;
     let received = |received| {
-        Event::Progress(hearth_library::TransferProgress {
+        Event::Step(TransferStep::Progress(hearth_library::TransferProgress {
             received,
             to_write: 10 - received,
-        })
+        }))
     };
     console.now += REMAINING_AFTER_MS;
-    console.input(Input::Transfer(ids[0], received(5)));
+    console.transfer(ids[0], received(5));
     assert_eq!(console.shell.transfer_remaining(ids[0]), Some(5));
     console.press(Action::Accept);
     console.press(Action::Accept);
@@ -4885,7 +4952,7 @@ fn the_time_left_of_a_transfer_counts_from_its_last_start() -> ImportResult {
     console.press(Action::Accept);
     console.press(Action::Accept);
     console.now += 2 * REMAINING_AFTER_MS;
-    console.input(Input::Transfer(ids[0], received(6)));
+    console.transfer(ids[0], received(6));
     assert_eq!(console.shell.transfer_remaining(ids[0]), Some(40));
     Ok(())
 }
@@ -4907,7 +4974,7 @@ fn the_sleep_timer_waits_for_a_download_but_on_the_battery() -> ImportResult {
     assert!(delay(&console));
     console.input(Input::Battery(Some(battery(Charge::Charging))));
     assert!(!delay(&console));
-    console.input(Input::Transfer(ids[0], Event::Done));
+    console.transfer(ids[0], Event::Done);
     assert!(delay(&console));
     Ok(())
 }
@@ -4916,10 +4983,10 @@ fn the_sleep_timer_waits_for_a_download_but_on_the_battery() -> ImportResult {
 fn what_is_open_over_a_transfer_closes_when_it_ends() -> ImportResult {
     let (mut console, ids) = downloads(2)?;
     console.press(Action::Accept);
-    console.input(Input::Transfer(ids[0], Event::Installing));
+    console.transfer(ids[0], Event::Step(TransferStep::Installing));
     let options = console.shell.transfer_options().map(|(_, focus)| focus);
     assert_eq!(options, Some(TransferAction::Remove), "it cannot pause");
-    console.input(Input::Transfer(ids[0], Event::Done));
+    console.transfer(ids[0], Event::Done);
     assert_eq!(console.shell.transfer_options(), None);
     assert_eq!(console.shell.listed_focus(), Some(Listed::Transfer(ids[1])));
     Ok(())

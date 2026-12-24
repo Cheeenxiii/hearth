@@ -145,7 +145,7 @@ Hints: Y Reset, unless the layout is Same as Settings, which it goes back to; B 
 
 T4 Stage. M8. Every place a game can come from, in one list ([ADR 0051](../adr/0051-one-place-to-add-games-and-apps.md)). A row shows once something is behind it, so the page grows with the milestones.
 
-Entry point: Home > Add (system row). Title "Add", body "Choose where your games come from." Focus is on the first row, then on the row that opened the page above it.
+Entry point: Home > Add (system row). Title "Add", body "Choose where your games come from." Focus is on "USB drive" when a drive holds new games and none is being copied from, otherwise on the first row, then on the row that opened the page above it.
 
 | Row | Shown | Value | Opens |
 |---|---|---|---|
@@ -169,7 +169,7 @@ A transfer that comes over a network, or from a recipe, has a row of the same sh
 | State | Third line | Entries of its options |
 |---|---|---|
 | For its turn | "Waiting" | Remove |
-| For its origin | "Waiting for the network" | Remove |
+| For its origin | "Waiting for the network"; for a drive, "Needs the drive it was asked from" in `warning` | Remove |
 | Copying | "<percent> %", and "About <duration>" at the right | Pause (for a network it can go on from), Remove |
 | Paused | "Paused · <percent> %" | Resume, Remove |
 | Installing | "Installing" | Remove |
@@ -179,7 +179,7 @@ A transfer that comes over a network, or from a recipe, has a row of the same sh
 - **Options.** A on the row opens a T5 Panel from the left, under the cover, the title, the origin and the size, with these entries: Pause `pause`, Resume and Continue `play`, Try again `arrow-clockwise`, Remove `trash`. Focus is on the first one. An action closes the panel; an entry that no longer applies leaves it, by stable focus. The panel closes when its transfer ends.
 - **Remove** takes the transfer off the list at once while nothing was received. Otherwise it asks first, in a T6 dialog: "Stop adding <title>?", "What was downloaded is deleted.", buttons Cancel (focused), Remove.
 - **Body.** The sentence about the USB drive shows only while a transfer copies from one. Otherwise the body is "You can go back home and play while games are added."
-- **Room.** What does not fit, with what the others have still to write, is refused where it is asked, with the text of [Import](#import)'s Choose.
+- **Room.** What does not fit, with what the others and a running import have still to write, is refused where it is asked, with the text of [Import](#import)'s Choose.
 - **Notices**, Info with the `download-simple` icon, 6 s, none while the list is on screen: "<title> was added". The two that need the player are Warnings: "<title> needs you to continue" and "<title> couldn't be added". A start, a pause or a wait for the network gives none.
 - **Power.** Only a copy from a drive is a [write in progress](navigation.md#system-events). A download is interrupted by a sleep, a restart or a power off, and goes on afterwards.
 

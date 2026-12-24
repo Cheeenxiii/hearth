@@ -35,7 +35,8 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, TransferEvent, Warning,
+    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, TransferEvent, TransferRun,
+    TransferStep, TransferStopped, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -1044,16 +1045,16 @@ fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
         console.presses(&[Action::Down, Action::Accept, Action::Accept]);
         Ok(console)
     };
-    let received = TransferEvent::Progress(TransferProgress {
+    let received = TransferEvent::Step(TransferStep::Progress(TransferProgress {
         received: 7_340_032,
         to_write: 1,
-    });
+    }));
 
     let mut console = open(&transfers)?;
     for _ in 0..3 {
         console.input(Input::Tick);
     }
-    console.input(Input::Transfer(id, received));
+    console.input(Input::Transfer(id, TransferRun::FIRST, received));
     check.home(&mut console, "AddView", "downloads");
     console.press(Action::Accept);
     check.home(&mut console, "TransferOptions", "options of a download");
@@ -1066,15 +1067,18 @@ fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
 
     let told = |event| -> Result<Console> {
         let mut console = open(&transfers)?;
-        console.input(Input::Transfer(id, event));
+        console.input(Input::Transfer(id, TransferRun::FIRST, event));
         Ok(console)
     };
     let mut scenes = vec![
         (
             "waiting for the network".to_owned(),
-            told(TransferEvent::OriginGone)?,
+            told(TransferEvent::Stopped(TransferStopped::OriginGone))?,
         ),
-        ("installing".to_owned(), told(TransferEvent::Installing)?),
+        (
+            "installing".to_owned(),
+            told(TransferEvent::Step(TransferStep::Installing))?,
+        ),
     ];
     for hold in Hold::ALL {
         let held = Transfer {
@@ -1095,12 +1099,12 @@ fn downloads(check: &mut Check, scale: UiScale) -> Result<()> {
 
     for event in [
         TransferEvent::Done,
-        TransferEvent::Needs(Need::OtherFiles),
-        TransferEvent::Failed(TransferFailure::DamagedFile),
+        TransferEvent::Stopped(TransferStopped::Needs(Need::OtherFiles)),
+        TransferEvent::Stopped(TransferStopped::Failed(TransferFailure::DamagedFile)),
     ] {
         let mut console = Console::new(1, scale)?;
         console.input(Input::Transfers(transfers.to_vec()));
-        console.input(Input::Transfer(id, event));
+        console.input(Input::Transfer(id, TransferRun::FIRST, event));
         check.view(
             &mut console,
             "NoticeLayer",

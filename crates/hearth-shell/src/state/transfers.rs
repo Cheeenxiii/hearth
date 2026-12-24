@@ -54,18 +54,51 @@ impl Rate {
     }
 }
 
-/// What an origin tells of a transfer it was asked to start.
+/// One start of a transfer, which tells what comes from it from what crossed an
+/// interruption.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Event {
+pub struct RunId(u64);
+
+/// The last run of a transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Run {
+    pub id: RunId,
+    pub rate: Rate,
+}
+
+impl RunId {
+    /// The first one since the console started.
+    pub const FIRST: Self = Self(0);
+
+    pub fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
+/// How far an origin is with a transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
     Progress(TransferProgress),
-    /// What is left comes through another carrier.
-    Carrier(Carrier),
-    OriginGone,
-    /// It is there again, or the drive that it needed is.
-    OriginBack,
+    /// Everything is there: the drive or the network serves no more.
     Installing,
+}
+
+/// Why an origin stopped before the transfer was done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopped {
+    /// What is left comes through this carrier.
+    Carrier(Carrier),
+    /// It goes on once the origin is back ([`Transfers::origin_back`]).
+    OriginGone,
     Needs(Need),
     Failed(TransferFailure),
+}
+
+/// What a run tells of its transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    Step(Step),
+    Stopped(Stopped),
     /// What it brought is in the library.
     Done,
 }
@@ -77,7 +110,7 @@ pub enum Order {
     Start(TransferId),
     /// Interrupts it; its partial files stay.
     Interrupt(TransferId),
-    /// Writes it down as it is now.
+    /// Writes down what carries it and what holds it back.
     Record(TransferId),
     /// Interrupts it, deletes its partial files and takes it off the list.
     Remove(TransferId),
@@ -89,18 +122,15 @@ pub struct Transfers {
     entries: Vec<Entry>,
     /// A program that uses the network is in front.
     network_taken: bool,
+    /// An import copies.
+    drive_taken: bool,
 }
 
 impl Transfers {
     /// The list as the library kept it, whose transfers go on by themselves.
-    pub fn new(kept: Vec<Transfer>) -> (Self, Vec<Order>) {
-        let entries = kept.into_iter().map(waiting).collect();
-        let mut transfers = Self {
-            entries,
-            network_taken: false,
-        };
-        let orders = transfers.give_turns();
-        (transfers, orders)
+    pub fn keep(&mut self, kept: Vec<Transfer>) -> Vec<Order> {
+        self.entries = kept.into_iter().map(waiting).collect();
+        self.give_turns()
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -166,54 +196,58 @@ impl Transfers {
         self.then_turns(orders)
     }
 
+    /// Transfers from a drive wait while an import copies. One that runs goes on:
+    /// the library makes the import wait for it.
+    pub fn set_drive_taken(&mut self, taken: bool) -> Vec<Order> {
+        self.drive_taken = taken;
+        self.give_turns()
+    }
+
+    /// The origin of a transfer is there again, or the drive that it needed is.
+    pub fn origin_back(&mut self, id: TransferId) -> Vec<Order> {
+        let Some(entry) = self.entry(id) else {
+            return Vec::new();
+        };
+        let mut orders = Vec::new();
+        if entry.transfer.hold == Some(Hold::Needs(Need::Drive)) {
+            entry.transfer.hold = None;
+            orders.push(Order::Record(id));
+        } else if entry.phase == Phase::WaitingForOrigin {
+            entry.phase = Phase::Waiting;
+        }
+        self.then_turns(orders)
+    }
+
     /// An event that crossed an interruption or a removal is dropped.
     pub fn event(&mut self, id: TransferId, event: Event) -> Vec<Order> {
         let Some(entry) = self.entry(id) else {
             return Vec::new();
         };
-        let expected = match event {
-            Event::OriginBack => {
-                entry.phase == Phase::WaitingForOrigin
-                    || entry.transfer.hold == Some(Hold::Needs(Need::Drive))
-            }
-            // What it brought is there, whatever crossed it.
-            Event::Done => true,
-            _ => entry.phase.has_turn(),
-        };
-        if !expected {
+        // What it brought is there, whatever crossed it.
+        if event != Event::Done && !entry.phase.has_turn() {
             return Vec::new();
         }
         let orders = match event {
-            Event::Progress(progress) => {
+            Event::Step(Step::Progress(progress)) => {
                 entry.transfer.progress = progress;
                 return Vec::new();
             }
-            Event::Installing => {
+            Event::Step(Step::Installing) => {
                 entry.phase = Phase::Installing;
                 return Vec::new();
             }
-            Event::Carrier(carrier) => {
-                if entry.transfer.carrier == carrier {
-                    return Vec::new();
-                }
+            Event::Stopped(Stopped::Carrier(carrier)) => {
                 // It waits for its turn on the other carrier as any other.
                 entry.transfer.carrier = carrier;
                 entry.phase = Phase::Waiting;
-                vec![Order::Interrupt(id), Order::Record(id)]
-            }
-            Event::OriginGone => {
-                entry.phase = Phase::WaitingForOrigin;
                 vec![Order::Record(id)]
             }
-            Event::OriginBack => {
-                entry.phase = Phase::Waiting;
-                match entry.transfer.hold.take() {
-                    Some(_) => vec![Order::Record(id)],
-                    None => Vec::new(),
-                }
+            Event::Stopped(Stopped::OriginGone) => {
+                entry.phase = Phase::WaitingForOrigin;
+                Vec::new()
             }
-            Event::Needs(need) => entry.hold(Hold::Needs(need)),
-            Event::Failed(failure) => entry.hold(Hold::Failed(failure)),
+            Event::Stopped(Stopped::Needs(need)) => entry.hold(Hold::Needs(need)),
+            Event::Stopped(Stopped::Failed(failure)) => entry.hold(Hold::Failed(failure)),
             Event::Done => {
                 self.entries.retain(|entry| entry.transfer.id != id);
                 vec![Order::Remove(id)]
@@ -259,8 +293,11 @@ impl Transfers {
         let mut orders = Vec::new();
         for carrier in [Carrier::Drive, Carrier::Network] {
             let of_carrier = |entry: &Entry| entry.transfer.carrier == carrier;
-            let taken = (carrier == Carrier::Network && self.network_taken)
-                || (self.entries.iter()).any(|entry| of_carrier(entry) && entry.phase.has_turn());
+            let taken = match carrier {
+                Carrier::Drive => self.drive_taken,
+                Carrier::Network => self.network_taken,
+            } || (self.entries.iter())
+                .any(|entry| of_carrier(entry) && entry.phase.has_turn());
             if taken {
                 continue;
             }
@@ -329,7 +366,8 @@ pub(super) mod tests {
     ) -> TestResult<(Transfers, [TransferId; N], Vec<Order>)> {
         let kept = asked(&carriers)?;
         let ids: Vec<_> = kept.iter().map(|transfer| transfer.id).collect();
-        let (transfers, orders) = Transfers::new(kept);
+        let mut transfers = Transfers::default();
+        let orders = transfers.keep(kept);
         let ids = ids.try_into().map_err(|_| "a transfer was refused")?;
         Ok((transfers, ids, orders))
     }
@@ -360,20 +398,23 @@ pub(super) mod tests {
             transfers.pause(a),
             [Order::Interrupt(a), Order::Record(a), Order::Start(b)]
         );
-        let late = Event::Failed(TransferFailure::DamagedFile);
+        let late = Event::Stopped(Stopped::Failed(TransferFailure::DamagedFile));
         assert_eq!(transfers.event(a, late), [], "it was interrupted");
         assert_eq!(transfers.resume(a), [Order::Record(a)], "b has the turn");
         assert_eq!(
-            transfers.event(b, Event::OriginGone),
-            [Order::Record(b), Order::Start(a)]
+            transfers.event(b, Event::Stopped(Stopped::OriginGone)),
+            [Order::Start(a)]
         );
-        assert_eq!(transfers.event(b, Event::OriginBack), []);
+        assert_eq!(transfers.origin_back(b), []);
         assert_eq!(
-            transfers.event(a, Event::Failed(TransferFailure::DamagedFile)),
+            transfers.event(
+                a,
+                Event::Stopped(Stopped::Failed(TransferFailure::DamagedFile))
+            ),
             [Order::Record(a), Order::Start(b)]
         );
         assert_eq!(
-            transfers.event(b, Event::Needs(Need::OtherFiles)),
+            transfers.event(b, Event::Stopped(Stopped::Needs(Need::OtherFiles))),
             [Order::Record(b)]
         );
         assert_eq!(transfers.resume(a), [Order::Record(a), Order::Start(a)]);
@@ -386,8 +427,8 @@ pub(super) mod tests {
         assert!(!Transfers::can_pause(&transfers.entries()[1]));
         assert_eq!(transfers.pause(b), []);
         assert_eq!(
-            transfers.event(b, Event::Carrier(Carrier::Network)),
-            [Order::Interrupt(b), Order::Record(b)]
+            transfers.event(b, Event::Stopped(Stopped::Carrier(Carrier::Network))),
+            [Order::Record(b)]
         );
         assert!(!transfers.blocks_power());
         assert_eq!(
@@ -401,15 +442,15 @@ pub(super) mod tests {
     fn a_transfer_goes_on_once_the_drive_it_needs_is_there() -> TestResult {
         let (mut transfers, [a], _) = list([Carrier::Drive])?;
         assert_eq!(
-            transfers.event(a, Event::Needs(Need::Drive)),
+            transfers.event(a, Event::Stopped(Stopped::Needs(Need::Drive))),
             [Order::Record(a)]
         );
         assert_eq!(
-            transfers.event(a, Event::OriginBack),
+            transfers.origin_back(a),
             [Order::Record(a), Order::Start(a)]
         );
-        transfers.event(a, Event::Needs(Need::OtherFiles));
-        assert_eq!(transfers.event(a, Event::OriginBack), []);
+        transfers.event(a, Event::Stopped(Stopped::Needs(Need::OtherFiles)));
+        assert_eq!(transfers.origin_back(a), []);
         Ok(())
     }
 
@@ -419,9 +460,28 @@ pub(super) mod tests {
         assert_eq!(transfers.set_network_taken(true), [Order::Interrupt(a)]);
         assert_eq!(transfers.event(b, Event::Done), [Order::Remove(b)]);
         assert_eq!(transfers.set_network_taken(false), [Order::Start(a)]);
-        transfers.event(a, Event::Installing);
+        transfers.event(a, Event::Step(Step::Installing));
         assert_eq!(transfers.set_network_taken(true), [], "nothing is received");
         assert!(transfers.holds_sleep_timer(true));
+        Ok(())
+    }
+
+    #[test]
+    fn a_transfer_from_a_drive_waits_for_the_import() -> TestResult {
+        let (mut transfers, [a, b], _) = list([Carrier::Drive; 2])?;
+        assert_eq!(transfers.set_drive_taken(true), []);
+        assert_eq!(transfers.event(a, Event::Done), [Order::Remove(a)]);
+        assert_eq!(transfers.set_drive_taken(false), [Order::Start(b)]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_transfer_that_keeps_its_carrier_goes_on() -> TestResult {
+        let (mut transfers, [a], _) = list([Carrier::Network])?;
+        assert_eq!(
+            transfers.event(a, Event::Stopped(Stopped::Carrier(Carrier::Network))),
+            [Order::Record(a), Order::Start(a)]
+        );
         Ok(())
     }
 

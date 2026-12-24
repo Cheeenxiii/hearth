@@ -10,7 +10,7 @@ use std::num::ParseIntError;
 use std::str::FromStr;
 
 use rusqlite::types::Type;
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::import::STORAGE_RESERVE;
 use crate::library::{Library, Result, decoded, sql_size};
@@ -160,29 +160,24 @@ const COLUMNS: &str = "id, title, cover IS NOT NULL, origin, subject, carrier, r
 impl Library {
     /// The transfers, in the order they were asked. A row that does not decode is left out.
     pub fn transfers(&self) -> Result<Vec<Transfer>> {
-        let db = self.db();
-        let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM transfers ORDER BY id"))?;
-        let transfers = statement
-            .query_map([], |row| decoded(transfer_of_row(row)))?
-            .filter_map(rusqlite::Result::transpose)
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(transfers)
+        Ok(listed(&self.db())?)
+    }
+
+    /// Bytes that the transfers of the list have still to write.
+    pub(crate) fn promised(&self) -> Result<u64> {
+        Ok(to_write(&self.db())?)
     }
 
     /// Adds a transfer at the end of the list. `None` when it does not fit in the free
-    /// space, with what the others have still to write and [`STORAGE_RESERVE`].
+    /// space, with what the others and an import that runs have still to write and
+    /// [`STORAGE_RESERVE`].
     pub fn add_transfer(&self, request: &TransferRequest) -> Result<Option<Transfer>> {
-        let free = self.free_space()?;
+        let free = self.space_beside_import()?;
         let mut db = self.db();
         let transaction = db.transaction()?;
-        let promised: i64 = transaction.query_row(
-            "SELECT CAST(MIN(TOTAL(to_write), 9e18) AS INTEGER) FROM transfers",
-            [],
-            |row| row.get(0),
-        )?;
         let needed = request
             .room
-            .saturating_add(u64::try_from(promised).unwrap_or(0))
+            .saturating_add(to_write(&transaction)?)
             .saturating_add(STORAGE_RESERVE);
         if needed > free {
             return Ok(None);
@@ -210,24 +205,29 @@ impl Library {
         Ok(Some(transfer))
     }
 
-    /// Records how far a transfer is, what carries it and what holds it back. False when
-    /// the list has no such transfer.
+    /// Records what carries a transfer and what holds it back. False when the list has no
+    /// such transfer.
     pub fn record_transfer(
         &self,
         id: TransferId,
         carrier: Carrier,
-        progress: TransferProgress,
         hold: Option<Hold>,
     ) -> Result<bool> {
         let changed = self.db().execute(
-            "UPDATE transfers SET carrier = ?2, received = ?3, to_write = ?4, hold = ?5
-             WHERE id = ?1",
+            "UPDATE transfers SET carrier = ?2, hold = ?3 WHERE id = ?1",
+            params![id.0, carrier.name(), hold.map(Hold::name)],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Records how far a transfer is. False when the list has no such transfer.
+    pub fn record_progress(&self, id: TransferId, progress: TransferProgress) -> Result<bool> {
+        let changed = self.db().execute(
+            "UPDATE transfers SET received = ?2, to_write = ?3 WHERE id = ?1",
             params![
                 id.0,
-                carrier.name(),
                 sql_size(progress.received),
                 sql_size(progress.to_write),
-                hold.map(Hold::name),
             ],
         )?;
         Ok(changed == 1)
@@ -263,6 +263,20 @@ impl Library {
             .optional()?;
         Ok(cover.flatten())
     }
+}
+
+fn listed(db: &Connection) -> rusqlite::Result<Vec<Transfer>> {
+    db.prepare(&format!("SELECT {COLUMNS} FROM transfers ORDER BY id"))?
+        .query_map([], |row| decoded(transfer_of_row(row)))?
+        .filter_map(rusqlite::Result::transpose)
+        .collect()
+}
+
+fn to_write(db: &Connection) -> rusqlite::Result<u64> {
+    let transfers = listed(db)?.into_iter();
+    Ok(transfers
+        .map(|transfer| transfer.progress.to_write)
+        .fold(0, u64::saturating_add))
 }
 
 fn transfer_of_row(row: &Row<'_>) -> rusqlite::Result<Transfer> {

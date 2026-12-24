@@ -1,6 +1,6 @@
 # 0051: One place to add games and apps, one list of transfers
 
-Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Built: the page with the USB drive, and the list while an import copies. The rest is the plan of M8, which M9, M15, M21 and M25 join.
+Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engines.md) (a transfer may say that it waits for the network), [0031](0031-games-of-several-files.md) (what comes over a network resumes by itself) and [0041](0041-recipes.md) (where the recipes of a drive are listed, when the player's files are picked, how long a download is kept). [0052](0052-hearths-own-apps.md) gives the page its list of Hearth's own apps, and [0053](0053-catalogues-for-every-player.md) its catalogues. Built: the page with the USB drive, and the list of transfers. The rest is the plan of M8, which M9, M15, M21 and M25 join.
 
 ## Context
 Games and apps will reach the console in several ways, each designed on its own: a USB drive (M3), recipes from a drive or a source ([0041](0041-recipes.md), M8), PC stores (M9), another console or the preparation tool (M15, [#244](https://github.com/hearth-console/hearth/issues/244)) and a home server (M21, [#245](https://github.com/hearth-console/hearth/issues/245)). Left apart, they would give the player as many pages, as many progress bars and as many ways to pause.
@@ -39,9 +39,9 @@ Everything the player asked to bring to the console, or to send to another one, 
 |---|---|---|
 | Waiting for its turn | "Waiting" | Remove |
 | Waiting for its origin | "Waiting for <console>", "Waiting for the network" | Remove |
-| Copying | Percentage, size and the time left | Pause for a network, Stop for a drive or what cannot resume; Remove |
+| Copying | Percentage, size and the time left | Pause for a network it can go on from; Remove |
 | Paused by the player | "Paused" | Resume, Remove |
-| Installing | "Installing", with a bar if the work tells one | Stop |
+| Installing | "Installing", with a bar if the work tells one | Remove |
 | Needs the player | One sentence that says what for | Its action, Remove |
 | Failed | The reason, in the words of the import | Try again, Remove |
 

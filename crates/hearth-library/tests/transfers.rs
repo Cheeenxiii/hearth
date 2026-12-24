@@ -1,10 +1,12 @@
 //! The list of transfers, against a real database.
 
+use std::fs;
 use std::path::Path;
 
+use hearth_games::SystemId;
 use hearth_library::{
-    Carrier, DISC_READER, Hold, Library, Need, STORAGE_RESERVE, TransferFailure, TransferProgress,
-    TransferRequest,
+    Carrier, DISC_READER, Hold, ImportEvent, Interrupt, Library, Need, Reason, STORAGE_RESERVE,
+    TransferFailure, TransferProgress, TransferRequest,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -49,7 +51,8 @@ fn a_restart_keeps_the_list_in_the_order_it_was_asked() -> TestResult {
         to_write: 2_600,
     };
     let needs = Some(Hold::Needs(Need::Drive));
-    assert!(library.record_transfer(first.id, Carrier::Drive, progress, needs)?);
+    assert!(library.record_transfer(first.id, Carrier::Drive, needs)?);
+    assert!(library.record_progress(first.id, progress)?);
     drop(library);
 
     let library = open(dir.path())?;
@@ -74,9 +77,9 @@ fn a_removed_transfer_never_gives_its_id_to_another() -> TestResult {
     assert!(!library.record_transfer(
         removed.id,
         removed.carrier,
-        removed.progress,
         Some(Hold::Failed(TransferFailure::DamagedFile)),
     )?);
+    assert!(!library.record_progress(removed.id, removed.progress)?);
     drop(library);
     let library = open(dir.path())?;
     let next = library.add_transfer(&request("Two", 0))?.ok_or("no room")?;
@@ -98,8 +101,58 @@ fn a_transfer_is_accepted_only_with_room_for_every_other() -> TestResult {
         received: 1_000,
         to_write: 0,
     };
-    library.record_transfer(most.id, most.carrier, written, None)?;
+    library.record_progress(most.id, written)?;
     assert!(library.add_transfer(&request("As much", half))?.is_some());
     assert_eq!(library.transfers()?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn an_import_leaves_the_transfers_their_room() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let library = open(dir.path())?;
+    let drive = dir.path().join("drive");
+    fs::create_dir(&drive)?;
+    // Sparse, and larger than what other programs write to this disk meanwhile.
+    let free = library.free_space()?;
+    let game = fs::File::create(drive.join("game.gba"))?;
+    game.set_len(free / 4)?;
+    let most = free - STORAGE_RESERVE - free / 8;
+    library
+        .add_transfer(&request("Most of it", most))?
+        .ok_or("no room")?;
+    assert!(library.free_space()? < free / 4);
+
+    let interrupt = Interrupt::new();
+    let found = library
+        .scan(&[drive], &[SystemId::Gba], &interrupt, |_| {})?
+        .ok_or("interrupted")?;
+    let report = library.import(&found.games, &interrupt, |_| {});
+    let reasons: Vec<_> = report.not_imported.iter().map(|game| game.reason).collect();
+    assert_eq!(reasons, [Reason::NotEnoughSpace]);
+    Ok(())
+}
+
+#[test]
+fn a_transfer_leaves_a_running_import_its_room() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let library = open(dir.path())?;
+    let drive = dir.path().join("drive");
+    fs::create_dir(&drive)?;
+    // Sparse, and larger than what other programs write to this disk meanwhile.
+    let before = library.free_space()?;
+    fs::File::create(drive.join("game.gba"))?.set_len(before / 4)?;
+    let interrupt = Interrupt::new();
+    let found = library
+        .scan(&[drive], &[SystemId::Gba], &interrupt, |_| {})?
+        .ok_or("interrupted")?;
+    let mut during = None;
+    library.import(&found.games, &interrupt, |event| {
+        if matches!(event, ImportEvent::Copying { .. }) {
+            during = library.free_space().ok();
+            interrupt.stop();
+        }
+    });
+    assert!(during.ok_or("nothing was copied")? < before - before / 8);
     Ok(())
 }

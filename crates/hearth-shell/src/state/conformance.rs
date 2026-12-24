@@ -45,7 +45,7 @@ use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
     Candidate, Carrier, DriveContents, Hold, ImportEnd, ImportReport, Interruption, MAX_PROFILES,
-    STORAGE_RESERVE, TransferFailure, TransferProgress,
+    Need, STORAGE_RESERVE, TransferFailure, TransferProgress,
 };
 use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
@@ -1594,7 +1594,7 @@ const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
 );
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
-/// Import, opened from the page "Add".
+/// The list of transfers, opened from the page "Add".
 const TRANSFERS_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
 /// The dialog that removes the first of two downloads, which received something.
 const DOWNLOAD_REMOVED: [Symbol; TRANSFERS_OPEN.len() + 4] = then(
@@ -1606,6 +1606,7 @@ const DOWNLOAD_REMOVED: [Symbol; TRANSFERS_OPEN.len() + 4] = then(
         Symbol::A,
     ],
 );
+/// Import, opened from the page "Add".
 const IMPORT_OPEN: [Symbol; 3] = [Symbol::Move(Direction::Down), Symbol::A, Symbol::A];
 /// The copy of the games of a drive, but for one that does not fit.
 const IMPORT_COPIES: [Symbol; IMPORT_OPEN.len() + COPY.len()] = then(IMPORT_OPEN, COPY);
@@ -2104,6 +2105,8 @@ struct Element {
     inner: bool,
     /// Whether it holds the current value of its node.
     current: bool,
+    /// Whether it leads to a drive with new games, while none is copied from.
+    new_games: bool,
     id: String,
 }
 
@@ -2115,6 +2118,7 @@ impl Element {
             class: None,
             inner: false,
             current: false,
+            new_games: false,
             id: format!("{kind}:{id:?}"),
         }
     }
@@ -2997,14 +3001,12 @@ fn add_view(shell: &Shell) -> View {
             focus: Some(transfer(focus)),
         };
     }
-    let row = |row: &AddRow| {
-        Element::named(
-            "row",
-            match row {
-                AddRow::Transfers => "Transfers",
-                AddRow::UsbDrive => "USB drive",
-            },
-        )
+    let row = |row: &AddRow| match row {
+        AddRow::Transfers => Element::named("row", "Transfers"),
+        AddRow::UsbDrive => Element {
+            new_games: shell.import().copying().is_none() && shell.import().new_games() > 0,
+            ..Element::named("row", "USB drive")
+        },
     };
     View {
         node: ADD,
@@ -3243,16 +3245,18 @@ struct Expect<'a> {
     controllers: ControllerConditions,
 }
 
-/// What the graph asks of the controllers.
+/// What the graph asks of the focused download.
 #[derive(Clone, Copy)]
 struct DownloadConditions {
     listed: bool,
     pausable: bool,
     paused: bool,
+    needs_player: bool,
     failed: bool,
     received: bool,
 }
 
+/// What the graph asks of the controllers.
 #[derive(Clone, Copy)]
 struct ControllerConditions {
     listed: bool,
@@ -3372,8 +3376,7 @@ impl Expect<'_> {
             "downloads-listed" => self.downloads.listed,
             "download-pausable" => self.downloads.pausable,
             "download-paused" => self.downloads.paused,
-            // The walks have no recipe, whose files are the player's.
-            "download-needs-player" => false,
+            "download-needs-player" => self.downloads.needs_player,
             "download-failed" => self.downloads.failed,
             "download-received" => self.downloads.received,
             "update-found" => self.update_found,
@@ -3909,6 +3912,11 @@ fn check_fresh(rule: &str, view: &View) -> Result<(), String> {
             .find(|element| element.current)
             .or(view.elements.first())
             .map(|element| element.id.as_str())
+    } else if rule == "usb-drive-if-new-games" {
+        let drive = view.elements.iter().find(|element| element.new_games);
+        drive
+            .or(view.elements.first())
+            .map(|element| element.id.as_str())
     } else if rule == "primary-action" {
         let buttons = || {
             view.elements
@@ -4359,10 +4367,11 @@ enum Symbol {
     RadioSwitch,
     /// The battery becomes critical, or the charger is connected.
     Battery,
-    /// The download that has its turn receives something, is installed, fails or
-    /// ends.
+    /// The download that has its turn receives something, is installed, needs the
+    /// player, fails or ends.
     Received,
     Installing,
+    TransferNeeds,
     TransferFailed,
     TransferDone,
 }
@@ -4386,7 +4395,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 61] = [
+const SYMBOLS: [Symbol; 62] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -4446,6 +4455,7 @@ const SYMBOLS: [Symbol; 61] = [
     Symbol::Battery,
     Symbol::Received,
     Symbol::Installing,
+    Symbol::TransferNeeds,
     Symbol::TransferFailed,
     Symbol::TransferDone,
 ];
@@ -4553,8 +4563,9 @@ impl State {
             chosen_language,
             add,
             transfers,
-            // They tell the time left.
-            transfer_rates: _,
+            // They tell the time left, and which run an event comes from.
+            transfer_runs: _,
+            next_run: _,
             import,
             profiles,
             who_plays,
@@ -4896,6 +4907,7 @@ impl State {
             listed: !self.shell.transfers().entries().is_empty(),
             pausable: entry.is_some_and(Transfers::can_pause),
             paused: hold == Some(Hold::Paused),
+            needs_player: matches!(hold, Some(Hold::Needs(_))),
             failed: matches!(hold, Some(Hold::Failed(_))),
             received: entry.is_some_and(|entry| entry.transfer.progress.received > 0),
         }
@@ -5793,21 +5805,28 @@ impl State {
             }
             Symbol::Received
             | Symbol::Installing
+            | Symbol::TransferNeeds
             | Symbol::TransferFailed
             | Symbol::TransferDone => {
                 let mut entries = self.shell.transfers().entries().iter();
                 let entry = entries.find(|entry| entry.phase == Phase::Copying)?;
                 let (id, to_write) = (entry.transfer.id, entry.transfer.progress.to_write);
                 let event = match symbol {
-                    Symbol::Received => Event::Progress(TransferProgress {
+                    Symbol::Received => Event::Step(TransferStep::Progress(TransferProgress {
                         received: 1,
                         to_write,
-                    }),
-                    Symbol::Installing => Event::Installing,
-                    Symbol::TransferFailed => Event::Failed(TransferFailure::DamagedFile),
+                    })),
+                    Symbol::Installing => Event::Step(TransferStep::Installing),
+                    Symbol::TransferNeeds => {
+                        Event::Stopped(TransferStopped::Needs(Need::OtherFiles))
+                    }
+                    Symbol::TransferFailed => {
+                        Event::Stopped(TransferStopped::Failed(TransferFailure::DamagedFile))
+                    }
                     _ => Event::Done,
                 };
-                self.handle(Input::Transfer(id, event));
+                let run = self.shell.transfer_run(id)?;
+                self.handle(Input::Transfer(id, run, event));
                 return Some(Happening::Unseen);
             }
             Symbol::Installed | Symbol::InstallFailed => {

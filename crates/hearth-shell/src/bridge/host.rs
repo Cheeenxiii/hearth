@@ -65,8 +65,8 @@ pub struct Host {
 }
 
 impl Host {
-    /// Binds `hearth_shell_v1` for the controller; the views show the covers
-    /// of `finds`.
+    /// Binds `hearth_shell_v1` for the controller; the views show
+    /// `covers`.
     pub fn bind(
         mut controller: UniquePtr<ShellController>,
         covers: Covers,

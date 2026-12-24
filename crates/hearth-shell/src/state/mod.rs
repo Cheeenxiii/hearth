@@ -88,7 +88,7 @@ use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
 use settings::Conditions;
-use transfers::{Event, Order, Rate, Transfers};
+use transfers::{Event, Order, Run, RunId, Transfers};
 
 pub use add::{AddRow, Listed, TransferAction};
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
@@ -119,6 +119,7 @@ pub use settings::{
 };
 pub use transfers::{
     Entry, Event as TransferEvent, Order as TransferOrder, Phase, REMAINING_AFTER_MS,
+    RunId as TransferRun, Step as TransferStep, Stopped as TransferStopped,
 };
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
@@ -422,8 +423,10 @@ pub enum Input {
     Transfers(Vec<Transfer>),
     /// The library accepted a transfer that the player asked for.
     TransferAdded(Transfer),
-    /// What the origin of a transfer tells of it.
-    Transfer(TransferId, Event),
+    /// What a run of a transfer tells of it.
+    Transfer(TransferId, RunId, Event),
+    /// The origin of a transfer is there again, or the drive that it needs.
+    TransferOriginBack(TransferId),
     /// The number of lines the view shows at once of the list of what was
     /// not imported.
     ImportLines(usize),
@@ -1232,8 +1235,8 @@ pub struct Shell {
     /// While it is open, under Import or not.
     add: Option<Add>,
     transfers: Transfers,
-    /// Of those that run, since they last started.
-    transfer_rates: HashMap<TransferId, Rate>,
+    transfer_runs: HashMap<TransferId, Run>,
+    next_run: RunId,
     import: Import,
     profiles: Profiles,
     /// "Who's playing?", under the switch dialog or quick access or not.
@@ -1354,7 +1357,8 @@ impl Shell {
             chosen_language: None,
             add: None,
             transfers: Transfers::default(),
-            transfer_rates: HashMap::new(),
+            transfer_runs: HashMap::new(),
+            next_run: RunId::FIRST,
             import: Import::default(),
             profiles: Profiles::default(),
             who_plays: None,
@@ -2284,6 +2288,7 @@ impl Shell {
                     | Input::Drives(_)
                     | Input::Import(_)
                     | Input::Transfer(..)
+                    | Input::TransferOriginBack(_)
                     | Input::Bluetooth(_)
                     | Input::Network(_)
                     | Input::Update(_)
@@ -2295,9 +2300,15 @@ impl Shell {
         let choices_were_covered = !self.choices_in_front();
         let layers = self.layers();
         let sleep_offered = self.sleep_offered();
+        let copied = self.import.copying().is_some();
+        let transfer_held_sleep = self.transfers.holds_sleep_timer(self.on_battery());
         let on_panel = self.displays.picture_on_panel();
         let power_menu_was_in_front = self.power_menu_in_front();
         let mut effects = self.dispatch(input);
+        let copies = self.import.copying().is_some();
+        if copies != copied {
+            effects.extend(self.set_drive_taken(copies));
+        }
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
         effects.extend(self.pause_under_layers());
@@ -2306,6 +2317,9 @@ impl Shell {
         {
             self.idle.restart_sleep(now_ms);
             self.renew_power_menu();
+        }
+        if transfer_held_sleep && !self.transfers.holds_sleep_timer(self.on_battery()) {
+            self.idle.restart_sleep(now_ms);
         }
         if self.power_menu_in_front() && !power_menu_was_in_front {
             self.renew_power_menu();
@@ -2531,9 +2545,9 @@ impl Shell {
 
     /// Which layers are open: the options panel, a page over it, the list of
     /// what a button does over that, "Who's playing?", a dialog over home,
-    /// quick access, a dialog over it, the power menu, the no-controller
-    /// layer, and the critical battery dialog.
-    fn layers(&self) -> [bool; 11] {
+    /// quick access, a dialog over it, the options of a transfer, the power
+    /// menu, the no-controller layer, and the critical battery dialog.
+    fn layers(&self) -> [bool; 12] {
         let options = self.options();
         let (over_home, menu, over_menu) = match self.screen {
             Screen::Home { dialog, .. }
@@ -2566,6 +2580,7 @@ impl Shell {
             over_home,
             menu,
             over_menu,
+            self.transfer_options().is_some(),
             self.disc_menu.is_some(),
             self.power_menu.is_some(),
             self.no_controller.is_open(),
@@ -2854,7 +2869,8 @@ impl Shell {
             Input::Import(report) => self.import_reported(report),
             Input::Transfers(kept) => self.keep_transfers(kept),
             Input::TransferAdded(transfer) => self.add_transfer(transfer),
-            Input::Transfer(id, event) => self.transfer_reported(id, event),
+            Input::Transfer(id, run, event) => self.transfer_reported(id, run, event),
+            Input::TransferOriginBack(id) => self.transfer_origin_back(id),
             Input::ImportLines(lines) => {
                 self.import.set_visible_lines(lines);
                 Vec::new()
