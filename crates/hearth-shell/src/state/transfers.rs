@@ -36,6 +36,7 @@ pub enum Event {
     /// What is left comes through another carrier.
     Carrier(Carrier),
     OriginGone,
+    /// It is there again, or the drive that it needed is.
     OriginBack,
     Installing,
     Needs(Need),
@@ -146,7 +147,10 @@ impl Transfers {
             return Vec::new();
         };
         let expected = match event {
-            Event::OriginBack => entry.phase == Phase::WaitingForOrigin,
+            Event::OriginBack => {
+                entry.phase == Phase::WaitingForOrigin
+                    || entry.transfer.hold == Some(Hold::Needs(Need::Drive))
+            }
             _ => entry.phase.has_turn(),
         };
         if !expected {
@@ -176,7 +180,10 @@ impl Transfers {
             }
             Event::OriginBack => {
                 entry.phase = Phase::Waiting;
-                Vec::new()
+                match entry.transfer.hold.take() {
+                    Some(_) => vec![Order::Record(id)],
+                    None => Vec::new(),
+                }
             }
             Event::Needs(need) => entry.hold(Hold::Needs(need)),
             Event::Failed(failure) => entry.hold(Hold::Failed(failure)),
@@ -355,6 +362,22 @@ mod tests {
             transfers.event(a, Event::Done),
             [Order::Remove(a), Order::Start(b)]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_transfer_goes_on_once_the_drive_it_needs_is_there() -> TestResult {
+        let (mut transfers, [a], _) = list([Carrier::Drive])?;
+        assert_eq!(
+            transfers.event(a, Event::Needs(Need::Drive)),
+            [Order::Record(a)]
+        );
+        assert_eq!(
+            transfers.event(a, Event::OriginBack),
+            [Order::Record(a), Order::Start(a)]
+        );
+        transfers.event(a, Event::Needs(Need::OtherFiles));
+        assert_eq!(transfers.event(a, Event::OriginBack), []);
         Ok(())
     }
 
