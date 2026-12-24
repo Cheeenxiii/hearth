@@ -1,5 +1,6 @@
 //! The checks, run as the shell would run games.
 
+mod installation;
 mod windows;
 
 use std::collections::HashMap;
@@ -319,6 +320,7 @@ pub fn run(player_data: PathBuf, windows_game: Option<&Path>) -> anyhow::Result<
         run.abandoned_start().await;
         run.cancelled_start().await;
         run.recovery().await;
+        run.installations().await;
         if let Some(program) = windows_game {
             run.windows_games(program).await;
         }
@@ -466,6 +468,7 @@ impl Run {
             profile: self.profile,
             content: &self.content,
             content_dir: self.content.parent(),
+            installed: false,
             save_dir: &save_dir,
             picture: PictureSettings::default(),
             vibration: true,
@@ -478,8 +481,12 @@ impl Run {
     /// Stops every game unit a failed check left behind, so the next group starts clean.
     fn clean_up(&self) {
         for args in [
-            &["stop", "hearth-game-*.service"][..],
-            &["reset-failed", "hearth-game-*.service"],
+            &["stop", "hearth-game-*.service", "hearth-install-*.service"][..],
+            &[
+                "reset-failed",
+                "hearth-game-*.service",
+                "hearth-install-*.service",
+            ],
         ] {
             let status = Command::new("systemctl").arg("--user").args(args).status();
             if !status.is_ok_and(|status| status.success()) {
@@ -532,6 +539,7 @@ impl Run {
                 "--plain",
                 "--no-legend",
                 "hearth-game-*.service",
+                "hearth-install-*.service",
             ])
             .output()
             .map_err(fail)?;

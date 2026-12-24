@@ -5,7 +5,8 @@
 //! computed, synced, then the directory is moved into `games/` and recorded, as
 //! [`crate::library`] describes. Games of several files are copied by [`crate::kept`]. A
 //! game is never visible half-copied, and a game found identical to an installed one is
-//! discarded. A set of discs that completes a game, as
+//! discarded. The installer of a Windows game is run rather than copied
+//! ([`crate::installers`]). A set of discs that completes a game, as
 //! [ADR 0031](../../../docs/adr/0031-games-of-several-files.md) defines it, takes its place
 //! and its id. Runs on the caller's thread, which should have an idle I/O priority so that a
 //! game played meanwhile is not slowed.
@@ -29,7 +30,7 @@ use crate::cover::ArtFormat;
 use crate::discs;
 use crate::format::GameFormat;
 use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
-use crate::library::{Error, Game, Installed, Library, Result, lock, sync_dir};
+use crate::library::{Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
 
@@ -112,6 +113,18 @@ pub(crate) struct Staged {
     pub sha1: [u8; 20],
     pub cover: Option<ArtFormat>,
     pub staging: Staging,
+    /// What its installer left, for a game that was installed.
+    pub setup: Option<Setup>,
+}
+
+/// The game an installer left in its staging directory.
+pub(crate) struct Setup {
+    /// The path of its program below what the installer wrote.
+    pub program: String,
+    /// The name its installer gives it.
+    pub title: Option<String>,
+    /// Of all the installer wrote.
+    pub size: u64,
 }
 
 impl Library {
@@ -236,6 +249,11 @@ impl Library {
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Option<Game>, Failure> {
+        if let Source::Installer { kind, .. } = candidate.source {
+            let progress = &mut |bytes| progress(bytes, 0);
+            let staged = self.stage_installer(candidate, kind, interrupt, progress)?;
+            return self.install(candidate, added, catalog, staged);
+        }
         let several = !candidate.files.is_empty();
         let staged = if several {
             self.stage_several(candidate, interrupt, progress)?
@@ -250,6 +268,18 @@ impl Library {
         game
     }
 
+    /// Checks that `size` bytes can be written, and gives up a copy kept if they need it.
+    pub(crate) fn make_room(&self, size: u64) -> Result<(), Failure> {
+        let needed = size.saturating_add(STORAGE_RESERVE);
+        if space(self.root())?.free < needed {
+            self.discard_kept()?;
+            if space(self.root())?.free < needed {
+                return Err(Failure::Skip(Reason::NotEnoughSpace));
+            }
+        }
+        Ok(())
+    }
+
     /// Copies a game of one file into its staging directory. The file is dated `added`,
     /// which a library that lost its database reads from it.
     fn stage_one(
@@ -259,13 +289,7 @@ impl Library {
         interrupt: &Interrupt,
         progress: &mut dyn FnMut(u64),
     ) -> Result<Staged, Failure> {
-        let needed = candidate.size().saturating_add(STORAGE_RESERVE);
-        if space(self.root())?.free < needed {
-            self.discard_kept()?;
-            if space(self.root())?.free < needed {
-                return Err(Failure::Skip(Reason::NotEnoughSpace));
-            }
-        }
+        self.make_room(candidate.size())?;
         let source = candidate.path();
         let fail = |failure: CopyFailure| failure.at(source);
         let mut archive = candidate
@@ -305,6 +329,7 @@ impl Library {
             sha1: copied.sha1,
             cover,
             staging,
+            setup: None,
         })
     }
 
@@ -322,10 +347,12 @@ impl Library {
             sha1,
             cover,
             staging,
+            setup,
         } = staged;
         let format = candidate.format;
-        let package_title = match &candidate.source {
+        let own_title = match &candidate.source {
             Source::Package { package, .. } => Some(package.title.as_str()),
+            Source::Installer { .. } => setup.as_ref().and_then(|setup| setup.title.as_deref()),
             Source::File { .. } | Source::Folder { .. } | Source::ZipEntry { .. } => None,
         };
         let (source_name, source_size) = candidate.source_key();
@@ -341,7 +368,7 @@ impl Library {
             self.add_source(&id, &source_name, source_size)?;
             return Ok(None);
         }
-        let title = match (&on_console, package_title) {
+        let title = match (&on_console, own_title) {
             (Some(game), _) => game.title.clone(),
             (None, Some(title)) => title.to_owned(),
             (None, None) => catalog
@@ -357,9 +384,13 @@ impl Library {
             system: format.system,
             title: &title,
             extension: format.extension,
-            entry: candidate.files.first().map(|file| file.path.as_str()),
+            entry: match &setup {
+                Some(setup) => Some(&setup.program),
+                None => candidate.files.first().map(|file| file.path.as_str()),
+            },
+            is_setup: setup.is_some(),
             cover,
-            size: candidate.size(),
+            size: setup.as_ref().map_or(candidate.size(), |setup| setup.size),
             added,
             disc_files: if format.system == discs::SYSTEM {
                 &data
@@ -432,10 +463,14 @@ impl Staging {
         }
     }
 
-    fn create(incoming: &Path) -> io::Result<Self> {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn create(incoming: &Path) -> io::Result<Self> {
         let path = incoming.join("copy");
         if path.exists() {
-            fs::remove_dir_all(&path)?;
+            remove_tree(&path)?;
         }
         fs::create_dir(&path)?;
         Ok(Self::of(path))
@@ -488,10 +523,10 @@ impl Staging {
         if destination.exists() {
             let replaced = incoming.join("replaced");
             if replaced.exists() {
-                fs::remove_dir_all(&replaced)?;
+                remove_tree(&replaced)?;
             }
             fs::rename(destination, &replaced)?;
-            fs::remove_dir_all(&replaced)?;
+            remove_tree(&replaced)?;
         }
         fs::rename(&self.path, destination)?;
         self.committed = true;
@@ -505,7 +540,7 @@ impl Staging {
 impl Drop for Staging {
     fn drop(&mut self) {
         if !self.committed
-            && let Err(error) = fs::remove_dir_all(&self.path)
+            && let Err(error) = remove_tree(&self.path)
         {
             warn!(path = %self.path.display(), %error, "cannot delete the staging directory");
         }
@@ -559,7 +594,7 @@ impl CopyFailure {
 /// `progress` gets the bytes copied so far.
 pub(crate) fn copy(
     reader: &mut dyn Read,
-    destination: &mut File,
+    destination: &mut dyn Write,
     size: u64,
     interrupt: &Interrupt,
     progress: &mut dyn FnMut(u64),
@@ -676,6 +711,7 @@ mod tests {
             title,
             extension: "chd",
             entry: None,
+            is_setup: false,
             cover: None,
             size: 1,
             added: SystemTime::UNIX_EPOCH,

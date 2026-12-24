@@ -6,6 +6,8 @@
 //! article that catalogs move to the end of the name (`Legend of Zelda, The - A Link to
 //! the Past`) comes back to the front.
 
+use hearth_games::{TITLE_LIMIT, is_bidi_format};
+
 /// Articles that catalog names move behind a comma, with the separator that follows
 /// each when it is put back in front.
 const ARTICLES: &[(&str, &str)] = &[
@@ -27,12 +29,9 @@ const ARTICLES: &[(&str, &str)] = &[
     ("Gli", " "),
 ];
 
-/// Longest title kept, in characters.
-pub(crate) const LIMIT: usize = 200;
-
 /// `title` with control characters turned into spaces, without bidirectional formatting
 /// characters (which would reorder the text around it), runs of white space or
-/// characters beyond [`LIMIT`].
+/// characters beyond [`TITLE_LIMIT`].
 pub(crate) fn sanitize(title: &str) -> String {
     let words = title
         .chars()
@@ -44,12 +43,8 @@ pub(crate) fn sanitize(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
-        .take(LIMIT)
+        .take(TITLE_LIMIT)
         .collect()
-}
-
-pub(crate) fn is_bidi_format(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// The title shown for a game known only by `name`, a file name without its extension
@@ -61,6 +56,58 @@ pub(crate) fn clean(name: &str) -> String {
     let collapsed = untagged.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = restore_article(&collapsed);
     if title.is_empty() { name } else { title }
+}
+
+/// Words in the name of an installer that say what it does or for which computers it is.
+const INSTALLER_WORDS: &[&str] = &[
+    "32bit",
+    "64bit",
+    "amd64",
+    "install",
+    "installer",
+    "setup",
+    "win",
+    "win32",
+    "win64",
+    "windows",
+    "x64",
+    "x86",
+];
+
+/// The title shown for the game that an installer called `name`, without its extension,
+/// installs: without those words and versions, as in `setup_star_quest_1.2_(64bit)`.
+pub(crate) fn of_installer(name: &str) -> String {
+    let cleaned = clean(name);
+    let title = cleaned
+        .split_whitespace()
+        .map(|word| {
+            word.split('-')
+                .filter(|part| !is_of_installer(part))
+                .map(without_setup)
+                .collect::<Vec<_>>()
+                .join("-")
+        })
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if title.is_empty() { cleaned } else { title }
+}
+
+fn is_of_installer(part: &str) -> bool {
+    let lower = part.to_lowercase();
+    let version = lower.strip_prefix('v').unwrap_or(&lower);
+    let is_version = version.contains('.')
+        && version.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && version.contains(|c: char| c.is_ascii_digit());
+    is_version || INSTALLER_WORDS.contains(&lower.as_str())
+}
+
+/// `StarQuest` for `StarQuestSetup`.
+fn without_setup(part: &str) -> &str {
+    ["Setup", "Installer"]
+        .iter()
+        .find_map(|end| part.strip_suffix(end))
+        .unwrap_or(part)
 }
 
 /// Turns `_` into spaces, and `.` too when it joins two words (`super.mario`), so that
@@ -165,7 +212,7 @@ mod tests {
             clean("Evil\u{202e}cfs.\u{0007}Game\n(USA)"),
             "Evilcfs. Game"
         );
-        assert_eq!(sanitize(&"x".repeat(500)).chars().count(), LIMIT);
+        assert_eq!(sanitize(&"x".repeat(500)).chars().count(), TITLE_LIMIT);
         assert_eq!(sanitize(" a \t b "), "a b");
     }
 

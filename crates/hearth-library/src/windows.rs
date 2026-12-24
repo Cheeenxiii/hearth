@@ -6,10 +6,11 @@ use std::fs::{self, DirEntry, File};
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use hearth_games::SystemId;
+use hearth_games::{SystemId, is_storable};
 
 use crate::files::{self, Found, GameFile};
 use crate::format::{self, GameFormat, System};
+use crate::installers;
 use crate::interrupt::Interrupt;
 use crate::package::{self, PackageError};
 
@@ -18,7 +19,7 @@ pub(crate) const FORMAT: GameFormat = GameFormat {
     extension: PROGRAM_EXTENSION,
 };
 
-const PROGRAM_EXTENSION: &str = "exe";
+pub(crate) const PROGRAM_EXTENSION: &str = "exe";
 
 /// Folders in which a game keeps its program, away from the rest of its files.
 const PROGRAM_FOLDERS: &[&str] = &["bin", "binaries", "game", "release", "system"];
@@ -30,11 +31,11 @@ const PLATFORM_FOLDERS: &[&str] = &["bin32", "bin64", "win32", "win64", "winx64"
 /// How deep a program may be in such folders, as in `Binaries/Win64`.
 const PROGRAM_DEPTH: usize = 2;
 
-/// Starts of the names of programs that install, repair or remove a game, or that a disc
-/// starts to offer it.
-const INSTALLER_STARTS: &[&str] = &[
-    "autoplay", "autorun", "install", "oalinst", "repair", "setup", "unins",
-];
+/// Starts of the names of programs that install a game, or that a disc starts to offer it.
+const INSTALLER_STARTS: &[&str] = &["autoplay", "autorun", "install", "setup"];
+
+/// Starts of the names of programs that repair or remove a game, or install a driver.
+const MAINTENANCE_STARTS: &[&str] = &["oalinst", "repair", "unins"];
 
 /// Ends of a word in such names, as in `StarQuestSetup_x64`.
 const INSTALLER_ENDS: &[&str] = &["install", "installer", "setup"];
@@ -74,14 +75,26 @@ const DEPTH_LIMIT: usize = 32;
 const LITTER: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /// A program that may start the game of a folder.
-struct Program {
+#[derive(Clone)]
+pub(crate) struct Program {
     /// Below the game's folder.
-    path: String,
+    pub path: String,
     /// Letters and digits of its name, lowercase, without its extension.
     name: String,
     is_companion: bool,
     size: u64,
     has_window: bool,
+}
+
+impl Program {
+    /// The folder it is in, below the game's.
+    pub(crate) fn folder(&self) -> &str {
+        self.path.rsplit_once('/').map_or("", |(folder, _)| folder)
+    }
+
+    pub(crate) fn depth(&self) -> usize {
+        self.path.matches('/').count()
+    }
 }
 
 /// The program that starts the Windows game in the folder `dir`, by its path below it.
@@ -156,15 +169,19 @@ fn find_programs(
     read
 }
 
-/// The program in a file, unless it is none that Windows runs, or a helper.
-fn program(entry: &DirEntry, name: &str, below: &str) -> io::Result<Option<Program>> {
+/// The program in a file, unless it is none that Windows runs, a helper or an installer.
+pub(crate) fn program(entry: &DirEntry, name: &str, below: &str) -> io::Result<Option<Program>> {
     let stem = format::stem(name);
     if is_helper(stem) {
         return Ok(None);
     }
-    let Some(has_window) = has_window(&entry.path())? else {
+    let path = entry.path();
+    let Some(has_window) = has_window(&path)? else {
         return Ok(None);
     };
+    if installers::kind_of(&path)?.is_some() {
+        return Ok(None);
+    }
     Ok(Some(Program {
         path: format!("{below}{name}"),
         name: letters(stem),
@@ -176,9 +193,18 @@ fn program(entry: &DirEntry, name: &str, below: &str) -> io::Result<Option<Progr
 
 fn is_helper(stem: &str) -> bool {
     let name = letters(stem);
-    HELPERS.iter().any(|part| name.contains(part))
+    is_no_installer(stem)
         || INSTALLER_STARTS.iter().any(|start| name.starts_with(start))
         || has_word_ending(stem, INSTALLER_ENDS)
+}
+
+/// Whether the name `stem` is that of a program that neither starts nor installs a game.
+pub(crate) fn is_no_installer(stem: &str) -> bool {
+    let name = letters(stem);
+    HELPERS.iter().any(|part| name.contains(part))
+        || MAINTENANCE_STARTS
+            .iter()
+            .any(|start| name.starts_with(start))
 }
 
 fn is_companion(stem: &str) -> bool {
@@ -246,7 +272,7 @@ fn has_window(path: &Path) -> io::Result<Option<bool>> {
 
 /// The program that starts the game of `folder`: rather one with windows, named like
 /// the folder, not a companion, and then the largest.
-fn main_program(programs: Vec<Program>, folder: &str) -> Option<Program> {
+pub(crate) fn main_program(programs: Vec<Program>, folder: &str) -> Option<Program> {
     let folder = letters(folder);
     programs.into_iter().min_by_key(|program| {
         let is_namesake = !program.name.is_empty() && folder.starts_with(&program.name);
@@ -295,7 +321,7 @@ pub(crate) fn files_of(
                 }
                 pending.push((entry.path(), format!("{path}/"), depth + 1));
             } else if kind.is_file() {
-                if files.len() == FILES_LIMIT || !files::is_storable(&path) {
+                if files.len() == FILES_LIMIT || !is_storable(&path) {
                     return Err(PackageError::NotRecognised);
                 }
                 let metadata = entry.metadata().map_err(package::from_io)?;

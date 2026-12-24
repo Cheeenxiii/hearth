@@ -15,7 +15,7 @@ No desktop, no keyboard, no account, no network needed.
 
 Hearth turns a PC into a games console. It replaces the whole system, from the first picture on the screen to power off, with one interface made for a television or a handheld and driven entirely by a controller.
 
-Classic games are its first library. They start from the home screen, wait for you when you go back to it, and keep their saves, as games made for the machine would. Hearth never asks you to configure an emulator, or to know that there is one.
+Classic games are its first library, and Windows games join them. They start from the home screen, wait for you when you go back to it, and keep their saves, as games made for the machine would. Hearth never asks you to configure anything, or to know what runs them.
 
 > [!IMPORTANT]
 > Hearth is in development, and **there is nothing to download yet**. It installs from a USB drive in virtual machines, and has never been tried on a real PC or handheld. Until the first release, the only way to get it is to [build it from source](CONTRIBUTING.md#build-and-test).
@@ -42,9 +42,10 @@ Classic games are its first library. They start from the home screen, wait for y
 </table>
 
 - **Ten systems so far:** NES, Super NES, Mega Drive, Game Boy, Game Boy Color, Game Boy Advance, PlayStation, PSP, Nintendo DS and Nintendo 3DS. DS and 3DS games can use two displays, one for each screen.
+- **Windows games too,** copied as a folder or installed by their own installer, with nothing to click. Those that ask questions while they install, or need a keyboard, do not work yet.
 - **A controller is enough,** from the first boot to the last setting. Button hints match the Xbox, PlayStation or Nintendo controller in your hands, and each game can have its own button layout.
 - **HOME always answers.** One button takes you out of any game, and the game is still there when you come back.
-- **A profile for each player,** with its own saves and its own recent games.
+- **A profile for each player,** with its own saves, play time and recent games. Names are typed with the controller, or with a finger on a touch screen.
 - **Offline by design.** Everything works without a network, installation and updates included. Going online will only ever be an extra.
 - **Hard to break.** The system is read-only and verified at startup, an update that cannot start gives way to the version before it, and a game that crashes does not take the console down with it. If the interface itself cannot start, a simple screen lets you restart or erase the console with the controller.
 - **English and French,** with more languages to come.
@@ -55,18 +56,18 @@ Hearth comes without games: you bring your own.
 
 | Stage | What |
 |---|---|
-| **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, the ten systems above, PlayStation games of several discs, saves, several controllers, a second display |
-| **In progress** | Windows games, Wi-Fi, Bluetooth controllers |
+| **Works today,** in automated tests | Installing and updating from a USB drive, first boot, home, library, USB import, settings, player profiles, typing with a controller or by touch, the ten systems above, Windows games, PlayStation games of several discs, saves, several controllers, a second display |
+| **In progress** | Wi-Fi, Bluetooth controllers |
 | **Next** | Updates over the network, a developer mode for the engines players bring themselves, then the beta |
 | **Later** | PC game stores, NVIDIA graphics, and more consoles |
 
-The automated tests play small games written for Hearth. No commercial game has been tested yet, on any system.
+The automated tests play small games written for Hearth, the Windows one with Direct3D. No commercial game has been tested yet, on any system.
 
 The target is any PC with a 64-bit Intel or AMD processor, desktop or handheld, that starts with UEFI and has AMD or Intel graphics. The [roadmap](ARCHITECTURE.md#milestones) says what each step must prove before it counts as done.
 
 ## Under the hood
 
-Hearth is an image of Arch Linux with its own Wayland compositor, written in Rust, and an interface in Qt Quick. Each game runs in its own sandbox, through [libretro](https://www.libretro.com/) cores built from source. The main branch is tested as a whole system: virtual machines start it and play it with a virtual controller.
+Hearth is an image of Arch Linux with its own Wayland compositor, written in Rust, and an interface in Qt Quick. Each game runs in its own sandbox, through [libretro](https://www.libretro.com/) cores built from source, or through [Proton](https://github.com/CachyOS/proton-cachyos) for Windows games. The main branch is tested as a whole system: virtual machines start it and play it with a virtual controller.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts fit together, and the [documentation](docs/README.md) leads to everything else. To build Hearth or work on it, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -20,7 +20,7 @@ use tracing::{error, info, warn};
 use crate::files::{At, GameFile};
 use crate::import::{self, Copied, CopyFailure, Failure, ImportEnd, STORAGE_RESERVE, Staged};
 use crate::interrupt::{Interrupt, Interruption};
-use crate::library::{CONTENT_DIR, Library, Result, decoded, lock, sql_size};
+use crate::library::{CONTENT_DIR, Library, Result, decoded, lock, remove_tree, sql_size};
 use crate::package::{self, Archive};
 use crate::scan::{Candidate, Reason};
 
@@ -44,7 +44,7 @@ impl Library {
             }
             info!(path = %path.display(), "deleting what a crash left");
             let deleted = if entry.file_type()?.is_dir() {
-                fs::remove_dir_all(&path)
+                remove_tree(&path)
             } else {
                 fs::remove_file(&path)
             };
@@ -261,6 +261,7 @@ impl<'a> Copy<'a> {
             sha1: first_data.unwrap_or_default(),
             cover,
             staging: import::Staging::of(staging),
+            setup: None,
         })
     }
 

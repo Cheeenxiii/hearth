@@ -7,17 +7,13 @@ use std::io::{Read, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use hearth_games::SystemId;
+use hearth_games::{SystemId, is_storable};
 
 use crate::chd::DiscReader;
 use crate::discs;
 use crate::encryption;
 use crate::format::{FileType, GameFormat, System};
 use crate::package::{self, Archive, PackageError};
-
-/// Longest path of a file below `content/`, in bytes, which leaves the system room for the
-/// directories above it.
-const PATH_LIMIT: usize = 1024;
 
 /// Where a file is.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -134,22 +130,25 @@ pub(crate) fn of_game(
     Ok((kind.format(system), files))
 }
 
-/// The files of a game, if the console can keep them together: under paths that are not one
-/// another's.
+/// The files of a game, if the console can keep them together.
 pub(crate) fn distinct(files: Vec<GameFile>) -> Result<Vec<GameFile>, PackageError> {
-    // Paths that differ by case alone would be one file to some games.
+    if go_together(files.iter().map(|file| file.path.as_str())) {
+        Ok(files)
+    } else {
+        Err(PackageError::NotRecognised)
+    }
+}
+
+/// Whether files can be kept under these paths in one directory: none is another's, or is
+/// below another. Paths that differ by case alone would be one file to some programs.
+pub(crate) fn go_together<'a>(mut files: impl Iterator<Item = &'a str>) -> bool {
     let mut paths = HashSet::new();
-    let together = files
-        .iter()
-        .all(|file| is_storable(&file.path) && paths.insert(file.path.to_lowercase()));
+    let distinct = files.all(|path| is_storable(path) && paths.insert(path.to_lowercase()));
     let in_a_file = |path: &String| {
         path.match_indices('/')
             .any(|(end, _)| paths.contains(&path[..end]))
     };
-    if !together || paths.iter().any(in_a_file) {
-        return Err(PackageError::NotRecognised);
-    }
-    Ok(files)
+    distinct && !paths.iter().any(in_a_file)
 }
 
 /// The file that a game names `path`. A game that lacks one is damaged; one with a path the
@@ -159,18 +158,6 @@ pub(crate) fn locate(folder: &mut dyn Folder, path: &str) -> Result<Found, Packa
         return Err(PackageError::NotRecognised);
     }
     folder.find(path)?.ok_or(PackageError::Damaged)
-}
-
-/// Whether a path a game gives can be kept as it is below `content/`: relative, of plain
-/// names, with the separator of the console, and not too long. A replacement character
-/// stands for bytes that were not UTF-8.
-pub(crate) fn is_storable(path: &str) -> bool {
-    path.len() <= PATH_LIMIT
-        && !path
-            .contains(|c: char| matches!(c, '\\' | char::REPLACEMENT_CHARACTER) || c.is_control())
-        && path
-            .split('/')
-            .all(|name| !matches!(name, "" | "." | "..") && name.len() <= 255)
 }
 
 /// Names of files, found whatever their case. Among names that differ only by case, the
@@ -354,29 +341,6 @@ impl Folder for ArchiveFolder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_plain_relative_paths_are_kept() {
-        for path in ["game.bin", "CD 1/Track 01.bin", "..game", "é.bin"] {
-            assert!(is_storable(path), "{path}");
-        }
-        let long = "x".repeat(256);
-        for path in [
-            "",
-            "a\u{fffd}b",
-            "/game.bin",
-            "a//b",
-            "./a",
-            "../a",
-            "a/..",
-            "a/",
-            "a\\b",
-            "a\nb",
-            &long,
-        ] {
-            assert!(!is_storable(path), "{path}");
-        }
-    }
 
     #[test]
     fn a_name_is_found_in_any_case_and_as_spelled_first() {

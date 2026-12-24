@@ -12,6 +12,7 @@ tests on both sides keep provider and consumers in agreement.
 | [`wayland/hearth-game-v1.xml`](wayland/hearth-game-v1.xml) | `hearth-compositor` | engines | Wayland, security-context clients only | M6 |
 | [`dbus/org.hearth.Game1.xml`](dbus/org.hearth.Game1.xml) | engine (`hearth-emu`) | `hearth-shell` | peer-to-peer D-Bus on a per-unit socket | M1 |
 | [`engine-manifest.md`](engine-manifest.md) | image (`/usr/share/hearth/engines/`) | `hearth-shell` | files, systemd units | M1 |
+| [`recipe.md`](recipe.md) | authors of recipes | `hearth-library` | `.hearth-recipe` files | M8 |
 | [`engine-input.md`](engine-input.md) | InputPlumber, configured by the image; `hearth-compositor` for touch | engines | evdev, Wayland (`wl_touch`) | M1 |
 
 Standard interfaces used instead of private ones:
