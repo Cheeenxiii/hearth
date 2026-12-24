@@ -406,12 +406,12 @@ impl Driver {
         self.press_all(&[Press::Menu, Press::B, Press::B, Press::Down])
     }
 
-    /// From home, adds a second profile with the first picture, and calls it "Zoe" with a
+    /// From home, adds a second profile with the second picture, and calls it "Zoe" with a
     /// finger.
     pub fn add_a_player_by_touch(&mut self) -> Result<()> {
         self.press_all(&[Press::Up, Press::A, Press::Right, Press::A])?;
         self.capture("profile-pictures")?;
-        self.controller.press(Press::A)?;
+        self.press_all(&[Press::Right, Press::A])?;
         self.capture("profile-added")?;
         for _ in 0..DEFAULT_NAME_LENGTH {
             self.touch(BACKSPACE)?;
