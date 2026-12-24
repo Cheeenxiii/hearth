@@ -1,7 +1,8 @@
-# The shell and the image, assembled and run. Main runs all of it, on everything
-# merged since its last run. A PR waits for the shell captures, and for the image
-# only if it changes how the image is built, started, installed, updated or
-# tested, or how real displays are driven. A draft waits for nothing here.
+# The shell and the image, assembled and run. A PR gets the shell captures once it
+# is ready. The merge queue takes them again, and plays every scenario if the PR
+# changes how the image is built, started, installed, updated or tested, or how
+# real displays are driven. Main runs all of it, on everything merged since its
+# last run.
 name: image
 
 on:
@@ -9,6 +10,7 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
   workflow_dispatch:
     inputs:
       cuts:
@@ -52,11 +54,12 @@ jobs:
         uses: ./.github/actions/changes
         with:
           related: |-
-            ^\.github/actions/(arch-snapshot|changes|rust-cache)/
+            ^\.github/actions/(arch-snapshot|changes|rust-cache|vm-setup)/
             ^\.github/workflows/image\.yml$
             ^Cargo\.toml$
             ^cores/
             ^crates/hearth-compositor/src/backend/drm/
+            ^crates/hearth-games/tests/systemd/
             ^crates/hearth-shell/src/(drives|installation|updates|state/(installer|settings|update))\.rs$
             ^crates/hearth-(recovery|system)/src/
             ^image/
@@ -149,7 +152,7 @@ jobs:
     # One job, so that the scenarios do not wait for a runner again.
     name: Build the image and run what a player does
     needs: scope
-    if: ${{ needs.scope.outputs.image == 'true' }}
+    if: ${{ needs.scope.outputs.image == 'true' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -273,7 +276,6 @@ jobs:
           done
 
       - name: Build the payload of the wireless scenario
-        if: ${{ github.event_name != 'pull_request' }}
         # The checks are built against the image's Arch snapshot, and the access point's tools
         # come from it, so all run on the image's libraries. Bumble runs on the host.
         run: |
@@ -282,21 +284,20 @@ jobs:
           install -D --mode=0755 --target-directory="$radios" target/release/hearth-test-radios \
             /usr/bin/hostapd /usr/bin/iw /usr/bin/busybox /usr/bin/btattach
           install -D --mode=0644 --target-directory="$radios" \
-            tests/radios/gamepad.py tests/radios/hostapd.conf tests/radios/udhcpd.conf
+            tests/radios/gamepad.py tests/radios/hostapd.conf tests/radios/udhcpd.conf \
+            tests/radios/dnsd.conf
           curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$radios/bumble.whl" \
             https://files.pythonhosted.org/packages/5f/e1/0aa861a4e035bdc7d786d20c3b78a559e9f0c857fce06b02ec6a4d969a1e/bumble-0.0.236-py3-none-any.whl
           echo "e31b0f9fc49112538638040f38bfb19feefd7a5038340fc33f1607372f342052  $radios/bumble.whl" \
             | sha256sum --check --strict --quiet
 
       - name: Pack the inputs of the VM jobs
-        if: ${{ github.event_name != 'pull_request' }}
         run: |
           tar --create --sparse --file=out/vm-inputs.tar.zst --use-compress-program='zstd -T0' \
             out/image/prod/hearth.raw out/boot-key/certificate.pem out/update out/payload target/debug/xtask
 
       - name: Upload the inputs of the VM jobs
         id: vm-inputs
-        if: ${{ github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vm-inputs
@@ -359,9 +360,9 @@ jobs:
     # A draft's result has another name, so that it never stands for a passed run.
     # Runs by hand report too: GitHub reads a required check from the latest run.
     name: ${{ github.event.pull_request.draft && 'Not run on a draft' || 'Ready to merge' }}
-    # A cancelled run fails the check too, without waiting for a runner to say so.
+    # A cancelled run leaves the check out, which holds the merge just as well.
     if: ${{ !cancelled() }}
-    needs: [scope, shell-screens, build]
+    needs: [scope, shell-screens, build, faults, update-faults, play]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -370,14 +371,13 @@ jobs:
         env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           SHELL_SKIPPED: ${{ needs.scope.outputs.shell != 'false' && needs.shell-screens.result == 'skipped' }}
-          IMAGE_SKIPPED: ${{ needs.scope.outputs.image != 'false' && needs.build.result == 'skipped' }}
+          IMAGE_SKIPPED: ${{ needs.scope.outputs.image != 'false' && needs.build.result == 'skipped' && github.event_name != 'pull_request' }}
         run: |
           test "$FAILED" = false
           test "$SHELL_SKIPPED" = false
           test "$IMAGE_SKIPPED" = false
 
-  # What a PR does not wait for runs after the merge, and by hand on a branch,
-  # whatever the scenarios of the build job say.
+  # These run whatever the scenarios of the build job say.
   faults:
     name: "VM: faults, controllers and game units"
     if: ${{ !cancelled() && needs.build.outputs.vm-inputs }}

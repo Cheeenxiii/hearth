@@ -1757,6 +1757,10 @@
         <extracomment>The header of the controllers connected to the console.</extracomment>
         <translation>Connectées</translation>
     </message>
+    <message>
+        <source>Set here by hand, or by the network while the console is connected.</source>
+        <translation>Se règle ici, ou par le réseau quand la console est connectée.</translation>
+    </message>
 </context>
 <context>
     <name>StopImportDialog</name>
@@ -2545,6 +2549,10 @@
     <message>
         <source>The controller&apos;s buttons can&apos;t be tested right now</source>
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
+    </message>
+    <message>
+        <source>The network sets the clock</source>
+        <translation>Le réseau règle l’horloge</translation>
     </message>
 </context>
 <context>

@@ -26,8 +26,8 @@ const OTHERS: [(&str, u8, u32); 3] = [
 /// `NM_DEVICE_STATE_REASON_IP_CONFIG_UNAVAILABLE`.
 const NO_ADDRESS: u32 = 5;
 
-/// Captures the section, a join and a network's page; returns what the checks
-/// found.
+/// Captures the section, a join, a network's page and the clock that follows
+/// the network; returns what the checks found.
 pub fn capture_all(
     session: &Session,
     plumber: &FakeInputPlumber,
@@ -97,6 +97,15 @@ pub fn capture_all(
     take("password", STILL, &|layout, frame| {
         !layout.shows_settings(frame)
     })?;
+    session.timedated.follow_network(true)?;
+    session.timedated.time_server_answers()?;
+    // Language and region comes right after, and the clock on its fourth row.
+    presses(&["ui_back", "ui_back", "ui_down", "ui_right"])?;
+    presses(&["ui_down", "ui_down", "ui_down", "ui_accept"])?;
+    take("clock", STILL, &|layout, frame| {
+        layout.shows_settings_list(frame, 0)
+    })?;
+    session.timedated.follow_network(false)?;
     presses(&["ui_back"; 4])?;
     take("home-connected", STILL, &|layout, frame| {
         layout.shows_home(frame)

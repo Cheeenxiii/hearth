@@ -1,18 +1,24 @@
 //! The console's clock and time zone. timedated owns both: the shell keeps no
-//! copy. What the shell knows of time zones comes from ICU, which also formats
-//! the time (`cpp/wall_clock.h`).
+//! copy. While the console is connected, timesyncd sets the clock from the
+//! network's time: the shell has it run then, and only then, since it asks for
+//! the time without a network too. What the shell knows of time zones comes from
+//! ICU, which also formats the time (`cpp/wall_clock.h`).
 
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_io::Timer;
-use futures_util::StreamExt;
+use futures_util::future::{self, Either};
+use futures_util::stream::{self, StreamExt};
+use serde::Deserialize;
 use tracing::{error, info};
-use zbus::Connection;
-use zbus::fdo::PropertiesProxy;
+use zbus::fdo::{DBusProxy, PropertiesProxy};
+use zbus::names::BusName;
 use zbus::proxy::CacheProperties;
+use zbus::{Connection, Type};
 
 pub use crate::bridge::clock::City;
 use crate::bridge::clock::{
@@ -20,10 +26,14 @@ use crate::bridge::clock::{
 };
 use crate::language::Language;
 use hearth_system::bus::{RECONNECT_AFTER, system, within};
+use hearth_system::system_units::{self, NETWORK_TIME};
 
 const DESTINATION: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";
 const INTERFACE: &str = "org.freedesktop.timedate1";
+const TIMESYNCD: &str = "org.freedesktop.timesync1";
+const TIMESYNCD_PATH: &str = "/org/freedesktop/timesync1";
+const TIMESYNCD_INTERFACE: &str = "org.freedesktop.timesync1.Manager";
 /// The longest wait for the answer to a command, connection included.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -110,12 +120,23 @@ pub enum ClockCommand {
     SetTime(Time),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// Of the player.
+    Change(ClockCommand),
+    /// The network's time sets the clock, asked for at once, or no longer
+    /// does.
+    FollowNetwork(bool),
+}
+
 #[derive(Debug, thiserror::Error)]
 enum ClockError {
     #[error(transparent)]
     Bus(#[from] zbus::Error),
     #[error("{0}")]
     Civil(#[from] cxx::Exception),
+    #[error(transparent)]
+    Unit(#[from] system_units::Error),
 }
 
 /// Reports the current time zone, now and at each change, for as long as the
@@ -155,10 +176,19 @@ async fn follow(
 }
 
 async fn timedated(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    proxy(bus, DESTINATION, PATH, INTERFACE).await
+}
+
+async fn proxy(
+    bus: &Connection,
+    destination: &'static str,
+    path: &'static str,
+    interface: &'static str,
+) -> zbus::Result<zbus::Proxy<'static>> {
     zbus::proxy::Builder::new(bus)
-        .destination(DESTINATION)
-        .path(PATH)
-        .interface(INTERFACE)
+        .destination(destination)
+        .path(path)
+        .interface(interface)
         .cache_properties(CacheProperties::No)
         .build()
         .await
@@ -170,23 +200,148 @@ async fn read(timedated: &zbus::Proxy<'_>) -> zbus::Result<String> {
     Ok(zone)
 }
 
-/// Serves `commands` in their order until their channel closes, and reports
-/// whether each succeeded.
+/// timesyncd's `NTPMessage`: the last valid answer of a time server, all
+/// zeros before the first.
+#[derive(Debug, Deserialize, Type)]
+struct NtpMessage {
+    _leap: u32,
+    _version: u32,
+    _mode: u32,
+    stratum: u32,
+    _precision: i32,
+    _root_delay_usec: u64,
+    _root_dispersion_usec: u64,
+    _reference: Vec<u8>,
+    _origin_usec: u64,
+    _received_usec: u64,
+    _sent_usec: u64,
+    _arrived_usec: u64,
+    _spike: bool,
+    _packets: u64,
+    _jitter_usec: u64,
+}
+
+/// Reports whether the network's time sets the clock, at each change, for as
+/// long as the process lives.
+pub async fn watch_network_time(report: impl Fn(bool)) {
+    let mut set = false;
+    let mut lost = false;
+    let mut report = |now| {
+        if std::mem::replace(&mut set, now) != now {
+            info!(network_time = now);
+            report(now);
+        }
+    };
+    loop {
+        let result = match system().await {
+            Ok(bus) => follow_network_time(&bus, &mut report, || lost = false).await,
+            Err(error) => Err(error),
+        };
+        report(false);
+        if !std::mem::replace(&mut lost, true) {
+            let error = result.err().map(|error| error.to_string());
+            error!(error, "cannot follow the network's time");
+        }
+        Timer::after(RECONNECT_AFTER).await;
+    }
+}
+
+/// Follows timesyncd, which comes and goes with the network, until the bus
+/// connection ends; `following` runs once it does.
+async fn follow_network_time(
+    bus: &Connection,
+    report: &mut impl FnMut(bool),
+    following: impl FnOnce(),
+) -> zbus::Result<()> {
+    let owners = DBusProxy::new(bus)
+        .await?
+        .receive_name_owner_changed_with_args(&[(0, TIMESYNCD)])
+        .await?;
+    let properties = PropertiesProxy::new(bus, TIMESYNCD, TIMESYNCD_PATH).await?;
+    let answers = properties.receive_properties_changed().await?;
+    let timesyncd = proxy(bus, TIMESYNCD, TIMESYNCD_PATH, TIMESYNCD_INTERFACE).await?;
+    let mut changes = pin!(stream::select(
+        owners.filter_map(async |change| Some(change.args().ok()?.new_owner().is_some())),
+        answers.map(|_| true),
+    ));
+    following();
+    let mut runs = DBusProxy::new(bus)
+        .await?
+        .name_has_owner(BusName::try_from(TIMESYNCD)?)
+        .await?;
+    loop {
+        let answer = if runs {
+            // It may have just gone.
+            timesyncd
+                .get_property::<NtpMessage>("NTPMessage")
+                .await
+                .ok()
+        } else {
+            None
+        };
+        report(answer.is_some_and(|last| last.stratum > 0));
+        match changes.next().await {
+            Some(change) => runs = change,
+            None => return Ok(()),
+        }
+    }
+}
+
+/// Serves `requests` in their order until their channel closes, and reports
+/// whether each change of the player succeeded. timesyncd is asked again until
+/// it does as told.
 pub async fn serve(
-    commands: async_channel::Receiver<ClockCommand>,
+    requests: async_channel::Receiver<Request>,
     report: impl Fn(ClockCommand, bool),
 ) {
-    serve_through(system, commands, report).await;
+    serve_through(system, requests, report).await;
 }
 
 async fn serve_through(
     connect: impl AsyncFn() -> zbus::Result<Connection>,
-    commands: async_channel::Receiver<ClockCommand>,
+    requests: async_channel::Receiver<Request>,
     report: impl Fn(ClockCommand, bool),
 ) {
-    while let Ok(command) = commands.recv().await {
+    // Whether timesyncd is to run, until it does as told.
+    let mut due = None;
+    let mut failing = false;
+    loop {
+        if let Some(runs) = due {
+            let done = within(COMMAND_TIMEOUT, async {
+                Ok(have_timesyncd(&connect().await?, runs).await)
+            });
+            match done.await.map_err(system_units::Error::from).flatten() {
+                Ok(()) => {
+                    due = None;
+                    failing = false;
+                }
+                Err(error) => {
+                    if !std::mem::replace(&mut failing, true) {
+                        error!(runs, %error, "cannot start or stop timesyncd");
+                    }
+                }
+            }
+        }
+        let request = match due {
+            None => requests.recv().await,
+            Some(_) => {
+                let again = Timer::after(RECONNECT_AFTER);
+                match future::select(pin!(requests.recv()), again).await {
+                    Either::Left((request, _)) => request,
+                    Either::Right(_) => continue,
+                }
+            }
+        };
+        let command = match request {
+            Ok(Request::Change(command)) => command,
+            Ok(Request::FollowNetwork(follow)) => {
+                due = Some(follow);
+                continue;
+            }
+            Err(_) => return,
+        };
         let done = within(COMMAND_TIMEOUT, async {
-            Ok(run(&connect().await?, &command).await)
+            Ok(run(&connect().await?, &command, &mut due).await)
         });
         let done = done.await.map_err(ClockError::from).flatten();
         if let Err(error) = &done {
@@ -196,9 +351,23 @@ async fn serve_through(
     }
 }
 
+/// Has timesyncd run, and ask at once, or stop.
+async fn have_timesyncd(bus: &Connection, runs: bool) -> Result<(), system_units::Error> {
+    if runs {
+        system_units::restart(bus, NETWORK_TIME).await
+    } else {
+        system_units::stop(bus, NETWORK_TIME).await
+    }
+}
+
 /// Has timedated do `command`, without a question to the player: polkit
-/// allows it to their session.
-async fn run(bus: &Connection, command: &ClockCommand) -> Result<(), ClockError> {
+/// allows it to their session. If timesyncd had to stop for it, it is `due` to
+/// run again.
+async fn run(
+    bus: &Connection,
+    command: &ClockCommand,
+    due: &mut Option<bool>,
+) -> Result<(), ClockError> {
     let timedated = timedated(bus).await?;
     let usec = match command {
         ClockCommand::SetTimeZone(id) => {
@@ -208,6 +377,12 @@ async fn run(bus: &Connection, command: &ClockCommand) -> Result<(), ClockError>
         ClockCommand::SetDate(date) => with_date(&read(&timedated).await?, now_usec(), *date)?,
         ClockCommand::SetTime(time) => with_time(&read(&timedated).await?, now_usec(), *time)?,
     };
+    // On a network that gives no time, the player still sets the clock, which
+    // timedated refuses while timesyncd runs.
+    if timedated.get_property("NTP").await? {
+        due.get_or_insert(true);
+        system_units::stop(bus, NETWORK_TIME).await?;
+    }
     timedated
         .call_method("SetTime", &(usec, false, false))
         .await?;
@@ -587,21 +762,28 @@ mod tests {
         timedated.set_time_zone("Asia/Tokyo")?;
         assert_eq!(reports.recv_timeout(TIMEOUT)?, "Asia/Tokyo");
         assert_eq!(
-            serve_all(&bus, [ClockCommand::SetTimeZone(PARIS.into())])?,
+            change_all(&bus, [ClockCommand::SetTimeZone(PARIS.into())])?,
             []
         );
         assert_eq!(reports.recv_timeout(TIMEOUT)?, PARIS);
         Ok(())
     }
 
-    /// Serves `commands` on `bus`; returns those that failed.
-    fn serve_all<const N: usize>(
+    fn change_all<const N: usize>(
         bus: &SystemBus,
         commands: [ClockCommand; N],
     ) -> Result<Vec<ClockCommand>, Box<dyn std::error::Error>> {
+        serve_all(bus, commands.map(Request::Change))
+    }
+
+    /// Serves `requests` on `bus`; returns the changes that failed.
+    fn serve_all<const N: usize>(
+        bus: &SystemBus,
+        requests: [Request; N],
+    ) -> Result<Vec<ClockCommand>, Box<dyn std::error::Error>> {
         let (sender, receiver) = async_channel::unbounded();
-        for command in commands {
-            sender.try_send(command)?;
+        for request in requests {
+            sender.try_send(request)?;
         }
         drop(sender);
         let failed = RefCell::new(Vec::new());
@@ -628,7 +810,7 @@ mod tests {
             hour: 14,
             minute: 30,
         };
-        let failed = serve_all(
+        let failed = change_all(
             &bus,
             [
                 ClockCommand::SetTimeZone(kathmandu.into()),
@@ -658,13 +840,82 @@ mod tests {
         let nowhere = ClockCommand::SetTimeZone("Europe/Atlantis".into());
         let never = ClockCommand::SetDate(date(2026, 2, 30));
         let next = ClockCommand::SetDate(date(2026, 2, 28));
-        let failed = serve_all(&bus, [nowhere.clone(), never.clone(), next])?;
+        let failed = change_all(&bus, [nowhere.clone(), never.clone(), next])?;
         assert_eq!(failed, [nowhere, never]);
         assert_eq!(timedated.times()?.len(), 1);
 
         drop(timedated);
         let unserved = ClockCommand::SetTimeZone(PARIS.into());
-        assert_eq!(serve_all(&bus, [unserved.clone()])?, [unserved]);
+        assert_eq!(change_all(&bus, [unserved.clone()])?, [unserved]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_time_is_the_networks_once_a_server_has_answered() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let timedated = FakeTimedated::with_network_time(bus.address())?;
+        let connection = block_on(Builder::address(bus.address()).build())?;
+        let (sender, reports) = mpsc::channel();
+        thread::spawn(move || {
+            block_on(async {
+                // The test may have ended.
+                let mut report = |set| {
+                    let _ = sender.send(set);
+                };
+                follow_network_time(&connection, &mut report, || ()).await
+            })
+        });
+        let until = |wanted| -> TestResult {
+            while reports.recv_timeout(TIMEOUT)? != wanted {}
+            Ok(())
+        };
+        until(false)?;
+        assert_eq!(serve_all(&bus, [Request::FollowNetwork(true)])?, []);
+        timedated.time_server_answers()?;
+        until(true)?;
+        // On another network, whose server has not answered.
+        assert_eq!(serve_all(&bus, [Request::FollowNetwork(true)])?, []);
+        until(false)?;
+        timedated.time_server_answers()?;
+        until(true)?;
+        assert_eq!(serve_all(&bus, [Request::FollowNetwork(false)])?, []);
+        until(false)
+    }
+
+    #[test]
+    fn the_player_sets_the_clock_while_no_time_server_answers() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let timedated = FakeTimedated::with_network_time(bus.address())?;
+        let christmas = Request::Change(ClockCommand::SetDate(date(2030, 12, 25)));
+        let follow = Request::FollowNetwork(true);
+        assert_eq!(serve_all(&bus, [follow, christmas.clone()])?, []);
+        assert_eq!(timedated.times()?.len(), 1);
+        assert!(timedated.follows_network()?, "it still waits for an answer");
+
+        let leave = Request::FollowNetwork(false);
+        assert_eq!(serve_all(&bus, [leave, christmas])?, []);
+        assert_eq!(timedated.times()?.len(), 2);
+        assert!(!timedated.follows_network()?);
+        Ok(())
+    }
+
+    #[test]
+    fn timesyncd_runs_again_though_the_clock_stays_as_it_was() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bus = SystemBus::start(dir.path())?;
+        let timedated = FakeTimedated::with_network_time(bus.address())?;
+        let before_the_epoch = ClockCommand::SetDate(date(1960, 1, 1));
+        let failed = serve_all(
+            &bus,
+            [
+                Request::FollowNetwork(true),
+                Request::Change(before_the_epoch.clone()),
+            ],
+        )?;
+        assert_eq!(failed, [before_the_epoch]);
+        assert!(timedated.follows_network()?);
         Ok(())
     }
 }

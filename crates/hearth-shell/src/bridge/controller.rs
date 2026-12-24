@@ -567,6 +567,7 @@ pub mod ffi {
         ControllerDisconnected,
         NetworkNeedsAccount,
         NetworkTooOld,
+        NetworkSetsClock,
         WifiBlocked,
         BluetoothOff,
         BluetoothNeeded,
@@ -815,6 +816,7 @@ pub mod ffi {
         #[qproperty(i32, language_index, READ = language_index, NOTIFY = language_changed)]
         #[qproperty(QList_QVariant, controllers, READ = controllers, NOTIFY = controllers_changed)]
         #[qproperty(QString, time_zone, READ = time_zone, NOTIFY = time_zone_changed)]
+        #[qproperty(bool, network_sets_clock, READ = network_sets_clock, NOTIFY = network_sets_clock_changed)]
         #[qproperty(bool, twelve_hour, READ = twelve_hour, NOTIFY = twelve_hour_changed)]
         #[qproperty(QList_i32, zone_regions, READ = zone_regions, NOTIFY = zone_regions_changed)]
         #[qproperty(i32, zone_region, READ = zone_region, NOTIFY = zone_region_changed)]
@@ -1128,6 +1130,8 @@ pub mod ffi {
         fn controllers(self: &ShellController) -> QList_QVariant;
         /// The id of the time zone; empty until it is known.
         fn time_zone(self: &ShellController) -> QString;
+        /// Whether the network's time sets the clock, and the player does not.
+        fn network_sets_clock(self: &ShellController) -> bool;
         /// Whether the time shows in twelve hours.
         fn twelve_hour(self: &ShellController) -> bool;
         /// The regions of the time zones, as `ZoneRegion` values.
@@ -1487,6 +1491,8 @@ pub mod ffi {
         fn controllers_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn time_zone_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn network_sets_clock_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn twelve_hour_changed(self: Pin<&mut ShellController>);
         #[qsignal]

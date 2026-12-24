@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::pin::pin;
 use std::process;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use async_io::Timer;
@@ -16,6 +16,7 @@ use hearth_wireless::network::{
 };
 
 use crate::service::Service;
+use crate::time_server::AHEAD;
 
 /// The networks of `hostapd.conf`, and the password they share.
 const WPA2: &str = "Hearth WPA2";
@@ -28,6 +29,10 @@ const NOWHERE: &str = "Hearth nowhere";
 const RESTART: &str = "/run/hearth/vm-restart-network";
 /// NetworkManager joins a known network within seconds of finding it.
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
+/// How far the player sets the clock back, in seconds.
+const SET_BACK: i64 = 2 * 60 * 60;
+/// systemd-timesyncd asks again half a minute after a question that got no answer.
+const CLOCK_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub async fn check() -> Result<()> {
     let (commands, received) = async_channel::unbounded();
@@ -44,7 +49,8 @@ pub async fn check() -> Result<()> {
 
 async fn join(service: Service<Command, Event>) -> Result<()> {
     let name = hostname()?;
-    check_cable(&service).await?;
+    let clock = Clock::new();
+    check_cable(&service, &clock).await?;
     service.send(Command::SetWifi(true)).await?;
     service.send(Command::Scan(true)).await?;
     let secured = |name: &str| -> Result<NetworkId> {
@@ -80,9 +86,13 @@ async fn join(service: Service<Command, Event>) -> Result<()> {
         bail!("the network named the console");
     }
     println!("check=name-kept");
+    clock
+        .wait_moved("clock-follows-network", AHEAD.as_secs() as i64)
+        .await?;
 
     service.send(Command::Disconnect).await?;
     wait_wifi(&service, "network-left", |wifi| wifi.connection.is_none()).await?;
+    wait_until("clock-on-its-own", || !follows_network()).await?;
     service
         .stays("network-left-for-good", LONG_ENOUGH, |event| {
             wifi(event).is_none_or(|wifi| wifi.connection.is_some())
@@ -148,7 +158,7 @@ async fn join(service: Service<Command, Event>) -> Result<()> {
 }
 
 /// The cable that is plugged in from the start.
-async fn check_cable(service: &Service<Command, Event>) -> Result<()> {
+async fn check_cable(service: &Service<Command, Event>, clock: &Clock) -> Result<()> {
     let is = |event: &Event, enabled, link| {
         state(event).and_then(|state| state.wired) == Some(Wired { enabled, link })
     };
@@ -166,6 +176,8 @@ async fn check_cable(service: &Service<Command, Event>) -> Result<()> {
     }
     println!("check=wifi-off-at-first");
 
+    wait_until("clock-follows-first-cable", follows_network).await?;
+
     service.send(Command::SetWired(false)).await?;
     service.wait("cable-off", off).await?;
     fs::write(RESTART, "").context(RESTART)?;
@@ -181,8 +193,11 @@ async fn check_cable(service: &Service<Command, Event>) -> Result<()> {
         })
         .await?;
 
+    wait_until("clock-without-cable", || !follows_network()).await?;
+    set_clock_back()?;
     service.send(Command::SetWired(true)).await?;
     service.wait("cable-on-again", connected).await?;
+    check_clock_set_back(clock).await?;
     // The checks of Wi-Fi go without it.
     service.send(Command::SetWired(false)).await?;
     service.wait("cable-off-again", off).await
@@ -226,6 +241,73 @@ async fn check_resolver() -> Result<()> {
         bail!("systemd-resolved: {found}");
     }
     println!("check=resolver-private");
+    Ok(())
+}
+
+/// The console's clock beside the one that nothing sets.
+struct Clock {
+    start: Instant,
+    at_start: SystemTime,
+}
+
+impl Clock {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            at_start: SystemTime::now(),
+        }
+    }
+
+    /// Whether the clock has been moved by `ahead` seconds, give or take a minute.
+    fn moved_by(&self, ahead: i64) -> bool {
+        let unmoved = self.at_start + self.start.elapsed();
+        let moved = match SystemTime::now().duration_since(unmoved) {
+            Ok(ahead) => ahead.as_secs() as i64,
+            Err(behind) => -(behind.duration().as_secs() as i64),
+        };
+        (moved - ahead).abs() < 60
+    }
+
+    async fn wait_moved(&self, what: &str, ahead: i64) -> Result<()> {
+        wait_until(what, || self.moved_by(ahead)).await
+    }
+}
+
+/// Whether systemd-timesyncd, which the shell starts and stops, runs.
+fn follows_network() -> bool {
+    let is_active = "is-active systemd-timesyncd.service";
+    output("systemctl", is_active.split(' ')).is_ok()
+}
+
+/// The shell starts systemd-timesyncd while a network connects the console, even one that
+/// gives no time. That must not move a clock that the player has set back.
+async fn check_clock_set_back(clock: &Clock) -> Result<()> {
+    wait_until("clock-follows-cable", follows_network).await?;
+    if !clock.moved_by(-SET_BACK) {
+        bail!("the clock that the player set back has moved");
+    }
+    println!("check=clock-stays-back");
+    Ok(())
+}
+
+/// Sets the clock back as the player's session, through the service that the shell uses.
+fn set_clock_back() -> Result<()> {
+    let call = "-- call org.freedesktop.timedate1 /org/freedesktop/timedate1 \
+                org.freedesktop.timedate1 SetTime xbb";
+    let back = format!("-{}", SET_BACK * 1_000_000);
+    let arguments = call.split_whitespace().chain([&back, "yes", "no"]);
+    output("busctl", arguments).map(drop)
+}
+
+async fn wait_until(what: &str, holds: impl Fn() -> bool) -> Result<()> {
+    let deadline = Instant::now() + CLOCK_TIMEOUT;
+    while !holds() {
+        if Instant::now() > deadline {
+            bail!("{what}: nothing after {CLOCK_TIMEOUT:?}");
+        }
+        Timer::after(Duration::from_millis(500)).await;
+    }
+    println!("check={what}");
     Ok(())
 }
 

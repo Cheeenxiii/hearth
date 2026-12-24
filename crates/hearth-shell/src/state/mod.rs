@@ -80,7 +80,7 @@ use idle::{Delays, Idle};
 use import::ImportAccept;
 use installer::Installer;
 use levels::Indicator;
-use network::Networks;
+use network::{Connections, Networks};
 use no_controller::NoController;
 use options::GameConditions;
 use profiles::{ProfilesAccept, WhoPlays};
@@ -367,6 +367,8 @@ pub enum Input {
     ConfirmsRight(bool),
     /// The time zone of the system, by its id.
     TimeZone(String),
+    /// Whether the network's time sets the clock.
+    NetworkTime(bool),
     /// Answers [`Effect::SetClock`]: the clock took the change, or stays as
     /// it was.
     ClockAnswered {
@@ -525,6 +527,9 @@ pub enum Effect {
     SetLanguage(Language),
     /// Answered by [`Input::ClockAnswered`].
     SetClock(ClockCommand),
+    /// The network's time sets the clock, asked for at once, or no longer
+    /// does.
+    FollowNetworkTime(bool),
     /// Asks for the time zones to choose from, named in the language.
     ReadTimeZones,
     /// Asks for the date and time to edit.
@@ -1105,7 +1110,10 @@ enum Accepts {
     /// follows which one it is.
     PairDevice,
     /// Edits the date or the time.
-    Clock(Edited),
+    Clock {
+        edited: Edited,
+        set_by_network: bool,
+    },
     /// With the focused button of its last step.
     FirstBoot(Option<GamesButton>),
     Installer(installer::Element),
@@ -1193,6 +1201,10 @@ pub struct Shell {
     editor: Option<Editor>,
     /// The system's.
     time_zone: String,
+    /// Whether the network's time sets the clock, as far as timesyncd tells.
+    network_time: bool,
+    /// The networks whose time was last asked for, once they are known.
+    time_connections: Option<Connections>,
     /// The one the system was asked to take, until it answers.
     chosen_zone: Option<String>,
     /// The same, for `language`.
@@ -1313,6 +1325,8 @@ impl Shell {
             zone_lists: None,
             editor: None,
             time_zone: String::new(),
+            network_time: false,
+            time_connections: None,
             chosen_zone: None,
             chosen_language: None,
             import: Import::default(),
@@ -2236,6 +2250,7 @@ impl Shell {
                     | Input::Import(_)
                     | Input::Bluetooth(_)
                     | Input::Network(_)
+                    | Input::NetworkTime(_)
                     | Input::Update(_)
                     | Input::Disks(_)
                     | Input::Installation(_)
@@ -2266,7 +2281,7 @@ impl Shell {
         }
         // What covers an editor ends it, and a time zone is chosen under a
         // menu only.
-        if !self.choices_in_front() || self.no_controller.is_open() {
+        if !self.choices_in_front() || self.no_controller.is_open() || self.network_sets_clock() {
             self.editor = None;
         }
         if !self.settings_open() && self.first_boot.is_none() {
@@ -2288,6 +2303,7 @@ impl Shell {
         }
         effects.extend(self.follow_networks());
         effects.extend(self.follow_test());
+        effects.extend(self.follow_network_time());
         effects.extend(self.follow_devices());
         effects.extend(self.follow_player_order());
         effects.extend(self.follow_radios());
@@ -2716,6 +2732,10 @@ impl Shell {
             }
             Input::TimeZone(id) => {
                 self.time_zone = id;
+                Vec::new()
+            }
+            Input::NetworkTime(set) => {
+                self.network_time = set;
                 Vec::new()
             }
             Input::ClockAnswered { command, taken } => {
@@ -3192,7 +3212,7 @@ impl Shell {
                     .filter(|row| row.kind() != RowKind::Value)
                     .map_or(Accepts::Nothing, Accepts::Row),
                 Place::UpdateStage { step, focus } => self.update_accepts(step, focus),
-                Place::DateAndTime(edited) => Accepts::Clock(edited),
+                Place::DateAndTime(edited) => self.clock_accepts(edited),
                 Place::Language(_) | Place::About => Accepts::Nothing,
                 Place::Network(row) => Accepts::NetworkPage {
                     row,
@@ -3220,7 +3240,10 @@ impl Shell {
                 Accepts::Nothing
             }
             Screen::FirstBoot if self.first_boot_pictures() => self.profiles_accepts(),
-            Screen::FirstBoot => Accepts::FirstBoot(self.focused_games_button()),
+            Screen::FirstBoot => match self.focused_clock_row().and_then(ClockRow::edited) {
+                Some(edited) => self.clock_accepts(edited),
+                None => Accepts::FirstBoot(self.focused_games_button()),
+            },
             Screen::Installer { dialog: None } => self.installer_accepts(),
             Screen::Starting | Screen::Launching(_) | Screen::Playing | Screen::ShuttingDown => {
                 Accepts::Nothing
@@ -4435,7 +4458,7 @@ impl Shell {
                 self.chosen_language = Some(language);
                 vec![Effect::SetLanguage(language)]
             }
-            (Act::Accept, Place::DateAndTime(_)) => vec![Effect::ReadClock],
+            (Act::Accept, Place::DateAndTime(_)) => self.edit_clock(),
             (Act::Accept, Place::Network(row)) => self.act_network_page(row),
             (Act::Back, _) | (Act::Accept, Place::FactoryReset(ResetButton::Back)) => {
                 self.settings_screen.place = Place::Rows;
@@ -4500,6 +4523,41 @@ impl Shell {
             (Act::Move(direction), _) => self.boundary(Some(direction), repeat),
             (Act::Accept, _) => Vec::new(),
         }
+    }
+
+    fn clock_accepts(&self, edited: Edited) -> Accepts {
+        Accepts::Clock {
+            edited,
+            set_by_network: self.network_sets_clock(),
+        }
+    }
+
+    /// The editor opens on the clock's own value, unless the network sets it.
+    fn edit_clock(&mut self) -> Vec<Effect> {
+        if self.network_sets_clock() {
+            self.notify(NoticeKind::NetworkSetsClock, Subject::Console);
+            return Vec::new();
+        }
+        vec![Effect::ReadClock]
+    }
+
+    /// Whether the clock follows the network's time, so that the player does
+    /// not set it.
+    pub fn network_sets_clock(&self) -> bool {
+        self.network_time
+            && self
+                .networks
+                .connections()
+                .is_some_and(|connections| connections.any())
+    }
+
+    /// The network's time sets the clock while the console is connected. It is
+    /// asked for again at each change: the network before may have given none.
+    fn follow_network_time(&mut self) -> Option<Effect> {
+        let connections = self.networks.connections()?;
+        let follow = connections.any();
+        let before = self.time_connections.replace(connections);
+        (before != self.time_connections).then_some(Effect::FollowNetworkTime(follow))
     }
 
     fn clock_answered(&mut self, command: ClockCommand, taken: bool) {
@@ -4684,7 +4742,7 @@ impl Shell {
             }
             Step::DateAndTime => match first_boot.clock_row() {
                 ClockRow::TimeZone => return vec![Effect::ReadTimeZones],
-                ClockRow::Date | ClockRow::Time => return vec![Effect::ReadClock],
+                ClockRow::Date | ClockRow::Time => return self.edit_clock(),
                 ClockRow::TimeFormat => return Vec::new(),
                 ClockRow::Next => Vec::new(),
             },

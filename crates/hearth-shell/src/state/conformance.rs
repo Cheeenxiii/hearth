@@ -249,6 +249,9 @@ struct Plan {
     /// Whether the console has a port for a cable and a Wi-Fi adapter, with
     /// networks in range.
     networks: bool,
+    /// Whether a cable connects the console, and the network's time comes and
+    /// goes.
+    network_time: bool,
     /// Whether the console has a Bluetooth adapter, with devices to pair, and a
     /// battery.
     bluetooth: bool,
@@ -276,6 +279,7 @@ const INSTALLER: Plan = Plan {
     options: false,
     battery: false,
     networks: false,
+    network_time: false,
     bluetooth: false,
     discs: false,
     updates: false,
@@ -286,7 +290,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 40] = [
+const PLANS: [Plan; 42] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -316,6 +320,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -356,6 +361,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -386,6 +392,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -417,6 +424,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -448,6 +456,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -482,6 +491,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -509,6 +519,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -545,6 +556,7 @@ const PLANS: [Plan; 40] = [
         battery: false,
         updates: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
         timers: ATTENDED,
@@ -576,6 +588,7 @@ const PLANS: [Plan; 40] = [
         battery: false,
         updates: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
         timers: ATTENDED,
@@ -610,6 +623,7 @@ const PLANS: [Plan; 40] = [
         battery: false,
         updates: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
         timers: ATTENDED,
@@ -641,6 +655,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -690,6 +705,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -731,6 +747,7 @@ const PLANS: [Plan; 40] = [
         battery: false,
         updates: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
         timers: ATTENDED,
@@ -780,6 +797,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -804,6 +822,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -827,6 +846,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -851,6 +871,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -885,6 +906,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -912,6 +934,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -940,6 +963,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -968,6 +992,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -993,6 +1018,7 @@ const PLANS: [Plan; 40] = [
         controllers: true,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1016,6 +1042,7 @@ const PLANS: [Plan; 40] = [
         controllers: true,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1048,6 +1075,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1078,6 +1106,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1105,6 +1134,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1132,6 +1162,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1159,6 +1190,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1183,6 +1215,7 @@ const PLANS: [Plan; 40] = [
         options: false,
         battery: true,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
         updates: true,
@@ -1216,6 +1249,7 @@ const PLANS: [Plan; 40] = [
         controllers: true,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
     },
@@ -1244,6 +1278,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: true,
     },
@@ -1273,6 +1308,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: true,
+        network_time: false,
         discs: false,
         bluetooth: false,
     },
@@ -1302,6 +1338,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: false,
+        network_time: false,
         discs: false,
         bluetooth: true,
     },
@@ -1337,8 +1374,66 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: true,
         networks: false,
+        network_time: false,
         discs: false,
         bluetooth: false,
+    },
+    // Over the clock, which the network's time sets.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &SETTINGS_CLOCK,
+            node: DATE_AND_TIME,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: true,
+        bluetooth: false,
+        discs: false,
+    },
+    Plan {
+        games: 0,
+        first_boot: Some(Step::DateAndTime),
+        installer: None,
+        starts: &[Start {
+            path: &[],
+            node: FIRST_BOOT_CLOCK,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: false,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: true,
+        bluetooth: false,
+        discs: false,
     },
     // Over airplane mode, with both radios.
     Plan {
@@ -1365,6 +1460,7 @@ const PLANS: [Plan; 40] = [
         controllers: false,
         players: false,
         networks: true,
+        network_time: false,
         bluetooth: true,
         discs: false,
     },
@@ -1404,6 +1500,7 @@ const PLANS: [Plan; 40] = [
         battery: false,
         updates: false,
         networks: false,
+        network_time: false,
         bluetooth: false,
         discs: false,
         timers: DEFAULT_TIMERS,
@@ -1497,6 +1594,21 @@ const SETTINGS_OPEN: [Symbol; 3] = [
 const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
+/// The page of the clock, on a console with a network.
+const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 9] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -3100,6 +3212,7 @@ struct Expect<'a> {
     profile_waiting: bool,
     /// Whether text entry asks for the password or the name of a network.
     text_for_network: bool,
+    network_time: bool,
     networks: NetworkConditions,
     bluetooth: BluetoothConditions,
     controllers: ControllerConditions,
@@ -3259,8 +3372,7 @@ impl Expect<'_> {
             "presser-focused" => self
                 .focus
                 .is_some_and(|focus| focus.id == Element::controller(self.presser).id),
-            // The network does not set the clock.
-            "network-time" => false,
+            "network-time" => self.network_time,
             "switch-blocked" => self.networks.blocked,
             "wifi-on" => self.networks.listed,
             "bluetooth-adapter" => self.bluetooth.adapter,
@@ -3953,6 +4065,9 @@ struct World {
     players: Option<bool>,
     /// What NetworkManager tells, on a console with the hardware for it.
     network: Option<wireless::State>,
+    /// Whether the network's time sets the clock; none on a console that no
+    /// cable connects.
+    network_time: Option<bool>,
     /// The name of the network that is looked for.
     finding: Option<Ssid>,
     /// What BlueZ tells, on a console with an adapter for it.
@@ -4202,6 +4317,8 @@ enum Symbol {
     JoinFailed,
     /// A switch of the device turns its radios off, or back on.
     RadioSwitch,
+    /// The network's time arrives, or no longer does.
+    NetworkTime,
     /// The battery becomes critical, or the charger is connected.
     Battery,
 }
@@ -4225,7 +4342,7 @@ impl Symbol {
     }
 }
 
-const SYMBOLS: [Symbol; 57] = [
+const SYMBOLS: [Symbol; 58] = [
     Symbol::A,
     Symbol::OtherA,
     Symbol::B,
@@ -4282,6 +4399,7 @@ const SYMBOLS: [Symbol; 57] = [
     Symbol::WrongPassword,
     Symbol::JoinFailed,
     Symbol::RadioSwitch,
+    Symbol::NetworkTime,
     Symbol::Battery,
 ];
 
@@ -4453,9 +4571,13 @@ impl State {
             new_order,
             controller_batteries: _,
             pressed_by: _,
+            network_time,
+            // Follows from the networks.
+            time_connections: _,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         radios.hash(&mut hasher);
+        network_time.hash(&mut hasher);
         // The order of the games' last plays, not their times.
         let mut played: Vec<_> = (0..library.len())
             .filter_map(|index| Some((library.play(index).last_played?, index)))
@@ -4690,6 +4812,7 @@ impl State {
                 .shell
                 .text_entry()
                 .is_some_and(|(subject, _)| subject != TextSubject::Name),
+            network_time: self.world.network_time == Some(true),
             networks: self.network_conditions(),
             bluetooth: BluetoothConditions {
                 adapter: self.shell.has_bluetooth(),
@@ -5331,7 +5454,23 @@ impl State {
             Symbol::Joined | Symbol::WrongPassword | Symbol::JoinFailed => {
                 return self.join_ends(symbol);
             }
-            Symbol::RadioSwitch | Symbol::Paired | Symbol::Adapter if asleep => return None,
+            Symbol::RadioSwitch | Symbol::Paired | Symbol::Adapter | Symbol::NetworkTime
+                if asleep =>
+            {
+                return None;
+            }
+            Symbol::NetworkTime => {
+                let set = self.world.network_time.as_mut()?;
+                *set = !*set;
+                let set = *set;
+                let editing = self.shell.editor().is_some();
+                self.handle(Input::NetworkTime(set));
+                return Some(if set && editing {
+                    Happening::Event(&["network-time-set"])
+                } else {
+                    Happening::Unseen
+                });
+            }
             Symbol::Paired => {
                 return self
                     .pairing_ends(Ok(()))
@@ -6145,6 +6284,16 @@ fn walk(
             Input::Network(wireless::Event::State(Some(state.clone()))),
         );
     }
+    if plan.network_time {
+        let wired = wireless::State {
+            wifi: None,
+            wired: Some(Wired {
+                enabled: true,
+                link: WiredLink::Connected,
+            }),
+        };
+        shell.handle(0, Input::Network(wireless::Event::State(Some(wired))));
+    }
     if plan.bluetooth {
         shell.handle(0, Input::Battery(Some(battery(false))));
         shell.handle(0, Input::Bluetooth(bluetooth::Event::Adapter(Adapter::On)));
@@ -6182,6 +6331,7 @@ fn walk(
             controller: plan.controllers.then_some(Some(CONTROLLERS[0])),
             players: plan.players.then_some(true),
             network,
+            network_time: plan.network_time.then_some(false),
             bluetooth: plan.bluetooth.then(|| Radio {
                 adapter: true,
                 paired: BTreeSet::from([paired_gamepad().id]),
