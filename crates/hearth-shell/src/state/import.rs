@@ -293,6 +293,11 @@ impl Import {
         (Scan::Running { id, files: 0 }, effect)
     }
 
+    /// Whether games are leaving the console.
+    pub(super) fn removes_games(&self) -> bool {
+        !self.removing.is_empty()
+    }
+
     /// The scan of `drive` under way.
     #[cfg(test)]
     pub(super) fn running_scan(&self, drive: DriveId) -> Option<ScanId> {
@@ -886,7 +891,12 @@ impl Shell {
             }
             // Its removal has yet to come: it goes again.
             Report::Imported(game) if self.import.removing.contains(&game.id) => {}
-            Report::Imported(game) => return self.add_game(game),
+            Report::Imported(game) => {
+                let id = game.id;
+                let mut effects = self.add_game(game);
+                effects.extend(self.storage_game_added(id));
+                return effects;
+            }
             Report::Removed { id, kept } => return self.game_removed(id, kept),
             Report::Finished(report) => return self.import_ended(report),
         }
@@ -935,7 +945,9 @@ impl Shell {
             };
             self.notify(kind, Subject::Import);
         }
-        self.scan_drives_again()
+        let mut effects = self.measure_storage();
+        effects.extend(self.scan_drives_again());
+        effects
     }
 
     /// A game starts to leave the console: what the drives hold is known again
@@ -956,11 +968,12 @@ impl Shell {
                 self.notify(NoticeKind::NotRemoved, Subject::Game(game));
             }
         }
+        let mut effects = self.measure_storage();
         // The end of an import has the drives read again.
-        if self.import.copying.is_some() {
-            return Vec::new();
+        if self.import.copying.is_none() {
+            effects.extend(self.scan_drives_again());
         }
-        self.scan_drives_again()
+        effects
     }
 
     fn scan_drives_again(&mut self) -> Vec<Effect> {

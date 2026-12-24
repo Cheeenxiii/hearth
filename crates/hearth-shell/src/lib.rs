@@ -30,6 +30,8 @@ pub mod profiles;
 pub mod settings;
 pub mod sounds;
 pub mod state;
+pub mod storage;
+mod storage_view;
 pub mod supervisor;
 pub mod updates;
 pub mod upower;

@@ -409,6 +409,11 @@ fn deleting_a_save_leaves_the_others_and_the_history() -> TestResult {
     console.save(&alan, "a", b"333")?;
     console.library.set_favourite(&ada, &id_of("a"), true)?;
 
+    assert!(
+        !console.library.delete_save(&ada, &id_of("a"))?,
+        "its game is on the console"
+    );
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
     assert!(console.library.delete_save(&ada, &id_of("a"))?);
     assert!(!console.library.delete_save(&ada, &id_of("a"))?);
     assert!(
@@ -434,6 +439,7 @@ fn opening_completes_the_deletion_of_a_save() -> TestResult {
         .join(format!(".removed/{ada}-{}", id_of("a")));
     fs::rename(console.save_dir(&ada, "a"), &removed)?;
     assert!(console.saves()?.is_empty());
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
 
     // A new save of the game is not kept from being deleted by what is left of the first.
     console.save(&ada, "a", b"2")?;
@@ -590,6 +596,7 @@ fn a_save_that_cannot_be_moved_away_is_not_reported_deleted() -> TestResult {
         console.save(&profile, "a", b"save")?;
     }
     fs::remove_dir(console.saves_dir().join(".removed"))?;
+    assert!(console.library.remove(&id_of("a"), |_| {})?);
 
     assert!(console.library.delete_save(&ada, &id_of("a")).is_err());
     assert_eq!(console.saves()?.len(), 2);
