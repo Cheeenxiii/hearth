@@ -120,7 +120,6 @@ Every size in `Metrics`, in units of the 1080-line design space. Type sizes and 
 | `profileAvatar` | 360 | Avatar on a profile's page |
 | `rowHeight`, `rowPadding` | 80, 28 | Rows: least height; padding at the sides |
 | `touchTarget`, `touchSlop` | 80, 24 | [Touch](interaction.md#touch): least side of what a finger takes; how far a tap may move |
-| `touchEdge`, `touchSwipe` | 20, 80 | Strip along the top and bottom edges where the gestures of the system start; how far inwards one goes. Constants of the compositor, in 1080ths of the height of the output, whatever the interface size |
 | `iconSize`, `glyphSize` | 48, 48 | Icons in the status bar, at the bottom left of Home, in the quick access bottom row and in notices; button glyphs |
 | `iconRow`, `chevronSize`, `iconGap`, `chevronOffset`, `panelValueMaxWidth` | 44, 36, 20, 12, 230 | Leading icon of a Row; chevrons and the check of a Row; gap between that icon and the label; shift of a chevron to align its stroke with the right edge of values; widest value of a row in a panel |
 | `emptyStateIcon` | 96 | Icon above the title of an empty state; drawn so that its visible stroke, not its box, starts at `marginX` |
@@ -242,6 +241,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Quick access: Sleep | `moon` |
 | Quick access: Power | `power` |
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
+| Power menu: Home, to build | `house` |
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Avatar of a profile without a known picture | `user` |
 | Add a profile | `plus` |

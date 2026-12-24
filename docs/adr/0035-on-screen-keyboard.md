@@ -1,6 +1,6 @@
 # 0035: The shell draws the on-screen keyboard; touch goes through the compositor
 
-Status: accepted (2026-12-22), amended by [0041](0041-recipes.md#what-an-app-can-be-told) (an app can ask for the keyboard) and [0042](0042-a-shared-interface-library.md) (its state and its view are in the interface library, for the apps too). Extended by [0058](0058-everything-by-touch.md) (every screen answers a finger). Extends [0011](0011-input-focus-in-the-compositor.md); fills in the text entry of [0020](0020-offline-first-and-player-engines.md).
+Status: accepted (2026-12-22), amended by [0041](0041-recipes.md#what-an-app-can-be-told) (an app can ask for the keyboard) and [0042](0042-a-shared-interface-library.md) (its state and its view are in the interface library, for the apps too). Extended by [0058](0058-home-by-touch.md) (home answers a finger). Extends [0011](0011-input-focus-in-the-compositor.md); fills in the text entry of [0020](0020-offline-first-and-player-engines.md).
 
 ## Context
 Text is needed to name a profile, then for Wi-Fi passwords, store accounts and the Windows programs of the PC games milestone. No keyboard or mouse may be required, so Hearth needs one on-screen keyboard, used with a finger on a handheld and with a controller everywhere. Its bar is the project owner's: a key answers the finger at once, typing latency is measured and budgeted like the input latency of a game, and the controller moves from key to key, with no emulated cursor.

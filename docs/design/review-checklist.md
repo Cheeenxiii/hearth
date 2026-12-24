@@ -57,12 +57,11 @@ Language models converge on the most frequent choices in their training data, so
 32. Is a value hard-coded instead of taken from `Tokens` or `Metrics`?
 33. Can any setting be changed in two places? Only a link to its one place is allowed, except for the volume, the display mode and the arrangement of the on-screen keyboard, which have two places ([experience.md](experience.md#principles), principle 6).
 34. Does any step of the journey need something other than a controller: a keyboard, a mouse, touch, a phone or a computer? Every journey completes with a controller alone ([experience.md](experience.md#principles), principle 7).
-35. On a touch screen, can a finger reach and use every element, and leave the screen, without a controller or a keyboard ([Touch](interaction.md#touch))?
-36. Does a button mean something else on this screen than its meaning in the [button grammar](navigation.md#button-grammar)? One button, one meaning, everywhere; B never confirms, destroys, powers off or opens anything.
-37. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing ([principle 3](navigation.md#principles) names the three exceptions)? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?
-38. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen, and A reads the label of the focused element's role ([Hints by role](navigation.md#hints-by-role)).
-39. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass (`python3 -B tools/navigation/check.py docs/design/navigation.toml`, [Navigation graph](navigation.md#navigation-graph))?
-40. Does the screen, or its specification, take the Steam Deck's interface as its model? It is never a design reference ([Models](design-system.md#models)).
+35. Does a button mean something else on this screen than its meaning in the [button grammar](navigation.md#button-grammar)? One button, one meaning, everywhere; B never confirms, destroys, powers off or opens anything.
+36. Is there a dead end or a trap: a screen with no B way back that is not in the [list of exceptions](navigation.md#exceptions-to-b), or a focusable element that does nothing ([principle 3](navigation.md#principles) names the three exceptions)? Is the focus on entry the one of its [screen type](navigation.md#focus-on-entry)?
+37. Is a hint shown for an action nothing focused accepts, or an action that matters left without a hint? Hints are derived from the accepted actions, never written per screen, and A reads the label of the focused element's role ([Hints by role](navigation.md#hints-by-role)).
+38. Does [navigation.toml](navigation.toml) describe this screen, with its system events left to the [global events](navigation.md#system-events), and does its check still pass (`python3 -B tools/navigation/check.py docs/design/navigation.toml`, [Navigation graph](navigation.md#navigation-graph))?
+39. Does the screen, or its specification, take the Steam Deck's interface as its model? It is never a design reference ([Models](design-system.md#models)).
 
 ## Limits of this list
 

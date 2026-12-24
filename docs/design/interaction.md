@@ -64,33 +64,25 @@ A, B, X and Y are the same drawings in the set's Xbox and Nintendo Switch folder
 
 ## Touch
 
-To build ([ADR 0058](../adr/0058-everything-by-touch.md)); text entry has its own rules ([keyboard.md](keyboard.md#touch)). Every journey completes by touch alone.
+To build ([ADR 0058](../adr/0058-home-by-touch.md)); text entry has its own rules ([keyboard.md](keyboard.md#touch)). A finger opens a game or an app from home, and an app has its own button to leave it. Everything else asks for a controller or a keyboard. The system has no gesture: over a game or an app every touch goes to the program, and none leaves it.
 
-| Gesture | Effect |
-|---|---|
-| Tap an element that can have the focus | The focus moves to it, then it does what A does on it |
-| Tap an arrow of a row whose value cycles | The value moves one step that way, as with left or right. The rest of the row only takes the focus. While touch was the last to act, the arrows show on every such row, and not on the focused one alone |
-| Tap a field of a date or a time being edited, or the arrow over or under it | That field is edited; its value moves one step |
-| Tap a tab | That tab opens |
-| Drag on the bar of a level | The level follows the finger |
-| Tap a hint | Its button is pressed: how a finger goes back and opens options. Where a screen draws an action in a control of its own, as the library's sort and filter, that control takes the tap |
-| Drag a list | It scrolls, and the focus stays where it is. It stops at its ends, and goes on by itself when the finger lifts while moving |
-| Swipe up from the bottom edge | Home, as a press of HOME |
-| Swipe down from the top edge | Opens or closes quick access, as `quick` |
+| Where | Gesture | Effect |
+|---|---|---|
+| Home, the library | Tap a tile | The focus moves to it, then it does what A does on it. Without a controller or a keyboard, a tile that would start or resume a game, or an app that is not used by touch, shows the [no-controller state](feedback.md#no-controller) instead |
+| | Drag the row or the grid | It scrolls, and the focus stays where it is |
+| Home | Tap a round button | With a controller or a keyboard connected, as A. Without, the no-controller state |
+| The no-controller state over home or the library | Tap anywhere | It closes |
+| The library, a launch that can be cancelled | Tap the hint of B | Back, Cancel |
+| "Who's playing?", the dialog that closes the open game to start another, the power menu, the critical battery dialog | Tap a profile, a row or a button | The focus moves to it, then it does what A does on it. Nothing while a game is in front |
 
-- **When a tap acts.** On the lift of a finger that has not left the element nor moved further than `touchSlop`; a finger that did scrolls or does nothing. The element is drawn pressed as soon as the finger lands.
-- **One finger at a time.** A second finger on a screen does nothing until the first one lifts; the on-screen keyboard takes several.
-- **Outside.** A tap beside a panel or a menu that B closes closes it. Beside a dialog that asks a question it does nothing.
-- **Focus.** Its ring and its fill are not drawn while touch was the last to act. The first direction or A brings them back where the focus is and does nothing else, and scrolls the list to it.
-- **Hints.** While touch was the last to act, a hint is its label without a glyph, in the shape of a button. Every screen that B leaves shows Back, and an action left without a hint for want of room has one, as fewer hints are needed: those of directions, jumps and holds go, since a finger scrolls and points instead. A key of the keyboard counts as a controller here.
-- **Steps that wait for a controller.** In the check of the [first boot](lifecycle.md#first-boot), [Change player order](content.md#change-player-order) and the [controller test](content.md#controller-test), a finger can go back, and go on where the step allows it, but never stands for the press of a controller: no row shows "Responds" and no number is given for it.
+- **When a tap acts.** On the lift of a finger that has not left the element nor moved further than `touchSlop`; one that did scrolls or does nothing. The element is drawn pressed as soon as the finger lands. A second finger does nothing until the first one lifts.
+- **Focus.** It stays drawn, and a controller answers after a touch as before it. If a finger scrolled the focus out of view, a direction scrolls back to it and moves it, and A only scrolls back to it.
 - **Sizes.** What a finger takes is at least `touchTarget` high and wide, also where the drawing is smaller, and two of them never overlap.
-- **Edges.** The gestures belong to the primary output, never to another display or a [device that serves as one](../adr/0047-a-phone-as-second-screen.md). Their strips are `touchEdge` high. A finger that lands in one is held back for at most 300 ms, a constant of the compositor. If it goes `touchSwipe` inwards in that time, it is the gesture, and nothing under it hears of it. The wait ends early when it lifts, moves `touchSlop` along the edge first, or another finger lands; then, as at the end of the 300 ms, the screen or the game gets it from where it landed, with its moves.
-- **Sound.** A tap sounds as the same action of a controller does; the move of the focus that comes with it is silent.
+- **Sound.** A tap sounds as A does; the move of the focus that comes with it is silent.
 
 ## Built-in keyboard
 
-To build ([ADR 0058](../adr/0058-everything-by-touch.md)). "Built-in keyboard", in Settings > Controllers, shows only on a machine that has one. On Automatic, the keyboard is off while the machine says it is folded back, and comes back as the machine is opened; on Off, it is off; on On, the posture changes nothing. Off, a key that was held is released, and no key acts, in Hearth or in a game. In every case it stays on while no touch screen of the primary output and no controller can drive the interface. Nothing announces the change: what the player did with the machine says it.
+To build ([ADR 0058](../adr/0058-home-by-touch.md)). While the machine says that its keyboard is folded back, the keyboard is off: a key that was held is released, and no key acts, in Hearth or in a program. It comes back as the machine is opened. It stays on in the first boot and the installer, while there is neither a controller nor a touch screen on the primary output, and with "Turn off the keyboard when folded" off, in Settings > Controllers. Nothing announces the change: what the player did with the machine says it.
 
 ## Navigation repeat
 
