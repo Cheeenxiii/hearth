@@ -45,6 +45,7 @@ use hearth_design::text_entry::{Key, Placed};
 use hearth_games::Exit;
 use hearth_library::{
     Candidate, DriveContents, ImportEnd, ImportReport, Interruption, MAX_PROFILES, STORAGE_RESERVE,
+    Save, Usage,
 };
 use hearth_wireless::bluetooth::{Adapter, DeviceId, Kind};
 use hearth_wireless::network::{
@@ -67,10 +68,10 @@ use crate::updates::{self, Failure};
 
 const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 /// A walk that reaches more states than this has lost its bounds.
-const MAX_STATES: usize = 500_000;
+const MAX_STATES: usize = 600_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 83] = [
+const IMPLEMENTED: [&str; 86] = [
     CONTROLLER_PAGE,
     HEADPHONES_PAGE,
     CONTROLLER_TEST,
@@ -147,6 +148,9 @@ const IMPLEMENTED: [&str; 83] = [
     ZONE_REGIONS,
     ZONE_CITIES,
     STOP_IMPORTING,
+    STORAGE_GAMES,
+    STORAGE_SAVES,
+    DELETE_SAVE,
     TEXT_ENTRY,
     WHO_PLAYS,
     UPDATE_NONE,
@@ -158,14 +162,12 @@ const IMPLEMENTED: [&str; 83] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 12] = [
+const GAPS: [(&str, &str); 10] = [
     (GAME_OPTIONS, "row:toggle"),
     ("Quick access", "row:Layout"),
     (SETTINGS, "row:Button layout"),
     (SETTINGS, "row:Screen arrangement"),
     (SETTINGS, "row:How to prepare a USB drive"),
-    (SETTINGS, "row:Games on the console"),
-    (SETTINGS, "row:Saves without a game"),
     (SETTINGS, "row:Import games"),
     (ABOUT, "row:Legal notices"),
     (ABOUT, "row:Open-source licences"),
@@ -258,6 +260,9 @@ struct Plan {
     bluetooth: bool,
     /// Whether the games are of several discs.
     discs: bool,
+    /// Whether there are saves: of the first game, and of one that is not on
+    /// the console.
+    saves: bool,
     /// Whether the console lacks what its games need.
     beyond: bool,
 }
@@ -285,6 +290,7 @@ const INSTALLER: Plan = Plan {
     network_time: false,
     bluetooth: false,
     discs: false,
+    saves: false,
     beyond: false,
     updates: false,
     timers: ATTENDED,
@@ -294,7 +300,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 45] = [
+const PLANS: [Plan; 46] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -327,6 +333,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -369,6 +376,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -401,6 +409,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // The power key opens the power menu instead.
@@ -434,6 +443,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // The power key held opens it where a press asks for sleep.
@@ -467,6 +477,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -503,6 +514,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -532,6 +544,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -570,6 +583,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
         timers: ATTENDED,
         controllers: false,
@@ -603,6 +617,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
         timers: ATTENDED,
         controllers: false,
@@ -639,6 +654,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
         timers: ATTENDED,
         controllers: false,
@@ -672,6 +688,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -723,6 +740,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // Over an update online, beside those of the drives.
@@ -765,6 +783,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -808,6 +827,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
         timers: ATTENDED,
         controllers: false,
@@ -859,6 +879,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // The console left alone, where it can sleep and where it cannot.
@@ -885,6 +906,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -910,6 +932,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // Asleep before its screen turns off.
@@ -936,6 +959,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -972,6 +996,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1001,6 +1026,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // A name to type, and the pictures.
@@ -1031,6 +1057,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // Resumed: the steps before were not shown in this boot.
@@ -1061,6 +1088,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // The only controller goes and comes back, where the console can sleep and
@@ -1088,6 +1116,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1113,6 +1142,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
@@ -1147,6 +1177,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1179,6 +1210,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1208,6 +1240,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1237,6 +1270,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1266,6 +1300,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // One too low for an update and for an installation.
@@ -1292,6 +1327,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
         updates: true,
         timers: ATTENDED,
@@ -1328,6 +1364,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // The discs of the game in front.
@@ -1358,6 +1395,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: true,
+        saves: false,
         beyond: false,
     },
     // On a console that lacks what its games need.
@@ -1388,6 +1426,7 @@ const PLANS: [Plan; 45] = [
         controllers: false,
         players: false,
         networks: false,
+        saves: false,
         bluetooth: false,
         discs: false,
         beyond: true,
@@ -1421,6 +1460,7 @@ const PLANS: [Plan; 45] = [
         networks: true,
         network_time: false,
         discs: false,
+        saves: false,
         beyond: false,
         bluetooth: false,
     },
@@ -1459,6 +1499,7 @@ const PLANS: [Plan; 45] = [
         networks: false,
         network_time: false,
         discs: false,
+        saves: false,
         beyond: false,
         bluetooth: true,
     },
@@ -1496,6 +1537,7 @@ const PLANS: [Plan; 45] = [
         networks: false,
         network_time: false,
         discs: false,
+        saves: false,
         beyond: false,
         bluetooth: false,
     },
@@ -1527,6 +1569,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // Over the clock, which the network's time sets.
@@ -1557,6 +1600,7 @@ const PLANS: [Plan; 45] = [
         network_time: true,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     Plan {
@@ -1586,6 +1630,7 @@ const PLANS: [Plan; 45] = [
         network_time: true,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
     },
     // Over airplane mode, with both radios.
@@ -1614,8 +1659,47 @@ const PLANS: [Plan; 45] = [
         players: false,
         networks: true,
         network_time: false,
+        beyond: false,
         bluetooth: true,
         discs: false,
+        saves: false,
+    },
+    // Over what fills the storage, with a game open and without one.
+    Plan {
+        games: 2,
+        first_boot: None,
+        installer: None,
+        starts: &[
+            Start {
+                path: &SETTINGS_STORAGE,
+                node: SETTINGS,
+                game_open: false,
+            },
+            Start {
+                path: &SETTINGS_STORAGE_SUSPENDED,
+                node: SETTINGS,
+                game_open: true,
+            },
+        ],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: false,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: false,
+        bluetooth: false,
+        discs: false,
+        saves: true,
         beyond: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
@@ -1657,6 +1741,7 @@ const PLANS: [Plan; 45] = [
         network_time: false,
         bluetooth: false,
         discs: false,
+        saves: false,
         beyond: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
@@ -1746,9 +1831,10 @@ const SETTINGS_OPEN: [Symbol; 3] = [
     Symbol::A,
 ];
 /// Its rows of Language and region.
-const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 5] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1756,9 +1842,10 @@ const SETTINGS_REGION: [Symbol; SETTINGS_OPEN.len() + 4] = then(
     ],
 );
 /// The page of the clock, on a console with a network.
-const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 9] = then(
+const SETTINGS_CLOCK: [Symbol; SETTINGS_OPEN.len() + 10] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1800,6 +1887,18 @@ const SETTINGS_NETWORK: [Symbol; SETTINGS_OPEN.len() + 4] = then(
         Symbol::A,
     ],
 );
+/// Its rows of Storage, on a console without a network.
+const SETTINGS_STORAGE: [Symbol; SETTINGS_OPEN.len() + 4] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+    ],
+);
+const SETTINGS_STORAGE_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_STORAGE.len()] =
+    then(SUSPENDED, SETTINGS_STORAGE);
 const SETTINGS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_OPEN.len()] =
     then(SUSPENDED, SETTINGS_OPEN);
 /// Import, opened from the page "Add".
@@ -1817,9 +1916,10 @@ const COPY: [Symbol; 6] = [
     Symbol::A,
 ];
 /// The stage of the update, which waits for a drive.
-const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 6] = then(
+const UPDATE_AWAITED: [Symbol; SETTINGS_OPEN.len() + 7] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1834,9 +1934,10 @@ const UPDATE_WAITS: [Symbol; UPDATE_APPLIES.len() + 1] =
     then(UPDATE_APPLIES, [Symbol::UpdateReady]);
 /// The stage of the update on a console with a port for a cable, which has one
 /// more section.
-const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 7] = then(
+const UPDATE_WITH_PORT: [Symbol; SETTINGS_OPEN.len() + 8] = then(
     SETTINGS_OPEN,
     [
+        Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
@@ -1948,6 +2049,9 @@ const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
 const REMOVE_GAME: &str = "Remove game";
+const STORAGE_GAMES: &str = "Storage games";
+const STORAGE_SAVES: &str = "Storage saves";
+const DELETE_SAVE: &str = "Delete save";
 const GAME_BUTTONS: &str = "Game buttons";
 const CHOOSE_BUTTON: &str = "Choose a button";
 const IDLE: &str = "Idle";
@@ -1969,6 +2073,9 @@ const OPENED_BY_SECOND_PLAYER: [&str; 3] = [CONTROLLER_TEST, CONTROLLER_PAGE, PL
 const OPENED_BY_PLAYERS: [&str; 1] = [PLAYER_ORDER];
 /// What the Library tile opens.
 const OPENED_BY_LIBRARY_TILE: [&str; 1] = [HOME_LIBRARY];
+/// What the rows of Storage open.
+const OPENED_BY_GAMES: [&str; 1] = [STORAGE_GAMES];
+const OPENED_BY_SAVES: [&str; 1] = [STORAGE_SAVES];
 /// What the rows of the devices, and of the networks, open.
 const OPENED_BY_DEVICES: [&str; 3] = [CONTROLLER_PAGE, HEADPHONES_PAGE, PAIRING];
 const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
@@ -2402,6 +2509,7 @@ impl Element {
                     Section::Sound => "Sound",
                     Section::Controllers => "Controllers",
                     Section::Network => "Network",
+                    Section::Storage => "Storage",
                     Section::Region => "Language and region",
                     Section::System => "System",
                 },
@@ -2467,7 +2575,10 @@ impl Element {
                 | RowKind::OtherNetwork
                 | RowKind::Device
                 | RowKind::PlayerOrder
-                | RowKind::Pairing => None,
+                | RowKind::Pairing
+                | RowKind::StorageGames
+                | RowKind::KeptSaves
+                | RowKind::ReadOnly => None,
             },
             inner: true,
             ..Self::named(
@@ -2497,6 +2608,11 @@ impl Element {
                     SettingsRow::Wifi => "Wi-Fi",
                     SettingsRow::Network(_) => "network",
                     SettingsRow::OtherNetwork => "Other network",
+                    SettingsRow::GamesOnConsole => "Games on the console",
+                    SettingsRow::Saves => "Saves",
+                    SettingsRow::KeptSaves => "Saves without a game",
+                    SettingsRow::SystemData => "System and other data",
+                    SettingsRow::FreeSpace => "Free space",
                     SettingsRow::Language => "Language",
                     SettingsRow::KeyboardLayout => "Keyboard layout",
                     SettingsRow::TimeZone => "Time zone",
@@ -2551,6 +2667,7 @@ fn view(shell: &Shell) -> View {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close game"),
             Confirm::RemoveGame { .. } => (REMOVE_GAME, "Remove"),
+            Confirm::DeleteSave => (DELETE_SAVE, "Delete"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
@@ -2924,6 +3041,26 @@ fn settings_view(shell: &Shell) -> View {
                 focus: None,
             };
         }
+        Place::StorageGames(focused) => {
+            let row = |game| Element::listed("game", game, false);
+            return View {
+                node: STORAGE_GAMES,
+                elements: shell.storage_games().into_iter().map(row).collect(),
+                focus: Some(row(focused)),
+            };
+        }
+        Place::KeptSaves(focused) => {
+            let elements: Vec<_> = shell
+                .kept_saves()
+                .iter()
+                .map(|save| Element::listed("save", (save.profile, save.game), false))
+                .collect();
+            return View {
+                node: STORAGE_SAVES,
+                focus: elements.get(focused).cloned(),
+                elements,
+            };
+        }
         Place::Pairing => {
             let elements: Vec<_> = shell
                 .found_devices()
@@ -2967,7 +3104,7 @@ fn settings_view(shell: &Shell) -> View {
     let sections = Section::shown(shell.conditions());
     let rows = sections
         .iter()
-        .flat_map(|section| section.rows(shell.conditions()));
+        .flat_map(|section| section.focusable_rows(shell.conditions()));
     View {
         node: SETTINGS,
         elements: sections
@@ -3421,6 +3558,10 @@ struct Expect<'a> {
     values_changed: bool,
     /// The games of the library.
     games: usize,
+    /// Whether there are saves of games that are not on the console.
+    orphan_saves: bool,
+    /// Whether the section of Settings shown has a row that takes the focus.
+    focusable_section: bool,
     /// Whether the open game has several discs.
     discs: bool,
     /// Whether an external display is connected beside the console's panel.
@@ -3612,6 +3753,7 @@ impl Expect<'_> {
             "nothing-selected" => self.selection.0 == 0,
             "selection-fits" => self.selection.1,
             "no-games" => self.games == 0,
+            "orphan-saves" => self.orphan_saves,
             "request-pending" => self.pending,
             "sleep-available" => self.can_sleep && self.phase() == SHELL_PHASE,
             "backlight" => self.panel,
@@ -3652,9 +3794,7 @@ impl Expect<'_> {
             "network-secured" => self.networks.secured,
             "network-connected" => self.networks.connected,
             "network-name-missing" => self.networks.name_missing,
-            // Nothing else asks for text yet.
-            // Settings shows no section without one.
-            "section-has-focusable-row" => true,
+            "section-has-focusable-row" => self.focusable_section,
             _ => return Err(format!("the condition `{name}` is not walked yet")),
         })
     }
@@ -3662,10 +3802,11 @@ impl Expect<'_> {
     /// Whether `view`, the node on top, shows the elements the graph names:
     /// each named element of its actions while one of them holds, and no
     /// other, unless A acts on the whole node. A pending request holds the
-    /// choices, which still show.
+    /// choices, and a section may have nothing to choose: they still show.
     fn check_elements(&self, view: &View) -> Result<(), String> {
         let shown = Expect {
             pending: false,
+            focusable_section: true,
             ..*self
         };
         let node = self.graph.node(view.node)?;
@@ -4341,6 +4482,7 @@ struct World {
     finding: Option<Ssid>,
     /// What BlueZ tells, on a console with an adapter for it.
     bluetooth: Option<Radio>,
+    saves: Vec<(ProfileId, GameId)>,
 }
 
 /// The Bluetooth of the walk.
@@ -4861,6 +5003,7 @@ impl State {
             network_time,
             // Follows from the networks.
             time_connections: _,
+            storage,
         } = &self.shell;
         let mut hasher = DefaultHasher::new();
         radios.hash(&mut hasher);
@@ -4968,6 +5111,8 @@ impl State {
             (settings_screen.section(), settings_screen.place(), row)
         });
         settings_focus.hash(&mut hasher);
+        // Known once the section was shown.
+        storage.kept_saves().len().hash(&mut hasher);
         asked_text
             .as_ref()
             .map(|asked| asked.subject)
@@ -5033,9 +5178,10 @@ impl State {
     /// What the graph allows from here, `view` being what the shell shows.
     fn expect<'a>(&'a self, graph: &'a Graph, view: &'a View) -> Expect<'a> {
         let import = self.shell.import();
-        let game = match self.shell.options() {
-            Some(options) => Some(options.game),
-            None => self.shell.focused_game(),
+        let game = match (self.shell.options(), self.shell.settings_screen().place()) {
+            (Some(options), _) => Some(options.game),
+            (None, Place::StorageGames(game)) if self.shell.settings_open() => Some(game),
+            _ => self.shell.focused_game(),
         };
         Expect {
             graph,
@@ -5054,6 +5200,8 @@ impl State {
             values_changed: game
                 .is_some_and(|game| self.shell.layout_choice(game) != LayoutChoice::Console),
             games: self.shell.library.len(),
+            orphan_saves: !self.shell.kept_saves().is_empty(),
+            focusable_section: self.shell.settings_row().is_some(),
             discs: self.world.discs,
             external: self.world.external == Some(true),
             panel: self.world.panel,
@@ -5131,6 +5279,22 @@ impl State {
                 connected: self.shell.focused_controller().is_some(),
                 paired: self.shell.focused_device().is_some(),
             },
+        }
+    }
+
+    fn usage(&self) -> Usage {
+        let save = |&(profile, game): &(ProfileId, GameId)| Save {
+            profile,
+            game,
+            title: None,
+            installed: self.shell.library.position(&game).is_some(),
+            size: 1,
+            written: SystemTime::UNIX_EPOCH,
+        };
+        Usage {
+            saves: self.world.saves.iter().map(save).collect(),
+            free: STORAGE_RESERVE,
+            total: 2 * STORAGE_RESERVE,
         }
     }
 
@@ -5244,6 +5408,12 @@ impl State {
                     id: *game,
                     kept: None,
                 }));
+            } else if let Effect::Storage(command) = effect {
+                if let StorageCommand::DeleteSave { profile, game } = command {
+                    self.world.saves.retain(|save| *save != (*profile, *game));
+                }
+                let usage = self.usage();
+                self.handle(Input::Storage(StorageReport::Measured(Some(usage))));
             } else if let Effect::ChangeDisc(place) = effect {
                 self.handle(discs(*place));
             } else if let Effect::LookForUpdate { drive, .. } = effect
@@ -6690,6 +6860,22 @@ fn walk(
         wifi: state.wifi.filter(|_| !plan.updates),
         ..state
     });
+    let saves = if plan.saves {
+        let first = shell.library.rows().first();
+        let installed = first.and_then(|&game| shell.library.get(game));
+        let games = [
+            Some(GameId::from_digest([0xff; 32])),
+            installed.map(|game| game.id),
+        ];
+        let current = profile(0).id;
+        games
+            .into_iter()
+            .flatten()
+            .map(|game| (current, game))
+            .collect()
+    } else {
+        Vec::new()
+    };
     if let Some(state) = &network {
         shell.handle(
             0,
@@ -6750,6 +6936,7 @@ fn walk(
                 paired: BTreeSet::from([paired_gamepad().id, paired_headphones().id]),
                 pairing: None,
             }),
+            saves,
             ..World::default()
         },
         behind_home: false,
@@ -6991,6 +7178,12 @@ fn step(
     if state.shell.recent().library_tile() && !next.shell.recent().library_tile() {
         later.push(Happening::OpenersGone(&OPENED_BY_LIBRARY_TILE));
     }
+    if !state.shell.library.is_empty() && next.shell.library.is_empty() {
+        later.push(Happening::OpenersGone(&OPENED_BY_GAMES));
+    }
+    if !state.shell.kept_saves().is_empty() && next.shell.kept_saves().is_empty() {
+        later.push(Happening::OpenersGone(&OPENED_BY_SAVES));
+    }
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));
     }
@@ -7229,10 +7422,12 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
         let walkers: Vec<_> = (0..cores)
             .map(|_| {
                 scope.spawn(|| {
-                    let plans =
-                        std::iter::from_fn(|| PLANS.get(next_plan.fetch_add(1, Ordering::Relaxed)));
+                    let plans = std::iter::from_fn(|| {
+                        let at = next_plan.fetch_add(1, Ordering::Relaxed);
+                        PLANS.get(at).map(|plan| (at, plan))
+                    });
                     plans
-                        .map(|plan| (plan.games, walk(&graph, &zones, plan, &found)))
+                        .map(|(at, plan)| (at, walk(&graph, &zones, plan, &found)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -7243,14 +7438,14 @@ fn the_shell_follows_the_navigation_graph() -> Result<(), Error> {
             .collect::<Result<Vec<_>, _>>()
     })
     .map_err(|_| "a walk panicked")?;
-    for (games, walk) in walks.into_iter().flatten() {
+    for (plan, walk) in walks.into_iter().flatten() {
         let walk = walk?;
-        println!("{games} games: {} states", walk.states);
+        println!("plan {plan}: {} states", walk.states);
         reached.extend(walk.nodes);
         failures.extend(
             walk.failures
                 .into_iter()
-                .map(|failure| format!("{games} games: {failure}")),
+                .map(|failure| format!("plan {plan}: {failure}")),
         );
     }
     println!(

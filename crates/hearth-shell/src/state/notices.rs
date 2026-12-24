@@ -68,6 +68,8 @@ pub enum NoticeKind {
     CloseFailed,
     /// The game could not be deleted from the console.
     NotRemoved,
+    /// A save could not be deleted.
+    SaveNotDeleted,
     /// The disc chosen for the game could not go in the drive of its console.
     DiscNotChanged,
     /// logind could not put the console to sleep.
@@ -157,7 +159,9 @@ pub enum NoticeKind {
     WaitForDevice,
     /// The buttons of a controller are tested with no game open.
     CloseToTest,
-    /// Nor while one is closing.
+    /// The open game is removed once closed.
+    CloseFirst,
+    /// Neither can happen while the game is closing.
     GameClosing,
     /// The console cannot read the buttons of a controller.
     TestFailed,
@@ -221,6 +225,7 @@ impl NoticeKind {
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => Class::Info,
@@ -242,6 +247,7 @@ impl NoticeKind {
             | Self::Unresponsive
             | Self::CloseFailed
             | Self::NotRemoved
+            | Self::SaveNotDeleted
             | Self::DiscNotChanged
             | Self::SleepFailed
             | Self::RestartFailed
@@ -291,6 +297,7 @@ impl NoticeKind {
             | Self::DeviceConnecting
             | Self::WaitForDevice
             | Self::CloseToTest
+            | Self::CloseFirst
             | Self::GameClosing
             | Self::Charging(_)
             | Self::Charged => INFO_MS,

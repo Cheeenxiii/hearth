@@ -140,11 +140,13 @@ const STAGE_CONTROL_OFFSET: f64 = 32.0;
 const BUTTON_HEIGHT: f64 = 80.0;
 const BUTTON_STACK_WIDTH: f64 = 440.0;
 /// The sections of Settings on a console without network hardware: Display,
-/// Sound, Controllers, Language and region and System.
-pub const SETTINGS_SECTIONS: usize = 5;
+/// Sound, Controllers, Storage, Language and region and System.
+pub const SETTINGS_SECTIONS: usize = 6;
+/// The place of Storage among them.
+pub const STORAGE_SECTION: usize = 3;
 /// The place of Language and region among them.
-pub const REGION_SECTION: usize = 3;
-/// The place of Network, before it, on a console with that hardware.
+pub const REGION_SECTION: usize = 4;
+/// The place of Network, before Storage, on a console with that hardware.
 pub const NETWORK_SECTION: usize = 3;
 /// The rows of Language and region.
 const REGION_ROWS: usize = 5;
