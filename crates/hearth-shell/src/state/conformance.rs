@@ -6662,6 +6662,13 @@ fn step(
     {
         // It waited for the dialog to close.
         vec![Happening::Event(&["no-controller"])]
+    } else if symbol == Symbol::ControllerBack
+        && before.node == IDLE
+        && !next.shell.idle.is_idle()
+        && state.on_stack(NO_CONTROLLER)
+    {
+        // It ends the idle state, then the layer under it.
+        vec![Happening::Event(&["controller-connected"])]
     } else {
         // The result of a scan that has ended replaces Reading at once.
         outcome
