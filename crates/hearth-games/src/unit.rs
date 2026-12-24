@@ -145,6 +145,11 @@ impl RuntimePaths {
         format!("{}/game.sock", self.unit_dir(unit))
     }
 
+    /// Where an engine asks for the network of its program.
+    fn network_socket(&self) -> String {
+        format!("{}/hearth-app-network", self.runtime_dir)
+    }
+
     /// The image's socket for games, which gives them no microphone and no say over the outputs,
     /// in the place where a program looks for PipeWire.
     fn sound(&self) -> Bind {
@@ -244,6 +249,8 @@ pub(crate) struct UnitPlan<'a> {
     pub save_dir: &'a str,
     /// Whether the unit has the USB drives.
     pub drives: bool,
+    /// Whether its engine can ask for the console's network.
+    pub network: bool,
     pub paths: &'a RuntimePaths,
 }
 
@@ -293,6 +300,7 @@ impl UnitPlan<'_> {
                 Variant::from(
                     std::iter::once(bind(self.files))
                         .chain(self.drives.then(drives))
+                        .chain(self.network.then(resolver))
                         .collect::<Vec<_>>(),
                 ),
             ),
@@ -311,6 +319,7 @@ impl UnitPlan<'_> {
                     ]
                     .into_iter()
                     .chain(render_nodes.iter().map(|node| bind_optional(node)))
+                    .chain(self.network.then(|| bind(&self.paths.network_socket())))
                     .collect::<Vec<_>>(),
                 ),
             ),
@@ -337,6 +346,16 @@ pub const DRIVES_DIR: &str = "/run/hearth/drives";
 
 fn drives() -> Bind {
     (MOUNTS_DIR.to_owned(), DRIVES_DIR.to_owned(), false, MS_REC)
+}
+
+/// What a program with a network finds where `/etc/resolv.conf` leads.
+fn resolver() -> Bind {
+    (
+        "/usr/lib/hearth/program-resolv.conf".to_owned(),
+        "/run/systemd/resolve/stub-resolv.conf".to_owned(),
+        false,
+        MS_REC,
+    )
 }
 
 /// An entry of `BindPaths=`: its source, its place in the unit, whether it may be missing,
@@ -631,6 +650,7 @@ mod tests {
         content: String,
         save_dir: String,
         drives: bool,
+        network: bool,
     }
 
     impl Fixture {
@@ -646,6 +666,7 @@ mod tests {
                 content: "/games/a.gba".into(),
                 save_dir: "/saves/a".into(),
                 drives: false,
+                network: false,
             }
         }
 
@@ -663,6 +684,7 @@ mod tests {
                 files: &self.content,
                 save_dir: &self.save_dir,
                 drives: self.drives,
+                network: self.network,
                 paths: &self.paths,
             };
             Ok(plan.properties())
@@ -859,6 +881,28 @@ mod tests {
             elements(&fixture.properties()?, "BindReadOnlyPaths")?,
             [bind("/games/a.gba"), drives.into()]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_program_with_a_network_can_ask_for_it_and_finds_the_resolver() -> TestResult {
+        let mut fixture = Fixture::new();
+        let socket = bind("/run/user/1000/hearth-app-network");
+        assert!(!elements(&fixture.properties()?, "BindPaths")?.contains(&socket));
+        fixture.network = true;
+        let properties = fixture.properties()?;
+        assert!(elements(&properties, "BindPaths")?.contains(&socket));
+        let resolver = (
+            "/usr/lib/hearth/program-resolv.conf".to_owned(),
+            "/run/systemd/resolve/stub-resolv.conf".to_owned(),
+            false,
+            MS_REC,
+        );
+        assert_eq!(
+            elements(&properties, "BindReadOnlyPaths")?,
+            [bind("/games/a.gba"), resolver.into()]
+        );
+        assert_eq!(find(&properties, "PrivateNetwork")?, &Variant::from(true));
         Ok(())
     }
 
