@@ -50,7 +50,7 @@ Language models converge on the most frequent choices in their training data, so
 
 26. Is a platform name, logo, file format or emulation term visible outside the game's details, the platform filter, the import help and the exceptions listed in [experience.md](experience.md#principles)?
 27. Is there a file name, path, error code, process name or log line on screen, outside the exceptions listed in [experience.md](experience.md#principles)?
-28. Is there a cursor, a desktop-style window, a mouse-sized target or a hover state?
+28. Is there a cursor, a desktop-style window, a mouse-sized target or a hover state, outside the exception of [experience.md](experience.md#principles), principle 5?
 29. Can every element be reached with the D-pad, with focus visible by shape and not by colour alone?
 30. Does a destructive choice default to the safe button?
 31. Does HOME answer on this screen: a press goes home, a hold opens quick access?

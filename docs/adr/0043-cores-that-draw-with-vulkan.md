@@ -3,7 +3,7 @@
 Status: accepted (2026-12-23), amends [0040](0040-cores-that-draw-with-the-gpu.md)
 
 ## Context
-[0040](0040-cores-that-draw-with-the-gpu.md) gives a core that draws with the GPU a context of OpenGL ES, and left Vulkan to the consoles that need it (M10). The sources of the cores, read on 2026-12-23, show that OpenGL ES costs something before that:
+[0040](0040-cores-that-draw-with-the-gpu.md) gives a core that draws with the GPU a context of OpenGL ES, and left Vulkan to the consoles that need it (More consoles). The sources of the cores, read on 2026-12-23, show that OpenGL ES costs something before that:
 
 - **Logic operations.** The PSP, the Nintendo 3DS and the GameCube can combine a pixel with the one below it by a bitwise operation. OpenGL ES has no such operation. PPSSPP approximates it, and with more operations where the driver has `GL_EXT_shader_framebuffer_fetch`, which Mesa's driver for AMD does not list. Azahar draws five of the sixteen and reports the others as not implemented. Dolphin switches its support off. With Vulkan all three use the GPU's own operation, where the device has the `logicOp` feature. Which games show the difference is unverified.
 - **Cores without a renderer for OpenGL ES.** ParaLLEl-RDP (Nintendo 64) draws with Vulkan only. Cemu (Wii U) has Vulkan and OpenGL 4.5, and its libretro port says that the latter shows a black picture on Wayland.
@@ -36,7 +36,7 @@ A small program had Vulkan clear an exported image of 640x480 to a new colour 20
 - **Both renderers offered, or one chosen per game.** Twice the tests, and a setting the player cannot judge.
 
 ## Consequences
-- The work opens M10, after the beta: the host's side with a test core that draws with Vulkan, then the Nintendo 3DS and the PSP, then the new consoles. No code comes before.
+- The work opens "More consoles", after the beta: the host's side with a test core that draws with Vulkan, then the Nintendo 3DS and the PSP, then the new consoles. No code comes before.
 - The image needs the Vulkan loader and the drivers for AMD and Intel, which Windows games bring ([0032](0032-windows-games-through-proton.md)). CI needs Mesa's software Vulkan driver.
 - `hearth-emu` gains `ash`, the Rust bindings of Vulkan, and loads the loader at run time, for a core that asks for it only. A core that links against the loader is refused by `cargo xtask cores`, as today: libretro gives it the functions.
 - The semaphores need a test in the cloud before a console moves to Vulkan. Zink over Mesa's software Vulkan driver has both from Mesa 25.3 on, by Mesa's own table (unverified by a run); CI's Ubuntu has 25.2. If no driver in the cloud can run them, the wait on the CPU becomes the only path, rather than one that ships untested.

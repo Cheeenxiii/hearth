@@ -14,4 +14,4 @@ Autologin the `hearth` user on tty1 with `PAMName=`, giving a real logind sessio
 - Rejected alternatives: gamescope (single output, built around the Steam client, multi-screen status unverified); greetd (pointless without a login screen); a custom Smithay compositor (months before the first image).
 
 ## What would change it
-A labwc defect with dual screens or hot-plug in M4; the maturity of a custom compositor.
+A labwc defect with dual screens or hot-plug in "Breadth and dual screen"; the maturity of a custom compositor.

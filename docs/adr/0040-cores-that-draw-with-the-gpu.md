@@ -3,7 +3,7 @@
 Status: accepted (2026-12-22), amended by [0043](0043-cores-that-draw-with-vulkan.md): cores may draw with Vulkan too
 
 ## Context
-The cores of the first systems draw with the CPU and hand the host a picture in memory. From the PSP and the Nintendo 3DS on (M6), a system's own GPU is too much for that: the software renderers of PPSSPP and Azahar are the references their authors check against, not ones to play with (speed on real games unverified). libretro lets such a core ask for a rendering context (`SET_HW_RENDER`): the host creates the context and a framebuffer, and the core draws each frame into it.
+The cores of the first systems draw with the CPU and hand the host a picture in memory. From the PSP and the Nintendo 3DS on, a system's own GPU is too much for that: the software renderers of PPSSPP and Azahar are the references their authors check against, not ones to play with (speed on real games unverified). libretro lets such a core ask for a rendering context (`SET_HW_RENDER`): the host creates the context and a framebuffer, and the core draws each frame into it.
 
 `hearth-emu` draws with OpenGL ES 3 through EGL. The picture has to get from the core's context to the host's without passing through memory. EGL shares textures between two contexts only when both belong to the same client API: `eglCreateContext` with a `share_context` of another one is the error `EGL_BAD_CONTEXT` (EGL 1.5, 3.7.1), and OpenGL and OpenGL ES are two. Mesa accepts the pair all the same.
 
@@ -20,7 +20,7 @@ The cores of the first systems draw with the CPU and hand the host a picture in 
 - Drawing the host with OpenGL as well: every surface of the console uses OpenGL ES, and nothing else would gain from it.
 - Passing dma-bufs between the two contexts: specified across client APIs, but it brings formats, modifiers and explicit synchronisation to a single process that needs none of them.
 - Letting the core draw in the host's context: each would have to restore the state the other expects, on every frame.
-- Vulkan: a second graphics API for the host, while PPSSPP and Azahar support this one. The consoles of M10 that need it bring it, with a record of their own.
+- Vulkan: a second graphics API for the host, while PPSSPP and Azahar support this one. The consoles of "More consoles" that need it bring it, with a record of their own.
 
 ## Consequences
 - A core that supports only desktop OpenGL cannot enter without a build for OpenGL ES.

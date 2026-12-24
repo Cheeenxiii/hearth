@@ -1,6 +1,6 @@
 # 0052: Hearth offers its own apps, from a signed list
 
-Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which M7 brings. Nothing of it is built: it is part of M8.
+Status: accepted (2026-12-24). Amends [0036](0036-networkmanager-for-an-optional-network.md), under which a connected console asks nothing outside by itself, and [0041](0041-recipes.md), under which Hearth ships no source and no index is read in the background. Extends to apps the search for updates of the system, which "Network and wireless" brings. Nothing of it is built: it is part of "Developer mode and polish".
 
 ## Context
 The project makes apps of its own, in repositories of their own: a film client today, others later. Under 0041 a player would have to add a source to get them.
@@ -19,7 +19,7 @@ The project owner also decided that the console looks for updates periodically, 
 The list is a source in the format of 0041, with a signature.
 
 - **The image holds** its address, the public key and a copy of the list and its recipes, as they were when the image was built. So the page shows the apps on a console that never had a network, and says how to get them: online, or from a drive.
-- **Online**, it is in a repository of the project made for it, read at the latest release of that repository on GitHub, as M7 plans for the system. The programs are in the releases of their own repositories.
+- **Online**, it is in a repository of the project made for it, read at the latest release of that repository on GitHub, as "Network and wireless" plans for the system. The programs are in the releases of their own repositories.
 - **From a drive**, each release offers one archive to unpack on it, with the signed list, the recipe and its downloads. The shell takes a recipe of a drive as one of Hearth's when its SHA-256 is in a list with a good signature: the one it has, or the one beside it. The app then installs without a network, and without the warning of 0053. Any other recipe follows 0041.
 - **One origin.** An app of the list comes from the list, whatever carried it. The dialogs of 0041 for a recipe from a drive, about its saves or an older revision, do not apply: an older one is not installed.
 
@@ -34,7 +34,7 @@ The list is a source in the format of 0041, with a signature.
 - **The identity.** Every id of this list starts with `hearth-`, and no other may: those of recipes, of `[shared]` data and of player engines. A recipe or an engine from elsewhere that has or names one is refused: under 0041 it could have taken over the sign-ins of the app, or joined its data, after one dialog. A catalogue, a `builder` or a `from` elsewhere with the word "Hearth" in its name, whatever the case, is refused too. An author who tries a build of such an app gives it another id.
 
 ### Looking for updates
-- **One switch, one moment, one kind of notice**, those that M7 brings for the system, whose record settles the place of the switch, its first value and how often the console looks. When the console looks for the system, it also reads the list of Hearth's apps and the sources from which something is installed. It reads no other source.
+- **One switch, one moment, one kind of notice**, those that "Network and wireless" brings for the system, whose record settles the place of the switch, its first value and how often the console looks. When the console looks for the system, it also reads the list of Hearth's apps and the sources from which something is installed. It reads no other source.
 - **Nothing is downloaded or installed by itself.** The notice says that an app can be updated, or how many can, once for each version. The update is in the app's details, and becomes a [transfer](0051-one-place-to-add-games-and-apps.md#the-list-of-transfers) once accepted.
 - **With the switch off**, a source is read when the player opens its page, as in 0041.
 - **A source the player added learns more**: that this address looks regularly. The dialog that adds a source says that the console will read it from time to time while the switch is on. The requests still carry no identifier.
@@ -54,9 +54,9 @@ The list is a source in the format of 0041, with a signature.
 - **Offering the owner's catalogue the same way**: its programs are not reviewed by Hearth, which would then lead players to them.
 
 ## Consequences
-- M8 gains the list, its signature and its page, and carries them out before the sources of players, whose format they share. The scenario gives the test image a list signed with a key made for the run, as for [updates](0028-updates-and-installation-by-systemd.md), and a server of the harness. It installs an app of the tests from a drive and from a network, and refuses a list changed after its signature, an older one, and a recipe from elsewhere with a `hearth-` id.
+- "Developer mode and polish" gains the list, its signature and its page, and carries them out before the sources of players, whose format they share. The scenario gives the test image a list signed with a key made for the run, as for [updates](0028-updates-and-installation-by-systemd.md), and a server of the harness. It installs an app of the tests from a drive and from a network, and refuses a list changed after its signature, an older one, and a recipe from elsewhere with a `hearth-` id.
 - The release of an app needs its key, which the project owner makes, as that of the system. Until the image holds a first signed list, the row of the page "Add" is hidden, since it would lead to nothing.
-- A repository for the list is created with M8.
+- A repository for the list is created with "Developer mode and polish".
 
 ## What would change it
 A legal opinion or a claim against an app that the review let through; a second party whose apps the project would want to offer, which would need rules for code it does not write.
