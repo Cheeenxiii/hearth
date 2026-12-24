@@ -22,10 +22,11 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  scope:
-    name: Does it change the code?
+  rules:
+    # One job: together they take a minute, and each job waits for a runner of its own.
+    name: Rules of the repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read
@@ -33,22 +34,16 @@ jobs:
       code: ${{ steps.changes.outputs.related }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       # The shell's tests read the navigation graph, docs/design/navigation.toml.
-      - id: changes
+      - name: Does it change the code?
+        id: changes
         uses: ./.github/actions/changes
         with:
           unrelated: ^(docs/images|tools/navigation|LICENSES)/|\.md$|^REUSE\.toml$
-
-  reuse:
-    name: REUSE compliance and session links
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
       - name: No link to an agent's session
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -67,25 +62,28 @@ jobs:
             found=1
           fi
           exit "$found"
-      - uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5.0.0
-
-  navigation:
-    name: Navigation graph
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Check the graph against its schema and invariants
+      - name: Check the navigation graph against its schema and invariants
+        if: ${{ !cancelled() }}
         run: python3 -B tools/navigation/check.py docs/design/navigation.toml
-      - name: Check that the graph is the generator's output
+      - name: Check that the navigation graph is the generator's output
+        if: ${{ !cancelled() }}
         run: |
           python3 -B tools/navigation/gen.py "$RUNNER_TEMP/navigation.toml"
           diff -u docs/design/navigation.toml "$RUNNER_TEMP/navigation.toml"
+      - name: REUSE compliance
+        if: ${{ !cancelled() }}
+        uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5.0.0
+      - name: Dependency policy
+        if: ${{ !cancelled() && steps.changes.outputs.related == 'true' }}
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check bans licenses sources
 
   lint:
     name: Format and lint
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
+    needs: rules
+    # A broken rule does not hide what the tests say.
+    if: ${{ !cancelled() && needs.rules.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -105,8 +103,8 @@ jobs:
 
   tests:
     name: x86-64
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
+    needs: rules
+    if: ${{ !cancelled() && needs.rules.outputs.code == 'true' }}
     uses: ./.github/workflows/tests.yml
     with:
       runner: ubuntu-24.04
@@ -114,8 +112,8 @@ jobs:
 
   games-systemd:
     name: Game units under a systemd user manager
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
+    needs: rules
+    if: ${{ !cancelled() && needs.rules.outputs.code == 'true' }}
     # PrivatePIDs= needs systemd 257 or later.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -152,18 +150,6 @@ jobs:
           systemctl --version
           journalctl --user --no-pager --since=-30min --unit='hearth-game-*'
 
-  dependencies:
-    name: Dependency policy
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          command: check bans licenses sources
-
   advisories:
     name: Security advisories
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -179,13 +165,13 @@ jobs:
     name: Checks
     # A cancelled run fails the check too, without waiting for a runner to say so.
     if: ${{ !cancelled() }}
-    needs: [scope, reuse, navigation, lint, tests, games-systemd, dependencies]
+    needs: [rules, lint, tests, games-systemd]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Everything the change needs passed
         env:
-          CODE: ${{ needs.scope.outputs.code }}
+          CODE: ${{ needs.rules.outputs.code }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           SKIPPED: ${{ contains(needs.*.result, 'skipped') }}
         run: |

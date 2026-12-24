@@ -69,7 +69,9 @@ cargo xtask installer             # the installation medium, from the built imag
 1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
 2. **Ready for review:** the shell captures of `image`, unless only documentation or tools change, once the review is done, `CI` is green and the PR is marked ready, and again on each push from then on: put fixes together in one push.
 3. **In the merge queue:** the same checks again, on `main` with the PRs ahead and this one. If the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), also the image and every scenario.
-4. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else joins the queue until the change that caused it is fixed or reverted.
+4. **On main, twice a day:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else joins the queue until the change that caused it is fixed or reverted.
+
+Runners are scarce, and all the repositories of the organization share them: it can get as few as five at a time (ADR 0033). Test on your machine what it can run, push once for several fixes, and start by hand only the runs that these rules ask for. In a workflow, a check of a few seconds is a step of an existing job, not a job.
 
 `main` only moves through the queue. Once `Checks` and `Ready to merge` are green on the last commit of a PR, add it:
 
@@ -83,15 +85,15 @@ The queue tests several PRs at once and merges them in order. One that fails lea
 
 A PR that changes the boot, the partitions, updates or a scenario, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch: a failure there holds up nobody.
 
-`ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
+`ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and every night on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
 
-Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, the Arch snapshot or a libretro core, run both by hand on `main`, or every run compiles everything until the night.
+The runs of `image` on `main` twice a day, and that of `CI` every night, save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, the Arch snapshot or a libretro core, run both by hand on `main`, or every run compiles everything until the next scheduled ones.
 
 While `main` fails, one PR repairs or reverts, with the label `urgent`, and nobody else pushes or adds a PR to the queue until it is in. Those already there are tested on the broken `main`, so they leave the queue if they need what it broke.
 
 - It passes the same checks as any PR. The project owner can move it to the front of the queue on GitHub's website.
 - If one of its jobs waits for a runner, its author cancels the runs of other PRs, and notes which. Never those of the queue, nor those of `main` unless they cannot pass.
-- Once it is merged, the cancelled runs are run again, and the PRs that left the queue are added again.
+- Once it is merged, its author starts `image` by hand on `main`, which closes the issue if it passes. The cancelled runs are run again, and the PRs that left the queue are added again.
 
 ## Post-mortem rules
 

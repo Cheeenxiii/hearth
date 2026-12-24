@@ -7,11 +7,12 @@
 name: ARM
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: [docs/images/**, tools/navigation/**, LICENSES/**, "**.md", REUSE.toml]
+  # On main, where the caches that every branch finds are saved.
+  schedule:
+    - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:

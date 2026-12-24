@@ -42,13 +42,22 @@ The repository now belongs to an organization, so it has [GitHub's merge queue](
 - **A PR is tested on `main` with those ahead of it,** and that commit is the one `main` moves to. Several are tested at the same time.
 - **A PR that changes the image waits for every scenario,** not only the first eight, and only in the queue. Before it, a ready PR gets the fast checks and the shell captures. The paths that decide are the same.
 - **The job that compiled every ready PR with `main` is gone,** and so are the fast checks after a merge, which would test the same commit again.
-- **Snapshots of `main` stay as they are:** they cover what the other PRs change in the assembled image.
+- **Snapshots of `main` still cover what the other PRs change** in the assembled image.
 
 The rule of `main` on GitHub sets the queue, and two of its settings are part of this decision:
 
 - **Every entry must pass, not only the last of a group** (`ALLGREEN`). Each is compared with the one ahead to decide whether it needs the image, so a documentation PR behind a failed image PR would otherwise carry it into `main`.
 - **A check has 240 minutes to answer.** The time limits of the jobs in a row add up to 145, and they may wait for a runner. An entry that runs out of time leaves the queue.
 
-Three entries are tested at the same time, for the 20 jobs of the free plan.
+Three entries are tested at the same time.
 
 A scenario that a PR breaks now shows after it joined the queue, where it delays those behind it, and GitHub does not stop the runs that this makes useless. A PR that is likely to break one therefore runs them by hand first.
+
+## Amended (2026-12-24): few runners
+GitHub documents [20 concurrent jobs](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners) for the free plan. The repositories had them while a user owned them. From the minute they belonged to the organization, five jobs ran at a time, with up to 43 waiting, then more by degrees, up to nine 40 minutes later. GitHub reported no incident and none of the workflows limits itself. [Another organization](https://github.com/devantler-tech/monorepo/issues/5520) had four or five at a time for most of 2026-12-20, then all of them again, without finding why. The pipeline must do with five when it happens:
+
+- **Snapshots of `main` are taken twice a day** and by hand, no longer at each merge. One takes about 130 minutes of runners, and there were 63 merges in a day. The queue has already played every scenario for the PRs most likely to break one. A defect that only a snapshot shows is found up to half a day later, among more PRs.
+- **What takes seconds shares a job.** Each job waits for a runner of its own, so the rules of the repository are one job instead of four, the game host is tested in the job of the cores, and the copy to GitLab is one job for the four repositories.
+- **Two sizes of the shell captures share a job,** which compiles the shell once for both. Four jobs of ten minutes become two of about seventeen.
+
+A PR now takes nine jobs for its checks and its captures instead of fifteen, without the two that only gather the results. Once 20 runners are back for good, and the queue does not wait for them, `image` can run after each merge again: its `push` trigger on `main` comes back, and `rust-cache` leaves those runs out of the ones that save.
