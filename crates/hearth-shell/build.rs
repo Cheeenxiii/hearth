@@ -170,6 +170,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .cpp_file("cpp/home_window.cpp")
         .cpp_file("cpp/language.h")
         .cpp_file("cpp/language.cpp")
+        .cpp_file("cpp/library_tab.h")
+        .cpp_file("cpp/library_tab.cpp")
         .cpp_file("cpp/shell_host.h")
         .cpp_file("cpp/shell_host.cpp")
         .cpp_file("cpp/time_zone.h")
