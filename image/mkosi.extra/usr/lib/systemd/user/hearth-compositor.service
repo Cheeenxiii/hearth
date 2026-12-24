@@ -3,6 +3,7 @@ Description=Hearth compositor
 PartOf=hearth-session.target
 After=graphical-session-pre.target
 Before=graphical-session.target
+Wants=hearth-machine.service
 # A failure is restarted within the session, whatever the session has started
 # by then. Repeated ones end the user manager and the session with it;
 # hearth-session.service then starts a fresh one. The limit is below the

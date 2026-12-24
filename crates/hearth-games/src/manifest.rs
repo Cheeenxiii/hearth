@@ -98,6 +98,7 @@ pub(crate) enum Arg {
     FillScreen,
     Vibration,
     Installed,
+    GpuPower,
 }
 
 /// One argument of the command line that installs a game.
@@ -157,6 +158,7 @@ impl Arg {
             "{fill_screen}" => Self::FillScreen,
             "{vibration}" => Self::Vibration,
             "{installed}" => Self::Installed,
+            "{gpu_power}" => Self::GpuPower,
             _ if is_placeholder(&arg) => return Err(ManifestError::UnknownPlaceholder(arg)),
             _ => Self::Literal(arg),
         })
@@ -174,6 +176,8 @@ pub(crate) struct Placeholders<'a> {
     pub save_dir: &'a str,
     pub picture: PictureSettings,
     pub vibration: bool,
+    /// In billions of operations a second, if it is known.
+    pub gpu_power: Option<u32>,
 }
 
 /// How the game's pixels are drawn.
@@ -419,6 +423,9 @@ impl Engine {
             Arg::FillScreen => values.picture.fill_screen.to_string(),
             Arg::Vibration => values.vibration.to_string(),
             Arg::Installed => values.installed.to_string(),
+            Arg::GpuPower => values
+                .gpu_power
+                .map_or_else(|| "unknown".to_owned(), |power| power.to_string()),
         });
         std::iter::once(self.program.clone()).chain(args).collect()
     }
@@ -655,6 +662,7 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(
             command,
@@ -726,6 +734,7 @@ exec = [
             save_dir: "/saves/a",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(
             command,
@@ -762,6 +771,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(
             command,
@@ -973,6 +983,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(command, ["/bin/e", "--x={content}", "/g.gba"]);
         Ok(())
@@ -992,6 +1003,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/saves/x",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(
             command,
@@ -1014,6 +1026,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(defaults, ["/bin/e", "sharp", "black", "false"]);
         let chosen = PictureSettings {
@@ -1029,8 +1042,31 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: chosen,
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(command, ["/bin/e", "soft", "blurred", "true"]);
+        Ok(())
+    }
+
+    #[test]
+    fn command_substitutes_the_power_of_the_gpu() -> TestResult {
+        let engine = Engine::parse(
+            "e",
+            "systems = [\"psp\"]\nexec = [\"/bin/e\", \"{gpu_power}\"]\n",
+        )?;
+        for (gpu_power, argument) in [(Some(1638), "1638"), (None, "unknown")] {
+            let command = engine.command(&Placeholders {
+                system: SystemId::Psp,
+                content: "/g",
+                files: "/g",
+                installed: false,
+                save_dir: "/s",
+                picture: PictureSettings::default(),
+                vibration: true,
+                gpu_power,
+            });
+            assert_eq!(command, ["/bin/e", argument]);
+        }
         Ok(())
     }
 
@@ -1048,6 +1084,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         });
         assert_eq!(on, ["/bin/e", "--vibration", "true"]);
         let off = engine.command(&Placeholders {
@@ -1058,6 +1095,7 @@ exec = ["/usr/bin/hearth-emu", "--core", "/usr/lib/libretro/mgba_libretro.so", "
             save_dir: "/s",
             picture: PictureSettings::default(),
             vibration: false,
+            gpu_power: None,
         });
         assert_eq!(off, ["/bin/e", "--vibration", "false"]);
         Ok(())

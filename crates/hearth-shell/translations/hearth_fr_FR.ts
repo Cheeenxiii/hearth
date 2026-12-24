@@ -31,6 +31,50 @@
     </message>
 </context>
 <context>
+    <name>AddView</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Transfers</source>
+        <extracomment>A row of the page &quot;Add&quot;: opens the list of what is being copied to the console.</extracomment>
+        <translation>Transferts</translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <translation>Clé USB</translation>
+    </message>
+    <message>
+        <source>No new games</source>
+        <translation>Aucun nouveau jeu</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln new games</source>
+        <translation>
+            <numerusform>%Ln&#xa0;nouveau jeu</numerusform>
+            <numerusform>%Ln&#xa0;nouveaux jeux</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <extracomment>The title of the page that brings games to the console.</extracomment>
+        <translation>Ajouter</translation>
+    </message>
+    <message>
+        <source>Keep the USB drive connected until the end. You can go back home and play while games are copied.</source>
+        <translation>Laissez la clé USB branchée jusqu’à la fin. Vous pouvez revenir à l’accueil et jouer pendant la copie.</translation>
+    </message>
+    <message>
+        <source>Choose where your games come from.</source>
+        <translation>Choisissez d’où viennent vos jeux.</translation>
+    </message>
+</context>
+<context>
     <name>AvatarGrid</name>
     <message>
         <source>Cubes</source>
@@ -729,12 +773,12 @@
         <translation>Sur un ordinateur, formatez la clé en exFAT ou en FAT32.</translation>
     </message>
     <message>
-        <source>Plug the drive into the console and choose Import.</source>
-        <translation>Branchez la clé sur la console et choisissez Importer.</translation>
-    </message>
-    <message>
         <source>Copy your games anywhere on the drive.</source>
         <translation>Copiez vos jeux n’importe où sur la clé.</translation>
+    </message>
+    <message>
+        <source>Plug the drive into the console.</source>
+        <translation>Branchez la clé sur la console.</translation>
     </message>
 </context>
 <context>
@@ -915,11 +959,6 @@
         <source>%L1 % · %2 of %3</source>
         <extracomment>Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.</extracomment>
         <translation>%L1&#xa0;% · %2 sur %3</translation>
-    </message>
-    <message>
-        <source>About %1</source>
-        <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
-        <translation>Environ %1</translation>
     </message>
     <message>
         <source>Already on the console</source>
@@ -1377,14 +1416,14 @@
         <translation>Paramètres</translation>
     </message>
     <message>
-        <source>Import</source>
-        <extracomment>A button of home: opens the import of games from a USB drive.</extracomment>
-        <translation>Importer</translation>
-    </message>
-    <message>
         <source>Power</source>
         <extracomment>The button that opens the menu to sleep, restart or power off.</extracomment>
         <translation>Alimentation</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <extracomment>A button of home: opens the page that brings games to the console.</extracomment>
+        <translation>Ajouter</translation>
     </message>
 </context>
 <context>
@@ -2550,6 +2589,11 @@
         <source>The controller&apos;s buttons can&apos;t be tested right now</source>
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
     </message>
+    <message>
+        <source>About %1</source>
+        <extracomment>Time left; %1 is a length of time, such as &quot;12 min&quot;.</extracomment>
+        <translation>Environ %1</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -2570,6 +2614,18 @@
     <message>
         <source>Time zone</source>
         <translation>Fuseau horaire</translation>
+    </message>
+</context>
+<context>
+    <name>TransferRow</name>
+    <message>
+        <source>USB drive “%1”</source>
+        <extracomment>Where a transfer comes from: %1 is the name of the USB drive.</extracomment>
+        <translation>Clé USB «&#xa0;%1&#xa0;»</translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <translation>Clé USB</translation>
     </message>
 </context>
 <context>

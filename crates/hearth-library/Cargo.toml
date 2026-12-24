@@ -11,6 +11,7 @@ publish.workspace = true
 chd = { version = "0.4", default-features = false, features = ["std", "cd_full", "verify_block_crc"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 hearth-games = { path = "../hearth-games" }
+hearth-recipe = { path = "../hearth-recipe" }
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
