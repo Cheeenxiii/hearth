@@ -33,14 +33,12 @@ struct Files {
 impl Files {
     /// What the game wrote beside its program.
     fn picture(&self) -> PathBuf {
-        self.save_dir.join("game/picture")
+        hearth_test_save::windows_picture(&self.save_dir)
     }
 
     /// What the game wrote in the directory Windows gives programs for their data.
     fn data(&self, name: &str) -> PathBuf {
-        self.save_dir
-            .join("environment/drive_c/users/steamuser/AppData/Roaming/Hearth Test")
-            .join(name)
+        hearth_test_save::windows_data(&self.save_dir, name)
     }
 
     /// How long the game has played, in its own ticks.

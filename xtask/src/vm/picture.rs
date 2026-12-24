@@ -40,10 +40,10 @@ const HELD_BUTTON_SHARE: usize = 3;
 const COLOUR_STEP: u8 = 8;
 
 const BLACK: Colour = [0; 3];
+const WHITE: Colour = [0xff; 3];
 
 /// Ground of the lower screen of the two-screen test game.
 const LOWER_SCREEN_GROUND: Colour = [0, 0, 0x42];
-const WHITE: Colour = [0xff; 3];
 
 /// The compositor's background, `bgBase` of the design system.
 const BG_BASE: Colour = [0x10, 0x11, 0x13];
@@ -101,6 +101,8 @@ pub enum Content {
     Screen,
     /// The test game, upright. The upper screen of the two-screen one is like it.
     Game,
+    /// The Windows test game, which is white and as wide as a 16:9 output.
+    WindowsGame,
     /// One line of text in the middle of the background.
     Sentence,
     /// The lower screen of the two-screen test game, upright.
@@ -149,7 +151,11 @@ impl Content {
             && name.is_none_or(|name| name == GAME_PICTURE)
             && expected_primary(outputs) == Some(output)
         {
-            Self::Game
+            if scenario == Scenario::WindowsGame {
+                Self::WindowsGame
+            } else {
+                Self::Game
+            }
         } else {
             Self::Screen
         }
@@ -295,6 +301,10 @@ impl Picture {
                 "it is not the compositor's background alone",
             ),
             Content::Screen => (self.flat_colour().is_none(), "it is a single colour"),
+            Content::WindowsGame => (
+                self.flat_colour().is_some_and(|flat| !differ(flat, WHITE)),
+                "it does not show the Windows test game alone",
+            ),
             Content::Game => (self.shows_game(), "it does not show the test game upright"),
             Content::Sentence => (
                 self.shows_sentence(),
@@ -570,6 +580,7 @@ mod tests {
             Content::Background,
             Content::Screen,
             Content::Game,
+            Content::WindowsGame,
             Content::Sentence,
             Content::LowerScreen { held: false },
             Content::LowerScreen { held: true },
@@ -587,6 +598,10 @@ mod tests {
         assert_eq!(
             accepted(&upright([0x10, 0x11, 0x13], &[])),
             [Content::Background]
+        );
+        assert_eq!(
+            accepted(&upright(WHITE, &[])),
+            [Content::Background, Content::WindowsGame]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);
         assert_eq!(accepted(&quick_access()), [Content::Screen]);
@@ -773,6 +788,10 @@ mod tests {
         assert_eq!(
             contents(Scenario::RoundTrips, &docked[..1], Some("home")),
             [Content::Screen]
+        );
+        assert_eq!(
+            contents(Scenario::WindowsGame, &docked, None),
+            [Content::Off, Content::WindowsGame]
         );
         assert_eq!(
             contents(Scenario::Games, &docked, None),

@@ -31,7 +31,7 @@ pub fn run() -> Result<()> {
             ])
             .arg(&output)
             .arg(root.join(SOURCE))
-            .arg("-lws2_32"),
+            .args(["-lws2_32", "-lwinmm", "-lxinput1_4"]),
     )?;
     println!("Windows test game: {}", output.display());
     Ok(())
