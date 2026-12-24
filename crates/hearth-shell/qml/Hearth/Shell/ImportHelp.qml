@@ -19,7 +19,7 @@ StageTemplate {
         spacing: root.metrics.space5
 
         Repeater {
-            model: [qsTr("On a computer, format the drive as exFAT or FAT32."), qsTr("Copy your games anywhere on the drive."), qsTr("Plug the drive into the console, then choose Add on home.")]
+            model: [qsTr("On a computer, format the drive as exFAT or FAT32."), qsTr("Copy your games anywhere on the drive."), qsTr("Plug the drive into the console.")]
 
             delegate: Row {
                 id: row

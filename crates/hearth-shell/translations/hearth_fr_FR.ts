@@ -777,8 +777,8 @@
         <translation>Copiez vos jeux n’importe où sur la clé.</translation>
     </message>
     <message>
-        <source>Plug the drive into the console, then choose Add on home.</source>
-        <translation>Branchez la clé sur la console, puis, sur l’accueil, choisissez Ajouter.</translation>
+        <source>Plug the drive into the console.</source>
+        <translation>Branchez la clé sur la console.</translation>
     </message>
 </context>
 <context>

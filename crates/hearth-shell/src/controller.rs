@@ -2867,10 +2867,10 @@ impl View {
     }
 
     /// This view as it follows `before`: what a menu, an options panel, a
-    /// dialog, a profile's page, the page "Add", the Import screen, the critical battery
-    /// dialog, the no-controller layer or the level indicator shows stands from
-    /// its end until the next one, since it is still fading out; and so does what
-    /// text entry asks for.
+    /// dialog, a profile's page, the page "Add", the Import screen, the critical
+    /// battery dialog, the no-controller layer or the level indicator shows
+    /// stands from its end until the next one, since it is still fading out; and
+    /// so does what text entry asks for.
     fn after(mut self, before: &Self) -> Self {
         if self.dialog_target < 0 {
             self.dialog_target = before.dialog_target;

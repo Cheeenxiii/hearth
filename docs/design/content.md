@@ -150,7 +150,7 @@ Entry point: Home > Add (system row). Title "Add", body "Choose where your games
 | Row | Shown | Value | Opens |
 |---|---|---|---|
 | Transfers, icon `download-simple` `caret-right` | While a copy runs | The share copied ("42 %") | [Transfers](#transfers) |
-| USB drive, icon `usb` `caret-right` | Always | "<n> new games" or "No new games" once the drives are read; nothing without a drive | [Import](#import), in the state the drives lead to |
+| USB drive, icon `usb` `caret-right` | Always | "<n> new games" or "No new games" once the drives are read, those that cannot be read aside; nothing without a readable drive, nor while a copy runs | [Import](#import), in the state the drives lead to |
 
 Hints: B Back, A Choose. When the copy ends while the page shows, the row Transfers goes, and the focus on it moves to USB drive.
 
@@ -228,7 +228,7 @@ T4 Stage, title "Prepare a USB drive", opened by "How to prepare the drive" here
 
 1. "On a computer, format the drive as exFAT or FAT32." (unverified: the list depends on the filesystems the image's udisks2 and kernel mount; NTFS and ext4 likely.)
 2. "Copy your games anywhere on the drive."
-3. "Plug the drive into the console, then choose Add on home."
+3. "Plug the drive into the console."
 
 Hints: B Back.
 

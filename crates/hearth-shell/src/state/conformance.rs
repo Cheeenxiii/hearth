@@ -21,11 +21,12 @@
 //! in any number: the combinations of a session, the order of the recent
 //! row and the focus have no practical bound. The displays, which change the
 //! rows of quick access, home's system row with the Settings screen it
-//! opens, the USB drives with the page "Add" and the Import screen, those that hold an update
-//! with the System update stage, home's profile button with the Profiles
-//! screen, the options of a game, the first boot, the installer, a critical
-//! battery, the idle timers, over Profiles and "Who's playing?" too, and the
-//! controllers that go and come back each have walks of their own.
+//! opens, the USB drives with the page "Add" and the Import screen, those
+//! that hold an update with the System update stage, home's profile button
+//! with the Profiles screen, the options of a game, the first boot, the
+//! installer, a critical battery, the idle timers, over Profiles and "Who's
+//! playing?" too, and the controllers that go and come back each have walks of
+//! their own.
 //!
 //! What the graph has and the shell does not is told apart by its kind:
 //! elements in [`GAPS`], buttons in [`BUTTON_GAPS`]; whole nodes, such as the

@@ -325,7 +325,7 @@ Item {
                             "tnum": 1
                         }
                         //: Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.
-                        text: qsTr("%L1 % · %2 of %3").arg(Math.floor(100 * bar.share)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
+                        text: qsTr("%L1 % · %2 of %3").arg(Strings.wholePercent(root.shell.importCopiedBytes, root.shell.importTotalBytes)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
                     }
 
                     UiText {

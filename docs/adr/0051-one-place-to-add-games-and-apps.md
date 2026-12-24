@@ -28,7 +28,7 @@ The button "Import" of Home's system row becomes "Add" and opens one page, a lis
 - **Player engines** and the files imported for them stay in developer mode and its settings: they maintain an engine, and are not something to play. While it is off, no page mentions them, and an entry of one below is hidden and stopped. It comes back with the mode; until then its files count as free space, and what needs the room deletes them, as 0031 does for a copy that is kept.
 - **Setting up stays in Settings**: pairing a console, turning a store on, developer mode. This page has rows that lead there and never a control ([one place per setting](../design/experience.md#principles)). Catalogues have no other place than this one.
 - **What is on the console is managed where it is**: a game or an app is updated and removed from its details, in the library. There is no separate manager of apps.
-- **Focus** starts on "USB drive" when a drive with new games is connected, otherwise on the first row. The first boot and Settings > Games > "Import games" keep their own way in, straight to the import.
+- **Focus** starts on "USB drive" when a drive with new games is connected and none is being copied from, otherwise on the first row. The first boot and Settings > Games > "Import games" keep their own way in, straight to the import.
 
 Whatever the origin, what arrives goes through the checks of a USB import and the same moves into the library, and appears on home once it is whole. The games of a paired computer are the exception: nothing of them is copied.
 

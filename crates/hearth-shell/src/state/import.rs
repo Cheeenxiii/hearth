@@ -402,11 +402,12 @@ impl Import {
         self.drives.iter().map(Source::new_games).sum()
     }
 
-    /// The same, once every drive was read; none without a drive, nor while an
-    /// import takes some of them.
+    /// The same, once no drive is being read; none when no drive could be read,
+    /// nor while an import takes some of them.
     pub fn counted_new_games(&self) -> Option<usize> {
-        let read = |source: &Source| matches!(source.scan, Scan::Ended(_));
-        let known = !self.drives.is_empty() && self.drives.iter().all(read);
+        let scans = || self.drives.iter().map(|source| &source.scan);
+        let known = scans().any(|scan| matches!(scan, Scan::Ended(_)))
+            && !scans().any(|scan| matches!(scan, Scan::Running { .. }));
         (known && self.copying.is_none()).then(|| self.new_games())
     }
 

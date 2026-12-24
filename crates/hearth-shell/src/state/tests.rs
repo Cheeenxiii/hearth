@@ -4737,6 +4737,22 @@ fn the_transfers_show_while_games_are_copied() -> ImportResult {
 }
 
 #[test]
+fn the_new_games_are_counted_once_no_drive_is_being_read() -> ImportResult {
+    let games = found(&[Finding::new("One"), Finding::new("Two")])?;
+    let mut console = Console::new(0)?;
+    let counted = |console: &Console| console.shell.import().counted_new_games();
+    assert_eq!(counted(&console), None);
+    console.drives(&[1, 2]);
+    console.scanned(2, None);
+    assert_eq!(counted(&console), None, "one is still being read");
+    console.scanned(1, Some(&games));
+    assert_eq!(counted(&console), Some(2), "the other cannot be read");
+    console.drives(&[2]);
+    assert_eq!(counted(&console), None);
+    Ok(())
+}
+
+#[test]
 fn an_import_opened_from_the_transfers_shows_its_end_over_the_page() -> ImportResult {
     let games = found(&[Finding::new("One")])?;
     let mut console = Console::new(3)?;

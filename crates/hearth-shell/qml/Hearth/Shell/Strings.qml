@@ -68,9 +68,14 @@ QtObject {
         return units[unit].arg(value.toLocaleString(Qt.locale(), "f", decimals));
     }
 
+    // 100 only once all is done.
+    function wholePercent(done, total) {
+        return total > 0 ? Math.floor(100 * done / total) : 0;
+    }
+
     // How much of a transfer is done.
     function share(done, total) {
-        return percent(total > 0 ? Math.floor(100 * done / total) : 0);
+        return percent(wholePercent(done, total));
     }
 
     function timeLeft(seconds) {
