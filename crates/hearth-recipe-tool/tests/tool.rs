@@ -135,3 +135,61 @@ fn an_index_is_not_written_for_recipes_it_cannot_list() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn an_index_that_is_refused_leaves_the_last_one_whole() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let output = dir.path().join("out");
+    assert!(
+        index(dir.path(), "example-films", "Example", None)?
+            .status
+            .success()
+    );
+    let files = || -> std::io::Result<Vec<_>> {
+        let mut files = Vec::new();
+        for entry in fs::read_dir(&output)? {
+            let path = entry?.path();
+            files.push((fs::read(&path)?, path));
+        }
+        files.sort();
+        Ok(files)
+    };
+    let before = files()?;
+    assert_eq!(before.len(), 2);
+
+    let changed = dir.path().join("example-films");
+    write(&changed, &APP.replace("revision = 1", "revision = 2"))?;
+    let wrong = dir.path().join("example-other");
+    write(&wrong, APP)?;
+    for (name, recipes) in [
+        ("Example", vec![&changed, &wrong]),
+        ("Hearth", vec![&changed]),
+    ] {
+        let listed = Command::new(env!("CARGO_BIN_EXE_hearth-recipe"))
+            .args(["index", "--name", name, "--output"])
+            .arg(&output)
+            .args(recipes)
+            .output()?;
+        assert!(!listed.status.success(), "{listed:?}");
+        assert_eq!(files()?, before);
+    }
+    Ok(())
+}
+
+#[test]
+fn hearths_own_apps_share_data_under_an_id_of_hearths() -> TestResult {
+    for (shared, is_listed) in [("films", false), ("hearth-films", true)] {
+        let dir = tempfile::tempdir()?;
+        let recipe = dir.path().join("hearth-films");
+        let text = APP.replace("example-films", "hearth-films");
+        let place =
+            format!("[shared]\nid = \"{shared}\"\ntitle = \"Films\"\nplace = \"home/films\"\n");
+        write(&recipe, &format!("{text}\n{place}"))?;
+        let listed = Command::new(env!("CARGO_BIN_EXE_hearth-recipe"))
+            .args(["index", "--name", "Hearth", "--number", "1", "--output"])
+            .args([&dir.path().join("out"), &recipe])
+            .output()?;
+        assert_eq!(listed.status.success(), is_listed, "{listed:?}");
+    }
+    Ok(())
+}

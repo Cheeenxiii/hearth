@@ -34,7 +34,7 @@ Each `[[recipe]]` has:
 
 | Key | Meaning |
 |---|---|
-| `id`, `title`, `type`, `revision` | Those of the recipe. No two have the same `id`. |
+| `id`, `title`, `type`, `revision` | Those of the recipe. No two have the same `id`. Engines join games and apps once recipes describe them. |
 | `file` | The path of its file, from the directory of the index. |
 | `size`, `sha256` | The size of that file in bytes, and its SHA-256. |
 

@@ -92,6 +92,8 @@ fn an_index_that_breaks_the_format_is_refused() {
         Index::parse(&changed(CATALOGUE, "format = 1", "format = 2")),
         Err(RecipeError::NewerFormat(2))
     );
+    let long = format!("{CATALOGUE}#{}", "x".repeat(1024 * 1024));
+    assert!(matches!(Index::parse(&long), Err(RecipeError::Invalid(_))));
     for (from, to) in [
         ("format = 1", ""),
         ("\"Example recipes\"", "\" \""),

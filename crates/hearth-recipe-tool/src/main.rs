@@ -16,6 +16,7 @@ use hearth_library::{RECIPE_EXTENSION, read_recipe};
 use hearth_recipe::{INDEX, Index, Kind, Recipe, Text};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
+use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -57,38 +58,60 @@ enum Command {
 }
 
 fn main() -> Result<ExitCode> {
-    let packed = match Arguments::parse().command {
-        Command::Check { recipes } => pack_all(&recipes, None, false)?,
-        Command::Pack { output, recipes } => pack_all(&recipes, Some(&output), false)?,
+    let is_packed = match Arguments::parse().command {
+        Command::Check { recipes } => {
+            let temporary = tempfile::tempdir()?;
+            pack_all(&recipes, temporary.path(), false)?.is_some()
+        }
+        Command::Pack { output, recipes } => {
+            let temporary = temporary_in(&output)?;
+            let packed = pack_all(&recipes, temporary.path(), false)?;
+            if let Some(packed) = &packed {
+                publish(packed, temporary.path(), &output)?;
+            }
+            packed.is_some()
+        }
         Command::Index {
             name,
             number,
             output,
             recipes,
         } => {
-            let listed = pack_all(&recipes, Some(&output), number.is_some())?;
-            if let Some(listed) = &listed {
-                write_index(name, number, listed, &output)?;
+            let temporary = temporary_in(&output)?;
+            let packed = pack_all(&recipes, temporary.path(), number.is_some())?;
+            if let Some(packed) = &packed {
+                let index = temporary.path().join(INDEX);
+                fs::write(&index, index_text(name, number, packed)?)?;
+                // The index comes last, once the files it lists are there.
+                publish(packed, temporary.path(), &output)?;
+                fs::rename(index, output.join(INDEX))?;
             }
-            listed
+            packed.is_some()
         }
     };
-    Ok(match packed {
-        Some(_) => ExitCode::SUCCESS,
-        None => ExitCode::FAILURE,
+    Ok(if is_packed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     })
 }
 
-/// Writes the file of each recipe into `output`, or nowhere without one, and says how each
-/// went. Gives them all, or nothing if one of them is refused.
-fn pack_all(
-    recipes: &[PathBuf],
-    output: Option<&Path>,
-    are_hearths: bool,
-) -> Result<Option<Vec<Listed>>> {
-    if let Some(output) = output {
-        fs::create_dir_all(output).with_context(|| output.display().to_string())?;
+/// A directory from which files move to `output` in one step.
+fn temporary_in(output: &Path) -> Result<TempDir> {
+    fs::create_dir_all(output).with_context(|| output.display().to_string())?;
+    Ok(tempfile::tempdir_in(output)?)
+}
+
+fn publish(packed: &[Listed], temporary: &Path, output: &Path) -> Result<()> {
+    for recipe in packed {
+        fs::rename(temporary.join(&recipe.file), output.join(&recipe.file))?;
     }
+    Ok(())
+}
+
+/// Writes the file of each recipe into `output`, and says how each went. Gives them all, or
+/// nothing if one of them is refused.
+fn pack_all(recipes: &[PathBuf], output: &Path, are_hearths: bool) -> Result<Option<Vec<Listed>>> {
     let mut packed = Some(Vec::new());
     for recipe in recipes {
         match pack(recipe, output, are_hearths) {
@@ -107,34 +130,34 @@ fn pack_all(
     Ok(packed)
 }
 
-/// Writes the file of the recipe in `directory` into `output`, or nowhere without one, if
-/// Hearth reads it. Only one of Hearth's own may bear its name.
-fn pack(directory: &Path, output: Option<&Path>, is_hearths: bool) -> Result<Listed> {
+/// Writes the file of the recipe in `directory` into `output`, if Hearth reads it. One of
+/// Hearth's own has its ids, and no other bears its name.
+fn pack(directory: &Path, output: &Path, is_hearths: bool) -> Result<Listed> {
     let mut files = Vec::new();
     list(directory, directory, &mut files)?;
-    let temporary = match output {
-        Some(output) => tempfile::tempdir_in(output)?,
-        None => tempfile::tempdir()?,
-    };
-    let packed = temporary.path().join("packed");
+    let name = directory.canonicalize()?;
+    let name = name
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("the name of the directory is not UTF-8")?;
+    let packed = output.join(format!("{name}.{RECIPE_EXTENSION}"));
     write(directory, &files, &packed)?;
 
     let recipe = read_recipe(&packed)?;
-    let name = directory.canonicalize()?;
     ensure!(
-        name.file_name()
-            .is_some_and(|name| name == recipe.id.as_str()),
+        name == recipe.id,
         "the directory does not have the id of the recipe, {}",
         recipe.id
     );
-    if !is_hearths && let Some(claim) = recipe.claim_to_be_hearths() {
+    if is_hearths {
+        ensure!(
+            recipe.has_ids_of_hearth(),
+            "the ids of a recipe of Hearth's own start with hearth-, that of shared data included"
+        );
+    } else if let Some(claim) = recipe.claim_to_be_hearths() {
         bail!("only a recipe of Hearth's own may bear its name: {claim}");
     }
-    let listed = Listed::new(recipe, &fs::read(&packed)?);
-    if let Some(output) = output {
-        fs::rename(&packed, output.join(&listed.file))?;
-    }
-    Ok(listed)
+    Ok(Listed::new(recipe, &fs::read(&packed)?))
 }
 
 /// What an index says, as it is written.
@@ -178,7 +201,8 @@ impl Listed {
     }
 }
 
-fn write_index(name: String, number: Option<u64>, recipe: &[Listed], output: &Path) -> Result<()> {
+/// The text of an index that the console reads.
+fn index_text(name: String, number: Option<u64>, recipe: &[Listed]) -> Result<String> {
     let text = toml::to_string(&WrittenIndex {
         format: 1,
         name,
@@ -186,8 +210,7 @@ fn write_index(name: String, number: Option<u64>, recipe: &[Listed], output: &Pa
         recipe,
     })?;
     Index::parse(&text)?;
-    let path = output.join(INDEX);
-    fs::write(&path, text).with_context(|| path.display().to_string())
+    Ok(text)
 }
 
 /// Adds every file below `directory` to `files`, by its path below `root`.

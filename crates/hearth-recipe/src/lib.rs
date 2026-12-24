@@ -17,7 +17,7 @@ use hearth_games::Position;
 
 pub use command::{Command, DRIVES, FILES, HOME, PROGRAM, SettingValues};
 use command::{Setting, Template};
-pub use index::{INDEX, INDEX_LIMIT, Index, Listed};
+pub use index::{INDEX, Index, Listed};
 pub use licence::Licence;
 pub use parse::RecipeError;
 pub use text::Text;
@@ -74,12 +74,7 @@ impl Recipe {
             .downloads
             .iter()
             .filter_map(|download| Some(&download.publisher.as_ref()?.name));
-        let ids = [
-            Some(&self.id),
-            self.shared.as_ref().map(|shared| &shared.id),
-        ];
-        ids.into_iter()
-            .flatten()
+        self.ids()
             .find(|id| is_id_of_hearth(id))
             .or_else(|| {
                 builder
@@ -88,6 +83,17 @@ impl Recipe {
                     .find(|name| is_named_hearth(name))
             })
             .map(String::as_str)
+    }
+
+    /// Whether every id in the recipe is one that only Hearth's own have.
+    pub fn has_ids_of_hearth(&self) -> bool {
+        self.ids().all(|id| is_id_of_hearth(id))
+    }
+
+    fn ids(&self) -> impl Iterator<Item = &String> {
+        [&self.id]
+            .into_iter()
+            .chain(self.shared.as_ref().map(|shared| &shared.id))
     }
 }
 
