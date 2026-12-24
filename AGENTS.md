@@ -88,7 +88,7 @@ The queue runs every scenario of a PR that changes the image, so a branch does n
 
 `image-arm64` builds the ARM image and starts it every night, and for each ready PR that changes what is specific to ARM. No merge waits for it: a failed night opens an issue, which a PR of its own repairs. A package added to `image/mkosi.conf` needs a new container of packages, which `arm64-packages` publishes by hand ([0050](docs/adr/0050-an-image-for-64-bit-arm.md#consequences)).
 
-`release` prepares a release, or rehearses one with keys thrown away afterwards, which a PR that changes it does once, when it is marked ready. Only the project owner decides on a release ([docs/releasing.md](docs/releasing.md)).
+`release` prepares a release, or rehearses one with keys thrown away afterwards, which a PR that changes how a release is made does once, when it is ready. After a change to what `image` or `image-arm64` does for a release, start a rehearsal by hand. Only the project owner decides on a release ([docs/releasing.md](docs/releasing.md)).
 
 The runs of `image` on `main`, and that of `CI` every night, save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, a libretro core or how `xtask` builds them, run `CI` by hand on `main`, or every run of it compiles them again until the night. GitHub can start a scheduled run hours late, or not at all: if `main` has had no run of `image` for a day, start one by hand.
 

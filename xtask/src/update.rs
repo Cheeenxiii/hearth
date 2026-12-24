@@ -63,14 +63,14 @@ pub fn run(args: &Args) -> Result<()> {
     }
 
     let published: Vec<_> = files.into_iter().map(|(_, published)| published).collect();
-    sign(&update_dir, &published, &key_dir(&root))?;
+    sign_list(&update_dir, &published, &key_dir(&root))?;
     println!("update: {}", update_dir.display());
     Ok(())
 }
 
 /// Writes the list of hashes of `files`, which are in `dir`, and signs it with the key in the
 /// GnuPG directory `home`.
-pub fn sign(dir: &Path, files: &[String], home: &Path) -> Result<()> {
+pub fn sign_list(dir: &Path, files: &[String], home: &Path) -> Result<()> {
     let checksums = Command::new("sha256sum")
         .args(files)
         .current_dir(dir)
@@ -82,11 +82,16 @@ pub fn sign(dir: &Path, files: &[String], home: &Path) -> Result<()> {
     }
     fs::write(dir.join(CHECKSUMS), checksums.stdout)
         .with_context(|| format!("failed to write {CHECKSUMS}"))?;
+    sign(&dir.join(CHECKSUMS), &dir.join(SIGNATURE), home)
+}
+
+/// Writes the detached signature of `file` by the key in the GnuPG directory `home`.
+pub fn sign(file: &Path, signature: &Path, home: &Path) -> Result<()> {
     run_command(
         gpg(home)
-            .args(["--yes", "--detach-sign", "--output"])
-            .arg(dir.join(SIGNATURE))
-            .arg(dir.join(CHECKSUMS)),
+            .args(["--detach-sign", "--output"])
+            .arg(signature)
+            .arg(file),
     )
 }
 
@@ -184,6 +189,19 @@ fn gpg(home: &Path) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_holds_the_keyring_it_is_given() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let keyring = root.path().join("update.pgp");
+        fs::write(&keyring, "keys")?;
+        let tree = root.path().join("tree");
+        install_keyring(root.path(), &tree, Some(&keyring))?;
+        let installed = tree.join("usr/lib/systemd/import-pubring.pgp");
+        assert_eq!(fs::read_to_string(installed)?, "keys");
+        assert!(!key_dir(root.path()).exists());
+        Ok(())
+    }
 
     #[test]
     fn update_takes_the_kernel_image_and_both_partitions() {

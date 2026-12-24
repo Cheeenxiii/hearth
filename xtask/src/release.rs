@@ -1,5 +1,5 @@
 //! Prepares the files of a release for one processor (`cargo xtask release pack`), then signs
-//! those of every processor together (`cargo xtask release sign`), as ADR 0059 describes.
+//! those of every processor together (`cargo xtask release sign`), as ADR 0060 describes.
 //!
 //! The first runs in CI, on what `cargo xtask update` built. The second is run by whoever
 //! holds the release keys: it puts their signatures in the place of the test ones, and builds
@@ -43,7 +43,7 @@ enum Step {
         /// Version of the update.
         version: String,
     },
-    /// Sign the files of a release, those of every processor, in place.
+    /// Sign the files of a release, those of every processor.
     Sign(SignArgs),
 }
 
@@ -51,8 +51,10 @@ enum Step {
 struct SignArgs {
     /// Version of the release.
     version: String,
-    /// Directory that holds the files.
+    /// Directory that holds the files, which stay as they are.
     dir: PathBuf,
+    /// Directory for the signed files, emptied first.
+    signed: PathBuf,
     /// Private key for the boot loader and the kernel images, in PEM.
     #[arg(long, value_name = "PATH")]
     boot_key: PathBuf,
@@ -118,18 +120,25 @@ fn sign(args: &SignArgs) -> Result<()> {
         );
     }
 
+    // Everything that can be refused is, before the first signature.
     check_boot_key(args)?;
     for files in &releases {
-        println!("signing {} for {}", args.version, files.arch.name());
-        // Beside the files, where there is room for a whole disk image.
-        let work = tempfile::tempdir_in(&args.dir).context("failed to create a directory")?;
-        sign_boot_files(args, files, work.path())?;
+        println!("checking {} for {}", args.version, files.arch.name());
+        check_update_key(args, files)?;
+        check_system(&args.dir, files)?;
     }
-    update::sign(&args.dir, &names, &args.update_key)?;
+
+    recreate_dir(&args.signed)?;
     for files in &releases {
-        check_list(&args.dir, files)?;
+        println!("signing {} for {}", args.version, files.arch.name());
+        sign_boot_files(args, files)?;
+        for name in [&files.hash_tree, &files.system] {
+            fs::copy(args.dir.join(name), args.signed.join(name))
+                .with_context(|| format!("failed to copy {name}"))?;
+        }
     }
-    println!("signed: {}", args.dir.display());
+    update::sign_list(&args.signed, &names, &args.update_key)?;
+    println!("signed: {}", args.signed.display());
     Ok(())
 }
 
@@ -167,23 +176,24 @@ fn check_boot_key(args: &SignArgs) -> Result<()> {
 }
 
 /// Signs what the firmware checks: the kernel image, in the update and on the medium, and the
-/// boot loader of the medium. `work` is an empty directory.
-fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles, work: &Path) -> Result<()> {
-    let kernel = args.dir.join(&files.kernel);
-    let compressed = args.dir.join(&files.medium);
+/// boot loader of the medium.
+fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
+    // Beside the signed files, where there is room for a whole disk image.
+    let work = tempfile::tempdir_in(&args.signed).context("failed to create a directory")?;
+    let work = work.path();
     let medium = work.join("medium.raw");
     run_command(
         Command::new("zstd")
             .args(["--quiet", "--decompress", "-o"])
             .arg(&medium)
-            .arg(&compressed),
+            .arg(args.dir.join(&files.medium)),
     )?;
     let boot = BootPartition::open(&medium)?;
 
     let kernel_on_medium = format!("EFI/Linux/hearth_{}.efi", args.version);
     let copy = work.join("kernel.efi");
     boot.read(&kernel_on_medium, &copy)?;
-    if fs::read(&copy)? != fs::read(&kernel)? {
+    if fs::read(&copy)? != fs::read(args.dir.join(&files.kernel))? {
         bail!(
             "{} and {} do not hold the same kernel image",
             files.medium,
@@ -193,7 +203,8 @@ fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles, work: &Path) -> Result
     let signed = work.join("signed.efi");
     sign_for_firmware(args, &copy, &signed)?;
     boot.write(&signed, &kernel_on_medium)?;
-    fs::copy(&signed, &kernel).with_context(|| format!("failed to write {}", files.kernel))?;
+    fs::copy(&signed, args.signed.join(&files.kernel))
+        .with_context(|| format!("failed to write {}", files.kernel))?;
 
     let suffix = files.arch.efi_suffix();
     for loader in [
@@ -205,7 +216,7 @@ fn sign_boot_files(args: &SignArgs, files: &ReleaseFiles, work: &Path) -> Result
         sign_for_firmware(args, &copy, &signed)?;
         boot.write(&signed, &loader)?;
     }
-    compress(&medium, &compressed)
+    compress(&medium, &args.signed.join(&files.medium))
 }
 
 /// Writes the EFI program `program` to `signed` with the signature of the boot key alone.
@@ -253,28 +264,73 @@ fn remove_signatures(program: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// Checks that the consoles that run this version will accept the next one, signed with the
-/// same key: the system of `files` holds the key of the list.
-fn check_list(dir: &Path, files: &ReleaseFiles) -> Result<()> {
-    let keyring = tempfile::NamedTempFile::new().context("failed to create a file")?;
+/// Checks that the consoles that run this version will accept the next one: the system of
+/// `files` holds the key that signs the list.
+fn check_update_key(args: &SignArgs, files: &ReleaseFiles) -> Result<()> {
     let output = Command::new("dump.erofs")
         .args(["--cat", &format!("--path={KEYRING}")])
-        .arg(dir.join(&files.system))
+        .arg(args.dir.join(&files.system))
         .stderr(Stdio::inherit())
         .output()
         .map_err(|err| spawn_error("dump.erofs", err))?;
     if !output.status.success() {
         bail!("`dump.erofs` failed with {}", output.status);
     }
-    fs::write(keyring.path(), output.stdout).context("failed to write the keyring")?;
+    let work = tempfile::tempdir().context("failed to create a directory")?;
+    let keyring = work.path().join("keyring.pgp");
+    let signature = work.path().join("signature.gpg");
+    fs::write(&keyring, output.stdout).context("failed to write the keyring")?;
+    update::sign(&keyring, &signature, &args.update_key)?;
     run_command(
         Command::new("gpgv")
+            .arg("--quiet")
             .arg("--keyring")
-            .arg(keyring.path())
-            .arg(dir.join(update::SIGNATURE))
-            .arg(dir.join(update::CHECKSUMS)),
+            .arg(&keyring)
+            .args([&signature, &keyring]),
     )
-    .with_context(|| format!("{} does not hold the key of the list", files.system))
+    .with_context(|| format!("{} does not hold the update key", files.system))
+}
+
+/// Checks that the kernel image starts the system and the hash tree beside it.
+fn check_system(dir: &Path, files: &ReleaseFiles) -> Result<()> {
+    let kernel = fs::read(dir.join(&files.kernel))
+        .with_context(|| format!("failed to read {}", files.kernel))?;
+    let root_hash = root_hash(&kernel).with_context(|| format!("in {}", files.kernel))?;
+    run_command(
+        Command::new("veritysetup")
+            .arg("verify")
+            .arg(dir.join(&files.system))
+            .arg(dir.join(&files.hash_tree))
+            .arg(&root_hash),
+    )
+    .with_context(|| format!("{} is not what {} starts", files.system, files.kernel))
+}
+
+/// The hash of the system that every command line of a kernel image names: it has one for each
+/// of its profiles.
+fn root_hash(kernel: &[u8]) -> Result<String> {
+    let mut hashes = Vec::new();
+    for section in goblin::pe::PE::parse(kernel)?.sections {
+        if section.name()? != ".cmdline" {
+            continue;
+        }
+        let start = section.pointer_to_raw_data as usize;
+        let size = section.size_of_raw_data.min(section.virtual_size) as usize;
+        let command_line = kernel
+            .get(start..start + size)
+            .context("a command line is cut short")?;
+        hashes.extend(
+            String::from_utf8_lossy(command_line)
+                .split_whitespace()
+                .filter_map(|option| option.strip_prefix("usrhash="))
+                .map(str::to_owned),
+        );
+    }
+    hashes.dedup();
+    match hashes.as_slice() {
+        [hash] => Ok(hash.clone()),
+        _ => bail!("the command lines do not name one hash of the system"),
+    }
 }
 
 /// The boot partition of a disk image, a FAT file system.

@@ -14,9 +14,11 @@ The version is inside `/usr`, whose root hash the signed kernel image carries: g
 
 **Signing happens outside CI.** The workflow leaves its files in a draft release, which only the maintainers of the repository see. Whoever holds the keys downloads them, runs `cargo xtask release sign`, sends them back and publishes the draft ([releasing.md](../releasing.md)). The command builds nothing:
 
-- It takes the test signature off the kernel images, and off the boot loader and the kernel image inside the installation mediums, and puts that of the boot key in its place. `/usr` is not touched.
+- It first checks that the files belong together: each kernel image names the root hash of the system beside it, and is the one on the installation medium. It also checks that each system holds the public half of the update key: a release with another key would never accept an update again.
+- It takes the test signature off the kernel images, and off the boot loader and the kernel image on the installation mediums, and puts that of the boot key in its place. `/usr` is not touched, nor is the test signature that mkosi puts on the bare kernel inside the kernel image: the outer signature covers it.
 - It writes one `SHA256SUMS` for the files of both processors and signs it.
-- It reads the update key from each new system and checks the list with it. A release that holds another key would never accept an update again.
+
+The files it was given stay as they are, so a run that stops is started again.
 
 **The public update key is in the repository,** in `image/release-key/update.pgp`, and only a release holds it: every other image accepts the test key of its own build tree. Until that file exists the workflow only rehearses.
 
@@ -32,19 +34,21 @@ The version is inside `/usr`, whose root hash the signed kernel image carries: g
 
 A console takes those that match its processor (`%a` in the transfers). A player can copy them all to one USB drive.
 
-**A rehearsal is the default.** It makes two keys, builds a version that holds one of them, signs its files and installs them on a machine that trusts the other alone. Then the keys are gone and nothing is published. A PR that changes the workflow or the command rehearses once, when it is marked ready.
+**A rehearsal is the default.** It makes two keys, builds a version that holds one of them, signs its files and installs them on a machine that trusts the other alone. Then the keys are gone and nothing is published. A PR that changes the workflow `release` or the command rehearses once, when it is ready.
 
 ## Alternatives rejected
-- **The keys as secrets of CI,** behind an approval of the project owner: a release would take one click and no computer. But every action and every tool the workflow runs could then sign a system that all consoles accept, and a stolen key cannot be replaced on a console that only trusts that key. Record 0052 decided the same for the apps. Moving `release sign` into such a job would need nothing else, if signing by hand proves too heavy.
+- **The keys as secrets of CI,** behind an approval of the project owner: a release would take one click and no computer. But every action and every tool the workflow runs could then take them, and a stolen key cannot be replaced on a console that only trusts that key. Signing outside protects the keys, not the build: whoever can change `main`, the workflow or the draft can still have a bad system signed. Record 0052 decided the same for the apps. Moving `release sign` into such a job would need nothing else, if signing by hand proves too heavy.
 - **Promoting a snapshot, as record 0033 planned:** each snapshot would need a number of its own, and the release would carry one like `0.1.417`, chosen by a counter. Test builds still need such numbers, once they are published.
 - **Dates as versions:** they say nothing about how much changes, and a repair of the same day needs an exception.
 - **A signed list for each processor:** systemd-sysupdate reads `SHA256SUMS` at the address of the transfers, so each processor would need an address, hence a release, of its own.
 - **`sbsign` and `sbattach`:** they warn that they compute the hash of the ARM kernel image, which has a gap between two sections, in a way the firmware may not share. The command uses `systemd-sbsign`, as mkosi does.
 
 ## Consequences
-- The boot loader that `/usr` holds, from which an update replaces the installed one, keeps the test signature: `/usr` cannot change after the tests. Where Secure Boot is on, the console therefore keeps the boot loader it was installed with. Record 0027 leaves open how a player's firmware comes to trust a release at all; whoever settles it has to settle this too.
-- Signing needs a Linux machine with systemd 257 or later, erofs-utils, mtools, GnuPG and zstd, and moves about 6 GB each way.
+- The boot loader that `/usr` holds, from which an update replaces the installed one, keeps the test signature: `/usr` cannot change after the tests. Where Secure Boot is on, the console therefore keeps the boot loader it was installed with. Where it is off, updates replace the boot loader, and turning Secure Boot on later takes a new installation. Record 0027 leaves open how a player's firmware comes to trust a release at all; whoever settles it has to settle this too.
+- Signing needs a Linux machine with systemd 257 or later, cryptsetup, erofs-utils, mtools, GnuPG and zstd, and moves about 6 GB each way.
 - GitHub takes files under 2 GiB: `release pack` refuses larger ones.
+- No scenario has the files of both processors on one drive. systemd-sysupdate of the pinned snapshot, run by hand on a signed release made of small files (2026-12-24), took those of its own.
+- The scenario writes the boot loader's configuration on the medium again before it starts it, as for any image, so a fault of `release pack` there would not show.
 - The rehearsal starts the signed medium on x86-64 only. The virtual ARM machine has no Secure Boot, so nothing checks the signatures of the ARM files there (unverified).
 - The sources of the packages have to be published before the first release (record 0050). Nothing here does it.
 

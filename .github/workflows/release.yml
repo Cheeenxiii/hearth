@@ -18,12 +18,17 @@ on:
         description: Rehearse with keys thrown away afterwards, and leave no draft
         type: boolean
         default: true
-  # Once for a PR that changes how a release is made: it takes an hour.
+  # Once for a PR, not at each push: it takes more than an hour. The other two
+  # workflows change often for other reasons, so a PR that changes what they do for
+  # a release says so, and is followed by a rehearsal by hand.
   pull_request:
-    types: [ready_for_review]
+    types: [opened, reopened, ready_for_review]
     paths:
       - .github/workflows/release.yml
+      - xtask/src/disk.rs
+      - xtask/src/installer.rs
       - xtask/src/release.rs
+      - xtask/src/update.rs
 
 concurrency:
   group: release-${{ github.ref }}
@@ -38,6 +43,7 @@ env:
 jobs:
   prepare:
     name: Check the version and get the keys
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -46,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: The version is above every published one
+      - name: The version is above that of the other images and every published one
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -55,13 +61,14 @@ jobs:
             echo "::error::$VERSION is not three numbers, as 1.2.0"
             exit 1
           fi
-          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' > published
-          while read -r tag; do
-            if ! systemd-analyze compare-versions "$VERSION" gt "${tag#v}"; then
-              echo "::error::$VERSION is not above ${tag#v}, which is published"
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' > versions
+          cat image/mkosi.version >> versions
+          while read -r version; do
+            if ! systemd-analyze compare-versions "$VERSION" gt "${version#v}"; then
+              echo "::error::$VERSION is not above ${version#v}"
               exit 1
             fi
-          done < published
+          done < versions
 
       - name: Take the public key that the release holds
         if: ${{ env.REHEARSAL == 'false' }}
@@ -142,12 +149,12 @@ jobs:
       - uses: ./.github/actions/vm-setup
       - uses: ./.github/actions/arch-snapshot
         with:
-          packages: erofs-utils
+          packages: cryptsetup erofs-utils
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-{x86-64,arm64}
-          path: out/release
+          path: out/draft
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -158,14 +165,16 @@ jobs:
         run: |
           mkdir --mode=0700 out/gnupg
           gpg --homedir out/gnupg --batch --import out/rehearsal-keys/update-secret.pgp
-          target/debug/xtask release sign "$VERSION" out/release \
+          target/debug/xtask release sign "$VERSION" out/draft out/signed \
             --boot-key out/rehearsal-keys/boot-key.pem \
             --boot-certificate out/rehearsal-keys/boot-certificate.pem \
             --update-key out/gnupg
+          # Room for the disks of the virtual machine.
+          rm --recursive out/draft
 
       - name: A machine that only trusts the keys of the release installs it
         run: |
-          zstd --decompress "out/release/hearth-installer_$VERSION.x86-64.raw.zst" -o out/medium.raw
+          zstd --decompress "out/signed/hearth-installer_$VERSION.x86-64.raw.zst" -o out/medium.raw
           target/debug/xtask vm --twin tv-1080p --scenario install --label signed-release --image out/medium.raw \
             --certificate out/rehearsal-keys/boot-certificate.pem --payload out/payload --timeout 600
 
