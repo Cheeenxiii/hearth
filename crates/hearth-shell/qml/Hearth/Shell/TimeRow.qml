@@ -10,6 +10,7 @@ ClockRow {
 
     text: qsTr("Time")
     value: WallClock.time
+    held: shell.networkSetsClock
     editing: shell.editedField !== Shell.NoField
     parts: {
         const [, , , hour, minute] = root.shell.editedValues;

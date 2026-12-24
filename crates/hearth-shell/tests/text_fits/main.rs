@@ -34,7 +34,7 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, Warning,
+    PowerRequest, ScanId, SoundOutput, TestAxis, TestEvent, TextSubject, Warning,
 };
 use hearth_shell::updates;
 
@@ -42,8 +42,8 @@ use hearth_wireless::bluetooth::{self, Code, Device, DeviceId, Event, Failure};
 use hearth_wireless::network::{self, Link, NetworkId, Security, Signal, Wifi};
 
 use console::{
-    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, NETWORK, OTHER_GAME, PROFILE, found,
-    network, wifi,
+    ARCHIVE, CONTROLLER, Console, DISPLAY, DRIVE, GAME, HEADPHONES, NETWORK, OTHER_GAME, PROFILE,
+    found, network, wifi,
 };
 
 const CHECK: &str = include_str!("check.qml");
@@ -60,13 +60,15 @@ const SIZES: [&str; 5] = [
 /// The model of a disk, in place of a name.
 const DISK: &str = "Western Digital WD_BLACK SN850X NVMe Solid State Drive";
 /// What a text may be cut short in: names that the interface does not choose.
-const NAMES: [&str; 9] = [
-    GAME, OTHER_GAME, CONTROLLER, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
+const NAMES: [&str; 10] = [
+    GAME, OTHER_GAME, CONTROLLER, HEADPHONES, DISPLAY, DRIVE, ARCHIVE, DISK, NETWORK, PROFILE,
 ];
 /// The most slots before the Library tile.
 const ROW_SLOTS: usize = 12;
 /// The entries of quick access over a game, on a console with every one.
 const MENU_ENTRIES: usize = 7;
+/// As many as play a game together.
+const PLAYERS: u32 = 4;
 const CONTROLLER_BUTTONS: usize = 12;
 /// Those at the left of its drawing.
 const LEFT_BUTTONS: usize = 4;
@@ -119,6 +121,7 @@ fn fits_at(scale: UiScale) -> Result<()> {
     networks(&mut check, scale)?;
     controllers(&mut check, scale)?;
     devices(&mut check, scale)?;
+    headphones(&mut check, scale)?;
     airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
@@ -441,6 +444,13 @@ fn region(check: &mut Check, scale: UiScale) -> Result<()> {
         );
         console.presses(&[Action::Back, Action::Down]);
     }
+    console.follow_network_time();
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "SettingsView",
+        "settings, a clock that the network sets",
+    );
     Ok(())
 }
 
@@ -615,6 +625,34 @@ fn controllers(check: &mut Check, scale: UiScale) -> Result<()> {
         action: Action::Accept,
     });
     check.home(&mut console, "PlayerOrderStage", "the order of the players");
+    Ok(())
+}
+
+/// Settings > Sound with headphones, and the pairing of others.
+fn headphones(check: &mut Check, scale: UiScale) -> Result<()> {
+    let paired = || vec![device("paired", bluetooth::Kind::Audio)];
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(paired());
+    console.open_headphones_row();
+    check.home(&mut console, "SettingsView", "settings, pairing headphones");
+    console.press(Action::Down);
+    check.home(&mut console, "SettingsView", "settings, paired headphones");
+
+    let pairing = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.bluetooth(paired());
+        console.open_headphones_row();
+        console.press(Action::Accept);
+        Ok(console)
+    };
+    let mut console = pairing()?;
+    check.home(&mut console, "Spinner", "searching for headphones");
+    for _ in 0..30 {
+        console.input(Input::Tick);
+    }
+    check.home(&mut console, "Spinner", "no headphones found yet");
+    console.input(Input::Bluetooth(Event::SearchFailed(Failure::Other)));
+    check.home(&mut console, "UiText", "a search of headphones that failed");
     Ok(())
 }
 
@@ -952,6 +990,27 @@ fn quick_access(check: &mut Check, scale: UiScale) -> Result<()> {
     check.menu(&mut console, "RowList", "Quick access on Change disc");
     console.press(Action::Accept);
     check.menu(&mut console, "DiscMenu", "discs of a game");
+
+    let mut console = Console::new(1, scale)?;
+    for id in 3..=PLAYERS {
+        for event in [
+            ControllerEvent::Connected { id },
+            ControllerEvent::Player { id, number: id },
+            ControllerEvent::Done,
+        ] {
+            console.input(Input::Controller(event));
+        }
+    }
+    console.play();
+    for id in 2..=PLAYERS {
+        console.input(Input::Controller(ControllerEvent::Removed { id }));
+        console.input(Input::Controller(ControllerEvent::Done));
+        check.menu(
+            &mut console,
+            "LostControllers",
+            &format!("a game that lost {} controllers", id - 1),
+        );
+    }
     Ok(())
 }
 
@@ -1130,6 +1189,12 @@ fn first_boots(check: &mut Check, scale: UiScale) -> Result<()> {
         );
         console.press(Action::Back);
     }
+    console.follow_network_time();
+    check.home(
+        &mut console,
+        "FirstBootView",
+        "first boot, a clock that the network sets",
+    );
 
     check.home(
         &mut at(Step::InterfaceSize)?,
@@ -1367,6 +1432,14 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     console.presses(&[Action::Down; 6]);
     console.press(Action::Accept);
     notice(&mut console, "notice of Bluetooth off");
+    let mut console = Console::new(1, scale)?;
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.input(Input::Tick);
+    console.input(Input::SoundOutput(SoundOutput::Device(
+        HEADPHONES.to_owned(),
+    )));
+    console.input(Input::Tick);
+    notice(&mut console, "notice of a sound output with a long name");
     let mut console = Console::new(1, scale)?;
     console.suspend();
     console.open_controllers();

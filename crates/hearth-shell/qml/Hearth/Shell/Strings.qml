@@ -300,6 +300,7 @@ QtObject {
     readonly property string wifiBlocked: qsTr("Turned off by a switch on this device")
     readonly property string bluetoothOff: qsTr("Bluetooth is off in airplane mode")
     readonly property string bluetoothNeeded: qsTr("The controller you're using needs Bluetooth")
+    readonly property string networkSetsClock: qsTr("The network sets the clock")
     readonly property string waitForDevice: qsTr("Wait for the other device")
     readonly property string airplaneMode: qsTr("Airplane mode")
     //: What a network being joined does, or a device being paired.
@@ -311,6 +312,8 @@ QtObject {
 
     readonly property string testButtons: qsTr("Test buttons")
     readonly property string changePlayerOrder: qsTr("Change player order")
+    readonly property string pairController: qsTr("Pair a controller")
+    readonly property string pairHeadphones: qsTr("Pair headphones")
 
     function controllerNumber(player) {
         //: %1 is the number of a player, from 1.
@@ -335,9 +338,16 @@ QtObject {
     //: %1 is the title of a game.
     readonly property string gameClosing: qsTr("%1 is closing")
 
-    // For one of the shell's `devices` or `foundDevices`.
+    // For one of the shell's `devices`, `headphones` or `foundDevices`.
     function deviceIcon(device) {
-        return device.keyboard ? "keyboard" : "game-controller";
+        switch (device.kind) {
+        case Shell.KeyboardDevice:
+            return "keyboard";
+        case Shell.AudioDevice:
+            return "headphones";
+        default:
+            return "game-controller";
+        }
     }
 
     // What A does on a setting that is on or off.
@@ -617,6 +627,16 @@ QtObject {
         case Shell.NowOnDisplay:
             //: %1 is the name of a display, such as "Samsung S90".
             return qsTr("Now showing on %1").arg(name);
+        case Shell.SoundOnSpeakers:
+            return qsTr("Sound: console speakers");
+        case Shell.SoundOnHeadphones:
+            return qsTr("Sound: headphones");
+        case Shell.SoundOnTv:
+            return qsTr("Sound: TV");
+        case Shell.SoundOnDevice:
+            //: %1 is the name of the headphones, the speaker or the TV that
+            //: the sound comes out of.
+            return qsTr("Sound: %1").arg(name);
         case Shell.SwitchFailed:
             return qsTr("The console couldn't switch screens");
         case Shell.ProfileNotAdded:
@@ -642,6 +662,8 @@ QtObject {
         case Shell.ControllerDisconnected:
             //: %1 is the number of a player, from 1.
             return qsTr("Controller %L1 disconnected").arg(count);
+        case Shell.NetworkSetsClock:
+            return networkSetsClock;
         case Shell.NetworkNeedsAccount:
             return qsTr("The console can't join a network that needs a user account");
         case Shell.NetworkTooOld:

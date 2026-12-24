@@ -14,7 +14,7 @@ use hearth_qt_build::Qt;
 const PROTOCOL: &str = "../../protocols/wayland/hearth-shell-v1.xml";
 
 /// The `Hearth.Shell` QML module.
-const QML_FILES: [&str; 93] = [
+const QML_FILES: [&str; 95] = [
     "qml/Hearth/Shell/ShellWindow.qml",
     "qml/Hearth/Shell/WindowContent.qml",
     "qml/Hearth/Shell/HomeScreen.qml",
@@ -103,6 +103,8 @@ const QML_FILES: [&str; 93] = [
     "qml/Hearth/Shell/LevelRow.qml",
     "qml/Hearth/Shell/LevelIndicator.qml",
     "qml/Hearth/Shell/LevelValue.qml",
+    "qml/Hearth/Shell/LostControllers.qml",
+    "qml/Hearth/Shell/SystemDialog.qml",
     "qml/Hearth/Shell/ChoiceRow.qml",
     "qml/Hearth/Shell/ChoiceList.qml",
     "qml/Hearth/Shell/ChoicePage.qml",

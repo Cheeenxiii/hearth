@@ -1,6 +1,7 @@
 //! Settings > Controllers with two controllers connected, the page and the test
 //! of one, the order of the players, a controller paired by Bluetooth, its page,
-//! the pairing of others with their codes, then airplane mode, in Settings and in
+//! the pairing of others with their codes, then that of headphones and their
+//! page in Settings > Sound, then airplane mode, in Settings and in
 //! quick access. In French from the paired controller on, as its strings are
 //! longer.
 
@@ -22,6 +23,7 @@ use super::{
 const PAIRED: &str = "dev_AA_00_00_00_00_01";
 const GAMEPAD: &str = "dev_AA_00_00_00_00_02";
 const KEYBOARD: &str = "dev_AA_00_00_00_00_03";
+const HEADPHONES: &str = "dev_AA_00_00_00_00_04";
 const CODE: u32 = 482_915;
 /// The place of Controllers among the sections, right before Network.
 const CONTROLLERS_SECTION: usize = NETWORK_SECTION - 1;
@@ -30,7 +32,7 @@ const CONTROLLERS_SECTION: usize = NETWORK_SECTION - 1;
 const TESTED: u32 = 1;
 
 /// Captures the section, the pages of a controller, the order of the players, a
-/// device's page, a pairing and airplane mode; returns what the checks found.
+/// device's page, the pairings and airplane mode; returns what the checks found.
 pub fn capture_all(
     session: &Session,
     plumber: &FakeInputPlumber,
@@ -155,8 +157,26 @@ pub fn capture_all(
     presses(&["ui_back", "ui_up"])?;
     accept_again()?;
     take("paired", STILL, &shows_settings)?;
-    press(plumber, "ui_back")?;
-    presses(&["ui_down", "ui_right"])?;
+    // Past Volume, where there is a sound output, and Interface sounds.
+    presses(&["ui_back", "ui_up", "ui_right", "ui_down", "ui_down"])?;
+    take("sound", STILL, &shows_settings)?;
+    press(plumber, "ui_accept")?;
+    bluez.bring(
+        HEADPHONES,
+        "WH-1000XM5",
+        "audio-headphones",
+        &[Script::JustWorks],
+    )?;
+    take("headphones-found", MOVING, &|layout, frame| {
+        layout.shows_found_devices(frame, 1)
+    })?;
+    press(plumber, "ui_accept")?;
+    take("headphones-paired", STILL, &shows_settings)?;
+    accept_again()?;
+    take("headphones", STILL, &|layout, frame| {
+        layout.shows_settings_list(frame, 0)
+    })?;
+    presses(&["ui_back", "ui_back", "ui_down", "ui_down", "ui_right"])?;
     take("network", STILL, &shows_settings)?;
     press(plumber, "ui_accept")?;
     take("airplane-mode", STILL, &shows_settings)?;

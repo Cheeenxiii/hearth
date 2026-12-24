@@ -263,6 +263,7 @@ impl Console {
                 Subject::Game(game) => Some((notice.kind.clone(), game)),
                 Subject::Console
                 | Subject::Displays
+                | Subject::Sound
                 | Subject::Import
                 | Subject::Profiles
                 | Subject::Drive(_)
@@ -9052,19 +9053,16 @@ fn an_update_is_applied_then_restarts_the_console() -> TestResult {
 }
 
 impl Console {
-    /// A cable connects the console to a network, or no longer does.
+    /// A cable connects the console to a network, or no longer does; returns the
+    /// effects but those on the clock.
     fn cable(&mut self, connected: bool) -> Vec<Effect> {
-        self.input(Input::Network(wireless::Event::State(Some(State {
-            wifi: None,
-            wired: Some(Wired {
-                enabled: true,
-                link: if connected {
-                    WiredLink::Connected
-                } else {
-                    WiredLink::Unplugged
-                },
-            }),
-        }))))
+        let mut effects = self.input(by_cable(if connected {
+            WiredLink::Connected
+        } else {
+            WiredLink::Unplugged
+        }));
+        effects.retain(|effect| !matches!(effect, Effect::FollowNetworkTime(_)));
+        effects
     }
 
     fn answer_online(&mut self, answer: updates::Online) -> Vec<Effect> {
@@ -10541,6 +10539,83 @@ fn the_date_and_the_time_are_edited_from_settings() -> TestResult {
     Ok(())
 }
 
+fn by_cable(link: WiredLink) -> Input {
+    Input::Network(wireless::Event::State(Some(State {
+        wifi: None,
+        wired: Some(Wired {
+            enabled: true,
+            link,
+        }),
+    })))
+}
+
+#[test]
+fn the_clock_follows_the_network_while_the_console_is_connected() -> NetworkResult {
+    let mut console = Console::new(1)?;
+    console.shell.preferences.look_for_updates = false;
+    // It may still follow it, if the shell has restarted.
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [Effect::FollowNetworkTime(false)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connecting)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Connected)),
+        [Effect::FollowNetworkTime(true)]
+    );
+    assert_eq!(console.input(by_cable(WiredLink::Connected)), []);
+    assert_eq!(
+        console.input(by_cable(WiredLink::Unplugged)),
+        [Effect::FollowNetworkTime(false)]
+    );
+    // Each network may give the time that the one before did not.
+    let home = secured("Home")?;
+    let in_range = wifi(std::slice::from_ref(&home));
+    let effects = console.is_joined(in_range.clone(), &home);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    let away = secured("Away")?;
+    let effects = console.is_joined(in_range, &away);
+    assert!(
+        effects.contains(&Effect::FollowNetworkTime(true)),
+        "{effects:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_player_sets_the_clock_only_while_the_network_does_not() -> TestResult {
+    let mut console = first_boot(Step::DateAndTime)?;
+    console.input(by_cable(WiredLink::Connected));
+    console.edit_date();
+    console.input(Input::NetworkTime(true));
+    assert_eq!(console.shell.editor(), None, "the edited value is dropped");
+    assert_eq!(console.press(Action::Accept), []);
+    assert!(
+        console.shell.notices().is_empty(),
+        "that A was meant to keep the value"
+    );
+    console.wait(GRACE_MS);
+
+    for row in [ClockRow::Date, ClockRow::Time] {
+        console.focus_clock_row(row);
+        let effects = console.press(Action::Accept);
+        assert!(!effects.contains(&Effect::ReadClock), "{effects:?}");
+        let last = console.shell.notices().last().map(|notice| &notice.kind);
+        assert_eq!(last, Some(&NoticeKind::NetworkSetsClock));
+    }
+    console.input(NOON);
+    assert_eq!(console.shell.editor(), None);
+
+    console.input(by_cable(WiredLink::Unplugged));
+    console.wait(GRACE_MS);
+    console.press(Action::Up);
+    console.edit_date();
+    Ok(())
+}
+
 #[test]
 fn the_time_format_changes_from_settings() -> TestResult {
     let mut console = region_setting(SettingsRow::TimeFormat)?;
@@ -11117,7 +11192,7 @@ fn a_game_pauses_until_a_controller_drives_the_console() -> TestResult {
 }
 
 #[test]
-fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
+fn a_console_left_without_a_controller_over_a_game_sleeps_until_one_connects() -> TestResult {
     let mut console = left_alone()?;
     console.connect(1, None);
     console.unplug_keyboard();
@@ -11130,6 +11205,10 @@ fn a_console_left_without_a_controller_over_a_game_sleeps() -> TestResult {
         [(PANEL, Light::Dimmed), (PANEL, Light::Off)]
     );
     assert_eq!(*console.screen(), Screen::Playing);
+
+    console.connect(1, None);
+    assert_eq!(console.lights(), [(PANEL, Light::Lit)]);
+    assert!(console.prompt().is_none());
     Ok(())
 }
 
@@ -11698,6 +11777,313 @@ fn a_console_without_a_controller_asks_for_one_after_the_critical_dialog() -> Te
     Ok(())
 }
 
+/// In a game with `players` controllers, whose ids are their numbers, and a keyboard.
+fn playing_with(players: u32) -> Result<Console, InvalidGameId> {
+    let mut console = Console::new(20)?;
+    for number in 1..=players {
+        console.takes_part(number);
+    }
+    console.wait(10_000);
+    console.play(0, UNIT);
+    Ok(console)
+}
+
+impl Console {
+    fn lost_players(&self) -> Vec<u32> {
+        self.shell.lost_players().collect()
+    }
+
+    fn takes_part(&mut self, number: u32) -> Vec<Effect> {
+        self.controller(ControllerEvent::Connected { id: number });
+        self.controller(ControllerEvent::Player { id: number, number });
+        self.input(Input::Controller(ControllerEvent::Done))
+    }
+}
+
+#[test]
+fn a_controller_lost_during_a_game_pauses_it_until_it_is_back() -> TestResult {
+    let mut console = playing_with(2)?;
+    let effects = console.disconnect(2);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    assert_eq!(console.shell.sound(), Some(Sound::Error));
+    assert_eq!(console.notice_kinds(), [], "the dialog tells it");
+    assert_eq!(console.press(Action::Accept), [], "meant for the game");
+    assert_eq!(console.lost_players(), [2]);
+
+    let effects = console.disconnect(1);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [1, 2]);
+    console.takes_part(1);
+    assert_eq!(console.lost_players(), [2]);
+    let effects = console.takes_part(2);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(!console.shell.lost_dialog_in_front());
+    assert_eq!(console.screen(), &Screen::Playing);
+    Ok(())
+}
+
+#[test]
+fn the_player_goes_on_without_a_lost_controller() -> TestResult {
+    for (over_menu, answer, screen) in [
+        (false, Action::Accept, Screen::Playing),
+        (false, Action::Back, Screen::Playing),
+        (true, Action::Accept, Screen::Playing),
+        (true, Action::Back, menu_over_game()),
+    ] {
+        let mut console = playing_with(2)?;
+        if over_menu {
+            console.press(Action::Quick);
+        }
+        console.disconnect(2);
+        assert!(console.shell.game_held());
+        console.wait(ACCEPT_SWALLOW_MS);
+        let effects = console.press(answer);
+        assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+        assert!(console.lost_players().is_empty());
+        assert_eq!(console.screen(), &screen);
+    }
+    Ok(())
+}
+
+#[test]
+fn home_leaves_a_game_that_lost_a_controller_paused() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    let effects = console.press(Action::Guide);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(*console.screen(), home());
+    assert!(console.lost_players().is_empty());
+    console.disconnect(1);
+    assert!(console.lost_players().is_empty());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerDisconnected, Subject::Controller(1))]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_game_that_ends_closes_the_dialog_about_its_controllers() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::GameExited(Exit::Normal));
+    assert!(console.lost_players().is_empty());
+    assert_eq!(*console.screen(), home());
+    Ok(())
+}
+
+#[test]
+fn the_last_controller_lost_leads_to_the_no_controller_layer_alone() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.unplug_keyboard();
+    console.disconnect(2);
+    assert_eq!(console.lost_players(), [2]);
+    let effects = console.disconnect(1);
+    assert!(effects.contains(&Effect::MapNoController), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    assert_eq!(console.notice_kinds(), [], "the layer tells it");
+    let effects = console.takes_part(1);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_critical_battery_comes_before_a_lost_controller() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.disconnect(2);
+    assert!(console.lost_players().is_empty());
+    console.wait(ACCEPT_SWALLOW_MS);
+    let effects = console.press(Action::Back);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.shell.lost_dialog_in_front());
+
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    assert!(console.shell.critical_dialog_in_front());
+    let effects = console.input(battery(5, Charge::Charging, Warning::None));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.shell.lost_dialog_in_front());
+    Ok(())
+}
+
+#[test]
+fn a_controller_back_during_an_interruption_closes_the_dialog() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    assert_eq!(console.lost_players(), [2], "the first comes back");
+    console.takes_part(1);
+    let effects = console.takes_part(2);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_lost_controller_may_come_back_as_another_player() -> TestResult {
+    let mut console = playing_with(3)?;
+    console.disconnect(1);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    console.disconnect(3);
+    assert_eq!(console.lost_players(), [3]);
+    let effects = console.takes_part(1);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_interruption_that_renumbers_the_controllers_loses_none() -> TestResult {
+    let mut console = playing_with(3)?;
+    console.disconnect(2);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Accept);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.disconnect(3);
+    console.takes_part(1);
+    console.takes_part(2);
+    let effects = console.wait(INTERRUPTED_GRACE_MS);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_dialog_outlasts_an_interruption_that_brings_all_but_one_back() -> TestResult {
+    let mut console = playing_with(3)?;
+    console.disconnect(2);
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    console.disconnect(3);
+    assert_eq!(console.lost_players(), [2], "the others are to come back");
+    console.takes_part(1);
+    let effects = console.takes_part(2);
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    console.wait(INTERRUPTED_GRACE_MS);
+    assert_eq!(console.lost_players(), [3], "by the numbers now");
+    let effects = console.takes_part(3);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    Ok(())
+}
+
+#[test]
+fn a_controller_still_missing_after_a_sleep_is_told_again() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.disconnect(2);
+    console.input(Input::GoingToSleep);
+    assert!(console.lost_players().is_empty());
+    let effects = console.input(Input::Woke);
+    assert!(effects.contains(&Effect::ResumeGame), "{effects:?}");
+    let effects = console.wait(GRACE_MS);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
+#[test]
+fn home_tells_of_a_controller_that_the_dialog_had_yet_to() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(battery(5, Charge::Discharging, Warning::Critical));
+    console.disconnect(2);
+    console.press(Action::Guide);
+    assert!(
+        console
+            .notice_kinds()
+            .contains(&(&NoticeKind::ControllerDisconnected, Subject::Controller(2)))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_an_interruption_does_not_bring_back_is_lost() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(Input::ControllersInterrupted);
+    console.disconnect(1);
+    let effects = console.disconnect(2);
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    console.takes_part(1);
+    assert!(console.lost_players().is_empty());
+    let effects = console.wait(INTERRUPTED_GRACE_MS);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
+#[test]
+fn a_controller_that_takes_the_place_of_another_at_once_pauses_nothing() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.controller(ControllerEvent::Removed { id: 2 });
+    console.controller(ControllerEvent::Connected { id: 3 });
+    console.controller(ControllerEvent::Player { id: 3, number: 2 });
+    let effects = console.input(Input::Controller(ControllerEvent::Done));
+    assert!(!effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::ControllerConnected, Subject::Controller(2))]
+    );
+    console.disconnect(3);
+    assert_eq!(console.lost_players(), [2]);
+    assert_eq!(console.notice_kinds(), [], "the dialog says otherwise");
+    Ok(())
+}
+
+#[test]
+fn a_lost_controller_is_told_whatever_answers_the_critical_battery() -> TestResult {
+    for answer in [Action::Back, Action::Accept, Action::Quick] {
+        let mut console = playing_with(3)?;
+        console.disconnect(2);
+        console.input(battery(5, Charge::Discharging, Warning::Critical));
+        console.disconnect(3);
+        assert_eq!(console.lost_players(), [2], "{answer:?}");
+        console.wait(ACCEPT_SWALLOW_MS);
+        console.press(Action::Right);
+        let effects = console.press(answer);
+        assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+        assert!(console.shell.lost_dialog_in_front(), "{answer:?}");
+        assert!(console.lost_players().contains(&3), "{answer:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_press_meant_for_the_dialog_of_a_controller_that_is_back_does_nothing() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.press(Action::Quick);
+    console.press(Action::Up);
+    console.disconnect(2);
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.takes_part(2);
+    assert_eq!(console.press(Action::Accept), []);
+    assert_eq!(console.screen(), &menu_over_game());
+    assert_eq!(console.shell.power_menu(), None);
+    Ok(())
+}
+
+#[test]
+fn a_game_pauses_at_the_loss_of_a_controller_while_a_request_waits() -> TestResult {
+    let mut console = playing_with(2)?;
+    console.input(Input::PowerKey { pressed: true });
+    console.wait(POWER_HOLD_MS);
+    console.input(Input::PowerKey { pressed: false });
+    console.wait(ACCEPT_SWALLOW_MS);
+    console.press(Action::Down);
+    console.press(Action::Accept);
+    assert!(console.shell.request_pending());
+    let effects = console.disconnect(2);
+    assert!(effects.contains(&Effect::PauseGame), "{effects:?}");
+    assert!(console.lost_players().is_empty());
+    let effects = console.input(Input::RequestRefused(PowerRequest::Restart));
+    assert!(!effects.contains(&Effect::ResumeGame), "{effects:?}");
+    assert_eq!(console.lost_players(), [2]);
+    Ok(())
+}
+
 #[test]
 fn a_controller_answers_the_critical_dialog_that_opened_without_one() -> TestResult {
     let mut console = Console::without_controller(20)?;
@@ -11985,7 +12371,10 @@ fn a_network_is_joined_with_its_password() -> NetworkResult {
     );
     assert_eq!(console.network_dialog(), Some(Confirm::Joining));
     assert_eq!(console.shell.joined_name().as_deref(), Some("Home"));
-    assert_eq!(console.is_joined(in_range, &home), [SCAN]);
+    assert_eq!(
+        console.is_joined(in_range, &home),
+        [Effect::FollowNetworkTime(true), SCAN]
+    );
     assert_eq!(console.network_dialog(), None);
     assert_eq!(console.listed(), [("Home".into(), Standing::Connected)]);
     assert_eq!(console.shell.settings_row(), Some(SettingsRow::Network(0)));
@@ -12400,6 +12789,13 @@ fn keyboard(name: &str) -> bluetooth::Device {
     }
 }
 
+fn headphones(name: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        kind: bluetooth::Kind::Audio,
+        ..trusted(name)
+    }
+}
+
 fn trusted(name: &str) -> bluetooth::Device {
     bluetooth::Device {
         trusted: true,
@@ -12617,6 +13013,38 @@ fn the_sound_settings_change_the_volume_as_quick_access_does() -> TestResult {
 }
 
 #[test]
+fn a_new_sound_output_is_told() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.wait(SETTLE_MS);
+    assert_eq!(console.notice_kinds(), []);
+    let headphones = SoundOutput::Device("WH-1000XM5".to_owned());
+    console.input(Input::SoundOutput(headphones.clone()));
+    console.wait(SETTLE_MS);
+    assert_eq!(
+        console.notice_kinds(),
+        [(&NoticeKind::SoundOn(headphones), Subject::Sound)]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_sound_of_a_display_that_comes_back_at_the_wake_is_not_told() -> TestResult {
+    let mut console = Console::new(1)?;
+    console.input(Input::SoundOutput(SoundOutput::Display(None)));
+    console.wait(SETTLE_MS);
+    console.input(Input::GoingToSleep);
+    console.input(Input::SoundOutput(SoundOutput::Speakers));
+    console.wait(10 * SETTLE_MS);
+    console.input(Input::Woke);
+    console.input(Input::Tick);
+    console.input(Input::SoundOutput(SoundOutput::Display(None)));
+    console.wait(SETTLE_MS);
+    assert_eq!(console.notice_kinds(), []);
+    Ok(())
+}
+
+#[test]
 fn a_paired_device_is_forgotten_from_its_page() -> TestResult {
     let mut console = Console::with_bluetooth(Section::Controllers)?;
     console.bluetooth(bluetooth::Event::Paired(vec![
@@ -12660,6 +13088,95 @@ fn the_page_of_a_device_follows_it_and_closes_with_it() -> TestResult {
     console.bluetooth(bluetooth::Event::Paired(vec![trusted("a")]));
     assert_eq!(console.settings_dialog(), None);
     assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn headphones_are_paired_from_the_sound_section() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Sound)?;
+    console.focus_setting(SettingsRow::PairHeadphones);
+    console.press(Action::Accept);
+    let found = vec![gamepad(GAMEPAD), headphones("b")];
+    console.bluetooth(bluetooth::Event::Found(found));
+    assert_eq!(console.found(), [("b", Pairable::Ready)]);
+    assert_eq!(console.press(Action::Accept), [pair("b")]);
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        headphones("a"),
+        trusted(GAMEPAD),
+        headphones("b"),
+    ]));
+    assert_eq!(console.pairing_ends("b", Ok(())), [STOP_SEARCH]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::Headphones(1)));
+    assert_eq!(console.shell.paired_devices().count(), 1);
+    Ok(())
+}
+
+#[test]
+fn headphones_are_forgotten_from_their_page() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Sound)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![headphones("b")]));
+    console.focus_setting(SettingsRow::Headphones(0));
+    console.press(Action::Accept);
+    assert_eq!(console.shell.controller_rows(), [ControllerRow::Forget]);
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        headphones("a"),
+        headphones("b"),
+    ]));
+    console.press(Action::Accept);
+    assert_eq!(console.settings_dialog(), Some(Confirm::ForgetDevice));
+    console.press(Action::Right);
+    let forget = bluetooth::Command::Forget(DeviceId("b".into()));
+    assert_eq!(console.press(Action::Accept), [bluetooth_command(forget)]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+    console.bluetooth(bluetooth::Event::Paired(vec![headphones("a")]));
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::Headphones(0)));
+    Ok(())
+}
+
+#[test]
+fn each_section_follows_its_own_device() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    let paired = |console: &mut Console, devices| {
+        console.bluetooth(bluetooth::Event::Paired(devices));
+    };
+    paired(&mut console, vec![trusted("pad"), headphones("b")]);
+    console.focus_setting(SettingsRow::Device(0));
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    console.focus_setting(SettingsRow::Headphones(0));
+    console.press(Action::Accept);
+    // The controller that went is not the page's.
+    paired(&mut console, vec![headphones("a"), headphones("b")]);
+    let focused = console.shell.focused_device();
+    assert_eq!(focused.map(|device| device.name.as_str()), Some("b"));
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Forget));
+    paired(&mut console, vec![headphones("a")]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+
+    // The section behind keeps its row too.
+    paired(&mut console, vec![trusted("pad"), headphones("b")]);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Headphones(0))
+    );
+    console.press(Action::Back);
+    console.press(Action::Down);
+    console.press(Action::Right);
+    paired(
+        &mut console,
+        vec![trusted("pad"), headphones("a"), headphones("b")],
+    );
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    assert_eq!(
+        console.shell.settings_row(),
+        Some(SettingsRow::Headphones(1))
+    );
     Ok(())
 }
 

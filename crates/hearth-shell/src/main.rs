@@ -190,11 +190,15 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     profiles,
                     current: player,
                 });
-                let volume_report = report.clone();
-                let audio =
-                    audio::follow(volumes, move |volume| volume_report(Input::Volume(volume)));
+                let sound_report = report.clone();
+                let audio = audio::follow(volumes, move |event| {
+                    sound_report(match event {
+                        audio::Event::Volume(volume) => Input::Volume(volume),
+                        audio::Event::Output(output) => Input::SoundOutput(output),
+                    });
+                });
                 if let Err(error) = audio {
-                    error!(%error, "cannot follow the volume");
+                    error!(%error, "cannot follow the sound output");
                 }
                 let update_report = report.clone();
                 if let Err(error) = updates::start(update_files, update_commands, move |update| {
@@ -227,6 +231,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let (recovered, recovery) = async_channel::bounded::<()>(1);
                 let bluetooth_report = report.clone();
                 let network_report = report.clone();
+                let network_time_report = report.clone();
                 let follow_system = future::join5(
                     future::join3(
                         logind::serve(power_commands, report.clone()),
@@ -244,11 +249,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                         }),
                         language::watch(move |language| language_report(Input::Language(language))),
                     ),
-                    future::join(
+                    future::join3(
                         clock::serve(clock_commands, move |command, taken| {
                             clock_answer(Input::ClockAnswered { command, taken });
                         }),
                         clock::watch(move |zone| zone_report(Input::TimeZone(zone))),
+                        clock::watch_network_time(move |set| {
+                            network_time_report(Input::NetworkTime(set));
+                        }),
                     ),
                     future::join4(
                         async {

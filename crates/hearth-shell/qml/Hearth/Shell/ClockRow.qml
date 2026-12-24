@@ -11,6 +11,8 @@ Item {
     property alias parts: edited.parts
     property bool focused: false
     property bool editing: false
+    // Whether the network's time sets it, and the player does not.
+    property bool held: false
 
     height: (edited.visible ? edited : atRest).implicitHeight
 
@@ -21,6 +23,7 @@ Item {
         metrics: row.metrics
         cycles: false
         focused: row.focused
+        held: row.held
         visible: !edited.visible
     }
 

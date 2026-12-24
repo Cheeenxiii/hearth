@@ -1731,6 +1731,7 @@ dependencies = [
  "futures-util",
  "hearth-wireless",
  "tracing-subscriber",
+ "zbus 6.8.0",
 ]
 
 [[package]]
