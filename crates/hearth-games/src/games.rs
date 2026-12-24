@@ -122,6 +122,8 @@ pub struct Launch<'a> {
     pub vulkan: Option<bool>,
     /// What a native program can be told besides.
     pub program: &'a ProgramSettings,
+    /// Whether a program of a recipe has the console's network.
+    pub network: bool,
     /// What it can do as an app; none for a game.
     pub app: Option<App>,
 }
@@ -222,6 +224,7 @@ impl Games {
             gpu_power,
             vulkan,
             program,
+            network,
             app,
         } = launch;
         if !engine.systems().contains(&system) {
@@ -281,6 +284,7 @@ impl Games {
             files,
             save_dir,
             drives: app.is_some_and(|app| app.drives),
+            network,
             paths,
         }
         .properties();
