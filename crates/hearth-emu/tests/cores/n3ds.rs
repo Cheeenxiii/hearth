@@ -716,17 +716,14 @@ fn react(machine: &mut Machine) -> anyhow::Result<Picture> {
 fn nintendo_3ds_controls() -> anyhow::Result<()> {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut machine = start()?;
-    let expected = |buttons| Picture {
-        saved: false,
-        buttons,
-        touched: None,
-    };
     for (control, buttons) in CONTROLS {
         for (held, buttons) in [(true, buttons), (false, 0)] {
             machine.player.pads[0].apply(control.event(held));
             let seen = react(&mut machine)?;
+            // Whether it finds a save depends on the tests before: Azahar keeps the first save
+            // directory that a process gives it, and the game host starts one for each game.
             ensure!(
-                seen == expected(buttons),
+                seen.buttons == buttons && seen.touched.is_none(),
                 "{control:?}, held: {held}: {seen:x?}"
             );
         }

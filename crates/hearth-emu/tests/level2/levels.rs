@@ -14,8 +14,10 @@ use crate::support::harness::{Game, Session, wait_until};
 use crate::test_core::{GPU_CONTENT, HEAVY_GPU_CONTENT, TestGames as _};
 use crate::{SERIAL, frame_count, shows_the_game};
 
-/// The part of a start that is left out, a stretch of play, and what a busy machine adds.
-const ONE_STRETCH: Duration = Duration::from_secs(10 + 15 + 2);
+/// The part of a start that is left out.
+const LEFT_OUT: Duration = Duration::from_secs(10);
+/// A stretch of play, and what a busy machine adds.
+const ONE_STRETCH: Duration = Duration::from_secs(15 + 2);
 /// The stretches that a level more takes.
 const ENOUGH: usize = 20;
 
@@ -43,7 +45,7 @@ fn next_scale(session: &Session, content: &[u8]) -> anyhow::Result<u32> {
     game.connect()?;
     ensure!(scales(&game)? == (1, 1), "log:\n{}", game.log());
     session.capture_until(shows_the_game)?;
-    thread::sleep(ONE_STRETCH);
+    thread::sleep(LEFT_OUT + ONE_STRETCH);
     close(&mut game)?;
 
     let remembered = only_file(&cache.path().join("levels"))?;
@@ -92,6 +94,7 @@ fn a_game_far_too_heavy_goes_down_a_level_in_play() -> anyhow::Result<()> {
     let mut game = session.launch_at_a_level(HEAVY_GPU_CONTENT, "100", cache.path())?;
     game.connect()?;
     ensure!(scales(&game)? == (2, 2), "log:\n{}", game.log());
+    thread::sleep(LEFT_OUT);
     wait_until(
         || game.log().contains("level lowered in play scale=1"),
         "a lighter level",
