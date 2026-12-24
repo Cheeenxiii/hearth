@@ -30,4 +30,5 @@ while read -r entry; do
     file=$(sed --quiet '/^%FILENAME%$/{n;p}' "$entry/desc")
     [ ! -f "$repository/$file" ] || mv "$entry" core/
 done < <(find entries -mindepth 1 -maxdepth 1 -type d)
-tar --create --gzip --file "$repository/core.db" --directory core .
+cd core
+tar --create --gzip --file "$repository/core.db" -- *

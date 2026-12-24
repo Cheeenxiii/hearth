@@ -6,6 +6,9 @@ name: arm64-packages
 
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-0eslv2]
+    paths: [image/arm64/**]
 
 permissions: {}
 

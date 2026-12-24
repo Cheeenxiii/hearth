@@ -11,8 +11,6 @@ on:
       - image/arm64/**
       - image/mkosi.conf.d/arm64/**
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-0eslv2]
 
 concurrency:
   group: image-arm64-${{ github.ref }}
