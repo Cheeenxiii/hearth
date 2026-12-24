@@ -145,8 +145,8 @@ impl RuntimePaths {
         format!("{}/game.sock", self.unit_dir(unit))
     }
 
-    /// The image's socket for games, on which PipeWire lets them play and do nothing else, in
-    /// the place where a program looks for PipeWire.
+    /// The image's socket for games, which gives them no microphone and no say over the outputs,
+    /// in the place where a program looks for PipeWire.
     fn sound(&self) -> Bind {
         (
             format!("{}/pipewire-games", self.runtime_dir),
