@@ -11714,6 +11714,13 @@ fn keyboard(name: &str) -> bluetooth::Device {
     }
 }
 
+fn headphones(name: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        kind: bluetooth::Kind::Audio,
+        ..trusted(name)
+    }
+}
+
 fn trusted(name: &str) -> bluetooth::Device {
     bluetooth::Device {
         trusted: true,
@@ -11974,6 +11981,74 @@ fn the_page_of_a_device_follows_it_and_closes_with_it() -> TestResult {
     console.bluetooth(bluetooth::Event::Paired(vec![trusted("a")]));
     assert_eq!(console.settings_dialog(), None);
     assert_eq!(console.place().1, Place::Rows);
+    Ok(())
+}
+
+#[test]
+fn headphones_are_paired_from_the_sound_section() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Sound)?;
+    console.focus_setting(SettingsRow::PairHeadphones);
+    console.press(Action::Accept);
+    let found = vec![gamepad(GAMEPAD), headphones("b")];
+    console.bluetooth(bluetooth::Event::Found(found));
+    assert_eq!(console.found(), [("b", Pairable::Ready)]);
+    assert_eq!(console.press(Action::Accept), [pair("b")]);
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        headphones("a"),
+        trusted(GAMEPAD),
+        headphones("b"),
+    ]));
+    assert_eq!(console.pairing_ends("b", Ok(())), [STOP_SEARCH]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::Headphones(1)));
+    assert_eq!(console.shell.paired_devices().count(), 1);
+    Ok(())
+}
+
+#[test]
+fn headphones_are_forgotten_from_their_page() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Sound)?;
+    console.bluetooth(bluetooth::Event::Paired(vec![headphones("b")]));
+    console.focus_setting(SettingsRow::Headphones(0));
+    console.press(Action::Accept);
+    assert_eq!(console.shell.controller_rows(), [ControllerRow::Forget]);
+    console.bluetooth(bluetooth::Event::Paired(vec![
+        headphones("a"),
+        headphones("b"),
+    ]));
+    console.press(Action::Accept);
+    assert_eq!(console.settings_dialog(), Some(Confirm::ForgetDevice));
+    console.press(Action::Right);
+    let forget = bluetooth::Command::Forget(DeviceId("b".into()));
+    assert_eq!(console.press(Action::Accept), [bluetooth_command(forget)]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
+    console.bluetooth(bluetooth::Event::Paired(vec![headphones("a")]));
+    let row = console.shell.settings_row();
+    assert_eq!(row, Some(SettingsRow::Headphones(0)));
+    Ok(())
+}
+
+#[test]
+fn each_section_follows_its_own_device() -> TestResult {
+    let mut console = Console::with_bluetooth(Section::Controllers)?;
+    let paired = |console: &mut Console, devices| {
+        console.bluetooth(bluetooth::Event::Paired(devices));
+    };
+    paired(&mut console, vec![trusted("pad"), headphones("b")]);
+    console.focus_setting(SettingsRow::Device(0));
+    console.press(Action::Back);
+    console.press(Action::Up);
+    console.press(Action::Right);
+    console.focus_setting(SettingsRow::Headphones(0));
+    console.press(Action::Accept);
+    // The controller that went is not the page's.
+    paired(&mut console, vec![headphones("a"), headphones("b")]);
+    let focused = console.shell.focused_device();
+    assert_eq!(focused.map(|device| device.name.as_str()), Some("b"));
+    assert_eq!(console.place().1, Place::Controller(ControllerRow::Forget));
+    paired(&mut console, vec![headphones("a")]);
+    assert_eq!(console.place(), (Section::Sound, Place::Rows));
     Ok(())
 }
 

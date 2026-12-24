@@ -42,6 +42,8 @@ pub(super) struct Conditions {
     pub(super) players: bool,
     /// How many controllers and keyboards are listed as paired.
     pub(super) devices: usize,
+    /// How many headphones are listed as paired.
+    pub(super) headphones: usize,
 }
 
 /// A section of the navigation column, in its order.
@@ -81,11 +83,13 @@ impl Section {
         let networks = (0..conditions.networks.unwrap_or_default()).map(SettingsRow::Network);
         let controllers = (0..conditions.controllers).map(SettingsRow::Controller);
         let devices = (0..conditions.devices).map(SettingsRow::Device);
+        let headphones = (0..conditions.headphones).map(SettingsRow::Headphones);
         let mut rows: Vec<_> = SettingsRow::ALL
             .into_iter()
             .chain(networks)
             .chain(controllers)
             .chain(devices)
+            .chain(headphones)
             .filter(|row| row.section() == self)
             .filter(|row| match row {
                 SettingsRow::Screen => conditions.screen_choice,
@@ -94,7 +98,7 @@ impl Section {
                 SettingsRow::SleepAfterOnTv => conditions.can_sleep,
                 SettingsRow::Surround => !conditions.screen_filled,
                 SettingsRow::PlayerOrder => conditions.players,
-                SettingsRow::PairController => conditions.bluetooth,
+                SettingsRow::PairHeadphones | SettingsRow::PairController => conditions.bluetooth,
                 SettingsRow::AirplaneMode => conditions.radio,
                 SettingsRow::Bluetooth => conditions.bluetooth && conditions.airplane_mode,
                 SettingsRow::WiredConnection => conditions.wired,
@@ -126,6 +130,10 @@ pub enum SettingsRow {
     Surround,
     Volume,
     InterfaceSounds,
+    /// Shows with a Bluetooth adapter.
+    PairHeadphones,
+    /// One of the headphones and speakers paired, by its place.
+    Headphones(usize),
     /// One of the controllers connected otherwise than as a paired device, by
     /// its place.
     Controller(usize),
@@ -179,11 +187,11 @@ pub enum RowKind {
     /// A asks for a network's name.
     OtherNetwork,
     /// A opens the page of a controller or of a paired device.
-    Controller,
+    Device,
     /// A opens the stage that puts the players in order.
     PlayerOrder,
     /// A opens the page that pairs, unless Bluetooth is off.
-    PairController,
+    Pairing,
 }
 
 /// A page opened from a row, in place of the content column.
@@ -200,7 +208,7 @@ pub enum Page {
 
 impl SettingsRow {
     /// But for the networks, the controllers and the devices.
-    const ALL: [Self; 29] = [
+    const ALL: [Self; 30] = [
         Self::InterfaceSize,
         Self::ReducedMotion,
         Self::ScreenOff,
@@ -212,6 +220,7 @@ impl SettingsRow {
         Self::Surround,
         Self::Volume,
         Self::InterfaceSounds,
+        Self::PairHeadphones,
         Self::ConfirmButton,
         Self::ButtonsInGames,
         Self::Vibration,
@@ -232,7 +241,7 @@ impl SettingsRow {
         Self::FactoryReset,
     ];
 
-    fn section(self) -> Section {
+    pub(super) fn section(self) -> Section {
         match self {
             Self::InterfaceSize
             | Self::ReducedMotion
@@ -243,7 +252,9 @@ impl SettingsRow {
             | Self::FillScreen
             | Self::Surround
             | Self::Screen => Section::Display,
-            Self::Volume | Self::InterfaceSounds => Section::Sound,
+            Self::Volume | Self::InterfaceSounds | Self::PairHeadphones | Self::Headphones(_) => {
+                Section::Sound
+            }
             Self::Controller(_)
             | Self::ConfirmButton
             | Self::ButtonsInGames
@@ -288,9 +299,9 @@ impl SettingsRow {
             | Self::WiredConnection
             | Self::Wifi
             | Self::ReducedMotion => RowKind::Toggle,
-            Self::Controller(_) | Self::Device(_) => RowKind::Controller,
+            Self::Controller(_) | Self::Device(_) | Self::Headphones(_) => RowKind::Device,
             Self::PlayerOrder => RowKind::PlayerOrder,
-            Self::PairController => RowKind::PairController,
+            Self::PairHeadphones | Self::PairController => RowKind::Pairing,
             Self::Network(_) => RowKind::Network,
             Self::OtherNetwork => RowKind::OtherNetwork,
             Self::Language => RowKind::Page(Page::Language),
@@ -343,6 +354,8 @@ impl Preferences {
             SettingsRow::ReducedMotion => self.reduced_motion = !self.reduced_motion,
             SettingsRow::Screen
             | SettingsRow::Volume
+            | SettingsRow::PairHeadphones
+            | SettingsRow::Headphones(_)
             | SettingsRow::Controller(_)
             | SettingsRow::PlayerOrder
             | SettingsRow::PairController
@@ -570,15 +583,15 @@ impl SettingsScreen {
         }
     }
 
-    /// The row focused last in Controllers.
-    pub(super) fn focused_in_controllers(&self) -> Option<SettingsRow> {
-        self.focused.get(&Section::Controllers).copied()
+    /// The row focused last in `section`.
+    pub(super) fn focused_in(&self, section: Section) -> Option<SettingsRow> {
+        self.focused.get(&section).copied()
     }
 
-    /// The controllers or the devices are listed anew: the one focused last is
-    /// at `row` now.
-    pub(super) fn controllers_listed(&mut self, row: SettingsRow) {
-        self.focused.insert(Section::Controllers, row);
+    /// The rows of `section` are listed anew: what was focused last there is at
+    /// `row` now.
+    pub(super) fn devices_listed(&mut self, section: Section, row: SettingsRow) {
+        self.focused.insert(section, row);
     }
 
     /// The networks are listed anew: the one focused last is at `row` now, if
@@ -626,6 +639,7 @@ mod tests {
         controllers: 0,
         players: true,
         devices: 0,
+        headphones: 0,
     };
     const FEW: Conditions = Conditions {
         screen_choice: false,
@@ -642,6 +656,7 @@ mod tests {
         controllers: 0,
         players: false,
         devices: 0,
+        headphones: 0,
     };
 
     #[test]

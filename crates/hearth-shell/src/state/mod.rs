@@ -1684,6 +1684,7 @@ impl Shell {
     }
 
     fn conditions(&self) -> Conditions {
+        let listed = |paired| if self.bluetooth_wanted() { paired } else { 0 };
         Conditions {
             screen_choice: self.displays.mode().is_some(),
             can_sleep: self.sleep_available,
@@ -1698,11 +1699,8 @@ impl Shell {
             airplane_mode: self.airplane_mode(),
             controllers: self.unpaired_controllers().count(),
             players: self.can_order_players(),
-            devices: if self.bluetooth_wanted() {
-                self.paired_devices().count()
-            } else {
-                0
-            },
+            devices: listed(self.paired_devices().count()),
+            headphones: listed(self.paired_headphones().count()),
         }
     }
 
@@ -2775,10 +2773,10 @@ impl Shell {
             Input::GameLost => self.lost(),
             Input::Controller(event) => {
                 let done = event == ControllerEvent::Done;
-                let listed = self.last_listed().filter(|_| done);
+                let listed = self.last_listed();
                 self.controllers.apply(event);
                 if done {
-                    self.listed_anew(listed.as_ref());
+                    self.listed_anew(&listed);
                     self.controllers_changed();
                 }
                 Vec::new()
@@ -4505,8 +4503,8 @@ impl Shell {
             }
             (Act::Accept, Some(RowKind::Network)) => self.act_network(),
             (Act::Accept, Some(RowKind::OtherNetwork)) => self.act_other_network(),
-            (Act::Accept, Some(RowKind::Controller)) => {
-                self.open_controller_page();
+            (Act::Accept, Some(RowKind::Device)) => {
+                self.open_device_page();
                 Vec::new()
             }
             (Act::Accept, Some(RowKind::PlayerOrder)) => {
@@ -4514,7 +4512,7 @@ impl Shell {
                 self.stop_repeat();
                 Vec::new()
             }
-            (Act::Accept, Some(RowKind::PairController)) => self.act_pair_controller(),
+            (Act::Accept, Some(RowKind::Pairing)) => self.act_pair(),
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
                 self.stop_repeat();

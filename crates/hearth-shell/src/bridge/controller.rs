@@ -189,6 +189,9 @@ pub mod ffi {
         ButtonsInGamesRow,
         VolumeSettingRow,
         InterfaceSoundsRow,
+        PairHeadphonesRow,
+        /// One for each of `headphones`.
+        HeadphonesRow,
         VibrationRow,
         /// One for each of `unpaired_controllers`.
         ControllerRow,
@@ -258,6 +261,15 @@ pub mod ffi {
         LessProtected,
         NoAddress,
         OtherJoinError,
+    }
+
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum DeviceKind {
+        GamepadDevice,
+        KeyboardDevice,
+        /// Headphones or a speaker.
+        AudioDevice,
     }
 
     /// What a device found is while the console pairs one.
@@ -907,6 +919,7 @@ pub mod ffi {
         #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
         #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, headphones, READ = headphones, NOTIFY = devices_changed)]
         #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
         #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
         #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
@@ -1303,11 +1316,13 @@ pub mod ffi {
         /// Whether the player acts through Bluetooth, which stays on then.
         fn bluetooth_needed(self: &ShellController) -> bool;
         /// The controllers and keyboards paired, in the order of their rows,
-        /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
-        /// of a controller that plays, or 0.
+        /// as maps: `name`, `kind` (a `DeviceKind`), `connected`, and `player`,
+        /// the number of a controller that plays, or 0.
         fn devices(self: &ShellController) -> QList_QVariant;
-        /// The devices in pairing mode, as maps: `name`, `keyboard` and
-        /// `state` (a `FoundState`).
+        /// The headphones and speakers paired, likewise.
+        fn headphones(self: &ShellController) -> QList_QVariant;
+        /// The devices in pairing mode, as maps: `name`, `kind` (a
+        /// `DeviceKind`) and `state` (a `FoundState`).
         fn found_devices(self: &ShellController) -> QList_QVariant;
         /// The place in it of the focused one; -1 for none.
         fn found_focus(self: &ShellController) -> i32;

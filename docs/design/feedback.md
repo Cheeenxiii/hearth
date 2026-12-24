@@ -202,7 +202,7 @@ Behaviour, in the pairing page; the [no-controller state](#pairing-without-a-con
 - Every pairing dialog focuses Cancel, and B cancels it.
 - `RequestPinCode` (old devices): answered "0000" without asking (unverified for the devices concerned).
 - `RequestAuthorization`: accepted for the device being paired here, rejected for any other. `AuthorizeService`: accepted for trusted devices only.
-- Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." The search continues.
+- Nothing found after 30 s: the description reads "No controller found yet. Hold the pairing button until the light flashes quickly." or "No headphones found yet. Put them in pairing mode, near the console." The search continues.
 - Paired devices reconnect on their own when turned on (`Trusted`). Forgetting a device is the row "Forget this device" on its page in Settings ([content.md](content.md#controller-page), [content.md](content.md#headphones-page)).
 
 ### Pairing without a controller

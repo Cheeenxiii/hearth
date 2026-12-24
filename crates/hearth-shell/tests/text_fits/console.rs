@@ -441,6 +441,14 @@ impl Console {
         self.press(Action::Down);
     }
 
+    /// Opens the rows of Settings > Sound, on Pair headphones.
+    pub fn open_headphones_row(&mut self) {
+        self.presses(&[Action::Down, Action::Right, Action::Accept]);
+        self.press(Action::Down);
+        self.press(Action::Right);
+        self.press(Action::Down);
+    }
+
     pub fn plug(&mut self, drives: u32) {
         let drives = (1..=drives).map(|id| Drive {
             id: DriveId(id),

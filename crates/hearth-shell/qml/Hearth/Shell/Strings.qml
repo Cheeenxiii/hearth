@@ -292,6 +292,8 @@ QtObject {
 
     readonly property string testButtons: qsTr("Test buttons")
     readonly property string changePlayerOrder: qsTr("Change player order")
+    readonly property string pairController: qsTr("Pair a controller")
+    readonly property string pairHeadphones: qsTr("Pair headphones")
 
     function controllerNumber(player) {
         //: %1 is the number of a player, from 1.
@@ -316,9 +318,16 @@ QtObject {
     //: %1 is the title of a game.
     readonly property string gameClosing: qsTr("%1 is closing")
 
-    // For one of the shell's `devices` or `foundDevices`.
+    // For one of the shell's `devices`, `headphones` or `foundDevices`.
     function deviceIcon(device) {
-        return device.keyboard ? "keyboard" : "game-controller";
+        switch (device.kind) {
+        case Shell.KeyboardDevice:
+            return "keyboard";
+        case Shell.AudioDevice:
+            return "headphones";
+        default:
+            return "game-controller";
+        }
     }
 
     // What A does on a setting that is on or off.

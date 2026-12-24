@@ -32,8 +32,9 @@ Item {
     // The network of the focused row, or of the page open from it.
     readonly property var network: networkAt(shell.settingsFocus)
     readonly property int firstDevice: shell.settingsRows.indexOf(Shell.DeviceRow)
-    // The controller or keyboard of the focused row, or of the page open from
-    // it.
+    // The place of the first headphones in the rows; -1 for none.
+    readonly property int firstHeadphones: shell.settingsRows.indexOf(Shell.HeadphonesRow)
+    // The paired device of the focused row, or of the page open from it.
     readonly property var device: deviceAt(shell.settingsFocus)
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
@@ -86,7 +87,14 @@ Item {
 
     // The device of the row at `index`; null for another row.
     function deviceAt(index) {
-        return shell.settingsRows[index] === Shell.DeviceRow ? shell.devices[index - firstDevice] ?? null : null;
+        switch (shell.settingsRows[index]) {
+        case Shell.DeviceRow:
+            return shell.devices[index - firstDevice] ?? null;
+        case Shell.HeadphonesRow:
+            return shell.headphones[index - firstHeadphones] ?? null;
+        default:
+            return null;
+        }
     }
 
     // The controller of the row at `index`; null for another row.
@@ -124,7 +132,7 @@ Item {
     function isGreyed(row, network) {
         if (row === Shell.WifiRow)
             return shell.wifiBlocked;
-        if (row === Shell.PairControllerRow)
+        if (row === Shell.PairControllerRow || row === Shell.PairHeadphonesRow)
             return !shell.bluetoothOn;
         if (row === Shell.BluetoothRow)
             return shell.bluetoothNeeded;
@@ -173,8 +181,11 @@ Item {
         case Shell.PlayerOrderRow:
             return Strings.changePlayerOrder;
         case Shell.PairControllerRow:
-            return qsTr("Pair a controller");
+            return Strings.pairController;
+        case Shell.PairHeadphonesRow:
+            return Strings.pairHeadphones;
         case Shell.DeviceRow:
+        case Shell.HeadphonesRow:
             return device?.name ?? "";
         case Shell.AirplaneModeRow:
             return Strings.airplaneMode;
@@ -259,6 +270,8 @@ Item {
             return qsTr("Choose which controller is player 1, 2 and so on.");
         case Shell.PairControllerRow:
             return qsTr("Connects a wireless controller or keyboard by Bluetooth.");
+        case Shell.PairHeadphonesRow:
+            return qsTr("Connects wireless headphones or a speaker by Bluetooth.");
         case Shell.AirplaneModeRow:
             if (shell.airplaneMode && shell.bluetoothOn)
                 return qsTr("Bluetooth stays on for your controller.");
@@ -329,12 +342,14 @@ Item {
         case Shell.ControllerRow:
             return controller ? Strings.connectedController(controller) : "";
         case Shell.DeviceRow:
+        case Shell.HeadphonesRow:
             if (!device)
                 return "";
             if (device.player > 0)
                 return Strings.controllerNumber(device.player);
             return device.connected ? qsTr("Connected") : qsTr("Not connected");
         case Shell.PairControllerRow:
+        case Shell.PairHeadphonesRow:
             return shell.bluetoothOn ? "" : Strings.bluetoothOff;
         case Shell.BluetoothRow:
             return shell.bluetoothNeeded ? Strings.bluetoothNeeded : "";
@@ -404,8 +419,8 @@ Item {
     }
 
     function opensPage(row) {
-        return [Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow, Shell.ZoneRow, Shell.DateAndTimeRow,
-            Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
+        return [Shell.PairHeadphonesRow, Shell.HeadphonesRow, Shell.ControllerRow, Shell.PlayerOrderRow, Shell.PairControllerRow, Shell.DeviceRow, Shell.LanguageRow,
+            Shell.ZoneRow, Shell.DateAndTimeRow, Shell.SystemUpdateRow, Shell.AboutRow, Shell.FactoryResetRow].includes(row);
     }
 
     Column {
@@ -508,6 +523,9 @@ Item {
                                 if (index === root.firstDevice)
                                     //: The header of the controllers and keyboards paired.
                                     return qsTr("Paired devices");
+                                if (index === root.firstHeadphones)
+                                    //: The header of the headphones and speakers paired.
+                                    return qsTr("Headphones");
                                 return root.header(modelData);
                             }
                             readonly property bool headed: header !== ""

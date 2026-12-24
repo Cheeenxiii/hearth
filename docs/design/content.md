@@ -253,8 +253,8 @@ The three "Game picture" settings are global; the picture itself is described in
 | Audio output † | One value per output: "Speakers", "Headphones", "TV", "USB headphones", or the device name | the output in use | "Sound plays through this output. Headphones are chosen when plugged in." (shown with two outputs or more) | M3 | WirePlumber |
 | Volume | 0 to 100 in 5 % steps | the output's | None; the same setting as the quick access Volume row, "Muted" while the sound is off; hidden without a sound output | M1 | WirePlumber |
 | Interface sounds | Toggle | On | "Sounds when you move and choose in menus. Games are not affected." | M1 | shell |
-| Pair headphones `caret-right` † | Page, [feedback.md](feedback.md#bluetooth-pairing): pairing for audio devices | — | "Put the headphones in pairing mode." (hidden without a Bluetooth adapter) | M7 | BlueZ |
-| *Headphones* (section) † | One row per paired audio device: leading icon `headphones`, its name, `caret-right`; opens [its page](#headphones-page) | — | shown when any is paired | M7 | BlueZ |
+| Pair headphones † `caret-right` | Page, [feedback.md](feedback.md#bluetooth-pairing), for headphones and speakers; greyed while Bluetooth is off, as "Pair a controller" is | — | "Connects wireless headphones or a speaker by Bluetooth." (hidden without a Bluetooth adapter) | M7 | BlueZ |
+| *Headphones* (section) † | One row per headphones or speaker paired by Bluetooth, by name: icon `headphones`, its name, value "Connected" or "Not connected", `caret-right`; opens [its page](#headphones-page) | — | shown while Bluetooth is on and any is paired; the last rows, since the list grows | M7 | BlueZ |
 
 ### Controllers
 

@@ -9,7 +9,7 @@
 `device-tablet-fill.svg`, `devices-fill.svg`, `disc-fill.svg`,
 `download-simple-bold.svg`, `eye-fill.svg`, `eye-slash-fill.svg`,
 `game-controller-fill.svg`, `gear-six-fill.svg`, `globe-bold.svg`,
-`hard-drive-fill.svg`, `info-fill.svg`, `keyboard-fill.svg`,
+`hard-drive-fill.svg`, `headphones-fill.svg`, `info-fill.svg`, `keyboard-fill.svg`,
 `lock-simple-fill.svg`, `monitor-fill.svg`, `moon-fill.svg`, `network-fill.svg`,
 `pencil-simple-fill.svg`, `play-fill.svg`, `plus-bold.svg`, `power-bold.svg`,
 `speaker-high-fill.svg`, `speaker-x-fill.svg`, `squares-four-fill.svg`,

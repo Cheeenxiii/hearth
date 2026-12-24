@@ -1189,16 +1189,28 @@
         <translation>Échec de la connexion</translation>
     </message>
     <message>
-        <source>Pair a controller</source>
-        <translation>Associer une manette</translation>
-    </message>
-    <message>
         <source>Hold the controller&apos;s pairing button until its light flashes quickly.</source>
         <translation>Maintenez le bouton d’association de la manette jusqu’à ce que son voyant clignote rapidement.</translation>
     </message>
     <message>
         <source>Controllers found</source>
         <translation>Manettes trouvées</translation>
+    </message>
+    <message>
+        <source>No headphones found yet. Put them in pairing mode, near the console.</source>
+        <translation>Aucun casque trouvé pour le moment. Mettez-le en mode association, près de la console.</translation>
+    </message>
+    <message>
+        <source>The console can&apos;t search for headphones right now.</source>
+        <translation>La console ne peut pas chercher de casques pour le moment.</translation>
+    </message>
+    <message>
+        <source>Put the headphones in pairing mode.</source>
+        <translation>Mettez le casque en mode association.</translation>
+    </message>
+    <message>
+        <source>Headphones found</source>
+        <translation>Casques trouvés</translation>
     </message>
 </context>
 <context>
@@ -1679,10 +1691,6 @@
         <translation>Aucun réseau Wi-Fi à portée.</translation>
     </message>
     <message>
-        <source>Pair a controller</source>
-        <translation>Associer une manette</translation>
-    </message>
-    <message>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
@@ -1760,6 +1768,15 @@
     <message>
         <source>Set here by hand, or by the network while the console is connected.</source>
         <translation>Se règle ici, ou par le réseau quand la console est connectée.</translation>
+    </message>
+    <message>
+        <source>Connects wireless headphones or a speaker by Bluetooth.</source>
+        <translation>Connecte un casque ou une enceinte sans fil par Bluetooth.</translation>
+    </message>
+    <message>
+        <source>Headphones</source>
+        <extracomment>The header of the headphones and speakers paired.</extracomment>
+        <translation>Casques</translation>
     </message>
 </context>
 <context>
@@ -2553,6 +2570,14 @@
     <message>
         <source>The network sets the clock</source>
         <translation>Le réseau règle l’horloge</translation>
+    </message>
+    <message>
+        <source>Pair a controller</source>
+        <translation>Associer une manette</translation>
+    </message>
+    <message>
+        <source>Pair headphones</source>
+        <translation>Associer un casque</translation>
     </message>
 </context>
 <context>

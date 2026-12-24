@@ -69,8 +69,9 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 78] = [
+const IMPLEMENTED: [&str; 79] = [
     CONTROLLER_PAGE,
+    HEADPHONES_PAGE,
     CONTROLLER_TEST,
     PLAYER_ORDER,
     FORGET_DEVICE,
@@ -152,15 +153,12 @@ const IMPLEMENTED: [&str; 78] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 17] = [
+const GAPS: [(&str, &str); 14] = [
     (GAME_DETAILS, "row:Remove game"),
     (GAME_OPTIONS, "entry:Remove game"),
     (GAME_OPTIONS, "row:toggle"),
     ("Quick access", "row:Layout"),
     (SETTINGS, "row:Button layout"),
-    (PAIRING, "row:audio-device"),
-    (SETTINGS, "row:Pair headphones"),
-    (SETTINGS, "row:audio-device"),
     (SETTINGS, "row:Screen arrangement"),
     (SETTINGS, "row:How to prepare a USB drive"),
     (SETTINGS, "row:Games on the console"),
@@ -203,6 +201,13 @@ const AT_HOME: Start = Start {
     node: HOME_RECENT,
     game_open: false,
 };
+/// What the devices of a walk are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Family {
+    Controllers,
+    Headphones,
+}
+
 /// A walk: a library, its start states, and the inputs other than moves from there.
 struct Plan {
     games: usize,
@@ -252,9 +257,9 @@ struct Plan {
     /// Whether a cable connects the console, and the network's time comes and
     /// goes.
     network_time: bool,
-    /// Whether the console has a Bluetooth adapter, with devices to pair, and a
-    /// battery.
-    bluetooth: bool,
+    /// The devices paired and to pair, on a console that has a Bluetooth
+    /// adapter and a battery.
+    bluetooth: Option<Family>,
     /// Whether the games are of several discs.
     discs: bool,
 }
@@ -280,7 +285,7 @@ const INSTALLER: Plan = Plan {
     battery: false,
     networks: false,
     network_time: false,
-    bluetooth: false,
+    bluetooth: None,
     discs: false,
     updates: false,
     timers: ATTENDED,
@@ -290,7 +295,7 @@ const INSTALLER: Plan = Plan {
 
 /// 2 games leave empty slots; one more than the slots brings the Library
 /// tile, and with it a library to launch, resume and switch games from.
-const PLANS: [Plan; 42] = [
+const PLANS: [Plan; 43] = [
     Plan {
         installer: Some(0),
         ..INSTALLER
@@ -321,7 +326,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -362,7 +367,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -393,7 +398,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // The power key opens the power menu instead.
@@ -425,7 +430,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // The power key held opens it where a press asks for sleep.
@@ -457,7 +462,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -492,7 +497,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -520,7 +525,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -557,7 +562,7 @@ const PLANS: [Plan; 42] = [
         updates: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
         timers: ATTENDED,
         controllers: false,
@@ -589,7 +594,7 @@ const PLANS: [Plan; 42] = [
         updates: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
         timers: ATTENDED,
         controllers: false,
@@ -624,7 +629,7 @@ const PLANS: [Plan; 42] = [
         updates: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
         timers: ATTENDED,
         controllers: false,
@@ -656,7 +661,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -706,7 +711,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -748,7 +753,7 @@ const PLANS: [Plan; 42] = [
         updates: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
         timers: ATTENDED,
         controllers: false,
@@ -798,7 +803,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // The console left alone, where it can sleep and where it cannot.
@@ -823,7 +828,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -847,7 +852,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // Asleep before its screen turns off.
@@ -872,7 +877,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -907,7 +912,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -935,7 +940,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // A name to type, and the pictures.
@@ -964,7 +969,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // Resumed: the steps before were not shown in this boot.
@@ -993,7 +998,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // The only controller goes and comes back, where the console can sleep and
@@ -1019,7 +1024,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -1043,7 +1048,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // A critical battery: where the console can sleep, where it cannot, during
@@ -1076,7 +1081,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -1107,7 +1112,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -1135,7 +1140,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -1163,7 +1168,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -1191,7 +1196,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // One too low for an update and for an installation.
@@ -1216,7 +1221,7 @@ const PLANS: [Plan; 42] = [
         battery: true,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
         updates: true,
         timers: ATTENDED,
@@ -1250,7 +1255,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // The discs of the game in front.
@@ -1279,7 +1284,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: true,
     },
     // Over the networks, one to join, one known and one the console cannot
@@ -1310,7 +1315,7 @@ const PLANS: [Plan; 42] = [
         networks: true,
         network_time: false,
         discs: false,
-        bluetooth: false,
+        bluetooth: None,
     },
     // Over the controllers, one paired and others to pair, with airplane mode
     // to keep Bluetooth off.
@@ -1340,7 +1345,36 @@ const PLANS: [Plan; 42] = [
         networks: false,
         network_time: false,
         discs: false,
-        bluetooth: true,
+        bluetooth: Some(Family::Controllers),
+    },
+    // Over the headphones, some paired and others to pair.
+    Plan {
+        games: 1,
+        first_boot: None,
+        installer: None,
+        starts: &[Start {
+            path: &SETTINGS_SOUND,
+            node: SETTINGS,
+            game_open: false,
+        }],
+        depth: 5,
+        displays: false,
+        can_sleep: true,
+        power_key_held: true,
+        system_row: true,
+        drives: false,
+        profiles: 1,
+        profile_button: false,
+        options: false,
+        battery: false,
+        updates: false,
+        timers: ATTENDED,
+        controllers: false,
+        players: false,
+        networks: false,
+        network_time: false,
+        discs: false,
+        bluetooth: Some(Family::Headphones),
     },
     // Over the controllers of two players, with a game open and without one.
     Plan {
@@ -1376,7 +1410,7 @@ const PLANS: [Plan; 42] = [
         networks: false,
         network_time: false,
         discs: false,
-        bluetooth: false,
+        bluetooth: None,
     },
     // Over the clock, which the network's time sets.
     Plan {
@@ -1404,7 +1438,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: true,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     Plan {
@@ -1432,7 +1466,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: false,
         network_time: true,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
     },
     // Over airplane mode, with both radios.
@@ -1461,7 +1495,7 @@ const PLANS: [Plan; 42] = [
         players: false,
         networks: true,
         network_time: false,
-        bluetooth: true,
+        bluetooth: Some(Family::Controllers),
         discs: false,
     },
     // Profiles, a change of profile that waits and "Who's playing?", left
@@ -1501,7 +1535,7 @@ const PLANS: [Plan; 42] = [
         updates: false,
         networks: false,
         network_time: false,
-        bluetooth: false,
+        bluetooth: None,
         discs: false,
         timers: DEFAULT_TIMERS,
         controllers: false,
@@ -1622,6 +1656,15 @@ const SETTINGS_CONTROLLERS: [Symbol; SETTINGS_OPEN.len() + 3] = then(
         Symbol::Move(Direction::Down),
         Symbol::Move(Direction::Down),
         Symbol::A,
+    ],
+);
+/// Its rows of Sound, on the one that pairs headphones.
+const SETTINGS_SOUND: [Symbol; SETTINGS_OPEN.len() + 3] = then(
+    SETTINGS_OPEN,
+    [
+        Symbol::Move(Direction::Down),
+        Symbol::A,
+        Symbol::Move(Direction::Down),
     ],
 );
 const SETTINGS_CONTROLLERS_SUSPENDED: [Symbol; SUSPENDED.len() + SETTINGS_CONTROLLERS.len()] =
@@ -1773,6 +1816,7 @@ const RESET: &str = "Factory reset (explain)";
 const CONFIRM_RESET: &str = "Factory reset (confirm)";
 const LANGUAGE: &str = "Language page";
 const CONTROLLER_PAGE: &str = "Controller page";
+const HEADPHONES_PAGE: &str = "Headphones page";
 const CONTROLLER_TEST: &str = "Controller test";
 const PLAYER_ORDER: &str = "Change player order";
 const FORGET_DEVICE: &str = "Forget device";
@@ -1784,7 +1828,7 @@ const TYPE_CODE: &str = "Pairing (passkey)";
 const OPENED_BY_SECOND_PLAYER: [&str; 3] = [CONTROLLER_TEST, CONTROLLER_PAGE, PLAYER_ORDER];
 const OPENED_BY_PLAYERS: [&str; 1] = [PLAYER_ORDER];
 /// What the rows of the devices, and of the networks, open.
-const OPENED_BY_DEVICES: [&str; 2] = [CONTROLLER_PAGE, PAIRING];
+const OPENED_BY_DEVICES: [&str; 3] = [CONTROLLER_PAGE, HEADPHONES_PAGE, PAIRING];
 const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
 const NETWORK_PAGE: &str = "Network page";
 const FORGET_NETWORK: &str = "Forget network";
@@ -2232,15 +2276,20 @@ impl Element {
 
     /// The row of a device paired, which keeps its name wherever it is listed.
     fn paired(device: Option<&bluetooth::Device>) -> Self {
+        let class = match device.map(|device| device.kind) {
+            Some(Kind::Audio) => "audio-device",
+            _ => "controller",
+        };
         Self {
             inner: true,
-            ..Self::listed("controller", device.map(|device| &device.id), false)
+            ..Self::listed(class, device.map(|device| &device.id), false)
         }
     }
 
     fn found(device: &bluetooth::Device) -> Self {
         let class = match device.kind {
             Kind::Keyboard => "keyboard",
+            Kind::Audio => "audio-device",
             _ if device.id == display_gamepad().id => "device-with-display",
             _ => "gamepad",
         };
@@ -2258,6 +2307,9 @@ impl Element {
                 };
             }
             SettingsRow::Device(index) => return Self::paired(shell.paired_devices().nth(index)),
+            SettingsRow::Headphones(index) => {
+                return Self::paired(shell.paired_headphones().nth(index));
+            }
             _ => {}
         }
         Self {
@@ -2269,9 +2321,9 @@ impl Element {
                 | RowKind::TimeZones
                 | RowKind::SystemUpdate
                 | RowKind::OtherNetwork
-                | RowKind::Controller
+                | RowKind::Device
                 | RowKind::PlayerOrder
-                | RowKind::PairController => None,
+                | RowKind::Pairing => None,
             },
             inner: true,
             ..Self::named(
@@ -2290,6 +2342,8 @@ impl Element {
                     SettingsRow::ButtonsInGames => "Buttons in games",
                     SettingsRow::InterfaceSounds => "Interface sounds",
                     SettingsRow::Vibration => "Vibration",
+                    SettingsRow::PairHeadphones => "Pair headphones",
+                    SettingsRow::Headphones(_) => "audio-device",
                     SettingsRow::PairController => "Pair a controller",
                     SettingsRow::PlayerOrder => "Change player order",
                     SettingsRow::Controller(_) | SettingsRow::Device(_) => "controller",
@@ -2691,7 +2745,10 @@ fn settings_view(shell: &Shell) -> View {
                 Element::named("row", name)
             };
             return View {
-                node: CONTROLLER_PAGE,
+                node: match shell.settings_screen().section() {
+                    Section::Sound => HEADPHONES_PAGE,
+                    _ => CONTROLLER_PAGE,
+                },
                 elements: shell.controller_rows().into_iter().map(row).collect(),
                 focus: Some(row(focused)),
             };
@@ -3236,6 +3293,9 @@ struct BluetoothConditions {
     /// Whether airplane mode keeps it off.
     off: bool,
     connecting: bool,
+    /// Whether the page that pairs is for headphones.
+    pairs_headphones: bool,
+    headphones_listed: bool,
     airplane_mode_offered: bool,
 }
 
@@ -3382,6 +3442,8 @@ impl Expect<'_> {
             "controller-connected" => self.controllers.connected,
             "device-paired" => self.controllers.paired,
             "connecting" => self.bluetooth.connecting,
+            "pairs-headphones" => self.bluetooth.pairs_headphones,
+            "headphones-listed" => self.bluetooth.headphones_listed,
             "airplane-mode-offered" => self.bluetooth.airplane_mode_offered,
             "network-usable" => self.networks.usable,
             "network-known" => self.networks.known,
@@ -4077,6 +4139,7 @@ struct World {
 /// The Bluetooth of the walk.
 #[derive(Debug, Clone, Hash)]
 struct Radio {
+    family: Family,
     /// Whether the adapter is there.
     adapter: bool,
     paired: BTreeSet<DeviceId>,
@@ -4821,6 +4884,9 @@ impl State {
                     .shell
                     .found_devices()
                     .any(|(_, state)| state == Pairable::Connecting),
+                pairs_headphones: self.shell.settings_screen().section() == Section::Sound,
+                headphones_listed: self.shell.bluetooth_wanted()
+                    && self.shell.paired_headphones().next().is_some(),
                 airplane_mode_offered: self.shell.has_radio()
                     && self.shell.battery().is_some()
                     && self.shell.first_boot().is_none(),
@@ -4984,11 +5050,12 @@ impl State {
         match command {
             // One already paired is found too: it may have lost its pairing.
             bluetooth::Command::StartSearch => {
-                let found = bluetooth::Event::Found(devices().into());
+                let found = bluetooth::Event::Found(radio.family.to_pair());
                 self.handle(Input::Bluetooth(found));
             }
             bluetooth::Command::Pair(id) => {
-                let Some(device) = devices().into_iter().find(|device| device.id == id) else {
+                let to_pair = radio.family.to_pair();
+                let Some(device) = to_pair.into_iter().find(|device| device.id == id) else {
                     return;
                 };
                 radio.pairing = Some(id.clone());
@@ -5017,8 +5084,9 @@ impl State {
         let Some(radio) = &self.world.bluetooth else {
             return;
         };
-        let listed = devices().into_iter().chain([paired_gamepad()]);
-        let paired = listed
+        let known = radio.family.to_pair().into_iter();
+        let paired = known
+            .chain([radio.family.paired()])
             .filter(|device| radio.adapter && radio.paired.contains(&device.id))
             .map(|device| bluetooth::Device {
                 trusted: true,
@@ -6088,16 +6156,40 @@ fn display_gamepad() -> bluetooth::Device {
     }
 }
 
-/// The devices that the walk pairs from the page that pairs.
-fn devices() -> [bluetooth::Device; 3] {
-    let keyboard = bluetooth::Device {
-        id: DeviceId("keyboard".into()),
-        name: "Keyboard".into(),
-        address: "00:00:00:00:00:04".into(),
-        kind: Kind::Keyboard,
+fn headphones(name: &str, address: &str) -> bluetooth::Device {
+    bluetooth::Device {
+        id: DeviceId(name.into()),
+        name: name.into(),
+        address: address.into(),
+        kind: Kind::Audio,
         ..gamepad()
-    };
-    [gamepad(), display_gamepad(), keyboard]
+    }
+}
+
+impl Family {
+    /// The device paired from the start.
+    fn paired(self) -> bluetooth::Device {
+        match self {
+            Self::Controllers => paired_gamepad(),
+            Self::Headphones => headphones("Paired headphones", "00:00:00:00:00:05"),
+        }
+    }
+
+    /// The devices that the walk pairs from the page that pairs.
+    fn to_pair(self) -> Vec<bluetooth::Device> {
+        let keyboard = bluetooth::Device {
+            id: DeviceId("keyboard".into()),
+            name: "Keyboard".into(),
+            address: "00:00:00:00:00:04".into(),
+            kind: Kind::Keyboard,
+            ..gamepad()
+        };
+        match self {
+            Self::Controllers => vec![gamepad(), display_gamepad(), keyboard],
+            // The page lists the headphones alone.
+            Self::Headphones => vec![headphones("Headphones", "00:00:00:00:00:06"), keyboard],
+        }
+    }
 }
 
 /// The networks of the walk, Wi-Fi being on.
@@ -6294,12 +6386,12 @@ fn walk(
         };
         shell.handle(0, Input::Network(wireless::Event::State(Some(wired))));
     }
-    if plan.bluetooth {
+    if let Some(family) = plan.bluetooth {
         shell.handle(0, Input::Battery(Some(battery(false))));
         shell.handle(0, Input::Bluetooth(bluetooth::Event::Adapter(Adapter::On)));
         let paired = bluetooth::Device {
             trusted: true,
-            ..paired_gamepad()
+            ..family.paired()
         };
         shell.handle(0, Input::Bluetooth(bluetooth::Event::Paired(vec![paired])));
     }
@@ -6332,9 +6424,10 @@ fn walk(
             players: plan.players.then_some(true),
             network,
             network_time: plan.network_time.then_some(false),
-            bluetooth: plan.bluetooth.then(|| Radio {
+            bluetooth: plan.bluetooth.map(|family| Radio {
+                family,
                 adapter: true,
-                paired: BTreeSet::from([paired_gamepad().id]),
+                paired: BTreeSet::from([family.paired().id]),
                 pairing: None,
             }),
             ..World::default()
@@ -6630,6 +6723,7 @@ fn step(
         let device = next
             .shell
             .paired_devices()
+            .chain(next.shell.paired_headphones())
             .find(|device| Some(&device.id) == paired);
         settings.focus = Focused::of(&View {
             focus: device.map(|device| Element::paired(Some(device))),

@@ -6,7 +6,7 @@ import Hearth.Shell
 QuestionDialog {
     id: root
 
-    // One of the shell's `devices`.
+    // One of the shell's `devices` or `headphones`.
     required property var device
 
     shown: shell.homeDialog === Shell.ForgetDeviceDialog

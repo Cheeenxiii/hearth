@@ -111,6 +111,7 @@ fn at_this_scale() -> Result<()> {
     networks(&mut check, scale)?;
     controllers(&mut check, scale)?;
     devices(&mut check, scale)?;
+    headphones(&mut check, scale)?;
     airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
     options(&mut check, scale)?;
@@ -572,6 +573,38 @@ fn controllers(check: &mut Check, scale: UiScale) -> Result<()> {
         action: Action::Accept,
     });
     check.home(&mut console, "PlayerOrderStage", "the order of the players");
+    Ok(())
+}
+
+/// Settings > Sound with headphones, and the pairing of others.
+fn headphones(check: &mut Check, scale: UiScale) -> Result<()> {
+    let paired = || vec![device("paired", bluetooth::Kind::Audio)];
+    let mut console = Console::new(1, scale)?;
+    console.bluetooth(paired());
+    console.open_headphones_row();
+    check.home(&mut console, "SettingsView", "settings, pairing headphones");
+    console.press(Action::Down);
+    check.home(&mut console, "SettingsView", "settings, paired headphones");
+
+    let pairing = || -> Result<Console> {
+        let mut console = Console::new(1, scale)?;
+        console.bluetooth(paired());
+        console.open_headphones_row();
+        console.press(Action::Accept);
+        Ok(console)
+    };
+    let mut console = pairing()?;
+    check.home(&mut console, "PairingStage", "searching for headphones");
+    for _ in 0..30 {
+        console.input(Input::Tick);
+    }
+    check.home(&mut console, "PairingStage", "no headphones found yet");
+    console.input(Input::Bluetooth(Event::SearchFailed(Failure::Other)));
+    check.home(
+        &mut console,
+        "PairingStage",
+        "a search of headphones that failed",
+    );
     Ok(())
 }
 

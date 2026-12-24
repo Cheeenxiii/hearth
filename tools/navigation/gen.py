@@ -490,18 +490,22 @@ PROFILES = [
 
 SETTINGS_ROWS = [
     ("Button layout", "Button layout"),
-    ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
     ("Language", "Language page"), ("Time zone", "Time zone: regions"), ("Date and time", "Date and time page"),
     ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
+BLUETOOTH_OFF = "greyed: notice Bluetooth is off in airplane mode"
+SOUND_ROWS = [
+    accept("row:Pair headphones", "Choose", "Pairing", when="bluetooth-adapter, not bluetooth-off"),
+    accept("row:Pair headphones", "Choose", when="bluetooth-adapter, bluetooth-off", effect=BLUETOOTH_OFF),
+    accept("row:audio-device", "Choose", "Headphones page", when="headphones-listed"),
+]
 CONTROLLER_ROWS = [
     accept("row:controller", "Choose", "Controller page", when="controllers-listed"),
     accept("row:Change player order", "Choose", "Change player order", when="several-controllers"),
     accept("row:Pair a controller", "Choose", "Pairing", when="bluetooth-adapter, not bluetooth-off"),
-    accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off",
-           effect="greyed: notice Bluetooth is off in airplane mode"),
+    accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off", effect=BLUETOOTH_OFF),
 ]
 UPDATE_STEPS = {
     "applying": "update-running",
@@ -550,6 +554,7 @@ SETTINGS = [
                     accept("row:Saves without a game", "Choose", "Storage saves", when="orphan-saves"),
                     *import_entry("row:Import games", "Choose"),
                     press("left-right", "Adjust", on="row:value", effect="change the value of the focused row"),
+                    *SOUND_ROWS,
                     *CONTROLLER_ROWS,
                     *NETWORK_ROWS,
                     *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
@@ -607,12 +612,14 @@ SETTINGS = [
          OPENER_GONE,
          template="T4", fresh="none"),
     page("Pairing", "feedback.md#bluetooth-pairing",
-         accept("row:device-with-display", "Choose", "Pairing (confirm)", when="not connecting"),
-         accept("row:keyboard", "Choose", "Pairing (passkey)", when="not connecting"),
-         accept("row:gamepad", "Choose", when="not connecting", effect="pair, trust and connect"),
-         accept("row:audio-device", "Choose", when="not connecting", effect="pair, trust and connect"),
-         *[accept(f"row:{family}", "Choose", when="connecting", effect=CONNECTING)
-           for family in ("device-with-display", "keyboard", "gamepad", "audio-device")],
+         accept("row:device-with-display", "Choose", "Pairing (confirm)",
+                when="not connecting, not pairs-headphones"),
+         accept("row:keyboard", "Choose", "Pairing (passkey)", when="not connecting, not pairs-headphones"),
+         accept("row:gamepad", "Choose", when="not connecting, not pairs-headphones", effect="pair, trust and connect"),
+         accept("row:audio-device", "Choose", when="not connecting, pairs-headphones", effect="pair, trust and connect"),
+         *[accept(f"row:{family}", "Choose", when="connecting, not pairs-headphones", effect=CONNECTING)
+           for family in ("device-with-display", "keyboard", "gamepad")],
+         accept("row:audio-device", "Choose", when="connecting, pairs-headphones", effect=CONNECTING),
          event("paired", "pop",
                effect="the dialog it opened closes; the page that opened pairing returns with the new device's row as "
                       "its stored focus (stable-id)"),

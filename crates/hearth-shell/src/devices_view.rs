@@ -1,9 +1,9 @@
-//! The part of the view that shows the controllers and the keyboards paired
-//! over Bluetooth, those found, and airplane mode (`docs/design/content.md`,
-//! "Controllers" and "Airplane mode").
+//! The part of the view that shows the devices paired over Bluetooth, those
+//! found, and airplane mode (`docs/design/content.md`, "Controllers", "Sound"
+//! and "Airplane mode").
 
 use cxx_qt_lib::{QList, QString, QVariant};
-use hearth_wireless::bluetooth::{Code, Kind};
+use hearth_wireless::bluetooth::{Code, Device, Kind};
 
 use crate::bridge::controller::ffi;
 use crate::controller::{ShellController, maps, optional_index};
@@ -15,6 +15,7 @@ pub struct DevicesView {
     bluetooth_on: bool,
     bluetooth_needed: bool,
     paired: Vec<PairedView>,
+    headphones: Vec<PairedView>,
     /// None while the page that pairs is closed.
     pairing: Option<PairingView>,
     /// The device whose pairing asks for a code; none without one.
@@ -24,7 +25,7 @@ pub struct DevicesView {
 #[derive(Clone, PartialEq)]
 struct PairedView {
     name: String,
-    keyboard: bool,
+    kind: ffi::DeviceKind,
     connected: bool,
     /// 0 for a device that is no player's.
     player: u32,
@@ -40,7 +41,7 @@ struct PairingView {
 #[derive(Clone, PartialEq)]
 struct FoundView {
     name: String,
-    keyboard: bool,
+    kind: ffi::DeviceKind,
     state: ffi::FoundState,
 }
 
@@ -52,25 +53,24 @@ struct CodedView {
 
 impl DevicesView {
     pub fn of(shell: &Shell) -> Self {
+        let paired = |device: &Device| PairedView {
+            name: device.name.clone(),
+            kind: device_kind(device.kind),
+            connected: device.connected,
+            player: shell.player_of(device).unwrap_or_default(),
+        };
         Self {
             airplane_mode: shell.airplane_mode(),
             bluetooth_on: shell.bluetooth_wanted(),
             bluetooth_needed: shell.bluetooth_wanted() && shell.needs_bluetooth(),
-            paired: shell
-                .paired_devices()
-                .map(|device| PairedView {
-                    name: device.name.clone(),
-                    keyboard: device.kind == Kind::Keyboard,
-                    connected: device.connected,
-                    player: shell.player_of(device).unwrap_or_default(),
-                })
-                .collect(),
+            paired: shell.paired_devices().map(paired).collect(),
+            headphones: shell.paired_headphones().map(paired).collect(),
             pairing: shell.pairing_hint().map(|hint| PairingView {
                 found: shell
                     .found_devices()
                     .map(|(device, state)| FoundView {
                         name: device.name.clone(),
-                        keyboard: device.kind == Kind::Keyboard,
+                        kind: device_kind(device.kind),
                         state: found_state(state),
                     })
                     .collect(),
@@ -83,6 +83,25 @@ impl DevicesView {
             }),
         }
     }
+}
+
+fn device_kind(kind: Kind) -> ffi::DeviceKind {
+    match kind {
+        Kind::Gamepad => ffi::DeviceKind::GamepadDevice,
+        Kind::Keyboard => ffi::DeviceKind::KeyboardDevice,
+        Kind::Audio => ffi::DeviceKind::AudioDevice,
+    }
+}
+
+fn paired_maps(devices: &[PairedView]) -> QList<QVariant> {
+    maps(devices.iter().map(|device| {
+        [
+            ("name", QVariant::from(&QString::from(device.name.as_str()))),
+            ("kind", QVariant::from(&device.kind.repr)),
+            ("connected", QVariant::from(&device.connected)),
+            ("player", QVariant::from(&device.player)),
+        ]
+    }))
 }
 
 fn found_state(state: Pairable) -> ffi::FoundState {
@@ -118,14 +137,11 @@ impl ShellController {
     }
 
     pub(crate) fn devices(&self) -> QList<QVariant> {
-        maps(self.devices_view().paired.iter().map(|device| {
-            [
-                ("name", QVariant::from(&QString::from(device.name.as_str()))),
-                ("keyboard", QVariant::from(&device.keyboard)),
-                ("connected", QVariant::from(&device.connected)),
-                ("player", QVariant::from(&device.player)),
-            ]
-        }))
+        paired_maps(&self.devices_view().paired)
+    }
+
+    pub(crate) fn headphones(&self) -> QList<QVariant> {
+        paired_maps(&self.devices_view().headphones)
     }
 
     pub(crate) fn found_devices(&self) -> QList<QVariant> {
@@ -133,7 +149,7 @@ impl ShellController {
         maps(pairing.flat_map(|pairing| &pairing.found).map(|device| {
             [
                 ("name", QVariant::from(&QString::from(device.name.as_str()))),
-                ("keyboard", QVariant::from(&device.keyboard)),
+                ("kind", QVariant::from(&device.kind.repr)),
                 ("state", QVariant::from(&device.state.repr)),
             ]
         }))

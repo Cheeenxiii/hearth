@@ -1,7 +1,7 @@
-//! Settings > Controllers: the controllers connected, the controllers and the
-//! keyboards paired over Bluetooth, and the page that pairs one
-//! (`docs/design/content.md`, "Controllers"; `docs/design/feedback.md`,
-//! "Bluetooth pairing").
+//! The devices of Settings: in Controllers, the controllers connected, and the
+//! controllers and the keyboards paired over Bluetooth; in Sound, the
+//! headphones; and the page that pairs one (`docs/design/content.md`,
+//! "Controllers" and "Sound"; `docs/design/feedback.md`, "Bluetooth pairing").
 
 use hearth_design::sounds::Sound;
 use hearth_wireless::bluetooth::{Code, Command, Device, DeviceId, Event, Failure, Kind};
@@ -28,7 +28,7 @@ pub(super) struct Pairing {
     code: Option<Code>,
 }
 
-/// What a row of Controllers stands for, wherever it is listed.
+/// What a row of a section with devices stands for, wherever it is listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Listed {
     Controller(u32),
@@ -58,8 +58,15 @@ pub enum Pairable {
     Failed,
 }
 
-fn drives_interface(device: &&Device) -> bool {
-    matches!(device.kind, Kind::Gamepad | Kind::Keyboard)
+/// The sections that list devices.
+const DEVICE_SECTIONS: [Section; 2] = [Section::Sound, Section::Controllers];
+
+/// The section that pairs `device` and lists it.
+fn section_of(device: &Device) -> Section {
+    match device.kind {
+        Kind::Gamepad | Kind::Keyboard => Section::Controllers,
+        Kind::Audio => Section::Sound,
+    }
 }
 
 impl Pairing {
@@ -102,11 +109,19 @@ impl Pairing {
 impl Shell {
     /// The controllers and the keyboards paired, by name.
     pub fn paired_devices(&self) -> impl Iterator<Item = &Device> {
+        self.paired_in(Section::Controllers)
+    }
+
+    /// The headphones and the speakers paired, by name.
+    pub fn paired_headphones(&self) -> impl Iterator<Item = &Device> {
+        self.paired_in(Section::Sound)
+    }
+
+    fn paired_in(&self, section: Section) -> impl Iterator<Item = &Device> {
         self.no_controller
             .paired()
             .iter()
-            .filter(|device| device.trusted)
-            .filter(drives_interface)
+            .filter(move |device| device.trusted && section_of(device) == section)
     }
 
     /// The controllers connected otherwise than as a paired device, in player
@@ -143,12 +158,14 @@ impl Shell {
 
     /// The device of the focused row, which is that of the page open from it.
     pub fn focused_device(&self) -> Option<&Device> {
-        self.last_device().filter(|_| self.bluetooth_wanted())
+        self.last_device(self.settings_screen.section())
+            .filter(|_| self.bluetooth_wanted())
     }
 
     /// The controller of the focused row, or that its device is.
     pub fn focused_controller(&self) -> Option<&Controller> {
-        match self.settings_screen.focused_in_controllers()? {
+        let section = self.settings_screen.section();
+        match self.settings_screen.focused_in(section)? {
             SettingsRow::Controller(row) => self.unpaired_controllers().nth(row),
             _ => self
                 .focused_device()
@@ -163,31 +180,39 @@ impl Shell {
         test.into_iter().chain(forget).collect()
     }
 
-    /// The device focused last in Controllers, even while its row is hidden.
-    fn last_device(&self) -> Option<&Device> {
-        match self.settings_screen.focused_in_controllers()? {
+    /// The device focused last in `section`, even while its row is hidden.
+    fn last_device(&self, section: Section) -> Option<&Device> {
+        match self.settings_screen.focused_in(section)? {
             SettingsRow::Device(row) => self.paired_devices().nth(row),
+            SettingsRow::Headphones(row) => self.paired_headphones().nth(row),
             _ => None,
         }
     }
 
-    /// What the row focused last in Controllers stands for; none for a row that
+    /// What the row focused last in each section stands for, but for a row that
     /// is neither a controller nor a device.
-    pub(super) fn last_listed(&self) -> Option<Listed> {
-        match self.settings_screen.focused_in_controllers()? {
+    pub(super) fn last_listed(&self) -> Vec<(Section, Listed)> {
+        DEVICE_SECTIONS
+            .into_iter()
+            .filter_map(|section| Some((section, self.last_listed_in(section)?)))
+            .collect()
+    }
+
+    fn last_listed_in(&self, section: Section) -> Option<Listed> {
+        match self.settings_screen.focused_in(section)? {
             SettingsRow::Controller(row) => self
                 .unpaired_controllers()
                 .nth(row)
                 .map(|controller| Listed::Controller(controller.id)),
             _ => self
-                .last_device()
+                .last_device(section)
                 .map(|device| Listed::Device(device.id.clone())),
         }
     }
 
-    /// The row that stands for `listed` now: a controller just paired is a
-    /// device.
-    fn row_of(&self, listed: &Listed) -> Option<SettingsRow> {
+    /// The row of `section` that stands for `listed` now: a controller just
+    /// paired is a device.
+    fn row_of(&self, section: Section, listed: &Listed) -> Option<SettingsRow> {
         match listed {
             Listed::Controller(id) => self
                 .unpaired_controllers()
@@ -202,9 +227,12 @@ impl Shell {
                         .map(SettingsRow::Device)
                 }),
             Listed::Device(id) => self
-                .paired_devices()
+                .paired_in(section)
                 .position(|device| device.id == *id)
-                .map(SettingsRow::Device),
+                .map(match section {
+                    Section::Sound => SettingsRow::Headphones,
+                    _ => SettingsRow::Device,
+                }),
         }
     }
 
@@ -281,31 +309,28 @@ impl Shell {
         }
         let listed = self.last_listed();
         let command = self.no_controller.bluetooth(event, self.now_ms);
-        self.listed_anew(listed.as_ref());
+        self.listed_anew(&listed);
         self.controllers_changed();
         command.map(Effect::Bluetooth).into_iter().collect()
     }
 
-    /// What `focused` stands for keeps the focus wherever it is listed now.
-    /// When it is not any more, its page closes, and the next row takes the
-    /// focus.
-    pub(super) fn listed_anew(&mut self, focused: Option<&Listed>) {
-        let Some(focused) = focused else {
-            return;
-        };
-        if let Some(row) = self.row_of(focused) {
-            self.settings_screen.controllers_listed(row);
-        } else {
-            if self.settings_screen.section() == Section::Controllers {
+    /// What was focused in each section keeps the focus wherever it is listed
+    /// now. When it is not any more, its page closes, and the next row takes
+    /// the focus.
+    pub(super) fn listed_anew(&mut self, focused: &[(Section, Listed)]) {
+        for (section, listed) in focused {
+            if let Some(row) = self.row_of(*section, listed) {
+                self.settings_screen.devices_listed(*section, row);
+            } else if self.settings_screen.section() == *section {
                 // A was for what went.
                 self.swallow_settings_accept();
+                self.close_device_page();
             }
-            self.close_controller_page();
         }
     }
 
     /// Opens the page of the focused row.
-    pub(super) fn open_controller_page(&mut self) {
+    pub(super) fn open_device_page(&mut self) {
         if let Some(&row) = self.controller_rows().first() {
             self.settings_screen.place = Place::Controller(row);
             self.stop_repeat();
@@ -314,7 +339,7 @@ impl Shell {
 
     /// The focus leaves a row of the page that goes, and the page closes with
     /// its last one.
-    fn settle_controller_page(&mut self) {
+    fn settle_device_page(&mut self) {
         let place = self.settings_screen.place();
         let row = match place {
             Place::Controller(row) => row,
@@ -328,7 +353,7 @@ impl Shell {
         self.swallow_settings_accept();
         match rows.first() {
             Some(&row) => self.settings_screen.place = Place::Controller(row),
-            None => self.close_controller_page(),
+            None => self.close_device_page(),
         }
     }
 
@@ -339,7 +364,7 @@ impl Shell {
         }
     }
 
-    fn close_controller_page(&mut self) {
+    fn close_device_page(&mut self) {
         let place = self.settings_screen.place();
         if !matches!(place, Place::Controller(_) | Place::ControllerTest) {
             return;
@@ -379,9 +404,9 @@ impl Shell {
         match result {
             Ok(()) => {
                 self.settings_screen.place = Place::Rows;
-                let row = self.paired_devices().position(|paired| paired.id == device);
-                if let Some(row) = row {
-                    self.settings_screen.focus(SettingsRow::Device(row));
+                let section = self.settings_screen.section();
+                if let Some(row) = self.row_of(section, &Listed::Device(device)) {
+                    self.settings_screen.focus(row);
                 }
             }
             Err(Failure::Cancelled) => {}
@@ -392,8 +417,8 @@ impl Shell {
         }
     }
 
-    /// A on "Pair a controller".
-    pub(super) fn act_pair_controller(&mut self) -> Vec<Effect> {
+    /// A on "Pair a controller" or "Pair headphones".
+    pub(super) fn act_pair(&mut self) -> Vec<Effect> {
         if self.bluetooth_wanted() {
             self.settings_screen.place = Place::Pairing;
             self.stop_repeat();
@@ -474,7 +499,7 @@ impl Shell {
     /// happened: that of one closes with its row, the search and a pairing end
     /// with the page that pairs, and a pairing with the dialog of its code.
     pub(super) fn follow_devices(&mut self) -> Vec<Effect> {
-        self.settle_controller_page();
+        self.settle_device_page();
         let mut open = self.settings_open() && self.settings_screen.place() == Place::Pairing;
         if open && !(self.has_bluetooth() && self.bluetooth_wanted()) {
             self.settings_screen.place = Place::Rows;
@@ -504,8 +529,14 @@ impl Shell {
             commands.extend(pairing.connecting.clone().map(Command::CancelPairing));
         }
         let focused = pairing.focused.clone();
-        let found = self.no_controller.found().iter().filter(drives_interface);
-        pairing.list(found.cloned().collect());
+        let section = self.settings_screen.section();
+        let found = self.no_controller.found().iter();
+        pairing.list(
+            found
+                .filter(|device| section_of(device) == section)
+                .cloned()
+                .collect(),
+        );
         if focused.is_some() && pairing.focused != focused {
             // A was for the device that went.
             self.swallow_settings_accept();

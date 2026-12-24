@@ -4,7 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// Pairs a controller or a keyboard over Bluetooth: how to be found, then the
+// Pairs a controller, a keyboard or headphones over Bluetooth: how to be found, then the
 // devices found and what happens to them.
 StageTemplate {
     id: root
@@ -12,6 +12,8 @@ StageTemplate {
     // Whether the focused device is drawn focused.
     required property bool showsFocus
 
+    // Whether it pairs headphones, which Sound does.
+    readonly property bool headphones: shell.settingsSection === Shell.SoundSection
     readonly property bool searches: ![Shell.BluetoothBlocked, Shell.CannotSearchDevices].includes(shell.pairingHint)
     readonly property var hints: {
         const back = {
@@ -28,13 +30,13 @@ StageTemplate {
     readonly property string hint: {
         switch (shell.pairingHint) {
         case Shell.NoDeviceFound:
-            return qsTr("No controller found yet. Hold the pairing button until the light flashes quickly.");
+            return headphones ? qsTr("No headphones found yet. Put them in pairing mode, near the console.") : qsTr("No controller found yet. Hold the pairing button until the light flashes quickly.");
         case Shell.TryDeviceAgain:
             return qsTr("Put it in pairing mode again, then choose it.");
         case Shell.BluetoothBlocked:
             return qsTr("Bluetooth is turned off by a switch on this device.");
         case Shell.CannotSearchDevices:
-            return qsTr("The console can't search for controllers right now.");
+            return headphones ? qsTr("The console can't search for headphones right now.") : qsTr("The console can't search for controllers right now.");
         default:
             return qsTr("Searching…");
         }
@@ -53,8 +55,8 @@ StageTemplate {
         }
     }
 
-    title: qsTr("Pair a controller")
-    body: qsTr("Hold the controller's pairing button until its light flashes quickly.")
+    title: headphones ? Strings.pairHeadphones : Strings.pairController
+    body: headphones ? qsTr("Put the headphones in pairing mode.") : qsTr("Hold the controller's pairing button until its light flashes quickly.")
 
     Item {
         width: parent.width
@@ -67,7 +69,7 @@ StageTemplate {
             metrics: root.metrics
             textStyle: UiText.Caption
             color: Tokens.textTertiary
-            text: qsTr("Controllers found")
+            text: root.headphones ? qsTr("Headphones found") : qsTr("Controllers found")
         }
 
         RowList {

@@ -401,6 +401,8 @@ Conditions, the values of `when`: one condition or several joined by ", " (all h
 | `connecting` | A device of the pairing list is connecting ([feedback.md](feedback.md#bluetooth-pairing)) |
 | `bluetooth-adapter` | The console has a Bluetooth adapter |
 | `bluetooth-off` | Airplane mode keeps Bluetooth off ([Airplane mode](content.md#airplane-mode)) |
+| `pairs-headphones` | The pairing page is open from Sound |
+| `headphones-listed` | Bluetooth is on and headphones or a speaker are paired |
 | `controllers-listed` | A controller is connected, or Bluetooth is on and a controller or a keyboard is paired |
 | `several-controllers` | Two controllers or more are connected |
 | `controller-connected` | The controller of the page is connected |

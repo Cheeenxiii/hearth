@@ -3044,6 +3044,8 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
         SettingsRow::Controller(_) => ffi::SettingsRow::ControllerRow,
         SettingsRow::PlayerOrder => ffi::SettingsRow::PlayerOrderRow,
+        SettingsRow::PairHeadphones => ffi::SettingsRow::PairHeadphonesRow,
+        SettingsRow::Headphones(_) => ffi::SettingsRow::HeadphonesRow,
         SettingsRow::PairController => ffi::SettingsRow::PairControllerRow,
         SettingsRow::Device(_) => ffi::SettingsRow::DeviceRow,
         SettingsRow::AirplaneMode => ffi::SettingsRow::AirplaneModeRow,
