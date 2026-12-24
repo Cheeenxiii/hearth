@@ -145,8 +145,15 @@ impl RuntimePaths {
         format!("{}/game.sock", self.unit_dir(unit))
     }
 
-    fn pipewire_socket(&self) -> String {
-        format!("{}/pipewire-0", self.runtime_dir)
+    /// The image's socket for games, on which PipeWire lets them play and do nothing else, in
+    /// the place where a program looks for PipeWire.
+    fn sound(&self) -> Bind {
+        (
+            format!("{}/pipewire-games", self.runtime_dir),
+            format!("{}/pipewire-0", self.runtime_dir),
+            true,
+            MS_REC,
+        )
     }
 
     /// Directories a game sees empty: `/run`, which holds the runtime directory and every
@@ -299,7 +306,7 @@ impl UnitPlan<'_> {
                         bind_optional(JOURNAL_SOCKET),
                         bind(&self.paths.unit_dir(self.unit)),
                         bind(&self.paths.engine_cache_dir(self.engine)),
-                        bind_optional(&self.paths.pipewire_socket()),
+                        self.paths.sound(),
                         bind_optional("/dev/input"),
                     ]
                     .into_iter()
@@ -817,6 +824,13 @@ mod tests {
             MS_REC,
         ));
         assert!(binds.contains(&journal), "the journal socket is not bound");
+        let sound = Variant::from((
+            "/run/user/1000/pipewire-games".to_owned(),
+            "/run/user/1000/pipewire-0".to_owned(),
+            true,
+            MS_REC,
+        ));
+        assert!(binds.contains(&sound), "the sound of games is not bound");
         Ok(())
     }
 
