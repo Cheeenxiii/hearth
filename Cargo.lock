@@ -1561,6 +1561,7 @@ dependencies = [
  "anyhow",
  "async-io",
  "hearth-system",
+ "rustix 1.1.6",
  "serde",
  "signal-hook",
  "tempfile",

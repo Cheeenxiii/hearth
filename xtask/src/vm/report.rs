@@ -2,12 +2,18 @@
 
 use std::fs;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, ensure};
 use memchr::memmem;
 
 use super::scenario::{COMPOSITOR_UNIT, SHELL_UNIT};
 use super::twin::Dmi;
+use crate::spawn_error;
+
+/// What `hearth-report` says as it begins, and what the service manager says of the compositor.
+const BEGINNING: &[u8] = b"MESSAGE=writing the report";
+const COMPOSITOR_STARTING: &[u8] = b"MESSAGE=Starting Hearth compositor";
 
 /// What the kernel says first and the service manager says last, so that the journal on the
 /// drive is that of the whole start.
@@ -35,6 +41,42 @@ pub fn check(reports: &Path, dmi: Option<&Dmi>) -> Result<()> {
             memmem::find(&journal, message).is_some(),
             "the journal of the report lacks {}",
             String::from_utf8_lossy(message)
+        );
+    }
+    let place = |message| memmem::find(&journal, message);
+    ensure!(
+        matches!(
+            (place(BEGINNING), place(COMPOSITOR_STARTING)),
+            (Some(report), Some(compositor)) if report < compositor
+        ),
+        "the report did not begin before the compositor"
+    );
+    Ok(())
+}
+
+/// Checks that the start left no variable of its own in the firmware, whose variables are in the
+/// file `vars`.
+pub fn check_firmware(vars: &Path) -> Result<()> {
+    let output = Command::new("virt-fw-vars")
+        .args(["--print", "--input"])
+        .arg(vars)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| spawn_error("virt-fw-vars", err))?;
+    ensure!(
+        output.status.success(),
+        "`virt-fw-vars` failed with {}",
+        output.status
+    );
+    let variables = String::from_utf8_lossy(&output.stdout);
+    ensure!(
+        variables.contains("BootOrder"),
+        "the firmware's variables cannot be read"
+    );
+    for variable in ["LoaderSystemToken", "FactoryResetRequest"] {
+        ensure!(
+            !variables.contains(variable),
+            "the firmware keeps {variable}"
         );
     }
     Ok(())
@@ -142,7 +184,8 @@ mod tests {
     fn a_whole_report_passes() -> Result<()> {
         let reports = tempfile::tempdir()?;
         assert!(check(reports.path(), None).is_err());
-        let journal = "MESSAGE=Linux version 7\n\nMESSAGE=Stopping Hearth session on tty1...\n";
+        let journal = "MESSAGE=Linux version 7\n\nMESSAGE=writing the report\n\n\
+                       MESSAGE=Starting Hearth compositor...\n\nMESSAGE=Stopping Hearth session on tty1...\n";
         write(reports.path(), SUMMARY, journal)?;
         check(reports.path(), Some(&jupiter()))?;
         write(reports.path(), SUMMARY, "MESSAGE=Linux version 7\n")?;

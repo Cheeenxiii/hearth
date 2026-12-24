@@ -1,5 +1,8 @@
 [Unit]
 Description=Reports of the self-test drive
+# The last start may have ended with the plug.
+Wants=systemd-fsck@dev-hearth-reports.service
+After=systemd-fsck@dev-hearth-reports.service
 
 [Mount]
 What=/dev/hearth/reports

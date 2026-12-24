@@ -11,6 +11,7 @@ publish.workspace = true
 anyhow.workspace = true
 async-io = "2"
 hearth-system = { path = "../hearth-system" }
+rustix = { version = "1", features = ["fs"] }
 serde.workspace = true
 signal-hook = "0.3"
 toml.workspace = true

@@ -1049,6 +1049,7 @@ fn check_played(
 fn check_self_test(results: &ResultsDir, drive: &Path, dmi: Option<&Dmi>) -> Result<()> {
     self_test::copy_reports(drive, &results.reports())?;
     report::check(&results.reports(), dmi)?;
+    report::check_firmware(&results.vars())?;
     run_command(
         Command::new("qemu-img")
             .args(["compare", "-q", "-f", "raw", "-F", "qcow2"])

@@ -31,6 +31,9 @@ const INTERVAL: Duration = Duration::from_secs(5);
 /// Where systemd-coredump keeps the memory of the programs that crashed.
 const CORE_DUMPS: &str = "/var/lib/systemd/coredump";
 
+/// What core dumps leave free on the drive: a long journal is smaller.
+const RESERVE: u64 = 64 << 20;
+
 /// The file that sums up the machine and its start.
 #[derive(Serialize)]
 struct Report<'a> {
@@ -65,7 +68,7 @@ fn run() -> anyhow::Result<()> {
 
     let root = Path::new("/");
     let mut session = Session::default();
-    let folder = Folder::create(&drive, &Facts::read(root).machine.label())?;
+    let mut folder = Folder::create(&drive, &Facts::read(root).machine.label())?;
     tracing::info!(folder = %folder.path().display(), "writing the report");
     let mut ending = false;
     let mut failure = String::new();
@@ -78,7 +81,7 @@ fn run() -> anyhow::Result<()> {
         let failures: Vec<String> = [
             folder.write_report(&report),
             folder.append_journal(),
-            folder.copy_core_dumps(Path::new(CORE_DUMPS)),
+            folder.copy_core_dumps(Path::new(CORE_DUMPS), RESERVE),
         ]
         .into_iter()
         .filter_map(|written| Some(format!("{:#}", written.err()?)))
