@@ -19,6 +19,29 @@ pub enum Interruption {
 /// drive went: the kernel fails the reads before udisks2 reports the removal.
 pub(crate) const REMOVAL_REPORTED_WITHIN: Duration = Duration::from_secs(2);
 
+/// Tells, over the files of a drive, the ones that cannot be read from a drive that went.
+#[derive(Default)]
+pub(crate) struct DriveReads {
+    /// Since a read last succeeded.
+    waited: bool,
+}
+
+impl DriveReads {
+    pub(crate) fn succeeded(&mut self) {
+        self.waited = false;
+    }
+
+    /// A file could not be read. Gives the shell the time to report a removal, once for
+    /// files that fail in a row, and returns the interruption if there is one.
+    pub(crate) fn failed(&mut self, interrupt: &Interrupt) -> Option<Interruption> {
+        if self.waited {
+            return None;
+        }
+        self.waited = true;
+        interrupt.wait(REMOVAL_REPORTED_WITHIN)
+    }
+}
+
 /// Shared between the thread running a scan or an import and the shell, which sets it.
 /// The first interruption set is kept: a stop after a removal is still a removal.
 #[derive(Debug, Default)]

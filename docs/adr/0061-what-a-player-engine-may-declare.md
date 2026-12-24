@@ -14,6 +14,11 @@ Status: accepted (2026-12-24). Amends [0020](0020-offline-first-and-player-engin
 - **One engine per declared system.** Two player engines that declare the same `x-` system are both refused, as two that declare the same extension are. Several may run a system that Hearth knows, since the player chooses.
 - **The engine in use** is the one the player chose, else Hearth's own, else the first by id. A choice whose engine is gone counts for nothing, and holds again if the engine comes back.
 - **Files imported for an engine** go flat into `import_dir`, under their own names, and replace files of the same names. The engine writes in that directory, so Hearth follows no link there, and a name that is a directory or a link is skipped and reported.
+- **An archive makes at most 65,535 files and directories**, counting the directories that its paths imply: a small archive of deep paths could otherwise fill the memory of the shell that lists it.
+- **Links on a drive are not followed** when files are imported: one could lead to the library or to a save, which the engine must not see.
+- **No removal while playing.** 0020 leaves the game running. Its engine's files, cache and data would go from under it, so removing an engine, like replacing it, is refused while one of its games is open: the player closes the game first. Turning developer mode off deletes nothing and still leaves the game running.
+- **The data of a removed engine is kept unless the player asks otherwise.** It holds what they imported, and serves again if the engine comes back.
+- **An end by SIGTERM is a normal one.** A shell that restarts does not know what the one before asked, and nothing else sends that signal. A program that answers it with an error status of its own, or that had to be killed, is then reported as a crash if the shell went during the stop.
 
 ## Consequences
 - `HOME` is not set for a player engine: a program that insists on it starts from a script of the engine, which receives `{engine_data}`.

@@ -489,7 +489,10 @@ impl Library {
             }
         }
         engines.sort();
-        engines.truncate(ENGINES_LIMIT);
+        if engines.len() > ENGINES_LIMIT {
+            warn!("the drive has too many player engines: the others are left out");
+            engines.truncate(ENGINES_LIMIT);
+        }
         for path in engines {
             if interrupt.get().is_some() {
                 return Ok(None);

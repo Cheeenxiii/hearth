@@ -30,7 +30,7 @@ use crate::catalog::Catalog;
 use crate::cover::ArtFormat;
 use crate::discs;
 use crate::format::GameFormat;
-use crate::interrupt::{Interrupt, Interruption, REMOVAL_REPORTED_WITHIN};
+use crate::interrupt::{DriveReads, Interrupt, Interruption};
 use crate::library::{Error, Game, Installed, Library, Result, lock, remove_tree, sync_dir};
 use crate::package::{self, Archive, Package, PackageError};
 use crate::scan::{Candidate, NotImported, Reason, Source};
@@ -158,8 +158,7 @@ impl Library {
             already_on_console: 0,
             not_imported: Vec::new(),
         };
-        // Since a read last succeeded.
-        let mut waited_for_removal = false;
+        let mut reads = DriveReads::default();
         for (index, candidate) in candidates.iter().enumerate() {
             if let Some(interruption) = interrupt.get() {
                 report.end = ImportEnd::Interrupted(interruption);
@@ -176,7 +175,7 @@ impl Library {
                 &mut |bytes, there| {
                     copied = start.saturating_add(bytes);
                     kept_here = there;
-                    waited_for_removal = false;
+                    reads.succeeded();
                     on_event(ImportEvent::Progress {
                         copied,
                         kept: kept + there,
@@ -193,17 +192,12 @@ impl Library {
                     reason,
                 }
             };
-            // A read error does not tell a damaged file from a drive that went: the shell
-            // has the time to report the removal, once for files that fail in a row.
-            let unreadable = matches!(outcome, Err(Failure::Skip(Reason::Unreadable)));
-            if unreadable
-                && !waited_for_removal
-                && let Some(interruption) = interrupt.wait(REMOVAL_REPORTED_WITHIN)
-            {
+            if !matches!(outcome, Err(Failure::Skip(Reason::Unreadable))) {
+                reads.succeeded();
+            } else if let Some(interruption) = reads.failed(interrupt) {
                 report.end = ImportEnd::Interrupted(interruption);
                 break;
             }
-            waited_for_removal = unreadable;
             match outcome {
                 Ok(Some((game, commit))) => {
                     on_event(ImportEvent::Imported(&game));

@@ -326,6 +326,9 @@ pub struct Engine {
 impl Engine {
     /// Parses the manifest of engine `id`, one of those that Hearth ships.
     pub fn parse(id: &str, manifest: &str) -> Result<Self, ManifestError> {
+        if !is_engine_id(id) {
+            return Err(ManifestError::InvalidId(id.to_owned()));
+        }
         let manifest: Manifest =
             toml::from_str(manifest).map_err(|error| ManifestError::Syntax(error.to_string()))?;
         let systems = manifest.systems()?;
@@ -345,9 +348,6 @@ impl Engine {
         (program, args): (String, Vec<Arg>),
         player: Option<PlayerEngine>,
     ) -> Result<Self, ManifestError> {
-        if !is_engine_id(id) {
-            return Err(ManifestError::InvalidId(id.to_owned()));
-        }
         if manifest.control == Control::None && !manifest.saves.is_empty() {
             return Err(ManifestError::SavesWithoutControl);
         }
@@ -661,6 +661,12 @@ impl Engines {
             .or_else(|| self.player.first_for(system))
     }
 
+    /// Hearth's own engine for `system`, whichever the player chose. It runs the installers of
+    /// Windows games.
+    pub fn shipped_for(&self, system: SystemId) -> Option<&Engine> {
+        self.by_system.get(&system)
+    }
+
     /// The systems an engine runs: those Hearth knows, then those that player engines declare.
     pub fn systems(&self) -> impl Iterator<Item = SystemId> {
         SystemId::ALL
@@ -674,9 +680,10 @@ impl Engines {
         &self.player
     }
 
-    /// Whether `id` is that of an engine of the image.
+    /// Whether `id` is that of an engine of the image, even one whose manifest is refused.
     pub fn has_engine(&self, id: &str) -> bool {
-        self.by_system.values().any(|engine| engine.id == id)
+        let refused = |refused: &RefusedManifest| refused.path.file_stem() == Some(id.as_ref());
+        self.by_system.values().any(|engine| engine.id == id) || self.refused.iter().any(refused)
     }
 
     /// The manifests of the image refused at load time, by path.

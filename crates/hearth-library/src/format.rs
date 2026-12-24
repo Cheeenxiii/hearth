@@ -4,8 +4,10 @@ use hearth_games::SystemId;
 
 use crate::disc::Image;
 use crate::discs;
+use crate::installers;
 use crate::player_engines::ENGINE_EXTENSION;
 use crate::recipe::RECIPE_EXTENSION;
+use crate::windows;
 
 /// File extensions of raw game files, lowercase, and what says the system of such a game.
 /// Extensions that say neither the system nor how the file is laid out (`bin`) are not
@@ -160,14 +162,15 @@ pub(crate) fn extension_of(name: &str) -> Option<String> {
 
 /// Extensions with a use beside those of raw game files: archives, the parts of a disc,
 /// installers and covers.
-const OTHER_EXTENSIONS: [&str; 10] = [
+const OTHER_EXTENSIONS: [&str; 11] = [
     PACKAGE_EXTENSION,
     RECIPE_EXTENSION,
     ENGINE_EXTENSION,
     ZIP_EXTENSION,
-    "bin",
-    "exe",
-    "msi",
+    installers::PART,
+    installers::PACKAGE,
+    installers::PACKAGE_ARCHIVE,
+    windows::PROGRAM_EXTENSION,
     "png",
     "jpg",
     "jpeg",

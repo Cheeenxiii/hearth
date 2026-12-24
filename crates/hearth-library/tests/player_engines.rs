@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use hearth_games::{Engine, Engines, PlayerEngine, PlayerEngines};
 use hearth_library::{
-    ENGINE_EXTENSION, EngineData, EngineFiles, FoundEngine, Interrupt, Interruption, Library,
-    NotInstalled, Reason, known_extensions,
+    ENGINE_EXTENSION, EngineData, EngineFiles, FoundEngine, ImportEnd, Interrupt, Interruption,
+    Library, NotInstalled, Reason, known_extensions,
 };
 use tempfile::TempDir;
 use zip::ZipWriter;
@@ -123,9 +123,10 @@ impl Place {
             .iter()
             .map(|name| self.path("drive").join(name))
             .collect();
-        self.library
-            .import_engine_files(player(engine)?, &files, &Interrupt::new(), |_, _| {})
-            .map_err(|error| format!("{error:?}").into())
+        let interrupt = Interrupt::new();
+        Ok(self
+            .library
+            .import_engine_files(player(engine)?, &files, &interrupt, |_, _| {}))
     }
 }
 
@@ -183,7 +184,7 @@ fn an_archive_that_cannot_be_installed_is_refused_with_its_reason() -> TestResul
     let taken = MANIFEST.replace("\"exa\"", "\"gba\"");
     let manifest = ("engine.toml", MANIFEST, 0o644);
     for (entries, reason) in [
-        (&[RUNNER][..], Reason::NotRecognised),
+        (&[RUNNER][..], Reason::Damaged),
         (
             &[("engine.toml", &newer, 0o644), RUNNER],
             Reason::NeedsNewerHearth,
@@ -224,6 +225,40 @@ fn a_link_in_an_archive_is_refused() -> TestResult {
     archive.add_symlink("lib", "/etc", options)?;
     archive.finish()?;
     assert_eq!(place.refusal()?, Some(Reason::Damaged));
+    Ok(())
+}
+
+#[test]
+fn a_name_that_is_not_utf_8_is_refused() -> TestResult {
+    let place = Place::new()?;
+    let library = ("lib/a-name", "", 0o644);
+    place.write(
+        "engine",
+        &[("engine.toml", MANIFEST, 0o644), RUNNER, library],
+    )?;
+    assert_eq!(place.refusal()?, None);
+    let path = place.path("drive/engine").with_extension(ENGINE_EXTENSION);
+    let mut bytes = fs::read(&path)?;
+    while let Some(at) = bytes.windows(6).position(|window| window == b"a-name") {
+        bytes[at] = 0xff;
+    }
+    fs::write(&path, bytes)?;
+    assert_eq!(place.refusal()?, Some(Reason::Damaged));
+    Ok(())
+}
+
+#[test]
+fn files_after_the_drive_went_are_not_blamed() -> TestResult {
+    let place = Place::new()?;
+    place.write("engine", &[("engine.toml", MANIFEST, 0o644), RUNNER])?;
+    let engine = place.install(&Interrupt::new())?.map_err(|_| "failed")?;
+    fs::write(place.path("drive/one"), "one")?;
+    let report = place.import(&engine, &["one", "gone", "gone too"])?;
+    assert_eq!(
+        report.end,
+        ImportEnd::Interrupted(Interruption::DriveRemoved)
+    );
+    assert_eq!((report.copied, report.not_copied.len()), (1, 0));
     Ok(())
 }
 
@@ -287,6 +322,23 @@ fn an_installation_that_is_stopped_leaves_nothing() -> TestResult {
         installed,
         Err(NotInstalled::Interrupted(Interruption::Stopped))
     ));
+
+    let at_the_end = Interrupt::new();
+    let found = place.found()?.pop().ok_or("no engine")?;
+    let engine = found.engine.map_err(|reason| format!("{reason:?}"))?;
+    let progress = |copied, total| {
+        if copied == total {
+            at_the_end.stop();
+        }
+    };
+    let installed =
+        place
+            .library
+            .install_engine(&found.path, &engine, &place.shipped, &at_the_end, progress);
+    assert!(matches!(
+        installed,
+        Err(NotInstalled::Interrupted(Interruption::Stopped))
+    ));
     assert!(place.loaded()?.is_empty());
     Ok(())
 }
@@ -300,19 +352,30 @@ fn the_player_s_files_go_where_the_engine_wants_them() -> TestResult {
         fs::write(place.path("drive").join(name), name)?;
     }
     fs::create_dir(place.path("drive/folder"))?;
+    symlink(place.path("outside"), place.path("drive/shortcut"))?;
     let directory = place.path("engine-data/example-runner/user/files");
     fs::create_dir_all(directory.join("directory"))?;
     fs::write(directory.join("one"), "earlier")?;
     fs::write(place.path("outside"), "untouched")?;
     symlink(place.path("outside"), directory.join("link"))?;
 
-    let report = place.import(&engine, &["one", "two", "directory", "link", "folder"])?;
+    let report = place.import(
+        &engine,
+        &["one", "two", "directory", "link", "folder", "shortcut"],
+    )?;
     assert_eq!(report.copied, 2);
+    assert_eq!(report.end, ImportEnd::Completed);
     let reasons: Vec<_> = report.not_copied.iter().map(|file| file.reason).collect();
     assert_eq!(
         reasons,
-        [Reason::NotCopied, Reason::NotCopied, Reason::Unreadable]
+        [
+            Reason::NotCopied,
+            Reason::NotCopied,
+            Reason::NotRecognised,
+            Reason::NotRecognised
+        ]
     );
+    assert!(!directory.join("shortcut").exists());
     assert_eq!(fs::read_to_string(directory.join("one"))?, "one");
     assert_eq!(fs::read_to_string(directory.join("two"))?, "two");
     assert_eq!(fs::read_to_string(place.path("outside"))?, "untouched");
@@ -329,7 +392,8 @@ fn files_do_not_follow_a_link_that_the_engine_left() -> TestResult {
     fs::create_dir_all(&data)?;
     fs::create_dir_all(place.path("outside/files"))?;
     symlink(place.path("outside"), data.join("user"))?;
-    assert!(place.import(&engine, &["one"]).is_err());
+    let report = place.import(&engine, &["one"])?;
+    assert_eq!((report.copied, report.not_copied.len()), (0, 1));
     assert_eq!(fs::read_dir(place.path("outside/files"))?.count(), 0);
     Ok(())
 }

@@ -551,6 +551,9 @@ const CLD_EXITED: i32 = 1;
 const CLD_KILLED: i32 = 2;
 const CLD_DUMPED: i32 = 3;
 
+/// What `catatonit` makes of SIGTERM, 15, when it ends the program: 128 and its number.
+const TERMINATED: i32 = 128 + 15;
+
 impl Exit {
     /// Classifies a failed unit from its `ExecMainCode` and `ExecMainStatus`.
     pub(crate) fn of_main_process(code: i32, status: i32) -> Self {
@@ -567,11 +570,12 @@ impl Exit {
     }
 
     /// Classifies the end of a program that knows nothing of the statuses above, and may end
-    /// with any after a stop that was `asked` of it.
+    /// with any after a stop that was `asked` of it. One that SIGTERM ended was asked too,
+    /// maybe by a shell that is gone.
     pub(crate) fn of_program(code: i32, status: i32, asked: bool) -> Self {
         match (code, status) {
             _ if asked => Self::Normal,
-            (CLD_EXITED, 0) => Self::Normal,
+            (CLD_EXITED, 0 | TERMINATED) => Self::Normal,
             (CLD_EXITED, status) => Self::Crashed(Termination::Status(status)),
             _ => Self::of_main_process(code, status),
         }
@@ -933,7 +937,8 @@ mod tests {
         assert_eq!(Exit::of_program(CLD_EXITED, 143, true), Exit::Normal);
         assert_eq!(Exit::of_program(CLD_KILLED, 9, true), Exit::Normal);
         assert_eq!(Exit::of_program(CLD_EXITED, 0, false), Exit::Normal);
-        for status in [2, 4, 6, 7, 143] {
+        assert_eq!(Exit::of_program(CLD_EXITED, 143, false), Exit::Normal);
+        for status in [2, 4, 6, 7, 139] {
             assert_eq!(
                 Exit::of_program(CLD_EXITED, status, false),
                 Exit::Crashed(Termination::Status(status))

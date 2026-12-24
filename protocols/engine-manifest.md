@@ -556,15 +556,16 @@ The unit of an engine whose manifest has `control = "none"` differs in this:
   again knows how to treat it without the manifest.
 - A pause is the freeze alone, and nothing is known of the save. A change of
   settings waits for the next start.
-- An end that the shell asked for is a normal one, whatever the status. Any
-  other is a crash unless the status is 0: the [exit statuses](#exit-statuses)
+- An end that the shell asked for is a normal one, whatever the status, and
+  so is one by SIGTERM. Any other is a crash unless the status is 0: the [exit statuses](#exit-statuses)
   mean nothing.
 
 ## Sandbox
 
 A game unit reaches only what it needs: it cannot open the compositor's main
 socket, the session or system bus, the network, another process's files
-through `/proc`, or any user file but its content and saves, and it cannot
+through `/proc`, or any user file but its content, its saves and, for a player engine,
+the engine's own files and data, and it cannot
 write to any cgroup file but its own `memory.pressure`. The
 `hearth-games` systemd checks verify this in CI, against a stock systemd user
 manager and, in the VM `games` scenario, on Hearth's image against its
@@ -590,18 +591,18 @@ properties passed to `StartTransientUnit`, so the shell substitutes
 | `{engine_dir}`, `{engine_data}` | of its own engine only, for a game of a player engine: read-only (`BindReadOnlyPaths=`) and read-write (`BindPaths=`) |
 | `/run/media`, the mounted USB drives | none, but for an app whose recipe has `drives`: read-only, in `/run/hearth/drives` (`BindReadOnlyPaths=`). A drive plugged in later comes there too, with the options of its mount, which are read-only |
 | `$CACHE_DIRECTORY` | a cache the engine may lose at any time; shared by every game of that engine, never with another engine. It is read-write (`CacheDirectory=` and `BindPaths=`), and the directory of every engine's cache is empty (`TemporaryFileSystem=`) but for this one, wherever the user manager's cache root (`$XDG_CACHE_HOME`, else `$HOME/.cache`) lies |
-| `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify`, the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
+| `$XDG_RUNTIME_DIR` | empty, with four entries bound in: the security context socket, the service manager's notification socket `systemd/notify` (not with `control = "none"`), the unit's runtime directory and, if present, `pipewire-0`. A bound socket is bound by inode: a game started before a PipeWire restart keeps the old socket and loses sound until it restarts. A client of `pipewire-0` is not restricted by PipeWire: until the image gives games a restricted socket, a game can reach the microphone and the default sink's volume |
 | `/dev` | pseudo-devices (`PrivateDevices=yes`) with an empty `/dev/shm` (`TemporaryFileSystem=`), plus, if present, `/dev/input` and the GPUs' render nodes, `/dev/dri/renderD*`, as they are at launch (`BindPaths=` and `DeviceAllow=`; GPU and controller access from the sandbox unverified until level 3). The primary nodes, `/dev/dri/card*`, are left out: a game that opened one while the compositor is away would take the screen. Mesa's Wayland EGL needs only the render node, which the compositor names as the main device of its dmabuf feedback. On a GPU without a render node, games are drawn in software |
 | Network | none (`PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX`). A game of `pc`, of `native` or of a player engine may also create `AF_NETLINK` sockets, without which Proton and SDL see no controller, and `AF_INET` and `AF_INET6` ones, which reach only the local address of its own network: Windows programs talk to each other through it |
 | Home directory | none (`ProtectHome=tmpfs`) |
-| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}` are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
+| Player data, `/var/lib/hearth` | empty (`TemporaryFileSystem=`): other games' saves and the library are hidden; only the content file, or the directory of a game of several files, and `{save_dir}`, and the engine's own `{engine_dir}` and `{engine_data}`, are bound back in; the content is read-only ([ADR 0020](../docs/adr/0020-offline-first-and-player-engines.md)) |
 
 ## After a shell restart
 
 The unit is the only record of a running game. The shell lists units with
 `ListUnitsByPatterns([], ["hearth-game-*.service"])` and keeps every one that
 is not `inactive`, taking a reference on each with `Ref`. For each, it reads
-`HEARTH_GAME`, `HEARTH_PROFILE` and `HEARTH_ENGINE` from the service's
+`HEARTH_GAME`, `HEARTH_PROFILE`, `HEARTH_ENGINE` and `HEARTH_CONTROL` from the service's
 `Environment` property and waits for a starting or stopping unit to settle. A
 unit that has ended gives its `ExecMainCode`/`ExecMainStatus` and is released;
 a unit that ended with status 0 while no shell held a reference has been

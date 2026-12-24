@@ -107,23 +107,26 @@ pub(crate) fn open(path: &Path) -> Result<Archive, PackageError> {
     ZipArchive::with_config(config, file).map_err(from_zip)
 }
 
+/// The text of the manifest `name` at the root of an archive.
+pub(crate) fn read_manifest(archive: &mut Archive, name: &str) -> Result<String, PackageError> {
+    let entry = archive.by_name(name).map_err(from_zip)?;
+    if entry.size() > MANIFEST_LIMIT {
+        return Err(PackageError::Damaged);
+    }
+    let mut text = String::new();
+    entry
+        .take(MANIFEST_LIMIT)
+        .read_to_string(&mut text)
+        .map_err(from_io)?;
+    Ok(text)
+}
+
 /// Reads and checks a package's manifest. `systems` are the systems this console runs.
 pub(crate) fn read_package(
     archive: &mut Archive,
     systems: &[SystemId],
 ) -> Result<Package, PackageError> {
-    let text = {
-        let entry = archive.by_name(MANIFEST).map_err(from_zip)?;
-        if entry.size() > MANIFEST_LIMIT {
-            return Err(PackageError::Damaged);
-        }
-        let mut text = String::new();
-        entry
-            .take(MANIFEST_LIMIT)
-            .read_to_string(&mut text)
-            .map_err(from_io)?;
-        text
-    };
+    let text = read_manifest(archive, MANIFEST)?;
     let mut table: toml::Table = toml::from_str(&text).map_err(|_| PackageError::Damaged)?;
     match table
         .remove("format")

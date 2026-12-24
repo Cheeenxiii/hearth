@@ -291,7 +291,7 @@ impl Games {
         let mut abandoned = AbandonedUnit::new(self, &unit);
         let start = async {
             let handle = self
-                .start_unit(&unit, &properties, engine.control(), Some(security_context))
+                .start_unit(&unit, &properties, Some(security_context))
                 .await?;
             match handle.settle().await? {
                 Settled::Active => {
@@ -331,7 +331,6 @@ impl Games {
         &self,
         unit: &UnitName,
         properties: &[(&str, Variant<'_>)],
-        control: Control,
         security_context: Option<SecurityContext>,
     ) -> Result<UnitHandle> {
         let manager = &self.0.manager;
@@ -346,7 +345,7 @@ impl Games {
             }
         }
         let path = manager.load_unit(unit.as_str()).await?;
-        UnitHandle::open(manager, unit.clone(), path, control, security_context).await
+        UnitHandle::open(manager, unit.clone(), path, security_context).await
     }
 
     /// Gives the units started from now on the locale `locale`: the service manager read the
@@ -418,21 +417,19 @@ impl Games {
     ) -> Result<Option<Recovered>> {
         let manager = &self.0.manager;
         let context = SecurityContext::adopt(socket.into());
-        let mut handle =
-            UnitHandle::open(manager, unit, path, Control::default(), Some(context)).await?;
+        let handle = UnitHandle::open(manager, unit, path, Some(context)).await?;
         handle.unit.add_ref().await?;
         if handle.unit.load_state().await? == "not-found" {
             handle.release().await?;
             return Ok(None);
         }
         let identity = handle.identity().await?;
-        handle.control = identity.control;
         let paths = &self.0.paths;
         Ok(Some(match handle.settle().await? {
             Settled::Exited(exit) => identity.exited(exit),
             Settled::Active => {
                 let frozen = handle.frozen().await?;
-                if handle.control == Control::None {
+                if identity.control == Control::None {
                     let game = Game::attach(handle, identity, paths).await?;
                     return Ok(Some(if frozen {
                         Recovered::Paused(game, PausedSave::Unanswered)
@@ -508,8 +505,7 @@ impl Games {
     async fn stop_and_release(&self, unit: &UnitName) -> Result<()> {
         let manager = &self.0.manager;
         let path = manager.load_unit(unit.as_str()).await?;
-        let handle =
-            UnitHandle::open(manager, unit.clone(), path, Control::default(), None).await?;
+        let handle = UnitHandle::open(manager, unit.clone(), path, None).await?;
         if handle.frozen().await? {
             ignore_unloaded(manager.thaw_unit(unit.as_str()).await)?;
         }
@@ -628,6 +624,16 @@ impl Identity {
     }
 }
 
+/// How the program of a unit with this environment is controlled.
+fn control_of(environment: &[String]) -> Control {
+    let none = format!("{ENV_CONTROL}={NO_CONTROL}");
+    if environment.contains(&none) {
+        Control::None
+    } else {
+        Control::Game1
+    }
+}
+
 /// A loaded game unit, kept loaded by a reference of this client until its exit is read.
 #[derive(Debug)]
 pub(crate) struct UnitHandle {
@@ -639,7 +645,6 @@ pub(crate) struct UnitHandle {
     /// `PropertiesChanged` signal may not have updated yet.
     unit: UnitProxy<'static>,
     service: ServiceProxy<'static>,
-    control: Control,
     /// Whether this client asked for the end of the unit.
     end_asked: AtomicBool,
     security_context: Mutex<Option<SecurityContext>>,
@@ -652,7 +657,6 @@ impl UnitHandle {
         manager: &ManagerProxy<'static>,
         name: UnitName,
         path: OwnedObjectPath,
-        control: Control,
         security_context: Option<SecurityContext>,
     ) -> Result<Self> {
         let bus = manager.inner().connection();
@@ -677,7 +681,6 @@ impl UnitHandle {
             watch,
             unit,
             service,
-            control,
             end_asked: AtomicBool::new(false),
             security_context: Mutex::new(security_context),
             exit: OnceCell::new(),
@@ -708,16 +711,12 @@ impl UnitHandle {
         let game = value(ENV_GAME).and_then(|game| game.parse().ok());
         let profile = value(ENV_PROFILE).and_then(|profile| profile.parse().ok());
         let engine = value(ENV_ENGINE);
-        let control = match value(ENV_CONTROL) {
-            Some(NO_CONTROL) => Control::None,
-            _ => Control::Game1,
-        };
         match (game, profile, engine) {
             (Some(game), Some(profile), Some(engine)) => Ok(Identity {
                 game,
                 profile,
                 engine: engine.to_owned(),
-                control,
+                control: control_of(&environment),
             }),
             _ => Err(Error::ForeignUnit(self.name.clone())),
         }
@@ -763,7 +762,7 @@ impl UnitHandle {
             .get_or_try_init(|| async {
                 let code = self.service.exec_main_code().await?;
                 let status = self.service.exec_main_status().await?;
-                let exit = match self.control {
+                let exit = match control_of(&self.service.environment().await?) {
                     Control::Game1 => Exit::of_main_process(code, status),
                     Control::None => {
                         Exit::of_program(code, status, self.end_asked.load(Ordering::Relaxed))
@@ -975,7 +974,7 @@ impl Game {
     /// Connects to the engine of a running unit, within the cooperation budget. The unit is
     /// thawed, unless nothing can be asked of its engine.
     async fn attach(unit: UnitHandle, identity: Identity, paths: &RuntimePaths) -> Result<Self> {
-        let link = match unit.control {
+        let link = match identity.control {
             Control::None => None,
             Control::Game1 => {
                 let connect = Link::connect(paths.control_socket(&unit.name));

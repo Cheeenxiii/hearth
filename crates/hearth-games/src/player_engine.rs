@@ -785,6 +785,8 @@ extensions = ["exa", "ex2"]
                 PlayerEngines::load(&dirs, &shipped, &KNOWN, chosen.into_iter().collect())?;
             let engines = shipped.with_player_engines(player);
             assert_eq!(id(&engines, SystemId::Gba).as_deref(), Some(runs));
+            let own = engines.shipped_for(SystemId::Gba).map(Engine::id);
+            assert_eq!(own, Some("mgba"));
             assert_eq!(id(&engines, SystemId::Nes).as_deref(), Some("mesen"));
             assert_eq!(id(&engines, "x-a".parse()?).as_deref(), Some("one"));
             assert_eq!(id(&engines, "x-c".parse()?), None);

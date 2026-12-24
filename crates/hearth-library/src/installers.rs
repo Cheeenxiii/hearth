@@ -26,13 +26,13 @@ use crate::title;
 use crate::windows::{self, Program};
 
 /// Extension of the packages of Windows Installer.
-const PACKAGE: &str = "msi";
+pub(crate) const PACKAGE: &str = "msi";
 
 /// Extension of the archives that hold the files of such a package.
-const PACKAGE_ARCHIVE: &str = "cab";
+pub(crate) const PACKAGE_ARCHIVE: &str = "cab";
 
 /// Extension of the parts in which Inno Setup divides the files of a large game.
-const PART: &str = "bin";
+pub(crate) const PART: &str = "bin";
 
 /// The first bytes of a compound file, which such a package is.
 const COMPOUND_FILE: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];

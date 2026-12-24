@@ -15,6 +15,9 @@ echo kept > "$data/kept" || fault "it cannot write to its data"
 touch "$0" 2> /dev/null && fault "it can write to its own files"
 [ "$(ls "${engine%/*}")" = runner ] || fault "it sees the other engines"
 [ "$(ls "${data%/*}")" = runner ] || fault "it sees the data of the other engines"
+console=${engine%/engines/*}
+[ "$(LC_ALL=C ls "$console" | tr '\n' ' ')" = "engine-data engines ${save##*/} ${3##*/} " ] ||
+    fault "it sees the library or the saves of other games: $(ls "$console")"
 trap 'echo > "$save/told"; exit 3' TERM
 mv "$save/found" "$save/faults"
 while :; do
