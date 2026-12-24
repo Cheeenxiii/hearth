@@ -12,8 +12,12 @@ use crate::image::{self, Variant};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
 /// Name of the files' list of hashes, and of its detached signature.
-const CHECKSUMS: &str = "SHA256SUMS";
-const SIGNATURE: &str = "SHA256SUMS.gpg";
+pub const CHECKSUMS: &str = "SHA256SUMS";
+pub const SIGNATURE: &str = "SHA256SUMS.gpg";
+
+/// What mkosi built, and the update made from it, relative to the repository root.
+pub const BUILD_DIR: &str = "out/image/update";
+pub const UPDATE_DIR: &str = "out/update";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -22,6 +26,10 @@ pub struct Args {
     /// Directory for mkosi's temporary files, as in `cargo xtask image`.
     #[arg(long, value_name = "DIR")]
     workspace_dir: Option<PathBuf>,
+    /// Public keys, as `gpg --export` writes them, whose updates the system of this update
+    /// accepts in its turn [default: the test key]. The test key signs the update itself.
+    #[arg(long, value_name = "PATH")]
+    update_keyring: Option<PathBuf>,
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -35,55 +43,75 @@ pub fn run(args: &Args) -> Result<()> {
         installed.trim(),
     ]))
     .with_context(|| format!("{} is not newer than {}", args.version, installed.trim()))?;
-    let output_dir = root.join("out/image/update");
+    let output_dir = root.join(BUILD_DIR);
     image::build(
         &root,
         &output_dir,
         args.workspace_dir.as_deref(),
         Variant::Prod,
         Some(&args.version),
+        args.update_keyring.as_deref(),
     )?;
 
-    let update_dir = root.join("out/update");
+    let update_dir = root.join(UPDATE_DIR);
     recreate_dir(&update_dir)?;
-    let names = fs::read_dir(&output_dir)
-        .and_then(|entries| {
-            entries
-                .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-                .collect::<std::io::Result<Vec<_>>>()
-        })
-        .with_context(|| format!("failed to list {}", output_dir.display()))?;
+    let names = file_names(&output_dir)?;
     let files = update_files(&names, Arch::HOST, &args.version)?;
     for (built, published) in &files {
         fs::copy(output_dir.join(built), update_dir.join(published))
             .with_context(|| format!("failed to copy {built}"))?;
     }
 
+    let published: Vec<_> = files.into_iter().map(|(_, published)| published).collect();
+    sign(&update_dir, &published, &key_dir(&root))?;
+    println!("update: {}", update_dir.display());
+    Ok(())
+}
+
+/// Writes the list of hashes of `files`, which are in `dir`, and signs it with the key in the
+/// GnuPG directory `home`.
+pub fn sign(dir: &Path, files: &[String], home: &Path) -> Result<()> {
     let checksums = Command::new("sha256sum")
-        .args(files.iter().map(|(_, published)| published))
-        .current_dir(&update_dir)
+        .args(files)
+        .current_dir(dir)
         .stderr(Stdio::inherit())
         .output()
         .map_err(|err| spawn_error("sha256sum", err))?;
     if !checksums.status.success() {
         bail!("`sha256sum` failed with {}", checksums.status);
     }
-    fs::write(update_dir.join(CHECKSUMS), checksums.stdout)
+    fs::write(dir.join(CHECKSUMS), checksums.stdout)
         .with_context(|| format!("failed to write {CHECKSUMS}"))?;
     run_command(
-        gpg(&key_dir(&root))
-            .args(["--detach-sign", "--output"])
-            .arg(update_dir.join(SIGNATURE))
-            .arg(update_dir.join(CHECKSUMS)),
-    )?;
-    println!("update: {}", update_dir.display());
-    Ok(())
+        gpg(home)
+            .args(["--yes", "--detach-sign", "--output"])
+            .arg(dir.join(SIGNATURE))
+            .arg(dir.join(CHECKSUMS)),
+    )
+}
+
+/// The names of the files in `dir`, sorted.
+pub fn file_names(dir: &Path) -> Result<Vec<String>> {
+    let mut names = fs::read_dir(dir)
+        .and_then(|entries| {
+            entries
+                .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+                .collect::<std::io::Result<Vec<_>>>()
+        })
+        .with_context(|| format!("failed to list {}", dir.display()))?;
+    names.sort_unstable();
+    Ok(names)
+}
+
+/// The name of the kernel image of `version` for `arch` in an update.
+pub fn kernel_image(version: &str, arch: Arch) -> String {
+    format!("hearth_{version}.{}.efi", arch.name())
 }
 
 /// The built files that make up the update to `version` for `arch`, with their names in the
 /// update. The partitions are those that `SplitName=` names after their type.
 fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(String, String)>> {
-    let mut files = vec![("hearth.efi".to_owned(), format!("hearth_{version}.efi"))];
+    let mut files = vec![("hearth.efi".to_owned(), kernel_image(version, arch))];
     let system = format!("usr-{}", arch.name());
     for partition in [format!("{system}-verity"), system] {
         let prefix = format!("hearth.{partition}.");
@@ -99,10 +127,25 @@ fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(Stri
     Ok(files)
 }
 
-/// Exports the public half of the update key into `tree`, a tree of files to add to the
-/// image, where systemd-sysupdate looks for it. The key is made on first use and stays in
-/// `out/`: it signs test updates only.
-pub fn export_key(root: &Path, tree: &Path) -> Result<()> {
+/// Puts `keyring` into `tree`, a tree of files to add to the image, where systemd-sysupdate
+/// looks for the keys it accepts, or the test key without one.
+pub fn install_keyring(root: &Path, tree: &Path, keyring: Option<&Path>) -> Result<()> {
+    let keyring_dir = tree.join("usr/lib/systemd");
+    recreate_dir(&keyring_dir)?;
+    let installed = keyring_dir.join("import-pubring.pgp");
+    match keyring {
+        Some(keyring) => {
+            fs::copy(keyring, &installed)
+                .with_context(|| format!("failed to copy {}", keyring.display()))?;
+            Ok(())
+        }
+        None => export_test_key(root, &installed),
+    }
+}
+
+/// Writes the public half of the test key to `keyring`. The key is made on first use and
+/// stays in `out/`: it signs test updates only.
+fn export_test_key(root: &Path, keyring: &Path) -> Result<()> {
     let home = key_dir(root);
     if !home.exists() {
         // Renamed once the key is in it, so that an interrupted run leaves no home without.
@@ -120,10 +163,7 @@ pub fn export_key(root: &Path, tree: &Path) -> Result<()> {
         ]))?;
         fs::rename(&new, &home).with_context(|| format!("failed to create {}", home.display()))?;
     }
-    let keyring_dir = tree.join("usr/lib/systemd");
-    recreate_dir(&keyring_dir)?;
-    let keyring = keyring_dir.join("import-pubring.pgp");
-    run_command(gpg(&home).args(["--export", "--output"]).arg(&keyring))?;
+    run_command(gpg(&home).args(["--export", "--output"]).arg(keyring))?;
     // gpg succeeds without writing anything when it has no key to export.
     if !keyring.is_file() {
         bail!("no update key in {}", home.display());
@@ -161,7 +201,7 @@ mod tests {
         assert_eq!(
             update_files(&built, Arch::X86_64, "1.2").map(names).ok(),
             Some(vec![
-                "hearth_1.2.efi".to_owned(),
+                "hearth_1.2.x86-64.efi".to_owned(),
                 "hearth_1.2.usr-x86-64-verity.f0.raw".to_owned(),
                 "hearth_1.2.usr-x86-64.a2.raw".to_owned(),
             ])

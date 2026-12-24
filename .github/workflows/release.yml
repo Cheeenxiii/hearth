@@ -1,0 +1,210 @@
+# Prepares a release for both processors, from the commit it is started on: builds
+# the version, plays the scenarios on it, and leaves its files in a draft that only
+# the maintainers see. The release keys are not here: whoever holds them signs the
+# files of the draft, then publishes it (docs/releasing.md).
+#
+# A rehearsal does the same with keys it makes and throws away, signs the files too
+# and installs them, and leaves nothing.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, as 1.2.0, above those already published
+        type: string
+        required: true
+      rehearsal:
+        description: Rehearse with keys thrown away afterwards, and leave no draft
+        type: boolean
+        default: true
+  # Once for a PR that changes how a release is made: it takes an hour.
+  pull_request:
+    types: [ready_for_review]
+    paths:
+      - .github/workflows/release.yml
+      - xtask/src/release.rs
+
+concurrency:
+  group: release-${{ github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version || '998.0.0' }}
+  REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
+
+jobs:
+  prepare:
+    name: Check the version and get the keys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ env.VERSION }}
+      rehearsal: ${{ env.REHEARSAL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: The version is above every published one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::$VERSION is not three numbers, as 1.2.0"
+            exit 1
+          fi
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name' > published
+          while read -r tag; do
+            if ! systemd-analyze compare-versions "$VERSION" gt "${tag#v}"; then
+              echo "::error::$VERSION is not above ${tag#v}, which is published"
+              exit 1
+            fi
+          done < published
+
+      - name: Take the public key that the release holds
+        if: ${{ env.REHEARSAL == 'false' }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::A release is made from main"
+            exit 1
+          fi
+          if [ ! -f image/release-key/update.pgp ]; then
+            echo "::error::image/release-key/update.pgp is missing: docs/releasing.md tells how to make the keys"
+            exit 1
+          fi
+          mkdir release-key
+          cp image/release-key/update.pgp release-key/
+
+      - name: Make the keys of the rehearsal
+        if: ${{ env.REHEARSAL == 'true' }}
+        run: |
+          mkdir release-key rehearsal-keys
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir --mode=0700 "$GNUPGHOME"
+          gpg --batch --passphrase '' --quick-generate-key 'Hearth rehearsal' ed25519 sign never
+          gpg --export --output release-key/update.pgp
+          gpg --export-secret-keys --output rehearsal-keys/update-secret.pgp
+          openssl req -x509 -newkey rsa:2048 -noenc -days 2 -subj '/CN=Hearth rehearsal' \
+            -keyout rehearsal-keys/boot-key.pem -out rehearsal-keys/boot-certificate.pem
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-key
+          path: release-key
+          retention-days: 1
+
+      # Private keys that no console trusts, for the job that signs.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ env.REHEARSAL == 'true' }}
+        with:
+          name: rehearsal-keys
+          path: rehearsal-keys
+          retention-days: 1
+
+  x86-64:
+    name: x86-64
+    needs: prepare
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      pull-requests: read
+      # For its jobs that report on main, which a release does not run.
+      issues: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  arm64:
+    name: arm64
+    needs: prepare
+    uses: ./.github/workflows/image-arm64.yml
+    permissions:
+      contents: read
+      packages: read
+      # As above.
+      issues: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  rehearse:
+    name: Sign with the keys of the rehearsal and install
+    if: ${{ needs.prepare.outputs.rehearsal == 'true' }}
+    needs: [prepare, x86-64, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: archlinux:base-20261213.0.638843
+      # QEMU needs /dev/kvm and /dev/vhost-vsock.
+      options: --privileged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/vm-setup
+      - uses: ./.github/actions/arch-snapshot
+        with:
+          packages: erofs-utils
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-{x86-64,arm64}
+          path: out/release
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-keys
+          path: out/rehearsal-keys
+
+      - name: Sign the release
+        run: |
+          mkdir --mode=0700 out/gnupg
+          gpg --homedir out/gnupg --batch --import out/rehearsal-keys/update-secret.pgp
+          target/debug/xtask release sign "$VERSION" out/release \
+            --boot-key out/rehearsal-keys/boot-key.pem \
+            --boot-certificate out/rehearsal-keys/boot-certificate.pem \
+            --update-key out/gnupg
+
+      - name: A machine that only trusts the keys of the release installs it
+        run: |
+          zstd --decompress "out/release/hearth-installer_$VERSION.x86-64.raw.zst" -o out/medium.raw
+          target/debug/xtask vm --twin tv-1080p --scenario install --label signed-release --image out/medium.raw \
+            --certificate out/rehearsal-keys/boot-certificate.pem --payload out/payload --timeout 600
+
+      - name: Upload VM results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-results-release
+          path: |
+            out/vm/*/summary.json
+            out/vm/*/*.png
+            out/vm/*/film/
+            out/vm/*/*.log
+            out/vm/*/journal.*
+          if-no-files-found: ignore
+          retention-days: 14
+
+  draft:
+    name: Leave the files in a draft
+    if: ${{ needs.prepare.outputs.rehearsal == 'false' }}
+    needs: [prepare, x86-64, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-{x86-64,arm64}
+          path: release
+          merge-multiple: true
+      - name: Make the draft
+        run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "::error::There is a release $VERSION already, or its draft"
+            exit 1
+          fi
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Hearth $VERSION" \
+            --notes "Not signed yet: no console accepts these files. See docs/releasing.md." release/*

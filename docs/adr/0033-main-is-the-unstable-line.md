@@ -1,6 +1,6 @@
 # 0033: Main is the unstable line, and only tested snapshots of it are published
 
-Status: accepted (2026-12-22), amended (2026-12-24)
+Status: accepted (2026-12-22), amended (2026-12-24), also by [0060](0060-releases-signed-outside-ci.md) (a release is built under its number)
 
 ## Context
 Every PR waited for its own image and VM scenarios ([0005](0005-four-level-cloud-validation.md)), on a free plan of 20 concurrent jobs. With 24 PRs open, jobs often waited longer for a runner than they ran.

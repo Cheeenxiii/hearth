@@ -8,6 +8,7 @@ mod disk;
 mod image;
 mod installer;
 mod licenses;
+mod release;
 mod shell_screens;
 mod test_rom;
 mod test_windows_game;
@@ -40,6 +41,8 @@ enum Task {
     Update(update::Args),
     /// Make the installation medium from the disk image.
     Installer(installer::Args),
+    /// Prepare the files of a release, and sign them.
+    Release(release::Args),
     /// Check the licences of the crates in the image, and install their notices.
     Licenses(licenses::Args),
     /// Build the Game Boy Advance test ROM.
@@ -65,6 +68,7 @@ fn main() -> ExitCode {
         Task::Image(args) => image::run(&args),
         Task::Update(args) => update::run(&args),
         Task::Installer(args) => installer::run(&args),
+        Task::Release(args) => release::run(&args),
         Task::Licenses(args) => licenses::run(&args),
         Task::TestRom => test_rom::run(),
         Task::TestWindowsGame => test_windows_game::run(),
