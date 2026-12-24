@@ -50,3 +50,10 @@ The scenarios that a merge waits for run in the job that built the image. Three 
 
 ## Amended (2026-12-23)
 Levels 1 and 2 also run on GitHub's 64-bit ARM runners, free for public repositories: Hearth, its shell and its cores are compiled and tested there, natively, so that the code is still portable when the ARM image is built (M17). They run once a PR is ready and on main, and no merge waits for them until they have proven stable. Level 3 does not: these runners have no `/dev/kvm`, and there is no ARM image to start.
+
+## Amended (2026-12-23): a budget
+Hearth must keep to small machines, and nothing measured what it takes. Each scenario of level 3 that ends with a power off now records, from the guest's journal, the highest memory use of the compositor, the shell and the game, and the time from the kernel's start to the first screen. It fails over a limit (`xtask/src/vm/budget.rs`): 384, 576 and 128 MiB, where the highest figures of the day were 320, 492 and 94, and 40 seconds, where the slowest start took 26. Ten minutes on two screens and a game on two discs have higher ones: the shell took up to 645 MiB with two screens, for a reason still to be found. The import scenario runs with 1 GB of memory.
+
+The figures are those of the last boot. A program that a scenario restarts may lack the report of a run, which other scenarios make up for.
+
+These figures only compare one build with another: the VM draws with its processor, and level 4 measures real machines. A limit is raised in the PR that needs it, which says what the player gets for it.

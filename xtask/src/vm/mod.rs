@@ -1,5 +1,6 @@
 //! `cargo xtask vm`: boots the disk image in QEMU and checks a scenario.
 
+mod budget;
 mod film;
 mod guest;
 mod journal;
@@ -28,6 +29,7 @@ use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::json;
 
+use self::budget::Usage;
 use self::film::Film;
 use self::output::Output;
 use self::picture::{Content, Picture};
@@ -388,6 +390,7 @@ struct Summary<'a> {
     /// What was heard of the game, in scenarios that play.
     #[serde(skip_serializing_if = "Option::is_none")]
     sound: Option<&'a Sound>,
+    usage: &'a Usage,
     passed: bool,
     failure: Option<String>,
 }
@@ -750,6 +753,19 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
                 check_played(args.scenario, results, &observations.play, sound)
                     .err()
                     .map(|err| format!("{err:#}"))
+            })
+            .or_else(|| {
+                observations
+                    .usage
+                    .check(
+                        args.scenario,
+                        &observations.compositor_unit,
+                        &observations.shell_unit,
+                        !observations.play.engines.is_empty(),
+                        accel == Accel::Kvm,
+                    )
+                    .err()
+                    .map(|err| format!("{err:#}"))
             }),
         (Verdict::Failed(reason), _) => Some(reason),
         (Verdict::Pending, _) => Some("scenario did not complete".to_owned()),
@@ -770,6 +786,7 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         controllers_connected: observations.controllers_connected,
         play: args.scenario.plays().then_some(&observations.play),
         sound: sound.as_ref().and_then(|sound| sound.as_ref().ok()),
+        usage: &observations.usage,
         passed: failure.is_none(),
         failure,
     };
@@ -1015,6 +1032,7 @@ fn report(summary: &Summary<'_>, excerpt: &Excerpt, results: &Path) -> Result<()
     for core_dump in summary.compositor_core_dumps {
         println!("compositor {}: dumped core", core_dump.pid);
     }
+    println!("{}", summary.usage);
     println!("journal: {}", results.join(summary.journal_text).display());
     for screenshot in &summary.screenshots {
         println!("screenshot: {}", results.join(screenshot).display());
