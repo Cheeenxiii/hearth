@@ -5472,6 +5472,7 @@ impl State {
             }
             Symbol::Plug => {
                 let returned = self.on_stack(IMPORT_DRIVE_REMOVED);
+                let downloads = self.offered() == Some(Origin::Online);
                 let drives = self.world.drives.as_mut()?;
                 if drives.len() == DRIVES {
                     return None;
@@ -5486,7 +5487,7 @@ impl State {
                 self.report_drives();
                 return Some(if first && self.on_stack("Import: No drive") {
                     Happening::Event(&["drive-present"])
-                } else if self.world.updates && self.on_stack(UPDATE_NONE) {
+                } else if self.world.updates && self.on_stack(UPDATE_NONE) || downloads {
                     Happening::Event(&["update-found"])
                 } else {
                     Happening::Unseen
@@ -5544,6 +5545,7 @@ impl State {
                     WiredLink::Unplugged
                 };
                 let offers = self.offered() == Some(Origin::Online);
+                self.world.looks_online &= connects;
                 self.report_networks();
                 return Some(if offers && !connects {
                     Happening::Event(&["network-lost"])
@@ -5558,7 +5560,7 @@ impl State {
                 let newer = updates::Online::Newer(UPDATE.into());
                 self.handle(Input::Update(updates::Report::Online(newer)));
                 self.end_spinner();
-                return Some(if self.offered() == Some(Origin::Online) {
+                return Some(if self.on_stack(UPDATE_NONE) {
                     Happening::Event(&["update-found"])
                 } else {
                     Happening::Unseen

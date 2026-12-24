@@ -315,13 +315,17 @@ impl Shell {
         self.show_update_step(self.update.step());
     }
 
-    /// Moves a stage that waits for an update, or whose drive holds the one
-    /// it offers no longer, to the step the update is at.
+    /// Moves a stage to the step the update is at: when it waits for one, when
+    /// the one it offers is gone, or when a drive brings one in place of a
+    /// download.
     fn settle_update_stage(&mut self) {
         let step = self.update.step();
         let stale = match self.update_step() {
             Some(UpdateStep::Waiting) => step != UpdateStep::Waiting,
-            Some(UpdateStep::Found(origin)) => self.update.version_from(origin).is_none(),
+            Some(UpdateStep::Found(origin)) => {
+                self.update.version_from(origin).is_none()
+                    || origin == Origin::Online && self.update.offer().is_some()
+            }
             _ => false,
         };
         if stale {
@@ -335,6 +339,9 @@ impl Shell {
         let connected = self.wifi_connected() || self.wired().1;
         let step = self.update_step();
         let online = &mut self.update.online;
+        if !connected {
+            *online = Online::default();
+        }
         if online.answer.is_some() {
             let now_ms = self.now_ms;
             online
@@ -345,7 +352,7 @@ impl Shell {
             step,
             Some(UpdateStep::Waiting | UpdateStep::Found(Origin::Online))
         );
-        if !(asked && connected) && online.since_ms.is_none() {
+        if !asked && online.since_ms.is_none() {
             online.answer = None;
         }
         self.settle_update_stage();
@@ -452,7 +459,11 @@ impl Shell {
             Report::Untrusted(drive) => {
                 self.looked(drive, Held::Untrusted, Some(NoticeKind::UpdateDamaged));
             }
-            Report::Online(answer) => self.update.online.answer = Some(answer),
+            // A look that lost its connection is over.
+            Report::Online(answer) if self.update.online != Online::default() => {
+                self.update.online.answer = Some(answer);
+            }
+            Report::Online(_) => {}
             Report::Applying {
                 version,
                 directory,

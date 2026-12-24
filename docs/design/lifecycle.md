@@ -187,7 +187,7 @@ Focus starts on Sleep, which keeps everything, including the game. Where Sleep i
 
 System update from a USB drive (M2), the reference path, which never needs a network ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): the update is on a drive the player prepared. Beside it, once the console is connected, the stage also looks for the latest release online (M7, [ADR 0049](../adr/0049-updates-over-the-network.md)). systemd-sysupdate writes the new version to the inactive slot (`/usr` image, verity data and kernel image); systemd-boot starts the newest version on trial at the next boot ([Boot](#boot)). Player data under `/var` is never written by an update.
 
-**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The row opens the stage on the step the update is at: Applying while one is applied, Ready once it waits for the restart, Stopped until the player has seen why the last one ended, Found when a USB drive mounted by udisks2 holds an update newer than the running version, otherwise Waiting. With several such drives, Found offers the update of the one connected last. While the stage is in Waiting and the console is connected, by cable or Wi-Fi, it looks online: each time it opens, and when the console connects under it. It never looks by itself otherwise, nor a second time after an answer, and says nothing of a network that the console does not have. Inserting the drive never opens the stage: it shows only a notice, but the stage in Waiting goes to Found ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
+**Trigger.** Settings > System > "System update" ([content.md](content.md#system)). The row opens the stage on the step the update is at: Applying while one is applied, Ready once it waits for the restart, Stopped until the player has seen why the last one ended, Found when a USB drive mounted by udisks2 holds an update newer than the running version, otherwise Waiting. With several such drives, Found offers the update of the one connected last. While the stage is in Waiting and the console is connected, by cable or Wi-Fi, it looks online: each time it opens, and when the console connects under it. It never looks by itself otherwise, nor a second time after an answer, and says nothing of a network that the console does not have. A connection lost ends the look; the next one starts another. Inserting the drive never opens the stage: it shows only a notice, but the stage in Waiting goes to Found ([content.md](content.md#drive-events-notice-layer)). A drive with the same or an older version offers nothing; no downgrade is offered. The drive layout belongs to the import help ([content.md](content.md#import-help)).
 
 **Template.** T4 Stage for every state, on the primary output. No step indicator.
 
@@ -201,7 +201,7 @@ System update from a USB drive (M2), the reference path, which never needs a net
 | Applying, online | "Updating" | "Keep the console connected to the network until the update is ready." | as Applying | B Back |
 | Ready | "Update ready" | "Restart to finish. The console restarts with version <new>." With a game open, a second paragraph: "Restarting closes <title>. Progress since the game's last save will be lost." | Buttons "Restart" (focused) and "Later" | B Later, A Restart |
 | Stopped, drive removed | `usb`, "Update stopped" | "The USB drive was removed. This console is unchanged." | Button "OK" (focused) | B OK |
-| Stopped, online | `network`, "Update stopped" | "The update couldn't be downloaded. This console is unchanged." | Button "OK" (focused) | B OK |
+| Stopped, online, whatever the reason: systemd-sysupdate does not tell a lost connection from the rest | `network`, "Update stopped" | "The update couldn't be downloaded. This console is unchanged." | Button "OK" (focused) | B OK |
 | Stopped, damaged update | `usb`, "Update stopped" | "The update on this USB drive is damaged. This console is unchanged." | Button "OK" (focused) | B OK |
 | Stopped, write failure | `hard-drive`, "Update stopped" | "The update couldn't be written. This console is unchanged." | Button "OK" (focused) | B OK |
 
@@ -212,7 +212,8 @@ System update from a USB drive (M2), the reference path, which never needs a net
 | Found | Update | Applying | record version <new> in `/var/lib/hearth/update.toml`; start the sysupdate job for the drive's version; take the sleep block inhibitor |
 | Found | Later, B | the screen that opened the update | |
 | Waiting | a drive holds an update, or the look online finds one | Found | |
-| Found, online | the console is no longer connected | Waiting, or Found with the update of a drive | as for a drive removed |
+| Found, online | the console is no longer connected | Waiting | an A pressed within 500 ms does nothing |
+| Found, online | a drive holds an update | Found, with that of the drive | the same |
 | Found | drive removed | Waiting, or Found with the update of another drive | an A pressed within 500 ms does nothing: it was meant for the update that went |
 | Applying | job progress | Applying | the bar follows the job's `Progress` (0 to 100); never estimated |
 | Applying | B | the screen that opened the update | the job continues; Settings > System > System update opens Applying again |

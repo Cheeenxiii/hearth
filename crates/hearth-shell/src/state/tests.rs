@@ -8752,10 +8752,13 @@ fn a_console_without_a_network_says_nothing_of_it() -> TestResult {
     assert_eq!(console.shell.online_search(), None);
     assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
     assert_eq!(console.cable(false), []);
-    console.wait(SPINNER_MINIMUM_MS);
-    console.answer_online(updates::Online::Unanswered);
     assert_eq!(console.shell.online_search(), None);
     assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    assert_eq!(console.cable(false), []);
+    console.answer_online(updates::Online::Unanswered);
+    assert_eq!(console.cable(true), [Effect::LookForUpdateOnline]);
+    console.wait(SPINNER_MINIMUM_MS);
+    assert_eq!(console.shell.online_search(), Some(OnlineSearch::Searching));
     Ok(())
 }
 
@@ -8834,6 +8837,16 @@ fn an_update_on_a_drive_comes_before_the_one_online() -> TestResult {
     assert_eq!(console.update_step(), Some(on_drive));
     assert_eq!(console.shell.online_search(), None);
     assert!(console.drives(&[]).contains(&Effect::LookForUpdateOnline));
+
+    console.wait(SPINNER_MINIMUM_MS);
+    console.answer_online(updates::Online::Newer(NEXT.into()));
+    assert_eq!(
+        console.update_step(),
+        Some(UpdateStep::Found(Origin::Online))
+    );
+    console.offer_update(2);
+    let on_drive = UpdateStep::Found(Origin::Drive(DriveId(2)));
+    assert_eq!(console.update_step(), Some(on_drive));
     Ok(())
 }
 

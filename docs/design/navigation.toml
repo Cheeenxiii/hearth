@@ -3100,15 +3100,15 @@ target = "Update (found)"
 effect = "the update of another drive"
 hint = ""
 [[node.action]]
-button = "event:network-lost"
-when = "read-network, not update-found"
-target = "Update (none)"
+button = "event:update-found"
+when = "read-network"
+target = "Update (found)"
+effect = "the update of the drive that is connected"
 hint = ""
 [[node.action]]
 button = "event:network-lost"
-when = "read-network, update-found"
-target = "Update (found)"
-effect = "the update of a drive"
+when = "read-network"
+target = "Update (none)"
 hint = ""
 
 [[node]]

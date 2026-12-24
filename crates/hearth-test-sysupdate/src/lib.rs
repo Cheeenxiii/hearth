@@ -22,9 +22,10 @@ const JOB: &str = "/org/freedesktop/sysupdate1/job/_7";
 const JOB_ID: u64 = 7;
 /// A job of someone else, which ends just before each.
 const OTHER_JOB: &str = "/org/freedesktop/sysupdate1/job/_6";
-/// `SD_SYSUPDATE_OFFLINE`, which the description of a version on the console
-/// asks for.
+/// `SD_SYSUPDATE_OFFLINE`: about the console only, without the source.
 const OFFLINE: u64 = 1;
+/// The version that runs.
+const RUNNING: &str = "1";
 
 /// The status of a job that found damage: `-EBADMSG`.
 pub const DAMAGED: i32 = -74;
@@ -303,21 +304,20 @@ impl Target {
 
 #[zbus::interface(name = "org.freedesktop.sysupdate1.Target")]
 impl Target {
-    fn check_new(&self) -> Result<String, Refusal> {
+    fn list(&self, _flags: u64) -> Result<Vec<String>, Refusal> {
         if self.updates.untrusted {
             return Err(Refusal::BadMessage("bad signature".into()));
         }
-        Ok(self.newer()?.unwrap_or_default().into())
+        let versions = self.newer()?.into_iter().chain([RUNNING]);
+        Ok(versions.map(str::to_owned).collect())
     }
 
     fn describe(&self, version: &str, flags: u64) -> Result<String, Refusal> {
-        if flags != OFFLINE {
-            return Err(Refusal::Invalid("the drive may be gone".into()));
-        }
+        let available = flags != OFFLINE && self.newer()? == Some(version);
         let partial = self.updates.written == Written::Partly;
         let pending = self.updates.written == Written::Acquired;
         Ok(format!(
-            r#"{{"version":"{version}","installed":true,"partial":{partial},"pending":{pending},"incomplete":false,"contents":[]}}"#
+            r#"{{"version":"{version}","available":{available},"installed":true,"partial":{partial},"pending":{pending},"incomplete":false,"contents":[]}}"#
         ))
     }
 

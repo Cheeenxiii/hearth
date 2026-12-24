@@ -71,8 +71,8 @@ trait Manager {
     default_service = "org.freedesktop.sysupdate1"
 )]
 trait Target {
-    /// The version newer than those installed; empty without one.
-    fn check_new(&self) -> zbus::Result<String>;
+    /// The versions on the console and in the source, the newest first.
+    fn list(&self, flags: u64) -> zbus::Result<Vec<String>>;
 
     /// What is known of a version, as JSON.
     fn describe(&self, version: &str, flags: u64) -> zbus::Result<String>;
@@ -312,14 +312,13 @@ impl<R: Fn(Report)> Updates<R> {
                 tried = Some(record);
             }
         }
-        while let Ok(command) = commands.recv().await {
+        let mut looks_online = false;
+        while let Some(command) = self.next(&connect, &commands, &mut looks_online).await {
             match command {
                 Command::Look { drive, mounts } => {
                     (self.report)(self.found(&connect, drive, mounts).await);
                 }
-                Command::LookOnline => {
-                    (self.report)(Report::Online(self.online(&connect).await));
-                }
+                Command::LookOnline => looks_online = true,
                 Command::Apply(update) => match self.apply(&connect, &update).await {
                     Ok(version) => self.ready(version),
                     Err(error) => self.stopped(&error),
@@ -331,6 +330,29 @@ impl<R: Fn(Report)> Updates<R> {
                 }
             }
         }
+    }
+
+    /// The next command; none once their channel closes. A look online goes
+    /// on until then: it is dropped for a command and starts again after it, so
+    /// that a network that does not answer holds back no drive.
+    async fn next(
+        &self,
+        connect: &impl AsyncFn() -> zbus::Result<Connection>,
+        commands: &async_channel::Receiver<Command>,
+        looks_online: &mut bool,
+    ) -> Option<Command> {
+        if *looks_online {
+            let command = pin!(commands.recv());
+            let online = pin!(self.online(connect));
+            let answer = match future::select(command, online).await {
+                Either::Left((Ok(command), _)) => return Some(command),
+                Either::Left((Err(_), online)) => online.await,
+                Either::Right((answer, _)) => answer,
+            };
+            *looks_online = false;
+            (self.report)(Report::Online(answer));
+        }
+        commands.recv().await.ok()
     }
 
     /// What `drive`, seen at `mounts`, holds for this console.
@@ -375,8 +397,8 @@ impl<R: Fn(Report)> Updates<R> {
         let Some(source) = source.await else {
             return Ok(None);
         };
-        let bus = connect().await?;
-        let version = self.newer(&bus, Some(&source)).await?;
+        self.point_to(&source)?;
+        let version = self.newer(&connect().await?, Some(&source)).await?;
         Ok(version.map(|version| (version, source)))
     }
 
@@ -400,15 +422,26 @@ impl<R: Fn(Report)> Updates<R> {
     }
 
     /// The version newer than the one that runs in `directory`, or on the
-    /// network without one.
+    /// network without one. One that failed its trial, or was not written whole,
+    /// counts: sysupdate itself takes it for installed until its slot is freed,
+    /// which waits for the player's choice.
     async fn newer(
         &self,
         bus: &Connection,
         directory: Option<&Path>,
     ) -> Result<Option<String>, Error> {
-        self.prepare(bus, directory).await?;
-        let version = target(bus, directory).await?.check_new().await?;
-        Ok((!version.is_empty()).then_some(version))
+        let target = target(bus, directory).await?;
+        let versions = target.list(0).await?;
+        for version in versions
+            .into_iter()
+            .take_while(|version| *version != self.boot.version)
+        {
+            let text = target.describe(&version, 0).await?;
+            if serde_json::from_str::<Description>(&text)?.available {
+                return Ok(Some(version));
+            }
+        }
+        Ok(None)
     }
 
     /// Writes the update, then has it start at the next boot.
@@ -420,7 +453,10 @@ impl<R: Fn(Report)> Updates<R> {
         let bus = connect().await?;
         let _awake = logind::stay_awake(&bus).await;
         let directory = update.source.directory();
-        self.prepare(&bus, directory).await?;
+        if let Some(directory) = directory {
+            self.point_to(directory)?;
+        }
+        system_units::run(&bus, PREPARE).await?;
         let mut record = Record {
             version: update.version.clone(),
             source: directory.map(Path::to_owned),
@@ -485,15 +521,7 @@ impl<R: Fn(Report)> Updates<R> {
         });
     }
 
-    /// Points sysupdate to `directory`, if the update is in one, and frees the
-    /// slot that is not running.
-    async fn prepare(&self, bus: &Connection, directory: Option<&Path>) -> Result<(), Error> {
-        if let Some(directory) = directory {
-            self.point_to(directory)?;
-        }
-        Ok(system_units::run(bus, PREPARE).await?)
-    }
-
+    /// Has sysupdate read drives in `directory`.
     fn point_to(&self, directory: &Path) -> io::Result<()> {
         let link = &self.files.source;
         let new = link.with_extension("new");
@@ -634,10 +662,12 @@ async fn target(bus: &Connection, directory: Option<&Path>) -> Result<TargetProx
     Ok(TargetProxy::builder(bus).path(path).build().await?)
 }
 
-/// What sysupdate knows of a version on the console.
+/// What sysupdate knows of a version.
 #[derive(Deserialize)]
 #[serde(default)]
 struct Description {
+    /// Whether the source has it whole.
+    available: bool,
     installed: bool,
     partial: bool,
     pending: bool,
@@ -647,6 +677,7 @@ struct Description {
 impl Default for Description {
     fn default() -> Self {
         Self {
+            available: false,
             installed: false,
             partial: true,
             pending: true,
@@ -1005,6 +1036,23 @@ mod tests {
             let reports = console.run(&[Command::LookOnline])?;
             assert_eq!(reports, [Report::Online(expected)]);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_drive_does_not_wait_for_the_look_online() -> TestResult {
+        let console = Console::new(hearth_test_sysupdate::Updates {
+            newer: Some("2"),
+            online: Network::Holds("3"),
+            ..Default::default()
+        })?;
+        let reports = console.run(&[Command::LookOnline, look(&console)])?;
+        let found = Report::Found {
+            drive: DriveId(1),
+            version: "2".into(),
+            directory: console.drive(),
+        };
+        assert_eq!(reports, [found, Report::Online(Online::Newer("3".into()))]);
         Ok(())
     }
 
