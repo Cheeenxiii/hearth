@@ -15,7 +15,7 @@ Records 0001 and 0019 settle that `/usr` is a read-only erofs image checked by d
 | System, slot A | 8 GiB | `hearth_<version>` | `/usr`, erofs with zstd |
 | System hash tree, slot B | 128 MiB | `_empty` | nothing until the first update |
 | System, slot B | 8 GiB | `_empty` | nothing until the first update |
-| State | the rest, at least 4 GiB | `root-x86-64` | `/etc`, `/var` |
+| State | the rest, at least 4 GiB | `root-x86-64`, `root-arm64` on ARM | `/etc`, `/var` |
 
 - An unused slot is labelled `_empty`, which is how systemd-sysupdate recognises one ([sysupdate.d(5)](https://www.freedesktop.org/software/systemd/man/latest/sysupdate.d.html)).
 - The system takes about 17.3 GiB, which leaves some 12 GiB of state on the smallest disk the installer accepts (32 GB, [lifecycle.md](../design/lifecycle.md#installation)). At the end of milestone 1 `/usr` was 2 GiB before compression and a kernel image 150 MB, so both have room to grow.

@@ -7,15 +7,13 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use crate::arch::Arch;
 use crate::image::{self, Variant};
 use crate::{recreate_dir, repo_root, run_command, spawn_error};
 
 /// Name of the files' list of hashes, and of its detached signature.
 const CHECKSUMS: &str = "SHA256SUMS";
 const SIGNATURE: &str = "SHA256SUMS.gpg";
-
-/// The partitions an update holds, as `SplitName=` names their files.
-const PARTITIONS: [&str; 2] = ["usr-x86-64-verity", "usr-x86-64"];
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -55,7 +53,7 @@ pub fn run(args: &Args) -> Result<()> {
                 .collect::<std::io::Result<Vec<_>>>()
         })
         .with_context(|| format!("failed to list {}", output_dir.display()))?;
-    let files = update_files(&names, &args.version)?;
+    let files = update_files(&names, Arch::HOST, &args.version)?;
     for (built, published) in &files {
         fs::copy(output_dir.join(built), update_dir.join(published))
             .with_context(|| format!("failed to copy {built}"))?;
@@ -82,10 +80,12 @@ pub fn run(args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// The built files that make up the update to `version`, with their names in the update.
-fn update_files(built: &[String], version: &str) -> Result<Vec<(String, String)>> {
+/// The built files that make up the update to `version` for `arch`, with their names in the
+/// update. The partitions are those that `SplitName=` names after their type.
+fn update_files(built: &[String], arch: Arch, version: &str) -> Result<Vec<(String, String)>> {
     let mut files = vec![("hearth.efi".to_owned(), format!("hearth_{version}.efi"))];
-    for partition in PARTITIONS {
+    let system = format!("usr-{}", arch.name());
+    for partition in [format!("{system}-verity"), system] {
         let prefix = format!("hearth.{partition}.");
         let mut matching = built.iter().filter(|name| name.starts_with(&prefix));
         let (Some(name), None) = (matching.next(), matching.next()) else {
@@ -159,13 +159,14 @@ mod tests {
             files.into_iter().map(|(_, published)| published).collect()
         };
         assert_eq!(
-            update_files(&built, "1.2").map(names).ok(),
+            update_files(&built, Arch::X86_64, "1.2").map(names).ok(),
             Some(vec![
                 "hearth_1.2.efi".to_owned(),
                 "hearth_1.2.usr-x86-64-verity.f0.raw".to_owned(),
                 "hearth_1.2.usr-x86-64.a2.raw".to_owned(),
             ])
         );
-        assert!(update_files(&built[..4], "1.2").is_err());
+        assert!(update_files(&built[..4], Arch::X86_64, "1.2").is_err());
+        assert!(update_files(&built, Arch::Arm64, "1.2").is_err());
     }
 }

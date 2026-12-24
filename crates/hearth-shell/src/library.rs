@@ -3,8 +3,9 @@
 //! current profile has of them.
 //!
 //! The state refers to a game by its index, which never changes while the
-//! shell runs: an import adds games after the others. The library lists them
-//! in title order, by their row.
+//! shell runs: an import adds games after the others, and a game removed keeps
+//! its index without being listed. The library lists them in title order, by
+//! their row.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -14,6 +15,7 @@ use hearth_library::{Game, Play};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
+    /// Those removed since the shell started included.
     games: Vec<Game>,
     /// The index of the game at each row.
     rows: Vec<usize>,
@@ -69,12 +71,13 @@ impl Library {
         }
     }
 
+    /// How many games are listed.
     pub fn len(&self) -> usize {
-        self.games.len()
+        self.rows.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.games.is_empty()
+        self.rows.is_empty()
     }
 
     pub fn get(&self, index: usize) -> Option<&Game> {
@@ -100,8 +103,12 @@ impl Library {
         self.buttons.get(&self.get(index)?.system)
     }
 
+    /// The index of a game that is listed.
     pub fn position(&self, id: &GameId) -> Option<usize> {
-        self.games.iter().position(|game| &game.id == id)
+        self.rows
+            .iter()
+            .copied()
+            .find(|&index| self.games[index].id == *id)
     }
 
     /// The indexes of the games, in title order.
@@ -114,19 +121,6 @@ impl Library {
         self.rows.iter().position(|&game| game == index)
     }
 
-    /// The row that [`Library::add`] would give `game`; none for a game
-    /// already listed.
-    pub fn row_to_add(&self, game: &Game) -> Option<usize> {
-        if self.position(&game.id).is_some() {
-            return None;
-        }
-        let key = title_order(game);
-        Some(
-            self.rows
-                .partition_point(|&listed| title_order(&self.games[listed]) < key),
-        )
-    }
-
     /// Updates a game already listed, which keeps its title: a set of discs
     /// that completes a game changes its files. Returns the game's index if it
     /// is listed.
@@ -136,12 +130,35 @@ impl Library {
         Some(index)
     }
 
-    /// Lists a new game; its row, returned, moves those after it down.
+    /// Lists a game that is not; its row, returned, moves those after it down.
     pub fn add(&mut self, game: Game) -> Option<usize> {
-        let row = self.row_to_add(&game)?;
-        self.rows.insert(row, self.games.len());
-        self.games.push(game);
+        if self.position(&game.id).is_some() {
+            return None;
+        }
+        let key = title_order(&game);
+        let row = self
+            .rows
+            .partition_point(|&listed| title_order(&self.games[listed]) < key);
+        let removed = self.games.iter().position(|known| known.id == game.id);
+        let index = match removed {
+            Some(index) => {
+                self.games[index] = game;
+                index
+            }
+            None => {
+                self.games.push(game);
+                self.games.len() - 1
+            }
+        };
+        self.rows.insert(row, index);
         Some(row)
+    }
+
+    /// Stops listing the game at `index`; returns its id and the row it had.
+    pub fn remove(&mut self, index: usize) -> Option<(GameId, usize)> {
+        let row = self.row(index)?;
+        self.rows.remove(row);
+        Some((self.games[index].id, row))
     }
 
     /// Replaces the profile's history of a game; returns the game's index if
@@ -316,13 +333,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_game_removed_keeps_its_index_for_its_return() -> Result<(), InvalidGameId> {
+        let mut library = Library::new(
+            vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?],
+            HashMap::new(),
+        );
+        let id = game(0)?.id;
+        assert_eq!(library.remove(0), Some((id, 0)));
+        assert_eq!(library.remove(0), None);
+        assert_eq!((library.rows(), library.len()), ([1].as_slice(), 1));
+        assert_eq!(library.position(&id), None);
+        assert_eq!(library.add(titled(0, "Zoo")?), Some(1));
+        assert_eq!(library.rows(), [1, 0]);
+        Ok(())
+    }
+
+    #[test]
     fn a_game_added_takes_its_row_and_leaves_the_indexes() -> Result<(), InvalidGameId> {
         let mut library = Library::new(
             vec![titled(0, "Advance Wars")?, titled(1, "Zelda")?],
             HashMap::new(),
         );
         let new = titled(2, "metroid")?;
-        assert_eq!(library.row_to_add(&new), Some(1));
         assert_eq!(library.add(new.clone()), Some(1));
         assert_eq!(library.rows(), [0, 2, 1]);
         assert_eq!(
