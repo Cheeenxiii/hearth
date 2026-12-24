@@ -20,6 +20,7 @@ use cxx_qt_lib::{
     QString, QStringList, QUrl, QVariant,
 };
 use hearth_design::avatars::COLLECTIONS;
+use hearth_design::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_games::{Exit, SaveError, Termination};
 use hearth_library::{
     ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
@@ -31,7 +32,6 @@ use hearth_shell::importer::Report;
 use hearth_shell::installation::{self, Disk};
 use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
-use hearth_shell::state::text_entry::{self, Charset, Kind, Limit, Phase, Request};
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
     PowerRequest, ScanId, TextSubject, Warning,

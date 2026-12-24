@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use hearth_design::avatars::COLLECTIONS;
+use hearth_design::navigation::{REPEAT_DELAY_MS, REPEAT_FAST_AFTER_MS, REPEAT_INTERVAL_MS};
+use hearth_design::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use hearth_games::{Exit, InvalidGameId, Position, SaveError, Termination};
 use hearth_library::{
     ImportEnd, ImportReport, Interruption, MAX_PROFILES, NotImported, STORAGE_RESERVE,
@@ -17,7 +19,6 @@ use hearth_wireless::network::{
 
 use super::battery::CRITICAL_COUNT_MS;
 use super::devices::NOTHING_FOUND_MS;
-use super::text_entry::{Arrangement, Charset, Edit, Kind, Limit, Phase};
 use super::*;
 use crate::drives::{Drive, DriveId};
 use crate::importer::tests::{Finding, found};

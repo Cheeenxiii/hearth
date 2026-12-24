@@ -3,9 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Kind;
+
 /// The grid of the keyboard, which the keys cover without a hole.
-pub const COLUMNS: u8 = 12;
-pub const ROWS: u8 = 5;
+pub(crate) const COLUMNS: u8 = 12;
+pub(crate) const ROWS: u8 = 5;
 
 const DIGITS: &str = "1234567890";
 const SYMBOLS: [&str; 3] = ["!\"#$%&()=?+*", ":;<>[]{}\\|~^", "-_'@/,.`€£¥°"];
@@ -25,12 +27,18 @@ pub enum Arrangement {
 impl Arrangement {
     pub const ALL: [Self; 3] = [Self::Qwerty, Self::Azerty, Self::Qwertz];
 
-    /// The one that players of a language know, by its locale.
+    /// The one that players of a language know, by its code or its locale.
     pub fn of_locale(locale: &str) -> Self {
         match locale {
-            "fr_FR" => Self::Azerty,
+            "fr" | "fr_FR" => Self::Azerty,
             _ => Self::Qwerty,
         }
+    }
+
+    /// The one after it in `ALL`, and the first after the last.
+    pub(super) fn next(self) -> Self {
+        let after = Self::ALL.iter().skip_while(|&&one| one != self).nth(1);
+        *after.unwrap_or(&Self::ALL[0])
     }
 
     /// What players call it, in every language.
@@ -64,6 +72,8 @@ pub enum Key {
     /// Goes to the next arrangement of the letters.
     Arrangement,
     Space,
+    /// In place of Space in an address.
+    Colon,
     Left,
     Right,
     Done,
@@ -91,14 +101,14 @@ impl Placed {
 
 /// What the keys read: a page, the letters in either case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Face {
+pub(crate) enum Face {
     Letters,
     Capitals,
     Symbols,
 }
 
 impl Face {
-    pub const ALL: [Self; 3] = [Self::Letters, Self::Capitals, Self::Symbols];
+    pub(crate) const ALL: [Self; 3] = [Self::Letters, Self::Capitals, Self::Symbols];
 
     pub(super) fn page(self) -> Page {
         match self {
@@ -108,7 +118,7 @@ impl Face {
     }
 
     /// What the key of a character reads.
-    pub fn label(self, c: char) -> char {
+    pub(crate) fn label(self, c: char) -> char {
         match self {
             Self::Capitals => capital(c),
             Self::Letters | Self::Symbols => c,
@@ -118,7 +128,7 @@ impl Face {
 
 /// Which characters the keyboard shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Page {
+pub(crate) enum Page {
     Letters,
     Symbols,
 }
@@ -132,8 +142,8 @@ impl Page {
     }
 }
 
-/// The keys of a page, row by row from the left. A password has the eye.
-pub(super) fn layout(arrangement: Arrangement, page: Page, eye: bool) -> Vec<Placed> {
+/// The keys of a page, row by row from the left, for a kind of text.
+pub(super) fn layout(arrangement: Arrangement, page: Page, kind: Kind) -> Vec<Placed> {
     let mut top = chars(DIGITS);
     top.push((Key::Backspace, 2));
     let [second, third, fourth] = match page {
@@ -144,10 +154,10 @@ pub(super) fn layout(arrangement: Arrangement, page: Page, eye: bool) -> Vec<Pla
         Page::Symbols => SYMBOLS.map(chars),
     };
     let mut bottom = vec![(Key::Page, 2), (Key::Arrangement, 2)];
-    if eye {
-        bottom.extend([(Key::Space, 3), (Key::Reveal, 1)]);
-    } else {
-        bottom.push((Key::Space, 4));
+    match kind {
+        Kind::Password => bottom.extend([(Key::Space, 3), (Key::Reveal, 1)]),
+        Kind::Address => bottom.push((Key::Colon, 4)),
+        Kind::Name | Kind::Text => bottom.push((Key::Space, 4)),
     }
     bottom.extend([(Key::Left, 1), (Key::Right, 1), (Key::Done, 2)]);
 

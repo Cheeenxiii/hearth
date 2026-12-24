@@ -1,5 +1,4 @@
 import Hearth.Design
-import Hearth.Shell
 
 // The controller button that presses a key of the on-screen keyboard; no
 // drawing for a key without a button.
@@ -11,6 +10,7 @@ ControllerGlyph {
         case TextEntryView.BackspaceKey:
             return Controller.LeftButton;
         case TextEntryView.SpaceKey:
+        case TextEntryView.ColonKey:
             return Controller.TopButton;
         case TextEntryView.LeftKey:
             return Controller.L1Button;

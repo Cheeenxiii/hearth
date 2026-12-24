@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::mem;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use gilrs::{Axis, Event, EventType, Gamepad, Gilrs, MappingSource};
@@ -78,7 +78,10 @@ impl Meanings {
             gilrs::Button::Start => Button::Menu,
             gilrs::Button::LeftTrigger => Button::Previous,
             gilrs::Button::RightTrigger => Button::Next,
-            _ if button == self.top => Button::Action,
+            gilrs::Button::LeftTrigger2 => Button::LeftTrigger,
+            gilrs::Button::RightTrigger2 => Button::RightTrigger,
+            gilrs::Button::North | gilrs::Button::West if button == self.top => Button::Action,
+            gilrs::Button::North | gilrs::Button::West => Button::Context,
             _ => return None,
         };
         self.used.contains(&meaning).then_some(meaning)
@@ -169,79 +172,137 @@ fn direction(axis: Axis, value: f32) -> Option<Button> {
     }
 }
 
-/// Calls `report` with every press and release, and with the controller that was
-/// last pressed or plugged in, from another thread, as long as it returns true.
-/// Only the buttons that the program uses are heard: one of the others held down
-/// must not silence them. `follows_labels` tells whether the right button confirms
-/// on a controller of Nintendo.
-pub fn listen(
-    used: &'static [Button],
+/// Which controller is in hand, and whether what is printed on it counts.
+#[derive(Debug, Default)]
+struct Hold {
+    labels: Labels,
     follows_labels: bool,
-    report: impl Fn(Heard) -> bool + Send + 'static,
-) -> io::Result<()> {
-    thread::Builder::new()
-        .name("controller".into())
-        .spawn(move || {
-            let mut controllers = match Gilrs::new() {
-                Ok(controllers) => controllers,
-                Err(error) => {
-                    warn!(%error, "no controller can be read");
-                    return;
-                }
-            };
-            let mut down = HashMap::<usize, Down>::new();
-            // Only those plugged in from now on tell it themselves.
-            let mut in_hand = Hand::default();
-            let meanings_of = |controller: &Gamepad| Meanings {
-                hand: Hand::new(
-                    labels::of(controller.vendor_id(), controller.product_id()),
-                    follows_labels,
-                ),
-                top: top(controller.mapping_source(), controller.vendor_id()),
-                used,
-            };
-            let first = controllers.gamepads().next();
-            let first = first.map(|(_, controller)| meanings_of(&controller).hand);
-            if !first
-                .and_then(|hand| change(&mut in_hand, hand))
-                .is_none_or(&report)
-            {
+    /// The program wants no more reports.
+    is_over: bool,
+}
+
+impl Hold {
+    fn hand(&self) -> Hand {
+        Hand::new(self.labels, self.follows_labels)
+    }
+
+    /// Makes this change, and tells the hand if it does not show as before.
+    fn change(&mut self, change: impl FnOnce(&mut Self)) -> Option<Heard> {
+        let before = self.hand();
+        change(self);
+        let hand = self.hand();
+        (before != hand).then_some(Heard::Hand(hand))
+    }
+}
+
+/// Listens to the controllers, from a thread of its own.
+pub struct Listener {
+    /// Held during the reports, so that they come in the order of the changes.
+    hold: Mutex<Hold>,
+    report: Box<dyn Fn(Heard) -> bool + Send + Sync>,
+}
+
+impl Listener {
+    /// Sets whether the right button confirms on a controller of Nintendo. A
+    /// button that is down is released as what it was pressed as.
+    pub fn follow_labels(&self, follows_labels: bool) {
+        self.tell(|hold| {
+            hold.change(|hold| hold.follows_labels = follows_labels)
+                .into_iter()
+                .collect()
+        });
+    }
+
+    /// Reports what `hear` gives. False once the program wants no more.
+    fn tell(&self, hear: impl FnOnce(&mut Hold) -> Vec<Heard>) -> bool {
+        let mut hold = self.hold.lock().unwrap_or_else(PoisonError::into_inner);
+        if !hold.is_over {
+            hold.is_over = !hear(&mut hold).into_iter().all(&self.report);
+        }
+        !hold.is_over
+    }
+
+    fn listen(&self, used: &'static [Button]) {
+        let mut controllers = match Gilrs::new() {
+            Ok(controllers) => controllers,
+            Err(error) => {
+                warn!(%error, "no controller can be read");
                 return;
             }
-            loop {
-                // Also wakes up without an event, such as when a device that is
-                // not a controller is plugged in.
-                let Some(Event { id, event, .. }) = controllers.next_event_blocking(None) else {
-                    continue;
+        };
+        let mut down = HashMap::<usize, Down>::new();
+        // Only those plugged in from now on tell it themselves.
+        let first = controllers.gamepads().next();
+        let first = first.map(|(_, controller)| labels_of(&controller));
+        let mut is_wanted = self.tell(|hold| {
+            let hand = first.and_then(|labels| hold.change(|hold| hold.labels = labels));
+            hand.into_iter().collect()
+        });
+        while is_wanted {
+            // Also wakes up without an event, such as when a device that is
+            // not a controller is plugged in.
+            let Some(Event { id, event, .. }) = controllers.next_event_blocking(None) else {
+                continue;
+            };
+            let controller = controllers.gamepad(id);
+            let labels = labels_of(&controller);
+            let top = top(controller.mapping_source(), controller.vendor_id());
+            let id = id.into();
+            is_wanted = self.tell(|hold| {
+                let meanings = Meanings {
+                    hand: Hand::new(labels, hold.follows_labels),
+                    top,
+                    used,
                 };
-                let meanings = meanings_of(&controllers.gamepad(id));
-                let id = id.into();
                 let changes = down.entry(id).or_default().handle(event, &meanings);
                 let is_used = event == EventType::Connected
                     || changes.iter().any(|it| matches!(it, Change::Pressed(_)));
-                let new = is_used
-                    .then(|| change(&mut in_hand, meanings.hand))
+                let hand = is_used
+                    .then(|| hold.change(|hold| hold.labels = labels))
                     .flatten();
                 let device = Device::Controller(id);
                 let buttons = changes
                     .into_iter()
                     .map(|change| Heard::Button(device, change));
-                if !new.into_iter().chain(buttons).all(&report) {
-                    return;
-                }
-            }
-        })?;
-    Ok(())
+                hand.into_iter().chain(buttons).collect()
+            });
+        }
+    }
 }
 
-/// Tells the controller in hand when it does not show as the one before.
-fn change(in_hand: &mut Hand, hand: Hand) -> Option<Heard> {
-    let before = mem::replace(in_hand, hand);
-    (before != hand).then_some(Heard::Hand(hand))
+fn labels_of(controller: &Gamepad) -> Labels {
+    labels::of(controller.vendor_id(), controller.product_id())
+}
+
+/// Calls `report` with every press and release, and with the controller that was
+/// last pressed or plugged in, from another thread, as long as it returns true.
+/// Only the buttons that the program uses are heard: one of the others held down
+/// must not silence them. `follows_labels` is that of
+/// [`Listener::follow_labels`], which calls `report` too: `report` must neither
+/// call it nor wait for a thread that does.
+pub fn listen(
+    used: &'static [Button],
+    follows_labels: bool,
+    report: impl Fn(Heard) -> bool + Send + Sync + 'static,
+) -> io::Result<Arc<Listener>> {
+    let listener = Arc::new(Listener {
+        hold: Mutex::new(Hold {
+            follows_labels,
+            ..Hold::default()
+        }),
+        report: Box::new(report),
+    });
+    let listening = Arc::clone(&listener);
+    thread::Builder::new()
+        .name("controller".into())
+        .spawn(move || listening.listen(used))?;
+    Ok(listener)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
 
     const ALL: &[Button] = &[
@@ -252,6 +313,9 @@ mod tests {
         Button::Confirm,
         Button::Back,
         Button::Action,
+        Button::Context,
+        Button::LeftTrigger,
+        Button::RightTrigger,
         Button::Menu,
         Button::Previous,
         Button::Next,
@@ -265,6 +329,18 @@ mod tests {
         top: gilrs::Button::North,
         used: ALL,
     };
+
+    #[test]
+    fn the_triggers_are_under_the_shoulder_buttons() {
+        for (button, meaning) in [
+            (gilrs::Button::LeftTrigger, Button::Previous),
+            (gilrs::Button::RightTrigger, Button::Next),
+            (gilrs::Button::LeftTrigger2, Button::LeftTrigger),
+            (gilrs::Button::RightTrigger2, Button::RightTrigger),
+        ] {
+            assert_eq!(MEANINGS.of_button(button), Some(meaning));
+        }
+    }
 
     #[test]
     fn a_stick_is_a_direction_until_it_is_back_near_the_middle() {
@@ -332,7 +408,62 @@ mod tests {
     }
 
     #[test]
-    fn the_action_is_on_the_top_button() {
+    fn the_buttons_trade_places_while_the_program_runs() {
+        let (sender, heard) = mpsc::channel();
+        let listener = Listener {
+            hold: Mutex::new(Hold {
+                labels: Labels::Nintendo,
+                follows_labels: true,
+                is_over: false,
+            }),
+            report: Box::new(move |it| sender.send(it).is_ok()),
+        };
+        for follows_labels in [true, false, true] {
+            listener.follow_labels(follows_labels);
+        }
+        let hands = [false, true].map(|confirms_right| {
+            Heard::Hand(Hand {
+                labels: Labels::Nintendo,
+                confirms_right,
+            })
+        });
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), hands);
+    }
+
+    #[test]
+    fn a_program_that_wants_no_more_hears_nothing_more() {
+        let (sender, heard) = mpsc::channel();
+        let listener = Listener {
+            hold: Mutex::new(Hold {
+                labels: Labels::Nintendo,
+                ..Hold::default()
+            }),
+            report: Box::new(move |it| {
+                let _ = sender.send(it);
+                false
+            }),
+        };
+        listener.follow_labels(true);
+        listener.follow_labels(false);
+        assert_eq!(heard.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_button_is_released_as_what_it_was_pressed_as() {
+        let south = Source::Button(gilrs::Button::South);
+        let [followed, ignored] = [true, false].map(|follows_labels| Meanings {
+            hand: Hand::new(Labels::Nintendo, follows_labels),
+            ..MEANINGS
+        });
+        let mut down = Down::default();
+        let pressed = down.set(south, ignored.of_button(gilrs::Button::South));
+        assert_eq!(pressed, [Change::Pressed(Button::Confirm)]);
+        assert_eq!(followed.of_button(gilrs::Button::South), Some(Button::Back));
+        assert_eq!(down.set(south, None), [Change::Released(Button::Confirm)]);
+    }
+
+    #[test]
+    fn the_action_is_on_the_top_button_and_the_context_on_the_left_one() {
         use gilrs::Button::{North, West};
         const MICROSOFT: u16 = 0x045e;
         for (source, vendor, top_button, left_button) in [
@@ -345,7 +476,7 @@ mod tests {
                 ..MEANINGS
             };
             assert_eq!(meanings.of_button(top_button), Some(Button::Action));
-            assert_eq!(meanings.of_button(left_button), None);
+            assert_eq!(meanings.of_button(left_button), Some(Button::Context));
         }
     }
 

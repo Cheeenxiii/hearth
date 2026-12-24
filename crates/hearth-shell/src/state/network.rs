@@ -2,12 +2,12 @@
 //! (`docs/design/content.md`, "Network").
 
 use hearth_design::sounds::Sound;
+use hearth_design::text_entry::{Charset, Kind, Limit, Request};
 use hearth_wireless::network::{
     Command, Event, Failure, Link, Network, NetworkId, Passphrase, Refusal, Security, Ssid, State,
     Wifi, WiredLink,
 };
 
-use super::text_entry::{Charset, Kind, Limit, Request};
 use super::{
     Confirm, Effect, NetworkRow, NoticeKind, Place, SPINNER_MINIMUM_MS, Section, SettingsRow,
     Shell, Sleep, Subject, TextSubject,
