@@ -31,6 +31,7 @@ The switch is named for updates in general, and one schedule in the shell's stat
 ## Consequences
 - Consoles find an update online once a first release is published, signed with the key in their image. That key is the project owner's and does not exist yet; until then GitHub has nothing to answer with, and the stage says that the console could not look.
 - A file of a release must stay under 2 GiB on GitHub. `/usr` is at about 1.4 GB; beyond the limit it has to be compressed further or moved elsewhere.
+- A release serves one processor: the kernel image and `SHA256SUMS` do not name theirs. Before images for ARM ([0050](0050-an-image-for-64-bit-arm.md)) are published too, the kernel image needs the processor in its name, and one signed list has to cover both.
 - The address is part of each version: should the repository move, GitHub's redirects must hold until every console has a version with the new one.
 - A console whose clock is far off refuses the certificate of the server, until the network sets it (issue 190).
 - A console that is on and connected tells GitHub its address about once a day, which the switch prevents. The request names neither the console nor its version.

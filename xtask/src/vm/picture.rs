@@ -11,9 +11,12 @@ use anyhow::{Context, Result, ensure};
 use hearth_test_ps1::two_discs;
 use png::{BitDepth, ColorType};
 
+use crate::cover;
+
 use super::output::{Output, PanelOrientation, expected_primary, lit_by_shell};
 use super::scenario::{
-    FIRST_DISC_PICTURE, GAME_PICTURE, PANEL_ALONE_PICTURE, SECOND_DISC_PICTURE, Scenario,
+    FIRST_DISC_PICTURE, GAME_PICTURE, HOME_IMPORTED_PICTURE, PANEL_ALONE_PICTURE,
+    SECOND_DISC_PICTURE, Scenario,
 };
 
 /// Percentage of the pixels from which one colour makes a picture flat. The commonest
@@ -27,6 +30,12 @@ const SCREEN_CHANGE_SHARE: usize = 20;
 /// Percentage of a sampled region that must be as expected, so that a notice over the game
 /// is accepted.
 const REGION_SHARE: usize = 90;
+
+const WHOLE: [usize; 2] = [0, 100];
+
+/// Smallest share of a picture, in percent, that each half of a cover on a tile of home takes.
+/// It takes over 3% of any output up to 16:9.
+const COVER_HALF_SHARE: usize = 3;
 
 /// The columns of a picture, in percent, that a 4:3 game fills on any screen up to 16:9.
 const MIDDLE: [usize; 2] = [13, 87];
@@ -99,6 +108,8 @@ pub enum Content {
     Background,
     /// Anything drawn on it.
     Screen,
+    /// The same, with the test cover on a tile of home.
+    Cover,
     /// The test game, upright. The upper screen of the two-screen one is like it.
     Game,
     /// The Windows test game, which is white and as wide as a 16:9 output.
@@ -156,6 +167,8 @@ impl Content {
             } else {
                 Self::Game
             }
+        } else if scenario == Scenario::Import && name == Some(HOME_IMPORTED_PICTURE) {
+            Self::Cover
         } else {
             Self::Screen
         }
@@ -301,6 +314,10 @@ impl Picture {
                 "it is not the compositor's background alone",
             ),
             Content::Screen => (self.flat_colour().is_none(), "it is a single colour"),
+            Content::Cover => (
+                self.shows_cover(),
+                "it does not show the cover of the test game",
+            ),
             Content::WindowsGame => (
                 self.flat_colour().is_some_and(|flat| !differ(flat, WHITE)),
                 "it does not show the Windows test game alone",
@@ -332,6 +349,13 @@ impl Picture {
         let pairs = self.pixels.iter().zip(&other.pixels);
         let changed = pairs.filter(|(a, b)| differ(**a, **b)).count();
         changed * 100 >= self.pixels.len() * SCREEN_CHANGE_SHARE
+    }
+
+    fn shows_cover(&self) -> bool {
+        let share = |colour| self.share(WHOLE, WHOLE, |pixel| !differ(pixel, colour));
+        cover::HALVES
+            .into_iter()
+            .all(|half| share(half) >= COVER_HALF_SHARE)
     }
 
     fn shows_sentence(&self) -> bool {
@@ -574,6 +598,7 @@ mod tests {
             Content::Off,
             Content::Background,
             Content::Screen,
+            Content::Cover,
             Content::Game,
             Content::WindowsGame,
             Content::Sentence,
@@ -599,6 +624,13 @@ mod tests {
             [Content::Background, Content::WindowsGame]
         );
         assert_eq!(accepted(&home()), [Content::Screen]);
+        let [left, right] = cover::HALVES;
+        let covered = |bottom| {
+            let tile = [([20, 30, 38, bottom], left), ([38, 30, 56, bottom], right)];
+            upright(HOME, &tile)
+        };
+        assert_eq!(accepted(&covered(65)), [Content::Screen, Content::Cover]);
+        assert_eq!(accepted(&covered(50)), [Content::Screen]);
         assert_eq!(accepted(&quick_access()), [Content::Screen]);
         assert_eq!(accepted(&game(BAND)), [Content::Screen, Content::Game]);
         assert_eq!(
@@ -783,6 +815,10 @@ mod tests {
         assert_eq!(
             contents(Scenario::RoundTrips, &docked[..1], Some("home")),
             [Content::Screen]
+        );
+        assert_eq!(
+            contents(Scenario::Import, &docked[..1], Some(HOME_IMPORTED_PICTURE)),
+            [Content::Cover]
         );
         assert_eq!(
             contents(Scenario::WindowsGame, &docked, None),

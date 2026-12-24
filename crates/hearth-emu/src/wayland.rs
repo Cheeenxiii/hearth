@@ -170,6 +170,15 @@ pub struct Wayland {
     write_watched: bool,
 }
 
+/// The connection, its queue, and a toplevel for each screen of the console
+/// that cannot draw yet.
+pub struct Toplevels {
+    connection: Connection,
+    queue: EventQueue<Events>,
+    events: Events,
+    configured: Vec<Configured>,
+}
+
 /// The connection, its queue, and the game's windows.
 pub struct Display {
     pub connection: Connection,
@@ -186,18 +195,11 @@ pub enum ConnectError {
     Gpu(anyhow::Error),
 }
 
-impl Display {
-    /// Connects, maps a fullscreen toplevel for each screen of the console and
-    /// waits for their first configures, so the game can draw when this
-    /// returns.
-    pub fn connect(app_id: &str, presentation: &Presentation) -> Result<Display, ConnectError> {
-        Display::try_connect(app_id, presentation).map_err(|error| match error {
-            WindowError::Gpu(error) => ConnectError::Gpu(error),
-            WindowError::Other(error) => ConnectError::Wayland(error),
-        })
-    }
-
-    fn try_connect(app_id: &str, presentation: &Presentation) -> Result<Display, WindowError> {
+impl Toplevels {
+    /// Connects, creates a fullscreen toplevel for each screen of the console,
+    /// of which it has two if `dual_screen`, and waits for their first
+    /// configures, which tell their sizes.
+    pub fn connect(app_id: &str, dual_screen: bool) -> anyhow::Result<Toplevels> {
         let connection = Connection::connect_to_env().context("cannot reach the compositor")?;
         let (globals, mut queue) = registry_queue_init::<Events>(&connection)
             .context("cannot list the compositor's globals")?;
@@ -208,9 +210,7 @@ impl Display {
         let wm_base: xdg_wm_base::XdgWmBase = globals
             .bind(&handle, 1..=6, ())
             .context("the compositor lacks xdg_wm_base")?;
-        let dual = presentation
-            .split
-            .is_some()
+        let dual = dual_screen
             .then(|| DualScreen::bind(&globals, &handle))
             .transpose()?;
         let count = if dual.is_some() { SCREENS } else { 1 };
@@ -264,7 +264,33 @@ impl Display {
             .into_iter()
             .filter_map(Unconfigured::configured)
             .collect();
-        let screens = Screens::new(&connection, configured, presentation)?;
+        Ok(Toplevels {
+            connection,
+            queue,
+            events,
+            configured,
+        })
+    }
+
+    /// The size the compositor gave each toplevel, by screen; zero when it
+    /// leaves it to the game.
+    pub fn sizes(&self) -> impl Iterator<Item = (u32, u32)> {
+        self.configured.iter().map(|toplevel| toplevel.requested)
+    }
+
+    /// Sets up drawing, so the game can draw when this returns.
+    pub fn show(self, presentation: &Presentation) -> Result<Display, ConnectError> {
+        let Toplevels {
+            connection,
+            queue,
+            events,
+            configured,
+        } = self;
+        let screens =
+            Screens::new(&connection, configured, presentation).map_err(|error| match error {
+                WindowError::Gpu(error) => ConnectError::Gpu(error),
+                WindowError::Other(error) => ConnectError::Wayland(error),
+            })?;
         Ok(Display {
             connection,
             queue,
