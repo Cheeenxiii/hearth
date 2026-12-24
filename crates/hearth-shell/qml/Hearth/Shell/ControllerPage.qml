@@ -4,8 +4,7 @@ import QtQuick
 import Hearth.Design
 import Hearth.Shell
 
-// The page of a connected controller, or of a controller or a keyboard paired
-// over Bluetooth.
+// The page of a connected controller, or of a device paired over Bluetooth.
 Item {
     id: root
 

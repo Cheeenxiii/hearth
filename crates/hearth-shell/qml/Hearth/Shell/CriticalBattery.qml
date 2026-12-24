@@ -5,7 +5,7 @@ import Hearth.Shell
 // The battery is almost empty: the console sleeps, or powers off, at the end
 // of the count, unless the charger is connected or the player goes on. During
 // a write, which nothing may cut short, there is no count.
-DialogTemplate {
+SystemDialog {
     id: root
 
     // Whether this window is the one the dialog opens in.
@@ -39,7 +39,8 @@ DialogTemplate {
     }
 
     shown: here && shell.criticalFocus >= 0
-    active: shown && shell.criticalInFront
+    overPowerMenu: shell.criticalInFront
+    active: shown && overPowerMenu
     hints: {
         if (shell.requestPending)
             return [];
@@ -57,16 +58,6 @@ DialogTemplate {
                 label: accept
             }
         ];
-    }
-
-    // Over the power menu, unless that one opened later; it keeps its place
-    // while it fades out.
-    Binding {
-        target: root
-        property: "z"
-        value: root.shell.criticalInFront ? 1 : 0
-        when: root.shown
-        restoreMode: Binding.RestoreNone
     }
 
     UiText {

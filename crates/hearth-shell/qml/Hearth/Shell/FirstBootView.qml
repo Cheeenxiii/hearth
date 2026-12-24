@@ -187,7 +187,7 @@ Item {
         Stage {
             stage: Shell.DateAndTimeStep
             title: qsTr("Date and time")
-            body: qsTr("Set the clock of the console. You can change it later in Settings.")
+            body: root.shell.networkSetsClock ? Strings.networkSetsClock : qsTr("Set the clock of the console. You can change it later in Settings.")
 
             Column {
                 anchors.verticalCenter: parent.verticalCenter
