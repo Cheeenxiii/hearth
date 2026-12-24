@@ -70,7 +70,7 @@ const GRAPH: &str = include_str!("../../../../docs/design/navigation.toml");
 const MAX_STATES: usize = 500_000;
 const COLUMNS: usize = 6;
 /// The nodes the walks reach.
-const IMPLEMENTED: [&str; 80] = [
+const IMPLEMENTED: [&str; 81] = [
     CONTROLLER_PAGE,
     CONTROLLER_TEST,
     PLAYER_ORDER,
@@ -138,6 +138,7 @@ const IMPLEMENTED: [&str; 80] = [
     PROFILE_PAGE,
     PROFILE_PICTURE,
     PROFILES,
+    REMOVE_GAME,
     REMOVE_PROFILE,
     SETTINGS,
     SHUTTING_DOWN,
@@ -155,9 +156,7 @@ const IMPLEMENTED: [&str; 80] = [
 /// Elements of the implemented nodes that the shell does not show yet: a
 /// node and the `on` value of its actions. One that shows fails the walk
 /// until it leaves this list.
-const GAPS: [(&str, &str); 17] = [
-    (GAME_DETAILS, "row:Remove game"),
-    (GAME_OPTIONS, "entry:Remove game"),
+const GAPS: [(&str, &str); 15] = [
     (GAME_OPTIONS, "row:toggle"),
     ("Quick access", "row:Layout"),
     (SETTINGS, "row:Button layout"),
@@ -1713,6 +1712,7 @@ const NO_CONTROLLER: &str = "No-controller state";
 const SETTINGS: &str = "Settings";
 const GAME_OPTIONS: &str = "Game options";
 const GAME_DETAILS: &str = "Game details";
+const REMOVE_GAME: &str = "Remove game";
 const GAME_BUTTONS: &str = "Game buttons";
 const CHOOSE_BUTTON: &str = "Choose a button";
 const IDLE: &str = "Idle";
@@ -1731,6 +1731,8 @@ const TYPE_CODE: &str = "Pairing (passkey)";
 /// of them.
 const OPENED_BY_SECOND_PLAYER: [&str; 3] = [CONTROLLER_TEST, CONTROLLER_PAGE, PLAYER_ORDER];
 const OPENED_BY_PLAYERS: [&str; 1] = [PLAYER_ORDER];
+/// What the Library tile opens.
+const OPENED_BY_LIBRARY_TILE: [&str; 1] = [HOME_LIBRARY];
 /// What the rows of the devices, and of the networks, open.
 const OPENED_BY_DEVICES: [&str; 2] = [CONTROLLER_PAGE, PAIRING];
 const OPENED_BY_NETWORKS: [&str; 4] = [NETWORK_PAGE, JOINING, JOIN_FAILED, TEXT_ENTRY];
@@ -2302,6 +2304,7 @@ fn view(shell: &Shell) -> View {
         let (node, confirm) = match dialog.confirm {
             Confirm::Switch { .. } => (CONFIRM_SWITCH, "Close and play"),
             Confirm::Close => (CONFIRM_CLOSE, "Close game"),
+            Confirm::RemoveGame { .. } => (REMOVE_GAME, "Remove"),
             Confirm::StopImport => (STOP_IMPORTING, "Stop"),
             Confirm::SwitchProfile { .. } => (CONFIRM_SWITCH_PROFILE, "Close and switch"),
             Confirm::RemoveProfile => (REMOVE_PROFILE, "Delete"),
@@ -2507,13 +2510,17 @@ fn critical_view(shell: &Shell, dialog: CriticalDialog) -> View {
 
 /// The options panel, or a page over it.
 fn options_view(shell: &Shell, options: &Options) -> View {
-    let without_focus = |node| View {
-        node,
-        elements: Vec::new(),
-        focus: None,
-    };
     match options.page {
-        Some(GamePage::Details) => return without_focus(GAME_DETAILS),
+        Some(GamePage::Details) => {
+            let remove = shell
+                .is_removable(options.game)
+                .then(|| Element::named("row", "Remove game"));
+            return View {
+                node: GAME_DETAILS,
+                elements: remove.iter().cloned().collect(),
+                focus: remove,
+            };
+        }
         Some(GamePage::Buttons(ButtonsPage {
             focus: ButtonsFocus::Button(position),
             choice: Some(choice),
@@ -2560,6 +2567,7 @@ fn options_view(shell: &Shell, options: &Options) -> View {
             GameOption::Details => "Game details",
             GameOption::Buttons => "Buttons",
             GameOption::Close => "Close game",
+            GameOption::Remove => "Remove game",
         };
         Element::named("entry", name)
     };
@@ -3048,7 +3056,13 @@ fn home_elements(shell: &Shell) -> (&'static str, Vec<Element>, usize) {
         }
         HomeView::Library => (
             HOME_LIBRARY,
-            (0..shell.library.len()).map(Element::game).collect(),
+            shell
+                .library
+                .rows()
+                .iter()
+                .copied()
+                .map(Element::game)
+                .collect(),
             shell.home.library_focus,
         ),
     }
@@ -4572,8 +4586,11 @@ impl State {
         let mut hasher = DefaultHasher::new();
         radios.hash(&mut hasher);
         // The order of the games' last plays, not their times.
-        let mut played: Vec<_> = (0..library.len())
-            .filter_map(|index| Some((library.play(index).last_played?, index)))
+        library.rows().hash(&mut hasher);
+        let mut played: Vec<_> = library
+            .rows()
+            .iter()
+            .filter_map(|&index| Some((library.play(index).last_played?, index)))
             .collect();
         played.sort_unstable();
         for (_, index) in played {
@@ -4936,6 +4953,11 @@ impl State {
             if let Effect::Profile(request) = effect {
                 let report = self.carry_out(request.clone());
                 self.handle(Input::Profile(report));
+            } else if let Effect::RemoveGame(game) = effect {
+                self.handle(Input::Import(Report::Removed {
+                    id: *game,
+                    kept: None,
+                }));
             } else if let Effect::ChangeDisc(place) = effect {
                 self.handle(discs(*place));
             } else if let Effect::LookForUpdate { drive, .. } = effect
@@ -6595,6 +6617,9 @@ fn step(
     }
     if let Some(ProfileChange::Added(_)) = change {
         later.push(Happening::Event(&["profile-added"]));
+    }
+    if state.shell.recent().library_tile() && !next.shell.recent().library_tile() {
+        later.push(Happening::OpenersGone(&OPENED_BY_LIBRARY_TILE));
     }
     if state.shell.bluetooth_wanted() && !next.shell.bluetooth_wanted() {
         later.push(Happening::OpenersGone(&OPENED_BY_DEVICES));

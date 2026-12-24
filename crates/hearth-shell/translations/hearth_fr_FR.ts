@@ -627,6 +627,18 @@
         <extracomment>Above the space a game takes on the console.</extracomment>
         <translation>Taille</translation>
     </message>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>Remove game</source>
+        <translation>Supprimer le jeu</translation>
+    </message>
 </context>
 <context>
     <name>GameOptions</name>
@@ -672,6 +684,10 @@
     <message>
         <source>Back</source>
         <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Remove game</source>
+        <translation>Supprimer le jeu</translation>
     </message>
 </context>
 <context>
@@ -1424,6 +1440,27 @@
         <source>Add</source>
         <extracomment>A button of home: opens the page that brings games to the console.</extracomment>
         <translation>Ajouter</translation>
+    </message>
+</context>
+<context>
+    <name>RemoveGameDialog</name>
+    <message>
+        <source>Remove</source>
+        <extracomment>A button: removes the game from the console.</extracomment>
+        <translation>Supprimer</translation>
+    </message>
+    <message>
+        <source>Remove %1?</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>The game will be deleted from the console. Every player&apos;s save is kept and comes back if you import the game again.</source>
+        <translation>Le jeu sera supprimé de la console. La sauvegarde de chaque joueur est conservée et revient si vous importez à nouveau le jeu.</translation>
+    </message>
+    <message>
+        <source>The game will be deleted from the console. Its save is kept and comes back if you import the game again.</source>
+        <translation>Le jeu sera supprimé de la console. Sa sauvegarde est conservée et revient si vous importez à nouveau le jeu.</translation>
     </message>
 </context>
 <context>
@@ -2605,6 +2642,11 @@
     <message>
         <source>The controller&apos;s buttons can&apos;t be tested right now</source>
         <translation>Impossible de tester les boutons de la manette pour l’instant</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t be removed</source>
+        <extracomment>%1 is the title of a game.</extracomment>
+        <translation>Impossible de supprimer %1</translation>
     </message>
     <message>
         <source>About %1</source>
