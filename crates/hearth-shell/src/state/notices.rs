@@ -121,6 +121,8 @@ pub enum NoticeKind {
     ConnectToInstall,
     /// A USB drive connected holds this newer version of the system.
     UpdateFound(String),
+    /// This newer version is online.
+    UpdateOnline(String),
     /// A USB drive connected holds an update that its signature does not
     /// match.
     UpdateDamaged,
@@ -196,6 +198,7 @@ impl NoticeKind {
             | Self::ConnectToUpdate
             | Self::ConnectToInstall
             | Self::UpdateFound(_)
+            | Self::UpdateOnline(_)
             | Self::UpdateReady
             | Self::Updated(_)
             | Self::ControllerConnected
@@ -319,6 +322,8 @@ pub enum Subject {
     Profiles,
     /// The update of the system.
     Update,
+    /// The update that is online.
+    UpdateOnline,
     /// The installation of the system.
     Installation,
     /// The update that a USB drive holds.

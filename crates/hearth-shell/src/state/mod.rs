@@ -115,7 +115,7 @@ pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
 pub use settings::{
     ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
 };
-pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
+pub use update::{OnlineSearch, Origin, Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
 pub const SPINNER_AFTER_MS: u64 = 1000;
@@ -560,6 +560,9 @@ pub enum Effect {
         drive: DriveId,
         mounts: Vec<PathBuf>,
     },
+    /// Looks for an update of the system on the network; `Input::Update`
+    /// answers.
+    LookForUpdateOnline,
     ApplyUpdate(Update),
     Bluetooth(bluetooth::Command),
     Network(wireless::Command),
@@ -2232,6 +2235,7 @@ impl Shell {
             self.networks
                 .next_deadline_ms(self.now_ms)
                 .filter(|_| self.sleep != Sleep::Asleep),
+            self.update_deadline_ms(),
             self.pairing_deadline_ms(),
             self.saves
                 .due_ms()
@@ -2318,6 +2322,7 @@ impl Shell {
             effects.extend(self.answer_text(None));
         }
         effects.extend(self.follow_networks());
+        effects.extend(self.follow_update_online());
         effects.extend(self.follow_test());
         effects.extend(self.follow_devices());
         effects.extend(self.follow_player_order());
@@ -3722,6 +3727,7 @@ impl Shell {
         self.release_due = false;
         self.idle.activity(self.now_ms);
         self.no_controller.woke(self.now_ms);
+        self.update.look_again();
         let mut effects = vec![Effect::TakeInhibitor, Effect::ReadConsole];
         effects.extend(self.display_changed(DisplayEvent::Woke));
         effects.extend(self.adopt());
@@ -4916,6 +4922,9 @@ impl Shell {
             Some(SettingsRow::Bluetooth) => self.switch_bluetooth(),
             Some(row) => {
                 self.preferences.change(row, forward);
+                if row == SettingsRow::LookForUpdates {
+                    self.update.look_again();
+                }
                 vec![Effect::StoreSettings]
             }
             None => Vec::new(),

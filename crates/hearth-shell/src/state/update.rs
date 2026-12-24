@@ -1,14 +1,18 @@
-//! Updating the system from a USB drive: the updates that the drives hold,
-//! the one being applied, which goes on while its screens are closed, and
-//! those screens, in Settings (`docs/design/lifecycle.md`, "Update").
+//! Updating the system from a USB drive or the network: the updates that the
+//! drives hold, the one online, the one being applied, which goes on while its
+//! screens are closed, and those screens, in Settings
+//! (`docs/design/lifecycle.md`, "Update").
 
 use std::path::{Path, PathBuf};
 
 use hearth_design::sounds::Sound;
 
-use super::{Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, Shell, Subject};
+use super::{
+    Accepts, Act, Direction, Effect, NoticeKind, Place, PowerRequest, SPINNER_MINIMUM_MS, Screen,
+    Shell, Sleep, Subject,
+};
 use crate::drives::{Drive, DriveId};
-use crate::updates::{Failure, Report, Update};
+use crate::updates::{self, Failure, Report, Update};
 
 /// The removal of a drive is known up to this long after the read that it cut
 /// short.
@@ -17,13 +21,20 @@ const REMOVAL_LAG_MS: u64 = 2000;
 /// The charge an update asks for without the charger, in percent.
 const MIN_CHARGE: u8 = 30;
 
+/// Where an update comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Origin {
+    Drive(DriveId),
+    Online,
+}
+
 /// What the stage of the update shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateStep {
-    /// No drive holds an update.
+    /// Neither a drive nor the network has an update.
     Waiting,
-    /// The update of this drive.
-    Found(DriveId),
+    /// The update from there.
+    Found(Origin),
     Applying,
     Ready,
     Stopped,
@@ -51,6 +62,9 @@ impl UpdateStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stop {
     DriveRemoved,
+    /// What came from the network is not whole, for want of a connection or
+    /// for any other reason.
+    NotDownloaded,
     Failed(Failure),
 }
 
@@ -63,14 +77,14 @@ pub enum Progress {
         version: String,
         percent: u8,
         /// None when no connected drive holds what is read.
-        drive: Option<DriveId>,
+        from: Option<Origin>,
     },
     /// The version starts at the next boot.
     Ready { version: String },
     Stopped {
         stop: Stop,
         /// None when it was not known.
-        drive: Option<DriveId>,
+        from: Option<Origin>,
         at_ms: u64,
     },
 }
@@ -106,10 +120,57 @@ impl Source {
     }
 }
 
+/// How long after a look for an update online the console looks again by
+/// itself.
+const LOOK_AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
+/// The same after a look without an answer.
+pub(super) const RETRY_MS: u64 = 15 * 60 * 1000;
+
+/// When the console looks for updates online by itself: when it starts, when
+/// it wakes and once a day.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Schedule {
+    due_ms: u64,
+    /// The version that a notice told of: once is enough.
+    told: Option<String>,
+}
+
+/// The look for an update online.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Online {
+    /// Whether a stage waits for it, rather than the console by itself.
+    asked: bool,
+    /// When the look under way started, or the stage that waits for it opened.
+    since_ms: Option<u64>,
+    /// Held while the spinner of the look has not shown long enough.
+    answer: Option<updates::Online>,
+}
+
+impl Online {
+    fn is_idle(&self) -> bool {
+        self.since_ms.is_none() && self.answer.is_none()
+    }
+
+    /// The answer, once the look is over.
+    fn shown(&self) -> Option<&updates::Online> {
+        self.answer.as_ref().filter(|_| self.since_ms.is_none())
+    }
+}
+
+/// What a stage that waits for an update tells of the network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnlineSearch {
+    Searching,
+    UpToDate,
+    Unanswered,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SystemUpdate {
     /// In the order they were connected.
     sources: Vec<Source>,
+    online: Online,
+    schedule: Schedule,
     progress: Progress,
 }
 
@@ -119,8 +180,9 @@ impl SystemUpdate {
     }
 
     /// The update offered: that of the drive connected last.
-    fn offer(&self) -> Option<&Update> {
-        self.sources.iter().rev().find_map(Source::update)
+    fn offer(&self) -> Option<(DriveId, &Update)> {
+        let mut last_first = self.sources.iter().rev();
+        last_first.find_map(|source| Some((source.drive, source.update()?)))
     }
 
     /// The update that `drive` holds.
@@ -131,13 +193,38 @@ impl SystemUpdate {
             .update()
     }
 
+    /// The version online.
+    fn online_version(&self) -> Option<&str> {
+        match self.online.shown() {
+            Some(updates::Online::Newer(version) | updates::Online::Tried(version)) => {
+                Some(version)
+            }
+            _ => None,
+        }
+    }
+
+    /// The version that `origin` offers.
+    fn version_from(&self, origin: Origin) -> Option<&str> {
+        match origin {
+            Origin::Drive(drive) => self.on(drive).map(|update| update.version.as_str()),
+            Origin::Online => self.online_version(),
+        }
+    }
+
+    /// Where the update offered comes from: a drive, which needs no download,
+    /// before the network.
+    fn origin(&self) -> Option<Origin> {
+        match self.offer() {
+            Some((drive, _)) => Some(Origin::Drive(drive)),
+            None => self.online_version().map(|_| Origin::Online),
+        }
+    }
+
     /// The version offered, being applied or ready.
     fn version(&self) -> Option<&str> {
         match &self.progress {
             Progress::Applying { version, .. } | Progress::Ready { version } => Some(version),
-            Progress::None | Progress::Stopped { .. } => {
-                self.offer().map(|update| update.version.as_str())
-            }
+            Progress::None | Progress::Stopped { .. } => self.version_from(self.origin()?),
         }
     }
 
@@ -147,10 +234,20 @@ impl SystemUpdate {
             Progress::Applying { .. } => UpdateStep::Applying,
             Progress::Ready { .. } => UpdateStep::Ready,
             Progress::Stopped { .. } => UpdateStep::Stopped,
-            Progress::None => self.offer().map_or(UpdateStep::Waiting, |update| {
-                UpdateStep::Found(update.drive)
-            }),
+            Progress::None => self.origin().map_or(UpdateStep::Waiting, UpdateStep::Found),
         }
+    }
+
+    /// When the spinner of a look that has its answer has shown long enough.
+    fn spinner_end_ms(&self) -> Option<u64> {
+        let online = &self.online;
+        online.answer.as_ref()?;
+        Some(online.since_ms? + SPINNER_MINIMUM_MS)
+    }
+
+    /// Has the console look online by itself at the next opportunity.
+    pub(super) fn look_again(&mut self) {
+        self.schedule.due_ms = 0;
     }
 
     pub(super) fn applying(&self) -> bool {
@@ -207,10 +304,17 @@ impl Shell {
     /// offers, though another drive may have brought a newer one since.
     pub fn update_version(&self) -> Option<&str> {
         match self.update_step() {
-            Some(UpdateStep::Found(drive)) => {
-                self.update.on(drive).map(|update| update.version.as_str())
-            }
+            Some(UpdateStep::Found(origin)) => self.update.version_from(origin),
             _ => self.update.version(),
+        }
+    }
+
+    /// Where the update offered by the stage, or being applied, comes from.
+    pub fn update_origin(&self) -> Option<Origin> {
+        match (&self.update.progress, self.update_step()) {
+            (Progress::Applying { from, .. }, _) => *from,
+            (_, Some(UpdateStep::Found(origin))) => Some(origin),
+            _ => None,
         }
     }
 
@@ -240,17 +344,136 @@ impl Shell {
         self.show_update_step(self.update.step());
     }
 
-    /// Moves a stage that waits for an update, or whose drive holds the one
-    /// it offers no longer, to the step the update is at.
+    /// Moves a stage to the step the update is at: when it waits for one, when
+    /// the one it offers is gone, or when a drive brings one in place of a
+    /// download.
     fn settle_update_stage(&mut self) {
         let step = self.update.step();
         let stale = match self.update_step() {
             Some(UpdateStep::Waiting) => step != UpdateStep::Waiting,
-            Some(UpdateStep::Found(drive)) => self.update.on(drive).is_none(),
+            Some(UpdateStep::Found(origin)) => {
+                self.update.version_from(origin).is_none()
+                    || origin == Origin::Online && self.update.offer().is_some()
+            }
             _ => false,
         };
         if stale {
             self.show_update_step(step);
+        }
+    }
+
+    /// Looks for an update online each time the stage opens without any, each
+    /// time the console connects while it waits, and by itself at the times of
+    /// the schedule.
+    pub(super) fn follow_update_online(&mut self) -> Option<Effect> {
+        let now_ms = self.now_ms;
+        let asked = matches!(
+            self.update_step(),
+            Some(UpdateStep::Waiting | UpdateStep::Found(Origin::Online))
+        );
+        if !self.connected() {
+            let lost = std::mem::take(&mut self.update.online);
+            if lost.since_ms.is_some() && lost.answer.is_none() {
+                self.update.look_again();
+            }
+        }
+        if self.screen.shows_the_game() || self.current_launch().is_some() {
+            self.notices.remove(Subject::UpdateOnline);
+        }
+        let online = &mut self.update.online;
+        if asked && !online.asked {
+            online.since_ms = online.since_ms.map(|_| now_ms);
+        }
+        online.asked = asked;
+        if online.answer.is_some() {
+            online
+                .since_ms
+                .take_if(|since_ms| now_ms >= *since_ms + SPINNER_MINIMUM_MS);
+        }
+        if asked {
+            // The stage tells of it.
+            if let Some(version) = self.update.online_version() {
+                self.update.schedule.told = Some(version.to_owned());
+            }
+        } else {
+            self.tell_update_online();
+        }
+        self.settle_update_stage();
+        let waits = self.update_step() == Some(UpdateStep::Waiting)
+            && self.connected()
+            && self.sleep != Sleep::Asleep;
+        let looks = self.update.online.is_idle()
+            && (waits
+                || self
+                    .next_look_online_ms()
+                    .is_some_and(|due_ms| now_ms >= due_ms));
+        looks.then(|| {
+            self.update.online.since_ms = Some(now_ms);
+            self.update.schedule.due_ms = now_ms + RETRY_MS;
+            Effect::LookForUpdateOnline
+        })
+    }
+
+    /// Whether home shows, over a paused game or not.
+    fn at_home(&self) -> bool {
+        matches!(self.screen, Screen::Home { .. }) && self.sleep != Sleep::Asleep
+    }
+
+    /// When the console looks online by itself; none while it does not, as
+    /// during play.
+    fn next_look_online_ms(&self) -> Option<u64> {
+        let looks = self.preferences.look_for_updates
+            && self.connected()
+            && self.at_home()
+            && self.update.online.is_idle()
+            && self.update.step() == UpdateStep::Waiting;
+        looks.then_some(self.update.schedule.due_ms)
+    }
+
+    pub(super) fn update_deadline_ms(&self) -> Option<u64> {
+        let spinner = self.update.spinner_end_ms();
+        spinner.into_iter().chain(self.next_look_online_ms()).min()
+    }
+
+    /// Tells once of the version that a look found while no stage waited for
+    /// it, unless the console could not start it. The notice waits for home, so
+    /// that it never shows over a game, and for the picture to be on.
+    fn tell_update_online(&mut self) {
+        let Some(answer) = self.update.online.shown().cloned() else {
+            return;
+        };
+        let told = match answer {
+            updates::Online::Newer(version) if self.preferences.look_for_updates => version,
+            _ => {
+                self.update.online = Online::default();
+                return;
+            }
+        };
+        if !self.at_home() || self.idle.is_idle() {
+            return;
+        }
+        self.update.online = Online::default();
+        if self.update.step() == UpdateStep::Waiting
+            && self.update.schedule.told.as_ref() != Some(&told)
+        {
+            let notice = NoticeKind::UpdateOnline(told.clone());
+            self.notify(notice, Subject::UpdateOnline);
+            self.update.schedule.told = Some(told);
+        }
+    }
+
+    /// What the stage tells of the network while it waits for an update; none
+    /// without a connection.
+    pub fn online_search(&self) -> Option<OnlineSearch> {
+        if self.update_step() != Some(UpdateStep::Waiting) {
+            return None;
+        }
+        let online = &self.update.online;
+        match online.shown() {
+            None => online.since_ms.map(|_| OnlineSearch::Searching),
+            Some(updates::Online::UpToDate) => Some(OnlineSearch::UpToDate),
+            Some(updates::Online::Unanswered) => Some(OnlineSearch::Unanswered),
+            Some(updates::Online::Newer(_) | updates::Online::Tried(_)) => None,
         }
     }
 
@@ -296,7 +519,7 @@ impl Shell {
         }
         if let Progress::Stopped {
             stop,
-            drive: Some(drive),
+            from: Some(Origin::Drive(drive)),
             at_ms,
         } = &mut self.update.progress
             && self.now_ms <= *at_ms + REMOVAL_LAG_MS
@@ -317,31 +540,47 @@ impl Shell {
 
     pub(super) fn update_reported(&mut self, report: Report) {
         match report {
-            Report::Found(update) => {
-                let notice = NoticeKind::UpdateFound(update.version.clone());
-                self.looked(update.drive, Held::Update(update), Some(notice));
+            Report::Found {
+                drive,
+                version,
+                directory,
+            } => {
+                let notice = NoticeKind::UpdateFound(version.clone());
+                let source = updates::Source::Drive { drive, directory };
+                self.looked(
+                    drive,
+                    Held::Update(Update { version, source }),
+                    Some(notice),
+                );
             }
             Report::NotFound(drive) => self.looked(drive, Held::Nothing, None),
             Report::Untrusted(drive) => {
                 self.looked(drive, Held::Untrusted, Some(NoticeKind::UpdateDamaged));
             }
+            // A look that lost its connection is over.
+            Report::Online(answer) if !self.update.online.is_idle() => {
+                if answer != updates::Online::Unanswered {
+                    self.update.schedule.due_ms = self.now_ms + LOOK_AGAIN_MS;
+                }
+                self.update.online.answer = Some(answer);
+            }
+            Report::Online(_) => {}
             Report::Applying {
                 version,
-                source,
+                directory,
                 progress: percent,
             } => {
                 // A shell that restarts during an update did not choose its
-                // drive.
-                let drive = match self.update.progress {
-                    Progress::Applying {
-                        drive: Some(drive), ..
-                    } => Some(drive),
-                    _ => self.update.mounted_at(&source),
+                // source.
+                let from = match (self.update.progress(), directory) {
+                    (Progress::Applying { from, .. }, _) if from.is_some() => *from,
+                    (_, Some(directory)) => self.update.mounted_at(&directory).map(Origin::Drive),
+                    (_, None) => Some(Origin::Online),
                 };
                 self.update.progress = Progress::Applying {
                     version,
                     percent,
-                    drive,
+                    from,
                 };
                 self.settle_update_stage();
             }
@@ -354,18 +593,20 @@ impl Shell {
             }
             Report::Stopped(failure) => {
                 let from = match self.update.progress {
-                    Progress::Applying { drive, .. } => drive,
+                    Progress::Applying { from, .. } => from,
                     _ => None,
                 };
-                let stop = if from.is_some_and(|drive| self.update.source_mut(drive).is_none()) {
-                    Stop::DriveRemoved
-                } else {
-                    Stop::Failed(failure)
+                let stop = match from {
+                    Some(Origin::Online) => Stop::NotDownloaded,
+                    Some(Origin::Drive(drive)) if self.update.source_mut(drive).is_none() => {
+                        Stop::DriveRemoved
+                    }
+                    _ => Stop::Failed(failure),
                 };
                 self.update_ended(
                     Progress::Stopped {
                         stop,
-                        drive: from,
+                        from,
                         at_ms: self.now_ms,
                     },
                     UpdateStep::Stopped,
@@ -488,16 +729,26 @@ impl Shell {
                 self.notify(NoticeKind::ConnectToUpdate, Subject::Battery);
                 Vec::new()
             }
-            UpdateStep::Found(drive) => {
-                let Some(update) = self.update.on(drive).cloned() else {
+            UpdateStep::Found(origin) => {
+                let update = match origin {
+                    Origin::Drive(drive) => self.update.on(drive).cloned(),
+                    Origin::Online => self.update.online_version().map(|version| Update {
+                        version: version.to_owned(),
+                        source: updates::Source::Online,
+                    }),
+                };
+                let Some(update) = update else {
                     return Vec::new();
                 };
                 self.update.progress = Progress::Applying {
                     version: update.version.clone(),
                     percent: 0,
-                    drive: Some(update.drive),
+                    from: Some(origin),
                 };
-                self.notices.remove(Subject::UpdateOn(drive));
+                match origin {
+                    Origin::Drive(drive) => self.notices.remove(Subject::UpdateOn(drive)),
+                    Origin::Online => self.update.online = Online::default(),
+                }
                 self.show_update_step(UpdateStep::Applying);
                 vec![Effect::ApplyUpdate(update)]
             }

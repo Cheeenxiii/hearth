@@ -140,6 +140,8 @@ QtObject {
         switch (end) {
         case Shell.UpdateDriveRemoved:
             return qsTr("The USB drive was removed. This console is unchanged.");
+        case Shell.UpdateNotDownloaded:
+            return qsTr("The update couldn't be downloaded. This console is unchanged.");
         case Shell.UpdateFilesDamaged:
             return qsTr("The update on this USB drive is damaged. This console is unchanged.");
         case Shell.UpdateNotWritten:
@@ -534,6 +536,9 @@ QtObject {
         case Shell.UpdateFound:
             //: %1 is the version of the system that the update brings.
             return qsTr("Version %1 is on the USB drive, ready to install from Settings\u00a0›\u00a0System").arg(name);
+        case Shell.UpdateOnline:
+            //: %1 is the version of the system that the update brings.
+            return qsTr("Version %1 is available, ready to download from Settings\u00a0›\u00a0System").arg(name);
         case Shell.UpdateDamaged:
             return qsTr("The update on this USB drive is damaged");
         case Shell.UpdateReady:
