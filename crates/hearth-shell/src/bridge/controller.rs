@@ -42,8 +42,13 @@ pub mod ffi {
         type DisplayInfo = crate::bridge::input::DisplayInfo;
         type ShellAction = crate::bridge::input::ShellAction;
         type SystemKey = crate::bridge::input::SystemKey;
-        #[namespace = "Qt"]
-        type Key = crate::bridge::input::Key;
+    }
+
+    // SAFETY: a type of the text entry bridge, declared with its header.
+    #[namespace = "Qt"]
+    unsafe extern "C++" {
+        include!("hearth-design/src/text_entry_bridge.cxxqt.h");
+        type Key = hearth_design::text_entry::HardwareKey;
     }
 
     // SAFETY: the QObject of the text entry bridge, declared with its header.

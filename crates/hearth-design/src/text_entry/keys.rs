@@ -27,10 +27,10 @@ pub enum Arrangement {
 impl Arrangement {
     pub const ALL: [Self; 3] = [Self::Qwerty, Self::Azerty, Self::Qwertz];
 
-    /// The one that players of a language know, by its locale.
+    /// The one that players of a language know, by its code or its locale.
     pub fn of_locale(locale: &str) -> Self {
         match locale {
-            "fr_FR" => Self::Azerty,
+            "fr" | "fr_FR" => Self::Azerty,
             _ => Self::Qwerty,
         }
     }

@@ -24,7 +24,7 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
-use hearth_design::text_entry::{self, TextEntryView};
+use hearth_design::text_entry::{self, HardwareKey, TextEntryView};
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
@@ -43,7 +43,7 @@ use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
 use crate::importer::{self, Found, Report};
-use crate::input::{self, DisplayInfo, GameButton, Key, ShellAction, SystemKey};
+use crate::input::{self, DisplayInfo, GameButton, ShellAction, SystemKey};
 use crate::installer_view::InstallerView;
 use crate::language::Language;
 use crate::library::{Library, key_hue};
@@ -891,7 +891,7 @@ impl ShellController {
 
     pub(crate) fn key(
         mut self: Pin<&mut Self>,
-        key: Key,
+        key: HardwareKey,
         text: &QString,
         pressed: bool,
         time: u32,
@@ -901,7 +901,7 @@ impl ShellController {
         }
         if self.shell.is_typing() {
             let now_ms = input::event_time(time, input::now_ms());
-            for typed in input::typing_from_key(key, &text.to_string(), pressed) {
+            for typed in text_entry::Input::of_key(key, &text.to_string(), pressed) {
                 self.as_mut().handle(now_ms, Input::Typing(typed));
             }
         } else if let Some(action) = input::from_key(key) {

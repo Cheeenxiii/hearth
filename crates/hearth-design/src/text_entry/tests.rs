@@ -1096,3 +1096,28 @@ fn a_password_is_never_printed() {
         "Request { kind: Password, .. } TextEntry { kind: Password, .. } Done Typed"
     );
 }
+
+#[test]
+fn the_keys_of_a_hardware_keyboard_type() {
+    let left = |pressed| Input::Edit {
+        edit: Edit::Left,
+        pressed,
+    };
+    assert_eq!(Input::of_key(HardwareKey::Left, "", true), [left(true)]);
+    assert_eq!(Input::of_key(HardwareKey::Left, "", false), [left(false)]);
+    assert_eq!(Input::of_key(HardwareKey::Enter, "\r", true), [Input::Done]);
+    assert_eq!(Input::of_key(HardwareKey::Enter, "\r", false), []);
+    assert_eq!(
+        Input::of_key(HardwareKey::Escape, "\u{1b}", true),
+        [Input::Cancel]
+    );
+    assert_eq!(Input::of_key(HardwareKey::Up, "", true), []);
+    // Qt::Key_Tab and Qt::Key_E
+    assert_eq!(
+        Input::of_key(HardwareKey { repr: 0x0100_0001 }, "\t", true),
+        []
+    );
+    let e = HardwareKey { repr: 0x45 };
+    assert_eq!(Input::of_key(e, "é", true), [Input::Typed('é')]);
+    assert_eq!(Input::of_key(e, "é", false), []);
+}

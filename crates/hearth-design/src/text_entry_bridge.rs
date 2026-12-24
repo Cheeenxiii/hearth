@@ -70,6 +70,43 @@ pub mod ffi {
         ShiftLock,
     }
 
+    /// The keys of a hardware keyboard that programs give a meaning, as
+    /// `Qt::Key` numbers them; cxx asserts that they match Qt's.
+    #[namespace = "Qt"]
+    #[repr(i32)]
+    enum Key {
+        #[cxx_name = "Key_Escape"]
+        Escape = 0x0100_0000,
+        #[cxx_name = "Key_Return"]
+        Return = 0x0100_0004,
+        #[cxx_name = "Key_Enter"]
+        Enter = 0x0100_0005,
+        #[cxx_name = "Key_Backspace"]
+        Backspace = 0x0100_0003,
+        #[cxx_name = "Key_Delete"]
+        Delete = 0x0100_0007,
+        #[cxx_name = "Key_Home"]
+        Home = 0x0100_0010,
+        #[cxx_name = "Key_End"]
+        End = 0x0100_0011,
+        #[cxx_name = "Key_Left"]
+        Left = 0x0100_0012,
+        #[cxx_name = "Key_Up"]
+        Up = 0x0100_0013,
+        #[cxx_name = "Key_Right"]
+        Right = 0x0100_0014,
+        #[cxx_name = "Key_Down"]
+        Down = 0x0100_0015,
+    }
+
+    // SAFETY: `Qt::Key` is an existing enum; declaring it only makes cxx
+    // check the values above against Qt's header.
+    #[namespace = "Qt"]
+    unsafe extern "C++" {
+        include!(<QtCore/qnamespace.h>);
+        type Key;
+    }
+
     // SAFETY: the declarations below are generated into C++ by cxx-qt and
     // implemented in Rust.
     #[auto_cxx_name]
@@ -182,4 +219,4 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{TextEntryView, TouchPhase};
+pub use ffi::{Key as HardwareKey, TextEntryView, TouchPhase};

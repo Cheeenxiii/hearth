@@ -23,7 +23,7 @@ use std::fmt;
 use crate::navigation::{Direction, Repeat};
 use text::Text;
 
-pub use crate::text_entry_bridge::{TextEntryView, TouchPhase};
+pub use crate::text_entry_bridge::{HardwareKey, TextEntryView, TouchPhase};
 pub(crate) use keys::Face;
 pub use keys::{Arrangement, Key, Placed};
 use keys::{COLUMNS, Page, ROWS};
@@ -189,6 +189,29 @@ impl fmt::Debug for Variants {
 }
 
 impl Input {
+    /// What a key of a hardware keyboard does: `text` is what it types. Its
+    /// own repeats are left out.
+    pub fn of_key(key: HardwareKey, text: &str, pressed: bool) -> Vec<Self> {
+        let edit = |edit| vec![Self::Edit { edit, pressed }];
+        match key {
+            HardwareKey::Backspace => edit(Edit::Backspace),
+            HardwareKey::Delete => edit(Edit::Delete),
+            HardwareKey::Left => edit(Edit::Left),
+            HardwareKey::Right => edit(Edit::Right),
+            HardwareKey::Home => edit(Edit::Home),
+            HardwareKey::End => edit(Edit::End),
+            _ if !pressed => Vec::new(),
+            HardwareKey::Return | HardwareKey::Enter => vec![Self::Done],
+            HardwareKey::Escape => vec![Self::Cancel],
+            // The other keys without a character give none, or a control one.
+            _ => text
+                .chars()
+                .filter(|c| !c.is_control())
+                .map(Self::Typed)
+                .collect(),
+        }
+    }
+
     /// Whether the player acts, rather than lets go or time passes.
     pub fn is_press(self) -> bool {
         match self {
