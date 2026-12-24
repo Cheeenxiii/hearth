@@ -45,8 +45,8 @@ impl Memory {
                 game: 320,
                 ..one_screen
             },
-            // Both start the Windows test game: the first for the first time, when Proton copies
-            // files that the kernel keeps in memory, the second again after a restart.
+            // Both start the Windows test game, and Proton copies files to prepare the first
+            // start. The kernel keeps more of them in memory in the one that has no shell.
             Scenario::Games => Self {
                 game: 1344,
                 ..one_screen
@@ -64,12 +64,12 @@ impl Memory {
 /// with the load of the host, and the slowest case has two displays drawn by the processor.
 const FIRST_SCREEN: Duration = Duration::from_secs(40);
 
-/// What the last boot of the guest used. Memory is the highest of the unit, in bytes, with
-/// the files it has the kernel keep. A program that restarted may have no report: systemd
+/// What the guest used. Memory is the highest of the unit over all boots, in bytes, with the
+/// files it has the kernel keep. A program that restarted may have no report: systemd
 /// makes none for the run that ended in the restart, and the last one may be too small.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Usage {
-    /// From the start of the kernel to the shell's first screen.
+    /// From the start of the kernel to the shell's first screen, in the last boot.
     pub first_screen_ms: Option<u64>,
     pub compositor_bytes: Option<u64>,
     pub shell_bytes: Option<u64>,
@@ -77,6 +77,14 @@ pub struct Usage {
 }
 
 impl Usage {
+    /// What is left of it when the guest boots again.
+    pub fn after_restart(self) -> Self {
+        Self {
+            first_screen_ms: None,
+            ..self
+        }
+    }
+
     /// Takes note of `entry` if the user manager reports one of these figures in it.
     pub fn record(&mut self, entry: &Entry) {
         let Some(unit) = entry.text("USER_UNIT") else {
@@ -105,7 +113,7 @@ impl Usage {
     }
 
     /// Fails if a figure is over its limit, or is missing though its program ran and never
-    /// restarted. Without hardware virtualisation (`timed` is false) the time to start
+    /// restarted, in any boot. Without hardware virtualisation (`timed` is false) the time to start
     /// says nothing.
     pub fn check(
         &self,
@@ -217,6 +225,14 @@ mod tests {
             .check(Scenario::Play, &events(1, 0), &events(1, 0), true, true)
             .err()
             .map_or_else(String::new, |err| format!("{err:#}"))
+    }
+
+    #[test]
+    fn a_restart_keeps_the_highest_memory_and_forgets_the_first_screen() {
+        let mut usage = usage(&[shell_started(10), resources(SHELL_UNIT, 300)]).after_restart();
+        usage.record(&resources(SHELL_UNIT, 200));
+        assert_eq!(usage.shell_bytes, Some(300 << 20));
+        assert_eq!(usage.first_screen_ms, None);
     }
 
     #[test]

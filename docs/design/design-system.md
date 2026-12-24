@@ -221,7 +221,8 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Use | Name |
 |---|---|
 | Library; Settings > Games | `squares-four` |
-| Import | `download-simple` |
+| Add, on home | `plus` |
+| Transfers; notices of an import | `download-simple` |
 | Controllers (status bar on T4, Home's bottom left, Settings section, pairing row) | `game-controller` |
 | Keyboard, in the row of a device | `keyboard` |
 | Wi-Fi connected (status area) | `wifi-high` |

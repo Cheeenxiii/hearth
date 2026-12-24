@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use hearth_games::SystemId;
+use hearth_games::{SystemId, TITLE_LIMIT};
 use serde::Deserialize;
 use zip::ZipArchive;
 use zip::read::{ArchiveOffset, Config};
@@ -135,7 +135,7 @@ pub(crate) fn read_package(
     }
     let manifest: Manifest = table.try_into().map_err(|_| PackageError::Damaged)?;
 
-    if manifest.title.chars().count() > title::LIMIT {
+    if manifest.title.chars().count() > TITLE_LIMIT {
         return Err(PackageError::Damaged);
     }
     let title = title::sanitize(&manifest.title);
@@ -274,7 +274,7 @@ fn entry(archive: &mut Archive, index: usize) -> Result<Entry, PackageError> {
 
 /// Refuses directories, encrypted entries and compression methods other than store and
 /// deflate.
-fn check_readable(file: &zip::read::ZipFile<'_, File>) -> Result<(), PackageError> {
+pub(crate) fn check_readable(file: &zip::read::ZipFile<'_, File>) -> Result<(), PackageError> {
     use zip::CompressionMethod::{Deflated, Stored};
     if !file.is_file() {
         return Err(PackageError::Damaged);

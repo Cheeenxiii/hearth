@@ -1,0 +1,27 @@
+format = 1
+id = "example-films"
+revision = 1
+type = "app"
+title = "Example Films"
+version = "2.0"
+network = true
+drives = true
+keyboard = "on-request"
+licence = "MIT OR Apache-2.0"
+sources = "https://example.org/films"
+build = "official"
+
+exec = [
+    "{program}/AppRun", "--films", "{drives}", "--marks={button_labels}",
+    "--confirm={confirm_button}",
+]
+
+[environment]
+FILMS_CACHE = "small"
+
+[[download]]
+url = "https://example.org/films/2.0/films.AppImage"
+size = 9000000
+sha256 = "3123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+kind = "appimage"
+unpacked = 30000000

@@ -1,0 +1,67 @@
+ntoskrnl: Start the PnP manager before a driver needs it.
+
+winedevice tells the service manager that it runs, then enters its main
+loop, which starts the PnP manager. The service manager asks for the first
+driver as soon as it is told, and the request is handled in another thread.
+When that thread is the faster one, wine_enumerate_root_devices() creates
+the devices of the driver for a manager that does not exist, and the process
+crashes on a null pointer. When the driver is winebus, no program sees a
+controller until the environment is started again.
+
+diff --git a/dlls/ntoskrnl.exe/pnp.c b/dlls/ntoskrnl.exe/pnp.c
+index 4ae9d85..a1cf344 100644
+--- a/dlls/ntoskrnl.exe/pnp.c
++++ b/dlls/ntoskrnl.exe/pnp.c
+@@ -5,6 +5,8 @@
+  * Copyright 2016 Aric Stewart for CodeWeavers
+  * Copyright 2019 Zebediah Figura
+  *
++ * Changed for Hearth on 2026-12-24: pnp_manager_start() runs once, from any thread.
++ *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Lesser General Public
+  * License as published by the Free Software Foundation; either
+@@ -1566,7 +1568,7 @@ static DWORD CALLBACK device_enum_thread_proc(void *arg)
+     return 0;
+ }
+ 
+-void pnp_manager_start(void)
++static BOOL WINAPI start_pnp_manager( INIT_ONCE *once, void *param, void **context )
+ {
+     WCHAR endpoint[] = L"\\pipe\\wine_plugplay";
+     WCHAR protseq[] = L"ncacn_np";
+@@ -1581,7 +1583,7 @@ void pnp_manager_start(void)
+     if ((err = RpcStringBindingComposeW( NULL, protseq, NULL, endpoint, NULL, &binding_str )))
+     {
+         ERR("RpcStringBindingCompose() failed, error %#lx\n", err);
+-        return;
++        return TRUE;
+     }
+     err = RpcBindingFromStringBindingW( binding_str, &plugplay_binding_handle );
+     RpcStringFreeW( &binding_str );
+@@ -1589,6 +1591,16 @@ void pnp_manager_start(void)
+         ERR("RpcBindingFromStringBinding() failed, error %#lx\n", err);
+ 
+     CreateThread( NULL, 0, device_enum_thread_proc, NULL, 0, NULL );
++    return TRUE;
++}
++
++/* The process reports that it runs before its main loop starts the manager, so
++ * a driver can be loaded by then, in another thread. The first of the two starts
++ * the manager, and the other waits for it. */
++void pnp_manager_start(void)
++{
++    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
++    InitOnceExecuteOnce( &once, start_pnp_manager, NULL, NULL );
+ }
+ 
+ void pnp_manager_stop_driver( struct wine_driver *driver )
+@@ -1621,6 +1633,8 @@ void CDECL wine_enumerate_root_devices( const WCHAR *driver_name )
+ 
+     TRACE("Searching for new root-enumerated devices for driver %s.\n", debugstr_w(driver_name));
+ 
++    pnp_manager_start();
++
+     driver = get_driver( driver_name );
+ 
+     set = SetupDiGetClassDevsW( NULL, rootW, NULL, DIGCF_ALLCLASSES );

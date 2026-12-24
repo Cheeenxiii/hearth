@@ -41,7 +41,7 @@ Interface strings quoted here are the English source text; translations live wit
 
 | Screen | Purpose | Shell state |
 |---|---|---|
-| Home, recent row | Resume or start a game; reach the library, import and settings | `Home { view: Recent }` |
+| Home, recent row | Resume or start a game; reach the library, the page Add and settings | `Home { view: Recent }` |
 | Home, library | All games, as a grid, past 12 games | `Home { view: Library }` |
 | Game options | Actions on one game | T5 Panel over Home |
 | Profiles, and a profile's page | Choose the player whose home shows; add, edit and delete profiles | T2 Grid, T3 List (M5) |
@@ -64,7 +64,7 @@ From top to bottom, on every output size:
 - **Title of the focused tile**: a small title, one line in label type (ellipsis at the tile's width), left-aligned with the focused tile and `space3` above its focus ring; it shows only while a game tile or the Library tile, which reads "Library", has focus, and is hidden on a tile without art, which shows its title inside, on empty slots, on the system row and on the profile button. It follows the focus and cross-fades in `durationFast`. There is no hero and no context line: the current profile's play time and last played are in the [game options panel](content.md#game-options) (≡ on the game). It never repeats "Paused": the tile's badge says it. The background is flat `bgBase`.
 - **Recent row**: every game when the console holds 12 or fewer, with no Library tile; past 12, the 12 most recent, then the Library tile with the game count, which opens the [library](#library). Order: the suspended game first, with a "Paused" badge, then by most recent activity: the later of the current profile's last play and the time the game was added, so a game just imported comes first for every player ([ADR 0029](../adr/0029-player-profiles.md)). The games of one import are all added at the time it started: they come by title, after a game played since. Every tile is `homeTile` and the focused one shows the focus ring only, so the row never moves under the focus; the row scrolls so the focused tile stays fully visible with at least one tile's edge visible on the side it can scroll to.
 - **Empty slots**: the row always has 12 slots. Slots without a game are drawn empty ([EmptySlot](design-system.md#components)) after the last game, so the row keeps its place and length with 0, 3 or 12 games. Focus rests on an empty slot as on a tile, with the same focus ring, and moves through the empty slots to the row's end, the row scrolling with it; nothing acts there: A and ≡ do nothing, with no hint and no feedback sound (as observed on the Switch by the project owner), and no title shows. With no game, focus starts on the first slot ([Focus on entry](navigation.md#focus-on-entry)); a removed game leaves focus where [stable focus](navigation.md#navigation-stack) puts it, on a slot when no game follows.
-- **System row**: round buttons, Import (from M3), Settings and Power, which opens the [power menu](lifecycle.md#power-menu), together in one group centred horizontally: one `bgRaised` pill, its ends concentric with the round buttons, with `space3` of padding around them. The focused button shows its label beneath the shape. The library has no button: the Library tile is its one way in.
+- **System row**: round buttons, Add ([content.md](content.md#add)), Settings and Power, which opens the [power menu](lifecycle.md#power-menu), together in one group centred horizontally: one `bgRaised` pill, its ends concentric with the round buttons, with `space3` of padding around them. The focused button shows its label beneath the shape. The library has no button: the Library tile is its one way in.
 - **Bottom left**, at `marginX` from the left and `marginBottom` from the bottom: the connected controllers (one `game-controller` icon, then one numbered dot each, in player order) and, while `screen-choice` holds, the icon of the current display mode ([multi-screen.md](multi-screen.md#display-modes)), `space5` after the controllers. Neither takes focus.
 - **Hint bar**, bottom right.
 
@@ -212,7 +212,11 @@ This table is the target of the state machine in `hearth-shell`, which implement
 | Home Recent | A on another game, one suspended, one profile | Confirm (switch) | |
 | Home Recent | A on the profile button | Profiles, the current profile focused | |
 | Home Recent | A on the Library tile (past 12 games) | Home Library | |
-| Home Recent | A on Import | the Import state the drives lead to ([content.md](content.md#import)) | |
+| Home Recent | A on Add | Add ([content.md](content.md#add)) | |
+| Add | A on USB drive | the Import state the drives lead to ([content.md](content.md#import)) | |
+| Add | A on Transfers | Transfers | |
+| Transfers | A on a transfer | Import: Copy | |
+| Transfers | the last transfer ends | Add | |
 | Home Recent | A on Settings | Settings | |
 | Home Library | A on a game | as Home Recent | |
 | Home Library | B | Home Recent, the Library tile that opened it focused | |

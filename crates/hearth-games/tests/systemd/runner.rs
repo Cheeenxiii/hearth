@@ -472,6 +472,7 @@ impl Run {
             save_dir: &save_dir,
             picture: PictureSettings::default(),
             vibration: true,
+            gpu_power: None,
         };
         let game = self.games.start(launch, cancelled).await?;
         self.save_dirs.insert(game.unit().clone(), save_dir);

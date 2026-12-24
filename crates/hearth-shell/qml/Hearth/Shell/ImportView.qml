@@ -325,7 +325,7 @@ Item {
                             "tnum": 1
                         }
                         //: Progress of the copy: %L1 is a percentage, %2 the size copied and %3 the whole size.
-                        text: qsTr("%L1 % · %2 of %3").arg(Math.floor(100 * bar.share)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
+                        text: qsTr("%L1 % · %2 of %3").arg(Strings.wholePercent(root.shell.importCopiedBytes, root.shell.importTotalBytes)).arg(Strings.size(root.shell.importCopiedBytes)).arg(Strings.size(root.shell.importTotalBytes))
                     }
 
                     UiText {
@@ -337,8 +337,7 @@ Item {
                         metrics: root.metrics
                         textStyle: UiText.Label
                         color: Tokens.textSecondary
-                        //: Time left; %1 is a length of time, such as "12 min".
-                        text: qsTr("About %1").arg(Strings.duration(60 * Math.max(1, Math.round(root.shell.importRemainingSeconds / 60))))
+                        text: Strings.timeLeft(root.shell.importRemainingSeconds)
                     }
                 }
 
