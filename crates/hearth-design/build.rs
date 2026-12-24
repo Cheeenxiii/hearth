@@ -40,7 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .qml_file("qml/Keyboard.qml")
         .qml_file("qml/KeyboardKey.qml")
         .qml_file("qml/KeyGlyph.qml")
-        .qml_file("qml/EntryField.qml");
+        .qml_file("qml/EntryField.qml")
+        .qml_file("qml/Toggle.qml");
     CxxQtBuilder::new_qml_module(module)
         // The crate has no C++ header. cxx-qt-build would watch the whole crate for
         // some, and writes `.qmlls.ini` there, so the second build would start over.
