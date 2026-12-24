@@ -55,8 +55,8 @@ impl Memory {
 const FIRST_SCREEN: Duration = Duration::from_secs(40);
 
 /// What the last boot of the guest used. Memory is the highest of the unit, in bytes, with
-/// the files it has the kernel keep. A program that restarted may lack the report of a run,
-/// because the last one was too short for systemd to mention it.
+/// the files it has the kernel keep. A program that restarted may have no report: systemd
+/// makes none for the run that ended in the restart, and the last one may be too small.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Usage {
     /// From the start of the kernel to the shell's first screen.
@@ -278,6 +278,14 @@ mod tests {
         assert!(
             usage
                 .check(Scenario::Hang, &once, &once, false, true)
+                .is_err()
+        );
+        let over = Usage {
+            compositor_bytes: Some(1 << 30),
+            ..usage
+        };
+        assert!(
+            over.check(Scenario::Hang, &restarted, &once, false, true)
                 .is_err()
         );
     }
