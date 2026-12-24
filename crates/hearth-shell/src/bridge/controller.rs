@@ -53,7 +53,8 @@ pub mod ffi {
         type TextEntryView = hearth_design::text_entry::TextEntryView;
     }
 
-    // SAFETY: an enum of the same bridge, which its header puts in no namespace.
+    // SAFETY: an enum of the same header. cxx-qt puts those of a QObject in no
+    // namespace.
     unsafe extern "C++" {
         include!("hearth-design/src/text_entry_bridge.cxxqt.h");
         type TouchPhase = hearth_design::text_entry::TouchPhase;
@@ -1223,8 +1224,9 @@ pub mod ffi {
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
-        /// Which button confirms, as the player chose it.
+        /// What text entry asks for, or asked for last once it is closed.
         fn text_subject(self: &ShellController) -> TextSubject;
+        /// Which button confirms, as the player chose it.
         fn confirm_choice(self: &ShellController) -> ConfirmChoice;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;

@@ -356,7 +356,7 @@ fn a_finger_that_slides_changes_nothing() {
     assert_eq!(entry.text(), "h");
     assert_eq!(entry.pressed_keys(), [Key::Char('h')]);
     entry.finger(20, 1, Phase::Up, (4, 0));
-    assert_eq!((entry.text().as_str(), entry.page()), ("h", Page::Letters));
+    assert_eq!((entry.text().as_str(), entry.page), ("h", Page::Letters));
 }
 
 #[test]
@@ -625,14 +625,14 @@ fn a_refused_letter_does_not_end_one_capital() {
 fn changing_page_keeps_the_place_of_the_focus() {
     let mut entry = text();
     entry.click(0, Button::R2);
-    assert_eq!(entry.page(), Page::Symbols);
+    assert_eq!(entry.page, Page::Symbols);
     assert_eq!(entry.focused(), Some(Key::Char('[')));
     // The symbols have no Shift.
     assert_eq!(entry.click(0, Button::L2), EDGE);
     entry.focus_on(Key::Page);
     entry.click(0, Button::Accept);
     assert_eq!(
-        (entry.page(), entry.focused()),
+        (entry.page, entry.focused()),
         (Page::Letters, Some(Key::Page))
     );
     entry.focus_on(Key::Shift);

@@ -1,4 +1,5 @@
-//! The `TextEntryView` QObject, implemented in `crate::text_entry::view`.
+//! The `TextEntryView` QObject, implemented in `crate::text_entry::view`: its
+//! declarations to C++ are unsafe code.
 
 #![allow(unsafe_code)]
 

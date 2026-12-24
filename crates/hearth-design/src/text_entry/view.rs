@@ -10,7 +10,7 @@ use cxx::UniquePtr;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 
-use super::{Arrangement, Charset, DOT, Face, Key, Placed, Shift, TextEntry};
+use super::{Arrangement, Charset, DOT, Face, Key, Phase, Placed, Shift, TextEntry};
 use crate::text_entry_bridge::{TextEntryView, ffi};
 
 /// What the properties show, as last published.
@@ -293,6 +293,17 @@ impl TextEntryView {
 
     pub(crate) fn touch(&self) -> bool {
         self.touch
+    }
+}
+
+impl From<ffi::TouchPhase> for Phase {
+    fn from(phase: ffi::TouchPhase) -> Self {
+        match phase {
+            ffi::TouchPhase::TouchDown => Self::Down,
+            ffi::TouchPhase::TouchMoved => Self::Moved,
+            ffi::TouchPhase::TouchUp => Self::Up,
+            _ => Self::Cancelled,
+        }
     }
 }
 

@@ -24,7 +24,7 @@ use cxx_qt_lib::{
 };
 use hearth_design::avatars::{self, COLLECTIONS};
 use hearth_design::bridge::ControllerButton;
-use hearth_design::text_entry::{self, Phase, TextEntryView};
+use hearth_design::text_entry::{self, TextEntryView};
 use hearth_games::{
     ButtonLayout, ButtonMarks, ButtonPlaces, GameButton as ConsoleButton, Picture, Position,
     SaveError, SeenButtons, Surround, SystemId,
@@ -916,15 +916,9 @@ impl ShellController {
         x: f64,
         y: f64,
     ) {
-        let phase = match phase {
-            ffi::TouchPhase::TouchDown => Phase::Down,
-            ffi::TouchPhase::TouchMoved => Phase::Moved,
-            ffi::TouchPhase::TouchUp => Phase::Up,
-            _ => Phase::Cancelled,
-        };
         self.handle_now(Input::Typing(text_entry::Input::Touch {
             finger,
-            phase,
+            phase: phase.into(),
             x,
             y,
         }));

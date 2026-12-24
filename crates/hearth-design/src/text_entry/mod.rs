@@ -24,14 +24,16 @@ use crate::navigation::{Direction, Repeat};
 use text::Text;
 
 pub use crate::text_entry_bridge::{TextEntryView, TouchPhase};
-pub use keys::{Arrangement, COLUMNS, Face, Key, Page, Placed, ROWS};
+pub(crate) use keys::Face;
+pub use keys::{Arrangement, Key, Placed};
+use keys::{COLUMNS, Page, ROWS};
 pub use view::char_index;
 
 /// The last character typed in a password shows for this long.
-pub const PASSWORD_REVEAL_MS: u64 = 1000;
+const PASSWORD_REVEAL_MS: u64 = 1000;
 
 /// What a hidden character of a password shows as.
-pub const DOT: char = '•';
+pub(crate) const DOT: char = '•';
 
 /// What a screen asks for.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -121,8 +123,8 @@ pub enum Input {
     Done,
     /// Escape of a hardware keyboard, or a touch on the Cancel button.
     Cancel,
-    /// The releases of what is held will not come: the console sleeps, or
-    /// input goes elsewhere.
+    /// The releases of what is held will not come: the program no longer gets
+    /// the input.
     ReleaseAll,
     /// The time given to [`TextEntry::handle`] has come.
     Tick,
@@ -253,7 +255,7 @@ pub enum Reply {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Shift {
+pub(crate) enum Shift {
     Off,
     /// The next letter is a capital.
     Once,
@@ -264,7 +266,7 @@ pub enum Shift {
 /// The forms of a letter, in a row over it. They are one column wide and
 /// cover the keys under them.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Variants {
+pub(crate) struct Variants {
     pub row: u8,
     /// The column of the first form.
     pub column: u8,
@@ -402,16 +404,12 @@ impl TextEntry {
         self.arrangement
     }
 
-    pub fn page(&self) -> Page {
-        self.page
-    }
-
-    pub fn shift(&self) -> Shift {
+    pub(crate) fn shift(&self) -> Shift {
         self.shift
     }
 
     /// The face that shows: letters follow the shift.
-    pub fn face(&self) -> Face {
+    pub(crate) fn face(&self) -> Face {
         match (self.page, self.shift) {
             (Page::Symbols, _) => Face::Symbols,
             (Page::Letters, Shift::Off) => Face::Letters,
@@ -420,7 +418,7 @@ impl TextEntry {
     }
 
     /// The keys of a face, [`TextEntry::keys`] when it shows.
-    pub fn keys_of(&self, face: Face) -> Vec<Placed> {
+    pub(crate) fn keys_of(&self, face: Face) -> Vec<Placed> {
         keys::layout(self.arrangement, face.page(), self.is_password())
     }
 
@@ -434,7 +432,7 @@ impl TextEntry {
     }
 
     /// Whether holding the focused key opens the accented forms of its letter.
-    pub fn focus_has_forms(&self) -> bool {
+    pub(crate) fn focus_has_forms(&self) -> bool {
         self.focus()
             .is_some_and(|index| match self.keys[index].key {
                 Key::Char(c) => keys::forms(c).chars().any(|form| self.text.accepts(form)),
@@ -476,7 +474,7 @@ impl TextEntry {
     }
 
     /// The open row of variants.
-    pub fn variants(&self) -> Option<&Variants> {
+    pub(crate) fn variants(&self) -> Option<&Variants> {
         self.open.as_ref().map(|open| &open.variants)
     }
 
@@ -495,11 +493,11 @@ impl TextEntry {
     }
 
     /// Whether the text may hold `c`, however long it is.
-    pub fn allows(&self, c: char) -> bool {
+    pub(crate) fn allows(&self, c: char) -> bool {
         self.text.allows(c)
     }
 
-    pub fn charset(&self) -> Charset {
+    pub(crate) fn charset(&self) -> Charset {
         self.text.charset()
     }
 
@@ -509,7 +507,7 @@ impl TextEntry {
     }
 
     /// Whether the eye shows the whole password.
-    pub fn revealed(&self) -> bool {
+    pub(crate) fn revealed(&self) -> bool {
         self.revealed
     }
 
