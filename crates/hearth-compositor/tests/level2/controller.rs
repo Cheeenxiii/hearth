@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::ensure;
 use tempfile::TempDir;
 
-use crate::client::{Action, ButtonLabels, Client, ConfirmChoice, ShellEvent, WindowSpec};
+use crate::client::{Action, ButtonLabels, Client, ConfirmChoice, Role, ShellEvent, WindowSpec};
 use crate::expected::opaque;
 use crate::harness::Compositor;
 use crate::scenario::{
@@ -126,6 +126,11 @@ fn the_intercept_mode_follows_the_controller_focus() -> anyhow::Result<()> {
     let overlay = show_overlay(&mut shell)?;
     rig.wait_mode(SHELL_MODE)?;
     shell.unmap(&overlay)?;
+    rig.wait_mode(GAME_MODE)?;
+
+    let keyboard = shell.show(WindowSpec::opaque(GAME_A).role(Role::Keyboard))?;
+    rig.wait_mode(SHELL_MODE)?;
+    shell.unmap(&keyboard)?;
     rig.wait_mode(GAME_MODE)?;
 
     return_home(&mut shell, "game-a")?;

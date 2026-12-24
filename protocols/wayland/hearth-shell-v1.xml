@@ -15,8 +15,15 @@
                has focus.
       notice   non-modal layer above everything (volume, toasts): no
                dimming, no input, no change of focus.
+      keyboard the on-screen keyboard over a program, shown only while one is
+               in the foreground, between it and the overlays. The program
+               goes on, undimmed and with the keyboard focus; controller
+               actions go to the shell, and touches too inside the input
+               region of the surface. The shell types with
+               input-method-unstable-v2 and virtual-keyboard-unstable-v1,
+               which it alone sees.
 
-    Overlays and notices are always shown on the primary output, whatever
+    Overlays, notices and the keyboard are always shown on the primary output, whatever
     output was requested. The size comes from the usual xdg configure
     sequence: the compositor sends the output's logical size. Outputs use an
     integer wl_output scale. A home that names no output follows the primary
@@ -110,6 +117,7 @@
       <entry name="home" value="0"/>
       <entry name="overlay" value="1"/>
       <entry name="notice" value="2"/>
+      <entry name="keyboard" value="3"/>
     </enum>
 
     <request name="set_role">
