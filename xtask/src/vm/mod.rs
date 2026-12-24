@@ -829,8 +829,8 @@ fn watch(
     let mut settled_at = None;
     loop {
         if let Some(status) = vm.0.try_wait()? {
-            // No scenario lets the guest power off by itself, and only those that
-            // fail boot, apply an update or install let it restart without ending QEMU.
+            // No scenario lets the guest power off by itself, and QEMU ends as the guest
+            // restarts but in those where it is to restart.
             let reason = if status.success() {
                 "the guest powered off or restarted by itself".to_owned()
             } else {
