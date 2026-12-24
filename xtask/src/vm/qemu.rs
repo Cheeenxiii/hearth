@@ -133,6 +133,7 @@ pub struct Config<'a> {
     pub cable: bool,
     /// Whether the machine has a keyboard, on its PS/2 port.
     pub keyboard: bool,
+    pub touch_screen: bool,
     pub dmi: Option<&'a Dmi>,
     pub guest_cid: u32,
     pub outputs: &'a [Output],
@@ -231,6 +232,9 @@ pub fn args(config: &Config<'_>) -> Vec<String> {
                 escape(&results.television_socket().display().to_string())
             ),
         );
+    }
+    if config.touch_screen {
+        push("-device", "virtio-multitouch-pci".to_owned());
     }
     push("-nic", "none".to_owned());
     if config.cable {
@@ -426,6 +430,7 @@ mod tests {
             bluetooth: None,
             cable: false,
             keyboard: true,
+            touch_screen: true,
             dmi: Some(&dmi),
             guest_cid: 1234,
             outputs: &outputs,
@@ -463,6 +468,7 @@ mod tests {
             [
                 "virtio-blk-pci,drive=disk0,bootindex=0",
                 r#"{"driver":"virtio-vga","id":"gpu0","max_outputs":2,"outputs":[{"name":"hearth-1","xres":800,"yres":1280},{"name":"hearth-2","xres":1920,"yres":1080}]}"#,
+                "virtio-multitouch-pci",
                 "qemu-xhci,id=usb",
                 "usb-audio,bus=usb.0,audiodev=audio0",
                 "vhost-vsock-pci,guest-cid=1234",
@@ -528,6 +534,7 @@ mod tests {
             bluetooth: None,
             cable: false,
             keyboard: true,
+            touch_screen: false,
             dmi: None,
             guest_cid: 3,
             outputs: &[parse("Virtual-1=1280x800")],

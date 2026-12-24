@@ -7,6 +7,7 @@
 //! <data>/library/library.sqlite.new  its replacement, complete, until it takes its place
 //! <data>/library/games/<game id>/game.<extension>
 //! <data>/library/games/<game id>/content/  the files of a game of several, instead
+//! <data>/library/games/<game id>/setup/  what the installer of a game wrote, instead
 //! <data>/library/games/<game id>/cover.<png|jpg>
 //! <data>/library/games/<game id>/sha1  SHA-1 of a game file the catalog did not know
 //! <data>/library/incoming/       imports in progress and removals
@@ -25,6 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -42,13 +44,18 @@ use crate::database;
 use crate::discs;
 use crate::files::{self, DriveFolder, Found};
 use crate::format::{self, GameFormat};
+use crate::installers::InstallerRunner;
 use crate::interrupt::Interrupt;
 use crate::profiles::{MAX_PROFILE_NAME, MAX_PROFILES};
 
 /// The directory of the files of a game of several, in the game's own.
 pub(crate) const CONTENT_DIR: &str = "content";
 
-const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added";
+/// The directory of what the installer of a game wrote, in the game's own.
+pub(crate) const SETUP_DIR: &str = "setup";
+
+const GAME_COLUMNS: &str = "id, system, title, extension, entry, cover, size, added,
+    EXISTS (SELECT 1 FROM setups WHERE game = id) AS is_setup";
 
 const PLAY_COLUMNS: &str = "favourite, play_seconds, last_played";
 
@@ -78,6 +85,8 @@ pub struct Game {
     pub content: PathBuf,
     /// The directory of the files of a game of several, `content` among them.
     pub content_dir: Option<PathBuf>,
+    /// Whether an installer wrote that directory.
+    pub installed: bool,
     /// The cover image (PNG or JPEG), when the game came with one.
     pub cover: Option<PathBuf>,
     /// Size of the game's files, in bytes.
@@ -110,6 +119,8 @@ pub(crate) struct Installed<'a> {
     pub extension: &'a str,
     /// For a game of several files, the path of the one the engine opens.
     pub entry: Option<&'a str>,
+    /// Whether an installer wrote its files.
+    pub is_setup: bool,
     pub cover: Option<ArtFormat>,
     pub size: u64,
     pub added: SystemTime,
@@ -125,6 +136,7 @@ pub struct Library {
     catalog: PathBuf,
     /// The program that reads CHD files.
     pub(crate) disc_reader: PathBuf,
+    pub(crate) installers: Option<Box<dyn InstallerRunner>>,
     db: Mutex<Connection>,
     /// Held for the whole of an import, so that imports never run concurrently.
     pub(crate) import_lock: Mutex<()>,
@@ -162,6 +174,7 @@ impl Library {
             saves,
             catalog: catalog.to_owned(),
             disc_reader: disc_reader.to_owned(),
+            installers: None,
             db: Mutex::new(db),
             import_lock: Mutex::new(()),
             importing: AtomicBool::new(false),
@@ -174,6 +187,15 @@ impl Library {
         library.recover_profiles()?;
         library.report_unknown_saves()?;
         Ok(library)
+    }
+
+    /// The library with a way to run the installers of Windows games. Without one it offers
+    /// none.
+    pub fn with_installers(self, installers: impl InstallerRunner + 'static) -> Self {
+        Self {
+            installers: Some(Box::new(installers)),
+            ..self
+        }
     }
 
     /// The installed games, in no particular order.
@@ -311,13 +333,13 @@ impl Library {
         }
         let removed = self.incoming_dir().join("removed");
         if removed.exists() {
-            fs::remove_dir_all(&removed)?;
+            remove_tree(&removed)?;
         }
         match fs::rename(self.game_dir(id), &removed) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
             _ => sync_dir(&self.root.join("games"))?,
         }
-        match fs::remove_dir_all(&removed) {
+        match remove_tree(&removed) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
             _ => {}
         }
@@ -548,6 +570,7 @@ impl Library {
             title: &game.title,
             extension: game.format.extension,
             entry: None,
+            is_setup: false,
             cover: game.cover,
             size: game.size,
             added: game.added,
@@ -573,14 +596,20 @@ impl Library {
         let dir = self.game_dir(&id);
         let extension: String = row.get("extension")?;
         let entry: Option<String> = row.get("entry")?;
+        let installed = row.get("is_setup")?;
+        let files = if installed { SETUP_DIR } else { CONTENT_DIR };
         let cover: Option<String> = row.get("cover")?;
         let size: i64 = row.get("size")?;
         Ok(Some(Game {
             id,
             system,
             title: row.get("title")?,
-            content_dir: entry.is_some().then(|| dir.join(CONTENT_DIR)),
-            content: dir.join(content_path(&extension, entry)),
+            content_dir: entry.is_some().then(|| dir.join(files)),
+            content: match entry {
+                Some(entry) => dir.join(files).join(entry),
+                None => dir.join(format!("game.{extension}")),
+            },
+            installed,
             cover: cover
                 .as_deref()
                 .and_then(ArtFormat::of_extension)
@@ -591,7 +620,8 @@ impl Library {
     }
 }
 
-/// Writes the row of a game, installed if it was, and the digests of its disc files.
+/// Writes the row of a game, installed if it was, whether an installer wrote its files, and
+/// the digests of its disc files.
 fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
     let id = game.id.to_string();
     db.execute(
@@ -611,6 +641,10 @@ fn write_game(db: &Connection, game: &Installed<'_>) -> Result<()> {
             game.entry,
         ],
     )?;
+    db.execute("DELETE FROM setups WHERE game = ?1", [&id])?;
+    if game.is_setup {
+        db.execute("INSERT INTO setups (game) VALUES (?1)", [&id])?;
+    }
     db.execute("DELETE FROM disc_files WHERE game = ?1", [&id])?;
     if !game.disc_files.is_empty() {
         db.execute(
@@ -628,15 +662,6 @@ fn write_source(db: &Connection, id: &GameId, (name, size): (&str, u64)) -> Resu
         params![name, sql_size(size), id.to_string()],
     )?;
     Ok(())
-}
-
-/// The path of the file the engine opens in its game's directory: `entry` below the
-/// directory of a game of several files, the one file of any other.
-fn content_path(extension: &str, entry: Option<String>) -> PathBuf {
-    match entry {
-        Some(entry) => Path::new(CONTENT_DIR).join(entry),
-        None => format!("game.{extension}").into(),
-    }
 }
 
 /// A history from a row of [`PLAY_COLUMNS`]. A value that does not decode counts as none.
@@ -759,6 +784,48 @@ pub(crate) fn decoded<T>(value: rusqlite::Result<T>) -> rusqlite::Result<Option<
         }
         value => value.map(Some),
     }
+}
+
+/// Deletes a directory with everything it holds, even folders that nobody may open, such as
+/// those an installation leaves when it is ended, and folders too deep to be walked.
+pub(crate) fn remove_tree(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            flatten(dir)?;
+            fs::remove_dir_all(dir)
+        }
+        removed => removed,
+    }
+}
+
+/// Moves every folder of a tree to its root, and gives its owner access to it.
+fn flatten(root: &Path) -> io::Result<()> {
+    let mut places = (0u64..).map(|number| root.join(number.to_string()));
+    let mut folders = open_folders(root)?;
+    while let Some(folder) = folders.pop() {
+        for inner in open_folders(&folder)? {
+            let is_free = |place: &PathBuf| fs::symlink_metadata(place).is_err();
+            let place = places.find(is_free).ok_or(io::ErrorKind::StorageFull)?;
+            fs::rename(inner, &place)?;
+            folders.push(place);
+        }
+    }
+    Ok(())
+}
+
+/// The folders in `dir`, to all of which their owner gets access.
+fn open_folders(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let open = |dir: &Path| fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    open(dir)?;
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            open(&entry.path())?;
+            folders.push(entry.path());
+        }
+    }
+    Ok(folders)
 }
 
 /// Makes the entries of a directory durable.

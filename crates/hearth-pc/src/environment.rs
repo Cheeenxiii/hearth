@@ -7,9 +7,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::Context as _;
 
+use crate::child::{spawn, wait_within};
 use crate::crash;
 use crate::layers::sync_file_system;
 use crate::proton::{Proton, Server};
@@ -30,6 +32,23 @@ impl Environment {
         Ok(Environment {
             path: cache.join("environments").join(name),
         })
+    }
+
+    /// Prepares the environment, unless it is there, and waits until it is.
+    /// Fails if a step takes longer than `limit`.
+    pub fn ensure(&self, proton: &Proton, scratch: &Path, limit: Duration) -> anyhow::Result<()> {
+        if self.is_prepared() {
+            return Ok(());
+        }
+        let preparation = Preparation::new(scratch, &std::env::current_exe()?)?;
+        for mut step in [preparation.prepare(proton), preparation.settle(proton)] {
+            let status = wait_within(spawn(&mut step)?, limit)?;
+            anyhow::ensure!(
+                status.success(),
+                "Proton could not prepare the environment: {status}"
+            );
+        }
+        self.install(preparation)
     }
 
     pub fn is_prepared(&self) -> bool {
