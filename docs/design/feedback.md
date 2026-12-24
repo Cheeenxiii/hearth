@@ -174,7 +174,7 @@ When any player's controller disappears while a game is in the foreground, under
 5. If no gamepad and no keyboard remain, the [no-controller state](#no-controller) replaces the dialog, and a gamepad or keyboard that connects closes it. With a keyboard connected, the dialog stays. The power key still requests sleep, and a hold of 5 s powers off; a power menu does not open over the no-controller state ([Idle and the no-controller state](navigation.md#system-events)).
 6. If the game ends under the dialog, the dialog closes and Home shows, under quick access when it was open ([End of a game](navigation.md#end-of-a-game)).
 
-With no game in the foreground (home, settings), and, to build, in an [app used by touch](interaction.md#touch), a disconnection is a notice only. Sound: `error` with the dialog.
+With no game in the foreground (home, settings), and, to build, in an app used by touch where [a touch screen counts](#no-controller), a disconnection is a notice only. Sound: `error` with the dialog.
 
 ## Bluetooth pairing
 

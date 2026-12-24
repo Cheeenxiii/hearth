@@ -14,11 +14,11 @@ What there is:
 **A finger opens a game or an app from home, and leaves an app with the app's own button.** It does nothing else in the interface. The controller stays the way to use Hearth, and no gesture of the system exists: over a game or an app, every touch belongs to the program, and none can take the player out of it.
 
 ### In the shell
-- **What a finger reaches**: the tiles of the recent row and of the library, scrolling both, the tabs of the library, where apps have their own, going back from it, and the layers that can stand in the way: "Who's playing?", the dialog that closes the open game, "Cancel" on a launch, the power menu and the critical battery dialog. Over a game in front, none of them answers a finger: a brush of the screen must not be what turns the console off.
+- **What a finger reaches**: the tiles of the recent row and of the library, scrolling both, the tabs of the library, where apps have their own, and the layers that can stand in the way: "Who's playing?", the dialog that closes the open game, a launch that can be cancelled, the power menu and the critical battery dialog. Wherever one of them shows the hint of B, a tap on it goes back. Over a game in front, none of them answers a finger: a brush of the screen must not be what turns the console off.
 - **A tap is the focus, then A**, through the same code, so a finger can do nothing that a controller cannot. The view tells which element was tapped, as a list and a place in it. The state refuses one that is not in the layer in front. A tap acts when the finger lifts, as until then it may be a scroll.
 - **What asks for a controller says so.** The buttons of home (Profiles, Add, Settings, Power) open screens that a finger does not use, and a game is played with a controller. With a controller or a keyboard connected, a tap on them acts as A does. Without one, it shows the no-controller state, which says what to connect and pairs a controller; the game is not started. A tap closes the state again.
 - **A stray touch leaves the controller as it was.** The focus stays drawn and keeps its place while a finger scrolls. If it is out of view, a direction scrolls back to it and moves it, and A only scrolls back to it.
-- **A stray touch loses no progress.** With a controller or a keyboard connected, a tap on a choice that closes a game, in the dialog that closes the open one or in the power menu, only moves the focus to it: A, or a second tap on it, chooses.
+- **A stray touch loses no progress.** With a controller or a keyboard connected, the first tap on a choice that closes a game only moves the focus to it, even if the focus is there already: A, or a second tap on it, chooses.
 - A finger is activity: it keeps the console awake, and the touch that lights the screen does nothing else.
 
 ### Leaving an app
@@ -34,7 +34,7 @@ What there is:
 Everywhere else, in a game, an app without the key, Settings, the first boot and the installer, the state shows as before. So it does over a layer that ignores a finger, such as quick access or the options of a game. Where touch counts under that layer, a tap closes the state and the layer together; elsewhere a touch does nothing to the state.
 
 ### The built-in keyboard
-- **Folded back, it types nothing.** The compositor drops its keys, in Hearth and in programs, releases those that are held, and tells the shell that the keyboard is gone. The power, volume and brightness keys still act, whatever device they are on: on some machines the buttons on the side are wired as part of the keyboard.
+- **Folded back, it types nothing.** The compositor drops its keys, in Hearth and in programs, releases those that are held, and tells the shell that the keyboard is gone. The power and volume keys still act, whatever device they are on: on some machines the buttons on the side are wired as part of the keyboard.
 - **A built-in keyboard is one that no connector leads to**, by the rule that already tells a handheld's own controls (0023). The rule gains the devices of the virtual bus that have a real driver, as the keyboard of a ChromeOS embedded controller, which programs cannot create. A keyboard whose place is unknown stays on, as does one that the player plugs in or pairs.
 - **Only while the shell allows it.** The compositor never turns the keyboard off by itself: a request of the shell protocol allows it, and the permission ends with the client. The shell gives it once the first boot is over, with the setting on, and while a controller or a touch screen on the primary output is there. The installer and the failure screen never give it, so the last way in stays.
 - **The setting**: "Turn off the keyboard when folded", on by default, in Settings > Controllers, on a machine that reports a posture and has such a keyboard. It is for a machine that reports it wrongly.
@@ -52,6 +52,7 @@ Everywhere else, in a game, an app without the key, Settings, the first boot and
 ## Consequences
 - `hearth-shell-v1` gains two events, the touch screen of the primary output and the built-in keyboard that can fold, and one request, the permission to turn that keyboard off.
 - The recipe format gains `touch`, and its number grows, as with any new key (0041). An app of the catalogue that sets it is tried by finger alone, its way out included.
+- A power or volume key among the keys of the folded keyboard still acts under the player's fingers, since nothing tells it from a button on the side.
 - libinput may change its quirks at any version, and one it cannot read turns off all of them. The build of the image checks that the version it ships still reads ours.
 - The picture does not turn when the machine is held upright.
 - On a machine that wrongly says it is folded, the keyboard goes off after the first boot. A controller or another keyboard is then needed to reach the setting.
