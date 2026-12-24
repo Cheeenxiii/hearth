@@ -24,6 +24,10 @@ const INSTALLABLE_DISKS: Event = shell("internal disks");
 const INSTALLED: Event = shell("installed");
 const GAME_HOST: Engine = Engine("hearth-emu");
 const WINDOWS_ENGINE: Engine = Engine("hearth-pc");
+const WINDOWS_GAME_CLOSED: Event = Event {
+    fields: &[("F_EXIT", "Ended")],
+    ..WINDOWS_ENGINE.event("exiting")
+};
 const DISC_CHANGED: Event = GAME_HOST.event("disc changed");
 
 const UPDATE_BEING_WRITTEN: Event = Event {
@@ -238,6 +242,11 @@ impl Driver {
         Ok(driver)
     }
 
+    /// Whether an earlier boot went through the first steps of a new console.
+    pub fn is_set_up() -> bool {
+        Path::new(FIRST_BOOT_RECORD).exists()
+    }
+
     fn complete_first_boot(&mut self) -> Result<()> {
         let record = match fs::read_to_string(FIRST_BOOT_RECORD) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
@@ -275,7 +284,7 @@ impl Driver {
         self.capture("installer-done")
     }
 
-    /// Restarts the console, as removing the medium and turning it on again would.
+    /// Restarts the console, as turning it off, then on again would.
     pub fn restart(&self) -> Result<()> {
         systemctl(&[], &["reboot"])
     }
@@ -351,6 +360,19 @@ impl Driver {
         // The suspended game has the focus when home shows.
         self.controller.press(Press::A)?;
         self.wait_for_the_game()
+    }
+
+    /// From the Windows game to home, with Close game of quick access, whose dialog has the
+    /// focus on Cancel.
+    pub fn close_windows_game(&mut self) -> Result<()> {
+        self.controller.hold(Press::Home)?;
+        self.wait(&[INPUT_TO_SHELL])?;
+        // Over Sleep and Power, the last two entries.
+        self.press_all(&[Press::Down; LIST_END])?;
+        self.press_all(&[Press::Up, Press::Up, Press::A, Press::Right, Press::A])?;
+        self.wait(&[WINDOWS_GAME_CLOSED, HOME_SHOWN])?;
+        println!("Windows game closed");
+        Ok(())
     }
 
     /// From a game on the television, chooses Both in the menu's Screen row, which is under
