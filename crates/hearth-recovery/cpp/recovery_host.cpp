@@ -122,7 +122,10 @@ protected:
 
     void hearth_shell_v1_button_labels(std::uint32_t labels) override
     {
-        m_host.m_controller.setButtonLabels(static_cast<Controller::ButtonLabels>(labels));
+        // Those of a later protocol are unknown here.
+        m_host.m_controller.setButtonLabels(labels <= button_labels_nintendo
+                                                ? static_cast<Controller::ButtonLabels>(labels)
+                                                : Controller::ButtonLabels::Position);
     }
 
     void hearth_shell_v1_action(std::uint32_t action, std::uint32_t state, std::uint32_t,

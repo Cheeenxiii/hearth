@@ -8,6 +8,8 @@ pub enum Labels {
     Xbox,
     PlayStation,
     Nintendo,
+    /// It is the remote of a television, which the hints draw no button of.
+    Remote,
 }
 
 // `CONTROLLERS`, sorted by vendor and product.

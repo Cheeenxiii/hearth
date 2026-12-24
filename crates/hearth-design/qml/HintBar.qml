@@ -50,7 +50,7 @@ Row {
     spacing: metrics.hintGap
 
     Repeater {
-        model: root.hints
+        model: root.buttonLabels === Controller.Remote ? [] : root.hints
 
         delegate: Row {
             id: hint
