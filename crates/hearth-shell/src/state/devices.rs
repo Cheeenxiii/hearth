@@ -1,13 +1,14 @@
-//! Settings > Controllers: the controllers and the keyboards paired over
-//! Bluetooth, and the page that pairs one (`docs/design/content.md`,
-//! "Controllers"; `docs/design/feedback.md`, "Bluetooth pairing").
+//! Settings > Controllers: the controllers connected, the controllers and the
+//! keyboards paired over Bluetooth, and the page that pairs one
+//! (`docs/design/content.md`, "Controllers"; `docs/design/feedback.md`,
+//! "Bluetooth pairing").
 
 use hearth_design::sounds::Sound;
 use hearth_wireless::bluetooth::{Code, Command, Device, DeviceId, Event, Failure, Kind};
 
 use super::{
-    Confirm, Direction, Effect, NoticeKind, Place, Screen, Section, SettingsRow, Shell, Sleep,
-    Subject, bluetooth_effects,
+    Confirm, Controller, ControllerRow, Direction, Effect, NoticeKind, Place, Screen, Section,
+    SettingsRow, Shell, Sleep, Subject, bluetooth_effects,
 };
 
 /// Without a device found after this long, the page tells how to be found; the
@@ -25,6 +26,13 @@ pub(super) struct Pairing {
     failed: Option<DeviceId>,
     /// The code to compare or to type, while its dialog shows.
     code: Option<Code>,
+}
+
+/// What a row of Controllers stands for, wherever it is listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Listed {
+    Controller(u32),
+    Device(DeviceId),
 }
 
 /// What the line under the devices found says.
@@ -101,13 +109,36 @@ impl Shell {
             .filter(drives_interface)
     }
 
-    /// The player number of a device that is a connected controller.
-    pub fn player_of(&self, device: &Device) -> Option<u32> {
+    /// The controllers connected otherwise than as a paired device, in player
+    /// order.
+    pub fn unpaired_controllers(&self) -> impl Iterator<Item = &Controller> {
+        self.controllers.as_slice().iter().filter(|controller| {
+            !self
+                .paired_devices()
+                .any(|device| controller.address.as_ref() == Some(&device.address))
+        })
+    }
+
+    /// The controller that `device` is while it is connected.
+    fn controller_of(&self, device: &Device) -> Option<&Controller> {
         self.controllers
             .as_slice()
             .iter()
             .find(|controller| controller.address.as_ref() == Some(&device.address))
+    }
+
+    /// The player number of a device that is a connected controller.
+    pub fn player_of(&self, device: &Device) -> Option<u32> {
+        self.controller_of(device)
             .map(|controller| controller.number)
+    }
+
+    /// The battery of a controller, in percent, if it tells it.
+    pub fn battery_of(&self, controller: &Controller) -> Option<u8> {
+        self.controller_batteries
+            .iter()
+            .find(|battery| battery.is_of(controller))
+            .map(|battery| battery.percent)
     }
 
     /// The device of the focused row, which is that of the page open from it.
@@ -115,11 +146,66 @@ impl Shell {
         self.last_device().filter(|_| self.bluetooth_wanted())
     }
 
+    /// The controller of the focused row, or that its device is.
+    pub fn focused_controller(&self) -> Option<&Controller> {
+        match self.settings_screen.focused_in_controllers()? {
+            SettingsRow::Controller(row) => self.unpaired_controllers().nth(row),
+            _ => self
+                .focused_device()
+                .and_then(|device| self.controller_of(device)),
+        }
+    }
+
+    /// The rows of the page open from the focused row.
+    pub fn controller_rows(&self) -> Vec<ControllerRow> {
+        let test = self.focused_controller().map(|_| ControllerRow::Test);
+        let forget = self.focused_device().map(|_| ControllerRow::Forget);
+        test.into_iter().chain(forget).collect()
+    }
+
     /// The device focused last in Controllers, even while its row is hidden.
     fn last_device(&self) -> Option<&Device> {
-        self.settings_screen
-            .focused_device()
-            .and_then(|row| self.paired_devices().nth(row))
+        match self.settings_screen.focused_in_controllers()? {
+            SettingsRow::Device(row) => self.paired_devices().nth(row),
+            _ => None,
+        }
+    }
+
+    /// What the row focused last in Controllers stands for; none for a row that
+    /// is neither a controller nor a device.
+    pub(super) fn last_listed(&self) -> Option<Listed> {
+        match self.settings_screen.focused_in_controllers()? {
+            SettingsRow::Controller(row) => self
+                .unpaired_controllers()
+                .nth(row)
+                .map(|controller| Listed::Controller(controller.id)),
+            _ => self
+                .last_device()
+                .map(|device| Listed::Device(device.id.clone())),
+        }
+    }
+
+    /// The row that stands for `listed` now: a controller just paired is a
+    /// device.
+    fn row_of(&self, listed: &Listed) -> Option<SettingsRow> {
+        match listed {
+            Listed::Controller(id) => self
+                .unpaired_controllers()
+                .position(|controller| controller.id == *id)
+                .map(SettingsRow::Controller)
+                .or_else(|| {
+                    self.paired_devices()
+                        .position(|device| {
+                            self.controller_of(device)
+                                .is_some_and(|controller| controller.id == *id)
+                        })
+                        .map(SettingsRow::Device)
+                }),
+            Listed::Device(id) => self
+                .paired_devices()
+                .position(|device| device.id == *id)
+                .map(SettingsRow::Device),
+        }
     }
 
     /// The devices found, in the order of their rows, while the page that
@@ -193,43 +279,71 @@ impl Shell {
         if self.no_controller.finds_gamepad(&event) {
             self.idle.activity(self.now_ms);
         }
-        let listed = self.last_device().map(|device| device.id.clone());
+        let listed = self.last_listed();
         let command = self.no_controller.bluetooth(event, self.now_ms);
-        self.devices_listed(listed.as_ref());
+        self.listed_anew(listed.as_ref());
         self.controllers_changed();
         command.map(Effect::Bluetooth).into_iter().collect()
     }
 
-    /// The device `focused` keeps the focus wherever it is listed now. When it
-    /// is not any more, its page closes, and the next row takes the focus.
-    fn devices_listed(&mut self, focused: Option<&DeviceId>) {
+    /// What `focused` stands for keeps the focus wherever it is listed now.
+    /// When it is not any more, its page closes, and the next row takes the
+    /// focus.
+    pub(super) fn listed_anew(&mut self, focused: Option<&Listed>) {
         let Some(focused) = focused else {
             return;
         };
-        let row = self
-            .paired_devices()
-            .position(|device| device.id == *focused);
-        if let Some(row) = row {
-            self.settings_screen.devices_listed(row);
+        if let Some(row) = self.row_of(focused) {
+            self.settings_screen.controllers_listed(row);
         } else {
             if self.settings_screen.section() == Section::Controllers {
-                // A was for the device that went.
+                // A was for what went.
                 self.swallow_settings_accept();
             }
-            if self.settings_screen.place() == Place::Device {
-                self.close_device_page();
-            }
+            self.close_controller_page();
+        }
+    }
+
+    /// Opens the page of the focused row.
+    pub(super) fn open_controller_page(&mut self) {
+        if let Some(&row) = self.controller_rows().first() {
+            self.settings_screen.place = Place::Controller(row);
+            self.stop_repeat();
+        }
+    }
+
+    /// The focus leaves a row of the page that goes, and the page closes with
+    /// its last one.
+    fn settle_controller_page(&mut self) {
+        let place = self.settings_screen.place();
+        let row = match place {
+            Place::Controller(row) => row,
+            Place::ControllerTest => ControllerRow::Test,
+            _ => return,
+        };
+        let rows = self.controller_rows();
+        if rows.contains(&row) {
+            return;
+        }
+        self.swallow_settings_accept();
+        match rows.first() {
+            Some(&row) => self.settings_screen.place = Place::Controller(row),
+            None => self.close_controller_page(),
         }
     }
 
     /// Ignores A for a moment, unless something in front of Settings takes it.
-    fn swallow_settings_accept(&mut self) {
+    pub(super) fn swallow_settings_accept(&mut self) {
         if matches!(self.screen, Screen::Settings { .. }) && !self.system_layer_open() {
             self.swallow_accept();
         }
     }
 
-    fn close_device_page(&mut self) {
+    fn close_controller_page(&mut self) {
+        let place = self.settings_screen.place();
+        if !matches!(place, Place::Controller(_) | Place::ControllerTest) {
+            return;
+        }
         self.settings_screen.place = Place::Rows;
         if self.settings_dialog() == Some(Confirm::ForgetDevice) {
             self.show_settings_dialog(None);
@@ -356,13 +470,11 @@ impl Shell {
             .collect()
     }
 
-    /// Follows the pages of the devices after anything happened: that of a
-    /// device closes with its row, the search and a pairing end with the page
-    /// that pairs, and a pairing with the dialog of its code.
+    /// Follows the pages of the controllers and of the devices after anything
+    /// happened: that of one closes with its row, the search and a pairing end
+    /// with the page that pairs, and a pairing with the dialog of its code.
     pub(super) fn follow_devices(&mut self) -> Vec<Effect> {
-        if self.settings_screen.place() == Place::Device && self.focused_device().is_none() {
-            self.close_device_page();
-        }
+        self.settle_controller_page();
         let mut open = self.settings_open() && self.settings_screen.place() == Place::Pairing;
         if open && !(self.has_bluetooth() && self.bluetooth_wanted()) {
             self.settings_screen.place = Place::Rows;

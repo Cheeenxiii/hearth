@@ -34,7 +34,7 @@ use hearth_shell::language::Language;
 use hearth_shell::settings::UiScale;
 use hearth_shell::state::{
     Action, Battery, Charge, Connection, ControllerEvent, Discs, Input, Level, LevelKey,
-    PowerRequest, ScanId, TextSubject, Warning,
+    PowerRequest, ScanId, TestAxis, TestEvent, TextSubject, Warning,
 };
 use hearth_shell::updates::{self, Update};
 
@@ -109,6 +109,7 @@ fn at_this_scale() -> Result<()> {
     home(&mut check, scale)?;
     settings(&mut check, scale)?;
     networks(&mut check, scale)?;
+    controllers(&mut check, scale)?;
     devices(&mut check, scale)?;
     airplane_mode(&mut check, scale)?;
     system_update(&mut check, scale)?;
@@ -267,7 +268,7 @@ fn settings(check: &mut Check, scale: UiScale) -> Result<()> {
     let sections = [
         ("Display", 9),
         ("Sound", 2),
-        ("Controllers", 3),
+        ("Controllers", 6),
         ("Language and region", 5),
         ("System", 3),
     ];
@@ -525,6 +526,55 @@ fn device(id: &str, kind: bluetooth::Kind) -> Device {
     }
 }
 
+/// The pages of a connected controller, and the order of the players.
+fn controllers(check: &mut Check, scale: UiScale) -> Result<()> {
+    let mut console = Console::new(1, scale)?;
+    console.open_controllers();
+    console.press(Action::Accept);
+    check.home(&mut console, "ControllerPage", "the page of a controller");
+    console.press(Action::Accept);
+    for axis in [
+        TestAxis::LeftX,
+        TestAxis::LeftY,
+        TestAxis::RightX,
+        TestAxis::RightY,
+        TestAxis::L2,
+        TestAxis::R2,
+    ] {
+        let value = if matches!(axis, TestAxis::L2 | TestAxis::R2) {
+            100
+        } else {
+            -100
+        };
+        console.input(Input::Test(TestEvent::Axis { axis, value }));
+    }
+    check.home(
+        &mut console,
+        "ControllerTestPage",
+        "the test of a controller",
+    );
+
+    let mut console = Console::new(1, scale)?;
+    console.suspend();
+    console.open_controllers();
+    console.press(Action::Accept);
+    check.home(
+        &mut console,
+        "ControllerPage",
+        "the page of a controller, with a game open",
+    );
+
+    let mut console = Console::new(1, scale)?;
+    console.open_order_row();
+    console.press(Action::Accept);
+    console.input(Input::PressedOn {
+        controller: 2,
+        action: Action::Accept,
+    });
+    check.home(&mut console, "PlayerOrderStage", "the order of the players");
+    Ok(())
+}
+
 /// Settings > Controllers, the page of a device and the pairing of others.
 fn devices(check: &mut Check, scale: UiScale) -> Result<()> {
     let paired = || {
@@ -544,7 +594,7 @@ fn devices(check: &mut Check, scale: UiScale) -> Result<()> {
     console.press(Action::Down);
     check.home(&mut console, "SettingsView", "settings, a paired device");
     console.press(Action::Accept);
-    check.home(&mut console, "DevicePage", "the page of a device");
+    check.home(&mut console, "ControllerPage", "the page of a device");
     console.press(Action::Accept);
     check.home(&mut console, "ForgetDeviceDialog", "forgetting a device");
 
@@ -1224,9 +1274,19 @@ fn notices(check: &mut Check, scale: UiScale) -> Result<()> {
     notice(&mut console, "notice of a controller that needs Bluetooth");
     let mut console = in_airplane_mode(false)?;
     console.presses(&[Action::Back, Action::Up, Action::Right]);
-    console.presses(&[Action::Down; 3]);
+    console.presses(&[Action::Down; 6]);
     console.press(Action::Accept);
     notice(&mut console, "notice of Bluetooth off");
+    let mut console = Console::new(1, scale)?;
+    console.suspend();
+    console.open_controllers();
+    console.presses(&[Action::Accept, Action::Accept]);
+    notice(&mut console, "notice of a game to close to test buttons");
+    let mut console = Console::new(1, scale)?;
+    console.open_controllers();
+    console.presses(&[Action::Accept, Action::Accept]);
+    console.input(Input::Test(TestEvent::Ended));
+    notice(&mut console, "notice of a test that failed");
     let paired = device("paired", bluetooth::Kind::Gamepad);
     let mut console = Console::new(1, scale)?;
     console.bluetooth(vec![paired.clone()]);

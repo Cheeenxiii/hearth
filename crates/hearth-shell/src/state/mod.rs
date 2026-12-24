@@ -24,6 +24,7 @@ mod battery;
 mod clock;
 #[cfg(test)]
 mod conformance;
+mod controller_test;
 mod controllers;
 mod devices;
 mod displays;
@@ -37,6 +38,7 @@ mod network;
 mod no_controller;
 mod notices;
 mod options;
+mod player_order;
 mod profiles;
 mod settings;
 mod sound;
@@ -86,7 +88,8 @@ use settings::Conditions;
 
 pub use battery::{Battery, Charge, CriticalButton, CriticalDialog, Warning};
 pub use clock::{ClockRow, Edited, Editor, Field, ZoneLists};
-pub use controllers::{Connection, Controller, ControllerEvent, Controllers};
+pub use controller_test::{ControllerTest, TestAxis, TestButton, TestEvent};
+pub use controllers::{Connection, Controller, ControllerBattery, ControllerEvent, Controllers};
 pub use devices::{Pairable, PairingHint};
 pub use displays::{
     Configuration, Display, DisplayEvent, DisplayName, Identity, Key, Memory, Mode,
@@ -106,7 +109,9 @@ pub use notices::{
 };
 pub use options::{ButtonChoice, ButtonsFocus, ButtonsPage, GameOption, GamePage, Options, Side};
 pub use profiles::{ProfileRow, Profiles, ProfilesPlace};
-pub use settings::{NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen};
+pub use settings::{
+    ControllerRow, NetworkRow, Place, ResetButton, RowKind, Section, SettingsRow, SettingsScreen,
+};
 pub use update::{Progress, Stop, SystemUpdate, UpdateButton, UpdateStep};
 
 /// A launch shows its spinner, and can be cancelled, after this long.
@@ -221,7 +226,13 @@ enum Act {
 /// Something that happened, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
+    /// A press of a key, or of a button whose controller does not matter.
     Pressed(Action),
+    /// A press on this controller.
+    PressedOn {
+        controller: u32,
+        action: Action,
+    },
     Released(Action),
     /// A finger, or a key of a hardware keyboard, on text entry.
     Typing(text_entry::Input),
@@ -379,6 +390,10 @@ pub enum Input {
     },
     /// The compositor reported a change of the controllers.
     Controller(ControllerEvent),
+    /// An event of the controller tested.
+    Test(TestEvent),
+    /// UPower reported the batteries of the controllers.
+    ControllerBatteries(Vec<ControllerBattery>),
     /// Every controller goes, and comes back by itself.
     ControllersInterrupted,
     /// It reported a change of the keyboards.
@@ -439,6 +454,13 @@ pub enum Effect {
     /// Turns off the motors of every controller, which a frozen game may have
     /// left on.
     StopVibration,
+    /// `hearth_controller_v1.start_input` of this controller, whose events are
+    /// [`Input::Test`].
+    StartTest(u32),
+    /// Destroys the `hearth_controller_input_v1`.
+    StopTest,
+    /// `hearth_shell_v1.set_player_order`.
+    SetPlayerOrder(Vec<u32>),
     /// Thaw, then `Resume()`.
     ResumeGame,
     StopGame,
@@ -1083,7 +1105,7 @@ enum Accepts {
         row: NetworkRow,
         connected: bool,
     },
-    ForgetDevice,
+    ControllerPage(ControllerRow),
     /// The device found that has the focus, on the page that pairs. The page
     /// follows which one it is.
     PairDevice,
@@ -1165,6 +1187,11 @@ pub struct Shell {
     networks: Networks,
     /// While the page that pairs a controller is open.
     pairing: Option<Pairing>,
+    /// The controller whose buttons show, while its page is in front.
+    test: Option<ControllerTest>,
+    /// The controllers that took a number, while the stage that puts the
+    /// players in order is open.
+    new_order: Vec<u32>,
     radios: Radios,
     /// None once it is done.
     first_boot: Option<FirstBoot>,
@@ -1251,6 +1278,7 @@ pub struct Shell {
     /// The discs of the open game; none until its engine tells.
     discs: Option<Discs>,
     controllers: Controllers,
+    controller_batteries: Vec<ControllerBattery>,
     no_controller: NoController,
     displays: Displays,
     held: Option<Held<Direction>>,
@@ -1278,6 +1306,8 @@ pub struct Shell {
     move_sound_ms: Option<u64>,
     /// Whether the input handled last pressed the focused element.
     element_pressed: bool,
+    /// The controller of the press that the last input was.
+    pressed_by: Option<u32>,
 }
 
 impl Shell {
@@ -1288,6 +1318,8 @@ impl Shell {
             settings_screen: SettingsScreen::default(),
             networks: Networks::default(),
             pairing: None,
+            test: None,
+            new_order: Vec::new(),
             radios: Radios::default(),
             first_boot: None,
             zone_lists: None,
@@ -1336,6 +1368,7 @@ impl Shell {
             saves: Saves::default(),
             discs: None,
             controllers: Controllers::default(),
+            controller_batteries: Vec::new(),
             no_controller: NoController::default(),
             displays: Displays::new(settings.displays),
             held: None,
@@ -1351,6 +1384,7 @@ impl Shell {
             sound: None,
             move_sound_ms: None,
             element_pressed: false,
+            pressed_by: None,
         }
     }
 
@@ -1662,6 +1696,8 @@ impl Shell {
             radio: self.has_radio(),
             bluetooth: self.has_bluetooth(),
             airplane_mode: self.airplane_mode(),
+            controllers: self.unpaired_controllers().count(),
+            players: self.can_order_players(),
             devices: if self.bluetooth_wanted() {
                 self.paired_devices().count()
             } else {
@@ -2199,6 +2235,7 @@ impl Shell {
         self.now_ms = now_ms;
         self.sound = None;
         self.element_pressed = false;
+        self.pressed_by = None;
         let accepted = (input.is_report()
             || matches!(
                 input,
@@ -2265,8 +2302,10 @@ impl Shell {
             effects.extend(self.answer_text(None));
         }
         effects.extend(self.follow_networks());
+        effects.extend(self.follow_test());
         effects.extend(self.follow_network_time());
         effects.extend(self.follow_devices());
+        effects.extend(self.follow_player_order());
         effects.extend(self.follow_radios());
         effects.extend(self.let_go());
         effects.extend(self.show_next_history());
@@ -2547,6 +2586,10 @@ impl Shell {
         }
         match input {
             Input::Pressed(action) => self.pressed(action),
+            Input::PressedOn { controller, action } => {
+                self.pressed_by = Some(controller);
+                self.pressed(action)
+            }
             Input::Released(action) => self.released(action),
             Input::Typing(input) => self.typed(input),
             Input::PowerKey { pressed } => self.power_key(pressed),
@@ -2732,10 +2775,17 @@ impl Shell {
             Input::GameLost => self.lost(),
             Input::Controller(event) => {
                 let done = event == ControllerEvent::Done;
+                let listed = self.last_listed().filter(|_| done);
                 self.controllers.apply(event);
                 if done {
+                    self.listed_anew(listed.as_ref());
                     self.controllers_changed();
                 }
+                Vec::new()
+            }
+            Input::Test(event) => self.tested(event),
+            Input::ControllerBatteries(batteries) => {
+                self.controller_batteries = batteries;
                 Vec::new()
             }
             Input::ControllersInterrupted => {
@@ -3170,7 +3220,8 @@ impl Shell {
                         .focused_network()
                         .is_some_and(|(_, standing)| standing == Standing::Connected),
                 },
-                Place::Device => Accepts::ForgetDevice,
+                Place::Controller(row) => Accepts::ControllerPage(row),
+                Place::ControllerTest | Place::PlayerOrder => Accepts::Nothing,
                 Place::Pairing => Accepts::PairDevice,
                 Place::FactoryReset(button) => Accepts::Reset(button),
             },
@@ -4345,6 +4396,25 @@ impl Shell {
                 Vec::new()
             }
             (Place::Rows, _) => self.act_settings_row(action, repeat),
+            (Place::Controller(row), Act::Move(direction @ (Direction::Up | Direction::Down))) => {
+                match step_in(&self.controller_rows(), Some(row), direction) {
+                    Some(row) => {
+                        self.settings_screen.place = Place::Controller(row);
+                        Vec::new()
+                    }
+                    None => self.boundary(Some(direction), repeat),
+                }
+            }
+            (Place::Controller(ControllerRow::Test), Act::Accept) => self.act_test_buttons(),
+            (Place::Controller(ControllerRow::Forget), Act::Accept) => {
+                self.show_settings_dialog(Some(Confirm::ForgetDevice));
+                Vec::new()
+            }
+            (Place::ControllerTest, Act::Back) => {
+                self.settings_screen.place = Place::Controller(ControllerRow::Test);
+                Vec::new()
+            }
+            (Place::PlayerOrder, Act::Accept) => self.assign_player(),
             (Place::Pairing, Act::Accept) => self.pair_focused(),
             (Place::Pairing, Act::Move(direction)) => {
                 if self.move_among_found(direction) {
@@ -4359,7 +4429,9 @@ impl Shell {
             (Place::Sections, Act::Move(direction)) => self.boundary(Some(direction), repeat),
             (
                 Place::Network(_)
-                | Place::Device
+                | Place::Controller(_)
+                | Place::ControllerTest
+                | Place::PlayerOrder
                 | Place::Pairing
                 | Place::Language(_)
                 | Place::DateAndTime(_)
@@ -4388,10 +4460,6 @@ impl Shell {
             }
             (Act::Accept, Place::DateAndTime(_)) => self.edit_clock(),
             (Act::Accept, Place::Network(row)) => self.act_network_page(row),
-            (Act::Accept, Place::Device) => {
-                self.show_settings_dialog(Some(Confirm::ForgetDevice));
-                Vec::new()
-            }
             (Act::Back, _) | (Act::Accept, Place::FactoryReset(ResetButton::Back)) => {
                 self.settings_screen.place = Place::Rows;
                 self.stop_repeat();
@@ -4437,6 +4505,15 @@ impl Shell {
             }
             (Act::Accept, Some(RowKind::Network)) => self.act_network(),
             (Act::Accept, Some(RowKind::OtherNetwork)) => self.act_other_network(),
+            (Act::Accept, Some(RowKind::Controller)) => {
+                self.open_controller_page();
+                Vec::new()
+            }
+            (Act::Accept, Some(RowKind::PlayerOrder)) => {
+                self.settings_screen.place = Place::PlayerOrder;
+                self.stop_repeat();
+                Vec::new()
+            }
             (Act::Accept, Some(RowKind::PairController)) => self.act_pair_controller(),
             (Act::Back | Act::Move(Direction::Left), _) => {
                 self.settings_screen.place = Place::Sections;
@@ -4553,7 +4630,9 @@ impl Shell {
                 Place::DateAndTime(Edited::Time) => Some(ClockRow::Time),
                 Place::Sections
                 | Place::Network(_)
-                | Place::Device
+                | Place::Controller(_)
+                | Place::ControllerTest
+                | Place::PlayerOrder
                 | Place::Pairing
                 | Place::Language(_)
                 | Place::About

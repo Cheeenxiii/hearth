@@ -490,7 +490,6 @@ PROFILES = [
 
 SETTINGS_ROWS = [
     ("Button layout", "Button layout"),
-    ("Change player order", "Change player order"),
     ("Pair headphones", "Pairing"), ("audio-device", "Headphones page"),
     ("Screen arrangement", "Screen arrangement"),
     ("How to prepare a USB drive", "Import help"),
@@ -498,7 +497,8 @@ SETTINGS_ROWS = [
     ("About", "About"), ("Factory reset", "Factory reset (explain)"),
 ]
 CONTROLLER_ROWS = [
-    accept("row:controller", "Choose", "Controller page", when="controllers-paired"),
+    accept("row:controller", "Choose", "Controller page", when="controllers-listed"),
+    accept("row:Change player order", "Choose", "Change player order", when="several-controllers"),
     accept("row:Pair a controller", "Choose", "Pairing", when="bluetooth-adapter, not bluetooth-off"),
     accept("row:Pair a controller", "Choose", when="bluetooth-adapter, bluetooth-off",
            effect="greyed: notice Bluetooth is off in airplane mode"),
@@ -520,7 +520,10 @@ NETWORK_ROWS = [
            when="wifi-on, network-usable, not network-known, not network-secured"),
     accept("row:Other network", "Choose", "Text entry", when="wifi-on", effect="ask for the name of the network"),
 ]
-FORGET = accept("row:Forget this device", "Choose", "Forget device")
+
+
+def forget(when=None):
+    return accept("row:Forget this device", "Choose", "Forget device", when=when)
 
 
 def page(id, spec, *actions, template="T3", fresh="first", **kw):
@@ -552,14 +555,17 @@ SETTINGS = [
                     *toggle("Turn on", "Turn off", when="not switch-blocked", effect="switch the setting"),
                     *toggle("Turn on", "Turn off", when="switch-blocked", effect=SWITCHED_OFF)]),
     page("Controller page", "content.md#controller-page",
-         accept("row:Test buttons", "Choose", "Controller test", when="not game-open, not game-closing"),
-         accept("row:Test buttons", "Choose", when="not game-open, game-closing", effect=CLOSING),
-         accept("row:Test buttons", "Choose", when="game-open", effect="greyed: notice Close <title> to test buttons"),
-         FORGET, OPENER_GONE),
-    page("Controller test", "content.md#controller-test",
+         accept("row:Test buttons", "Choose", "Controller test",
+                when="controller-connected, not game-open, not game-closing"),
+         accept("row:Test buttons", "Choose", when="controller-connected, not game-open, game-closing",
+                effect=CLOSING),
+         accept("row:Test buttons", "Choose", when="controller-connected, game-open",
+                effect="greyed: notice Close <title> to test buttons"),
+         forget("device-paired"), OPENER_GONE),
+    page("Controller test", "content.md#controller-test", OPENER_GONE,
          fresh="none", menu_hint="Hold for menu",
          home_reason="B may be the broken button on this page, so HOME is hinted as the second way out."),
-    page("Headphones page", "content.md#headphones-page", FORGET, OPENER_GONE),
+    page("Headphones page", "content.md#headphones-page", forget(), OPENER_GONE),
     dialog("Forget device", "content.md#forget-a-device",
            accept("button:Forget", "Forget", "pop-to:Settings",
                   effect="forget the device; the dialog and the device page close; stable focus")),
@@ -598,6 +604,7 @@ SETTINGS = [
     page("Change player order", "content.md#change-player-order",
          press("A", "Assign", effect="the controller that pressed A takes the next player number"),
          event("all-assigned", "pop", effect="the new order applies; the Change player order row is focused"),
+         OPENER_GONE,
          template="T4", fresh="none"),
     page("Pairing", "feedback.md#bluetooth-pairing",
          accept("row:device-with-display", "Choose", "Pairing (confirm)", when="not connecting"),

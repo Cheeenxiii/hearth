@@ -175,8 +175,7 @@ Item {
                 checkColor: Tokens.success
                 rows: root.shell.controllers.map(controller => ({
                             player: controller.player,
-                            //: %1 is the number of a player, from 1.
-                            text: qsTr("Controller %L1").arg(controller.player),
+                            text: Strings.controllerNumber(controller.player),
                             detail: [root.connectionName(controller.connection), controller.name].filter(part => part !== "").join(" · "),
                             //: The controller works: its button was pressed.
                             value: controller.responds ? qsTr("Responds") : "",

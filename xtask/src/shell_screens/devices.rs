@@ -1,18 +1,22 @@
-//! Settings > Controllers with a controller paired by Bluetooth, its page, the
-//! pairing of others with their codes, then airplane mode, in Settings and in
-//! quick access. In French after the first capture, whose strings are longer.
+//! Settings > Controllers with two controllers connected, the page and the test
+//! of one, the order of the players, a controller paired by Bluetooth, its page,
+//! the pairing of others with their codes, then airplane mode, in Settings and in
+//! quick access. In French from the paired controller on, as its strings are
+//! longer.
 
 use std::path::Path;
 use std::thread;
 
 use anyhow::{Result, bail};
 use hearth_test_bluez::{FakeBluez, Script};
-use hearth_test_inputplumber::FakeInputPlumber;
+use hearth_test_inputplumber::{
+    FakeInputPlumber, GamepadAxis, GamepadButton, capabilities, report,
+};
 
 use super::layout::{Frame, Home, NETWORK_SECTION};
 use super::{
     ACCEPT_SWALLOW, Captures, Console, ENGLISH, FRENCH, MOVING, STILL, Session, first_boot, press,
-    qml_warnings, read_log,
+    press_on, qml_warnings, read_log,
 };
 
 const PAIRED: &str = "dev_AA_00_00_00_00_01";
@@ -22,8 +26,11 @@ const CODE: u32 = 482_915;
 /// The place of Controllers among the sections, right before Network.
 const CONTROLLERS_SECTION: usize = NETWORK_SECTION - 1;
 
-/// Captures the section, a device's page, a pairing and airplane mode; returns
-/// what the checks found.
+/// The controller of the second player.
+const TESTED: u32 = 1;
+
+/// Captures the section, the pages of a controller, the order of the players, a
+/// device's page, a pairing and airplane mode; returns what the checks found.
 pub fn capture_all(
     session: &Session,
     plumber: &FakeInputPlumber,
@@ -67,8 +74,40 @@ pub fn capture_all(
     for _ in 0..CONTROLLERS_SECTION {
         press(plumber, "ui_down")?;
     }
-    // Past Confirm button, Buttons in games, Vibration and Pair a controller.
-    presses(&["ui_right", "ui_down", "ui_down", "ui_down", "ui_down"])?;
+    press(plumber, "ui_right")?;
+    take("controllers", STILL, &shows_settings)?;
+    presses(&["ui_down", "ui_accept"])?;
+    take("controller", STILL, &|layout, frame| {
+        layout.shows_settings_list(frame, 0)
+    })?;
+    plumber.set_debug_capabilities(capabilities());
+    press(plumber, "ui_accept")?;
+    let shows_test = |layout: &Home, frame: &Frame| {
+        layout.shows_settings(frame) && !layout.shows_settings_list(frame, 0)
+    };
+    plumber.wait_debug_target(TESTED)?;
+    take("controller-test", STILL, &shows_test)?;
+    let held = [
+        GamepadButton::DpadUp,
+        GamepadButton::North,
+        GamepadButton::R1,
+    ];
+    let moved = [
+        (GamepadAxis::L2, 0.6),
+        (GamepadAxis::LeftX, -0.8),
+        (GamepadAxis::LeftY, 0.35),
+    ];
+    plumber.emit_report(TESTED, &report(&held, &moved))?;
+    take("controller-test-held", STILL, &shows_test)?;
+    // The other controller keeps navigating. Past the second controller,
+    // Confirm button, Buttons in games and Vibration.
+    presses(&["ui_back", "ui_back"])?;
+    presses(&["ui_down", "ui_down", "ui_down", "ui_down", "ui_accept"])?;
+    take("player-order", STILL, &shows_stage)?;
+    press_on(plumber, TESTED, "ui_accept")?;
+    take("player-order-one", STILL, &shows_stage)?;
+    // Past Pair a controller.
+    presses(&["ui_back", "ui_down", "ui_down"])?;
     take("list", STILL, &shows_settings)?;
     session.localed.set_locale(FRENCH)?;
     take("list-french", STILL, &shows_settings)?;

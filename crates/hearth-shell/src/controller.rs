@@ -37,13 +37,14 @@ use crate::about::About;
 use crate::audio::VolumeSender;
 use crate::backlight::BrightnessCommand;
 use crate::clock::{self, time_zones};
+use crate::controllers_view::{ControllersView, controller_page_row};
 use crate::devices_view::DevicesView;
 use crate::drawing::{Drawing, Tone};
 use crate::drives::DriveId;
 use crate::first_boot_view::FirstBootView;
 use crate::hid::Link;
 use crate::importer::{self, Found, Report};
-use crate::input::{self, DisplayInfo, GameButton, ShellAction, SystemKey};
+use crate::input::{self, DisplayInfo, GameButton, RawAxis, RawButton, ShellAction, SystemKey};
 use crate::installer_view::InstallerView;
 use crate::language::Language;
 use crate::library::Library;
@@ -53,12 +54,12 @@ use crate::settings::{ConfirmButton, LayoutChoice, UiScale};
 use crate::sounds::SoundSender;
 use crate::state::{
     self, Battery, ButtonsFocus, ButtonsPage, Charge, Configuration, Confirm, Connection,
-    ControllerEvent, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited, Effect,
-    GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input, KeyboardEvent, Level,
-    Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow, Notice, NoticeKind,
-    NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace, Progress, Prompt,
-    ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step, Stop, Subject,
-    SystemButton, TextSubject, UpdateStep, Warning,
+    ControllerEvent, ControllerTest, Copying, Dialog, Display, DisplayEvent, DisplayName, Edited,
+    Effect, GameButtons, GameOption, GamePage, HomeView, Identity, ImportStep, Input,
+    KeyboardEvent, Level, Light, LightChange, MenuEntry, MenuOver, Milestone, Mode, NetworkRow,
+    Notice, NoticeKind, NoticeTone, Outcome, Place, PowerRequest, ProfileRow, ProfilesPlace,
+    Progress, Prompt, ResetButton, Screen, Section, SettingsRow, SettingsScreen, Shell, Side, Step,
+    Stop, Subject, SystemButton, TestEvent, TextSubject, UpdateStep, Warning,
 };
 use crate::supervisor::Command;
 use crate::updates::{self, Failure};
@@ -202,7 +203,7 @@ impl ShellController {
     fn publish(mut self: Pin<&mut Self>, before: &View) {
         let after = &self.view;
         type Notify = fn(Pin<&mut ShellController>);
-        let changes: [(bool, Notify); 105] = [
+        let changes: [(bool, Notify); 107] = [
             (
                 before.text_subject != after.text_subject,
                 Self::text_subject_changed,
@@ -514,6 +515,8 @@ impl ShellController {
             ),
             (before.network != after.network, Self::network_changed),
             (before.devices != after.devices, Self::devices_changed),
+            (before.connected != after.connected, Self::connected_changed),
+            (before.test != after.test, Self::test_changed),
             (
                 before.settings_rows != after.settings_rows,
                 Self::settings_rows_changed,
@@ -590,6 +593,11 @@ impl ShellController {
             }
             Effect::PauseGame => Command::Pause,
             Effect::StopVibration => return self.vibration_stop_requested(),
+            Effect::StartTest(controller) => return self.test_requested(controller),
+            Effect::StopTest => return self.test_over(),
+            Effect::SetPlayerOrder(controllers) => {
+                return self.player_order_requested(&controllers.into());
+            }
             Effect::ResumeGame => Command::Resume,
             Effect::StopGame => Command::Stop,
             Effect::KillGame => Command::Kill,
@@ -885,7 +893,18 @@ impl ShellController {
         if pressed && self.shell.ignores_controller(id) {
             return;
         }
-        self.action(action, pressed, time);
+        let Some(action) = input::from_action(action) else {
+            return;
+        };
+        if pressed {
+            let input = Input::PressedOn {
+                controller: id,
+                action,
+            };
+            self.handle(input::event_time(time, input::now_ms()), input);
+        } else {
+            self.press(action, false, time);
+        }
     }
 
     pub(crate) fn action(self: Pin<&mut Self>, action: ShellAction, pressed: bool, time: u32) {
@@ -1009,13 +1028,42 @@ impl ShellController {
         }));
     }
 
-    pub(crate) fn controller_device(self: Pin<&mut Self>, id: u32, syspath: &QString) {
+    pub(crate) fn controller_device(mut self: Pin<&mut Self>, id: u32, syspath: &QString) {
+        let syspath = PathBuf::from(syspath.to_string());
+        let link = Link::of(&syspath);
+        self.as_mut()
+            .handle_now(Input::Controller(ControllerEvent::Device { id, syspath }));
         if let Link::Bluetooth {
             address: Some(address),
-        } = Link::of(Path::new(&syspath.to_string()))
+        } = link
         {
             self.handle_now(Input::Controller(ControllerEvent::Address { id, address }));
         }
+    }
+
+    pub(crate) fn controller_labels(self: Pin<&mut Self>, id: u32, labels: ffi::ButtonLabels) {
+        let marks = button_marks(labels);
+        self.handle_now(Input::Controller(ControllerEvent::Marks { id, marks }));
+    }
+
+    pub(crate) fn test_confirms_right(self: Pin<&mut Self>, right: bool) {
+        self.handle_now(Input::Test(TestEvent::ConfirmsRight(right)));
+    }
+
+    pub(crate) fn test_button(self: Pin<&mut Self>, button: RawButton, pressed: bool) {
+        if let Some(event) = input::from_raw_button(button, pressed) {
+            self.handle_now(Input::Test(event));
+        }
+    }
+
+    pub(crate) fn test_axis(self: Pin<&mut Self>, axis: RawAxis, value: f64) {
+        if let Some(event) = input::from_raw_axis(axis, value) {
+            self.handle_now(Input::Test(event));
+        }
+    }
+
+    pub(crate) fn test_ended(self: Pin<&mut Self>) {
+        self.handle_now(Input::Test(TestEvent::Ended));
     }
 
     pub(crate) fn controller_active(self: Pin<&mut Self>, id: u32) {
@@ -1867,6 +1915,14 @@ impl ShellController {
         )
     }
 
+    pub(crate) fn controllers_view(&self) -> &ControllersView {
+        &self.view.connected
+    }
+
+    pub(crate) fn tested(&self) -> Option<&ControllerTest> {
+        self.view.test.as_ref()
+    }
+
     pub(crate) fn devices_view(&self) -> &DevicesView {
         &self.view.devices
     }
@@ -2003,6 +2059,9 @@ struct View {
     settings_sections: Vec<ffi::SettingsSection>,
     network: NetworkView,
     devices: DevicesView,
+    connected: ControllersView,
+    /// None while no controller is tested.
+    test: Option<ControllerTest>,
     settings_rows: Vec<ffi::SettingsRow>,
     settings_focus: i32,
     settings_page_focus: i32,
@@ -2691,6 +2750,8 @@ impl View {
                 .collect(),
             network: NetworkView::of(shell),
             devices: DevicesView::of(shell),
+            connected: ControllersView::of(shell),
+            test: shell.controller_test().cloned(),
             settings_rows: settings_rows.into_iter().map(settings_row).collect(),
             game_buttons: shell.game_buttons(),
         }
@@ -2769,7 +2830,7 @@ pub fn maps<const LENGTH: usize>(
     maps
 }
 
-fn map<const LENGTH: usize>(
+pub fn map<const LENGTH: usize>(
     entries: [(&'static str, QVariant); LENGTH],
 ) -> QMap<QMapPair_QString_QVariant> {
     let mut map = QMap::default();
@@ -2791,7 +2852,7 @@ fn changed_buttons(
         .filter(move |buttons| !before.contains(buttons))
 }
 
-fn string_list<'a>(strings: impl Iterator<Item = &'a str>) -> QStringList {
+pub fn string_list<'a>(strings: impl Iterator<Item = &'a str>) -> QStringList {
     let mut list = QStringList::default();
     for string in strings {
         list.append(QString::from(string));
@@ -2921,7 +2982,9 @@ fn settings_place(place: Place) -> ffi::SettingsPlace {
         Place::Sections => ffi::SettingsPlace::AtSections,
         Place::Rows => ffi::SettingsPlace::AtRows,
         Place::Network(_) => ffi::SettingsPlace::AtNetwork,
-        Place::Device => ffi::SettingsPlace::AtDevice,
+        Place::Controller(_) => ffi::SettingsPlace::AtController,
+        Place::ControllerTest => ffi::SettingsPlace::AtControllerTest,
+        Place::PlayerOrder => ffi::SettingsPlace::AtPlayerOrder,
         Place::Pairing => ffi::SettingsPlace::AtPairing,
         Place::Language(_) => ffi::SettingsPlace::AtLanguage,
         Place::DateAndTime(_) => ffi::SettingsPlace::AtDateAndTime,
@@ -2936,7 +2999,8 @@ fn settings_page_focus(settings: &SettingsScreen) -> i32 {
         Place::Language(language) => language_index(language),
         Place::DateAndTime(Edited::Date) => ffi::ClockRow::DateRow.repr,
         Place::DateAndTime(Edited::Time) => ffi::ClockRow::TimeRow.repr,
-        Place::Network(NetworkRow::Connection) | Place::Device => 0,
+        Place::Controller(row) => controller_page_row(row).repr,
+        Place::Network(NetworkRow::Connection) => 0,
         Place::Network(NetworkRow::Forget) => 1,
         Place::FactoryReset(ResetButton::Back) => 0,
         Place::FactoryReset(ResetButton::Erase) => 1,
@@ -2978,6 +3042,8 @@ fn settings_row(row: SettingsRow) -> ffi::SettingsRow {
         SettingsRow::Volume => ffi::SettingsRow::VolumeSettingRow,
         SettingsRow::InterfaceSounds => ffi::SettingsRow::InterfaceSoundsRow,
         SettingsRow::Vibration => ffi::SettingsRow::VibrationRow,
+        SettingsRow::Controller(_) => ffi::SettingsRow::ControllerRow,
+        SettingsRow::PlayerOrder => ffi::SettingsRow::PlayerOrderRow,
         SettingsRow::PairController => ffi::SettingsRow::PairControllerRow,
         SettingsRow::Device(_) => ffi::SettingsRow::DeviceRow,
         SettingsRow::AirplaneMode => ffi::SettingsRow::AirplaneModeRow,
@@ -3035,7 +3101,7 @@ fn button_layout(layout: ButtonLayout) -> ffi::ButtonLayout {
     }
 }
 
-fn button_labels(marks: ButtonMarks) -> ffi::ButtonLabels {
+pub fn button_labels(marks: ButtonMarks) -> ffi::ButtonLabels {
     match marks {
         ButtonMarks::Unknown => ffi::ButtonLabels::Position,
         ButtonMarks::Xbox => ffi::ButtonLabels::Xbox,
@@ -3237,6 +3303,9 @@ fn notice_kind(kind: &NoticeKind) -> ffi::NoticeKind {
         NoticeKind::DeviceConnecting => ffi::NoticeKind::DeviceConnecting,
         NoticeKind::WaitForDevice => ffi::NoticeKind::WaitForDevice,
         NoticeKind::DeviceNotForgotten => ffi::NoticeKind::DeviceNotForgotten,
+        NoticeKind::CloseToTest => ffi::NoticeKind::CloseToTest,
+        NoticeKind::GameClosing => ffi::NoticeKind::GameClosing,
+        NoticeKind::TestFailed => ffi::NoticeKind::TestFailed,
     }
 }
 
