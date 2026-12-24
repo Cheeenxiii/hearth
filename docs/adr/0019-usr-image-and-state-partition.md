@@ -12,7 +12,7 @@ The amendment to 0001 kept a read-only root file system, a separate `/var` parti
 ## Decision
 Use the layout systemd designs for image-based systems, as in [ParticleOS](https://github.com/systemd/particleos):
 
-- The image holds the ESP and a read-only `/usr` partition. In M2, `/usr` becomes the erofs and dm-verity slot that systemd-sysupdate replaces.
+- The image holds the ESP and a read-only `/usr` partition. With updates, `/usr` becomes the erofs and dm-verity slot that systemd-sysupdate replaces.
 - In the initrd, systemd-repart creates the root partition at first boot over the free space of the boot disk, from `/usr/lib/repart.d`. Root and `/usr` are found by their GPT types (`root=dissect mount.usr=dissect`).
 - The root partition holds all state: `/etc` with the machine ID, and `/var`. Player data lives under `/var/lib/hearth/`.
 - `/etc` is built from `/usr`. The image's `/etc` is shipped as `/usr/share/factory/etc`, and systemd-tmpfiles copies missing files into `/etc` at every boot. Users come from sysusers.d. Hearth enables its units with static links under `/usr/lib/systemd`, not presets, which systemd applies once at first boot. Hearth's own configuration goes to vendor directories under `/usr` wherever the program reads one.
@@ -27,8 +27,8 @@ Use the layout systemd designs for image-based systems, as in [ParticleOS](https
 - Files copied from `/usr/share/factory/etc` are not replaced once they exist. A file that an update must change belongs in a vendor directory under `/usr`, not in `/etc`.
 - First boot formats the root partition, which takes a few seconds once.
 - The image disables presets (`disable *`) and lists every unit it needs as a static link, so that no enablement is frozen in `/etc` at first boot.
-- The root partition takes all free space. The `/usr` B slot that systemd-sysupdate writes (M2) must exist before it, so M2 adds it, with fixed `/usr` slot sizes, to the first-boot repart definitions before any image ships.
-- dm-verity (M2) protects `/usr` only. A unit or file placed in `/etc` from outside the running system overrides `/usr` and runs at the next boot; closing that requires the state partition to be encrypted and bound to the measured boot (`Encrypt=tpm2`), decided with M2.
+- The root partition takes all free space. The `/usr` B slot that systemd-sysupdate writes must exist before it, so the work on updates adds it, with fixed `/usr` slot sizes, to the first-boot repart definitions before any image ships.
+- dm-verity protects `/usr` only. A unit or file placed in `/etc` from outside the running system overrides `/usr` and runs at the next boot; closing that requires the state partition to be encrypted and bound to the measured boot (`Encrypt=tpm2`), decided with the work on updates.
 
 ## Amended (2026-12-22)
 The image ships none of Hearth's files in `/etc`. Where a program reads no vendor directory, its configuration is in `/usr/lib/hearth`: a drop-in of the service names the file (UPower), or systemd-tmpfiles links to it from `/etc` at every boot, in place of what is there (udisks2, BlueZ). A file of Hearth's that an earlier version copied to `/etc`, where it would hide the one in `/usr`, is removed by systemd-tmpfiles at boot (the PAM service of the session).

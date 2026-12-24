@@ -6,7 +6,7 @@ Each record is short: context, decision, alternatives rejected, consequences, wh
 |---|---|---|
 | [0001](0001-mkosi-on-pinned-arch.md) | mkosi on a pinned Arch base | accepted, amended, also by 0019, 0022, 0027, 0028 and 0045 |
 | [0002](0002-logind-session-labwc-kanshi.md) | logind session, labwc and kanshi | superseded by 0006 |
-| [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg in M0 instead of Skia | superseded by 0010 |
+| [0003](0003-femtovg-gpu-rendering.md) | GPU rendering with femtovg instead of Skia | superseded by 0010 |
 | [0004](0004-hardware-profiles-as-data.md) | Hardware profiles as data, selected by DMI | superseded by 0009 |
 | [0005](0005-four-level-cloud-validation.md) | Four-level cloud validation | accepted, amended, also by 0033 |
 | [0006](0006-in-house-smithay-compositor.md) | In-house compositor on Smithay | accepted, amended by 0015, 0016 and 0032 |

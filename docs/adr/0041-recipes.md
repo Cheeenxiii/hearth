@@ -279,7 +279,7 @@ Recipes of `type = "engine"` exist only while developer mode is on, under the ru
 - **A game kept paused behind an app**: two programs open at once, against the rule that one is, for memory that small consoles do not have.
 
 ## Consequences
-- **M8 gains**, after player engines and in this order: `hearth-native`, with recipes and their downloads from a drive; the pages and dialogs, to be designed; apps, with `network` and `drives`; sources and downloads last. The image gains `squashfs-tools` and `libarchive`. The protocols document each format when it is implemented, with an example that names no real program.
+- **"Developer mode and polish" gains**, after player engines and in this order: `hearth-native`, with recipes and their downloads from a drive; the pages and dialogs, to be designed; apps, with `network` and `drives`; sources and downloads last. The image gains `squashfs-tools` and `libarchive`. The protocols document each format when it is implemented, with an example that names no real program.
 - **Authors need a tool** that checks a recipe, fills in sizes and SHA-256, and writes an index. It is a command of the crate that reads recipes, and is not in the image.
 - **`hearth-pc` and `hearth-native` share their layers**, in a crate of both from the start of the second.
 - A file the player changed hides the one a later version brings, as for PC games.

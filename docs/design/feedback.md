@@ -96,7 +96,7 @@ Telling the kinds apart from PipeWire node properties (`device.form-factor`, por
 | | |
 |---|---|
 | Source | Brightness keys where the device has them, as `system_key` `brightness_up`, `brightness_down` ([technical-needs.md](technical-needs.md#mute-and-brightness-keys)); otherwise only quick access changes it. |
-| Device | The backlight of the enabled built-in panel, primary or not, under `/sys/class/backlight/` (read). Without an enabled built-in panel that has a backlight, the keys do nothing and the Brightness row is hidden. Matching a backlight to a panel when there are several is unverified; several enabled built-in panels follow the same percentage (M6, unverified). |
+| Device | The backlight of the enabled built-in panel, primary or not, under `/sys/class/backlight/` (read). Without an enabled built-in panel that has a backlight, the keys do nothing and the Brightness row is hidden. Matching a backlight to a panel when there are several is unverified; several enabled built-in panels follow the same percentage (unverified). |
 | Write | logind `org.freedesktop.login1.Session.SetBrightness("backlight", <name>, <raw>)`, allowed to the session's own seat without root. Restored at boot by `systemd-backlight@.service`. |
 | Steps | 5 % steps, 5 to 100: the panel is never turned off by brightness. Raw value `max(1, round(max_brightness × (p/100)²))`, unverified on real panels. Repeat as volume. |
 | Limits, sound | As volume. |
@@ -177,7 +177,7 @@ With no game in the foreground (home, settings), a disconnection is a notice onl
 
 ## Bluetooth pairing
 
-M7. BlueZ on the system bus (`org.bluez`). The shell registers one agent at start (`AgentManager1.RegisterAgent` with capability `DisplayYesNo`, then `RequestDefaultAgent`).
+Milestone: Network and wireless. BlueZ on the system bus (`org.bluez`). The shell registers one agent at start (`AgentManager1.RegisterAgent` with capability `DisplayYesNo`, then `RequestDefaultAgent`).
 
 Entry points: Settings > Controllers > "Pair a controller" (gamepads and keyboards) and Settings > Sound > "Pair headphones" (audio devices). Both rows are hidden without an adapter. Template: T4 Stage.
 
@@ -236,7 +236,7 @@ Device names are shown as the device reports them; they name the player's hardwa
 
 ## Network
 
-M7. Hearth works without a network, so its absence or loss is not an event ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): no notice, dialog, badge, crossed-out icon or sound says that the console has no network, that it lost one, that it joined one by itself or that the clock was set by one, on any screen and during play.
+Milestone: Network and wireless. Hearth works without a network, so its absence or loss is not an event ([ADR 0020](../adr/0020-offline-first-and-player-engines.md)): no notice, dialog, badge, crossed-out icon or sound says that the console has no network, that it lost one, that it joined one by itself or that the clock was set by one, on any screen and during play.
 
 - **Status area.** `airplane` in [airplane mode](content.md#airplane-mode). `wifi-high` while the console is connected by Wi-Fi, always the same icon whatever the signal, and nothing otherwise. A wired connection shows no icon.
 - **What the player does** answers where they do it, in Settings > Network ([content.md](content.md#network)): a toggle shows its value, a join has its dialog, a disconnection or a network forgotten shows in the row. The only notices are those of A on a greyed row.
