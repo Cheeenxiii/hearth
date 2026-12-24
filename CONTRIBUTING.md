@@ -27,7 +27,7 @@ cargo test --workspace --locked
 
 This tests the logic, and also starts the real programs on a display held in memory, so it needs neither a graphics card nor a spare machine.
 
-The complete system is built and started by CI, in virtual machines. To do the same yourself you need KVM and the tools that the [image workflow](.github/workflows/image.yml) installs on Arch Linux, mkosi and QEMU among them:
+The complete system is built and started by CI, in virtual machines. To do the same yourself you need KVM and the tools that the [image workflow](.github/workflows/image.yml) installs on Arch Linux, mkosi and QEMU among them. On a 64-bit ARM machine, the same commands build the ARM image in the container that [its workflow](.github/workflows/image-arm64.yml) names:
 
 ```sh
 cargo xtask image       # build the system image
