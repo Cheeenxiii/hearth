@@ -3,6 +3,7 @@
 use hearth_design::sounds::Sound;
 use hearth_design::text_entry::{self, Reply};
 
+use super::add::Add;
 use super::clock::Editor;
 use super::import::ImportAccept;
 use super::installer::Installer;
@@ -28,6 +29,7 @@ pub(super) struct Scene {
     /// The focused region, and city once one is open.
     zones: Option<(usize, Option<usize>)>,
     editor: Option<Editor>,
+    add: Option<Add>,
     import: ImportScene,
     profiles: ProfilesScene,
     who_plays: Option<(usize, usize)>,
@@ -103,6 +105,7 @@ impl Scene {
             || self.installer != before.installer
             || self.zones != before.zones
             || self.editor != before.editor
+            || self.add != before.add
             || self.import != before.import
             || self.profiles != before.profiles
             || self.who_plays != before.who_plays
@@ -140,6 +143,7 @@ impl Shell {
                 .as_ref()
                 .map(|lists| (lists.region(), lists.city())),
             editor: self.editor,
+            add: self.add,
             import: ImportScene {
                 step: self.import.step(),
                 drive: self.import.focused_drive(),

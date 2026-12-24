@@ -1,0 +1,17 @@
+[package]
+name = "hearth-recipe"
+description = "The recipes of native games and apps: what one says, checked."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-games = { path = "../hearth-games" }
+serde.workspace = true
+thiserror.workspace = true
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+
+[lints]
+workspace = true

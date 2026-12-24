@@ -22,6 +22,9 @@ pub const COMPOSITOR_UNIT: &str = "hearth-compositor.service";
 /// User unit of the shell.
 pub const SHELL_UNIT: &str = "hearth-shell.service";
 
+/// User unit that reports on the machine each time the compositor starts.
+const MACHINE_UNIT: &str = "hearth-machine.service";
+
 /// User unit of the recovery client, which takes the shell's place once it has failed for good.
 pub const RECOVERY_UNIT: &str = "hearth-recovery.service";
 
@@ -143,7 +146,8 @@ pub const GAME_PICTURE: &str = "game";
 const ROUND_TRIP_PICTURES: [&str; 3] = [GAME_PICTURE, "quick-access", "home"];
 /// Names of pictures it asks for in the import scenario: the games to choose from, then home.
 /// The picture of what became of them differs from the first by a few words only.
-const IMPORT_PICTURES: [&str; 2] = ["import", "home-imported"];
+pub const HOME_IMPORTED_PICTURE: &str = "home-imported";
+const IMPORT_PICTURES: [&str; 2] = ["import", HOME_IMPORTED_PICTURE];
 /// The pictures it asks for in the two screens scenario, with a button held: before the
 /// television is unplugged, while it is, and once it is plugged in again.
 pub const PANEL_ALONE_PICTURE: &str = "panel-alone";
@@ -288,13 +292,13 @@ pub enum Scenario {
     /// back once, and the player goes to home and back through it.
     ShellKilled,
     /// With a gamepad alone, the first boot of a console without games leads to the import of
-    /// those of a USB drive; then the first one starts, is played and writes its save as in
-    /// `play`.
+    /// those of a USB drive. A damaged package is refused; the first of the others shows on
+    /// home at once, with its cover, is played, and closed from quick access. After a restart
+    /// of the console, it finds its save, is played again, and ends as the console powers off.
     Import,
     /// As `import`, but the drive holds the installer of a Windows game of several files, which
-    /// draws with Direct3D: it is installed, played, left for home, played on and closed from
-    /// quick access. After a restart of the console, it finds its save, is played again, and
-    /// ends as the console powers off.
+    /// draws with Direct3D: it is installed, and left for home and played on before it is
+    /// closed.
     WindowsGame,
     /// As `import`, with a PlayStation game of two discs, which shows the one it reads: from
     /// quick access, the player changes to the second, and the same game carries on with it.
@@ -358,6 +362,11 @@ impl Scenario {
         matches!(self, Self::Import | Self::TwoDiscs | Self::WindowsGame)
     }
 
+    /// Whether the player closes the game and restarts the console, then plays it again.
+    fn closes_the_game(self) -> bool {
+        matches!(self, Self::Import | Self::WindowsGame)
+    }
+
     /// Names of the pictures taken during the scenario that show each another screen.
     pub fn pictures(self) -> &'static [&'static str] {
         match self {
@@ -396,7 +405,8 @@ impl Scenario {
     /// Whether the guest restarts by itself.
     pub fn restarts(self) -> bool {
         self.updates()
-            || matches!(self, Self::Install | Self::Recovery | Self::WindowsGame)
+            || self.closes_the_game()
+            || matches!(self, Self::Install | Self::Recovery)
             || (self.ends_before_session() && self != Self::AlteredKernel)
     }
 
@@ -467,6 +477,9 @@ pub struct Observations {
     pub compositor_unit: UnitEvents,
     /// What the user manager reported of the shell unit.
     pub shell_unit: UnitEvents,
+    /// How the report on the machine ended since the compositor last started, as for
+    /// `services`.
+    pub machine_report: Option<bool>,
     /// The user manager began to start the recovery client.
     pub recovery_started: bool,
     /// Times the system manager restarted the whole session.
@@ -777,6 +790,7 @@ impl Observations {
             *self = Self {
                 boots: std::mem::take(&mut self.boots),
                 boot_ids: std::mem::take(&mut self.boot_ids),
+                usage: std::mem::take(&mut self.usage).after_restart(),
                 ..Self::default()
             };
         }
@@ -872,7 +886,13 @@ impl Observations {
                 .get_or_insert_with(|| format!("{GAMES_CHECK_UNIT} failed"));
         } else if entry.text("USER_UNIT") == Some(RECOVERY_UNIT) {
             self.recovery_started = true;
-        } else if !self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
+        } else if let Some(finished) = unit_end(MACHINE_UNIT, entry) {
+            self.machine_report = Some(finished);
+        } else if self.compositor_unit.record(COMPOSITOR_UNIT, entry) {
+            if unit_end(COMPOSITOR_UNIT, entry) == Some(true) {
+                self.machine_report = None;
+            }
+        } else {
             self.shell_unit.record(SHELL_UNIT, entry);
         }
     }
@@ -952,12 +972,14 @@ fn boot_and_unit(
 ///
 /// - Boot passes once one compositor process showed every output and the user manager
 ///   reported the compositor and shell units started, with no other compositor process,
-///   core dump, or failure, restart or second start of either unit, and once the
-///   compositor saw every controller built into the machine.
+///   core dump, or failure, restart or second start of either unit, and once the report on
+///   the machine is written and the compositor saw every controller built into the machine.
+///   It fails if that report does.
 /// - Crash passes once a process P1 showed every output and dumped core, and a later
 ///   process P2 showed every output, with each unit started twice, failed and restarted
 ///   at most once, and no third process: the shell, which loses its compositor, comes
-///   back once with it. Both processes see every controller built into the machine. A core
+///   back once with it. Both processes see every controller built into the machine, and the
+///   report on the machine is written again after P2 started. A core
 ///   dump of a process that had not shown every output fails: a dead process logs no more
 ///   frames. Hang is decided as Crash, and early crash too, except that the shell starts
 ///   once: it was not ready yet when the compositor died.
@@ -992,15 +1014,16 @@ fn boot_and_unit(
 /// - Games passes once the compositor booted as in Boot, with the shell masked, and the
 ///   game unit checks logged `done` with every check passed; it fails on any failed or
 ///   blocked check, an `error` line, a failure of the checks' unit or a shell start.
-/// - Play, two screens, round trips, shell killed, import, two discs and InputPlumber killed
-///   pass once the session is up, one game was launched in one game host process, the
-///   gamepad's drive is done and the game was resumed as often as the scenario goes home; the
-///   shell starts twice in shell killed, and the television is the primary output again in two
+/// - Play, two screens, round trips, shell killed, two discs and InputPlumber killed pass
+///   once the session is up, one game was launched in one game host process, the gamepad's
+///   drive is done and the game was resumed as often as the scenario goes home; the shell
+///   starts twice in shell killed, and the television is the primary output again in two
 ///   screens. They fail if the drive or a game unit fails, or the game host exits during play.
 ///   Profiles passes the same way, with three starts of the game and an exit after each of the
 ///   first two.
-/// - Windows game passes once the gamepad's drive closed the game and restarted the guest, and
-///   the second boot passes as Play does.
+/// - Import and Windows game pass once the gamepad's drive closed the game and restarted the
+///   guest, and the second boot passes as Play does. They fail in the first boot if a game
+///   unit fails, the game is launched twice, or the session fails as in Play.
 /// - No session passes once the sentence shows, after the restarts that the session is
 ///   allowed.
 ///
@@ -1147,7 +1170,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
             }
             let play = &observations.play;
-            if scenario == Scenario::WindowsGame {
+            if scenario.closes_the_game() {
                 match observations.boot_ids.len() {
                     0 | 1 => return closed_before_restart(machine, observations, &complete),
                     2 => {}
@@ -1269,7 +1292,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
                         && shell.starts == shell_starts
                         && observations.controllers_connected >= 2 * machine.controllers
                     {
-                        Verdict::Passed
+                        reported(observations)
                     } else {
                         Verdict::Pending
                     }
@@ -1409,8 +1432,8 @@ fn reset(observations: &Observations) -> Verdict {
 
 /// Decides a session in which one compositor process showed every output, saw the
 /// machine's own controllers and started once, and the shell started `shell_starts` times,
-/// each start after the first following one failure and one restart; nothing else may fail,
-/// restart or dump core. A session without the shell has `shell_starts` 0.
+/// each start after the first following one failure and one restart, and the report on the
+/// machine was written; nothing else may fail, restart or dump core. A session without the shell has `shell_starts` 0.
 fn session(
     machine: Machine<'_>,
     observations: &Observations,
@@ -1449,7 +1472,16 @@ fn session(
     {
         Verdict::Pending
     } else {
-        Verdict::Passed
+        reported(observations)
+    }
+}
+
+/// Decides the report on the machine that follows the compositor's last start.
+fn reported(observations: &Observations) -> Verdict {
+    match observations.machine_report {
+        None => Verdict::Pending,
+        Some(true) => Verdict::Passed,
+        Some(false) => Verdict::Failed(format!("{MACHINE_UNIT} failed")),
     }
 }
 
@@ -1900,7 +1932,8 @@ mod tests {
     }
 
     /// The observations of `entries`, in which every compositor process that logs no
-    /// primary output has the first one.
+    /// primary output has the first one, and the machine is reported on unless they say how
+    /// that ended.
     fn observe(entries: &[Entry]) -> Observations {
         let mut observations = Observations::default();
         for entry in entries {
@@ -1909,6 +1942,7 @@ mod tests {
         for run in &mut observations.runs {
             run.primary.get_or_insert_with(|| "Virtual-1".to_owned());
         }
+        observations.machine_report.get_or_insert(true);
         observations
     }
 
@@ -2126,6 +2160,35 @@ mod tests {
             boot(&[frame_1(P1), frame_2(P1), started(), shell_started()]),
             Verdict::Passed
         );
+    }
+
+    #[test]
+    fn the_machine_is_reported_on_after_each_start_of_the_compositor() {
+        let reported = || unit_event(MACHINE_UNIT, UNIT_STARTED_MESSAGE_ID, "done");
+        let failed_report = unit_event(MACHINE_UNIT, UNIT_FAILED_MESSAGE_ID, "");
+        let report = |entries: Vec<Entry>| {
+            let mut observations = Observations::default();
+            for entry in &entries {
+                observations.record(entry);
+            }
+            super::reported(&observations)
+        };
+        assert_eq!(report(vec![started()]), Verdict::Pending);
+        assert_eq!(report(vec![started(), reported()]), Verdict::Passed);
+        assert_eq!(
+            report(vec![
+                started(),
+                reported(),
+                failed(),
+                restarted(),
+                started()
+            ]),
+            Verdict::Pending
+        );
+        assert!(matches!(
+            boot(&after_boot(vec![failed_report])),
+            Verdict::Failed(reason) if reason == "hearth-machine.service failed"
+        ));
     }
 
     #[test]
@@ -3259,39 +3322,48 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_game_is_closed_then_played_after_a_restart_until_power_off() {
-        let engine = |message| logged(GAME_UNIT, WINDOWS_ENGINE_IDENTIFIER, ENGINE, message);
-        let starts = |id| entry(&[("_BOOT_ID", id), ("MESSAGE", "Linux version")]);
-        let mut entries = vec![starts("a")];
-        entries.extend(after_boot(vec![
-            launched(),
-            engine(ENGINE_STARTING),
-            resumed(),
-            engine(WINDOWS_ENGINE_EXITING),
-            gamepad_done(),
-        ]));
-        assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Pending);
-        for (extra, reason) in [
-            (shell_failed(), "failed or restarted"),
-            (core_dump(COMPOSITOR_EXE, P1), "dumped core"),
-            (launched(), "launched more than once"),
+    fn an_imported_game_is_closed_then_played_after_a_restart_until_power_off() {
+        for (scenario, identifier, exiting) in [
+            (Scenario::Import, ENGINE_IDENTIFIER, ENGINE_EXITING),
+            (
+                Scenario::WindowsGame,
+                WINDOWS_ENGINE_IDENTIFIER,
+                WINDOWS_ENGINE_EXITING,
+            ),
         ] {
-            let mut entries = entries.clone();
-            entries.push(extra);
-            assert!(matches!(
-                verdict(Scenario::WindowsGame, &entries),
-                Verdict::Failed(failure) if failure.contains(reason)
-            ));
+            let engine = |message| logged(GAME_UNIT, identifier, ENGINE, message);
+            let starts = |id| entry(&[("_BOOT_ID", id), ("MESSAGE", "Linux version")]);
+            let mut entries = vec![starts("a")];
+            entries.extend(after_boot(vec![
+                launched(),
+                engine(ENGINE_STARTING),
+                resumed(),
+                engine(exiting),
+                gamepad_done(),
+            ]));
+            assert_eq!(verdict(scenario, &entries), Verdict::Pending);
+            for (extra, reason) in [
+                (shell_failed(), "failed or restarted"),
+                (core_dump(COMPOSITOR_EXE, P1), "dumped core"),
+                (launched(), "launched more than once"),
+            ] {
+                let mut entries = entries.clone();
+                entries.push(extra);
+                assert!(matches!(
+                    verdict(scenario, &entries),
+                    Verdict::Failed(failure) if failure.contains(reason)
+                ));
+            }
+            entries.push(starts("b"));
+            entries.extend(after_boot(vec![
+                launched(),
+                engine(ENGINE_STARTING),
+                gamepad_done(),
+            ]));
+            assert_eq!(verdict(scenario, &entries), Verdict::Passed);
+            entries.extend([long_press(), engine(exiting)]);
+            assert_eq!(observe(&entries).play.check_power_off(1), None);
         }
-        entries.push(starts("b"));
-        entries.extend(after_boot(vec![
-            launched(),
-            engine(ENGINE_STARTING),
-            gamepad_done(),
-        ]));
-        assert_eq!(verdict(Scenario::WindowsGame, &entries), Verdict::Passed);
-        entries.extend([long_press(), engine(WINDOWS_ENGINE_EXITING)]);
-        assert_eq!(observe(&entries).play.check_power_off(1), None);
     }
 
     #[test]
