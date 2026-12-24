@@ -162,6 +162,27 @@ Title "Transfers", body "Keep the USB drive connected until the end. You can go 
 
 Hints: B Back, A Choose. When the last transfer ends, the list closes and Add shows; its end is told as that of any copy ([Drive events](#drive-events-notice-layer)). Under an import opened from the list, only the list goes: the import stays to show its end, and leads back to Add.
 
+### A download
+
+A transfer that comes over a network, or from a recipe, has a row of the same shape. The title and the size stay; the second line names its origin, and the third tells its state:
+
+| State | Third line | Entries of its options |
+|---|---|---|
+| For its turn | "Waiting" | Remove |
+| For its origin | "Waiting for the network", or "Waiting for <console>" | Remove |
+| Copying | "<percent> %", and "About <duration>" at the right | Pause (for a network it can go on from), Remove |
+| Paused | "Paused · <percent> %" | Resume, Remove |
+| Installing | "Installing" | Remove |
+| Needs the player, in `warning` | "Needs other files", or "Needs the drive it was asked from" | Continue, Remove |
+| Failed, in `warning` | "Damaged file", "Not enough space", "Needs a newer Hearth", "The drive can't be read" or "Couldn't be prepared" | Try again, Remove |
+
+- **Options.** A on the row opens a T5 Panel from the left with these entries, focus on the first one. An action closes the panel; an entry that no longer applies leaves it, by stable focus. The panel closes when its transfer ends.
+- **Remove** takes the transfer off the list at once while nothing was received. Otherwise it asks first, in a T6 dialog: "Stop adding <title>?", "What was downloaded is deleted.", buttons Cancel (focused), Remove.
+- **Body.** The sentence about the USB drive shows only while a transfer copies from one. Otherwise the body is "You can go back home and play while games are added."
+- **Room.** What does not fit, with what the others have still to write, is refused where it is asked, with the text of [Import](#import)'s Choose.
+- **Notices**, Info with the `download-simple` icon, 6 s, none while the list is on screen: "<title> was added". The two that need the player are Warnings: "<title> needs you to continue" and "<title> couldn't be added". A start, a pause or a wait for the network gives none.
+- **Power.** Only a copy from a drive is a [write in progress](navigation.md#system-events). A download is interrupted by a sleep, a restart or a power off, and goes on afterwards.
+
 ## Import
 
 T4 Stage for the steps, notice for drive events. M3. The drive is mounted read-only by udisks2; Hearth never writes to it. Three steps (Choose, Copy, Done) carry the step indicator.
