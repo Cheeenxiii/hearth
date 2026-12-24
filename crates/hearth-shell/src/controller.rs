@@ -558,7 +558,8 @@ impl ShellController {
                 Self::edited_values_changed,
             ),
             (
-                before.settings_open != after.settings_open,
+                before.settings_open != after.settings_open
+                    || before.makes_room != after.makes_room,
                 Self::settings_open_changed,
             ),
             (before.add != after.add, Self::add_changed),
@@ -1730,6 +1731,10 @@ impl ShellController {
         self.view.settings_open
     }
 
+    pub(crate) fn makes_room(&self) -> bool {
+        self.view.makes_room
+    }
+
     pub(crate) fn profiles(&self) -> QList<QVariant> {
         let mut profiles = QList::default();
         for profile in &self.view.profiles.listed {
@@ -1886,6 +1891,14 @@ impl ShellController {
 
     pub(crate) fn import_remaining_seconds(&self) -> i32 {
         self.view.import.remaining_seconds
+    }
+
+    pub(crate) fn import_manages_storage(&self) -> bool {
+        self.view.import.manages_storage
+    }
+
+    pub(crate) fn import_storage_focused(&self) -> bool {
+        self.view.import.storage_focused
     }
 
     pub(crate) fn imports_to_drive(&self) -> bool {
@@ -2300,6 +2313,7 @@ struct View {
     installer: InstallerView,
     settings_open: bool,
     network_sets_clock: bool,
+    makes_room: bool,
     add: AddView,
     import: ImportView,
     profiles: ProfilesView,
@@ -2562,6 +2576,8 @@ struct ImportView {
     first_line: i32,
     /// Whether the games go to a drive.
     to_drive: bool,
+    manages_storage: bool,
+    storage_focused: bool,
     /// Whether that drive was removed.
     lost_drive: bool,
 }
@@ -2614,6 +2630,8 @@ impl ImportView {
             ),
             first_line: index(outcome.map_or(0, Outcome::first_line)),
             to_drive: shell.imports_to_drive(),
+            manages_storage: shell.import_manages_storage(),
+            storage_focused: import.storage_focused(),
             lost_drive: outcome.is_some_and(Outcome::lost_its_place),
         }
     }
@@ -3114,6 +3132,7 @@ impl View {
             installer: InstallerView::of(shell),
             settings_open: shell.settings_open(),
             network_sets_clock: shell.network_sets_clock(),
+            makes_room: shell.makes_room(),
             add: AddView::of(shell),
             import: ImportView::of(shell),
             profiles: ProfilesView::of(shell, home_dialog),

@@ -1292,6 +1292,12 @@ fn importing(check: &mut Check, scale: UiScale) -> Result<()> {
     }
     console.import(Report::FreeSpace(vec![(Place::Console, STORAGE_RESERVE)]));
     check.home(&mut console, "ImportChoice", "import without room");
+    for _ in &found.contents.games {
+        console.press(Action::Up);
+    }
+    check.home(&mut console, "ImportChoice", "import, manage storage");
+    console.press(Action::Accept);
+    check.home(&mut console, "SettingsView", "import making room");
 
     // Every game, as the scan chose them, or one of them; then what became of them.
     let copy = |only: Option<&str>| -> Result<Console> {

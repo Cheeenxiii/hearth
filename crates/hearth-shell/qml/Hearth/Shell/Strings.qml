@@ -18,6 +18,7 @@ QtObject {
     //: In place of the volume while the sound is off.
     readonly property string muted: qsTr("Muted")
     readonly property string cancel: qsTr("Cancel")
+    readonly property string manageStorage: qsTr("Manage storage")
     //: The name of a player who chose none: %1 is a number, from 1.
     readonly property string defaultName: qsTr("Profile %1")
     readonly property string enterName: qsTr("Enter a name")

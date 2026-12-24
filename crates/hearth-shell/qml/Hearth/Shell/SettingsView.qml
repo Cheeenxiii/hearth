@@ -45,7 +45,8 @@ Item {
     readonly property var pageDrive: shell.gamesDrives[shell.pageDrive] ?? null
     readonly property int focusedRow: inRows && shell.settingsFocus >= 0 ? shell.settingsRows[shell.settingsFocus] : -1
     readonly property real contentBottom: height - metrics.descriptionBottom
-    readonly property real contentX: divider.x + metrics.space5
+    // Without the sections, for an import that lacks room.
+    readonly property real contentX: shell.makesRoom ? sections.x : divider.x + metrics.space5
     readonly property var hints: {
         const back = {
             button: HintBar.Back,
@@ -579,6 +580,7 @@ Item {
     Column {
         id: sections
 
+        visible: !root.shell.makesRoom
         x: root.metrics.marginX - root.metrics.rowPadding
         y: root.metrics.contentTop
         width: root.metrics.settingsNavWidth
@@ -608,6 +610,7 @@ Item {
     Rectangle {
         id: divider
 
+        visible: sections.visible
         x: sections.x + sections.width + root.metrics.rowPadding
         y: root.metrics.contentTop
         width: 1

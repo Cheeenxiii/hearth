@@ -1060,6 +1060,15 @@
         <source>You can unplug the USB drive.</source>
         <translation>Vous pouvez débrancher la clé.</translation>
     </message>
+    <message>
+        <source>Remove games to make room.</source>
+        <translation>Supprimez des jeux pour faire de la place.</translation>
+    </message>
+    <message>
+        <source>Not enough space: %1 needed, %2 free. Exclude some games, or remove others to make room.</source>
+        <extracomment>%1 and %2 are sizes, such as &quot;1.3 GB&quot;.</extracomment>
+        <translation>Pas assez d’espace&#xa0;: %1 nécessaires, %2 libres. Excluez des jeux, ou supprimez-en d’autres pour faire de la place.</translation>
+    </message>
 </context>
 <context>
     <name>InstallDialog</name>
@@ -3037,6 +3046,10 @@
     <message>
         <source>The battery charge limit couldn&apos;t be changed</source>
         <translation>Impossible de changer la limite de charge de la batterie</translation>
+    </message>
+    <message>
+        <source>Manage storage</source>
+        <translation>Gérer le stockage</translation>
     </message>
 </context>
 <context>

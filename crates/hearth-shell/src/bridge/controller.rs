@@ -948,6 +948,7 @@ pub mod ffi {
         #[qproperty(ClockField, edited_field, READ = edited_field, NOTIFY = edited_field_changed)]
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
+        #[qproperty(bool, makes_room, READ = makes_room, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
@@ -981,6 +982,8 @@ pub mod ffi {
         #[qproperty(f64, import_selected_bytes, READ = import_selected_bytes, NOTIFY = import_changed)]
         #[qproperty(f64, import_free_bytes, READ = import_free_bytes, NOTIFY = import_changed)]
         #[qproperty(bool, import_fits, READ = import_fits, NOTIFY = import_changed)]
+        #[qproperty(bool, import_manages_storage, READ = import_manages_storage, NOTIFY = import_changed)]
+        #[qproperty(bool, import_storage_focused, READ = import_storage_focused, NOTIFY = import_changed)]
         #[qproperty(i32, import_games, READ = import_games, NOTIFY = import_changed)]
         #[qproperty(i32, import_copying, READ = import_copying, NOTIFY = import_changed)]
         #[qproperty(i32, import_index, READ = import_index, NOTIFY = import_changed)]
@@ -1329,6 +1332,8 @@ pub mod ffi {
         fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
         /// Whether the Settings screen shows, under quick access or not.
         fn settings_open(self: &ShellController) -> bool;
+        /// Whether Settings only shows the games of a place, for an import that lacks room.
+        fn makes_room(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
         /// Whether the page "Add" or its list of transfers shows, under quick
         /// access or not.
@@ -1366,6 +1371,9 @@ pub mod ffi {
         fn import_copied_bytes(self: &ShellController) -> f64;
         fn import_total_bytes(self: &ShellController) -> f64;
         fn import_remaining_seconds(self: &ShellController) -> i32;
+        /// Whether the row that makes room for the games shows.
+        fn import_manages_storage(self: &ShellController) -> bool;
+        fn import_storage_focused(self: &ShellController) -> bool;
         fn imports_to_drive(self: &ShellController) -> bool;
         fn import_lost_drive(self: &ShellController) -> bool;
         fn import_imported(self: &ShellController) -> i32;

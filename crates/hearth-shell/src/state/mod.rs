@@ -113,7 +113,7 @@ pub use displays::{
 pub use first_boot::{FirstBoot, GamesButton, ProfileElement, Step};
 pub use home::{Home, HomeView, ROW_SLOTS, RecentRow, Slot, SystemButton};
 pub use idle::{DIM_LEAD_MS, Light, LightChange};
-pub use import::{Choice, Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
+pub use import::{Copying, Import, ImportStep, Outcome, REMAINING_AFTER_MS, ScanId};
 pub use levels::{INDICATOR_MS, Level, LevelKey, Volume};
 pub use network::{JoinError, SEARCH_MS, Search, Standing};
 pub use no_controller::{
@@ -2469,6 +2469,7 @@ impl Shell {
         let power_menu_was_in_front = self.power_menu_in_front();
         let storage_was_shown = self.storage_shown();
         let mut effects = self.dispatch(input);
+        self.settle_import();
         self.settle_critical_dialog();
         effects.extend(self.follow_controllers());
         self.settle_lost_dialog();
@@ -2560,7 +2561,7 @@ impl Shell {
         if accepted.is_some_and(|before| before != self.accepts()) {
             self.swallow_accept();
         }
-        if !self.import_open() {
+        if !self.import_open() && !self.makes_room() {
             self.import.close();
             if !self.add_open() {
                 self.add = None;

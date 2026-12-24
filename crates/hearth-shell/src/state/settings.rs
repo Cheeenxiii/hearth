@@ -576,6 +576,15 @@ pub struct SettingsScreen {
 }
 
 impl SettingsScreen {
+    /// The screen on `page`, of the Storage section.
+    pub(super) fn on_storage(page: Place) -> Self {
+        Self {
+            section: Section::Storage,
+            place: page,
+            focused: BTreeMap::new(),
+        }
+    }
+
     pub fn section(&self) -> Section {
         self.section
     }

@@ -110,6 +110,11 @@ impl FileName {
 }
 
 impl Candidate {
+    /// Whether both are the same file or folder of a drive that was read twice.
+    pub fn is_same_source(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+
     /// The title shown before the game is imported.
     pub fn title(&self) -> &str {
         &self.title
