@@ -1,8 +1,9 @@
 //! A tone of 440 Hz, for the harness to hear.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::rc::Rc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use pipewire as pw;
@@ -11,6 +12,7 @@ use pw::registry::GlobalObject;
 use pw::spa;
 use pw::spa::pod::Pod;
 use pw::spa::utils::dict::DictRef;
+use pw::stream::StreamState;
 use pw::types::ObjectType;
 
 const RATE: u32 = 48_000;
@@ -21,7 +23,11 @@ const BYTES_PER_FRAME: usize = CHANNELS * size_of::<f32>();
 const CYCLE_FRAMES: usize = 109;
 const LOUDNESS: f32 = 0.12;
 
-/// Plays the tone; returns only on a failure, or if a game can do more than play.
+/// The console removes an output that a game makes within this time.
+const OUTPUT_LIFE: Duration = Duration::from_secs(5);
+
+/// Plays the tone and tries to be an output; returns only on a failure, or if a game can do
+/// more than play.
 pub fn play() -> Result<()> {
     pw::init();
     let main_loop = pw::main_loop::MainLoopRc::new(None)?;
@@ -29,7 +35,7 @@ pub fn play() -> Result<()> {
     let core = context
         .connect_rc(None)
         .context("cannot connect to PipeWire")?;
-    let excess = Rc::new(RefCell::new(None));
+    let excess = Rc::new(RefCell::new(None::<String>));
     let registry = core
         .get_registry()
         .context("cannot list PipeWire's objects")?;
@@ -39,7 +45,7 @@ pub fn play() -> Result<()> {
             let (excess, main_loop) = (excess.clone(), main_loop.clone());
             move |object| {
                 if !is_for_games(object) {
-                    *excess.borrow_mut() = Some(format!("{object:?}"));
+                    *excess.borrow_mut() = Some(format!("it is shown {object:?}"));
                     main_loop.quit();
                 }
             }
@@ -78,15 +84,57 @@ pub fn play() -> Result<()> {
     .map_err(|error| anyhow!("cannot describe the sound: {error:?}"))?
     .0
     .into_inner();
+    let mut params = [Pod::from_bytes(&format).context("the description of the sound is not one")?];
     stream.connect(
         spa::utils::Direction::Output,
         None,
         pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS,
-        &mut [Pod::from_bytes(&format).context("the description of the sound is not one")?],
+        &mut params,
     )?;
+
+    let output = pw::stream::StreamRc::new(
+        core.clone(),
+        "output",
+        pw::properties::properties! {
+            *pw::keys::MEDIA_CLASS => "Audio/Sink",
+            "priority.session" => "100000",
+        },
+    )?;
+    let removed = Rc::new(Cell::new(false));
+    let _output_listener = output
+        .add_local_listener_with_user_data(())
+        .state_changed({
+            let removed = removed.clone();
+            move |_, (), _, state| {
+                removed.set(matches!(
+                    state,
+                    StreamState::Unconnected | StreamState::Error(_)
+                ));
+            }
+        })
+        .register()?;
+    output.connect(
+        spa::utils::Direction::Input,
+        None,
+        pw::stream::StreamFlags::MAP_BUFFERS,
+        &mut params,
+    )?;
+    let deadline = main_loop.loop_().add_timer({
+        let (excess, main_loop) = (excess.clone(), main_loop.clone());
+        move |_| {
+            if !removed.get() {
+                *excess.borrow_mut() = Some("it can be an output".to_owned());
+                main_loop.quit();
+            }
+        }
+    });
+    deadline
+        .update_timer(Some(OUTPUT_LIFE), None)
+        .into_result()
+        .context("cannot set a timer")?;
     main_loop.run();
     match excess.take() {
-        Some(object) => Err(anyhow!("a game has too much of PipeWire: {object}")),
+        Some(what) => Err(anyhow!("a game has too much of PipeWire: {what}")),
         None => Err(anyhow!("PipeWire's loop ended")),
     }
 }
