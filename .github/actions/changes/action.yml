@@ -1,8 +1,8 @@
 name: Find what a pull request changes
 description: >-
-  Tells whether a pull request changes a related file. Anything but a pull request into
-  the default branch counts as such a change: the files of a stacked one leave out what
-  its base brings.
+  Tells whether a pull request changes a related file, on its own or in the merge queue.
+  Any other run, and a pull request into another branch than the default one, counts as
+  such a change: the files of a stacked one leave out what its base brings.
 
 inputs:
   related:
@@ -27,13 +27,21 @@ runs:
         PULL_REQUEST: ${{ github.event.pull_request.number }}
         BASE: ${{ github.base_ref }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # The commit before in the queue, or the default branch for the first.
+        QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         RELATED: ${{ inputs.related }}
         UNRELATED: ${{ inputs.unrelated }}
       run: |
         related=true
-        if [ "$BASE" = "$DEFAULT_BRANCH" ]; then
+        files=
+        if [ -n "$QUEUE_BASE" ]; then
+          git fetch --quiet --depth=1 origin "$QUEUE_BASE"
+          files=$(git -c core.quotePath=false diff --name-only --no-renames "$QUEUE_BASE" "$GITHUB_SHA")
+        elif [ "$BASE" = "$DEFAULT_BRANCH" ]; then
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST/files?per_page=100" \
             --jq '.[] | .filename, .previous_filename // empty')
+        fi
+        if [ -n "$files" ]; then
           # grep exits with 1 when no line matches, and with 2 on an error.
           candidates=$(grep --invert-match --extended-regexp "$UNRELATED" <<< "$files" || test $? = 1)
           matches=$(grep --extended-regexp "$RELATED" <<< "$candidates" || test $? = 1)

@@ -1,10 +1,11 @@
-# The fast checks, on every push. What only a merge waits for is in image.yml.
+# The fast checks, on every push to a PR and again in the merge queue. What only a
+# merge waits for is in image.yml.
 name: CI
 
+# Main itself gets no run: the queue tested the very commit that it moves to.
 on:
   pull_request:
-  push:
-    branches: [main]
+  merge_group:
   # The night's run also saves the caches that the day's runs use.
   schedule:
     - cron: "17 4 * * *"
@@ -165,7 +166,7 @@ jobs:
 
   advisories:
     name: Security advisories
-    if: github.event_name != 'pull_request' && github.event_name != 'push'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

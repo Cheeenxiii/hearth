@@ -89,7 +89,7 @@ When no setting helps, the page of the game says that it runs slower than it sho
 - The image carries the programs of the measurement, one for each 3D system and one for Windows games.
 - M24 opens with a trial, on which the part for Windows games rests: WineD3D and dxvk-sarek on old GPUs, and whether Wine's Wayland driver, under Hearth's compositor, takes the offered size as the desktop's and still lets a game use a larger one.
 - A machine with two GPUs needs a choice that this record does not make. A core draws on the host's GPU ([0043](0043-cores-that-draw-with-vulkan.md)).
-- Limits on the frame rate and on power, to make less heat, belong to [#225](https://github.com/Cheeenxiii/hearth/issues/225), which can use the same measurements.
+- Limits on the frame rate and on power, to make less heat, belong to [#225](https://github.com/hearth-console/hearth/issues/225), which can use the same measurements.
 
 ## What would change it
 Measurements on real GPUs that do not predict the next start of a game; Wine ignoring the size it is offered; a standard way for a game to say what it needs.

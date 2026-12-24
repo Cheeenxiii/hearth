@@ -64,29 +64,34 @@ cargo xtask update <version>      # an update for a USB drive, for the update sc
 cargo xtask installer             # the installation medium, from the built image
 ```
 
-`main` is the unstable line, and only snapshots of it that pass every scenario are published (ADR 0033). CI has three stages:
+`main` is the unstable line, and only snapshots of it that pass every scenario are published (ADR 0033). CI has four stages:
 
 1. **Every push:** `CI`, the fast checks; for documentation, only those that read it. A PR stays a draft while it is written and reviewed.
-2. **Before the merge:** `image`, once the review is done, `CI` is green and the PR is marked ready for review, and again on each push from then on: put fixes together in one push. It runs the shell captures, and builds the image and plays the scenarios of what a player does only if the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), or is based on another PR. `main` takes a PR only with `Checks` and `Ready to merge` green on its last commit.
-3. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else is merged until the change that caused it is fixed or reverted.
+2. **Ready for review:** the shell captures of `image`, unless only documentation or tools change, once the review is done, `CI` is green and the PR is marked ready, and again on each push from then on: put fixes together in one push.
+3. **In the merge queue:** the same checks again, on `main` with the PRs ahead and this one. If the PR changes how the image is built, started, installed, updated or tested, or how the compositor drives real displays (the paths are in `image.yml`), also the image and every scenario.
+4. **On main:** every scenario, on everything merged since the last run. A failure opens an issue and stops the image from being published. Nothing else joins the queue until the change that caused it is fixed or reverted.
+
+`main` only moves through the queue. Once `Checks` and `Ready to merge` are green on the last commit of a PR, add it:
+
+```sh
+gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge-async -f merge_action=merge_queue -f sha=<last commit>
+```
+
+The answer only says that the request was received: `GET` the same address with `/<uuid>` added tells whether the PR is `enqueued`.
+
+The queue tests several PRs at once and merges them in order. One that fails leaves the queue, and those behind it are tested again without it: read the failed run, fix the branch, and add the PR again. Never cancel a run of the queue: its check would stay missing, and the queue would wait for it until its time limit.
+
+A PR that changes the boot, the partitions, updates or a scenario, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch: a failure there holds up nobody.
 
 `ARM` runs the tests of `CI` on a 64-bit ARM machine, for each ready PR that changes the code, and on `main`. No merge waits for it yet; a PR that breaks it says so, and why.
 
-Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain or the Arch snapshot, run both by hand on `main`, or every run compiles everything until the night.
+Every night, `CI` and `image` also run on `main` and save the compiled dependencies that all the other runs start from, except those of `ARM`. After a merge that changes the Rust toolchain, the Arch snapshot or a libretro core, run both by hand on `main`, or every run compiles everything until the night.
 
-Two PRs that pass alone may not compile together, so merge only on a result newer than the last merge into `main`. One of these is enough:
+While `main` fails, one PR repairs or reverts, with the label `urgent`, and nobody else pushes or adds a PR to the queue until it is in. Those already there are tested on the broken `main`, so they leave the queue if they need what it broke.
 
-- `Checks` and `Ready to merge` come from a push, or from marking the PR ready, after that merge. A re-run does not count: it tests the same merge again.
-- `Builds with main` is green on the PR's last commit, and its description names the present `main`. It runs for every ready PR into `main` each time `main` moves; for one made ready since, run the workflow by hand.
-- You merged the present `main` into the branch yourself, without pushing it, and the same two commands pass: `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo xtask translations check`.
-
-A PR that changes the boot, the partitions, updates or a scenario of the third stage, or that fixes a failed run on `main`, first runs the whole `image` workflow by hand on its branch. A new scenario joins the second stage only if no cheaper test can prove the same.
-
-While `main` fails, one PR repairs or reverts, with the label `urgent`, and nobody else pushes or merges until it is in:
-
-- It passes the same checks as any PR.
-- If one of its jobs waits for a runner, its author cancels the runs of other PRs, and notes which. Never those of `main`, unless they cannot pass.
-- Once it is merged, the cancelled runs that started before `main` broke are run again. A PR whose checks started while `main` was broken takes `main` in instead: running them again would test the same broken merge.
+- It passes the same checks as any PR. The project owner can move it to the front of the queue on GitHub's website.
+- If one of its jobs waits for a runner, its author cancels the runs of other PRs, and notes which. Never those of the queue, nor those of `main` unless they cannot pass.
+- Once it is merged, the cancelled runs are run again, and the PRs that left the queue are added again.
 
 ## Post-mortem rules
 
