@@ -4,7 +4,8 @@ A recipe says where a native game or an app is published, how to start it and
 which files the player supplies
 ([ADR 0041](../docs/adr/0041-recipes.md)). `hearth-recipe` reads the format,
 `hearth-library` the file that holds it, and `hearth-native` runs the program.
-No page of the console offers to install one yet (Developer mode and polish).
+The console installs one from a USB drive, on its page "Add"; no other origin
+offers recipes yet (Developer mode and polish).
 
 A `.hearth-recipe` file is a ZIP archive of at most 16 MiB, 64 MiB unpacked,
 that holds:

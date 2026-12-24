@@ -194,7 +194,11 @@ impl Shell {
 
     /// Bytes that games may still take where the new ones go, once known.
     pub fn free_for_games(&self) -> Option<u64> {
-        let place = self.new_games_place();
+        self.free_in(self.new_games_place())
+    }
+
+    /// Bytes that games may still take in `place`, once known.
+    pub(super) fn free_in(&self, place: GamesPlace) -> Option<u64> {
         let free = self.drives.free(place)?;
         Some(free.saturating_sub(place.reserve()))
     }
@@ -310,7 +314,7 @@ impl Shell {
             self.notify(kind, Subject::Game(game));
             return Vec::new();
         }
-        if self.import.copies_to(place) {
+        if self.import.copies_to(place) || self.transfers.write_to(place) {
             return self.ask_to_wait();
         }
         let partition = self.drives.partition(id);
@@ -446,6 +450,7 @@ impl Shell {
             self.import.place_goes();
             effects.push(Effect::ImportPlaceGone);
         }
+        effects.extend(self.look_again());
         effects
     }
 
@@ -590,6 +595,8 @@ impl Shell {
             effects.push(Effect::StoreSettings);
         }
         effects.push(Effect::ReadFreeSpace);
+        effects.extend(self.change_transfers(|transfers| transfers.drive_back(id)));
+        effects.extend(self.look_again());
         effects
     }
 

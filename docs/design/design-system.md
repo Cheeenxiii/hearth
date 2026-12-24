@@ -249,6 +249,7 @@ Phosphor, in its fill style, at `iconSize` (`iconRow` in a Row) and in the colou
 | Quick access: Power | `power` |
 | Mark of a tile whose device is off | `power` |
 | Power menu: Sleep, Restart, Power off | `moon`, `arrow-clockwise`, `power` |
+| Options of a transfer: Pause, Resume and Continue, Try again, Remove | `pause`, `play`, `arrow-clockwise`, `trash` |
 | Power menu: Home, to build | `house` |
 | Game options: Favourite, Game details, Buttons, Remove game | `star`, `info`, `game-controller`, `trash` |
 | Avatar of a profile without a known picture | `user` |

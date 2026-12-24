@@ -121,6 +121,37 @@ pub mod ffi {
         UsbDriveRow,
     }
 
+    /// What becomes of a transfer. From `TransferNeedsFiles` on, it waits for
+    /// the player.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TransferState {
+        TransferWaiting,
+        TransferWaitingForNetwork,
+        TransferCopying,
+        TransferPaused,
+        TransferInstalling,
+        TransferNeedsFiles,
+        TransferNeedsDrive,
+        TransferNeedsGamesDrive,
+        TransferDamaged,
+        TransferTooLarge,
+        TransferTooRecent,
+        TransferDriveUnreadable,
+        TransferNotPrepared,
+    }
+
+    /// An entry of the options of a transfer.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum TransferOption {
+        ResumeTransfer,
+        ContinueTransfer,
+        RetryTransfer,
+        PauseTransfer,
+        RemoveTransfer,
+    }
+
     /// The round buttons of home: those of its system row, and the current
     /// profile's.
     #[qenum]
@@ -534,6 +565,8 @@ pub mod ffi {
         ForgetDriveDialog,
         PrepareDriveDialog,
         StopImportDialog,
+        ReplaceProgramDialog,
+        RemoveTransferDialog,
         SwitchProfileDialog,
         RemoveProfileDialog,
         EraseDialog,
@@ -561,6 +594,41 @@ pub mod ffi {
         ImportDriveRemoved,
         ImportStorageFull,
         ImportHelp,
+        /// The page of a recipe.
+        ImportRecipe,
+        /// What can be supplied for one of its files.
+        ImportRecipeFile,
+    }
+
+    /// What the console has of the program of a recipe.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ProgramStanding {
+        NewProgram,
+        /// It is in the list of transfers.
+        ProgramUnderWay,
+        ProgramOnConsole,
+    }
+
+    /// Who built a program, according to its recipe.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ProgramBuild {
+        OfficialBuild,
+        RebuiltBuild,
+        ModifiedBuild,
+    }
+
+    /// Where a file that the player can supply is.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum SupplyFrom {
+        /// There is none.
+        FromNowhere,
+        /// The console has it since the program was installed.
+        FromProgram,
+        FromDrive,
+        FromGame,
     }
 
     /// Why a file was not imported.
@@ -641,14 +709,35 @@ pub mod ffi {
         ClockFailed,
         LanguageFailed,
         GamesToImport,
+        /// The program named can be installed from a drive.
+        ProgramFound,
+        ProgramsToInstall,
         NoGamesFound,
         DriveUnreadable,
         DriveRemoved,
         RemovedDuringImport,
         ImportFinished,
+        TransferAdded,
+        TransferNeedsPlayer,
+        TransferFailed,
         NotEnoughSpace,
         NothingSelected,
         GameBeyondConsole,
+        /// The page of a recipe is still reading.
+        RecipeBusy,
+        RecipeUnreadable,
+        /// The drive lacks the file named.
+        RecipeLacksDownload,
+        /// The player has yet to choose the file named.
+        RecipeLacksFile,
+        RecipeUnderWay,
+        RecipeInstalled,
+        /// The program that the console knows is a game, and this one an app, or the
+        /// other way.
+        RecipeOtherKind,
+        RecipeOpen,
+        NothingToSupply,
+        BeingInstalled,
         WaitForImport,
         ProfileNotAdded,
         ProfileNotChanged,
@@ -970,11 +1059,17 @@ pub mod ffi {
         #[qproperty(i32, settings_focus, READ = settings_focus, NOTIFY = settings_focus_changed)]
         #[qproperty(i32, settings_page_focus, READ = settings_page_focus, NOTIFY = settings_page_focus_changed)]
         #[qproperty(bool, add_open, READ = add_open, NOTIFY = add_changed)]
+        #[qproperty(i32, add_programs, READ = add_programs, NOTIFY = add_changed)]
         #[qproperty(bool, transfers_open, READ = transfers_open, NOTIFY = add_changed)]
         #[qproperty(QList_i32, add_rows, READ = add_rows, NOTIFY = add_changed)]
         #[qproperty(i32, add_focus, READ = add_focus, NOTIFY = add_changed)]
         #[qproperty(i32, add_new_games, READ = add_new_games, NOTIFY = add_changed)]
         #[qproperty(QList_QVariant, transfers, READ = transfers, NOTIFY = add_changed)]
+        #[qproperty(i32, transfer_focus, READ = transfer_focus, NOTIFY = add_changed)]
+        #[qproperty(bool, transfer_options_open, READ = transfer_options_open, NOTIFY = add_changed)]
+        #[qproperty(QMap_QString_QVariant, option_transfer, READ = option_transfer, NOTIFY = add_changed)]
+        #[qproperty(QList_i32, transfer_options, READ = transfer_options, NOTIFY = add_changed)]
+        #[qproperty(i32, transfer_option_focus, READ = transfer_option_focus, NOTIFY = add_changed)]
         #[qproperty(bool, import_open, READ = import_open, NOTIFY = import_changed)]
         #[qproperty(ImportStep, import_step, READ = import_step, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, import_drives, READ = import_drives, NOTIFY = import_changed)]
@@ -1003,6 +1098,11 @@ pub mod ffi {
         #[qproperty(i32, import_already, READ = import_already, NOTIFY = import_changed)]
         #[qproperty(i32, import_failures, READ = import_failures, NOTIFY = import_changed)]
         #[qproperty(i32, import_first_line, READ = import_first_line, NOTIFY = import_changed)]
+        #[qproperty(QList_i32, import_programs, READ = import_programs, NOTIFY = import_changed)]
+        #[qproperty(QMap_QString_QVariant, recipe, READ = recipe, NOTIFY = import_changed)]
+        #[qproperty(QList_QVariant, recipe_files, READ = recipe_files, NOTIFY = import_changed)]
+        #[qproperty(QList_QVariant, recipe_supplies, READ = recipe_supplies, NOTIFY = import_changed)]
+        #[qproperty(i32, recipe_focus, READ = recipe_focus, NOTIFY = import_changed)]
         #[qproperty(QList_QVariant, profiles, READ = profiles, NOTIFY = profiles_changed)]
         #[qproperty(i32, current_profile, READ = current_profile, NOTIFY = profiles_changed)]
         #[qproperty(bool, profiles_open, READ = profiles_open, NOTIFY = profiles_changed)]
@@ -1353,11 +1453,23 @@ pub mod ffi {
         fn add_focus(self: &ShellController) -> i32;
         /// How many new games the USB drives hold; -1 while it is not known.
         fn add_new_games(self: &ShellController) -> i32;
-        /// The transfers, each `{ title: string, games: int, cover: string, drive:
-        /// string, copied: real, total: real, remaining: int }`: `title` is empty
-        /// for several games, `drive` for a drive without a label, and `remaining`
-        /// is in seconds, -1 while it is not known.
+        /// How many programs they bring, from recipes, that the console lacks.
+        fn add_programs(self: &ShellController) -> i32;
+        /// The transfers, each `{ title: string, games: int, cover: string, origin:
+        /// string, drive: string, fromDrive: bool, state: TransferState, copied:
+        /// real, total: real, remaining: int }`: `title` is empty for several
+        /// games, `origin` for a drive, `drive` for one without a label, and
+        /// `remaining` is in seconds, -1 while it is not known.
         fn transfers(self: &ShellController) -> QList_QVariant;
+        /// A position among them; -1 while the list is closed.
+        fn transfer_focus(self: &ShellController) -> i32;
+        fn transfer_options_open(self: &ShellController) -> bool;
+        /// The transfer whose options are open, or were last, as in `transfers`.
+        fn option_transfer(self: &ShellController) -> QMap_QString_QVariant;
+        /// The entries of its options, as `TransferOption`.
+        fn transfer_options(self: &ShellController) -> QList_i32;
+        /// A position among these entries.
+        fn transfer_option_focus(self: &ShellController) -> i32;
         fn import_open(self: &ShellController) -> bool;
         fn import_step(self: &ShellController) -> ImportStep;
         fn import_drives(self: &ShellController) -> QList_QVariant;
@@ -1387,6 +1499,27 @@ pub mod ffi {
         fn import_already(self: &ShellController) -> i32;
         fn import_failures(self: &ShellController) -> i32;
         fn import_first_line(self: &ShellController) -> i32;
+        /// What the console has of the program of each recipe found on the drive, as
+        /// `ProgramStanding`.
+        fn import_programs(self: &ShellController) -> QList_i32;
+        /// The recipe whose page is open, or was last: `{ title: string, app: bool,
+        /// version: string, licence: string, build: ProgramBuild, builder: string,
+        /// publishers: string, network: bool, drives: bool, playerName: bool, bytes:
+        /// real, installed: bool, updates: bool, older: bool, refusal: NoticeKind,
+        /// refusalName: string, said: string, choosing: string }`. `licence` is empty
+        /// for several, `refusal` is -1 when the program can be installed, and
+        /// `choosing` is the label of the file whose list is open.
+        fn recipe(self: &ShellController) -> QMap_QString_QVariant;
+        /// The files that the player supplies: `{ label: string, name: string,
+        /// optional: bool, offered: bool }`. `name` is empty until one is chosen, and
+        /// `offered` tells whether there is any to choose.
+        fn recipe_files(self: &ShellController) -> QList_QVariant;
+        /// What can be supplied for the file whose list is open: `{ name: string, from:
+        /// SupplyFrom, game: string, checked: bool }`.
+        fn recipe_supplies(self: &ShellController) -> QList_QVariant;
+        /// On the page 0 for the button and then the files, or a position in the list
+        /// that is open.
+        fn recipe_focus(self: &ShellController) -> i32;
         /// The profiles, oldest first, each `{ number: int, name: string, avatar:
         /// string }`: `number` is that of a default name, 0 for a `name` the
         /// player chose; `avatar` names its picture, for `avatarSource`, and is
@@ -1954,9 +2087,19 @@ pub mod ffi {
         /// Whether the console runs a game found on the drive, as far as is known.
         #[qinvokable]
         fn found_runs(self: &ShellController, found: i32) -> bool;
-        /// Whether the drive holds a cover for a game found on it.
+        /// The address of the cover of a game found on the drive; empty
+        /// without one.
         #[qinvokable]
-        fn found_has_cover(self: &ShellController, found: i32) -> bool;
+        fn found_cover(self: &ShellController, found: i32) -> QString;
+        /// The title of the program of a recipe found on the drive.
+        #[qinvokable]
+        fn program_title(self: &ShellController, found: i32) -> QString;
+        /// The bytes of its downloads.
+        #[qinvokable]
+        fn program_bytes(self: &ShellController, found: i32) -> f64;
+        /// The address of its cover; empty without one.
+        #[qinvokable]
+        fn program_cover(self: &ShellController, found: i32) -> QString;
         /// The name of a file that was not imported.
         #[qinvokable]
         fn failure_name(self: &ShellController, failure: i32) -> QString;

@@ -12,23 +12,23 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_io::Timer;
 use futures_util::StreamExt as _;
 use futures_util::future::{self, Either};
 use hearth_games::{GameId, SystemId};
 use hearth_library::{
-    DriveContents, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library, Place,
+    DriveContents, FoundRecipe, Game, ImportEvent, ImportReport, Interrupt, Interruption, Library,
+    Place,
 };
 use tracing::{error, info, warn};
 
 use crate::drives::DriveId;
 use crate::io_priority;
+use crate::recipes::Subject;
 use crate::state::{Input, ScanId};
-
-/// Between two reports of how far a scan or an import is.
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+use crate::throttle::{PROGRESS_INTERVAL, Throttle};
 
 /// Between two looks at the free space, which saves take too.
 const FREE_SPACE_INTERVAL: Duration = Duration::from_secs(60);
@@ -38,6 +38,12 @@ const FREE_SPACE_INTERVAL: Duration = Duration::from_secs(60);
 pub struct Found {
     pub scan: ScanId,
     pub contents: DriveContents,
+}
+
+impl Found {
+    pub fn holds_something(&self) -> bool {
+        !self.contents.games.is_empty() || !self.contents.recipes.is_empty()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +120,11 @@ pub enum Report {
 pub struct Finds(Arc<Mutex<BTreeMap<DriveId, Arc<Found>>>>);
 
 impl Finds {
+    #[cfg(test)]
+    pub(crate) fn of(drives: impl IntoIterator<Item = (DriveId, Arc<Found>)>) -> Self {
+        Self(Arc::new(Mutex::new(drives.into_iter().collect())))
+    }
+
     fn lock(&self) -> MutexGuard<'_, BTreeMap<DriveId, Arc<Found>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -122,28 +133,43 @@ impl Finds {
     /// `scan`; none without one, or once another scan replaced that one.
     /// Reads the drive.
     pub fn cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
-        let found = self
-            .lock()
+        self.scanned(scan)?.contents.games.get(index)?.read_cover()
+    }
+
+    /// The image file of the cover of the recipe at `index` in the scan `scan`,
+    /// as that of a game.
+    pub fn recipe_cover(&self, scan: ScanId, index: usize) -> Option<Vec<u8>> {
+        self.scanned(scan)?
+            .contents
+            .recipes
+            .get(index)?
+            .read_cover()
+    }
+
+    /// Whether the drive of this scan is still connected, and was not read again.
+    pub fn has(&self, scan: ScanId) -> bool {
+        self.scanned(scan).is_some()
+    }
+
+    /// The recipe that a transfer asks for, on the connected drive that brings the most of
+    /// what it needs.
+    pub fn recipe(&self, subject: &Subject) -> Option<(ScanId, FoundRecipe)> {
+        let finds = self.lock();
+        let recipes = finds.values().flat_map(|found| {
+            let recipes = found.contents.recipes.iter();
+            recipes.map(|recipe| (found.scan, recipe))
+        });
+        recipes
+            .filter(|(_, recipe)| subject.is_in(recipe))
+            .max_by_key(|(_, recipe)| recipe.brings(&subject.files))
+            .map(|(scan, recipe)| (scan, recipe.clone()))
+    }
+
+    fn scanned(&self, scan: ScanId) -> Option<Arc<Found>> {
+        self.lock()
             .values()
             .find(|found| found.scan == scan)
-            .cloned()?;
-        found.contents.games.get(index)?.read_cover()
-    }
-}
-
-/// Reports at most once per [`PROGRESS_INTERVAL`].
-#[derive(Default)]
-struct Throttle(Option<Instant>);
-
-impl Throttle {
-    fn ready(&mut self) -> bool {
-        let ready = self
-            .0
-            .is_none_or(|last| last.elapsed() >= PROGRESS_INTERVAL);
-        if ready {
-            self.0 = Some(Instant::now());
-        }
-        ready
+            .cloned()
     }
 }
 
@@ -282,7 +308,7 @@ where
         let spawned = thread::Builder::new()
             .name("drive scan".into())
             .spawn(move || {
-                let mut throttle = Throttle::default();
+                let mut throttle = Throttle::new(PROGRESS_INTERVAL);
                 let scanned = library.scan(&mounts, &systems, &interrupt, |files| {
                     if throttle.ready() {
                         report(Input::Import(Report::Checked { drive, scan, files }));
@@ -343,7 +369,7 @@ where
                 .into_iter()
                 .filter_map(|game| found.contents.games.get(game).cloned())
                 .collect();
-            let mut throttle = Throttle::default();
+            let mut throttle = Throttle::new(PROGRESS_INTERVAL);
             let finished = library.import(&candidates, place, &interrupt, |event| {
                 let event = match event {
                     ImportEvent::Copying { index, .. } => Report::Copying { index },
@@ -406,6 +432,7 @@ pub(crate) mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
+    use std::time::Duration;
 
     use hearth_library::ImportEnd;
 

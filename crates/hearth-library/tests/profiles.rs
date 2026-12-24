@@ -746,17 +746,21 @@ fn a_removal_in_the_database_of_a_newer_version_is_left_to_it() -> TestResult {
     let set_version = |database: &Path, version: i64| {
         rusqlite::Connection::open(database)?.pragma_update(None, "user_version", version)
     };
+    let mut current = 0;
     let mut console = Console::new(&["a"])?;
     let (ada, grace) = (console.profile("Ada")?, console.profile("Grace")?);
     console.save(&grace, "a", b"save")?;
     console = console.reopen_after(|database| {
-        set_version(database, 5)?;
+        current =
+            rusqlite::Connection::open(database)?
+                .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        set_version(database, 99)?;
         flip_flag(database, &grace, 0, 1)
     })?;
     assert_eq!(console.names()?, [chosen("Ada")]);
     assert!(console.save_dir(&grace, "a").join("save.0").exists());
 
-    console = console.reopen_after(|database| Ok(set_version(database, 4)?))?;
+    console = console.reopen_after(|database| Ok(set_version(database, current)?))?;
     assert_eq!(console.names()?, [chosen("Ada"), chosen("Grace")]);
     assert_eq!(console.current()?, Some(ada));
     assert_eq!(console.saves()?.len(), 1);

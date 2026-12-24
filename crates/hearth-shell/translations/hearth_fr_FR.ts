@@ -73,6 +73,10 @@
         <source>Choose where your games come from.</source>
         <translation>Choisissez d’où viennent vos jeux.</translation>
     </message>
+    <message>
+        <source>You can go back home and play while games are added.</source>
+        <translation>Vous pouvez revenir à l’accueil et jouer pendant l’ajout des jeux.</translation>
+    </message>
 </context>
 <context>
     <name>AvatarGrid</name>
@@ -715,17 +719,9 @@
         <translation>Dernière partie&#xa0;: %1</translation>
     </message>
     <message>
-        <source>Choose</source>
-        <translation>Choisir</translation>
-    </message>
-    <message>
         <source>Buttons</source>
         <extracomment>Where the buttons of a game are on the controller.</extracomment>
         <translation>Boutons</translation>
-    </message>
-    <message>
-        <source>Back</source>
-        <translation>Retour</translation>
     </message>
     <message>
         <source>Can&apos;t run on this console</source>
@@ -798,6 +794,11 @@
         <source>Not enough space</source>
         <translation>Pas assez d’espace</translation>
     </message>
+    <message>
+        <source>Being added</source>
+        <extracomment>The state of a program in the list of a drive: its installation has begun, or waits for its turn.</extracomment>
+        <translation>En cours d’ajout</translation>
+    </message>
     <message numerus="yes">
         <source>Import %Ln games · %1</source>
         <extracomment>%1 is the size of the games, such as &quot;1.3 GB&quot;.</extracomment>
@@ -813,6 +814,11 @@
     <message>
         <source>On the drive</source>
         <translation>Sur la clé</translation>
+    </message>
+    <message>
+        <source>Games and apps to install</source>
+        <extracomment>Over the games and apps that a USB drive brings and that are installed one by one.</extracomment>
+        <translation>Jeux et applis à installer</translation>
     </message>
     <message>
         <source>Already on the console</source>
@@ -910,6 +916,10 @@
         <translation>Choisissez une clé USB</translation>
     </message>
     <message>
+        <source>Games and apps to install</source>
+        <translation>Jeux et applis à installer</translation>
+    </message>
+    <message>
         <source>No new games</source>
         <translation>Aucun nouveau jeu</translation>
     </message>
@@ -962,6 +972,15 @@
     <message>
         <source>Several USB drives are connected.</source>
         <translation>Plusieurs clés USB sont branchées.</translation>
+    </message>
+    <message>
+        <source>On the USB drive “%1”. Choose what to add to the console.</source>
+        <extracomment>%1 is the name of the USB drive.</extracomment>
+        <translation>Sur la clé USB «&#xa0;%1&#xa0;». Choisissez ce qu’il faut ajouter à la console.</translation>
+    </message>
+    <message>
+        <source>Choose what to add to the console from the USB drive.</source>
+        <translation>Choisissez ce qu’il faut ajouter à la console depuis la clé USB.</translation>
     </message>
     <message>
         <source>Free space after import: %1</source>
@@ -1326,6 +1345,17 @@
     </message>
 </context>
 <context>
+    <name>OptionsPanel</name>
+    <message>
+        <source>Back</source>
+        <translation>Retour</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+</context>
+<context>
     <name>PairingStage</name>
     <message>
         <source>Back</source>
@@ -1592,6 +1622,111 @@
     </message>
 </context>
 <context>
+    <name>RecipePage</name>
+    <message>
+        <source>Update</source>
+        <extracomment>A button: installs a newer version of a program, in place of the one on the console.</extracomment>
+        <translation>Mettre à jour</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choisir</translation>
+    </message>
+    <message>
+        <source>App · version %1</source>
+        <extracomment>%1 is the version of an app, as its makers write it.</extracomment>
+        <translation>Appli · version %1</translation>
+    </message>
+    <message>
+        <source>Game · version %1</source>
+        <extracomment>%1 is the version of a game, as its makers write it.</extracomment>
+        <translation>Jeu · version %1</translation>
+    </message>
+    <message>
+        <source>The console has a newer version.</source>
+        <translation>La console a une version plus récente.</translation>
+    </message>
+    <message>
+        <source>Uses the network.</source>
+        <translation>Utilise le réseau.</translation>
+    </message>
+    <message>
+        <source>Can read everything on the USB drives you connect.</source>
+        <translation>Peut lire tout le contenu des clés USB que vous branchez.</translation>
+    </message>
+    <message>
+        <source>Receives the name of your profile.</source>
+        <translation>Reçoit le nom de votre profil.</translation>
+    </message>
+    <message>
+        <source>Licence: %1</source>
+        <extracomment>%1 is the name of a licence, such as &quot;GPL-3.0-or-later&quot;.</extracomment>
+        <translation>Licence&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Several licences</source>
+        <translation>Plusieurs licences</translation>
+    </message>
+    <message>
+        <source>Built by %1, not by the project that makes it.</source>
+        <extracomment>%1 is the name of who built a program that others wrote.</extracomment>
+        <translation>Construit par %1, et non par le projet qui en est l’auteur.</translation>
+    </message>
+    <message>
+        <source>Changed and built by %1, not by the project that makes it.</source>
+        <extracomment>%1 is the name of who changed and built a program that others wrote.</extracomment>
+        <translation>Modifié et construit par %1, et non par le projet qui en est l’auteur.</translation>
+    </message>
+    <message>
+        <source>Some of its parts are published by %1.</source>
+        <extracomment>%1 names one or several publishers.</extracomment>
+        <translation>Certains de ses éléments sont publiés par %1.</translation>
+    </message>
+    <message>
+        <source>Not found</source>
+        <translation>Introuvable</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <extracomment>Nothing is chosen for a file, which can be left out, or which must be chosen.
+----------
+Leaves out a file that a program can do without.</extracomment>
+        <translation>Aucun</translation>
+    </message>
+    <message>
+        <source>To choose</source>
+        <translation>À choisir</translation>
+    </message>
+    <message>
+        <source>The one already used</source>
+        <extracomment>The copy of a file that the version of a program on the console uses.</extracomment>
+        <translation>Celui déjà utilisé</translation>
+    </message>
+    <message>
+        <source>On the console</source>
+        <translation>Sur la console</translation>
+    </message>
+    <message>
+        <source>Choose what %1 will use.</source>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
+        <translation>Choisissez ce que %1 utilisera.</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <extracomment>%1 is a button, &quot;Install&quot; or &quot;Update&quot;, and %2 the size of the program.</extracomment>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Your files</source>
+        <extracomment>Over the files that a program needs and that the player owns.</extracomment>
+        <translation>Vos fichiers</translation>
+    </message>
+</context>
+<context>
     <name>RemoveGameDialog</name>
     <message>
         <source>Remove</source>
@@ -1627,6 +1762,68 @@
         <source>Delete %1?</source>
         <extracomment>%1 is the name of a profile.</extracomment>
         <translation>Supprimer %1&#xa0;?</translation>
+    </message>
+</context>
+<context>
+    <name>RemoveTransferDialog</name>
+    <message>
+        <source>Remove</source>
+        <translation>Retirer</translation>
+    </message>
+    <message>
+        <source>Stop adding %1?</source>
+        <extracomment>%1 is the title of a game or an app being downloaded.</extracomment>
+        <translation>Arrêter l’ajout de %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>What was downloaded is deleted.</source>
+        <translation>Ce qui a été téléchargé sera supprimé.</translation>
+    </message>
+</context>
+<context>
+    <name>ReplaceProgramDialog</name>
+    <message>
+        <source>Update</source>
+        <extracomment>A button: installs a newer version of a program, in place of the one on the console.</extracomment>
+        <translation>Mettre à jour</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Update %1?</source>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
+        <translation>Mettre à jour %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Install %1?</source>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
+        <translation>Installer %1&#xa0;?</translation>
+    </message>
+    <message>
+        <source>The console kept its data from before. What this drive installs will have it.</source>
+        <translation>La console a gardé ses anciennes données. Ce que cette clé installe les utilisera.</translation>
+    </message>
+    <message>
+        <source>The console kept its saves from before. What this drive installs will have them.</source>
+        <translation>La console a gardé ses anciennes sauvegardes. Ce que cette clé installe les utilisera.</translation>
+    </message>
+    <message>
+        <source>This version is older than the one on the console, and takes its place.</source>
+        <translation>Cette version est plus ancienne que celle de la console, et prendra sa place.</translation>
+    </message>
+    <message>
+        <source>It takes the place of the version on the console.</source>
+        <translation>Elle prendra la place de la version de la console.</translation>
+    </message>
+    <message>
+        <source>It will have its data.</source>
+        <translation>Elle en gardera les données.</translation>
+    </message>
+    <message>
+        <source>It will have its saves.</source>
+        <translation>Elle en gardera les sauvegardes.</translation>
     </message>
 </context>
 <context>
@@ -2183,6 +2380,19 @@
         <extracomment>A length of time under an hour, in minutes: &quot;47 min&quot;.</extracomment>
         <translation>%1&#xa0;min</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln to install</source>
+        <extracomment>Games and apps on a USB drive that the console can install.</extracomment>
+        <translation>
+            <numerusform>%Ln à installer</numerusform>
+            <numerusform>%Ln à installer</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Needs the drive where it goes</source>
+        <extracomment>The drive that keeps games, where a transfer goes.</extracomment>
+        <translation>Disque de destination requis</translation>
+    </message>
     <message>
         <source>External</source>
         <extracomment>The screens in use: the external display alone.</extracomment>
@@ -2197,6 +2407,57 @@
         <source>Both</source>
         <extracomment>The screens in use: the external display and the console&apos;s own.</extracomment>
         <translation>Les deux</translation>
+    </message>
+    <message>
+        <source>USB drive connected · %1</source>
+        <extracomment>%1 is the title of a game or an app that the USB drive installs.
+----------
+%1 counts games and apps, such as &quot;3 to install&quot;.</extracomment>
+        <translation>Clé USB branchée · %1</translation>
+    </message>
+    <message>
+        <source>The USB drive is being read</source>
+        <translation>La clé USB est en cours de lecture</translation>
+    </message>
+    <message>
+        <source>The USB drive can&apos;t be read</source>
+        <translation>La clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>The USB drive lacks the file %1</source>
+        <extracomment>%1 is the name of a file that must be on the USB drive.</extracomment>
+        <translation>Il manque le fichier %1 sur la clé USB</translation>
+    </message>
+    <message>
+        <source>A file is missing: %1</source>
+        <extracomment>%1 describes a file that the player owns, such as &quot;Your copy of the game&quot;.</extracomment>
+        <translation>Il manque un fichier&#xa0;: %1</translation>
+    </message>
+    <message>
+        <source>Already in the transfers</source>
+        <translation>Déjà dans les transferts</translation>
+    </message>
+    <message>
+        <source>Already on the console</source>
+        <translation>Déjà sur la console</translation>
+    </message>
+    <message>
+        <source>It can&apos;t replace what the console has under the same name</source>
+        <extracomment>An app cannot take the place of a game, nor a game that of an app.</extracomment>
+        <translation>Ne peut pas remplacer ce que la console a sous le même nom</translation>
+    </message>
+    <message>
+        <source>Close it before you replace it</source>
+        <translation>Fermez-le avant de le remplacer</translation>
+    </message>
+    <message>
+        <source>There is no such file on the USB drive or the console</source>
+        <translation>Aucun fichier de ce type sur la clé USB ni sur la console</translation>
+    </message>
+    <message>
+        <source>%1 is being updated</source>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
+        <translation>%1 est en cours de mise à jour</translation>
     </message>
     <message>
         <source>%1 stopped unexpectedly, and your last save is safe</source>
@@ -3068,6 +3329,65 @@
         <source>Storage full: remove games in Settings to free space</source>
         <translation>Stockage plein&#xa0;: supprimez des jeux dans Paramètres pour libérer de l’espace</translation>
     </message>
+    <message>
+        <source>USB drive “%1”</source>
+        <extracomment>Where a transfer comes from: %1 is the name of the USB drive.</extracomment>
+        <translation>Clé USB «&#xa0;%1&#xa0;»</translation>
+    </message>
+    <message>
+        <source>USB drive</source>
+        <translation>Clé USB</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <extracomment>A download that waits for the one before it.</extracomment>
+        <translation>En attente</translation>
+    </message>
+    <message>
+        <source>Waiting for the network</source>
+        <translation>En attente du réseau</translation>
+    </message>
+    <message>
+        <source>Paused · %1</source>
+        <extracomment>A download that the player paused; %1 is the percentage done.</extracomment>
+        <translation>En pause · %1</translation>
+    </message>
+    <message>
+        <source>Installing</source>
+        <translation>Installation</translation>
+    </message>
+    <message>
+        <source>Needs other files</source>
+        <extracomment>Another set of files than those that the player chose is needed to go on.</extracomment>
+        <translation>Autres fichiers requis</translation>
+    </message>
+    <message>
+        <source>Needs the drive it was asked from</source>
+        <translation>Clé USB d’origine requise</translation>
+    </message>
+    <message>
+        <source>The drive can&apos;t be read</source>
+        <translation>La clé USB est illisible</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t be prepared</source>
+        <translation>Préparation impossible</translation>
+    </message>
+    <message>
+        <source>%1 was added</source>
+        <extracomment>%1 is the title of a game or an app that was downloaded: it is on the console.</extracomment>
+        <translation>%1&#xa0;: ajout terminé</translation>
+    </message>
+    <message>
+        <source>%1 needs you to continue</source>
+        <extracomment>%1 is the title of a game or an app whose installation waits for the player.</extracomment>
+        <translation>%1&#xa0;: votre aide est nécessaire</translation>
+    </message>
+    <message>
+        <source>%1 couldn&apos;t be added</source>
+        <extracomment>%1 is the title of a game or an app.</extracomment>
+        <translation>%1&#xa0;: ajout impossible</translation>
+    </message>
 </context>
 <context>
     <name>TextEntryScreen</name>
@@ -3091,15 +3411,27 @@
     </message>
 </context>
 <context>
-    <name>TransferRow</name>
+    <name>TransferOptions</name>
     <message>
-        <source>USB drive “%1”</source>
-        <extracomment>Where a transfer comes from: %1 is the name of the USB drive.</extracomment>
-        <translation>Clé USB «&#xa0;%1&#xa0;»</translation>
+        <source>Pause</source>
+        <translation>Mettre en pause</translation>
     </message>
     <message>
-        <source>USB drive</source>
-        <translation>Clé USB</translation>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <extracomment>Takes a transfer off the list.</extracomment>
+        <translation>Retirer</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Continuer</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Reprendre</translation>
     </message>
 </context>
 <context>

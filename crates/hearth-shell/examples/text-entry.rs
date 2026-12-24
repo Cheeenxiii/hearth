@@ -16,7 +16,7 @@ use hearth_library::{Profile, ProfileName};
 use hearth_shell::audio;
 use hearth_shell::bridge::host::Host;
 use hearth_shell::controller::{Services, ShellController};
-use hearth_shell::importer::Finds;
+use hearth_shell::covers::Covers;
 use hearth_shell::input::now_ms;
 use hearth_shell::language::Language;
 use hearth_shell::library::Library;
@@ -114,6 +114,7 @@ fn main() -> anyhow::Result<()> {
     let (clock, _clock_commands) = async_channel::unbounded();
     let (importer, _imports) = async_channel::unbounded();
     let (storage, _storage_commands) = async_channel::unbounded();
+    let (transfers, _transfers) = async_channel::unbounded();
     let (updates, _update_commands) = async_channel::unbounded();
     let (installer, _disks) = async_channel::unbounded();
     let (bluetooth, _bluetooth_commands) = async_channel::unbounded();
@@ -129,6 +130,8 @@ fn main() -> anyhow::Result<()> {
         clock,
         importer,
         storage,
+        transfers,
+        recipes: async_channel::unbounded().0,
         updates,
         installer,
         bluetooth,
@@ -138,7 +141,7 @@ fn main() -> anyhow::Result<()> {
     hearth_shell::bridge::init();
     let mut app = QGuiApplication::new();
     let controller = ShellController::create(shell, services, AVATARS.into());
-    let mut host = Host::bind(controller, Finds::default())?;
+    let mut host = Host::bind(controller, Covers::default())?;
     host.load()?;
     // The state is past its first screen already: only the views are left to
     // load.

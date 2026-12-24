@@ -1,4 +1,4 @@
-//! The save of the test ROM, or of the Windows test game, exported from the guest as it
+//! The save of the test ROM, or of the Windows or native test game, exported from the guest as it
 //! powers off. It proves what the journal cannot: that the game ran, that the gamepad reached
 //! it, and that the save was written.
 
@@ -24,7 +24,7 @@ const PRESSES: usize = 12;
 pub const RECORDING_SECONDS: u32 = 27;
 const RECORDING_PRESSES: u32 = 42;
 
-/// Ticks of `tests/windows/game.c`, which adds a byte to `played` at each.
+/// Ticks of `tests/windows/game.c` and `tests/program`, which add a byte to `played` at each.
 const TICKS_PER_SECOND: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,9 +62,28 @@ impl Save {
     /// Reads the save of the Windows test game, the one game under `saves`.
     fn read_windows(saves: &Path) -> Result<Self> {
         let game = one_game(saves)?;
+        Self::read_lengths(
+            &hearth_test_save::installed_windows_picture(&game),
+            &hearth_test_save::windows_data(&game, "played"),
+            &hearth_test_save::windows_data(&game, "presses"),
+        )
+    }
+
+    /// Reads the save that the native test game left in `game`, its save directory.
+    pub fn read_native(game: &Path) -> Result<Self> {
+        let home = game.join("home");
+        Self::read_lengths(
+            &game.join("program/picture"),
+            &home.join("played"),
+            &home.join("presses"),
+        )
+    }
+
+    /// Reads the save of a test game that adds a byte to the file of what it counts.
+    fn read_lengths(boots: &Path, played: &Path, presses: &Path) -> Result<Self> {
         // The game creates each file with its first byte.
-        let length = |path: PathBuf| -> Result<u32> {
-            match fs::metadata(&path) {
+        let length = |path: &Path| -> Result<u32> {
+            match fs::metadata(path) {
                 Ok(metadata) => Ok(u32::try_from(metadata.len())?),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(0),
                 Err(error) => {
@@ -73,9 +92,9 @@ impl Save {
             }
         };
         Ok(Self {
-            boots: length(hearth_test_save::installed_windows_picture(&game))?,
-            seconds: length(hearth_test_save::windows_data(&game, "played"))? / TICKS_PER_SECOND,
-            presses: length(hearth_test_save::windows_data(&game, "presses"))?,
+            boots: length(boots)?,
+            seconds: length(played)? / TICKS_PER_SECOND,
+            presses: length(presses)?,
         })
     }
 

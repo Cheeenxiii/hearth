@@ -1,0 +1,102 @@
+//! A tone of 440 Hz, for the harness to hear.
+
+use std::io::Cursor;
+
+use anyhow::{Context, Result, anyhow};
+use pipewire as pw;
+use pw::spa;
+use pw::spa::pod::Pod;
+
+const RATE: u32 = 48_000;
+const CHANNELS: usize = 2;
+const BYTES_PER_FRAME: usize = CHANNELS * size_of::<f32>();
+
+/// A square wave of 109 samples.
+const CYCLE_FRAMES: usize = 109;
+const LOUDNESS: f32 = 0.12;
+
+/// Plays the tone; returns only on a failure.
+pub fn play() -> Result<()> {
+    pw::init();
+    let main_loop = pw::main_loop::MainLoopRc::new(None)?;
+    let context = pw::context::ContextRc::new(&main_loop, None)?;
+    let core = context
+        .connect_rc(None)
+        .context("cannot connect to PipeWire")?;
+    let stream = pw::stream::StreamRc::new(
+        core,
+        "tone",
+        pw::properties::properties! {
+            *pw::keys::MEDIA_TYPE => "Audio",
+            *pw::keys::MEDIA_CATEGORY => "Playback",
+            *pw::keys::MEDIA_ROLE => "Game",
+        },
+    )?;
+    let _listener = stream
+        .add_local_listener_with_user_data(0)
+        .process(fill)
+        .register()?;
+
+    let mut info = spa::param::audio::AudioInfoRaw::new();
+    info.set_format(spa::param::audio::AudioFormat::F32LE);
+    info.set_rate(RATE);
+    info.set_channels(CHANNELS as u32);
+    let mut position = [0; spa::param::audio::MAX_CHANNELS];
+    position[0] = spa::sys::SPA_AUDIO_CHANNEL_FL;
+    position[1] = spa::sys::SPA_AUDIO_CHANNEL_FR;
+    info.set_position(position);
+    let format = spa::pod::serialize::PodSerializer::serialize(
+        Cursor::new(Vec::new()),
+        &spa::pod::Value::Object(spa::pod::Object {
+            type_: spa::sys::SPA_TYPE_OBJECT_Format,
+            id: spa::sys::SPA_PARAM_EnumFormat,
+            properties: info.into(),
+        }),
+    )
+    .map_err(|error| anyhow!("cannot describe the sound: {error:?}"))?
+    .0
+    .into_inner();
+    stream.connect(
+        spa::utils::Direction::Output,
+        None,
+        pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS,
+        &mut [Pod::from_bytes(&format).context("the description of the sound is not one")?],
+    )?;
+    main_loop.run();
+    Err(anyhow!("PipeWire's loop ended"))
+}
+
+/// Writes the frames that follow the first `played` ones.
+fn fill(stream: &pw::stream::Stream, played: &mut usize) {
+    let Some(mut buffer) = stream.dequeue_buffer() else {
+        return;
+    };
+    let requested = usize::try_from(buffer.requested()).unwrap_or(usize::MAX);
+    let Some(data) = buffer.datas_mut().first_mut() else {
+        return;
+    };
+    let mut written = 0;
+    if let Some(bytes) = data.data() {
+        let wanted = if requested == 0 {
+            usize::MAX
+        } else {
+            requested
+        };
+        for frame in bytes.chunks_exact_mut(BYTES_PER_FRAME).take(wanted) {
+            let sample = if *played % CYCLE_FRAMES < CYCLE_FRAMES / 2 {
+                LOUDNESS
+            } else {
+                -LOUDNESS
+            };
+            for channel in frame.chunks_exact_mut(size_of::<f32>()) {
+                channel.copy_from_slice(&sample.to_le_bytes());
+            }
+            *played += 1;
+            written += BYTES_PER_FRAME;
+        }
+    }
+    let chunk = data.chunk_mut();
+    *chunk.offset_mut() = 0;
+    *chunk.stride_mut() = BYTES_PER_FRAME as _;
+    *chunk.size_mut() = written as _;
+}

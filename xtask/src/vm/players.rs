@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use hearth_library::{DISC_READER, Library, ProfileName};
 
 use super::save::{RECORDING_SECONDS, Save};
+use super::scenario::Scenario;
 
 /// The players in the order of their profiles: the name that the gamepad or the finger typed,
 /// and the times each started the game and played the recording. The first also played last.
@@ -17,9 +18,9 @@ const PLAYERS: [(&str, u32); 2] = [("Ada", 2), ("Zoe", 1)];
 /// starts of the game, and a slow virtual machine, in which the game runs late.
 const PLAY_TIME_MARGIN: Duration = Duration::from_secs(10);
 
-/// Checks the saves and the library in `data`, a copy of the player's data, and returns the
-/// seconds the game ran.
-pub fn check(data: &Path) -> Result<u32> {
+/// Checks the saves and the library that `scenario` left in `data`, a copy of the player's data,
+/// and returns the seconds the game ran.
+pub fn check(scenario: Scenario, data: &Path) -> Result<u32> {
     // The catalog only names games on their way in.
     let library = Library::open(data, &data.join("catalog"), Path::new(DISC_READER))
         .context("failed to open the exported library")?;
@@ -42,7 +43,10 @@ pub fn check(data: &Path) -> Result<u32> {
             .join("saves")
             .join(profile.id.to_string())
             .join(game.id.to_string());
-        let save = Save::read(&save_dir)?;
+        let save = match scenario {
+            Scenario::NativeGame => Save::read_native(&save_dir)?,
+            _ => Save::read(&save_dir)?,
+        };
         save.check(starts, starts * RECORDING_SECONDS)
             .with_context(|| format!("the save of {name}"))?;
         let history = library.history(&profile.id)?;

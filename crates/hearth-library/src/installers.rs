@@ -178,7 +178,10 @@ impl Library {
         let Some(runner) = &self.installers else {
             return Err(Failure::Skip(Reason::NotInstalled));
         };
-        self.make_room(root, candidate.size())?;
+        self.make_room(
+            root,
+            candidate.size().saturating_add(self.promised(root.place)?),
+        )?;
         let source = candidate.path();
         let paths: Vec<_> = candidate
             .files

@@ -26,6 +26,10 @@ Item {
     //: %L1 is how many of the %Ln games are on the console.
     readonly property string partlyImported: qsTr("%L1 of %Ln games were imported.", "", shell.importGames).arg(shell.importImported)
 
+    // The page of a recipe, or the list of what can be supplied for one of its
+    // files, which show over the step.
+    readonly property bool onRecipe: [Shell.ImportRecipe, Shell.ImportRecipeFile].includes(step)
+
     //: Closes a screen that has nothing more to do.
     readonly property string finish: qsTr("OK")
     readonly property var hints: {
@@ -63,12 +67,17 @@ Item {
         case Shell.ImportSeveralDrives:
             return accept(qsTr("Choose"));
         case Shell.ImportChoose:
+            if (shell.importFocus >= shell.importFound)
+                return accept(qsTr("Choose"));
             if (shell.importFocus < 0)
                 return accept(shell.importSelected > 0 ? qsTr("Import %Ln games", "", shell.importSelected) : qsTr("Import games"));
             //: Whether the focused game is among those to import.
             return accept(shell.importIncluded[shell.importFocus] ? qsTr("Exclude") : qsTr("Include"));
         case Shell.ImportCopy:
             return accept(qsTr("Stop importing"));
+        case Shell.ImportRecipe:
+        case Shell.ImportRecipeFile:
+            return accept(recipePage.acceptHint);
         default:
             return [back];
         }
@@ -99,6 +108,8 @@ Item {
         case Shell.ImportSeveralDrives:
             return qsTr("Choose a USB drive");
         case Shell.ImportChoose:
+            if (shell.importFound === 0)
+                return qsTr("Games and apps to install");
             return shell.importNew === 0 ? qsTr("No new games") : qsTr("%Ln new games", "", shell.importNew);
         case Shell.ImportCopy:
             return qsTr("Importing games");
@@ -129,6 +140,9 @@ Item {
             return qsTr("Several USB drives are connected.");
         case Shell.ImportChoose:
             {
+                if (shell.importFound === 0)
+                    //: %1 is the name of the USB drive.
+                    return shell.importDrive !== "" ? qsTr("On the USB drive “%1”. Choose what to add to the console.").arg(shell.importDrive) : qsTr("Choose what to add to the console from the USB drive.");
                 //: %1 is the name of the USB drive.
                 const choose = shell.importDrive !== "" ? qsTr("On the USB drive “%1”. Choose the games to import.").arg(shell.importDrive) : qsTr("Choose the games to import from the USB drive.");
                 const known = shell.importFreeBytes >= 0 && shell.importFits;
@@ -156,7 +170,7 @@ Item {
         id: stage
 
         anchors.fill: parent
-        visible: root.step !== Shell.ImportHelp
+        visible: root.step !== Shell.ImportHelp && !root.onRecipe
         shell: root.shell
         metrics: root.metrics
         active: root.active && visible
@@ -174,7 +188,7 @@ Item {
         }
         action: root.needsDrive ? qsTr("How to prepare the drive") : root.ended && !root.listsEnd && !root.makesRoom ? root.finish : ""
         actionFocused: root.showsFocus
-        step: root.step === Shell.ImportChoose ? 1 : root.step === Shell.ImportCopy ? 2 : root.step === Shell.ImportDone ? 3 : 0
+        step: root.step === Shell.ImportChoose && root.shell.importFound > 0 ? 1 : root.step === Shell.ImportCopy ? 2 : root.step === Shell.ImportDone ? 3 : 0
 
         Loader {
             anchors.fill: parent
@@ -204,6 +218,17 @@ Item {
         visible: root.step === Shell.ImportHelp
         shell: root.shell
         metrics: root.metrics
+        active: root.active && visible
+    }
+
+    RecipePage {
+        id: recipePage
+
+        anchors.fill: parent
+        visible: root.onRecipe
+        shell: root.shell
+        metrics: root.metrics
+        showsFocus: root.showsFocus
         active: root.active && visible
     }
 
@@ -297,7 +322,7 @@ Item {
                         height: root.metrics.panelArt
                         metrics: root.metrics
                         name: title.text
-                        cover: root.shell.foundHasCover(subject.game) ? `image://drive/${root.shell.importScan}/${subject.game}` : ""
+                        cover: root.shell.foundCover(subject.game)
                         coverSize: width
                         showsTitle: false
                     }

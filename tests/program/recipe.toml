@@ -1,0 +1,20 @@
+format = 1
+id = "test-program"
+revision = 1
+type = "game"
+title = "Test program"
+version = "1"
+licence = "GPL-3.0-or-later"
+sources = "https://github.com/hearth-console/hearth"
+build = "official"
+
+exec = ["{program}/hearth-test-program", "play"]
+
+[[file]]
+id = "original"
+label = "Your copy of the test program"
+names = ["original.dat"]
+
+[prepare]
+exec = ["{program}/hearth-test-program", "prepare", "{file:original}"]
+space = 1000000

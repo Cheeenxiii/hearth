@@ -29,6 +29,7 @@ memchr = "2.8"
 png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 spdx = "0.13"
 tempfile.workspace = true
 toml.workspace = true

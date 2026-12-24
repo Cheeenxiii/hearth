@@ -57,7 +57,7 @@ WindowContent {
     readonly property bool setupOpen: shell.firstBootOpen || shell.installerOpen
     // Whether no layer is over home, so that it shows its focus. A launch is
     // not a layer: the chosen tile stays focused.
-    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.textEntry.open
+    readonly property bool showsFocus: !layered && !shell.optionsOpen && !shell.transferOptionsOpen && !shell.textEntry.open
     // Whether a dialog or quick access is over what the window shows.
     readonly property bool layered: shell.screen === Shell.QuickAccess || shell.homeDialog !== Shell.NoDialog || shell.whoPlaysFocus >= 0 || shell.systemLayerOpen
 
@@ -400,6 +400,14 @@ WindowContent {
                 open: root.shell.optionsOpen && !root.gamePageOpen
                 showsFocus: !root.layered
             }
+
+            TransferOptions {
+                anchors.fill: parent
+                shell: root.shell
+                metrics: metrics
+                open: root.shell.transferOptionsOpen
+                showsFocus: !root.layered
+            }
         }
 
         TextEntryScreen {
@@ -486,6 +494,18 @@ WindowContent {
         shell: root.shell
         metrics: metrics
         active: !root.layered
+    }
+
+    RemoveTransferDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.AddScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
+    }
+
+    ReplaceProgramDialog {
+        shell: root.shell
+        metrics: metrics
+        active: root.shell.screen === Shell.ImportScreen && root.shell.powerFocus < 0 && root.shell.criticalFocus < 0
     }
 
     StopImportDialog {

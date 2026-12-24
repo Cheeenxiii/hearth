@@ -128,11 +128,13 @@ const UPDATED: &str = "the system is updated";
 const ROLLED_BACK: &str = "the update did not start";
 const ENGINE_IDENTIFIER: &str = "hearth-emu";
 const WINDOWS_ENGINE_IDENTIFIER: &str = "hearth-pc";
+const NATIVE_ENGINE_IDENTIFIER: &str = "hearth-native";
 const GAME_LAUNCHED: &str = "game launched";
 const GAME_RESUMED: &str = "game resumed";
 const ENGINE_STARTING: &str = "starting";
 const ENGINE_EXITING: &str = "save written; exiting";
-const WINDOWS_ENGINE_EXITING: &str = "exiting";
+/// The same, from the engines that keep no save of their own.
+const PROGRAM_EXITING: &str = "exiting";
 
 /// Prefix of the transient user units of games.
 pub const GAME_UNIT_PREFIX: &str = "hearth-game-";
@@ -206,6 +208,16 @@ const MACHINE_FIT_PICTURES: [&str; 3] = ["import", "refused", "too-slow"];
 
 /// The pictures it asks for in the profiles scenario that show each another screen.
 const PROFILES_PICTURES: [&str; 3] = ["profile-pictures", "name-by-touch", "who-plays-first"];
+
+/// The pictures it asks for in the native game scenario that show each another screen.
+const NATIVE_GAME_PICTURES: [&str; 6] = [
+    "recipes",
+    "recipe",
+    "home-installed",
+    "profile-pictures",
+    "name-by-touch",
+    "who-plays-first",
+];
 
 /// What the compositor logs when InputPlumber announces a controller, and when it
 /// cannot take a controller's input away from games.
@@ -374,6 +386,10 @@ pub enum Scenario {
     /// library, then the second, then the first again, until the power key is held. Each profile
     /// must have its own save, play time and last play date of the game.
     Profiles,
+    /// As `profiles`, on a console without games: with the gamepad, the player first installs a
+    /// native game from the recipe of a USB drive, which asks for a file that the drive has and
+    /// prepares it. No player may find the save of the other.
+    NativeGame,
     /// As `play`, but InputPlumber is killed during play: the game carries on, InputPlumber
     /// comes back with the gamepad, and the player plays on. The game then waits each time the
     /// gamepad is unplugged, and goes on once it is back; last, a trip to home and back.
@@ -403,6 +419,7 @@ impl Scenario {
                 | Self::SeveralConsoles
                 | Self::MachineFit
                 | Self::Profiles
+                | Self::NativeGame
                 | Self::InputPlumberKilled
         )
     }
@@ -411,7 +428,7 @@ impl Scenario {
     /// start but the last ends as the player closes the game.
     pub fn game_starts(self) -> usize {
         match self {
-            Self::Profiles => 3,
+            Self::Profiles | Self::NativeGame => 3,
             Self::SeveralConsoles => 2 * CONSOLES.len(),
             Self::MachineFit => 4,
             _ => 1,
@@ -429,7 +446,7 @@ impl Scenario {
 
     /// Whether a finger touches the screen.
     pub fn touches(self) -> bool {
-        self == Self::Profiles
+        matches!(self, Self::Profiles | Self::NativeGame)
     }
 
     /// Whether the game it plays is given a recording, and keeps in its save and in its sound
@@ -452,6 +469,7 @@ impl Scenario {
                 | Self::SeveralConsoles
                 | Self::MachineFit
                 | Self::WindowsGame
+                | Self::NativeGame
         )
     }
 
@@ -466,6 +484,7 @@ impl Scenario {
             Self::SeveralConsoles => &SEVERAL_CONSOLES_PICTURES,
             Self::MachineFit => &MACHINE_FIT_PICTURES,
             Self::Profiles => &PROFILES_PICTURES,
+            Self::NativeGame => &NATIVE_GAME_PICTURES,
             _ => &[],
         }
     }
@@ -672,7 +691,7 @@ impl Play {
         } else if is_game(unit)
             && let Some(exiting) = match identifier {
                 Some(ENGINE_IDENTIFIER) => Some(ENGINE_EXITING),
-                Some(WINDOWS_ENGINE_IDENTIFIER) => Some(WINDOWS_ENGINE_EXITING),
+                Some(WINDOWS_ENGINE_IDENTIFIER | NATIVE_ENGINE_IDENTIFIER) => Some(PROGRAM_EXITING),
                 _ => None,
             }
         {
@@ -1281,6 +1300,7 @@ pub fn evaluate(scenario: Scenario, machine: Machine<'_>, observations: &Observa
         | Scenario::SeveralConsoles
         | Scenario::MachineFit
         | Scenario::Profiles
+        | Scenario::NativeGame
         | Scenario::InputPlumberKilled => {
             if observations.gamepad.failed {
                 return Verdict::Failed(format!("{GAMEPAD_UNIT} failed"));
@@ -3498,7 +3518,7 @@ mod tests {
             (
                 Scenario::WindowsGame,
                 WINDOWS_ENGINE_IDENTIFIER,
-                WINDOWS_ENGINE_EXITING,
+                PROGRAM_EXITING,
             ),
         ] {
             let engine = |message| logged(GAME_UNIT, identifier, ENGINE, message);
