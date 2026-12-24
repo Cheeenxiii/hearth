@@ -5,15 +5,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The night's run also saves the caches that the day's runs use.
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -22,7 +23,6 @@ env:
 jobs:
   scope:
     name: Does it change the code?
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -40,7 +40,6 @@ jobs:
 
   reuse:
     name: REUSE compliance and session links
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -71,7 +70,6 @@ jobs:
 
   navigation:
     name: Navigation graph
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -92,8 +90,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
+        with:
+          cache: lint
+          save-cache: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The `cores` targets have `test = false`, which `--all-targets` skips.
+      - run: cargo clippy --package hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
       - run: cargo xtask cores check
       - run: cargo xtask licenses hearth
       - run: cargo xtask translations check
@@ -103,33 +106,35 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - crates: game host
             qt: false
+            cache: cores
             build: --package hearth-compositor
             test: --package hearth-emu
           # One test, as long as all the others together.
           - crates: navigation of the shell
             qt: true
+            cache: tests
             test: '--package hearth-shell --lib -- state::conformance::'
             packages: fontconfig
           - crates: all others
             qt: true
+            cache: tests
+            save-cache: true
             test: '--workspace --exclude hearth-emu -- --skip state::conformance::'
             packages: fontconfig
-    env:
-      # Full debug info of the whole workspace outgrows the runner's disk.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
         with:
           qt: ${{ matrix.qt }}
-          cache-key: ${{ matrix.crates }}
+          cache: ${{ matrix.cache }}
+          save-cache: ${{ matrix.save-cache || false }}
           packages: ${{ matrix.packages }}
       # The shell's tests measure the text of the interface.
       - if: ${{ matrix.qt }}
@@ -144,6 +149,16 @@ jobs:
       # Windows games mounts its layers in.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked ${{ matrix.test }}
+      - if: ${{ matrix.crates == 'all others' }}
+        name: Listen to a virtual controller
+        run: |
+          sudo modprobe uinput
+          sudo chmod a+rw /dev/uinput
+          # The session of a real user gets this access to its controllers.
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' |
+            sudo tee /etc/udev/rules.d/99-test-controller.rules
+          sudo udevadm control --reload
+          cargo test --locked --package hearth-controller --test listen -- --ignored
 
   cores:
     name: Libretro cores (level 2)
@@ -157,20 +172,28 @@ jobs:
         with:
           packages: g++ make cmake git python3 bsdextrautils libfreetype-dev
           qt: false
+          cache: cores
+          save-cache: true
       # Kept for the whole Ubuntu release: a compiler update within it does not
       # change what these tests check, and the image has its own build.
       - name: Restore the built cores
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: cores
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/cores-build/built
           key: cores-ubuntu-24.04-${{ hashFiles('cores/*/recipe.toml', 'cores/*/patches/*', 'xtask/src/cores/build.rs', 'xtask/src/cores/compiled.rs', 'xtask/src/licenses/files.rs', 'xtask/src/licenses/notice.rs') }}
           restore-keys: cores-ubuntu-24.04-
       - name: Build the cores that changed
         run: cargo xtask cores build --toolchain ubuntu-24.04 --destdir target/cores
+      # Saved on main only, where every branch finds it.
+      - name: Save the built cores
+        if: ${{ github.ref == 'refs/heads/main' && steps.cores.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/cores-build/built
+          key: ${{ steps.cores.outputs.cache-primary-key }}
       # The harness runs the compositor binary of target/debug.
       - run: cargo build -p hearth-compositor --locked
-      # The `cores` targets have `test = false`, which `--all-targets` skips.
-      - run: cargo clippy -p hearth-emu --test cores --test cores-ps1 --locked -- -D warnings
       - name: Run the cores in the game host
         run: HEARTH_CORES_DIR=$PWD/target/cores/usr/lib/libretro cargo test -p hearth-emu --test cores --test cores-ps1 --locked
 
@@ -185,9 +208,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the toolchain pinned in rust-toolchain.toml
         uses: ./.github/actions/toolchain
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --package hearth-games --test systemd --locked -- -D warnings
       - name: Build the checks
         run: |
@@ -243,7 +263,7 @@ jobs:
   checks:
     name: Checks
     # A cancelled run fails the check too, without waiting for a runner to say so.
-    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    if: ${{ !cancelled() }}
     needs: [scope, reuse, navigation, lint, test, cores, games-systemd, dependencies]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

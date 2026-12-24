@@ -130,7 +130,6 @@ Item {
                         visible: slot.game >= 0
                         metrics: root.metrics
                         name: slot.game >= 0 ? root.shell.titleName(slot.game) : ""
-                        hue: slot.game >= 0 ? root.shell.titleHue(slot.game) : 0
                         cover: slot.game >= 0 ? root.shell.titleCover(slot.game) : ""
                         paused: slot.game >= 0 && slot.game === root.shell.suspendedGame && !slot.launched
                         spinner: slot.game >= 0 && slot.game === root.shell.spinnerGame
@@ -197,6 +196,15 @@ Item {
                 icon: "gear-six"
                 text: qsTr("Settings")
                 focused: root.showsFocus && root.shell.systemFocus === Shell.SettingsButton
+            }
+
+            SystemButton {
+                metrics: root.metrics
+                icon: "power"
+                //: The button that opens the menu to sleep, restart or power off.
+                text: qsTr("Power")
+                held: root.shell.writing
+                focused: root.showsFocus && root.shell.systemFocus === Shell.PowerButton
             }
         }
     }

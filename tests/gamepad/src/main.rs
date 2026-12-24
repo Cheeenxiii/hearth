@@ -52,6 +52,15 @@ enum Mode {
         #[arg(long, value_parser = parse_seconds)]
         seconds: Duration,
     },
+    /// Starts the first game, which has two screens, has the console use both the television
+    /// and its own panel, and plays. Then the television is unplugged and plugged in again, with
+    /// the recording replayed once each time. A picture is taken after each part.
+    TwoScreens {
+        recording: PathBuf,
+        /// How long to play before the television is unplugged.
+        #[arg(long, value_parser = parse_seconds)]
+        seconds: Duration,
+    },
     /// Starts the first game, goes from it to home and back, with
     /// pictures of the first trip, then plays on.
     RoundTrips {
@@ -68,6 +77,9 @@ enum Mode {
     /// Imports the Windows game of the USB drive into the empty console, starts it, plays it,
     /// goes to home and back, with pictures, and plays on.
     WindowsGame { recording: PathBuf },
+    /// Imports the game of two discs of the USB drive into the empty console, starts it and
+    /// changes to its second disc.
+    TwoDiscs,
     /// Applies the update of the USB drive from Settings, then restarts the console.
     Update {
         /// Asks for a picture of the update that is ready.
@@ -79,6 +91,9 @@ enum Mode {
     /// Goes through the first boot, has the console erase everything from Settings while it
     /// writes an update, then goes through the first boot of the console made new again.
     FactoryReset,
+    /// Erases everything from the failure screen, then goes through the first boot of the
+    /// console made new again.
+    Recover,
     /// Starts the first game, kills InputPlumber during play, plays on once it is
     /// back, and goes to home and back.
     KillInputPlumber { recording: PathBuf },
@@ -100,6 +115,20 @@ fn main() -> Result<()> {
             let mut driver = Driver::start(handheld)?;
             driver.launch_first_game()?;
             driver.play(&recording, seconds)?;
+        }
+        Mode::TwoScreens { recording, seconds } => {
+            let recording = read(&recording)?;
+            let mut driver = Driver::start(handheld)?;
+            driver.launch_first_game()?;
+            driver.use_both_displays()?;
+            driver.play(&recording, seconds)?;
+            driver.capture_play("both-outputs")?;
+            driver.unplug_television()?;
+            driver.replay(&recording)?;
+            driver.capture_play("panel-alone")?;
+            driver.plug_television_in()?;
+            driver.replay(&recording)?;
+            driver.capture_play("both-outputs-again")?;
         }
         Mode::RoundTrips { recording, count } => {
             let recording = read(&recording)?;
@@ -134,6 +163,13 @@ fn main() -> Result<()> {
                 driver.erase()?;
             }
         }
+        Mode::Recover => {
+            if Path::new(RESET_COMPLETE).exists() {
+                Driver::start(handheld)?;
+            } else {
+                Driver::start_on_failure(handheld)?.erase_after_failure()?;
+            }
+        }
         Mode::Import { recording } => {
             let recording = read(&recording)?;
             let mut driver = Driver::start_with_drive(handheld)?;
@@ -149,6 +185,14 @@ fn main() -> Result<()> {
             driver.replay(&recording)?;
             driver.round_trip_with_pictures()?;
             driver.replay(&recording)?;
+        }
+        Mode::TwoDiscs => {
+            let mut driver = Driver::start_with_drive(handheld)?;
+            driver.import_games()?;
+            driver.launch_first_game()?;
+            driver.capture_disc("first-disc")?;
+            driver.change_to_second_disc()?;
+            driver.capture_disc("second-disc")?;
         }
         Mode::Update { pictured } => {
             let mut driver = Driver::start_with_update(handheld)?;

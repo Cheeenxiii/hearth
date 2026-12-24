@@ -18,17 +18,23 @@ const PATH: &str = "/org/freedesktop/login1";
 pub struct FakeLogind {
     bus: Connection,
     inhibitors: mpsc::Receiver<PipeReader>,
+    restarts: mpsc::Receiver<()>,
 }
 
 impl FakeLogind {
     pub fn start(address: &str) -> Result<Self> {
         let (taken, inhibitors) = mpsc::channel();
+        let (restart, restarts) = mpsc::channel();
         let bus = Builder::address(address)?
-            .serve_at(PATH, Manager { taken })?
+            .serve_at(PATH, Manager { taken, restart })?
             .name(BUS_NAME)?
             .build()
             .context("cannot stand in for logind")?;
-        Ok(Self { bus, inhibitors })
+        Ok(Self {
+            bus,
+            inhibitors,
+            restarts,
+        })
     }
 
     /// The next inhibitor a shell takes, or has taken.
@@ -45,6 +51,13 @@ impl FakeLogind {
             let _ = released.send(end);
         });
         Ok(Inhibitor(inhibitor))
+    }
+
+    /// Waits until a restart is asked for.
+    pub fn wait_restart(&self, timeout: Duration) -> Result<()> {
+        self.restarts
+            .recv_timeout(timeout)
+            .context("nothing asks for a restart")
     }
 
     /// Announces a shutdown.
@@ -77,9 +90,10 @@ impl Inhibitor {
     }
 }
 
-/// The part of logind's manager that the shell uses.
+/// The part of logind's manager that the shell and the recovery client use.
 struct Manager {
     taken: Sender<PipeReader>,
+    restart: Sender<()>,
 }
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
@@ -95,6 +109,12 @@ impl Manager {
         let (reader, writer) = std::io::pipe().map_err(|error| failed(&error))?;
         self.taken.send(reader).map_err(|error| failed(&error))?;
         Ok(std::os::fd::OwnedFd::from(writer).into())
+    }
+
+    fn reboot(&self, _interactive: bool) -> zbus::fdo::Result<()> {
+        self.restart
+            .send(())
+            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
     }
 
     fn can_suspend(&self) -> &str {

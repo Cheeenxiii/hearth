@@ -13,6 +13,7 @@ mod receiver;
 mod save;
 mod scenario;
 mod sound;
+mod television;
 mod twin;
 
 use std::fs::{self, File};
@@ -34,8 +35,11 @@ use self::power::PowerCuts;
 use self::qemu::{Accel, Firmware, QEMU};
 use self::qmp::Qmp;
 use self::receiver::{Excerpt, JournalFiles, JournalReceiver};
-use self::scenario::{Boot, CompositorRun, CoreDump, Machine, Observations, Scenario, Verdict};
+use self::scenario::{
+    Boot, CompositorRun, CoreDump, Machine, Observations, Request, Scenario, Verdict,
+};
 use self::sound::Sound;
+use self::television::Television;
 use self::twin::{TWINS_DIR, Twin};
 use crate::disk::{self, BOOT_PARTITION, SYSTEM_PARTITION};
 use crate::{boot_key, installer, recreate_dir, repo_root, run_command, spawn_error};
@@ -204,6 +208,11 @@ impl ResultsDir {
 
     fn qmp_socket(&self) -> PathBuf {
         self.0.join("qmp.sock")
+    }
+
+    /// The connection that unplugs the television.
+    fn television_socket(&self) -> PathBuf {
+        self.0.join("television.sock")
     }
 
     /// The connection of the film.
@@ -440,6 +449,18 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         controllers: twin.as_ref().map_or(0, |twin| twin.controllers),
     };
 
+    let television = if args.scenario.unplugs_television() {
+        let television = output::television(&outputs);
+        Some(television.with_context(|| {
+            format!(
+                "the {} scenario needs a television beside a built-in panel",
+                args.scenario
+            )
+        })?)
+    } else {
+        None
+    };
+
     let image = args
         .image
         .clone()
@@ -535,13 +556,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let usb_drive = args.scenario.uses_usb_drive().then(|| results.usb_drive());
     match &usb_drive {
         Some(drive) if args.scenario == Scenario::Install => installer::make(&image, drive)?,
-        Some(drive) if args.scenario.plays() => {
-            let folder = if args.scenario == Scenario::WindowsGame {
-                guest::PAYLOAD_WINDOWS_GAMES
-            } else {
-                guest::PAYLOAD_GAMES
-            };
-            let games = payload.as_ref().map(|payload| payload.join(folder));
+        Some(drive) if args.scenario.imports() => {
+            let games = payload
+                .as_ref()
+                .map(|payload| payload.join(guest::games_folder(args.scenario)));
             make_usb_drive(drive, games.as_deref())?;
         }
         Some(drive) => make_usb_drive(drive, args.update.as_deref())?,
@@ -562,7 +580,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         _ => None,
     };
     let kernel_cmdline = guest::kernel_cmdline(args.scenario, &outputs);
-    let keyboard = args.scenario != Scenario::Wireless;
+    let wireless = args.scenario == Scenario::Wireless;
+    let keyboard = !wireless;
     let qemu_args = qemu::args(&qemu::Config {
         accel,
         cpu_model: twin.as_ref().and_then(|twin| twin.cpu.as_deref()),
@@ -573,12 +592,14 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         payload: payload.as_deref(),
         usb_drive: usb_drive.as_deref(),
         bluetooth: gamepad.as_ref().map(|gamepad| gamepad.adapter.as_path()),
+        cable: wireless,
         keyboard,
         dmi: twin.as_ref().and_then(|twin| twin.dmi.as_ref()),
         guest_cid,
         outputs: &outputs,
         credentials: &credentials,
         kernel_cmdline: &kernel_cmdline,
+        television: television.map(|(head, _)| head),
         films: args.scenario.films(),
         restarts: args.scenario.restarts(),
     });
@@ -618,6 +639,8 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
     let update_size = args.update.as_deref().map_or(Ok(0), dir_size)?;
     let mut power_cuts = PowerCuts::new(cuts, update_size);
     let mut screenshots = Vec::new();
+    let mut television =
+        television.map(|(_, output)| Television::new(results.television_socket(), output.mode));
     let (verdict, mut observations) = watch(
         &mut vm,
         &mut journal,
@@ -630,13 +653,19 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             serial_log: results.serial_log(),
         },
         &mut power_cuts,
-        |name| {
-            let mut qmp = Qmp::connect(&results.qmp_socket())?;
-            screenshots.extend(take_screenshots(&mut qmp, &outputs, results, Some(name))?);
-            let captured = results.captured(name);
-            File::create(&captured)
-                .map(drop)
-                .with_context(|| format!("failed to create {}", captured.display()))
+        |request| match request {
+            Request::Capture(name) => {
+                let mut qmp = Qmp::connect(&results.qmp_socket())?;
+                screenshots.extend(take_screenshots(&mut qmp, &outputs, results, Some(name))?);
+                let captured = results.captured(name);
+                File::create(&captured)
+                    .map(drop)
+                    .with_context(|| format!("failed to create {}", captured.display()))
+            }
+            Request::UnplugTelevision | Request::PlugTelevision => television
+                .as_mut()
+                .context("the scenario leaves the television plugged in")?
+                .plug(request == Request::PlugTelevision),
         },
     )?;
 
@@ -690,7 +719,10 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
         Verdict::Passed => scenario::evaluate(args.scenario, machine, &observations),
         decided => decided,
     };
-    let sound = args.scenario.plays().then(|| Sound::read(&results.sound()));
+    let sound = args
+        .scenario
+        .plays_recording()
+        .then(|| Sound::read(&results.sound()));
     let powered_off = matches!(power_off, Some(Ok(())));
     if !matches!(verdict, Verdict::Passed)
         && let Some(Err(err)) = &power_off
@@ -710,12 +742,14 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
             .or_else(|| filmed.err().map(|err| format!("{err:#}")))
             .or_else(|| check_collected(results, &observations.core_dumps))
             .or_else(|| {
+                let plays = args.scenario.plays();
+                plays.then(|| observations.play.check_power_off()).flatten()
+            })
+            .or_else(|| {
                 let sound = sound.as_ref()?;
-                observations.play.check_power_off().or_else(|| {
-                    check_played(args.scenario, results, &observations.play, sound)
-                        .err()
-                        .map(|err| format!("{err:#}"))
-                })
+                check_played(args.scenario, results, &observations.play, sound)
+                    .err()
+                    .map(|err| format!("{err:#}"))
             }),
         (Verdict::Failed(reason), _) => Some(reason),
         (Verdict::Pending, _) => Some("scenario did not complete".to_owned()),
@@ -754,15 +788,15 @@ fn run_once(args: &Args, results: &ResultsDir, cuts: u32) -> Result<u32> {
 ///
 /// A passing scenario is decided once it has held for `SETTLE_TIME`, which may extend
 /// past `timeout`. Entries that arrive after the decision are left in `journal`.
-/// `capture` takes a picture of each screen the guest asks for by name. `power_cuts` cuts
-/// the power of updates that start; each cut starts `timeout` again.
+/// `serve` does what the guest asks for. `power_cuts` cuts the power of updates that start;
+/// each cut starts `timeout` again.
 fn watch(
     vm: &mut Vm,
     journal: &mut JournalReceiver,
     files: &mut JournalFiles,
     plan: &Plan<'_>,
     power_cuts: &mut PowerCuts,
-    mut capture: impl FnMut(&str) -> Result<()>,
+    mut serve: impl FnMut(Request<'_>) -> Result<()>,
 ) -> Result<(Verdict, Observations)> {
     let mut deadline = Instant::now() + plan.timeout;
     let mut observations = Observations::default();
@@ -800,10 +834,10 @@ fn watch(
         if let Some(record) = journal.next(remaining.min(interval))? {
             files.append(&record)?;
             observations.record(&record.entry);
-            if let Some(name) = scenario::capture_request(&record.entry)
-                && let Err(err) = capture(name)
+            if let Some(request) = scenario::request(&record.entry)
+                && let Err(err) = serve(request)
             {
-                let reason = format!("no picture of {name}: {err:#}");
+                let reason = format!("could not {request}: {err:#}");
                 return Ok((Verdict::Failed(reason), observations));
             }
             if let Some(boot) = observations.boot_id()
@@ -916,7 +950,8 @@ fn check_played(
 }
 
 /// Checks that every output shows what it must at the end of the scenario and in each
-/// picture taken during it, and that these are of different screens.
+/// picture taken during it, and that these are of different screens where what they must show
+/// does not tell.
 fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output]) -> Result<()> {
     for output in outputs {
         let read = |name: Option<&str>| {
@@ -927,22 +962,22 @@ fn check_screenshots(scenario: Scenario, results: &ResultsDir, outputs: &[Output
                 .with_context(|| format!("wrong picture {}", path.display()))
         };
         read(None)?;
-        let mut screens: Vec<(&str, Picture)> = Vec::new();
+        let mut screens: Vec<(&str, Content, Picture)> = Vec::new();
         for name in scenario.pictures() {
             let (content, picture) = read(Some(name))?;
             if content == Content::Off {
                 continue;
             }
-            if let Some((other, _)) = screens
-                .iter()
-                .find(|(_, other)| !picture.shows_other_screen(other))
-            {
+            if let Some((other, ..)) = screens.iter().find(|(_, other_content, other)| {
+                [content, *other_content].contains(&Content::Screen)
+                    && !picture.shows_other_screen(other)
+            }) {
                 bail!(
                     "the pictures of {other} and {name} on {} show the same screen",
                     output.connector
                 );
             }
-            screens.push((name, picture));
+            screens.push((name, content, picture));
         }
     }
     Ok(())
@@ -1176,7 +1211,7 @@ mod tests {
         assert!(check(Scenario::Boot).contains("wrong picture"));
         write(None, &game)?;
         write(Some("game"), &game)?;
-        write(Some("home-menu"), &menu)?;
+        write(Some("quick-access"), &menu)?;
         write(Some("home"), &home)?;
         assert_eq!(check(Scenario::Boot), "");
         assert_eq!(check(Scenario::RoundTrips), "");
@@ -1184,7 +1219,7 @@ mod tests {
         write(Some("home"), &menu)?;
         assert_eq!(
             check(Scenario::RoundTrips),
-            "the pictures of home-menu and home on Virtual-1 show the same screen"
+            "the pictures of quick-access and home on Virtual-1 show the same screen"
         );
         write(None, &[(100, [0x10, 0x11, 0x13])])?;
         assert!(check(Scenario::Boot).contains("a single colour"));

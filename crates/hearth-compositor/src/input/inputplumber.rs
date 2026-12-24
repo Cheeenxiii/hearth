@@ -54,7 +54,8 @@ use crate::input::controllers::ControllerInfo;
 use crate::input::raw::{RawDecoder, RawEvent};
 use crate::input::sources::{self, Facts};
 use crate::input::{
-    ButtonLabels, ControllerEvent, ControllerFocus, InputSource, ShellInput, monotonic_ms,
+    ButtonLabels, ConfirmChoice, ControllerEvent, ControllerFocus, InputSource, ShellInput,
+    monotonic_ms,
 };
 
 const BUS_NAME: &str = "org.shadowblip.InputPlumber";
@@ -132,6 +133,8 @@ enum Command {
     Focus(ControllerFocus),
     /// Have games see these buttons on the controllers with these labels.
     SetGameButtons(ButtonLabels, GameButtons),
+    /// Choose the button that confirms.
+    SetConfirm(ConfirmChoice),
     /// Have InputPlumber create the virtual gamepads of these composite
     /// devices in this order.
     SetOrder(Vec<String>),
@@ -216,6 +219,11 @@ impl InputPlumber {
         self.send(Command::SetGameButtons(labels, buttons));
     }
 
+    /// Chooses the button that confirms, from the next press on.
+    pub fn set_confirm(&mut self, choice: ConfirmChoice) {
+        self.send(Command::SetConfirm(choice));
+    }
+
     /// Has InputPlumber create the virtual gamepads of the composite
     /// devices at `paths` in this order.
     pub fn set_order(&mut self, paths: Vec<String>) {
@@ -267,6 +275,7 @@ async fn run(
         executor,
         focus,
         game_buttons: HashMap::new(),
+        confirm: ConfirmChoice::default(),
         commands,
         events,
         devices: HashMap::new(),
@@ -857,6 +866,7 @@ struct Bridge {
     /// The buttons games see on the controllers of each family of labels;
     /// the others are seen as themselves.
     game_buttons: HashMap<ButtonLabels, GameButtons>,
+    confirm: ConfirmChoice,
     commands: async_channel::Receiver<Command>,
     events: channel::Sender<Event>,
     devices: HashMap<OwnedObjectPath, Device>,
@@ -1082,6 +1092,7 @@ impl Bridge {
                 Some(Some(Command::SetGameButtons(labels, buttons))) => {
                     self.game_buttons.insert(labels, buttons);
                 }
+                Some(Some(Command::SetConfirm(choice))) => self.confirm = choice,
                 Some(Some(Command::StartInput { stream, .. })) => {
                     self.send(Event::InputFailed { stream });
                 }
@@ -1105,6 +1116,7 @@ impl Bridge {
                     self.apply_setups(calls);
                 }
             }
+            Command::SetConfirm(choice) => self.confirm = choice,
             Command::SetOrder(order) => {
                 self.queued_order = Some(order);
                 self.write_queued_order(calls);
@@ -1868,7 +1880,14 @@ impl Bridge {
             device: path.to_string(),
             labels: device.facts.labels,
         });
-        if let Some(input) = self.decoder.decode(target.as_str(), &event, value, time_ms) {
+        let labels = source
+            .as_ref()
+            .map_or_else(ButtonLabels::default, |source| source.labels);
+        let confirm = self.confirm.place(labels);
+        if let Some(input) = self
+            .decoder
+            .decode(target.as_str(), &event, value, confirm, time_ms)
+        {
             self.send_input(input, source);
         }
     }
@@ -2107,6 +2126,7 @@ fn controller_info(path: &OwnedObjectPath, device: &Device) -> ControllerInfo {
             .or_else(|| device.name.clone())
             .unwrap_or_default(),
         connection: device.facts.connection,
+        labels: device.facts.labels,
         syspath: device.facts.syspath.clone(),
     }
 }

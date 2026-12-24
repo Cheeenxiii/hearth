@@ -10,6 +10,8 @@ Rectangle {
     required property string icon
     required property string text
     property bool focused: false
+    // Whether A only says why nothing happens.
+    property bool held: false
 
     width: metrics.systemButton
     height: metrics.systemButton
@@ -19,13 +21,13 @@ Rectangle {
         focused: root.focused
         focusScale: Tokens.buttonFocusScale
     }
-    color: focused ? Tokens.focusFill : Tokens.bgElevated
+    color: focused && !held ? Tokens.focusFill : Tokens.bgElevated
 
     Icon {
         anchors.centerIn: parent
         size: root.metrics.systemButtonIcon
         name: root.icon
-        color: root.focused ? Tokens.textOnFocus : Tokens.textPrimary
+        color: root.held ? Tokens.textDisabled : root.focused ? Tokens.textOnFocus : Tokens.textPrimary
     }
 
     FocusRing {

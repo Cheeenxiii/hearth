@@ -250,7 +250,20 @@ impl Environment {
                 // SAFETY: the command takes a
                 // `const struct retro_disk_control_callback *`.
                 let callbacks = unsafe { read(data.cast::<ffi::DiskControlCallback>()) };
-                self.disk_control = callbacks.and_then(DiskControl::from_raw);
+                self.disk_control = callbacks.and_then(|base| DiskControl::from_raw(base, None));
+                self.disk_control.is_some()
+            }
+            ffi::ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION => {
+                // SAFETY: the command takes `unsigned *`.
+                unsafe { write(data.cast::<c_uint>(), 1) };
+                true
+            }
+            ffi::ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE => {
+                // SAFETY: the command takes a
+                // `const struct retro_disk_control_ext_callback *`.
+                let callbacks = unsafe { read(data.cast::<ffi::DiskControlExtCallback>()) };
+                self.disk_control = callbacks
+                    .and_then(|ext| DiskControl::from_raw(ext.base, ext.set_initial_image));
                 self.disk_control.is_some()
             }
             // Only a running game ends the host: a core that cannot load one

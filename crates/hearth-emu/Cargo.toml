@@ -41,6 +41,7 @@ crc32fast = "1"
 futures-util = { version = "0.3", default-features = false }
 hearth-games = { path = "../hearth-games" }
 hearth-test-pipewire = { path = "../hearth-test-pipewire" }
+hearth-test-ps1 = { path = "../hearth-test-ps1" }
 hearth-test-save = { path = "../hearth-test-save" }
 png = "0.18"
 tempfile.workspace = true

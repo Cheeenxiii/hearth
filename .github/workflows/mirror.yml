@@ -1,0 +1,38 @@
+# A copy of the public repositories on GitLab, should this forge ever lose them.
+# It only adds commits and tags: when `main` was rewritten here, the push is
+# refused, the run fails and the copy keeps the previous history. It does nothing
+# until the variable GITLAB_NAMESPACE exists, next to the secret
+# GITLAB_MIRROR_TOKEN.
+name: Mirror
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mirror
+
+jobs:
+  mirror:
+    name: Copy the public repositories to GitLab
+    if: github.ref == 'refs/heads/main' && vars.GITLAB_NAMESPACE != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [hearth, hearth-boxes, hearth-cinema, hearth-recipes]
+    steps:
+      - name: Push main and the tags
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository_owner }}/${{ matrix.repository }}
+          TARGET: https://gitlab.com/${{ vars.GITLAB_NAMESPACE }}/${{ matrix.repository }}.git
+          TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
+        run: |
+          git clone --bare "$SOURCE" repository
+          git -C repository \
+            -c credential.helper='!printf "username=mirror\npassword=%s\n" "$TOKEN" #' \
+            push "$TARGET" refs/heads/main 'refs/tags/*'

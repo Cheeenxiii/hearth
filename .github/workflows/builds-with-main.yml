@@ -8,8 +8,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Only the last state of main waits. The run in progress ends first: a run saves
-# the cache of the next ones at its end, and main can move faster than it ends.
+# Only the last state of main waits. The run in progress ends first: main can move
+# faster than a run ends, and cancelled runs would leave every PR without a result.
 concurrency:
   group: builds-with-main
 
@@ -30,13 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/workspace
+        with:
+          cache: lint
       # A broken main says nothing about the pull requests: none gets a result.
       - name: Compile main
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo xtask translations check
       # Not those of forks, whose authors cannot write to the repository: this
-      # job can, and saves a cache.
+      # job can.
       - name: Compile each ready pull request with it
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,6 +60,9 @@ jobs:
           done
           for head in $ready; do
             git checkout --quiet --force --detach "$GITHUB_SHA"
+            # What the build before wrote beside its sources would leave its new
+            # crates behind as folders without a manifest.
+            git clean --quiet -ffdx --exclude=/target
             if ! git merge --no-edit "$head"; then
               report "$head" failure 'Conflicts with'
             elif cargo clippy --workspace --all-targets --locked -- -D warnings && cargo xtask translations check; then

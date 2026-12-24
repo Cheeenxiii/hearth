@@ -224,8 +224,8 @@ impl Shell {
         }
     }
 
-    /// A dialog that asks to erase a disk that went closes, under the HOME
-    /// menu or not.
+    /// A dialog that asks to erase a disk that went closes, under quick
+    /// access or not.
     pub(super) fn disks_changed(&mut self, disks: Vec<Disk>) {
         let Some(installer) = &mut self.installer else {
             return;
@@ -235,7 +235,7 @@ impl Shell {
         let retargeted = installer.target() != target.as_ref();
         if installer.chosen != asked
             && let Screen::Installer { dialog }
-            | Screen::HomeMenu {
+            | Screen::QuickAccess {
                 over: MenuOver::Installer { dialog },
                 ..
             } = &mut self.screen

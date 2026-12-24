@@ -3,8 +3,9 @@
 # package that CachyOS publishes. Called by third-party.sh.
 #
 # The package and the licence texts stay in the build directory. CachyOS keeps
-# only the current version in its repository, and older ones in its archive. Raise the version together with the snapshot of
-# mkosi.conf, which the package must have been built against.
+# only the current version in its repository, and older ones in its archive. Raise
+# the version together with the snapshot of mkosi.conf, which the package must
+# have been built against.
 set -euo pipefail
 
 version=1:11.0.20261204-1

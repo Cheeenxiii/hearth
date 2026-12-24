@@ -31,7 +31,9 @@ Translate {
         }
         SpringAnimation {
             target: root
-            properties: "x,y"
+            property: offset.property
+            // In a group, it would start from the value before the push.
+            from: offset.to
             to: 0
             spring: Tokens.nudgeSpring
             damping: Tokens.nudgeDamping

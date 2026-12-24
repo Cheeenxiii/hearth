@@ -205,6 +205,8 @@ Item {
             Qt.exit(1);
             return;
         }
+        // As before any screen opens.
+        Motion.reduced = shell.reducedMotion;
         const component = Qt.createComponent("Hearth.Shell", view);
         for (const size of sizes) {
             const [width, height] = size.split("x").map(Number);
@@ -214,7 +216,7 @@ Item {
                 height: height
             };
             // As once its window shows.
-            if (["HomeMenu", "NoController"].includes(view))
+            if (["QuickAccess", "NoController"].includes(view))
                 properties.mapped = true;
             const item = component.createObject(root, properties);
             if (item === null) {

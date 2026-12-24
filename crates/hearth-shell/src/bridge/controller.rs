@@ -89,7 +89,7 @@ pub mod ffi {
         Home,
         Launching,
         Playing,
-        HomeMenu,
+        QuickAccess,
         ShuttingDown,
         SettingsScreen,
         FirstBoot,
@@ -106,6 +106,7 @@ pub mod ffi {
         NoButton,
         ImportButton,
         SettingsButton,
+        PowerButton,
         ProfileButton,
     }
 
@@ -137,9 +138,10 @@ pub mod ffi {
         AtSections,
         AtRows,
         AtNetwork,
+        AtDevice,
+        AtPairing,
         AtLanguage,
         AtDateAndTime,
-        AtUpdate,
         AtUpdateStage,
         AtAbout,
         AtFactoryReset,
@@ -162,13 +164,21 @@ pub mod ffi {
         InterfaceSizeRow,
         ScreenOffRow,
         SleepAfterRow,
+        SleepAfterOnTvRow,
         PictureRow,
         SurroundRow,
         FillScreenRow,
         DisplayModeRow,
+        ConfirmButtonRow,
         ButtonsInGamesRow,
+        VolumeSettingRow,
         InterfaceSoundsRow,
         VibrationRow,
+        PairControllerRow,
+        /// One for each of `devices`.
+        DeviceRow,
+        AirplaneModeRow,
+        BluetoothRow,
         WiredRow,
         WifiRow,
         /// One for each of `networks`.
@@ -223,6 +233,31 @@ pub mod ffi {
         OtherJoinError,
     }
 
+    /// What a device found is while the console pairs one.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum FoundState {
+        ReadyDevice,
+        ConnectingDevice,
+        /// It waits for the one that connects.
+        WaitingDevice,
+        FailedDevice,
+    }
+
+    /// What the line under the devices found says.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum PairingHint {
+        SearchingDevices,
+        /// Nothing is found after a while.
+        NoDeviceFound,
+        /// The device focused could not be paired.
+        TryDeviceAgain,
+        /// A switch of the device keeps Bluetooth off.
+        BluetoothBlocked,
+        CannotSearchDevices,
+    }
+
     /// How a display shows its picture (`lightRequested`).
     #[qenum]
     #[namespace = "hearth::Shell"]
@@ -255,6 +290,14 @@ pub mod ffi {
         MatchingLabels,
     }
 
+    /// `hearth_shell_v1.confirm_choice`.
+    #[qenum]
+    #[namespace = "hearth::Shell"]
+    enum ConfirmChoice {
+        FollowsController,
+        AlwaysBottom,
+    }
+
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Surround {
@@ -262,13 +305,15 @@ pub mod ffi {
         BlurredPicture,
     }
 
-    /// The entries of the HOME menu.
+    /// The entries of quick access.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum MenuEntry {
         VolumeRow,
         ScreenRow,
         BrightnessRow,
+        AirplaneEntry,
+        ChangeDisc,
         CloseGame,
         SleepEntry,
         PowerEntry,
@@ -372,8 +417,8 @@ pub mod ffi {
         BothScreens,
     }
 
-    /// A confirm dialog, over the home window, its options panel or the HOME
-    /// menu.
+    /// A confirm dialog, over the home window, its options panel or quick
+    /// access.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum Dialog {
@@ -388,6 +433,9 @@ pub mod ffi {
         ForgetNetworkDialog,
         JoiningDialog,
         JoinFailedDialog,
+        ForgetDeviceDialog,
+        CompareCodeDialog,
+        TypeCodeDialog,
     }
 
     /// What the Import screen shows.
@@ -448,6 +496,7 @@ pub mod ffi {
         StartFailed,
         Unresponsive,
         CloseFailed,
+        DiscNotChanged,
         SleepFailed,
         RestartFailed,
         PowerOffFailed,
@@ -492,6 +541,11 @@ pub mod ffi {
         NetworkNeedsAccount,
         NetworkTooOld,
         WifiBlocked,
+        BluetoothOff,
+        BluetoothNeeded,
+        DeviceConnecting,
+        WaitForDevice,
+        DeviceNotForgotten,
     }
 
     /// What the colour of an icon says.
@@ -504,20 +558,12 @@ pub mod ffi {
         DangerTone,
     }
 
-    /// The row of the System update page.
-    #[qenum]
-    #[namespace = "hearth::Shell"]
-    enum UpdateRow {
-        NoUpdateRow,
-        InstallRow,
-        RestartRow,
-    }
-
     /// What the stage of the update shows.
     #[qenum]
     #[namespace = "hearth::Shell"]
     enum UpdateStep {
         NoUpdateStep,
+        UpdateStageWaiting,
         UpdateStageFound,
         UpdateStageApplying,
         UpdateStageReady,
@@ -681,6 +727,9 @@ pub mod ffi {
         #[qproperty(bool, menu_over_game, READ = menu_over_game, NOTIFY = menu_over_game_changed)]
         #[qproperty(QList_i32, menu_entries, READ = menu_entries, NOTIFY = menu_entries_changed)]
         #[qproperty(i32, menu_focus, READ = menu_focus, NOTIFY = menu_focus_changed)]
+        #[qproperty(QList_i32, disc_numbers, READ = disc_numbers, NOTIFY = discs_changed)]
+        #[qproperty(i32, current_disc, READ = current_disc, NOTIFY = discs_changed)]
+        #[qproperty(i32, disc_focus, READ = disc_focus, NOTIFY = discs_changed)]
         #[qproperty(bool, request_pending, READ = request_pending, NOTIFY = request_pending_changed)]
         #[qproperty(bool, writing, READ = writing, NOTIFY = writing_changed)]
         #[qproperty(QList_i32, power_rows, READ = power_rows, NOTIFY = power_rows_changed)]
@@ -711,6 +760,7 @@ pub mod ffi {
         #[qproperty(ControllerPrompt, controller_prompt, READ = controller_prompt, NOTIFY = controller_prompt_changed)]
         #[qproperty(QString, prompted_controller, READ = prompted_controller, NOTIFY = prompted_controller_changed)]
         #[qproperty(ButtonLabels, button_labels, READ = button_labels, NOTIFY = button_labels_changed)]
+        #[qproperty(bool, confirms_right, READ = confirms_right, NOTIFY = confirms_right_changed)]
         #[qproperty(QMap_QString_QVariant, controller_drawing, READ = controller_drawing, NOTIFY = button_labels_changed)]
         #[qproperty(SystemButton, system_focus, READ = system_focus, NOTIFY = system_focus_changed)]
         #[qproperty(bool, first_boot_open, READ = first_boot_open, NOTIFY = first_boot_open_changed)]
@@ -741,7 +791,6 @@ pub mod ffi {
         #[qproperty(QList_i32, edited_values, READ = edited_values, NOTIFY = edited_values_changed)]
         #[qproperty(bool, settings_open, READ = settings_open, NOTIFY = settings_open_changed)]
         #[qproperty(SettingsPlace, settings_place, READ = settings_place, NOTIFY = settings_place_changed)]
-        #[qproperty(UpdateRow, update_row, READ = update_row, NOTIFY = update_changed)]
         #[qproperty(UpdateStep, update_step, READ = update_step, NOTIFY = update_changed)]
         #[qproperty(QString, update_version, READ = update_version, NOTIFY = update_changed)]
         #[qproperty(i32, update_percent, READ = update_percent, NOTIFY = update_changed)]
@@ -796,9 +845,11 @@ pub mod ffi {
         #[qproperty(f64, ui_scale, READ = ui_scale, NOTIFY = ui_scale_changed)]
         #[qproperty(i32, screen_off_minutes, READ = screen_off_minutes, NOTIFY = screen_off_minutes_changed)]
         #[qproperty(i32, sleep_minutes, READ = sleep_minutes, NOTIFY = sleep_minutes_changed)]
+        #[qproperty(i32, sleep_on_tv_minutes, READ = sleep_on_tv_minutes, NOTIFY = sleep_on_tv_minutes_changed)]
         #[qproperty(Picture, picture, READ = picture, NOTIFY = picture_changed)]
         #[qproperty(Surround, surround, READ = surround, NOTIFY = surround_changed)]
         #[qproperty(bool, fill_screen, READ = fill_screen, NOTIFY = fill_screen_changed)]
+        #[qproperty(ConfirmChoice, confirm_choice, READ = confirm_choice, NOTIFY = confirm_choice_changed)]
         #[qproperty(ButtonLayout, buttons_in_games, READ = buttons_in_games, NOTIFY = buttons_in_games_changed)]
         #[qproperty(bool, interface_sounds, READ = interface_sounds, NOTIFY = interface_sounds_changed)]
         #[qproperty(QString, keyboard_layout, READ = keyboard_layout, NOTIFY = keyboard_layout_changed)]
@@ -815,6 +866,15 @@ pub mod ffi {
         #[qproperty(QString, joined_network, READ = joined_network, NOTIFY = network_changed)]
         #[qproperty(bool, looks_for_name, READ = looks_for_name, NOTIFY = network_changed)]
         #[qproperty(JoinError, join_error, READ = join_error, NOTIFY = network_changed)]
+        #[qproperty(bool, airplane_mode, READ = airplane_mode, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_on, READ = bluetooth_on, NOTIFY = devices_changed)]
+        #[qproperty(bool, bluetooth_needed, READ = bluetooth_needed, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, devices, READ = devices, NOTIFY = devices_changed)]
+        #[qproperty(QList_QVariant, found_devices, READ = found_devices, NOTIFY = devices_changed)]
+        #[qproperty(i32, found_focus, READ = found_focus, NOTIFY = devices_changed)]
+        #[qproperty(PairingHint, pairing_hint, READ = pairing_hint, NOTIFY = devices_changed)]
+        #[qproperty(QString, coded_device, READ = coded_device, NOTIFY = devices_changed)]
+        #[qproperty(QString, pairing_code, READ = pairing_code, NOTIFY = devices_changed)]
         #[qproperty(QString, console_version, READ = console_version, CONSTANT)]
         #[qproperty(QString, game_extensions, READ = game_extensions, NOTIFY = library_opened)]
         #[qproperty(QString, processor, READ = processor, CONSTANT)]
@@ -842,25 +902,25 @@ pub mod ffi {
         fn session_game(self: &ShellController) -> i32;
         fn save_error(self: &ShellController) -> SaveError;
         /// The game that home has given way to: launching, in front, or under
-        /// the HOME menu; -1 for none.
+        /// quick access; -1 for none.
         fn launched_game(self: &ShellController) -> i32;
         /// The game whose tile shows the spinner; -1 for none.
         fn spinner_game(self: &ShellController) -> i32;
         /// Whether B cancels the launch: once its spinner shows.
         fn launch_cancellable(self: &ShellController) -> bool;
-        /// The dialog over the home window, kept under the HOME menu.
+        /// The dialog over the home window, kept under quick access.
         fn home_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn home_dialog_focus(self: &ShellController) -> i32;
-        /// The dialog over the HOME menu.
+        /// The dialog over quick access.
         fn menu_dialog(self: &ShellController) -> Dialog;
         /// 0 for the safe button, 1 for the other.
         fn menu_dialog_focus(self: &ShellController) -> i32;
         /// The game that a switch dialog or "Who's playing?" would start; it
         /// stands while they fade out, and is -1 before the first.
         fn dialog_target(self: &ShellController) -> i32;
-        /// Whether the options panel of a game is open over home, under the
-        /// HOME menu or not.
+        /// Whether the options panel of a game is open over home, under quick
+        /// access or not.
         fn options_open(self: &ShellController) -> bool;
         /// Whether the details page of that game is open over the panel.
         fn details_open(self: &ShellController) -> bool;
@@ -892,12 +952,18 @@ pub mod ffi {
         fn game_button_choices(self: &ShellController) -> QList_QVariant;
         /// The focused one of `gameButtonChoices`; -1 while the list is closed.
         fn button_choice_focus(self: &ShellController) -> i32;
-        /// Whether the HOME menu shows over the game in front.
+        /// Whether quick access shows over the game in front.
         fn menu_over_game(self: &ShellController) -> bool;
-        /// The entries the HOME menu shows, as `MenuEntry` values.
+        /// The entries quick access shows, as `MenuEntry` values.
         fn menu_entries(self: &ShellController) -> QList_i32;
         /// The focused entry of `menuEntries`; -1 for none.
         fn menu_focus(self: &ShellController) -> i32;
+        /// The number on each disc of the game in front; none for a game of one.
+        fn disc_numbers(self: &ShellController) -> QList_i32;
+        /// The place in `discNumbers` of the disc in the drive.
+        fn current_disc(self: &ShellController) -> i32;
+        /// The focused place of `discNumbers`; -1 while their list is closed.
+        fn disc_focus(self: &ShellController) -> i32;
         /// Whether the menu or the dialog that asked something of the system
         /// waits for the answer, its choices held.
         fn request_pending(self: &ShellController) -> bool;
@@ -920,7 +986,7 @@ pub mod ffi {
         /// Whether a game is paused under the dialog.
         fn critical_over_game(self: &ShellController) -> bool;
         /// Whether the power menu or the critical battery dialog is over the
-        /// game without the HOME menu, in whose window they show.
+        /// game without quick access, in whose window they show.
         fn layers_over_game(self: &ShellController) -> bool;
         /// In percent; -1 without an output.
         fn volume(self: &ShellController) -> i32;
@@ -933,7 +999,7 @@ pub mod ffi {
         /// In percent; -1 while no panel with a backlight is on.
         fn brightness(self: &ShellController) -> i32;
         /// How long the open game has been played since it started, as
-        /// read when the HOME menu last opened over it or it last paused.
+        /// read when quick access last opened over it or it last paused.
         fn session_seconds(self: &ShellController) -> i32;
         /// How long the open game has been played in all, this session
         /// included.
@@ -965,6 +1031,9 @@ pub mod ffi {
         /// one.
         fn prompted_controller(self: &ShellController) -> QString;
         fn button_labels(self: &ShellController) -> ButtonLabels;
+        /// Whether the right button of that controller confirms, and not the
+        /// bottom one.
+        fn confirms_right(self: &ShellController) -> bool;
         /// The drawing of the controller with these labels, in units of its
         /// own: `{ left, top, width, height: int, shapes: [{ button:
         /// ControllerButton, path: string, fill: DrawingTone, stroke:
@@ -977,7 +1046,7 @@ pub mod ffi {
         /// The focused round button of home; `NoButton` while the focus is
         /// elsewhere.
         fn system_focus(self: &ShellController) -> SystemButton;
-        /// Whether the first boot shows, under the HOME menu or not.
+        /// Whether the first boot shows, under quick access or not.
         fn first_boot_open(self: &ShellController) -> bool;
         /// The step that shows, or showed last.
         fn first_boot_step(self: &ShellController) -> FirstBootStep;
@@ -1036,7 +1105,7 @@ pub mod ffi {
         /// that of a Julian day, in minutes from UTC.
         #[qinvokable]
         fn city_of(self: &ShellController, time_zone: &QString, day: i64) -> QMap_QString_QVariant;
-        /// Whether the Settings screen shows, under the HOME menu or not.
+        /// Whether the Settings screen shows, under quick access or not.
         fn settings_open(self: &ShellController) -> bool;
         fn game_extensions(self: &ShellController) -> QString;
         fn import_open(self: &ShellController) -> bool;
@@ -1070,7 +1139,7 @@ pub mod ffi {
         fn profiles(self: &ShellController) -> QList_QVariant;
         /// The current one's place in `profiles`.
         fn current_profile(self: &ShellController) -> i32;
-        /// Whether the Profiles screen shows, under the HOME menu or not.
+        /// Whether the Profiles screen shows, under quick access or not.
         fn profiles_open(self: &ShellController) -> bool;
         fn profiles_place(self: &ShellController) -> ProfilesPlace;
         /// The focused tile: a place in `profiles`, or their number for "Add a
@@ -1098,14 +1167,13 @@ pub mod ffi {
         /// the one chosen for a new profile; empty for none.
         fn avatar_marked(self: &ShellController) -> QString;
         /// The profile focused in "Who's playing?", kept under the switch dialog
-        /// and the HOME menu; -1 while it is closed.
+        /// and quick access; -1 while it is closed.
         fn who_plays_focus(self: &ShellController) -> i32;
         /// The profile marked there: the one chosen that waits to become the
         /// current one, otherwise the current one.
         fn who_plays_marked(self: &ShellController) -> i32;
         /// Where the focus is on the Settings screen.
         fn settings_place(self: &ShellController) -> SettingsPlace;
-        fn update_row(self: &ShellController) -> UpdateRow;
         fn update_step(self: &ShellController) -> UpdateStep;
         /// The version offered, being applied or ready.
         fn update_version(self: &ShellController) -> QString;
@@ -1134,14 +1202,19 @@ pub mod ffi {
         fn ui_scale(self: &ShellController) -> f64;
         /// The "Screen off after" setting, in minutes; 0 for never.
         fn screen_off_minutes(self: &ShellController) -> i32;
-        /// The "Sleep after" setting, in minutes; 0 for never.
+        /// How long before the console sleeps while its own screen shows the
+        /// picture, in minutes; 0 for never.
         fn sleep_minutes(self: &ShellController) -> i32;
+        /// The same, while an external display shows it.
+        fn sleep_on_tv_minutes(self: &ShellController) -> i32;
         /// How games' pixels are drawn.
         fn picture(self: &ShellController) -> Picture;
         /// What fills the screen around a game's picture.
         fn surround(self: &ShellController) -> Surround;
         /// Whether a game's picture is stretched to the whole screen.
         fn fill_screen(self: &ShellController) -> bool;
+        /// Which button confirms, as the player chose it.
+        fn confirm_choice(self: &ShellController) -> ConfirmChoice;
         /// Where a console's buttons are on the player's controller.
         fn buttons_in_games(self: &ShellController) -> ButtonLayout;
         /// Whether the interface has sounds.
@@ -1174,6 +1247,24 @@ pub mod ffi {
         fn looks_for_name(self: &ShellController) -> bool;
         /// Why the join failed.
         fn join_error(self: &ShellController) -> JoinError;
+        fn airplane_mode(self: &ShellController) -> bool;
+        /// Whether Bluetooth is to be on, which only airplane mode changes.
+        fn bluetooth_on(self: &ShellController) -> bool;
+        /// Whether the player acts through Bluetooth, which stays on then.
+        fn bluetooth_needed(self: &ShellController) -> bool;
+        /// The controllers and keyboards paired, in the order of their rows,
+        /// as maps: `name`, `keyboard`, `connected`, and `player`, the number
+        /// of a controller that plays, or 0.
+        fn devices(self: &ShellController) -> QList_QVariant;
+        /// The devices in pairing mode, as maps: `name`, `keyboard` and
+        /// `state` (a `FoundState`).
+        fn found_devices(self: &ShellController) -> QList_QVariant;
+        /// The place in it of the focused one; -1 for none.
+        fn found_focus(self: &ShellController) -> i32;
+        fn pairing_hint(self: &ShellController) -> PairingHint;
+        /// The name of the device whose pairing asks for a code, and the code.
+        fn coded_device(self: &ShellController) -> QString;
+        fn pairing_code(self: &ShellController) -> QString;
         /// The version of the system; empty when unknown.
         fn console_version(self: &ShellController) -> QString;
         /// The processor's name; empty when unknown.
@@ -1245,6 +1336,8 @@ pub mod ffi {
         #[qsignal]
         fn menu_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn discs_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn request_pending_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn writing_changed(self: Pin<&mut ShellController>);
@@ -1301,6 +1394,10 @@ pub mod ffi {
         #[qsignal]
         fn button_labels_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn confirms_right_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn confirm_choice_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn system_focus_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn first_boot_open_changed(self: Pin<&mut ShellController>);
@@ -1351,6 +1448,8 @@ pub mod ffi {
         #[qsignal]
         fn settings_sections_changed(self: Pin<&mut ShellController>);
         #[qsignal]
+        fn devices_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
         fn network_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn settings_focus_changed(self: Pin<&mut ShellController>);
@@ -1364,6 +1463,8 @@ pub mod ffi {
         fn screen_off_minutes_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn sleep_minutes_changed(self: Pin<&mut ShellController>);
+        #[qsignal]
+        fn sleep_on_tv_minutes_changed(self: Pin<&mut ShellController>);
         #[qsignal]
         fn picture_changed(self: Pin<&mut ShellController>);
         #[qsignal]
@@ -1447,9 +1548,6 @@ pub mod ffi {
         /// The title of the game of this index.
         #[qinvokable]
         fn title_name(self: &ShellController, game: i32) -> QString;
-        /// The hue, in degrees, of the key colour of the game of this index.
-        #[qinvokable]
-        fn title_hue(self: &ShellController, game: i32) -> i32;
         /// The cover of the game of this index, a local file; empty for a
         /// game without one.
         #[qinvokable]
@@ -1546,6 +1644,8 @@ pub mod ffi {
         fn foreground(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.button_labels`.
         fn set_button_labels(self: Pin<&mut ShellController>, labels: ButtonLabels);
+        /// `hearth_shell_v1.confirm_button`.
+        fn set_confirms_right(self: Pin<&mut ShellController>, right: bool);
         /// `hearth_shell_v1.game_mapped`.
         fn game_mapped(self: Pin<&mut ShellController>, instance: &QString);
         /// `hearth_shell_v1.game_gone`.

@@ -27,7 +27,7 @@ The rule is unchanged: the judge is the assembled product. What each level runs 
 3. Image in a VM: adds hardware twins and injected faults.
    - A twin is test data, one TOML file per machine under `tests/twins/`, reproducing what the software sees of the machine from public sources: QEMU presents its DMI strings, so hwdb rules and InputPlumber profiles match as on the real machine; an external controller is a USB gadget on the guest's dummy host controller (`dummy_hcd`), which presents the descriptors of a wired Xbox 360 controller so the kernel driver and InputPlumber attach to it, and recorded reports are replayed; the panel has its native size and orientation, in the VM and in the headless engine. (Corrected 2026-12-22: twins were planned as directories, and controllers as uhid devices.)
    - Injected faults: kill the shell during a game (the game continues); kill the game host (back to home with a message); kill the compositor (recovers within seconds); power off the VM at random instants during an update (it always boots again); remove the USB drive during an import.
-   - Pictures (2026-12-22): they are part of the verdict, not evidence alone. An output that must be lit shows more than one colour, one that must be off is off, the test game is upright, and the game, the HOME menu and home are different screens. In the `games` scenario the shell is masked, so every output must show the compositor's background alone. Exact comparison stays in level 2.
+   - Pictures (2026-12-22): they are part of the verdict, not evidence alone. An output that must be lit shows more than one colour, one that must be off is off, the test game is upright, and the game, quick access and home are different screens. In the `games` scenario the shell is masked, so every output must show the compositor's background alone. Exact comparison stays in level 2.
 4. Real hardware: unchanged; results go in the hardware log, for any machine.
 
 The harness acts from outside, by signals and systemd. Product binaries carry no test hooks.
@@ -41,7 +41,7 @@ GitHub's merge queue would run the second stage on the exact result of the merge
 
 - **On every push:** levels 1 and 2 without the shell captures.
 - **Before the merge,** once a PR is no longer a draft, on its last commit: the shell captures, two displays at once, a hung compositor, USB drives and time zone, a shell killed during play, InputPlumber killed during play, fifty trips between the game and home, installation, update.
-- **After the merge, on main:** ten minutes of play, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
+- **After the merge, on main:** ten minutes of play on one display and on two, power cuts during updates, rollback, factory reset, crashes, failed boots, a damaged system, the controller recording, the game unit checks that level 2 also runs.
 - **Dropped:** the plain boots of the Steam Deck and of the 1080p TV, which other scenarios on the same twins decide as their first step, and that of a 720p TV, which only differed by a smaller 16:9 mode.
 
 A regression that only the stage on main sees can reach main, but not a published image: publishing needs every scenario. Which PRs wait for the image, and what comes of a tested one, is decided in [0033](0033-main-is-the-unstable-line.md).

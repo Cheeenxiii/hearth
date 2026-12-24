@@ -43,7 +43,9 @@ use crate::protocols::hearth_shell::{
 
 pub use crate::protocols::hearth_shell::hearth_controller_input_v1::{Axis, Button};
 pub use crate::protocols::hearth_shell::hearth_controller_v1::ConnectionType;
-pub use crate::protocols::hearth_shell::hearth_shell_v1::{Action, ButtonLabels, Role, SystemKey};
+pub use crate::protocols::hearth_shell::hearth_shell_v1::{
+    Action, ButtonLabels, ConfirmChoice, ConfirmPlace, Role, SystemKey,
+};
 
 /// What the shell has been told, in arrival order.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +66,7 @@ pub enum ShellEvent {
     },
     /// The compositor holds a frame on an output, by name.
     RetainedFrame(String),
+    ConfirmButton(ConfirmPlace),
     ButtonLabels(ButtonLabels),
     Foreground(String),
     GameMapped(String),
@@ -590,6 +593,12 @@ impl Client {
     /// Like [`Client::set_player_order`], with an array of any length.
     pub fn set_player_order_bytes(&mut self, bytes: Vec<u8>) -> anyhow::Result<()> {
         self.shell()?.set_player_order(bytes);
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    pub fn set_confirm_button(&mut self, choice: ConfirmChoice) -> anyhow::Result<()> {
+        self.shell()?.set_confirm_button(choice);
         self.connection.flush()?;
         Ok(())
     }
@@ -1737,6 +1746,9 @@ impl Dispatch<hearth_shell_v1::HearthShellV1, ()> for ClientState {
             hearth_shell_v1::Event::ButtonLabels {
                 labels: WEnum::Value(labels),
             } => ShellEvent::ButtonLabels(labels),
+            hearth_shell_v1::Event::ConfirmButton {
+                place: WEnum::Value(place),
+            } => ShellEvent::ConfirmButton(place),
             hearth_shell_v1::Event::Foreground { instance_id } => {
                 ShellEvent::Foreground(instance_id)
             }
