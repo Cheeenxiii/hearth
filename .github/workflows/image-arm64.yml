@@ -1,0 +1,62 @@
+# The image for 64-bit ARM, built on an ARM machine and started in a VM (ADR 0048).
+# No merge waits for it: these runners have no KVM, so everything the VM does is
+# emulated.
+name: image-arm64
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/image-arm64.yml
+      - image/arm64/**
+      - image/mkosi.conf.d/arm64/**
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-0eslv2]
+
+concurrency:
+  group: image-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build the ARM image and start it
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    container:
+      # The packages of the date in image/mkosi.conf.d/arm64.
+      image: ghcr.io/hearth-console/hearth/arm64-packages@sha256:5469b50eac7d2c286d1a1f835742f9cce387344c4611091b950944c2cc40cce6
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      # As for the x86-64 image: mkosi needs to create namespaces and mounts, and
+      # QEMU needs /dev/vhost-vsock.
+      options: --privileged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build image
+        # The container's overlay root cannot host mkosi's overlay mounts.
+        run: cargo --locked xtask image --workspace-dir "$RUNNER_TEMP/mkosi"
+      - name: The console starts on a 1080p TV
+        run: target/debug/xtask vm --twin tv-1080p
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vm-arm64
+          path: |
+            out/vm
+            !out/vm/**/disk.qcow2
+          if-no-files-found: ignore
