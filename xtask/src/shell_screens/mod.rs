@@ -1007,7 +1007,7 @@ impl Session<'_> {
                 &|frame| layout.shows_options(frame),
                 "the options of a game",
             )?;
-            failures.extend(layout.check_option_entries(&options, false, 0));
+            failures.extend(layout.check_option_entries(&options, 0));
             press(plumber, "ui_option")?;
             capture(
                 "home-english",
@@ -1049,7 +1049,7 @@ impl Session<'_> {
                 &|frame| layout.shows_options(frame),
                 "the options of a game after Who's playing?",
             )?;
-            failures.extend(layout.check_option_entries(&options, false, 0));
+            failures.extend(layout.check_option_entries(&options, 0));
             press(plumber, "ui_back")?;
             press(plumber, "ui_accept")?;
             capture(
@@ -1191,7 +1191,7 @@ impl Session<'_> {
                 &|frame| layout.shows_options(frame),
                 "the options of the paused game",
             )?;
-            failures.extend(layout.check_option_entries(&options, true, 3));
+            failures.extend(layout.check_option_entries(&options, 3));
             press(plumber, "ui_accept")?;
             capture(
                 "options-close",
